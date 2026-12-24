@@ -17,19 +17,26 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { inviteMember } from '@/app/actions';
-import { fmtDate } from '@/lib/format';
+import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
-  ALLERGY_STATUSES, BLOOD_TYPES, COMPLETENESS_LABELS, DEFAULT_EXPORT_KEYS,
-  EMPTY_FILTERS, EXPORT_FIELDS, IMPORT_FIELDS, SITUATION_LABELS,
-  buildExport, buildOrgChart, canAccessCategory, computeCompleteness,
-  cpfInputMask, displayName, emergencyCardData, entryLabel, filterMembers,
-  formatPhoneBR, importTemplateCsv, initials, internalId, isLeadership,
-  isValidCpf, isValidEmail, isValidPhoneBR, maskCpf, memberStats,
-  normalizeCpf, normalizePhoneBR, parseCsv, phoneInputMask, primaryRole,
-  sortMembers, toCsv, validateImportRows, verificationCode,
-  type CompletenessDetail, type DirectoryFilters, type MemberSortKey,
+  ALLERGY_STATUSES, BLOOD_TYPES, COMPLETENESS_LABELS,
+  DATA_REQUEST_KIND_LABELS, DATA_REQUEST_STATUS_LABELS, DEFAULT_EXPORT_KEYS,
+  DEFAULT_PRIVACY_POLICY, EMERGENCY_PURPOSE_SUGGESTIONS, EMPTY_FILTERS,
+  EXPORT_FIELDS, IMPORT_FIELDS, SITUATION_LABELS,
+  buildExport, buildOrgChart, canAccessCategory, canTransitionDataRequest,
+  computeCompleteness, cpfInputMask, dataRequestPatch, displayName,
+  emergencyCardData, emergencyQuickList, entryLabel, exportAuditEntries,
+  filterMembers, formatPhoneBR, importTemplateCsv, initials, internalId,
+  isDataRequestOpen, isLeadership, isValidCpf, isValidEmail, isValidPhoneBR,
+  maskCpf, memberStats, normalizeCpf, normalizePhoneBR, parseCsv,
+  phoneInputMask, primaryRole, privacyPolicyPending, sortDataRequests,
+  sortMembers, toCsv, validateDataRequestDecision, validateImportRows,
+  validatePrivacyPolicy, verificationCode,
+  type CompletenessDetail, type DataRequestStatus, type DirectoryFilters,
+  type MemberDataRequestDetail, type MemberPrivacyPolicy, type MemberSortKey,
   type OrgNode,
 } from '@/lib/members';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { can, memberPermissions } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import {
@@ -117,6 +124,452 @@ function CompletenessPill({ detail }: { detail: CompletenessDetail }) {
     <Pill tone={tone}>
       {COMPLETENESS_LABELS[detail.status]} · {detail.percent}%
     </Pill>
+  );
+}
+
+
+// ---------------------------------------------------------------------------
+// LGPD (Fase 7, migration 0023): política declarada configurável pela
+// Capitania, fila de solicitações do titular com decisão registrada e
+// auditoria de exportações. Compartilhado com o perfil (membro-perfil.tsx).
+// ---------------------------------------------------------------------------
+
+export function usePrivacyPolicy() {
+  const { mode, currentUser, toast } = useHub();
+  const [policy, setPolicy] = useState<MemberPrivacyPolicy>(DEFAULT_PRIVACY_POLICY);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(mode === 'demo');
+
+  useEffect(() => {
+    if (mode !== 'supabase') return;
+    let cancelled = false;
+    void (async () => {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const { data: row, error } = await supabase
+        .from('member_privacy_policy')
+        .select('purpose_text, retention_text, legal_basis_text, updated_by, updated_at')
+        .eq('id', true)
+        .maybeSingle();
+      if (cancelled) return;
+      if (error) {
+        // Antes da 0023 a tabela não existe: mostra o texto padrão
+        // declarado e diz que a configuração ainda não está disponível —
+        // nunca finge que o texto veio do banco.
+        setLoadError('Política configurável indisponível neste ambiente '
+          + '(migration 0023 pendente); exibindo o texto padrão declarado.');
+      } else if (row) {
+        setPolicy(row as MemberPrivacyPolicy);
+      }
+      setLoaded(true);
+    })();
+    return () => { cancelled = true; };
+  }, [mode]);
+
+  const save = async (next: MemberPrivacyPolicy): Promise<boolean> => {
+    const invalid = validatePrivacyPolicy(next);
+    if (invalid) { toast(invalid, 'erro'); return false; }
+    if (mode !== 'supabase') {
+      toast('Modo demonstração: a política não é gravada aqui. '
+        + 'Nunca registre dado real sensível no demo.', 'erro');
+      return false;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return false;
+    const { error } = await supabase.from('member_privacy_policy').upsert({
+      id: true,
+      purpose_text: next.purpose_text.trim(),
+      retention_text: next.retention_text.trim(),
+      legal_basis_text: next.legal_basis_text.trim(),
+      updated_by: currentUser?.id ?? null,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) {
+      toast(`Não foi possível salvar a política: ${error.message}`, 'erro');
+      return false;
+    }
+    setPolicy({ ...next, updated_by: currentUser?.id, updated_at: new Date().toISOString() });
+    setLoadError(null);
+    toast('Política de privacidade atualizada e visível para a equipe.');
+    return true;
+  };
+
+  return { policy, loadError, loaded, save };
+}
+
+export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
+  const { data, mode, currentUser } = useHub();
+  const { policy, loadError, save } = usePrivacyPolicy();
+  const isCapitania = Boolean(currentUser?.roles.includes('capitania'));
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<MemberPrivacyPolicy>(policy);
+  const [saving, setSaving] = useState(false);
+  const pending = privacyPolicyPending(policy);
+  const updatedBy = data.members.find((m) => m.id === policy.updated_by);
+
+  const rows: [string, string][] = [
+    ['Finalidade', policy.purpose_text],
+    ['Retenção', policy.retention_text],
+    ['Base legal', policy.legal_basis_text],
+  ];
+
+  return (
+    <section className={`${cardCls} p-4`} aria-label="Privacidade e retenção">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase leading-tight tracking-wide">
+          <ShieldCheck size={18} className="text-yellow-800 dark:text-calango" />
+          Privacidade e retenção
+        </h2>
+        {pending && <Pill tone="yellow">retenção/base legal a definir</Pill>}
+        {isCapitania && mode === 'supabase' && !editing && (
+          <button type="button" className={`${btnGhost} ml-auto`}
+            onClick={() => { setDraft(policy); setEditing(true); }}>
+            <Pencil size={14} /> Editar política (Capitania)
+          </button>
+        )}
+      </div>
+      {mode === 'demo' && (
+        <p role="alert" className="mb-3 rounded-lg border border-red-500/50 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 dark:bg-red-950 dark:text-red-200">
+          Modo demonstração: dados fictícios [DEMO]. Nunca registre dado real
+          sensível (CPF, RG, saúde, emergência) neste ambiente.
+        </p>
+      )}
+      {loadError && (
+        <p className="mb-3 rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
+          {loadError}
+        </p>
+      )}
+      {!editing ? (
+        <>
+          <dl className={`grid gap-3 ${compact ? '' : 'md:grid-cols-3'}`}>
+            {rows.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs font-bold uppercase tracking-wide text-neutral-500">
+                  {label}
+                </dt>
+                <dd className="mt-0.5 text-sm">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
+            Dado sensível fica em categoria separada, com permissão própria,
+            mascaramento e auditoria sem gravar o valor — nem o administrador
+            geral acessa saúde por ser administrador. Para corrigir ou excluir
+            seus dados, abra seu perfil em Configurações: a solicitação é
+            tratada com decisão registrada, nada é apagado automaticamente.
+            {policy.updated_at && (
+              <> Política atualizada em {fmtDate(policy.updated_at)}
+                {updatedBy ? ` por ${displayName(updatedBy)}` : ''}.</>
+            )}
+          </p>
+        </>
+      ) : (
+        <div className="space-y-3">
+          {([
+            ['purpose_text', 'Finalidade'],
+            ['retention_text', 'Retenção (prazo e o que acontece ao fim dele)'],
+            ['legal_basis_text', 'Base legal'],
+          ] as const).map(([key, label]) => (
+            <Field key={key} label={label}>
+              <textarea rows={3} className={inputCls} value={draft[key]}
+                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
+            </Field>
+          ))}
+          <p className="text-xs text-neutral-500">
+            Só a Capitania edita; o texto fica visível para toda a equipe.
+            Não invente prazo/base legal: enquanto não houver decisão da
+            equipe, declare “ainda não definido”.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button type="button" className={btnGhost}
+              onClick={() => setEditing(false)}>Cancelar</button>
+            <button type="button" className={btnPrimary} disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                if (await save(draft)) setEditing(false);
+                setSaving(false);
+              }}>
+              {saving ? 'Salvando…' : 'Salvar política'}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Solicitações de dados: fila da gestão (sem memberId) ou histórico de uma
+ * pessoa (com memberId — o próprio titular vê status e decisão). Decisão
+ * exige justificativa; exclusão só a Capitania decide; nada é apagado aqui.
+ */
+export function DataRequestsPanel({ memberId }: { memberId?: string }) {
+  const { data, currentUser, updateRecord, addRecord, toast } = useHub();
+  const canManage = can(currentUser, 'members.manage');
+  const actor = {
+    id: currentUser?.id,
+    canManage,
+    isCapitania: Boolean(currentUser?.roles.includes('capitania')),
+  };
+  const [onlyOpen, setOnlyOpen] = useState(true);
+  const [deciding, setDeciding] = useState<{
+    req: MemberDataRequestDetail; next: 'atendida' | 'recusada'; note: string;
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const requests = sortDataRequests(
+    (data.member_data_requests as MemberDataRequestDetail[])
+      .filter((r) => !memberId || r.member_id === memberId)
+      .filter((r) => memberId || !onlyOpen || isDataRequestOpen(r.status)),
+  );
+  const openCount = (data.member_data_requests as MemberDataRequestDetail[])
+    .filter((r) => (!memberId || r.member_id === memberId)
+      && isDataRequestOpen(r.status)).length;
+  const nameOf = (id?: string) => {
+    const m = data.members.find((x) => x.id === id);
+    return m ? displayName(m) : '—';
+  };
+
+  const transition = async (
+    req: MemberDataRequestDetail,
+    next: DataRequestStatus,
+    note: string,
+  ): Promise<boolean> => {
+    const invalid = validateDataRequestDecision(req, next, note, actor);
+    if (invalid) { toast(invalid, 'erro'); return false; }
+    setSaving(true);
+    try {
+      const decided = next === 'atendida' || next === 'recusada';
+      const ok = await updateRecord('member_data_requests', req.id,
+        dataRequestPatch({
+          status: next,
+          ...(decided ? {
+            decision_note: note.trim(),
+            decided_by: currentUser?.id,
+            decided_at: new Date().toISOString(),
+          } : {}),
+        }));
+      if (!ok) return false;
+      if (decided && req.member_id !== currentUser?.id) {
+        // Notificação sem nenhum dado sensível: só o desfecho e o caminho.
+        await addRecord('notifications', {
+          title: `Solicitação de ${DATA_REQUEST_KIND_LABELS[req.kind].toLowerCase()} ${DATA_REQUEST_STATUS_LABELS[next].toLowerCase()}`,
+          body: 'Abra seu perfil em Equipe › Membros › Configurações para ver a decisão registrada.',
+          href: `/equipe/membros/${req.member_id}`,
+          user_id: req.member_id, is_read: false,
+        });
+      }
+      toast(next === 'em_analise'
+        ? 'Solicitação em análise.'
+        : `Solicitação ${DATA_REQUEST_STATUS_LABELS[next].toLowerCase()} com decisão registrada.`);
+      return true;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className={`${cardCls} p-4`} aria-label="Solicitações de dados">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h2 className="font-display text-lg font-bold uppercase leading-tight tracking-wide">
+          {memberId ? 'Minhas solicitações de dados' : 'Solicitações de dados da equipe'}
+        </h2>
+        <Pill tone={openCount ? 'yellow' : 'neutral'}>
+          {openCount} aberta(s)
+        </Pill>
+        {!memberId && (
+          <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" checked={onlyOpen}
+              onChange={(e) => setOnlyOpen(e.target.checked)} />
+            Só abertas
+          </label>
+        )}
+      </div>
+      <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
+        Correção/exclusão pedidas pelo titular são tratadas aqui com decisão
+        registrada (justificativa, autor e data). Atender uma exclusão
+        registra a decisão — a remoção do dado é ato separado da Capitania,
+        nunca automática. Decisão de exclusão é só da Capitania.
+      </p>
+      {requests.length === 0 ? (
+        <CompactEmpty title="Nenhuma solicitação"
+          hint={memberId
+            ? 'Correções e exclusões que você solicitar aparecem aqui com o desfecho.'
+            : 'Solicitações de correção/exclusão/atualização aparecem aqui.'} />
+      ) : (
+        <ul className="space-y-2">
+          {requests.map((req) => {
+            const open = isDataRequestOpen(req.status);
+            const canDecide = canManage
+              && canTransitionDataRequest(req, 'atendida', actor);
+            const exclusionLocked = open && canManage && req.kind === 'exclusao'
+              && !actor.isCapitania;
+            return (
+              <li key={req.id}
+                className="rounded-xl border border-neutral-200 p-3 text-sm dark:border-carbon-700">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Pill tone={req.kind === 'exclusao' ? 'red' : 'yellow'}>
+                    {DATA_REQUEST_KIND_LABELS[req.kind]}
+                  </Pill>
+                  <Pill tone={req.status === 'atendida' ? 'green'
+                    : req.status === 'recusada' ? 'red'
+                      : req.status === 'em_analise' ? 'yellow' : 'neutral'}>
+                    {DATA_REQUEST_STATUS_LABELS[req.status]}
+                  </Pill>
+                  {!memberId && (
+                    <Link href={`/equipe/membros/${req.member_id}`}
+                      className="font-bold hover:text-yellow-800 dark:hover:text-calango">
+                      {nameOf(req.member_id)}
+                    </Link>
+                  )}
+                  <span className="text-xs text-neutral-500">
+                    {fmtDateTime(req.created_at)}
+                    {req.requested_by && req.requested_by !== req.member_id
+                      ? ` · pedida por ${nameOf(req.requested_by)}` : ''}
+                  </span>
+                </div>
+                {req.message && <p className="mt-1.5">{req.message}</p>}
+                {!open && (
+                  <p className="mt-1.5 rounded-lg bg-neutral-100 px-3 py-2 text-xs dark:bg-carbon-800">
+                    <strong>Decisão:</strong> {req.decision_note ?? '—'}
+                    {' · '}{nameOf(req.decided_by)}
+                    {req.decided_at ? ` · ${fmtDateTime(req.decided_at)}` : ''}
+                  </p>
+                )}
+                {open && canManage && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {req.status === 'aberta' && (
+                      <button type="button" className={btnGhost} disabled={saving}
+                        onClick={() => void transition(req, 'em_analise', '')}>
+                        Marcar em análise
+                      </button>
+                    )}
+                    <button type="button" className={btnPrimary}
+                      disabled={saving || !canDecide}
+                      onClick={() => setDeciding({ req, next: 'atendida', note: '' })}>
+                      Atender
+                    </button>
+                    <button type="button" className={btnGhost}
+                      disabled={saving || !canDecide}
+                      onClick={() => setDeciding({ req, next: 'recusada', note: '' })}>
+                      Recusar
+                    </button>
+                    {exclusionLocked && (
+                      <span className="text-xs font-semibold text-red-600 dark:text-red-400">
+                        Decisão de exclusão é só da Capitania.
+                      </span>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {deciding && (
+        <Modal open onClose={() => setDeciding(null)}
+          title={`${deciding.next === 'atendida' ? 'Atender' : 'Recusar'} solicitação`}>
+          <div className="space-y-3 text-sm">
+            <p>
+              {DATA_REQUEST_KIND_LABELS[deciding.req.kind]} de{' '}
+              <strong>{nameOf(deciding.req.member_id)}</strong>. A decisão e a
+              justificativa ficam registradas e visíveis para o titular.
+              {deciding.req.kind === 'exclusao' && deciding.next === 'atendida'
+                && ' Atender NÃO apaga o dado agora: registra a decisão; a remoção é ato separado, após conferir retenção e obrigações.'}
+            </p>
+            <Field label="Justificativa da decisão *">
+              <textarea rows={3} className={inputCls} value={deciding.note}
+                placeholder="Ex.: dado corrigido no cadastro em 24/12 (sem escrever o valor aqui)"
+                onChange={(e) => setDeciding({ ...deciding, note: e.target.value })} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <button type="button" className={btnGhost}
+                onClick={() => setDeciding(null)}>Cancelar</button>
+              <button type="button" className={btnPrimary}
+                disabled={saving || !deciding.note.trim()}
+                onClick={async () => {
+                  if (await transition(deciding.req, deciding.next, deciding.note)) {
+                    setDeciding(null);
+                  }
+                }}>
+                Registrar decisão
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Auditoria de exportações (members.view_access_logs): quem exportou, o quê
+ * (campos/escopo/registros, da finalidade gravada) e quando. Exportação
+ * geral não tem pessoa-alvo — é aqui que ela fica visível. Sem valores.
+ */
+export function ExportAuditPanel() {
+  const { data, currentUser, loadSensitiveCollections } = useHub();
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  if (!can(currentUser, 'members.view_access_logs')) return null;
+  const entries = exportAuditEntries(data.sensitive_access_logs);
+  const nameOf = (id?: string) => {
+    const m = data.members.find((x) => x.id === id);
+    return m ? displayName(m) : '—';
+  };
+  return (
+    <section className={`${cardCls} p-4`} aria-label="Auditoria de exportações">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h2 className="font-display text-lg font-bold uppercase leading-tight tracking-wide">
+          Auditoria de exportações
+        </h2>
+        <button type="button" className={`${btnGhost} ml-auto`} disabled={loading}
+          onClick={async () => {
+            setLoading(true);
+            const ok = await loadSensitiveCollections({
+              categories: [], includeAccessLogs: true,
+            });
+            if (ok) setLoaded(true);
+            setLoading(false);
+          }}>
+          <RefreshCw size={14} /> {loading ? 'Carregando…' : loaded ? 'Atualizar' : 'Carregar auditoria'}
+        </button>
+      </div>
+      <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
+        Quem exportou, quais campos/escopo e quando — o log nunca guarda o
+        valor exportado. Visível só para quem tem a permissão de logs de
+        acesso (Capitania e Administrador, sem acesso ao conteúdo sensível).
+      </p>
+      {!loaded ? (
+        <p className="text-sm text-neutral-500">
+          A auditoria é carregada sob demanda pelo botão acima.
+        </p>
+      ) : entries.length === 0 ? (
+        <CompactEmpty title="Nenhuma exportação registrada" />
+      ) : (
+        <ul className="space-y-2 text-sm">
+          {entries.slice(0, 30).map((log) => (
+            <li key={log.id}
+              className="border-b border-neutral-100 pb-2 last:border-0 dark:border-carbon-800">
+              <strong>{nameOf(log.actor_id)}</strong>
+              {' · '}{log.target_member_id
+                ? `ficha de ${nameOf(log.target_member_id)}` : 'escopo geral'}
+              {' · '}{fmtDateTime(log.created_at)}
+              {log.purpose && (
+                <span className="block text-xs text-neutral-500">
+                  Finalidade/campos: {log.purpose}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {loaded && entries.length > 30 && (
+        <p className="mt-2 text-xs text-neutral-500">
+          Mostrando as 30 exportações mais recentes de {entries.length}.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -604,6 +1057,15 @@ export function MembrosModule() {
                       <Pill tone={m.status === 'ativo' ? 'green' : m.status === 'pendente' ? 'yellow' : 'neutral'}>
                         {SITUATION_LABELS[m.status]}
                       </Pill>
+                      {canEmergency && (
+                        <button type="button"
+                          aria-label={`Modo emergência de ${displayName(m)}`}
+                          title="Modo emergência (finalidade + log antes de revelar)"
+                          className="rounded-lg border border-red-500/60 p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
+                          onClick={() => setEmergencyMember(m)}>
+                          <Siren size={16} />
+                        </button>
+                      )}
                       {memberMenu(m)}
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -754,7 +1216,20 @@ export function MembrosModule() {
                           {TABLE_COLUMNS.filter((c) => columns.has(c.key)).map((col) => (
                             <td key={col.key} className="px-3 py-2.5">{cells[col.key]}</td>
                           ))}
-                          <td className="px-3 py-2.5">{memberMenu(m)}</td>
+                          <td className="px-3 py-2.5">
+                            <span className="flex items-center gap-1.5">
+                              {canEmergency && (
+                                <button type="button"
+                                  aria-label={`Modo emergência de ${displayName(m)}`}
+                                  title="Modo emergência (finalidade + log antes de revelar)"
+                                  className="rounded-lg border border-red-500/60 p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
+                                  onClick={() => setEmergencyMember(m)}>
+                                  <Siren size={16} />
+                                </button>
+                              )}
+                              {memberMenu(m)}
+                            </span>
+                          </td>
                         </tr>
                       );
                     })}
@@ -807,16 +1282,13 @@ export function MembrosModule() {
         </div>
       )}
 
-      <p className="mt-6 flex items-start gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-        <ShieldCheck size={15} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
-        <span>
-          Privacidade: o diretório mostra só nome, cargo, subsistema e situação.
-          CPF, RG, saúde e contato de emergência ficam em categorias separadas,
-          com permissão própria e acesso auditado — nem o administrador geral
-          acessa saúde por ser administrador. Para corrigir ou excluir seus
-          dados, abra seu perfil em Configurações.
-        </span>
-      </p>
+      {/* LGPD: fila de solicitações (gestão), auditoria de exportações
+          (permissão de logs) e política declarada (toda a equipe). */}
+      <div className="mt-6 grid gap-4">
+        {canManage && <DataRequestsPanel />}
+        <ExportAuditPanel />
+        <PrivacyPolicyPanel />
+      </div>
 
       {formMember !== null && (
         <MemberFormModal
@@ -1153,11 +1625,20 @@ export function MemberFormModal({ member, onClose }: {
           values.subsystem_ids, values.primary_subsystem_id || null)) return;
       }
       if (!memberId || !await saveCategories(memberId)) return;
-      // Solicitação de atualização aberta da própria pessoa é atendida ao salvar.
-      if (isSelf) {
-        for (const req of data.member_data_requests.filter(
-          (r) => r.member_id === member.id && r.status === 'aberta')) {
-          await updateRecord('member_data_requests', req.id, { status: 'atendida' });
+      // Só a solicitação de ATUALIZAÇÃO da própria pessoa é concluída ao
+      // salvar o cadastro. Correção/exclusão NUNCA fecham por salvar o
+      // formulário: exigem decisão registrada da gestão/Capitania (0023).
+      if (isSelf && member) {
+        const open = (data.member_data_requests as MemberDataRequestDetail[])
+          .filter((r) => r.member_id === member.id
+            && r.kind === 'atualizacao' && isDataRequestOpen(r.status));
+        for (const req of open) {
+          await updateRecord('member_data_requests', req.id, dataRequestPatch({
+            status: 'atendida',
+            decision_note: 'Cadastro atualizado pelo próprio titular.',
+            decided_by: member.id,
+            decided_at: new Date().toISOString(),
+          }));
         }
       }
       toast(member ? 'Cadastro atualizado.' : 'Membro cadastrado.');
@@ -1572,8 +2053,10 @@ export function MemberFormModal({ member, onClose }: {
             Finalidade: gestão interna da equipe e segurança em oficina,
             viagem e competição. Dado sensível não vai para diretório, busca,
             notificações ou carteirinha, e todo acesso é auditado sem gravar o
-            valor. Prazo de retenção e base legal precisam ser definidos pela
-            equipe antes de cadastrar dado real (ver README).
+            valor. A política vigente (finalidade, retenção e base legal
+            declaradas) está em Nossa equipe › Privacidade e retenção.
+            {mode === 'demo'
+              && ' Modo demonstração: nunca registre dado real sensível aqui.'}
           </p>
         </div>
       )}
@@ -2305,6 +2788,7 @@ export function EmergencyModal({ member: initial, onClose }: {
   const { data, currentUser, logSensitiveAccess, loadSensitiveCollections } = useHub();
   const derived = useMemberDerived();
   const [memberId, setMemberId] = useState(initial?.id ?? '');
+  const [query, setQuery] = useState('');
   const [purpose, setPurpose] = useState('');
   const [revealed, setRevealed] = useState(false);
   const member = data.members.find((m) => m.id === memberId) ?? null;
@@ -2343,16 +2827,42 @@ export function EmergencyModal({ member: initial, onClose }: {
             Acesso restrito e auditado: informe a finalidade (ex.: atendimento
             em competição) para revelar só o necessário ao socorro.
           </p>
-          {!initial && (
-            <Field label="Pessoa">
-              <select className={inputCls} value={memberId}
-                onChange={(e) => { setMemberId(e.target.value); setRevealed(false); }}>
-                <option value="">Selecione…</option>
-                {data.members.filter((m) => m.status === 'ativo').map((m) => (
-                  <option key={m.id} value={m.id}>{displayName(m)}</option>
-                ))}
-              </select>
-            </Field>
+          {!initial && !member && (
+            <div>
+              <Field label="Quem precisa de atendimento?">
+                <input className={inputCls} value={query} autoFocus
+                  placeholder="Buscar nome, cargo ou subsistema…"
+                  aria-label="Buscar pessoa para o modo emergência"
+                  onChange={(e) => setQuery(e.target.value)} />
+              </Field>
+              <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+                {emergencyQuickList(data.members, query, data.subsystems)
+                  .slice(0, 20).map((m) => (
+                    <li key={m.id}>
+                      <button type="button"
+                        className="flex w-full items-center gap-3 rounded-xl border border-neutral-200 px-3 py-2 text-left hover:border-red-500/60 hover:bg-red-50 dark:border-carbon-700 dark:hover:bg-red-950"
+                        onClick={() => { setMemberId(m.id); setRevealed(false); }}>
+                        <MemberAvatar member={m} size={36} />
+                        <span className="min-w-0">
+                          <span className="block truncate font-bold">{displayName(m)}</span>
+                          <span className="block text-xs text-neutral-500">
+                            {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
+                            {' · '}
+                            {data.subsystems.find((s) => s.id
+                              === (m.primary_subsystem_id ?? m.subsystem_ids[0]))?.name
+                              ?? 'Sem subsistema'}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+              {emergencyQuickList(data.members, query, data.subsystems).length === 0 && (
+                <p className="mt-2 text-sm text-neutral-500">
+                  Nenhuma pessoa ativa encontrada para “{query}”.
+                </p>
+              )}
+            </div>
           )}
           {member && !revealed && (
             <>
@@ -2367,6 +2877,24 @@ export function EmergencyModal({ member: initial, onClose }: {
                   placeholder="Ex.: mal-estar durante teste de freios"
                   onChange={(e) => setPurpose(e.target.value)} />
               </Field>
+              <div className="flex flex-wrap gap-1.5" aria-label="Finalidades rápidas">
+                {EMERGENCY_PURPOSE_SUGGESTIONS.map((suggestion) => (
+                  <button key={suggestion} type="button"
+                    aria-pressed={purpose === suggestion}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-bold ${purpose === suggestion
+                      ? 'border-red-500 bg-red-600 text-white'
+                      : 'border-neutral-300 dark:border-carbon-700'}`}
+                    onClick={() => setPurpose(suggestion)}>
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              {!initial && (
+                <button type="button" className="text-sm font-bold text-yellow-800 hover:underline dark:text-calango"
+                  onClick={() => { setMemberId(''); setPurpose(''); setRevealed(false); }}>
+                  ← Escolher outra pessoa
+                </button>
+              )}
               <button type="button" className="w-full rounded-lg bg-red-600 px-4 py-2.5 font-bold text-white disabled:opacity-50"
                 disabled={!purpose.trim()} onClick={() => void reveal()}>
                 Registrar finalidade e revelar

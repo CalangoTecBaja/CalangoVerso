@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Barlow_Condensed, Inter } from 'next/font/google';
 import type { ReactNode } from 'react';
+import { PwaUpdate } from '@/components/pwa-update';
 import { HubProvider } from '@/lib/store';
 import './globals.css';
 
@@ -29,8 +30,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: '#0A0A0A', width: 'device-width', initialScale: 1 };
 
 // Tema escuro é o padrão; aplica a preferência salva antes da pintura.
-const themeScript = `try{var t=localStorage.getItem('calangoverso-theme');if(t!=='light'){document.documentElement.classList.add('dark')}}catch(e){document.documentElement.classList.add('dark')}
-if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}`;
+// O service worker é registrado por components/pwa-update.tsx (Fase 10:
+// aviso de versão nova, sem recarregar sozinho).
+const themeScript = `try{var t=localStorage.getItem('calangoverso-theme');if(t!=='light'){document.documentElement.classList.add('dark')}}catch(e){document.documentElement.classList.add('dark')}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -38,6 +40,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="font-sans antialiased">
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <HubProvider>{children}</HubProvider>
+        <PwaUpdate />
       </body>
     </html>
   );

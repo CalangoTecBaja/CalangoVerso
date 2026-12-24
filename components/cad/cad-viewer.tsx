@@ -32,6 +32,10 @@ import {
   type CadDimensions, type CadGroupKey, type CadQualityProfile,
   type CadQualitySettings, type CadSubsystemSlug, type CadView,
 } from '@/lib/cad';
+import {
+  assignCadComponentIds, cadVisualModeSettings,
+  type CadComponent, type CadVisualMode,
+} from '@/lib/cad-tree';
 
 export type CadViewerSource =
   | { kind: 'demo' }
@@ -45,8 +49,12 @@ export type CadViewerSource =
   };
 
 export interface CadPartSelection {
+  /** Id estável do componente no modelo (lib/cad-tree.ts). */
+  componentId: string;
   name: string;
   groupKey: CadGroupKey;
+  /** Conjuntos ancestrais no arquivo (árvore de montagem). */
+  assemblyPath: string[];
   /** Caixa envolvente da peça nas unidades ORIGINAIS do arquivo (medição
    *  aproximada declarada na tela; nunca certificação técnica). */
   dimensions: { width: number; height: number; length: number } | null;
@@ -57,6 +65,9 @@ export interface CadModelInfo {
   grouped: boolean;
   counts: Partial<Record<CadGroupKey, number>>;
   partCount: number;
+  /** Inventário de componentes p/ a árvore de montagem (subsistema ›
+   *  conjunto › peça) e associações. */
+  components: CadComponent[];
   /** Caixa envolvente nos números originais do arquivo (escala original
    *  preservada; a normalização é só visual). A unidade declarada vive no
    *  registro do modelo (cad_models.unit), não no viewer. */
@@ -78,6 +89,10 @@ interface CadViewerProps {
   explode: number;
   hidden: CadGroupKey[];
   isolated: CadGroupKey | null;
+  /** Modo visual: sólido/transparente/raio-x/arame (lib/cad-tree.ts). */
+  visualMode: CadVisualMode;
+  /** Seleção vinda da árvore: destaca a peça no 3D (sincronização). */
+  selectedComponentId: string | null;
   onSelect: (selection: CadPartSelection | null) => void;
   onModelInfo: (info: CadModelInfo) => void;
   onError: (message: string) => void;
@@ -108,10 +123,18 @@ function partMaterial(key: CadGroupKey, factor = 1): THREE.MeshStandardMaterial 
   });
 }
 
-function tagPart(mesh: THREE.Mesh, key: CadGroupKey, name: string): THREE.Mesh {
+function tagPart(
+  mesh: THREE.Mesh,
+  key: CadGroupKey,
+  name: string,
+  assemblyPath: string[] = [],
+): THREE.Mesh {
   mesh.name = name;
   mesh.userData.cadGroup = key;
   mesh.userData.cadPartName = name;
+  // Conjuntos ancestrais no arquivo (árvore de montagem); demo procedural
+  // não tem conjunto — a árvore declara "conjunto não nomeado".
+  mesh.userData.cadAssemblyPath = assemblyPath;
   return mesh;
 }
 
@@ -389,7 +412,11 @@ async function loadUploadedModel(
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     materials.forEach((material) => material?.dispose());
     mesh.material = partMaterial(key);
-    tagPart(mesh, key, partName);
+    // Ancestrais no arquivo (do mais externo ao mais interno), sem o nome
+    // da própria peça: são os conjuntos da árvore de montagem. A limpeza
+    // de segmentos genéricos/subsistema é da lógica pura (lib/cad-tree.ts).
+    const assemblyPath = chain.slice(1).reverse();
+    tagPart(mesh, key, partName, assemblyPath);
     groupOf(key).attach(mesh); // preserva a posição no mundo
   }
   return root;
@@ -423,7 +450,10 @@ function disposeObject(root: THREE.Object3D) {
 }
 
 const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer(
-  { source, view, quality, explode, hidden, isolated, onSelect, onModelInfo, onError },
+  {
+    source, view, quality, explode, hidden, isolated, visualMode,
+    selectedComponentId, onSelect, onModelInfo, onError,
+  },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -455,6 +485,8 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
   explodeTargetRef.current = explode / 100;
   const visibilityRef = useRef({ hidden, isolated });
   visibilityRef.current = { hidden, isolated };
+  const visualModeRef = useRef(visualMode);
+  visualModeRef.current = visualMode;
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -476,6 +508,10 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
     applyView: (next: CadView) => void;
     applyVisibility: () => void;
     applyQuality: (settings: CadQualitySettings) => void;
+    applyVisualMode: () => void;
+    /** Destaca (ou limpa) a peça pelo id do componente, sem callback:
+     *  usado pelo clique no 3D e pela seleção vinda da árvore. */
+    highlightComponent: (componentId: string | null) => THREE.Mesh | null;
     requestRender: () => void;
   } | null>(null);
 
@@ -620,6 +656,8 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       applyView: (_next: CadView) => undefined as void,
       applyVisibility: () => undefined as void,
       applyQuality: (_settings: CadQualitySettings) => undefined as void,
+      applyVisualMode: () => undefined as void,
+      highlightComponent: (_componentId: string | null): THREE.Mesh | null => null,
       requestRender: () => undefined as void,
     };
     sceneRef.current = state;
@@ -686,6 +724,52 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       state.requestRender();
     };
 
+    // Modo visual (sólido/transparente/raio-x/arame) sobre os materiais
+    // existentes, preservando cor fixa do subsistema e o destaque da peça
+    // selecionada. Emissivo original (farol do demo) é restaurado no
+    // sólido a partir do retrato guardado no inventário.
+    state.applyVisualMode = () => {
+      const settings = cadVisualModeSettings(visualModeRef.current);
+      for (const mesh of state.meshes) {
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        const isSelected = state.selected === mesh;
+        material.opacity = settings.opacity;
+        material.transparent = settings.transparent;
+        material.depthWrite = settings.depthWrite;
+        material.wireframe = settings.wireframe;
+        if (isSelected) {
+          material.emissive = new THREE.Color(
+            groupColor(mesh.userData.cadGroup as CadGroupKey),
+          );
+          material.emissiveIntensity = 0.65;
+        } else if (settings.emissiveBoost > 0) {
+          material.emissive = new THREE.Color(
+            groupColor(mesh.userData.cadGroup as CadGroupKey),
+          );
+          material.emissiveIntensity = settings.emissiveBoost;
+        } else {
+          material.emissive = new THREE.Color(
+            (mesh.userData.cadEmissiveColor as string | undefined) ?? '#000000',
+          );
+          material.emissiveIntensity =
+            (mesh.userData.cadEmissive as number | undefined) ?? 0;
+        }
+        material.needsUpdate = true;
+      }
+      state.requestRender();
+    };
+
+    state.highlightComponent = (componentId: string | null) => {
+      const mesh = componentId
+        ? state.meshes.find(
+          (candidate) => candidate.userData.cadComponentId === componentId,
+        ) ?? null
+        : null;
+      state.selected = mesh;
+      state.applyVisualMode();
+      return mesh;
+    };
+
     // Pixel ratio/sombras aplicam ao vivo; antialias remonta a cena.
     state.applyQuality = (settings: CadQualitySettings) => {
       renderer.setPixelRatio(settings.pixelRatio);
@@ -747,35 +831,24 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
         return true;
       });
       const hit = raycaster.intersectObjects(visibleMeshes, false)[0];
-      if (state.selected) {
-        const material = state.selected.material as THREE.MeshStandardMaterial;
-        material.emissiveIntensity = state.selected.userData.cadEmissive ?? 0;
-        state.selected = null;
-      }
       if (hit) {
         const mesh = hit.object as THREE.Mesh;
-        const material = mesh.material as THREE.MeshStandardMaterial;
-        if (mesh.userData.cadEmissive === undefined) {
-          mesh.userData.cadEmissive = material.emissiveIntensity;
-        }
-        material.emissive = new THREE.Color(groupColor(mesh.userData.cadGroup as CadGroupKey));
-        material.emissiveIntensity = 0.65;
-        state.selected = mesh;
-        // Medição aproximada: caixa envolvente da peça de volta às
-        // unidades originais (divide a escala só de exibição).
-        mesh.updateWorldMatrix(true, false);
-        const partBox = new THREE.Box3().setFromObject(mesh);
-        const inv = state.displayScale > 0 ? 1 / state.displayScale : 1;
+        const componentId = mesh.userData.cadComponentId as string;
+        state.highlightComponent(componentId);
         callbacksRef.current.onSelect({
+          componentId,
           name: mesh.userData.cadPartName as string,
           groupKey: mesh.userData.cadGroup as CadGroupKey,
-          dimensions: {
-            width: Math.abs(partBox.max.x - partBox.min.x) * inv,
-            height: Math.abs(partBox.max.y - partBox.min.y) * inv,
-            length: Math.abs(partBox.max.z - partBox.min.z) * inv,
-          },
+          assemblyPath:
+            (mesh.userData.cadAssemblyPath as string[] | undefined) ?? [],
+          // Medição aproximada do inventário: caixa envolvente da peça nas
+          // unidades originais do arquivo (antes da escala de exibição).
+          dimensions:
+            (mesh.userData.cadDimensions as CadPartSelection['dimensions'])
+            ?? null,
         });
       } else {
+        state.highlightComponent(null);
         callbacksRef.current.onSelect(null);
       }
       state.requestRender();
@@ -878,6 +951,40 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
           min: { x: box.min.x, y: box.min.y, z: box.min.z },
           max: { x: box.max.x, y: box.max.y, z: box.max.z },
         });
+        // Inventário de componentes (árvore de montagem/associações) nas
+        // unidades ORIGINAIS, antes da escala só de exibição: id estável,
+        // conjunto ancestral, caixa da peça e retrato do emissivo original
+        // (para o modo sólido restaurar o material como nasceu).
+        model.updateMatrixWorld(true);
+        const rawComponents: Omit<CadComponent, 'id'>[] = [];
+        const inventoryMeshes: THREE.Mesh[] = [];
+        model.traverse((object) => {
+          if (!(object as THREE.Mesh).isMesh) return;
+          const mesh = object as THREE.Mesh;
+          inventoryMeshes.push(mesh);
+          const partBox = new THREE.Box3().setFromObject(mesh);
+          const partDimensions = partBox.isEmpty() ? null : {
+            width: Math.abs(partBox.max.x - partBox.min.x),
+            height: Math.abs(partBox.max.y - partBox.min.y),
+            length: Math.abs(partBox.max.z - partBox.min.z),
+          };
+          mesh.userData.cadDimensions = partDimensions;
+          const material = mesh.material as THREE.MeshStandardMaterial;
+          mesh.userData.cadEmissive = material.emissiveIntensity;
+          mesh.userData.cadEmissiveColor = `#${material.emissive.getHexString()}`;
+          rawComponents.push({
+            name: (mesh.userData.cadPartName as string) ?? mesh.name,
+            groupKey: (mesh.userData.cadGroup ?? CAD_UNGROUPED) as CadGroupKey,
+            assemblyPath:
+              (mesh.userData.cadAssemblyPath as string[] | undefined) ?? [],
+            dimensions: partDimensions,
+          });
+        });
+        const components = assignCadComponentIds(rawComponents);
+        components.forEach((component, index) => {
+          inventoryMeshes[index].userData.cadComponentId = component.id;
+        });
+
         const scale = dimensions.maxDimension > 0
           ? DISPLAY_SIZE / dimensions.maxDimension
           : 1;
@@ -919,6 +1026,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
           }
         });
         state.applyVisibility();
+        state.applyVisualMode();
         state.applyView(viewRef.current);
         state.requestRender();
         setProgress(null);
@@ -927,6 +1035,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
           grouped: Object.keys(counts).some((key) => key !== CAD_UNGROUPED),
           counts,
           partCount: state.meshes.length,
+          components,
           dimensions,
         });
       } catch (error) {
@@ -951,6 +1060,17 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
   useEffect(() => {
     sceneRef.current?.applyVisibility();
   }, [hidden, isolated]);
+
+  // Modo visual aplicado ao vivo nos materiais da cena.
+  useEffect(() => {
+    sceneRef.current?.applyVisualMode();
+  }, [visualMode, sceneEpoch]);
+
+  // Seleção vinda da árvore de montagem destaca a peça no 3D (e limpar na
+  // árvore limpa aqui). Sem callback: quem chamou já sabe da seleção.
+  useEffect(() => {
+    sceneRef.current?.highlightComponent(selectedComponentId);
+  }, [selectedComponentId, sceneEpoch]);
 
   // Explosão: alvo mudou, anima sob demanda até assentar.
   useEffect(() => {

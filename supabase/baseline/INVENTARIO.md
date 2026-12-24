@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 19 (0001_core.sql … 0019_cad_unidade.sql)
+Migrations: 23 (0001_core.sql … 0024_calangogpt_base_conhecimento.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 71 | 71 | idêntico |
-| policies | 139 | 139 | idêntico |
-| funcoes | 50 | 50 | idêntico |
-| triggers | 40 | 40 | idêntico |
-| indices | 58 | 58 | idêntico |
-| rls | 74 | 74 | idêntico |
+| tabelas | 78 | 78 | idêntico |
+| policies | 149 | 149 | idêntico |
+| funcoes | 71 | 71 | idêntico |
+| triggers | 48 | 48 | idêntico |
+| indices | 76 | 76 | idêntico |
+| rls | 81 | 81 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

@@ -199,11 +199,33 @@ export async function POST(request: Request) {
     },
   });
 
+  // Transparência (Fase 8): fontes/ferramentas REAIS executadas no
+  // servidor vão em headers para a UI exibir [n] clicável e o modo
+  // exato — o cliente não recalcula citação de resposta de provedor.
+  // Citações são só registros que quem pergunta já pode abrir (RLS);
+  // teto de tamanho do header corta a lista declarando o corte.
+  let citationsHeader = encodeURIComponent(
+    JSON.stringify(context.citations));
+  let citationsTruncated = false;
+  while (citationsHeader.length > 6000 && context.citations.length > 1) {
+    context.citations.pop();
+    citationsTruncated = true;
+    citationsHeader = encodeURIComponent(
+      JSON.stringify(context.citations));
+  }
   return new Response(stream, {
     headers: {
       'content-type': 'text/plain; charset=utf-8',
       'x-cali-provider': provider.slug,
       'x-cali-model': provider.model,
+      'x-cali-specialty': context.specialtyUsed,
+      'x-cali-tools': context.toolsUsed.join(','),
+      'x-cali-denied-tools': context.deniedTools.join(','),
+      'x-cali-internal-context': context.internalContextIncluded
+        ? 'incluido' : 'nao-incluido',
+      'x-cali-citations': citationsHeader,
+      ...(citationsTruncated
+        ? { 'x-cali-citations-truncated': 'sim' } : {}),
       'x-cali-rate-limit': guard.rateLimitMode,
       'x-cali-usage-recorded': guard.supabase ? 'servidor' : 'demo-sem-banco',
       'cache-control': 'no-store',

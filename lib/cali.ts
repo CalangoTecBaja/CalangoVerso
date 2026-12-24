@@ -762,14 +762,22 @@ export function buildKnowledgeIndex(
     }
   }
   if (actor.has('engineering.view')) {
-    for (const d of data.documents) {
+    // Só documento PUBLICADO (status Aprovado) indexa: Rascunho, Em
+    // revisão e Obsoleto ficam fora da base, mesmo para quem tem
+    // engineering.view — a ferramenta de documentos continua listando
+    // todos os que a pessoa pode abrir, mas trecho de RAG é só do aprovado.
+    for (const d of data.documents.filter(
+      (x) => x.status === DOCUMENT_PUBLISHED_STATUS)) {
       push('documento', d.id, d.title,
         `${d.title}. Tipo: ${d.doc_type}. Versão ${d.version}. Status: ${d.status}.${d.notes ? ` ${d.notes}` : ''}`,
         'engineering.view', d.doc_type, d.version, d.subsystem_id);
     }
   }
   if (actor.has('announcements.view')) {
-    for (const a of data.announcements) {
+    // Comunicado em rascunho (categoria do rascunho CalangoGPT) não é
+    // comunicado publicado: fora do índice até revisão humana publicar.
+    for (const a of data.announcements.filter(
+      (x) => x.category !== ANNOUNCEMENT_DRAFT_CATEGORY)) {
       push('comunicado', a.id, a.title, a.body, 'announcements.view', a.category);
     }
   }
@@ -976,16 +984,13 @@ export function answerLocal(
   parts.push('_Modo local: resposta determinística das ferramentas internas sobre os '
     + 'registros cadastrados, sem provedor de IA e com custo zero. '
     + 'Confira nos registros citados antes de decidir._');
-  const citations: AiCitation[] = [];
-  const seen = new Set<string>();
-  for (const r of results) {
-    for (const c of r.citations) {
-      const key = `${c.href}|${c.label}`;
-      if (!seen.has(key)) { seen.add(key); citations.push(c); }
-    }
-  }
+  const citations = numberCitations(
+    results.flatMap((r) => r.citations));
   return {
-    markdown: redactSensitive(parts.join('\n\n')),
+    // [n] logo após o registro citado: cada afirmação aponta para a
+    // fonte numerada clicável exibida abaixo da resposta.
+    markdown: annotateCitations(
+      redactSensitive(parts.join('\n\n')), citations),
     cards: results.flatMap((r) => r.cards),
     citations,
     toolsUsed: results.filter((r) => !r.denied).map((r) => r.tool),
@@ -1463,7 +1468,14 @@ export function sanitizeExternalQuery(query: string): string {
 // Sugestões por cargo/permissão (8 na tela inicial)
 // ---------------------------------------------------------------------------
 
-export function suggestionsFor(actor: CaliActor): string[] {
+export function suggestionsFor(
+  actor: CaliActor, moduleHint?: string | null,
+): string[] {
+  // Com tela/módulo conhecido, as sugestões daquela tela vêm primeiro
+  // (filtradas pela permissão); o restante completa até 8 sem repetir.
+  const contextual = moduleHint
+    ? contextualSuggestions(moduleHint, actor).map((s) => s.question)
+    : [];
   const pool: { text: string; permission?: Permission }[] = [
     { text: 'Quais são minhas atividades e prazos?', permission: 'projects.view' },
     { text: 'O que está atrasado ou bloqueado na equipe?', permission: 'projects.view' },
@@ -1480,10 +1492,10 @@ export function suggestionsFor(actor: CaliActor): string[] {
     { text: 'Quem lidera cada subsistema?', permission: 'members.view_directory' },
     { text: 'Quais ideias do RIC aguardam adoção?', permission: 'dashboard.view' },
   ];
-  return pool
+  const generic = pool
     .filter((s) => !s.permission || actor.has(s.permission))
-    .slice(0, 8)
     .map((s) => s.text);
+  return [...new Set([...contextual, ...generic])].slice(0, 8);
 }
 
 // ---------------------------------------------------------------------------
@@ -1722,6 +1734,9 @@ export interface CaliProviderStatus {
   embeddingsConfigured: boolean;
   /** Aviso de processamento externo (LGPD) quando há provedor. */
   externalProcessingNotice?: string;
+  /** Limites restantes conferidos no servidor (null = desconhecido,
+   *  nunca número inventado). Ausente no demo sem sessão de servidor. */
+  limits?: CaliLimitsStatus;
 }
 
 /** Custo só é estimado com preço configurado pela administração E tokens
@@ -1786,4 +1801,475 @@ export function summarizeUsageCost(
       : 'desconhecido (uso de provedor sem preço configurado)')
     : `US$ ${knownCostUsd.toFixed(4)}`;
   return { knownCostUsd, unknownProviderCount, hasUnknown, label };
+}
+
+// ---------------------------------------------------------------------------
+// Transparência (Fase 8): citações numeradas, limites restantes, estado da
+// indexação e sugestões contextuais por tela. Tudo puro e testável; quem
+// lê banco/provedor continua sendo o servidor (lib/cali-context-server.ts
+// + app/api/cali/*). Nenhum número aqui é inventado: desconhecido é null
+// e a UI declara a falta em vez de mostrar zero.
+// ---------------------------------------------------------------------------
+
+/** Documento "publicado" para fins de base de conhecimento. */
+export const DOCUMENT_PUBLISHED_STATUS = 'Aprovado';
+/** Comunicado nesta categoria é rascunho aguardando revisão, não publicado. */
+export const ANNOUNCEMENT_DRAFT_CATEGORY = 'Rascunho CalangoGPT';
+
+/** Permissão exigida por tipo de fonte indexada (espelho da migration
+ *  0024: trecho gravado com permissão mais fraca que a da fonte é
+ *  recusado no banco e nunca recuperado aqui). */
+export const KNOWLEDGE_SOURCE_PERMISSION: Record<string, Permission> = {
+  artigo: 'knowledge.view',
+  documento: 'engineering.view',
+  comunicado: 'announcements.view',
+};
+
+/** A fonte continua publicável/indexável? Artigo publicado, documento
+ *  Aprovado, comunicado fora da categoria de rascunho. Fonte ausente
+ *  (excluída) ou despublicada => trecho órfão, nunca recuperado. */
+export function isChunkSourceIndexable(
+  sourceType: string,
+  source: {
+    is_published?: boolean | null;
+    status?: string | null;
+    category?: string | null;
+  } | null | undefined,
+): boolean {
+  if (!source) return false;
+  switch (sourceType) {
+    case 'artigo': return source.is_published === true;
+    case 'documento': return source.status === DOCUMENT_PUBLISHED_STATUS;
+    case 'comunicado':
+      return Boolean(source.category)
+        && source.category !== ANNOUNCEMENT_DRAFT_CATEGORY;
+    default: return false;
+  }
+}
+
+// --- Citações numeradas ----------------------------------------------------
+
+/** Deduplica e mascara citações preservando a ordem: a posição (1-based)
+ *  é o número [n] exibido no texto e na lista de fontes clicáveis. */
+export function numberCitations(citations: AiCitation[]): AiCitation[] {
+  const seen = new Set<string>();
+  const out: AiCitation[] = [];
+  for (const c of citations) {
+    const label = redactSensitive(String(c.label ?? '')).trim();
+    if (!label) continue;
+    const key = `${c.kind}|${c.href ?? ''}|${label}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      kind: c.kind,
+      label,
+      href: c.href,
+      detail: c.detail ? redactSensitive(c.detail) : undefined,
+    });
+  }
+  return out;
+}
+
+/** Insere [n] após a primeira menção de cada registro citado, para cada
+ *  afirmação apontar à fonte. Não anota dentro de bloco de código, não
+ *  duplica marcador já presente e não inventa citação para texto que não
+ *  menciona o registro (a lista de fontes continua exibindo todas). */
+export function annotateCitations(
+  markdown: string, citations: AiCitation[],
+): string {
+  if (!citations.length) return markdown;
+  const lines = markdown.split('\n');
+  let inCode = false;
+  const annotated = new Set<number>();
+  const out = lines.map((line) => {
+    if (/^```/.test(line)) { inCode = !inCode; return line; }
+    if (inCode) return line;
+    let result = line;
+    citations.forEach((citation, index) => {
+      const n = index + 1;
+      if (annotated.has(n) || result.includes(`[${n}]`)) return;
+      const at = result.indexOf(citation.label);
+      if (at < 0) return;
+      // Não anota dentro de link markdown [rótulo](href) já existente.
+      if (result[at - 1] === '[') return;
+      let end = at + citation.label.length;
+      if (result.slice(end, end + 2) === '**') end += 2;
+      result = `${result.slice(0, end)} [${n}]${result.slice(end)}`;
+      annotated.add(n);
+    });
+    return result;
+  });
+  return out.join('\n');
+}
+
+// --- Limites restantes (servidor confere; aqui só a aritmética honesta) ---
+
+export interface CaliLimitsStatus {
+  /** 'servidor' = lido de ai_settings/ai_usage_records com a RLS do
+   *  usuário; 'indisponivel' = demo/sem sessão ou leitura falhou. */
+  source: 'servidor' | 'indisponivel';
+  /** Teto diário de usos de provedor (ai_settings). Null = desconhecido. */
+  dailyLimit: number | null;
+  /** Usos de provedor do usuário hoje (chat/embeddings/busca/teste). */
+  providerUsedToday: number | null;
+  /** dailyLimit - usados, piso 0. Null se qualquer lado é desconhecido. */
+  providerRemainingToday: number | null;
+  /** Teto mensal configurado; null = sem teto OU desconhecido (ver source). */
+  monthlyBudgetUsd: number | null;
+  /** Soma dos custos conhecidos do mês visíveis ao usuário pela RLS. */
+  budgetSpentKnownUsd: number | null;
+  /** Usos de provedor do mês sem custo conhecido (sem preço/tokens). */
+  budgetUnknownCount: number | null;
+  /** Restante só quando há teto E nenhum custo desconhecido; senão null
+   *  (não dá para provar o restante — declarar, nunca estimar). */
+  budgetRemainingUsd: number | null;
+}
+
+export const CALI_LIMITS_UNAVAILABLE: CaliLimitsStatus = {
+  source: 'indisponivel',
+  dailyLimit: null,
+  providerUsedToday: null,
+  providerRemainingToday: null,
+  monthlyBudgetUsd: null,
+  budgetSpentKnownUsd: null,
+  budgetUnknownCount: null,
+  budgetRemainingUsd: null,
+};
+
+export function computeCaliLimits(input: {
+  dailyLimit: number | null;
+  providerUsedToday: number | null;
+  monthlyBudgetUsd: number | null;
+  budgetSpentKnownUsd: number | null;
+  budgetUnknownCount: number | null;
+}): CaliLimitsStatus {
+  const providerRemainingToday =
+    input.dailyLimit != null && input.providerUsedToday != null
+      ? Math.max(0, input.dailyLimit - input.providerUsedToday)
+      : null;
+  const budgetRemainingUsd =
+    input.monthlyBudgetUsd != null
+    && input.budgetSpentKnownUsd != null
+    && input.budgetUnknownCount === 0
+      ? Math.max(0, input.monthlyBudgetUsd - input.budgetSpentKnownUsd)
+      : null;
+  return {
+    source: 'servidor',
+    dailyLimit: input.dailyLimit,
+    providerUsedToday: input.providerUsedToday,
+    providerRemainingToday,
+    monthlyBudgetUsd: input.monthlyBudgetUsd,
+    budgetSpentKnownUsd: input.budgetSpentKnownUsd,
+    budgetUnknownCount: input.budgetUnknownCount,
+    budgetRemainingUsd,
+  };
+}
+
+/** Frases honestas de limite para a UI. Modo local não consome limite de
+ *  provedor; restante desconhecido é declarado, nunca vira número. */
+export function describeCaliLimits(
+  limits: CaliLimitsStatus | null | undefined,
+): string[] {
+  if (!limits || limits.source === 'indisponivel') {
+    return [
+      'Limites do provedor: não verificados nesta sessão (sem leitura do '
+      + 'servidor) — nenhum número presumido. O modo local não consome '
+      + 'limite de provedor.',
+    ];
+  }
+  const lines: string[] = [];
+  if (limits.dailyLimit != null && limits.providerUsedToday != null
+    && limits.providerRemainingToday != null) {
+    lines.push(
+      `Provedor hoje: ${limits.providerUsedToday} de ${limits.dailyLimit} `
+      + `usos — restam ${limits.providerRemainingToday}. `
+      + 'Modo local não consome esse limite.');
+  } else {
+    lines.push(
+      'Uso diário do provedor: não foi possível ler no servidor agora; '
+      + 'o bloqueio continua valendo no servidor.');
+  }
+  if (limits.monthlyBudgetUsd == null) {
+    lines.push('Orçamento mensal: sem teto configurado pela administração.');
+  } else if (limits.budgetRemainingUsd != null) {
+    lines.push(
+      `Orçamento mensal: restam US$ ${limits.budgetRemainingUsd.toFixed(2)} `
+      + `de US$ ${limits.monthlyBudgetUsd.toFixed(2)} `
+      + '(custos conhecidos visíveis para você).');
+  } else if ((limits.budgetUnknownCount ?? 0) > 0) {
+    lines.push(
+      `Orçamento mensal: teto de US$ ${limits.monthlyBudgetUsd.toFixed(2)}, `
+      + `mas há ${limits.budgetUnknownCount} uso(s) com custo desconhecido `
+      + '(sem preço configurado) — restante não calculável, e o servidor '
+      + 'bloqueia o provedor até a administração configurar os preços.');
+  } else {
+    lines.push(
+      `Orçamento mensal: teto de US$ ${limits.monthlyBudgetUsd.toFixed(2)}; `
+      + 'gasto do mês não lido agora — restante não presumido.');
+  }
+  return lines;
+}
+
+// --- Estado da indexação + plano de reindexação ----------------------------
+
+export type KnowledgeIndexStateKind =
+  | 'indexado' | 'desatualizado' | 'nao_gravado' | 'orfao';
+
+export interface KnowledgeSourceState {
+  sourceType: string;
+  sourceId: string;
+  /** Título só quando a pessoa pode ver a fonte (ou gerencia a base);
+   *  órfão sem acesso vira linha agregada sem título. */
+  title: string;
+  state: KnowledgeIndexStateKind;
+  derivedChunks: number;
+  persistedChunks: number;
+  /** Última gravação do retrato desta fonte (ISO) ou null. */
+  lastIndexedAt: string | null;
+  href: string;
+}
+
+const KNOWLEDGE_HREF: Record<string, string> = {
+  artigo: '/engenharia?aba=conhecimento',
+  documento: '/engenharia?aba=documentacao',
+  comunicado: '/inicio?aba=comunicados',
+};
+
+function chunkFingerprint(chunk: {
+  source_type: string; source_id: string; title: string;
+  section?: string | null; version?: string | null; content: string;
+  required_permission?: string | null; subsystem_id?: string | null;
+}): string {
+  return [
+    chunk.source_type, chunk.source_id, chunk.title,
+    chunk.section ?? '', chunk.version ?? '', chunk.content,
+    chunk.required_permission ?? '', chunk.subsystem_id ?? '',
+  ].join('\u0000');
+}
+
+/** Estado por fonte comparando o índice derivado (publicado + permissão
+ *  de quem olha, calculado na hora) com o retrato gravado
+ *  (ai_knowledge_chunks visível pela RLS). Órfão = retrato cuja fonte
+ *  despublicou/excluiu/mudou de permissão: não é recuperado (busca
+ *  derivada e embeddings revalidam a fonte) e deve sair na reindexação. */
+export function knowledgeSourceStates(
+  data: HubData, actor: CaliActor,
+  persisted: AiKnowledgeChunk[] = data.ai_knowledge_chunks,
+): KnowledgeSourceState[] {
+  const derived = buildKnowledgeIndex(data, actor);
+  const bySource = new Map<string, {
+    derived: AiKnowledgeChunk[]; persisted: AiKnowledgeChunk[];
+  }>();
+  const slot = (type: string, id: string) => {
+    const key = `${type}:${id}`;
+    if (!bySource.has(key)) bySource.set(key, { derived: [], persisted: [] });
+    return bySource.get(key)!;
+  };
+  for (const chunk of derived) slot(chunk.source_type, chunk.source_id).derived.push(chunk);
+  for (const chunk of persisted) {
+    // Trecho cuja permissão a pessoa não tem nem entra no estado: quem
+    // não vê a fonte não descobre título/contagem dela por aqui.
+    if (chunk.required_permission
+      && !actor.has(chunk.required_permission as Permission)) continue;
+    slot(chunk.source_type, chunk.source_id).persisted.push(chunk);
+  }
+  const canManage = actor.has('ai.manage_knowledge');
+  const states: KnowledgeSourceState[] = [];
+  let hiddenOrphans = 0;
+  for (const [key, group] of bySource) {
+    const sep = key.indexOf(':');
+    const sourceType = key.slice(0, sep);
+    const sourceId = key.slice(sep + 1);
+    const lastIndexedAt = group.persisted
+      .map((c) => c.updated_at ?? c.created_at)
+      .filter(Boolean).sort().at(-1) ?? null;
+    if (!group.derived.length) {
+      // Órfão: título só para quem gerencia a base (precisa limpar);
+      // para os demais, contagem agregada sem identificar a fonte.
+      if (!canManage) { hiddenOrphans += group.persisted.length; continue; }
+      states.push({
+        sourceType, sourceId,
+        title: group.persisted[0]?.title ?? '(fonte removida)',
+        state: 'orfao',
+        derivedChunks: 0,
+        persistedChunks: group.persisted.length,
+        lastIndexedAt,
+        href: KNOWLEDGE_HREF[sourceType] ?? '/cali?aba=base-indexada',
+      });
+      continue;
+    }
+    const derivedPrints = group.derived.map(chunkFingerprint).sort();
+    const persistedPrints = group.persisted.map(chunkFingerprint).sort();
+    const state: KnowledgeIndexStateKind = !group.persisted.length
+      ? 'nao_gravado'
+      : JSON.stringify(derivedPrints) === JSON.stringify(persistedPrints)
+        ? 'indexado' : 'desatualizado';
+    states.push({
+      sourceType, sourceId,
+      title: group.derived[0].title,
+      state,
+      derivedChunks: group.derived.length,
+      persistedChunks: group.persisted.length,
+      lastIndexedAt,
+      href: KNOWLEDGE_HREF[sourceType] ?? '/cali?aba=base-indexada',
+    });
+  }
+  if (hiddenOrphans > 0) {
+    states.push({
+      sourceType: 'orfao', sourceId: '',
+      title: `${hiddenOrphans} trecho(s) órfão(s) de fonte despublicada/removida `
+        + '(não recuperados; a limpeza é de quem gerencia a base)',
+      state: 'orfao', derivedChunks: 0, persistedChunks: hiddenOrphans,
+      lastIndexedAt: null, href: '/cali?aba=base-indexada',
+    });
+  }
+  const order: Record<KnowledgeIndexStateKind, number> = {
+    orfao: 0, desatualizado: 1, nao_gravado: 2, indexado: 3,
+  };
+  return states.sort((a, b) =>
+    order[a.state] - order[b.state] || a.title.localeCompare(b.title));
+}
+
+export interface KnowledgeReindexPlan {
+  toCreate: AiKnowledgeChunk[];
+  toDeleteIds: string[];
+  unchanged: number;
+  /** Trechos gravados que este ator não pode apagar (permissão da fonte
+   *  que ele não tem): preservados, nunca apagados no escuro. */
+  preserved: number;
+}
+
+/** Plano de reindexação por diferença (manual ou automática ao abrir a
+ *  base): cria só o que falta, apaga só órfão/desatualizado que o ator
+ *  enxerga, preserva o resto. Publicar/despublicar muda o derivado na
+ *  hora; o retrato converge neste plano (e a migration 0024 apaga o
+ *  trecho no banco no ato da despublicação/edição da fonte). */
+export function planKnowledgeReindex(
+  derived: AiKnowledgeChunk[], persisted: AiKnowledgeChunk[],
+  actor: CaliActor,
+): KnowledgeReindexPlan {
+  const persistedByPrint = new Map<string, AiKnowledgeChunk[]>();
+  for (const chunk of persisted) {
+    const print = chunkFingerprint(chunk);
+    persistedByPrint.set(print, [...(persistedByPrint.get(print) ?? []), chunk]);
+  }
+  const toCreate: AiKnowledgeChunk[] = [];
+  const keptIds = new Set<string>();
+  let unchanged = 0;
+  for (const chunk of derived) {
+    const match = (persistedByPrint.get(chunkFingerprint(chunk)) ?? [])
+      .find((c) => !keptIds.has(c.id));
+    if (match) { keptIds.add(match.id); unchanged += 1; }
+    else toCreate.push(chunk);
+  }
+  const toDeleteIds: string[] = [];
+  let preserved = 0;
+  for (const chunk of persisted) {
+    if (keptIds.has(chunk.id)) continue;
+    if (chunk.required_permission
+      && !actor.has(chunk.required_permission as Permission)) {
+      preserved += 1;
+      continue;
+    }
+    toDeleteIds.push(chunk.id);
+  }
+  return { toCreate, toDeleteIds, unchanged, preserved };
+}
+
+// --- Sugestões contextuais por tela ----------------------------------------
+
+export interface ContextualSuggestion {
+  question: string;
+  specialty: AiSpecialty;
+  permission?: Permission;
+}
+
+const MODULE_SUGGESTIONS: Record<string, ContextualSuggestion[]> = {
+  inicio: [
+    { question: 'O que está atrasado ou bloqueado na equipe?', specialty: 'gestao', permission: 'projects.view' },
+    { question: 'Quais são minhas atividades e prazos?', specialty: 'geral', permission: 'projects.view' },
+    { question: 'Quais comunicados recentes eu preciso ver?', specialty: 'geral', permission: 'announcements.view' },
+    { question: 'Quais são os próximos eventos e reuniões?', specialty: 'geral', permission: 'calendar.view' },
+    { question: 'Quando é a próxima competição cadastrada?', specialty: 'competicao', permission: 'competitions.view' },
+  ],
+  projetos: [
+    { question: 'Como está o progresso dos projetos?', specialty: 'gestao', permission: 'projects.view' },
+    { question: 'Quais atividades estão atrasadas?', specialty: 'gestao', permission: 'projects.view' },
+    { question: 'Quais atividades estão bloqueadas e por quê?', specialty: 'gestao', permission: 'projects.view' },
+    { question: 'Quais são minhas atividades e prazos?', specialty: 'gestao', permission: 'projects.view' },
+    { question: 'Quais são os gargalos do mapa de dependências?', specialty: 'dados', permission: 'engineering.view' },
+  ],
+  estoque: [
+    { question: 'Quais itens estão abaixo do estoque mínimo?', specialty: 'engenharia', permission: 'inventory.view' },
+    { question: 'Como registro uma retirada de estoque?', specialty: 'academy', permission: 'knowledge.view' },
+    { question: 'Quais compras aguardam aprovação?', specialty: 'financeiro', permission: 'purchases.view' },
+    { question: 'Quais atividades estão bloqueadas?', specialty: 'gestao', permission: 'projects.view' },
+  ],
+  financeiro: [
+    { question: 'Como está o financeiro realizado × previsto?', specialty: 'financeiro', permission: 'finance.view' },
+    { question: 'Quais compras aguardam aprovação?', specialty: 'financeiro', permission: 'purchases.view' },
+    { question: 'Quais itens estão abaixo do estoque mínimo?', specialty: 'engenharia', permission: 'inventory.view' },
+  ],
+  documentacao: [
+    { question: 'Quais documentos estão em revisão?', specialty: 'engenharia', permission: 'engineering.view' },
+    { question: 'Quais documentos estão cadastrados e em qual versão?', specialty: 'engenharia', permission: 'engineering.view' },
+    { question: 'Como registro uma retirada de estoque?', specialty: 'academy', permission: 'knowledge.view' },
+    { question: 'Quais são os gargalos do mapa de dependências?', specialty: 'dados', permission: 'engineering.view' },
+  ],
+  mapa: [
+    { question: 'Quais são os gargalos do mapa de dependências?', specialty: 'dados', permission: 'engineering.view' },
+    { question: 'Qual é o caminho crítico cadastrado?', specialty: 'dados', permission: 'engineering.view' },
+    { question: 'Quais atividades estão bloqueadas?', specialty: 'gestao', permission: 'projects.view' },
+  ],
+  competicoes: [
+    { question: 'Quando é a próxima competição cadastrada?', specialty: 'competicao', permission: 'competitions.view' },
+    { question: 'Quais atividades estão atrasadas?', specialty: 'gestao', permission: 'projects.view' },
+    { question: 'Quais são os próximos eventos e reuniões?', specialty: 'competicao', permission: 'calendar.view' },
+  ],
+  equipe: [
+    { question: 'Quem lidera cada subsistema?', specialty: 'geral', permission: 'members.view_directory' },
+    { question: 'Quais são os próximos eventos e reuniões?', specialty: 'geral', permission: 'calendar.view' },
+    { question: 'Quais comunicados recentes eu preciso ver?', specialty: 'geral', permission: 'announcements.view' },
+  ],
+  ideias: [
+    { question: 'Quais ideias do RIC aguardam adoção?', specialty: 'inovacao', permission: 'dashboard.view' },
+    { question: 'Quais atividades estão bloqueadas?', specialty: 'gestao', permission: 'projects.view' },
+  ],
+  conhecimento: [
+    { question: 'Como registro uma retirada de estoque?', specialty: 'academy', permission: 'knowledge.view' },
+    { question: 'Quais documentos estão em revisão?', specialty: 'engenharia', permission: 'engineering.view' },
+  ],
+};
+
+/** Rótulo de tela ou pathname -> chave de módulo das sugestões. Só texto
+ *  genérico da tela; nenhum dado de registro entra na sugestão. */
+export function caliModuleKey(hint: string | null | undefined): string | null {
+  if (!hint) return null;
+  const h = normalizeText(hint);
+  const rules: [string, RegExp][] = [
+    ['financeiro', /(financeir|compras)/],
+    ['estoque', /(estoque|oficina)/],
+    ['mapa', /(mapa|dependencia)/],
+    ['documentacao', /(document|engenharia|conhecimento|academy|base indexada|prototipo)/],
+    ['competicoes', /(competica|temporada)/],
+    ['projetos', /(projeto|cronograma|atividade|minha area|meu subsistema)/],
+    ['ideias', /(ideia|ric)/],
+    ['equipe', /(equipe|membro|subsistema)/],
+    ['inicio', /(dashboard|inicio|calendario|comunicado)/],
+  ];
+  for (const [key, re] of rules) if (re.test(h)) return key;
+  return null;
+}
+
+/** Sugestões reais da tela, filtradas pela permissão de quem pergunta:
+ *  sugestão financeira não aparece para quem não tem finance.view, e
+ *  nenhuma pergunta carrega nome/valor de registro. */
+export function contextualSuggestions(
+  hint: string | null | undefined, actor: CaliActor, limit = 5,
+): ContextualSuggestion[] {
+  const key = caliModuleKey(hint);
+  if (!key) return [];
+  return (MODULE_SUGGESTIONS[key] ?? [])
+    .filter((s) => !s.permission || actor.has(s.permission))
+    .slice(0, limit);
 }

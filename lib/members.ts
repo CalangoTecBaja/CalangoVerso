@@ -13,9 +13,10 @@
 import {
   ROLE_LABELS,
   type AllergyStatus, type BloodType, type CompletenessStatus, type Member,
-  type MemberCompleteness, type MemberEmergencyContact, type MemberHealthData,
-  type MemberPersonalData, type Permission, type RoleSlug, type Season,
-  type SensitiveCategory, type Subsystem,
+  type MemberCompleteness, type MemberDataRequest, type MemberEmergencyContact,
+  type MemberHealthData, type MemberPersonalData, type Permission,
+  type RoleSlug, type Season, type SensitiveAccessLog, type SensitiveCategory,
+  type Subsystem,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -861,3 +862,234 @@ export function buildExport(
     omitted,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Solicitações de dados do titular (LGPD, migration 0023): correção,
+// exclusão e atualização de cadastro. Fluxo completo e auditável:
+//   titular (ou gestão, p/ atualização) solicita → responsável trata
+//   (aberta → em_analise) → decisão registrada (atendida/recusada, com
+//   justificativa, autor e data) → titular vê o desfecho no próprio perfil.
+// Nada é apagado pela solicitação: exclusão atendida registra a DECISÃO;
+// a remoção em si é ato separado, posterior e também registrado. Solicitação
+// decidida é imutável (trigger no banco; aqui é o espelho puro da regra).
+// ---------------------------------------------------------------------------
+
+export type DataRequestKind = MemberDataRequest['kind'];
+/** 'em_analise' entra na 0023; lib/types.ts ainda declara o trio antigo. */
+export type DataRequestStatus = MemberDataRequest['status'] | 'em_analise';
+
+export interface MemberDataRequestDetail extends Omit<MemberDataRequest, 'status'> {
+  status: DataRequestStatus;
+  /** Justificativa da decisão (0023) — nunca contém o valor do dado. */
+  decision_note?: string;
+  decided_by?: string;
+  decided_at?: string;
+}
+
+export const DATA_REQUEST_KIND_LABELS: Record<DataRequestKind, string> = {
+  atualizacao: 'Atualização de cadastro',
+  correcao: 'Correção de dados',
+  exclusao: 'Exclusão de dados',
+};
+
+export const DATA_REQUEST_STATUS_LABELS: Record<DataRequestStatus, string> = {
+  aberta: 'Aberta',
+  em_analise: 'Em análise',
+  atendida: 'Atendida',
+  recusada: 'Recusada',
+};
+
+export function isDataRequestOpen(status: DataRequestStatus): boolean {
+  return status === 'aberta' || status === 'em_analise';
+}
+
+export interface DataRequestActor {
+  id?: string;
+  /** members.manage (Administrador, Capitania, Gerente). */
+  canManage: boolean;
+  /** Cargo capitania: guardiã dos dados sensíveis; decide exclusão. */
+  isCapitania: boolean;
+}
+
+/**
+ * Transições permitidas (espelho do trigger da 0023):
+ * - decidida (atendida/recusada) não muda mais;
+ * - aberta → em_analise → atendida/recusada (ou aberta → decisão direta);
+ * - o titular só conclui a PRÓPRIA solicitação de atualização (depois de
+ *   atualizar o cadastro) — nunca decide a própria correção/exclusão;
+ * - decisão de exclusão é só da Capitania (nem Administrador/Gerente);
+ * - demais tratativas exigem members.manage.
+ */
+export function canTransitionDataRequest(
+  req: Pick<MemberDataRequestDetail, 'member_id' | 'kind' | 'status'>,
+  next: DataRequestStatus,
+  actor: DataRequestActor,
+): boolean {
+  if (!isDataRequestOpen(req.status)) return false;
+  if (next === 'aberta' || next === req.status) return false;
+  const isSelf = Boolean(actor.id) && actor.id === req.member_id;
+  if (isSelf && !actor.canManage) {
+    return req.kind === 'atualizacao' && next === 'atendida';
+  }
+  if (!actor.canManage) return false;
+  if (req.kind === 'exclusao' && next !== 'em_analise' && !actor.isCapitania) {
+    return false;
+  }
+  return true;
+}
+
+/** Decisão sem justificativa não existe: retorna o erro ou null. */
+export function validateDataRequestDecision(
+  req: Pick<MemberDataRequestDetail, 'member_id' | 'kind' | 'status'>,
+  next: DataRequestStatus,
+  decisionNote: string,
+  actor: DataRequestActor,
+): string | null {
+  if (!canTransitionDataRequest(req, next, actor)) {
+    return 'Transição não permitida para o seu papel nesta solicitação.';
+  }
+  const isSelf = Boolean(actor.id) && actor.id === req.member_id;
+  // Conclusão de atualização pelo próprio titular dispensa justificativa
+  // (a UI grava a nota padrão); toda decisão da gestão exige justificativa.
+  if (next !== 'em_analise' && !isSelf && !decisionNote.trim()) {
+    return 'Registre a justificativa da decisão (sem incluir o valor de nenhum dado).';
+  }
+  return null;
+}
+
+/** Fila de tratativa: abertas primeiro (mais antigas antes), decididas por
+ *  último (mais recentes antes). */
+export function sortDataRequests<T extends MemberDataRequestDetail>(
+  requests: T[],
+): T[] {
+  return [...requests].sort((a, b) => {
+    const openA = isDataRequestOpen(a.status);
+    const openB = isDataRequestOpen(b.status);
+    if (openA !== openB) return openA ? -1 : 1;
+    return openA
+      ? a.created_at.localeCompare(b.created_at)
+      : b.created_at.localeCompare(a.created_at);
+  });
+}
+
+/**
+ * Patch de tratativa no formato da 0023. lib/types.ts (arquivo compartilhado)
+ * ainda não declara em_analise/decision_*; o cast fica concentrado aqui em
+ * vez de espalhado pela UI.
+ */
+export function dataRequestPatch(patch: {
+  status: DataRequestStatus;
+  decision_note?: string;
+  decided_by?: string;
+  decided_at?: string;
+}): Partial<MemberDataRequest> {
+  return patch as Partial<MemberDataRequest>;
+}
+
+// ---------------------------------------------------------------------------
+// Política de privacidade declarada (0023): finalidade, retenção e base
+// legal VISÍVEIS para a equipe e configuráveis só pela Capitania. O texto
+// padrão NÃO inventa base legal nem prazo: declara "a definir" até a equipe
+// decidir (pendência de Marcelo/equipe). Sem base/prazo definidos, a tela
+// diz isso em vez de fingir conformidade.
+// ---------------------------------------------------------------------------
+
+export interface MemberPrivacyPolicy {
+  purpose_text: string;
+  retention_text: string;
+  legal_basis_text: string;
+  updated_by?: string;
+  updated_at?: string;
+}
+
+export const DEFAULT_PRIVACY_POLICY: MemberPrivacyPolicy = {
+  purpose_text:
+    'Gestão interna da equipe e segurança em oficina, viagem e competição: '
+    + 'identificação, contato, e — só com permissão própria — documentos, '
+    + 'saúde autodeclarada e contato de emergência.',
+  retention_text:
+    'Prazo de retenção ainda não definido pela equipe. Até a definição, '
+    + 'nenhum dado é apagado automaticamente e toda exclusão exige decisão '
+    + 'registrada da Capitania.',
+  legal_basis_text:
+    'Base legal ainda não definida pela equipe (a registrar aqui após a '
+    + 'decisão, sem presumir enquadramento).',
+};
+
+/** true quando retenção/base legal ainda são o texto "a definir". */
+export function privacyPolicyPending(policy: MemberPrivacyPolicy): boolean {
+  return /ainda não definid|a definir/i.test(
+    `${policy.retention_text} ${policy.legal_basis_text}`);
+}
+
+export function validatePrivacyPolicy(policy: MemberPrivacyPolicy): string | null {
+  for (const [label, value] of [
+    ['Finalidade', policy.purpose_text],
+    ['Retenção', policy.retention_text],
+    ['Base legal', policy.legal_basis_text],
+  ] as const) {
+    if (!value.trim()) return `${label} não pode ficar vazia (declare "a definir" se ainda não houver decisão).`;
+    if (value.trim().length > 2000) return `${label} acima de 2000 caracteres.`;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Auditoria de exportação: quem exportou o quê/quando. O log nunca guarda o
+// valor exportado; a finalidade gravada já nomeia campos sensíveis, escopo e
+// nº de registros (ExportMembersModal). Exportação geral tem alvo nulo —
+// por isso ela só aparece nesta lista, não no perfil de uma pessoa.
+// ---------------------------------------------------------------------------
+
+export function exportAuditEntries(
+  logs: SensitiveAccessLog[],
+): SensitiveAccessLog[] {
+  return logs
+    .filter((l) => l.action === 'exportacao' || l.category === 'exportacao')
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+export const SENSITIVE_CATEGORY_LABELS: Record<SensitiveCategory, string> = {
+  dados_pessoais: 'Dados pessoais',
+  saude: 'Saúde',
+  emergencia: 'Emergência',
+  exportacao: 'Exportação',
+};
+
+export const SENSITIVE_ACTION_LABELS: Record<SensitiveAccessLog['action'], string> = {
+  consulta: 'Consulta',
+  revelacao: 'Revelação',
+  criacao: 'Criação',
+  alteracao: 'Alteração',
+  exclusao: 'Exclusão',
+  exportacao: 'Exportação',
+  modo_emergencia: 'Modo emergência',
+};
+
+// ---------------------------------------------------------------------------
+// Emergência rápida: lista de escolha por nome/cargo/subsistema (só dado
+// institucional, ativos primeiro). Chegar ao contato em poucos toques NÃO
+// remove a finalidade nem o log — eles continuam antes da revelação.
+// ---------------------------------------------------------------------------
+
+export function emergencyQuickList(
+  members: Member[],
+  query: string,
+  subsystems: Subsystem[],
+): Member[] {
+  const q = query.trim().toLowerCase();
+  return members
+    .filter((m) => m.status === 'ativo')
+    .filter((m) => !q
+      || directorySearchText(m, subsystems, false).includes(q))
+    .sort((a, b) => displayName(a).localeCompare(displayName(b), 'pt-BR'));
+}
+
+/** Finalidades rápidas do modo emergência: um toque preenche, mas a escolha
+ *  continua explícita e é ela que entra no log. */
+export const EMERGENCY_PURPOSE_SUGGESTIONS = [
+  'Atendimento em competição',
+  'Mal-estar em oficina/teste',
+  'Acidente ou lesão',
+  'Contato urgente com a família',
+] as const;

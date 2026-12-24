@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import {
+  KNOWLEDGE_SOURCE_PERMISSION, isChunkSourceIndexable,
+} from '@/lib/cali';
+import {
   caliServerError, guardCaliRoute, readJsonBody,
 } from '@/lib/cali-api-guard';
 import { parseCaliEmbeddingsRequest } from '@/lib/cali-contract';
@@ -62,12 +65,61 @@ export async function POST(request: Request) {
 
   const { data: rows, error } = await guard.supabase
     .from('ai_knowledge_chunks')
-    .select('id, title, content')
+    .select('id, title, content, source_type, source_id, required_permission')
     .in('id', chunkIds);
   if (error) return caliServerError('leitura de trechos p/ embeddings', error);
   const byId = new Map((rows ?? []).map((r) => [r.id as string, r]));
-  const authorized = chunkIds.filter((id) => byId.has(id));
-  const missingChunkIds = chunkIds.filter((id) => !byId.has(id));
+
+  // Revalidação da FONTE no servidor (Fase 8): retrato gravado não basta.
+  // Trecho cuja fonte despublicou (artigo), saiu de Aprovado (documento),
+  // virou rascunho (comunicado), foi excluída, ou cuja permissão gravada
+  // é mais fraca que a da fonte / que quem busca não tem, NÃO é
+  // embeddado nem devolvido — quem não vê o documento não recebe o trecho.
+  const sourceIds = (type: string) => [...new Set((rows ?? [])
+    .filter((r) => r.source_type === type)
+    .map((r) => r.source_id as string))];
+  const [articles, documents, announcements] = await Promise.all([
+    sourceIds('artigo').length
+      ? guard.supabase.from('knowledge_articles')
+        .select('id, is_published').in('id', sourceIds('artigo'))
+      : Promise.resolve({ data: [], error: null }),
+    sourceIds('documento').length
+      ? guard.supabase.from('documents')
+        .select('id, status').in('id', sourceIds('documento'))
+      : Promise.resolve({ data: [], error: null }),
+    sourceIds('comunicado').length
+      ? guard.supabase.from('announcements')
+        .select('id, category').in('id', sourceIds('comunicado'))
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (articles.error || documents.error || announcements.error) {
+    return caliServerError('revalidação da fonte dos trechos',
+      articles.error ?? documents.error ?? announcements.error);
+  }
+  const sourceByKey = new Map<string, {
+    is_published?: boolean; status?: string; category?: string;
+  }>();
+  for (const a of articles.data ?? []) {
+    sourceByKey.set(`artigo:${a.id}`, { is_published: a.is_published });
+  }
+  for (const d of documents.data ?? []) {
+    sourceByKey.set(`documento:${d.id}`, { status: d.status });
+  }
+  for (const a of announcements.data ?? []) {
+    sourceByKey.set(`comunicado:${a.id}`, { category: a.category });
+  }
+  const authorized: string[] = [];
+  for (const id of chunkIds) {
+    const row = byId.get(id);
+    if (!row) continue;
+    const expected = KNOWLEDGE_SOURCE_PERMISSION[row.source_type as string];
+    if (!expected || row.required_permission !== expected) continue;
+    if (!(await guard.hasPermission(expected))) continue;
+    const source = sourceByKey.get(`${row.source_type}:${row.source_id}`);
+    if (!isChunkSourceIndexable(row.source_type as string, source)) continue;
+    authorized.push(id);
+  }
+  const missingChunkIds = chunkIds.filter((id) => !authorized.includes(id));
   if (!authorized.length) {
     return NextResponse.json({
       error: 'Nenhum trecho autorizado encontrado para os ids enviados '

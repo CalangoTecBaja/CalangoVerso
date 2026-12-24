@@ -10,6 +10,7 @@
  * organização institucional (grupos/ordem continuam os de lib/nav.ts).
  */
 
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -30,9 +31,31 @@ import { can } from '@/lib/permissions';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS } from '@/lib/types';
-import { CaliWidget } from './cali/cali-widget';
 import { GlobalSearch } from './global-search';
 import { EmptyState } from './ui';
+
+// Fase 10: o painel flutuante do CalangoGPT (motor local lib/cali.ts +
+// grafo + markdown) é chunk próprio, fora do First Load de toda tela
+// autenticada. Só é montado para quem tem ai.use e fora do hub /cali
+// (a mesma regra que o widget já aplicava por dentro) — quem não pode
+// usar nem baixa o chunk. Fallback acessível enquanto baixa.
+const CaliWidget = dynamic(
+  () => import('./cali/cali-widget').then((m) => m.CaliWidget),
+  {
+    ssr: false,
+    loading: () => (
+      <button
+        type="button"
+        disabled
+        aria-busy="true"
+        aria-label="Carregando CalangoGPT"
+        className="fixed bottom-20 right-3 z-40 rounded-full border border-calango/60 bg-carbon-900 px-3 py-1.5 text-xs font-bold text-calango opacity-70 shadow-lg lg:bottom-4"
+      >
+        CalangoGPT…
+      </button>
+    ),
+  },
+);
 
 export function useTheme() {
   const [dark, setDark] = useState(true);
@@ -842,7 +865,9 @@ export default function Shell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      <CaliWidget />
+      {can(currentUser, 'ai.use') && !pathname.startsWith('/cali') && (
+        <CaliWidget />
+      )}
 
       {/* Barra mobile: hubs principais + acesso aos demais (drawer) */}
       <nav

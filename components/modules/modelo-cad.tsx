@@ -23,6 +23,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CadModelInfo, CadPartSelection, CadViewerHandle, CadViewerSource,
 } from '@/components/cad/cad-viewer';
+import { CadTreePanel } from '@/components/cad/cad-tree-panel';
+import {
+  CAD_VISUAL_MODES, type CadVisualMode,
+} from '@/lib/cad-tree';
 import {
   CAD_ACCEPTED_FORMATS, CAD_DEMO_LABEL, CAD_DEMO_STL_FILENAME,
   CAD_MAX_UPLOAD_BYTES, CAD_QUALITY_PROFILES, CAD_SUBSYSTEMS,
@@ -133,6 +137,7 @@ export function ModeloCadModule() {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const [view, setView] = useState<CadView>('3d');
+  const [visualMode, setVisualMode] = useState<CadVisualMode>('solido');
   const [explode, setExplode] = useState(0);
   const [hidden, setHidden] = useState<CadGroupKey[]>([]);
   const [isolated, setIsolated] = useState<CadGroupKey | null>(null);
@@ -747,6 +752,17 @@ export function ModeloCadModule() {
                 Explodida
               </button>
             </div>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Renderização</span>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Modo visual do modelo">
+              {CAD_VISUAL_MODES.map(({ mode: option, label }) => (
+                <button key={option} type="button"
+                  aria-pressed={visualMode === option}
+                  className={visualMode === option ? btnPrimary : btnGhost}
+                  onClick={() => setVisualMode(option)}>
+                  {label}
+                </button>
+              ))}
+            </div>
             <button type="button" className={btnGhost}
               onClick={() => viewerRef.current?.resetView()}>
               <RotateCcw size={15} /> Recentralizar
@@ -792,6 +808,8 @@ export function ModeloCadModule() {
             explode={explode}
             hidden={hidden}
             isolated={isolated}
+            visualMode={visualMode}
+            selectedComponentId={selected?.componentId ?? null}
             onSelect={onSelect}
             onModelInfo={onModelInfo}
             onError={onViewerError}
@@ -1049,6 +1067,22 @@ export function ModeloCadModule() {
             )}
           </SectionBlock>
         </div>
+      </div>
+
+      <div className="mt-4">
+        <CadTreePanel
+          components={modelInfo?.components ?? null}
+          selected={selected}
+          onSelect={onSelect}
+          unit={previewVersion.unit}
+          modelVersionId={previewVersion.id}
+          modelKind={previewVersion.kind}
+          mode={mode}
+          canManage={canManage}
+          currentUserId={currentUser?.id ?? null}
+          data={data}
+          toast={toast}
+        />
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">

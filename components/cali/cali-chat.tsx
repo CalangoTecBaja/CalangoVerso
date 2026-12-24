@@ -33,8 +33,8 @@ import type {
 import { btnGhost, btnPrimary, cardCls, inputCls, labelCls, Modal } from '../ui';
 import { CompactEmpty } from '../modules/shared';
 import {
-  CaliCards, CaliCitations, CaliMascot, CaliModeBadge, useCaliStatus,
-  type MascotState,
+  CaliCards, CaliCitations, CaliLimitsStrip, CaliMascot, CaliModeBadge,
+  useCaliStatus, type MascotState,
 } from './cali-shared';
 import { CaliMarkdown } from './markdown';
 
@@ -67,7 +67,7 @@ export function CaliChat({
     data, currentUser, mode, addRecord, addRecordReturning, updateRecord,
     removeRecord, toast, refresh,
   } = useHub();
-  const status = useCaliStatus();
+  const { status, refresh: refreshStatus } = useCaliStatus();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
 
   const [specialty, setSpecialty] = useState<AiSpecialty>(
@@ -116,7 +116,18 @@ export function CaliChat({
   [data.ai_messages, conversationId]);
 
   const recent = myConversations.slice(0, 5);
-  const suggestions = useMemo(() => suggestionsFor(actor), [actor]);
+  // Sugestões da tela/contexto de origem primeiro (ex.: veio de Estoque),
+  // filtradas pela permissão; sem contexto conhecido, as do cargo.
+  const contextHint = contextRefs
+    .map((r) => r.label).find((label) => label && label !== 'Geral');
+  const suggestions = useMemo(
+    () => suggestionsFor(actor, contextHint), [actor, contextHint]);
+  const messagesToday = useMemo(() => {
+    const today = new Date().toDateString();
+    return data.ai_messages.filter((m) =>
+      m.owner_id === currentUser?.id && m.role === 'user'
+      && new Date(m.created_at).toDateString() === today).length;
+  }, [data.ai_messages, currentUser]);
 
   useEffect(() => {
     const t = setTimeout(() => setMascot((m) => (m === 'greeting' ? 'idle' : m)), 2600);
@@ -186,6 +197,7 @@ export function CaliChat({
     let providerName: string | undefined;
     let modelName: string | undefined;
     const citations: AiCitation[] = [...local.citations];
+    let serverSourcesOk = false;
     const cards: AiCard[] = [...local.cards];
 
     // Pesquisa externa: com provedor, o servidor busca e delimita as
@@ -256,6 +268,25 @@ export function CaliChat({
         }
         providerName = res.headers.get('x-cali-provider') ?? status.provider;
         modelName = res.headers.get('x-cali-model') ?? status.model;
+        // Fontes/ferramentas reais do servidor substituem as locais:
+        // a citação exibida é a do registro que o servidor consultou
+        // com a RLS de quem perguntou, numerada para o [n] do texto.
+        const serverCitations = res.headers.get('x-cali-citations');
+        if (serverCitations) {
+          try {
+            const parsed = JSON.parse(
+              decodeURIComponent(serverCitations)) as AiCitation[];
+            if (Array.isArray(parsed)) {
+              citations.length = 0;
+              citations.push(...parsed);
+              serverSourcesOk = true;
+            }
+          } catch { /* mantém as locais e declara abaixo */ }
+        }
+        const serverTools = res.headers.get('x-cali-tools');
+        if (serverTools !== null) {
+          local.toolsUsed = serverTools ? serverTools.split(',') : [];
+        }
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let streamed = '';
@@ -268,6 +299,16 @@ export function CaliChat({
         if (streamed.trim()) {
           answerText = streamed;
           answerMode = 'provedor';
+          if (!serverSourcesOk) {
+            answerText += '\n\n> As fontes consultadas no servidor não '
+              + 'vieram nesta resposta; as citações abaixo são das '
+              + 'ferramentas locais equivalentes — confira nos registros.';
+          }
+          if (res.headers.get('x-cali-internal-context') === 'nao-incluido') {
+            answerText += '\n\n> Contexto interno não incluído nesta '
+              + 'resposta (sem ai.use_internal_tools ou demonstração sem '
+              + 'sessão): nenhum registro interno foi consultado pelo provedor.';
+          }
         }
       } catch (err) {
         if ((err as Error).name === 'AbortError') {
@@ -294,6 +335,7 @@ export function CaliChat({
     // Uso/auditoria desta consulta foram gravados pelo servidor na rota
     // (provedor/busca) — o cliente não insere ai_usage_records/ai_audit_logs.
     if (mode === 'supabase') void refresh();
+    refreshStatus(); // limites restantes relidos após o uso
     setAttachment(null);
     setBusy(false);
     setMascot((m) => (m === 'warning' ? m : 'success'));
@@ -471,8 +513,18 @@ export function CaliChat({
   }
 
   function exportConversation() {
-    const md = `# Conversa com o CalangoGPT\n\n${messages.map((m) =>
-      `## ${m.role === 'user' ? 'Você' : 'CalangoGPT'} (${m.mode ?? 'local'})\n\n${m.content}`).join('\n\n')}\n`;
+    const md = `# Conversa com o CalangoGPT\n\n${messages.map((m) => {
+      const cites = parseJson<AiCitation[]>(m.citations, []);
+      const fontes = cites.length
+        ? `\n\nFontes consultadas:\n${cites.map((c, i) =>
+          `${i + 1}. ${c.label}${c.href ? ` — ${c.href}` : ''}`).join('\n')}`
+        : '';
+      const modo = m.role === 'user' ? 'você'
+        : m.mode === 'provedor'
+          ? `provedor ${m.provider ?? '(nome não registrado)'} · ${m.model ?? ''}`
+          : 'modo local';
+      return `## ${m.role === 'user' ? 'Você' : 'CalangoGPT'} (${modo})\n\n${m.content}${fontes}`;
+    }).join('\n\n')}\n`;
     const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
     const a = document.createElement('a');
     a.href = url;
@@ -611,6 +663,31 @@ export function CaliChat({
               {EXTERNAL_PROCESSING_NOTICE}
             </p>
           )}
+          <p className="mt-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {status == null
+              ? 'Verificando o modo no servidor… até confirmar, nenhuma '
+                + 'resposta é presumida de provedor.'
+              : status.mode === 'local'
+                ? 'Nesta conversa: modo local identificado — respostas '
+                  + 'determinísticas das ferramentas internas, sem provedor '
+                  + 'e com custo zero. Cada afirmação cita o registro [n].'
+                : useProvider
+                  ? `Nesta conversa: provedor ${status.provider ?? ''} · `
+                    + `${status.model ?? ''} (processamento externo declarado `
+                    + 'acima), com fontes [n] dos registros consultados no '
+                    + 'servidor. Se o provedor falhar, a resposta local é '
+                    + 'identificada como local.'
+                  : 'Nesta conversa: modo local por sua escolha (provedor '
+                    + 'configurado, mas desligado acima) — custo zero e '
+                    + 'nenhum dado sai do Calangoverso.'}
+          </p>
+          <div className="mt-2">
+            <CaliLimitsStrip
+              status={status}
+              messagesToday={messagesToday}
+              dailyMessageLimit={dailyLimit}
+            />
+          </div>
 
           {!conversationId && (
             <div className="mt-4">
@@ -978,7 +1055,12 @@ export function CaliChat({
                 <Download size={13} /> Exportar conversa (Markdown)
               </button>
             )}
-            <span className="break-words">Limite diário: {dailyLimit} mensagens · anexo até {CALI_LIMITS.maxAttachmentChars} caracteres</span>
+            <span className="break-words">
+              Anexo até {CALI_LIMITS.maxAttachmentChars} caracteres ·{' '}
+              {status?.mode === 'provedor' && useProvider
+                ? 'próxima resposta: provedor'
+                : 'próxima resposta: modo local'}
+            </span>
           </div>
         </div>
       </section>
@@ -1029,13 +1111,14 @@ function MessageBubble({
           <span className={message.mode === 'provedor'
             ? 'text-emerald-600 dark:text-emerald-300' : 'text-yellow-800 dark:text-calango'}>
             {message.mode === 'provedor'
-              ? `provedor ${message.provider ?? ''} · ${message.model ?? ''}`
-              : 'modo local'}
+              ? `provedor ${message.provider ?? '(nome não registrado)'}`
+                + `${message.model ? ` · ${message.model}` : ''}`
+              : 'modo local · sem provedor · custo zero'}
           </span>
         )}
         {tools.length > 0 && <span className="min-w-0 break-all">ferramentas: {tools.join(', ')}</span>}
       </header>
-      <CaliMarkdown text={message.content} />
+      <CaliMarkdown text={message.content} citations={citations} />
       {!isUser && <CaliCards cards={cards} />}
       {!isUser && <CaliCitations citations={citations} />}
       {!isUser && (

@@ -105,12 +105,19 @@ await check('0018: get_member_sensitive loga antes de devolver, sem revogar sele
   assert.ok(!/revoke select on public\.member_(personal|health)/.test(mig));
 });
 
-await check('baseline: cabeçalho 0001-0019 e anexos verbatim 0018+0019', async () => {
-  has(baseline, 'Consolidação ORDENADA das migrations 0001-0019');
+await check('baseline: cabeçalho de consolidação e anexos verbatim 0018+0019+0024', async () => {
+  // Faixa do cabeçalho avança com as frentes (0020+); o que não muda é
+  // a consolidação ordenada e os anexos verbatim conferidos abaixo.
+  assert.match(baseline, /Consolidação ORDENADA das migrations 0001-00\d\d/);
   has(baseline, '-- ===== 0018_seguranca_rls.sql =====');
   const mig19 = read('supabase/migrations/0019_cad_unidade.sql');
+  const mig24 = read('supabase/migrations/0024_calangogpt_base_conhecimento.sql');
   assert.ok(baseline.includes(mig), 'baseline deve conter a 0018 verbatim');
-  assert.ok(baseline.endsWith(mig19), 'baseline deve terminar com a 0019 verbatim');
+  assert.ok(baseline.includes(mig19), 'baseline deve conter a 0019 verbatim');
+  // 0024 (CalangoGPT, Fase 8) anexada ao fim; 0020-0023 são de outras
+  // frentes e entram na consolidação do integrador, na ordem.
+  has(baseline, '-- ===== 0024_calangogpt_base_conhecimento.sql =====');
+  assert.ok(baseline.includes(mig24), 'baseline deve conter a 0024 verbatim');
 });
 
 await check('cabeçalhos: CSP/HSTS/XFO/nosniff/referrer/permissions, sem powered-by', async () => {
@@ -142,7 +149,7 @@ await check('fail-fast: produção sem Supabase não serve demo', () => {
 
 await check('store: sensíveis fora da carga inicial, só própria linha', () => {
   has(store, 'LAZY_SENSITIVE_COLLECTIONS');
-  has(store, '.filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection))');
+  has(store, '.filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection)');
   has(store, ".eq('member_id', uidAuth)");
   has(store, 'loadSensitiveCollections');
 });

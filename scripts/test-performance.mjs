@@ -1,0 +1,267 @@
+// Fase 10 — modularização/performance/PWA: lógica pura e invariantes.
+// 1) Coleções preguiçosas: só sai da carga inicial o que nenhuma
+//    superfície sempre presente lê (dashboard, busca Ctrl+K, badges,
+//    painel rápido do CalangoGPT); mapa hub+aba -> coleções exato.
+// 2) Guarda de memória do store (lib/cali-guard.ts) equivalente à do
+//    CalangoGPT (lib/cali.ts canApproveMemory), caso a caso.
+// 3) Service worker: só manifest/ícones/logo em cache, sem skipWaiting
+//    na instalação, versão sanitizada; aviso só com waiting+controller.
+// 4) Invariantes estáticas do split: store sem import estático de
+//    lib/cali/demo-data, widget/mapa/CAD/CalangoGPT dinâmicos com
+//    fallback acessível, casca do hub buscando coleção da aba.
+// Sem navegador, sem Supabase. Uso: npm run test:performance
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = mkdtempSync(join(tmpdir(), 'performance-test-'));
+const read = (rel) => readFileSync(join(root, rel), 'utf8');
+
+async function loadTs(relPath, outName) {
+  let source = read(relPath);
+  for (const mod of ['format', 'graph', 'members', 'permissions', 'projects',
+    'schedule', 'types', 'ric', 'cali', 'cali-guard', 'lazy-collections',
+    'pwa']) {
+    source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
+  }
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  const out = join(tmp, outName);
+  writeFileSync(out, outputText);
+  return import(pathToFileURL(out).href);
+}
+
+await loadTs('lib/types.ts', 'types.mjs');
+await loadTs('lib/format.ts', 'format.mjs');
+await loadTs('lib/schedule.ts', 'schedule.mjs');
+await loadTs('lib/projects.ts', 'projects.mjs');
+await loadTs('lib/members.ts', 'members.mjs');
+await loadTs('lib/permissions.ts', 'permissions.mjs');
+await loadTs('lib/graph.ts', 'graph.mjs');
+const cali = await loadTs('lib/cali.ts', 'cali.mjs');
+const guard = await loadTs('lib/cali-guard.ts', 'cali-guard.mjs');
+const lazy = await loadTs('lib/lazy-collections.ts', 'lazy-collections.mjs');
+const pwa = await loadTs('lib/pwa.ts', 'pwa.mjs');
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+// --- 1) coleções preguiçosas -------------------------------------------
+check('preguiçosas são exatamente as 19 de módulo', () => {
+  assert.deepEqual([...lazy.LAZY_COLLECTIONS].sort(), [
+    'ai_action_runs', 'ai_audit_logs', 'ai_conversations',
+    'ai_drafts', 'ai_knowledge_chunks', 'ai_memories', 'ai_messages',
+    'ai_settings', 'ai_usage_records', 'driver_records',
+    'graph_node_positions', 'graph_views', 'idea_votes',
+    'impact_simulations', 'recruitment_processes', 'sponsors',
+    'task_comments', 'task_links', 'tools',
+  ]);
+});
+
+check('dashboard/busca/badges/widget nunca ficam sem coleção', () => {
+  // União do que lib/dashboard.ts, components/global-search.tsx,
+  // badges/cabeçalho do shell e answerLocal (lib/cali.ts) leem.
+  const alwaysPresent = [
+    'announcements', 'candidates', 'competitions', 'documents',
+    'entity_relationships', 'events', 'financial_transactions',
+    'ideas', 'inventory_items', 'inventory_transactions',
+    'knowledge_articles', 'member_completeness', 'member_data_requests',
+    'member_history', 'members', 'nonconformities', 'notifications',
+    'projects', 'prototypes', 'purchase_requests', 'reminders',
+    'seasons', 'subsystems', 'task_checklist_items', 'task_dependencies',
+    'task_history', 'tasks', 'validation_records',
+  ];
+  for (const c of alwaysPresent) {
+    assert.equal(lazy.isLazyCollection(c), false, `${c} não pode ser preguiçosa`);
+  }
+  // Sensível tem carga própria auditada (0018), fora desta lista.
+  for (const c of ['member_personal_data', 'member_health_data',
+    'member_emergency_contacts', 'sensitive_access_logs']) {
+    assert.equal(lazy.isLazyCollection(c), false, `${c} é do fluxo sensível`);
+  }
+});
+
+check('mapa hub+aba -> coleções', () => {
+  const eq = (hub, tab, path, expected) =>
+    assert.deepEqual(lazy.collectionsForHub(hub, tab, path), expected,
+      `${hub}/${tab}`);
+  eq('projetos', 'projetos', '/projetos', ['task_comments', 'task_links']);
+  eq('projetos', 'projetos', '/projetos/abc', ['task_comments', 'task_links']);
+  eq('ideias', 'ideias', '/ideias', ['idea_votes']);
+  eq('cali', 'conversa', '/cali',
+    ['ai_conversations', 'ai_messages', 'ai_action_runs', 'ai_settings']);
+  eq('cali', 'memoria', '/cali', ['ai_memories']);
+  eq('cali', 'rascunhos', '/cali', ['ai_drafts']);
+  eq('cali', 'base-indexada', '/cali', ['ai_knowledge_chunks']);
+  eq('cali', 'controle', '/cali',
+    ['ai_settings', 'ai_audit_logs', 'ai_usage_records',
+      'ai_memories', 'ai_knowledge_chunks']);
+  eq('engenharia', 'mapa-dependencias', '/engenharia',
+    ['graph_views', 'graph_node_positions', 'impact_simulations']);
+  eq('engenharia', 'documentacao', '/engenharia', []);
+  eq('engenharia', 'modelo-cad', '/engenharia', []);
+  eq('oficina-estoque', 'oficina', '/oficina-e-estoque', ['tools']);
+  eq('oficina-estoque', 'ferramentas', '/oficina-e-estoque', ['tools']);
+  eq('oficina-estoque', 'estoque', '/oficina-e-estoque', []);
+  eq('financeiro', 'patrocinios', '/financeiro', ['sponsors']);
+  eq('financeiro', 'financeiro', '/financeiro', []);
+  eq('equipe', 'membros', '/equipe', []);
+  eq('equipe', 'membros', '/equipe/membros/abc', ['driver_records']);
+  eq('equipe', 'pilotos', '/equipe', ['driver_records']);
+  eq('equipe', 'processos-seletivos', '/equipe', ['recruitment_processes']);
+  eq('administracao', 'status', '/administracao', ['ai_settings']);
+  eq('administracao', 'administracao', '/administracao', []);
+  eq('inicio', 'dashboard', '/inicio', []);
+  eq('competicoes', 'competicoes', '/competicoes', []);
+  // Toda coleção pedida por algum hub é preguiçosa de verdade.
+  for (const hub of ['projetos', 'ideias', 'cali', 'engenharia',
+    'oficina-estoque', 'financeiro', 'equipe', 'administracao']) {
+    for (const tab of ['conversa', 'memoria', 'rascunhos', 'base-indexada',
+      'controle', 'mapa-dependencias', 'oficina', 'patrocinios', 'pilotos',
+      'processos-seletivos', 'status']) {
+      for (const c of lazy.collectionsForHub(hub, tab, '/x')) {
+        assert.ok(lazy.isLazyCollection(c), `${hub}/${tab} pede ${c} não-preguiçosa`);
+      }
+    }
+  }
+});
+
+// --- 2) guarda de memória equivalente ----------------------------------
+check('canApproveAiMemory == canApproveMemory (lib/cali.ts)', () => {
+  const member = (id, roles) => ({ id, roles, subsystem_ids: [] });
+  const actors = [
+    null,
+    member('dono', ['membro']),
+    member('outro', ['membro']),
+    member('cap', ['capitania']),
+    member('adm', ['administrador']),
+    member('ger', ['gerente']),
+  ];
+  const memories = [];
+  for (const scope of ['conversa', 'individual', 'subsistema', 'projeto',
+    'prototipo', 'institucional']) {
+    for (const owner_id of ['dono', 'outro', null]) {
+      memories.push({ scope, owner_id, proposed_by: 'outro' });
+    }
+  }
+  for (const actor of actors) {
+    for (const memory of memories) {
+      assert.equal(
+        guard.canApproveAiMemory(actor, memory),
+        cali.canApproveMemory(cali.caliActor(actor), memory),
+        `ator=${actor?.id ?? 'null'} memória=${JSON.stringify(memory)}`,
+      );
+    }
+  }
+});
+
+// --- 3) PWA -------------------------------------------------------------
+check('SW só cacheia ativo público fixo, sem skipWaiting no install', () => {
+  const src = pwa.serviceWorkerSource('abc123');
+  assert.ok(src.includes("calangoverso-static-abc123"));
+  for (const asset of pwa.PWA_STATIC_ASSETS) assert.ok(src.includes(asset));
+  assert.ok(!src.includes('/api/'), 'API fora do SW');
+  assert.ok(!src.includes('supabase'), 'Supabase fora do SW');
+  const install = src.split("addEventListener('install'")[1]
+    .split("addEventListener('message'")[0];
+  assert.ok(!install.includes('self.skipWaiting()'),
+    'install não pode trocar a versão sozinho');
+  assert.ok(src.includes("event.data.type === 'SKIP_WAITING'"));
+  assert.ok(src.includes('STATIC_ASSETS.includes(url.pathname)'));
+  assert.ok(src.includes("event.request.method !== 'GET'"));
+});
+
+check('versão do SW sanitizada e aviso só com waiting+controller', () => {
+  assert.equal(pwa.sanitizeSwVersion('a b";alert(1)//'), 'abalert1');
+  assert.equal(pwa.sanitizeSwVersion(''), 'local');
+  assert.equal(pwa.sanitizeSwVersion(null), 'local');
+  assert.equal(pwa.sanitizeSwVersion('x'.repeat(100)).length, 64);
+  assert.equal(pwa.shouldOfferUpdate(
+    { hasWaitingWorker: true, hasController: true, dismissed: false }), true);
+  assert.equal(pwa.shouldOfferUpdate(
+    { hasWaitingWorker: true, hasController: false, dismissed: false }), false);
+  assert.equal(pwa.shouldOfferUpdate(
+    { hasWaitingWorker: false, hasController: true, dismissed: false }), false);
+  assert.equal(pwa.shouldOfferUpdate(
+    { hasWaitingWorker: true, hasController: true, dismissed: true }), false);
+});
+
+// --- 4) invariantes estáticas do split ---------------------------------
+check('store sem import estático de lib/cali nem do seed demo', () => {
+  const store = read('lib/store.tsx');
+  assert.ok(!store.includes("from './cali'"), 'store não importa lib/cali');
+  assert.ok(!store.includes("from './demo-data'"),
+    'seed demo só por import dinâmico');
+  assert.ok(store.includes("await import('./demo-data')"));
+  assert.ok(store.includes('ensureCollections'));
+  assert.ok(store.includes('isLazyCollection(collection)'));
+  // Recarga relê preguiçosa já carregada; troca de conta limpa.
+  assert.ok(store.includes('lazyToRefetch'));
+  assert.ok(store.includes('clearLazyLoaded'));
+});
+
+check('casca do hub busca coleção da aba antes do módulo', () => {
+  const hubView = read('components/hub-view.tsx');
+  assert.ok(hubView.includes('collectionsForHub'));
+  assert.ok(hubView.includes('ensureCollections'));
+  assert.ok(hubView.includes('collectionsReady'));
+  assert.ok(hubView.includes('role="alert"'), 'falha visível, não vazio');
+});
+
+check('módulos pesados dinâmicos com fallback acessível', () => {
+  const cases = [
+    ['app/(app)/engenharia/page.tsx', 'mapa-dependencias'],
+    ['app/(app)/engenharia/page.tsx', 'modelo-cad'],
+    ['app/(app)/cali/page.tsx', 'cali-chat'],
+    ['app/(app)/cali/page.tsx', 'cali-panels'],
+    ['app/(app)/inicio/page.tsx', 'inicio-dashboard'],
+    ['app/(app)/equipe/page.tsx', 'modules/membros'],
+    ['components/shell.tsx', 'cali-widget'],
+  ];
+  for (const [file, needle] of cases) {
+    const src = read(file);
+    assert.ok(src.includes('dynamic('), `${file} usa dynamic`);
+    assert.ok(src.includes(needle), `${file} carrega ${needle} sob demanda`);
+  }
+  for (const file of ['app/(app)/engenharia/page.tsx',
+    'app/(app)/cali/page.tsx', 'app/(app)/inicio/page.tsx',
+    'app/(app)/equipe/page.tsx', 'app/(app)/oficina-e-estoque/page.tsx']) {
+    assert.ok(read(file).includes('ModuleLoading'),
+      `${file} tem fallback acessível`);
+  }
+  const fallback = read('components/module-loading.tsx');
+  assert.ok(fallback.includes('role="status"'));
+  assert.ok(fallback.includes('aria-busy'));
+  // CAD/three continua dinâmico dentro da aba Modelo CAD.
+  assert.ok(read('components/modules/modelo-cad.tsx')
+    .includes("dynamic(() => import('@/components/cad/cad-viewer')"));
+  // Widget só monta para quem pode usar e fora do hub /cali.
+  const shell = read('components/shell.tsx');
+  assert.ok(shell.includes("can(currentUser, 'ai.use')"));
+  assert.ok(!shell.includes("from './cali/cali-widget'"),
+    'widget fora do import estático do shell');
+});
+
+check('SW versionado por deploy, aviso sem recarregar sozinho', () => {
+  assert.ok(existsSync(join(root, 'app/sw.js/route.ts')));
+  assert.ok(!existsSync(join(root, 'public/sw.js')),
+    'public/sw.js estático saiu (versão vem da rota)');
+  const route = read('app/sw.js/route.ts');
+  assert.ok(route.includes('VERCEL_GIT_COMMIT_SHA'));
+  assert.ok(route.includes('no-store'));
+  const update = read('components/pwa-update.tsx');
+  assert.ok(update.includes("register('/sw.js'"));
+  assert.ok(update.includes('SKIP_WAITING'));
+  assert.ok(update.includes('reloadArmedRef'),
+    'recarregar só armado pelo clique da pessoa');
+  assert.ok(read('app/layout.tsx').includes('<PwaUpdate />'));
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  assert.equal(manifest.start_url, '/inicio?aba=dashboard');
+});
+
+console.log(`test-performance: ${passed} verificações OK`);

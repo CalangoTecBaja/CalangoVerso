@@ -189,7 +189,10 @@ export interface MemberDataRequest {
   requested_by?: string;
   kind: 'atualizacao' | 'correcao' | 'exclusao';
   message?: string;
-  status: 'aberta' | 'atendida' | 'recusada';
+  status: 'aberta' | 'em_analise' | 'atendida' | 'recusada';
+  decision_note?: string | null;
+  decided_by?: string | null;
+  decided_at?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -378,6 +381,8 @@ export type InventoryMoveType = 'entrada' | 'retirada' | 'devolucao' | 'reserva'
 export interface InventoryTransaction {
   id: string; item_id: string; type: InventoryMoveType; quantity: number;
   balance_after: number; reason?: string; performed_by?: string; created_at: string;
+  /** Necessidade atendida pela movimentação (migration 0020). */
+  material_need_id?: string | null;
 }
 
 export interface Tool {
@@ -393,12 +398,20 @@ export interface PurchaseRequest {
   estimated_value: number; supplier_name?: string;
   status: 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada' | 'comprada' | 'recebida';
   requested_by?: string; created_at: string;
+  // Integração operacional (migration 0020): ligação atividade/necessidade/
+  // item e quantidade pedida (base do recebimento parcial derivado).
+  task_id?: string | null; material_need_id?: string | null;
+  inventory_item_id?: string | null; quantity_requested?: number | null;
+  unit?: string | null; approved_by?: string | null;
+  approved_at?: string | null; purchased_at?: string | null;
 }
 
 export interface FinancialTransaction {
   id: string; description: string; category: string;
   type: 'receita' | 'despesa'; amount: number; status: 'previsto' | 'realizado' | 'cancelado';
   due_at?: string; paid_at?: string; subsystem_id?: string; created_at: string;
+  /** Compra que gerou o lançamento (migration 0020; um por compra). */
+  purchase_request_id?: string | null;
 }
 
 export interface Sponsor {

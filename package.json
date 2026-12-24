@@ -43,10 +43,12 @@
     "typecheck": "tsc --noEmit",
     "test:ric": "node scripts/test-ric.mjs",
     "test:cad": "node scripts/test-cad.mjs",
+    "test:cad-tree": "node scripts/test-cad-tree.mjs",
     "test:nav": "node scripts/test-nav.mjs",
     "test:dashboard": "node scripts/test-dashboard.mjs",
     "test:projects": "node scripts/test-projects.mjs",
     "test:graph": "node scripts/test-graph.mjs",
+    "test:mapa-presets": "node scripts/test-mapa-presets.mjs",
     "test:members": "node scripts/test-members.mjs",
     "test:cali": "node scripts/test-cali.mjs",
     "test:remove-demo": "node scripts/test-remove-demo.mjs",
@@ -54,7 +56,10 @@
     "audit:permissions": "node scripts/audit-permissions.mjs",
     "test:seguranca": "node scripts/test-seguranca.mjs",
     "test:a11y": "node scripts/test-a11y.mjs",
-    "test:abas": "node scripts/test-abas.mjs"
+    "test:abas": "node scripts/test-abas.mjs",
+    "test:integracao": "node scripts/test-integracao.mjs",
+    "test:cali-transparencia": "node scripts/test-cali-transparencia.mjs",
+    "test:performance": "node scripts/test-performance.mjs"
   },
   "version": "0.1.0"
 }

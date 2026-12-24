@@ -4,11 +4,16 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type ReactNode,
 } from 'react';
-import { buildDemoData } from './demo-data';
 import {
   canAccessCategory, computeCompleteness, sanitizeSelfMemberPatch,
 } from './members';
-import { caliActor, canApproveMemory } from './cali';
+// Fase 10: nada de lib/cali.ts nem lib/demo-data.ts estáticos aqui — o
+// provider roda em toda rota (inclusive login) e arrastava o motor do
+// CalangoGPT (+ grafo) e o seed [DEMO] para qualquer tela. A guarda de
+// memória é a regra pura de lib/cali-guard.ts; o seed demo entra por
+// import dinâmico, só no modo demonstração e só quando precisa nascer.
+import { canApproveAiMemory } from './cali-guard';
+import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { can, memberPermissions } from './permissions';
 import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
 import {
@@ -199,6 +204,17 @@ interface HubContextValue {
   }) => Promise<HubData | null>;
   toast: (message: string, kind?: 'ok' | 'erro') => void;
   refresh: () => Promise<void>;
+  /** Coleções preguiçosas já carregadas nesta sessão (Fase 10): a casca
+   *  do hub só renderiza o módulo quando as dele estão aqui — coleção
+   *  ainda não buscada nunca aparece como "nenhum registro". Demo: o
+   *  seed inteiro já está em memória, todas constam como carregadas. */
+  loadedCollections: readonly Collection[];
+  /** Busca sob demanda as coleções preguiçosas pedidas (lib/
+   *  lazy-collections.ts), uma vez por sessão/usuário; chamadas
+   *  simultâneas dividem a mesma busca. Erro de leitura é visível
+   *  (loadError + toast) e NÃO marca como carregada — a próxima
+   *  entrada tenta de novo. Devolve false se algo falhou. */
+  ensureCollections: (collections: readonly Collection[]) => Promise<boolean>;
 }
 
 const HubContext = createContext<HubContextValue | null>(null);
@@ -433,6 +449,31 @@ export function HubProvider({ children }: { children: ReactNode }) {
   dataRef.current = data;
   const userRef = useRef(currentUserId);
   userRef.current = currentUserId;
+  // Fase 10: coleções preguiçosas já buscadas (por usuário — troca de
+  // conta limpa, dado de um login nunca vaza para o próximo) e buscas
+  // em voo para deduplicar chamadas simultâneas da casca do hub.
+  const [loadedCollections, setLoadedCollections] = useState<readonly Collection[]>(
+    () => (mode === 'demo' ? LAZY_COLLECTIONS : []));
+  const loadedLazyRef = useRef<Set<Collection>>(
+    new Set(mode === 'demo' ? LAZY_COLLECTIONS : []));
+  const lazyInFlightRef = useRef(new Map<Collection, Promise<boolean>>());
+  const lazyOwnerRef = useRef<string | null>(null);
+  const markLazyLoaded = useCallback((collections: readonly Collection[]) => {
+    let changed = false;
+    for (const c of collections) {
+      if (!loadedLazyRef.current.has(c)) {
+        loadedLazyRef.current.add(c);
+        changed = true;
+      }
+    }
+    if (changed) setLoadedCollections([...loadedLazyRef.current]);
+  }, []);
+  const clearLazyLoaded = useCallback(() => {
+    loadedLazyRef.current = new Set();
+    lazyInFlightRef.current.clear();
+    lazyOwnerRef.current = null;
+    setLoadedCollections([]);
+  }, []);
 
   const toast = useCallback((message: string, kind: 'ok' | 'erro' = 'ok') => {
     const id = Date.now() + Math.random();
@@ -467,7 +508,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const { data: auth } = await supabase.auth.getUser();
       const uidAuth = auth.user?.id ?? null;
       setCurrentUserId(uidAuth);
-      if (!uidAuth) { setData(EMPTY); setPendingRegistrations([]); setLoading(false); return; }
+      if (!uidAuth) {
+        clearLazyLoaded();
+        setData(EMPTY); setPendingRegistrations([]); setLoading(false); return;
+      }
+      // Coleção preguiçosa é da sessão de quem buscou: trocou a conta,
+      // o que estava em memória sai antes de qualquer leitura nova.
+      if (lazyOwnerRef.current && lazyOwnerRef.current !== uidAuth) {
+        clearLazyLoaded();
+      }
+      lazyOwnerRef.current = uidAuth;
+      // Recarga (refresh/inventoryMove/aprovação) relê também as
+      // preguiçosas JÁ carregadas — nunca apaga nem deixa obsoleta uma
+      // coleção que a tela está mostrando. Na carga inicial o conjunto
+      // é vazio e só entra o essencial (dashboard/busca/badges/widget).
+      const lazyToRefetch = new Set(loadedLazyRef.current);
 
       const loadErrors: string[] = [];
       const { data: pendingRows, error: pendingError } = await supabase
@@ -510,7 +565,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
         (Object.entries(TABLE_OF) as [Collection, string][])
           // Sensíveis fora da carga inicial (0018): ver
           // LAZY_SENSITIVE_COLLECTIONS/loadSensitiveCollections.
-          .filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection))
+          // Preguiçosas de módulo (Fase 10, lib/lazy-collections.ts)
+          // também: entram na abertura do hub+aba via ensureCollections;
+          // aqui só as já carregadas, para a recarga não as apagar.
+          .filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection)
+            && (!isLazyCollection(collection) || lazyToRefetch.has(collection)))
           .map(async ([collection, table]) => {
             const { data: rows, error } = await supabase.from(table).select('*').limit(500);
             if (!error && rows) {
@@ -539,6 +598,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
           }
         }),
       );
+      // Preguiçosa buscada ENQUANTO esta recarga corria (ensureCollections
+      // concorrente) não pode ser apagada pelo retrato mais antigo.
+      for (const collection of loadedLazyRef.current) {
+        if (!lazyToRefetch.has(collection)) {
+          (next[collection] as unknown[]) =
+            dataRef.current[collection] as unknown[];
+        }
+      }
       setData(normalizeData(next));
       setLoadError(loadErrors.length ? loadErrors.join(' | ') : null);
     } catch (err) {
@@ -546,7 +613,52 @@ export function HubProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearLazyLoaded]);
+
+  // ---- carga sob demanda por módulo (Fase 10) ------------------------------
+  // A casca do hub pede as coleções da aba antes de renderizar o módulo.
+  // Mesmo teto de leitura da carga inicial (limit 500) e mesma RLS: quem
+  // não pode ler recebe zero linhas do banco, nunca dado de terceiro.
+  // Erro de leitura (grant/tabela/rede) é visível e não marca carregada.
+  const ensureCollections = useCallback<HubContextValue['ensureCollections']>(
+    async (collections) => {
+      const wanted = collections.filter((c) => isLazyCollection(c));
+      if (mode === 'demo' || wanted.length === 0) return true;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !userRef.current) return false;
+      const owner = userRef.current;
+      const jobs = wanted.map((collection) => {
+        if (loadedLazyRef.current.has(collection)) return Promise.resolve(true);
+        const inFlight = lazyInFlightRef.current.get(collection);
+        if (inFlight) return inFlight;
+        const job = (async (): Promise<boolean> => {
+          try {
+            const { data: rows, error } = await supabase
+              .from(TABLE_OF[collection]!).select('*').limit(500);
+            if (error) {
+              const message = `Falha ao carregar ${collection}: ${error.message}`;
+              setLoadError(message);
+              toast(message, 'erro');
+              return false;
+            }
+            // Trocou de conta no meio da busca: descarta, não mistura.
+            if (userRef.current !== owner) return false;
+            applyData(normalizeData({
+              ...dataRef.current,
+              [collection]: (rows ?? []) as unknown[],
+            } as HubData));
+            markLazyLoaded([collection]);
+            return true;
+          } finally {
+            lazyInFlightRef.current.delete(collection);
+          }
+        })();
+        lazyInFlightRef.current.set(collection, job);
+        return job;
+      });
+      const results = await Promise.all(jobs);
+      return results.every(Boolean);
+    }, [mode, applyData, markLazyLoaded, toast]);
 
   useEffect(() => {
     // Preferências (temporada/protótipo selecionados) — não são dado sensível.
@@ -559,21 +671,29 @@ export function HubProvider({ children }: { children: ReactNode }) {
     } catch { /* ignora */ }
 
     if (mode === 'demo') {
-      try {
-        const raw = localStorage.getItem(DEMO_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as { data: HubData; userId: string | null };
-          setData(normalizeData(parsed.data));
-          setCurrentUserId(parsed.userId ?? null);
-        } else {
-          const seed = buildDemoData();
-          setData(seed);
-          persistDemo(seed, null);
+      // Seed [DEMO] por import dinâmico (Fase 10): produção nunca baixa
+      // o seed; demo com dados salvos também não — só nasce na primeira
+      // vez ou se o salvo estiver ilegível. `loading` segura a tela até lá.
+      void (async () => {
+        try {
+          const raw = localStorage.getItem(DEMO_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as { data: HubData; userId: string | null };
+            setData(normalizeData(parsed.data));
+            setCurrentUserId(parsed.userId ?? null);
+          } else {
+            const { buildDemoData } = await import('./demo-data');
+            const seed = buildDemoData();
+            setData(seed);
+            persistDemo(seed, null);
+          }
+        } catch {
+          const { buildDemoData } = await import('./demo-data');
+          setData(buildDemoData());
+        } finally {
+          setLoading(false);
         }
-      } catch {
-        setData(buildDemoData());
-      }
-      setLoading(false);
+      })();
     } else {
       void loadSupabase();
       const supabase = getSupabaseBrowserClient();
@@ -655,7 +775,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (action === 'update' && existing && nextStatus
         && nextStatus !== existing.status
         && (nextStatus === 'aprovada' || nextStatus === 'rejeitada')) {
-        const ok = canApproveMemory(caliActor(actor), {
+        const ok = canApproveAiMemory(actor, {
           scope: scope as never, owner_id: owner ?? null,
           proposed_by: (existing.proposed_by as string | undefined) ?? null,
         });
@@ -1343,15 +1463,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
       await getSupabaseBrowserClient()?.auth.signOut();
     }
     setCurrentUserId(null);
+    if (mode === 'supabase') clearLazyLoaded();
     if (mode === 'demo') persistDemo(dataRef.current, null);
-  }, [mode, persistDemo]);
+  }, [mode, persistDemo, clearLazyLoaded]);
 
   const resetDemo = useCallback(() => {
-    const seed = buildDemoData();
-    setCurrentUserId(null);
-    setData(seed);
-    persistDemo(seed, null);
-    toast('Dados de demonstração restaurados.');
+    // Seed por import dinâmico (Fase 10), como na primeira carga demo.
+    void (async () => {
+      const { buildDemoData } = await import('./demo-data');
+      const seed = buildDemoData();
+      setCurrentUserId(null);
+      setData(seed);
+      persistDemo(seed, null);
+      toast('Dados de demonstração restaurados.');
+    })();
   }, [persistDemo, toast]);
 
   const value: HubContextValue = {
@@ -1364,6 +1489,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, adoptIdea, assignRoles,
     logSensitiveAccess, loadSensitiveCollections,
     toast, refresh: loadSupabase,
+    loadedCollections, ensureCollections,
   };
 
   return (

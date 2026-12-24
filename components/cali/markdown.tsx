@@ -7,10 +7,15 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { parseMarkdownSafe } from '@/lib/cali';
+import type { AiCitation } from '@/lib/types';
 
-function inline(text: string, keyPrefix: string): ReactNode[] {
+function inline(
+  text: string, keyPrefix: string, citations: AiCitation[] = [],
+): ReactNode[] {
   const parts: ReactNode[] = [];
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+  // [n] só vira link quando existe a fonte n da resposta (citação
+  // numerada); marcador sem fonte continua texto — nada é inventado.
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|\[\d+\])/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let i = 0;
@@ -26,6 +31,27 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
           {token.slice(1, -1)}
         </code>,
       );
+    } else if (/^\[\d+\]$/.test(token)) {
+      const citation = citations[Number(token.slice(1, -1)) - 1];
+      const href = citation?.href;
+      if (citation && href?.startsWith('/')) {
+        parts.push(
+          <Link key={key} href={href} title={`Fonte: ${citation.label}`}
+            className="font-bold text-yellow-800 underline dark:text-calango">
+            {token}
+          </Link>,
+        );
+      } else if (citation && href && /^https:\/\//.test(href)) {
+        parts.push(
+          <a key={key} href={href} target="_blank" rel="noreferrer noopener"
+            title={`Fonte externa: ${citation.label}`}
+            className="font-bold text-yellow-800 underline dark:text-calango">
+            {token}
+          </a>,
+        );
+      } else {
+        parts.push(token);
+      }
     } else {
       const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       const href = link?.[2] ?? '';
@@ -52,7 +78,13 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
   return parts;
 }
 
-export function CaliMarkdown({ text }: { text: string }) {
+export function CaliMarkdown({
+  text, citations = [],
+}: {
+  text: string;
+  /** Fontes numeradas da resposta: [n] no texto linka para citations[n-1]. */
+  citations?: AiCitation[];
+}) {
   const blocks = parseMarkdownSafe(text);
   return (
     <div className="space-y-2.5 text-sm leading-relaxed">
@@ -63,14 +95,14 @@ export function CaliMarkdown({ text }: { text: string }) {
             const cls = block.level <= 2
               ? 'font-display text-lg font-bold uppercase tracking-wide'
               : 'font-bold';
-            return <p key={key} className={cls}>{inline(block.text, key)}</p>;
+            return <p key={key} className={cls}>{inline(block.text, key, citations)}</p>;
           }
           case 'list': {
             const Tag = block.ordered ? 'ol' : 'ul';
             return (
               <Tag key={key} className={block.ordered ? 'list-decimal space-y-1 pl-5' : 'list-disc space-y-1 pl-5'}>
                 {block.items.map((item, j) => (
-                  <li key={`${key}-${j}`}>{inline(item, `${key}-${j}`)}</li>
+                  <li key={`${key}-${j}`}>{inline(item, `${key}-${j}`, citations)}</li>
                 ))}
               </Tag>
             );
@@ -78,7 +110,7 @@ export function CaliMarkdown({ text }: { text: string }) {
           case 'quote':
             return (
               <blockquote key={key} className="border-l-4 border-calango bg-calango/10 px-3 py-2 text-neutral-700 dark:text-neutral-200">
-                {inline(block.text, key)}
+                {inline(block.text, key, citations)}
               </blockquote>
             );
           case 'code':
@@ -94,7 +126,7 @@ export function CaliMarkdown({ text }: { text: string }) {
                   <thead>
                     <tr className="border-b border-neutral-300 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
                       {block.headers.map((h, j) => (
-                        <th key={j} className="py-1.5 pr-3">{inline(h, `${key}-h${j}`)}</th>
+                        <th key={j} className="py-1.5 pr-3">{inline(h, `${key}-h${j}`, citations)}</th>
                       ))}
                     </tr>
                   </thead>
@@ -102,7 +134,7 @@ export function CaliMarkdown({ text }: { text: string }) {
                     {block.rows.map((row, r) => (
                       <tr key={r} className="border-b border-neutral-200 dark:border-carbon-800">
                         {row.map((cell, c) => (
-                          <td key={c} className="py-1.5 pr-3">{inline(cell, `${key}-${r}-${c}`)}</td>
+                          <td key={c} className="py-1.5 pr-3">{inline(cell, `${key}-${r}-${c}`, citations)}</td>
                         ))}
                       </tr>
                     ))}
@@ -111,7 +143,7 @@ export function CaliMarkdown({ text }: { text: string }) {
               </div>
             );
           default:
-            return <p key={key}>{inline(block.text, key)}</p>;
+            return <p key={key}>{inline(block.text, key, citations)}</p>;
         }
       })}
     </div>

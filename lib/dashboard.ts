@@ -816,7 +816,7 @@ export function radar(input: DashboardInput): Radar {
     });
   }
   if (has('members.manage')) {
-    const requests = data.member_data_requests.filter((r) => r.status === 'aberta').length;
+    const requests = data.member_data_requests.filter((r) => r.status === 'aberta' || r.status === 'em_analise').length;
     if (requests) {
       adminItems.push({
         id: 'solicitacoes-dados',

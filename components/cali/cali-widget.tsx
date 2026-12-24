@@ -9,7 +9,9 @@ import { Expand, Send, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { answerLocal, caliActor } from '@/lib/cali';
+import {
+  answerLocal, caliActor, contextualSuggestions,
+} from '@/lib/cali';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import { btnGhost, btnPrimary, inputCls } from '../ui';
@@ -24,7 +26,7 @@ const PREF_KEY = 'calangoverso-cali-widget-v1';
 export function CaliWidget() {
   const { data, currentUser } = useHub();
   const pathname = usePathname();
-  const status = useCaliStatus();
+  const { status } = useCaliStatus();
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -63,8 +65,12 @@ export function CaliWidget() {
     );
   }
 
-  function ask() {
-    const text = question.trim();
+  // Sugestões reais da tela atual, filtradas pela permissão (sem dado
+  // de registro na pergunta).
+  const screenSuggestions = contextualSuggestions(pathname, actor, 4);
+
+  function ask(raw?: string) {
+    const text = (raw ?? question).trim();
     if (!text) return;
     setMascot('thinking');
     // Ferramenta local determinística; com provedor, a conversa completa
@@ -93,6 +99,13 @@ export function CaliWidget() {
                 A inteligência por trás de cada conquista.
               </p>
               <CaliModeBadge status={status} />
+              <p className="mt-1 break-words text-[11px] leading-snug text-neutral-500">
+                Painel rápido responde em modo local identificado
+                (ferramentas internas, custo zero)
+                {status?.mode === 'provedor'
+                  ? '; o provedor é usado na conversa completa.'
+                  : '.'}
+              </p>
             </div>
             <Link href="/cali" className={btnGhost} aria-label="Abrir CalangoGPT completa" title="Abrir CalangoGPT completa">
               <Expand size={15} />
@@ -102,9 +115,30 @@ export function CaliWidget() {
               <X size={15} />
             </button>
           </div>
+          {screenSuggestions.length > 0 && (
+            <div className="mt-3">
+              <p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-500">
+                Sugestões desta tela, para o seu acesso
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {screenSuggestions.map((s) => (
+                  <button key={s.question} type="button"
+                    className="max-w-full break-words rounded-full border border-neutral-300 px-2.5 py-1 text-left text-xs leading-snug hover:border-calango-dark dark:border-carbon-600"
+                    onClick={() => ask(s.question)}>
+                    {s.question}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {answer && (
             <div className="mt-3 max-h-[42vh] overflow-y-auto pr-1">
-              <CaliMarkdown text={answer.markdown} />
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-calango">
+                Modo local · ferramentas: {answer.toolsUsed.join(', ') || 'nenhuma'}
+                {answer.deniedTools.length
+                  ? ` · sem acesso: ${answer.deniedTools.join(', ')}` : ''}
+              </p>
+              <CaliMarkdown text={answer.markdown} citations={answer.citations} />
               <CaliCards cards={answer.cards} />
               <CaliCitations citations={answer.citations} />
             </div>
@@ -119,7 +153,7 @@ export function CaliWidget() {
               }}
               onKeyDown={(e) => { if (e.key === 'Enter') ask(); }} />
             <button type="button" className={btnPrimary} disabled={!question.trim()}
-              onClick={ask} aria-label="Perguntar">
+              onClick={() => ask()} aria-label="Perguntar">
               <Send size={15} />
             </button>
           </div>

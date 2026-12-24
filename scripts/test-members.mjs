@@ -35,6 +35,10 @@ const {
   DEFAULT_EXPORT_KEYS, EXPORT_FIELDS, canAccessCategory,
   sanitizeSelfMemberPatch, verificationCode, emergencyCardData,
   allergyLabel, parseCsv, importTemplateCsv, memberStats,
+  canTransitionDataRequest, validateDataRequestDecision, sortDataRequests,
+  isDataRequestOpen, DEFAULT_PRIVACY_POLICY, privacyPolicyPending,
+  validatePrivacyPolicy, exportAuditEntries, emergencyQuickList,
+  EMERGENCY_PURPOSE_SUGGESTIONS,
 } = members;
 
 let passed = 0;
@@ -382,6 +386,154 @@ check('migration 0012: tabelas, RLS por categoria e admin sem saúde', () => {
   assert.ok(!/sensitive_data_access_logs \([^)]*\bvalue\b/.test(sql));
   assert.match(sql, /create or replace view public\.member_directory_completeness/);
   assert.match(sql, /revoke all on public\.member_directory_completeness from anon/);
+});
+
+
+// --- Solicitações do titular (LGPD, 0023) -----------------------------------
+const titular = { id: 'm-membro', canManage: false, isCapitania: false };
+const gerente = { id: 'm-gerente', canManage: true, isCapitania: false };
+const capitania = { id: 'm-capitania', canManage: true, isCapitania: true };
+const req = (kind, status, extra = {}) => ({
+  id: `r-${kind}-${status}`, member_id: 'm-membro', requested_by: 'm-membro',
+  kind, status, created_at: '2026-12-20T12:00:00Z', ...extra,
+});
+check('titular não decide a própria correção/exclusão; só conclui atualização', () => {
+  for (const kind of ['correcao', 'exclusao']) {
+    assert.equal(canTransitionDataRequest(req(kind, 'aberta'), 'atendida', titular), false);
+    assert.equal(canTransitionDataRequest(req(kind, 'em_analise'), 'recusada', titular), false);
+    assert.equal(canTransitionDataRequest(req(kind, 'aberta'), 'em_analise', titular), false);
+  }
+  assert.equal(canTransitionDataRequest(req('atualizacao', 'aberta'), 'atendida', titular), true);
+  assert.equal(canTransitionDataRequest(req('atualizacao', 'aberta'), 'recusada', titular), false);
+  // Terceiro sem gestão não trata nada.
+  const outro = { id: 'm-piloto', canManage: false, isCapitania: false };
+  assert.equal(canTransitionDataRequest(req('correcao', 'aberta'), 'em_analise', outro), false);
+});
+check('exclusão só a Capitania decide; gerente analisa e trata correção', () => {
+  assert.equal(canTransitionDataRequest(req('exclusao', 'aberta'), 'em_analise', gerente), true);
+  assert.equal(canTransitionDataRequest(req('exclusao', 'em_analise'), 'atendida', gerente), false);
+  assert.equal(canTransitionDataRequest(req('exclusao', 'em_analise'), 'recusada', gerente), false);
+  assert.equal(canTransitionDataRequest(req('exclusao', 'em_analise'), 'atendida', capitania), true);
+  assert.equal(canTransitionDataRequest(req('correcao', 'aberta'), 'atendida', gerente), true);
+});
+check('decidida é imutável e não volta para aberta', () => {
+  for (const status of ['atendida', 'recusada']) {
+    assert.equal(isDataRequestOpen(status), false);
+    for (const next of ['aberta', 'em_analise', 'atendida', 'recusada']) {
+      assert.equal(canTransitionDataRequest(req('correcao', status), next, capitania), false);
+    }
+  }
+  assert.equal(canTransitionDataRequest(req('correcao', 'em_analise'), 'aberta', capitania), false);
+  assert.equal(canTransitionDataRequest(req('correcao', 'aberta'), 'aberta', capitania), false);
+});
+check('decisão da gestão exige justificativa; conclusão do titular dispensa', () => {
+  assert.match(
+    validateDataRequestDecision(req('correcao', 'aberta'), 'atendida', '  ', gerente),
+    /justificativa/);
+  assert.equal(
+    validateDataRequestDecision(req('correcao', 'aberta'), 'atendida', 'Corrigido.', gerente),
+    null);
+  assert.equal(
+    validateDataRequestDecision(req('exclusao', 'em_analise'), 'recusada', '', capitania)
+      .includes('justificativa'), true);
+  assert.equal(
+    validateDataRequestDecision(req('atualizacao', 'aberta'), 'atendida', '', titular),
+    null);
+  assert.match(
+    validateDataRequestDecision(req('exclusao', 'aberta'), 'atendida', 'ok', gerente),
+    /Transição não permitida/);
+});
+check('fila: abertas mais antigas primeiro, decididas recentes por último', () => {
+  const list = sortDataRequests([
+    req('correcao', 'atendida', { id: 'decidida-nova', created_at: '2026-12-23T12:00:00Z' }),
+    req('exclusao', 'aberta', { id: 'aberta-nova', created_at: '2026-12-22T12:00:00Z' }),
+    req('correcao', 'em_analise', { id: 'analise-velha', created_at: '2026-12-18T12:00:00Z' }),
+    req('correcao', 'recusada', { id: 'decidida-velha', created_at: '2026-12-10T12:00:00Z' }),
+  ]);
+  assert.deepEqual(list.map((r) => r.id),
+    ['analise-velha', 'aberta-nova', 'decidida-nova', 'decidida-velha']);
+});
+
+// --- Política de privacidade declarada (0023) -------------------------------
+check('política padrão não inventa retenção nem base legal', () => {
+  assert.equal(privacyPolicyPending(DEFAULT_PRIVACY_POLICY), true);
+  assert.match(DEFAULT_PRIVACY_POLICY.retention_text, /ainda não definido/);
+  assert.match(DEFAULT_PRIVACY_POLICY.legal_basis_text, /ainda não definida/);
+  assert.equal(validatePrivacyPolicy(DEFAULT_PRIVACY_POLICY), null);
+  const definida = {
+    purpose_text: 'Gestão interna.',
+    retention_text: 'Dados sensíveis apagados 12 meses após a saída, salvo obrigação da competição.',
+    legal_basis_text: 'Consentimento registrado no cadastro (decisão da equipe em ata).',
+  };
+  assert.equal(privacyPolicyPending(definida), false);
+  assert.equal(validatePrivacyPolicy(definida), null);
+  assert.match(validatePrivacyPolicy({ ...definida, retention_text: ' ' }), /Retenção/);
+  assert.match(
+    validatePrivacyPolicy({ ...definida, legal_basis_text: 'x'.repeat(2001) }),
+    /2000/);
+});
+
+// --- Auditoria de exportação + emergência rápida ----------------------------
+check('auditoria de exportação: só exportações, recentes primeiro, sem valor', () => {
+  const logs = [
+    { id: 'l1', actor_id: 'm-capitania', category: 'exportacao', action: 'exportacao', purpose: 'Lista competição [sem campos sensíveis] · escopo ativos · 8 registro(s)', created_at: '2026-12-20T12:00:00Z' },
+    { id: 'l2', actor_id: 'm-capitania', target_member_id: 'm-lider', category: 'saude', action: 'modo_emergencia', purpose: 'Atendimento', created_at: '2026-12-23T12:00:00Z' },
+    { id: 'l3', actor_id: 'm-gerente', category: 'exportacao', action: 'exportacao', purpose: 'Inscrição [com campos sensíveis: cpf] · escopo geral · 10 registro(s)', created_at: '2026-12-22T12:00:00Z' },
+  ];
+  const entries = exportAuditEntries(logs);
+  assert.deepEqual(entries.map((l) => l.id), ['l3', 'l1']);
+  // Exportação geral (sem alvo) continua visível na auditoria.
+  assert.equal(entries[0].target_member_id, undefined);
+  assert.ok(entries.every((l) => !('value' in l)));
+});
+check('emergência rápida: só ativos, busca institucional, sem sensível', () => {
+  const all = emergencyQuickList(data.members, '', data.subsystems);
+  assert.ok(all.every((m) => m.status === 'ativo'));
+  assert.ok(!all.some((m) => m.id === 'm-pendente' || m.id === 'm-arquivado'));
+  const bySubsystem = emergencyQuickList(data.members, 'estrutura', data.subsystems);
+  assert.deepEqual(bySubsystem.map((m) => m.id), ['m-lider']);
+  // CPF/telefone/saúde não encontram ninguém na busca de emergência.
+  for (const secret of ['00000000353', '9000000003', 'poeira']) {
+    assert.equal(emergencyQuickList(data.members, secret, data.subsystems).length, 0, secret);
+  }
+  assert.ok(EMERGENCY_PURPOSE_SUGGESTIONS.length >= 3);
+});
+
+// --- Migration 0023 ----------------------------------------------------------
+check('migration 0023: decisão registrada, trigger e política só-Capitania', () => {
+  const sql = readFileSync(
+    join(root, 'supabase/migrations/0023_membros_lgpd.sql'), 'utf8');
+  const baseline = readFileSync(
+    join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
+  // Anexada ao baseline, byte a byte no fim da seção.
+  assert.ok(baseline.includes('-- ===== 0023_membros_lgpd.sql ====='));
+  assert.ok(baseline.includes(sql.trim()));
+  for (const col of ['decision_note', 'decided_by', 'decided_at']) {
+    assert.ok(sql.includes(`add column if not exists ${col}`), col);
+  }
+  assert.match(sql, /check \(status in \('aberta', 'em_analise', 'atendida', 'recusada'\)\)/);
+  assert.match(sql, /create trigger guard_member_data_request_trg/);
+  // Titular não decide correção/exclusão; exclusão só Capitania; decidida imutável.
+  assert.match(sql, /não decide a própria solicitação de correção\/exclusão/);
+  assert.match(sql, /Decisão de exclusão de dados é só da Capitania/);
+  assert.match(sql, /já decidida .* é imutável/);
+  assert.match(sql, /exige justificativa registrada/);
+  // Autor/data da decisão vêm do servidor.
+  assert.match(sql, /new\.decided_by := coalesce\(v_actor/);
+  assert.match(sql, /new\.decided_at := now\(\)/);
+  // Política: tabela singleton, RLS, leitura autenticada, escrita só capitania,
+  // sem delete para authenticated e sem inventar base legal no seed.
+  assert.match(sql, /create table if not exists public\.member_privacy_policy/);
+  assert.match(sql, /alter table public\.member_privacy_policy enable row level security/);
+  assert.match(sql, /create policy member_privacy_policy_select/);
+  assert.match(sql, /create policy member_privacy_policy_update/);
+  assert.ok((sql.match(/r\.slug = 'capitania'/g) ?? []).length >= 3);
+  assert.ok(!/create policy member_privacy_policy_delete/.test(sql));
+  assert.ok(!/grant[^;]*delete[^;]*member_privacy_policy/.test(sql));
+  assert.match(sql, /ainda não definido pela equipe/);
+  assert.match(sql, /ainda não definida pela equipe/);
+  // Nada destrutivo sobre dado existente.
+  assert.ok(!/drop table|delete from|truncate/i.test(sql));
 });
 
 console.log(`\n${passed} testes de membros passaram.`);

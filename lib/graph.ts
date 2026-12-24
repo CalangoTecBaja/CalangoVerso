@@ -297,13 +297,32 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
   const nodes: GraphNode[] = [];
   const byId = new Map<string, GraphNode>();
   const subById = new Map(data.subsystems.map((s) => [s.id, s]));
-  const memberName = (id?: string | null) =>
-    data.members.find((m) => m.id === id)?.full_name ?? '—';
-  const subName = (id?: string | null) => (id ? subById.get(id)?.name ?? '—' : 'Geral');
-  const protoName = (id?: string | null) =>
-    data.prototypes.find((p) => p.id === id)?.name ?? '—';
-  const projectName = (id?: string | null) =>
-    data.projects.find((p) => p.id === id)?.name ?? '—';
+  // Nome/contagem de área sem permissão de leitura não entra no nó
+  // visível: o mapa não é atalho para ler membro/subsistema/protótipo/
+  // projeto que a pessoa não pode abrir no módulo.
+  const canMembers = canViewEntityType('membro', has);
+  const canSubsystems = canViewEntityType('subsistema', has);
+  const canPrototypes = canViewEntityType('prototipo', has);
+  const canProjects = canViewEntityType('projeto', has);
+  const memberName = (id?: string | null) => (canMembers
+    ? data.members.find((m) => m.id === id)?.full_name ?? '—'
+    : '—');
+  const assigneeLabel = (ids: string[]) => {
+    if (!ids.length) return 'Sem responsável';
+    return canMembers
+      ? ids.map(memberName).join(', ')
+      : `${ids.length} responsável(is) (sem permissão de membros)`;
+  };
+  const subName = (id?: string | null) => {
+    if (!id) return 'Geral';
+    return canSubsystems ? subById.get(id)?.name ?? '—' : '—';
+  };
+  const protoName = (id?: string | null) => (canPrototypes
+    ? data.prototypes.find((p) => p.id === id)?.name ?? '—'
+    : '—');
+  const projectName = (id?: string | null) => (canProjects
+    ? data.projects.find((p) => p.id === id)?.name ?? '—'
+    : '—');
 
   const addNode = (node: GraphNode) => {
     if (byId.has(node.id)) return;
@@ -331,7 +350,9 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         details: [
           { label: 'Status', value: p.status },
           { label: 'Início', value: fmtDay(p.started_at) },
-          { label: 'Projetos ligados', value: String(data.projects.filter((x) => x.prototype_id === p.id).length) },
+          ...(canProjects
+            ? [{ label: 'Projetos ligados', value: String(data.projects.filter((x) => x.prototype_id === p.id).length) }]
+            : []),
           ...(p.description ? [{ label: 'Descrição', value: p.description }] : []),
         ],
       });
@@ -345,11 +366,17 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         ...base('subsistema', s.id, s.name, s.is_active ? 'Ativo' : 'Inativo'),
         color: subsystemColor(s), subsystemId: s.id, subsystemIds: [s.id],
         assigneeIds: s.leader_id ? [s.leader_id] : [],
-        subtitle: `Subsistema · ${open} tarefa(s) aberta(s)`,
+        subtitle: canProjects
+          ? `Subsistema · ${open} tarefa(s) aberta(s)`
+          : 'Subsistema',
         details: [
           { label: 'Líder', value: memberName(s.leader_id) },
-          { label: 'Membros ativos', value: String(data.members.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id)).length) },
-          { label: 'Tarefas abertas', value: String(open) },
+          ...(canMembers
+            ? [{ label: 'Membros ativos', value: String(data.members.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id)).length) }]
+            : []),
+          ...(canProjects
+            ? [{ label: 'Tarefas abertas', value: String(open) }]
+            : []),
           ...(s.description ? [{ label: 'Descrição', value: s.description }] : []),
         ],
       });
@@ -409,7 +436,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
           { label: 'Prioridade', value: PRIORITY_LABELS[t.priority] },
           { label: 'Projeto', value: projectName(t.project_id) },
           { label: 'Subsistema', value: subName(t.subsystem_id) },
-          { label: 'Responsáveis', value: t.assignee_ids.map(memberName).join(', ') || 'Sem responsável' },
+          { label: 'Responsáveis', value: assigneeLabel(t.assignee_ids) },
           { label: 'Início', value: fmtDay(t.starts_at) },
           { label: 'Prazo', value: fmtDay(t.due_at) },
           { label: 'Dependências', value: dep.total ? `${dep.pending.length} pendente(s) de ${dep.total}` : 'Nenhuma' },
@@ -498,11 +525,15 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         subsystemId: m.subsystem_ids[0] ?? null,
         subsystemIds: [...m.subsystem_ids],
         assigneeIds: [m.id],
-        subtitle: `Membro · ${open} tarefa(s) aberta(s)`,
+        subtitle: canProjects
+          ? `Membro · ${open} tarefa(s) aberta(s)`
+          : 'Membro',
         createdAt: m.created_at,
         details: [
           { label: 'Subsistemas', value: m.subsystem_ids.map(subName).join(', ') || '—' },
-          { label: 'Tarefas abertas', value: String(open) },
+          ...(canProjects
+            ? [{ label: 'Tarefas abertas', value: String(open) }]
+            : []),
           // E-mail/telefone NÃO entram no mapa (dado pessoal sem uso aqui).
         ],
       });
@@ -854,6 +885,11 @@ export interface GraphFilters {
   onlyCritical: boolean;
   onlyUnassigned: boolean;
   onlyIsolated: boolean;
+  /** Só compras aguardando decisão/cotação (indicador "Compras pendentes":
+   *  o clique tem de mostrar exatamente o que o indicador contou). */
+  onlyPendingPurchases: boolean;
+  /** Só itens de estoque no/abaixo do mínimo (indicador "Estoque no mínimo"). */
+  onlyLowStock: boolean;
   /** Vence em até N dias (0 = desligado; preset "vence esta semana"). */
   dueWithinDays: number;
 }
@@ -863,6 +899,7 @@ export const EMPTY_GRAPH_FILTERS: GraphFilters = {
   entityTypes: [], relationTypes: [], status: '', priority: '',
   assigneeId: '', onlyOverdue: false, onlyBlocked: false,
   onlyCritical: false, onlyUnassigned: false, onlyIsolated: false,
+  onlyPendingPurchases: false, onlyLowStock: false,
   dueWithinDays: 0,
 };
 
@@ -872,8 +909,21 @@ export function hasActiveGraphFilters(f: GraphFilters): boolean {
     || f.entityTypes.length || f.relationTypes.length || f.status
     || f.priority || f.assigneeId || f.onlyOverdue || f.onlyBlocked
     || f.onlyCritical || f.onlyUnassigned || f.onlyIsolated
+    || f.onlyPendingPurchases || f.onlyLowStock
     || f.dueWithinDays > 0,
   );
+}
+
+/** Compra aguardando decisão/cotação — mesma definição no indicador,
+ *  no filtro, no radar e nos presets (uma fonte só). */
+export function isPendingPurchase(node: GraphNode): boolean {
+  return node.type === 'compra'
+    && ['solicitada', 'em_cotacao'].includes(node.status);
+}
+
+/** Item de estoque no/abaixo do mínimo cadastrado. */
+export function isLowStock(node: GraphNode): boolean {
+  return node.type === 'item_estoque' && node.status === 'Abaixo do mínimo';
 }
 
 function nodeMatches(
@@ -898,10 +948,15 @@ function nodeMatches(
   if (f.onlyOverdue && !node.overdue) return false;
   if (f.onlyBlocked && !node.blocked) return false;
   if (f.onlyCritical && !node.critical && !(criticalIds?.has(node.id))) return false;
+  // "Sem responsável" = tarefa/marco ABERTO sem responsável — exatamente o
+  // que o indicador conta. (Antes incluía projeto e concluída: o clique
+  // mostrava mais nós do que o número do indicador.)
   if (f.onlyUnassigned
-    && !((node.type === 'tarefa' || node.type === 'marco' || node.type === 'projeto')
-      && node.assigneeIds.length === 0)) return false;
+    && !((node.type === 'tarefa' || node.type === 'marco')
+      && node.status !== 'Concluído' && node.assigneeIds.length === 0)) return false;
   if (f.onlyIsolated && degree > 0) return false;
+  if (f.onlyPendingPurchases && !isPendingPurchase(node)) return false;
+  if (f.onlyLowStock && !isLowStock(node)) return false;
   if (f.dueWithinDays > 0) {
     if (!node.dueAt || node.status === 'Concluído') return false;
     const due = new Date(node.dueAt).getTime();
@@ -1102,10 +1157,13 @@ export interface ImpactResult {
  * - downstream (padrão): quem é afetado se este nó atrasar/faltar — segue
  *   arestas de saída (predecessora→sucessora, pai→filho, responsável→tarefa).
  * - upstream: do que este nó depende (arestas de entrada).
- * Classificação: confirmado = caminho só por arestas estruturais/temporais/
- * bloqueio; potencial = caminho passa por relação informativa;
+ * Classificação: confirmado = EXISTE caminho só por arestas estruturais/
+ * temporais/bloqueio; potencial = só se chega por relação informativa;
  * desconhecido = afetado sem prazo nem responsável cadastrados (não dá para
  * estimar efeito com o dado atual — declarado, nunca inventado).
+ * Profundidade (direto × indireto) é sempre o MENOR caminho (BFS), mesmo
+ * no modo DFS: DFS muda o caminho destacado, não rebaixa um vizinho direto
+ * a "indireto" só porque a busca profunda o encontrou por um desvio.
  */
 export function impactAnalysis(
   graph: Graph, originId: string,
@@ -1132,38 +1190,69 @@ export function impactAnalysis(
     }
   }
 
+  // Menor caminho (BFS) — define profundidade e direto × indireto.
   const depthById = new Map<string, number>([[originId, 0]]);
-  const parent = new Map<string, { from: string; edge: GraphEdge }>();
-  const potentialById = new Map<string, boolean>([[originId, false]]);
-
-  if (algorithm === 'bfs') {
+  {
     let frontier = [originId];
     for (let depth = 1; frontier.length; depth += 1) {
       const next: string[] = [];
       for (const id of frontier) {
-        for (const { to, edge } of adjacency.get(id) ?? []) {
-          if (depthById.has(to)) continue;
+        for (const { to } of adjacency.get(id) ?? []) {
+          if (!byId.has(to) || depthById.has(to)) continue;
           depthById.set(to, depth);
+          next.push(to);
+        }
+      }
+      frontier = next;
+    }
+  }
+  // Alcançável sem passar por relação informativa = confirmado. (Antes a
+  // classificação dependia do PRIMEIRO caminho achado: um caminho
+  // informativo curto escondia um caminho confirmado mais longo.)
+  const confirmedIds = new Set<string>([originId]);
+  {
+    let frontier = [originId];
+    while (frontier.length) {
+      const next: string[] = [];
+      for (const id of frontier) {
+        for (const { to, edge } of adjacency.get(id) ?? []) {
+          if (!byId.has(to) || edge.category === 'informativa'
+            || confirmedIds.has(to)) continue;
+          confirmedIds.add(to);
+          next.push(to);
+        }
+      }
+      frontier = next;
+    }
+  }
+  // Caminho destacado: BFS (menor) ou DFS (profundo), conforme escolhido.
+  const parent = new Map<string, { from: string; edge: GraphEdge }>();
+  if (algorithm === 'bfs') {
+    let frontier = [originId];
+    const seen = new Set<string>([originId]);
+    while (frontier.length) {
+      const next: string[] = [];
+      for (const id of frontier) {
+        for (const { to, edge } of adjacency.get(id) ?? []) {
+          if (!byId.has(to) || seen.has(to)) continue;
+          seen.add(to);
           parent.set(to, { from: id, edge });
-          potentialById.set(to,
-            Boolean(potentialById.get(id)) || edge.category === 'informativa');
           next.push(to);
         }
       }
       frontier = next;
     }
   } else {
-    const visit = (id: string, depth: number) => {
+    const seen = new Set<string>([originId]);
+    const visit = (id: string) => {
       for (const { to, edge } of adjacency.get(id) ?? []) {
-        if (depthById.has(to)) continue;
-        depthById.set(to, depth + 1);
+        if (!byId.has(to) || seen.has(to)) continue;
+        seen.add(to);
         parent.set(to, { from: id, edge });
-        potentialById.set(to,
-          Boolean(potentialById.get(id)) || edge.category === 'informativa');
-        visit(to, depth + 1);
+        visit(to);
       }
     };
-    visit(originId, 0);
+    visit(originId);
   }
 
   const pathTo = (id: string): string[] => {
@@ -1180,7 +1269,8 @@ export function impactAnalysis(
   const entries: ImpactEntry[] = [];
   for (const [id, depth] of depthById) {
     if (id === originId) continue;
-    const node = byId.get(id) as GraphNode;
+    const node = byId.get(id);
+    if (!node) continue; // aresta para fora do grafo visível não vaza
     const p = parent.get(id);
     if (p) highlightedEdgeIds.add(p.edge.id);
     const unknown = !node.dueAt && node.assigneeIds.length === 0
@@ -1189,7 +1279,7 @@ export function impactAnalysis(
       node, depth, path: pathTo(id),
       classification: unknown
         ? 'desconhecido'
-        : potentialById.get(id) ? 'potencial' : 'confirmado',
+        : confirmedIds.has(id) ? 'confirmado' : 'potencial',
     });
   }
   entries.sort((a, b) => a.depth - b.depth || a.node.label.localeCompare(b.node.label));
@@ -1229,7 +1319,12 @@ export interface Bottleneck {
  */
 export function bottleneckRadar(graph: Graph, limit = 12): Bottleneck[] {
   const out: Bottleneck[] = [];
+  const byId = indexGraph(graph);
   for (const node of graph.nodes) {
+    // Concluído não é gargalo: predecessora concluída já liberou quem
+    // esperava (antes pontuava pelos dependentes abertos mesmo pronta).
+    if ((node.type === 'tarefa' || node.type === 'marco'
+      || node.type === 'projeto') && node.status === 'Concluído') continue;
     const reasons: string[] = [];
     let score = 0;
     const succ = dependents(graph, node.id);
@@ -1261,19 +1356,24 @@ export function bottleneckRadar(graph: Graph, limit = 12): Bottleneck[] {
       score += 12;
       reasons.push('prioridade crítica');
     }
-    if (node.type === 'item_estoque' && node.status === 'Abaixo do mínimo') {
+    if (isLowStock(node)) {
       score += node.critical ? 34 : 20;
       reasons.push(node.critical ? 'estoque zerado' : 'estoque no/abaixo do mínimo');
     }
-    if (node.type === 'compra'
-      && ['solicitada', 'em_cotacao'].includes(node.status)) {
+    if (isPendingPurchase(node)) {
       score += 18;
       reasons.push('compra aguardando decisão/cotação');
     }
     if (node.type === 'membro') {
-      const openTasks = graph.edges.filter((e) =>
-        e.source === node.id && e.type === 'RESPONSAVEL_POR'
-        && (indexGraph(graph).get(e.target)?.status ?? '') !== 'Concluído').length;
+      // Só tarefa/marco aberto conta como "tarefas abertas" (antes projeto
+      // e compra sob responsabilidade inflavam o motivo).
+      const openTasks = graph.edges.filter((e) => {
+        if (e.source !== node.id || e.type !== 'RESPONSAVEL_POR') return false;
+        const target = byId.get(e.target);
+        return Boolean(target)
+          && (target?.type === 'tarefa' || target?.type === 'marco')
+          && target?.status !== 'Concluído';
+      }).length;
       if (openTasks >= 4) {
         score += openTasks * 6;
         reasons.push(`${openTasks} tarefas abertas sob responsabilidade`);
@@ -1289,7 +1389,9 @@ export function bottleneckRadar(graph: Graph, limit = 12): Bottleneck[] {
     }
     if (affectedOpen.length >= 4) {
       score += Math.min(30, affectedOpen.length * 4);
-      reasons.push(`${affectedOpen.length} itens afetados a jusante (impacto confirmado)`);
+      // affectedOpen exclui potencial, mas inclui desconhecido (sem
+      // prazo/responsável): o motivo não pode dizer só "confirmado".
+      reasons.push(`${affectedOpen.length} itens afetados a jusante (confirmado/desconhecido, sem potencial)`);
     }
     if (score < 24 || reasons.length === 0) continue;
     out.push({
@@ -1401,7 +1503,11 @@ export function criticalPath(
     for (const predId of task.depends_on_ids ?? []) {
       const dep = meta.get(`${predId}|${task.id}`);
       if (dep && dep.dependency_type !== 'FS') {
-        if (!countedNonFs.has(`${predId}|${task.id}`)) {
+        // Só conta como "excluída do CPM" se as duas pontas entraram no
+        // cálculo; ponta sem datas já foi declarada fora por falta de data
+        // (antes contava duas vezes o mesmo motivo).
+        if (usable.has(predId) && usable.has(task.id)
+          && !countedNonFs.has(`${predId}|${task.id}`)) {
           countedNonFs.add(`${predId}|${task.id}`);
           excludedNonFs += 1;
         }
@@ -1458,8 +1564,10 @@ export function criticalPath(
   const ef = new Map<string, number>();
   for (const id of order) {
     const preds = predOf.get(id) ?? [];
+    // Lag negativo (lead) não faz a tarefa começar antes do dia 0 do
+    // projeto: início cedo é limitado a 0.
     const start = preds.length
-      ? Math.max(...preds.map(({ pred, lag }) => (ef.get(pred) ?? 0) + lag))
+      ? Math.max(0, ...preds.map(({ pred, lag }) => (ef.get(pred) ?? 0) + lag))
       : 0;
     es.set(id, start);
     ef.set(id, start + (usable.get(id)?.duration ?? 0));
@@ -1540,6 +1648,30 @@ export interface SimulationResult {
   newCriticalIds: string[];
 }
 
+/** Ids de tarefa/marco presentes no grafo visível (permissão aplicada). */
+export function graphTaskIds(graph: Graph): Set<string> {
+  return new Set(graph.nodes
+    .filter((n) => n.type === 'tarefa' || n.type === 'marco')
+    .map((n) => n.entityId));
+}
+
+/**
+ * Tarefas/dependências restritas ao que o grafo mostra. CPM e What If?
+ * rodam sobre isto — nunca sobre a lista bruta: tarefa sem permissão de
+ * leitura não pode vazar por título na tabela do CPM nem por duração
+ * simulada (no demo os dados vêm inteiros; quem filtra é a permissão).
+ */
+export function tasksVisibleInGraph(
+  graph: Graph, tasks: Task[], taskDeps: TaskDependency[] = [],
+): { tasks: Task[]; taskDeps: TaskDependency[] } {
+  const visible = graphTaskIds(graph);
+  return {
+    tasks: tasks.filter((t) => visible.has(t.id)),
+    taskDeps: taskDeps.filter(
+      (d) => visible.has(d.predecessor_id) && visible.has(d.successor_id)),
+  };
+}
+
 /**
  * Simula sem gravar nada: atraso de tarefa/marco entra no CPM como duração
  * maior (deslocamento a jusante = diferença de início cedo); compra
@@ -1548,10 +1680,12 @@ export interface SimulationResult {
  * tarefa; dependência nova valida ciclo e, se FS, entra no CPM.
  */
 export function simulate(
-  graph: Graph, tasks: Task[], taskDeps: TaskDependency[],
+  graph: Graph, rawTasks: Task[], rawTaskDeps: TaskDependency[],
   scenario: SimulationScenario,
 ): SimulationResult {
   const byId = indexGraph(graph);
+  // Só o visível entra na simulação (ver tasksVisibleInGraph).
+  const { tasks, taskDeps } = tasksVisibleInGraph(graph, rawTasks, rawTaskDeps);
   const before = criticalPath(tasks, taskDeps);
   const baseNotes = [
     'Simulação isolada: nenhum dado oficial foi alterado.',
@@ -1623,7 +1757,7 @@ export function simulate(
 
   if (scenario.kind === 'remocao_tarefa') {
     const task = tasks.find((t) => t.id === scenario.taskId);
-    if (!task) return fail('Tarefa não encontrada.');
+    if (!task) return fail('Tarefa não encontrada ou sem permissão de leitura.');
     const originId = nodeId(task.is_milestone ? 'marco' : 'tarefa', task.id);
     const after = criticalPath(tasks, taskDeps, {
       removedTaskIds: new Set([task.id]),
@@ -1643,6 +1777,10 @@ export function simulate(
   }
 
   // nova_dependencia
+  if (!tasks.some((t) => t.id === scenario.predecessorId)
+    || !tasks.some((t) => t.id === scenario.successorId)) {
+    return fail('Tarefa da simulação não encontrada ou sem permissão de leitura.');
+  }
   const error = validateTemporalDependency({
     predecessorId: scenario.predecessorId, successorId: scenario.successorId,
     dependencyType: scenario.dependencyType, lagDays: scenario.lagDays,
@@ -1672,10 +1810,27 @@ export function simulate(
       successorId: scenario.successorId, lagDays: scenario.lagDays,
     }],
   });
+  // Deslocamento calculado (não "não estimável"): diferença de início
+  // cedo antes × depois, incluindo a própria sucessora (profundidade 0).
+  const beforeByTask = new Map(before.entries.map((e) => [e.taskId, e]));
+  const afterByTask = new Map(after.entries.map((e) => [e.taskId, e]));
+  const shiftOf = (taskId: string): number | null => {
+    const b = beforeByTask.get(taskId);
+    const a = afterByTask.get(taskId);
+    return b && a ? Math.max(0, a.earlyStart - b.earlyStart) : null;
+  };
+  const succNode = byId.get(originId);
   return {
     ok: after.ok,
     notes: baseNotes,
-    affected: affectedFromImpact(originId, () => null),
+    affected: [
+      ...(succNode ? [{
+        node: succNode, depth: 0,
+        classification: 'confirmado' as ImpactClassification,
+        shiftDays: shiftOf(succNode.entityId),
+      }] : []),
+      ...affectedFromImpact(originId, (e) => shiftOf(e.node.entityId)),
+    ],
     durationBefore: before.ok ? before.durationDays : null,
     durationAfter: after.ok ? after.durationDays : null,
     deltaDays: before.ok && after.ok ? after.durationDays - before.durationDays : null,
@@ -1921,7 +2076,17 @@ export interface GraphIndicator {
   filter: Partial<GraphFilters>;
 }
 
-export function graphIndicators(graph: Graph): GraphIndicator[] {
+/**
+ * Indicadores clicáveis: `value` é EXATAMENTE quantos nós o filtro do
+ * clique deixa no recorte (applyGraphFilters com esse filtro sobre o
+ * mesmo grafo). `criticalIds` (CPM) entra na conta de "Críticas" porque
+ * o filtro onlyCritical também aceita crítico do CPM — sem isso o clique
+ * mostrava nós a mais que o número. Compras/estoque usam filtros
+ * próprios (antes filtravam só o tipo e mostravam todas).
+ */
+export function graphIndicators(
+  graph: Graph, criticalIds: Set<string> = new Set(),
+): GraphIndicator[] {
   const degree = degreeMap(graph);
   const openTasks = graph.nodes.filter(
     (n) => (n.type === 'tarefa' || n.type === 'marco') && n.status !== 'Concluído');
@@ -1930,11 +2095,11 @@ export function graphIndicators(graph: Graph): GraphIndicator[] {
     { key: 'relacoes', label: 'Relações', value: graph.edges.length, hint: `${graph.edges.filter((e) => e.origin === 'manual').length} manual(is), ${graph.edges.filter((e) => e.origin === 'temporal').length} temporal(is)`, filter: {} },
     { key: 'bloqueadas', label: 'Bloqueadas', value: graph.nodes.filter((n) => n.blocked).length, hint: 'por dependência ou status', filter: { onlyBlocked: true } },
     { key: 'atrasadas', label: 'Em atraso', value: graph.nodes.filter((n) => n.overdue).length, hint: 'prazo passado, ainda abertas', filter: { onlyOverdue: true } },
-    { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical).length, hint: 'prioridade crítica / estoque zerado / validação reprovada', filter: { onlyCritical: true } },
+    { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical || criticalIds.has(n.id)).length, hint: 'prioridade crítica / estoque zerado / validação reprovada / crítico no CPM', filter: { onlyCritical: true } },
     { key: 'sem-responsavel', label: 'Sem responsável', value: openTasks.filter((n) => n.assigneeIds.length === 0).length, hint: 'tarefas/marcos abertos', filter: { onlyUnassigned: true } },
     { key: 'sem-conexoes', label: 'Sem conexões', value: graph.nodes.filter((n) => (degree.get(n.id) ?? 0) === 0).length, hint: 'entidades isoladas no cadastro', filter: { onlyIsolated: true } },
-    { key: 'compras-pendentes', label: 'Compras pendentes', value: graph.nodes.filter((n) => n.type === 'compra' && ['solicitada', 'em_cotacao'].includes(n.status)).length, hint: 'aguardando decisão/cotação', filter: { entityTypes: ['compra'] } },
-    { key: 'estoque-baixo', label: 'Estoque no mínimo', value: graph.nodes.filter((n) => n.type === 'item_estoque' && n.status === 'Abaixo do mínimo').length, hint: 'reposição necessária', filter: { entityTypes: ['item_estoque'] } },
+    { key: 'compras-pendentes', label: 'Compras pendentes', value: graph.nodes.filter(isPendingPurchase).length, hint: 'aguardando decisão/cotação', filter: { onlyPendingPurchases: true } },
+    { key: 'estoque-baixo', label: 'Estoque no mínimo', value: graph.nodes.filter(isLowStock).length, hint: 'reposição necessária', filter: { onlyLowStock: true } },
   ];
 }
 
@@ -2403,10 +2568,25 @@ export function groupMembers(
 
 // ---- Presets de pergunta (M3.13) -------------------------------------------
 
-export type GraphPresetId = 'bloqueando-carro' | 'vence-semana' | 'sobrecarregado';
+export type GraphPresetId =
+  | 'bloqueando-carro' | 'vence-semana' | 'sobrecarregado'
+  | 'bloqueia-proximo-marco' | 'caminho-critico-prototipo'
+  | 'gargalos-subsistema' | 'impacto-atrasar-5d'
+  | 'critico-sem-responsavel';
 
+/**
+ * Perguntas prontas — só entra pergunta respondível com o cadastro real
+ * VISÍVEL para quem pergunta (o preset roda sobre o grafo já filtrado por
+ * permissão; registro restrito não aparece nem na resposta). Sem dado
+ * para responder, a resposta declara isso em vez de inventar.
+ */
 export const GRAPH_PRESETS: { id: GraphPresetId; label: string; hint: string }[] = [
   { id: 'bloqueando-carro', label: 'O que está bloqueando o carro?', hint: 'Visão Bloqueios no protótipo ativo + Radar' },
+  { id: 'bloqueia-proximo-marco', label: 'O que bloqueia o próximo marco?', hint: 'Marco aberto de prazo mais próximo + predecessoras que o travam (impacto a montante)' },
+  { id: 'caminho-critico-prototipo', label: 'Qual o caminho crítico do protótipo atual?', hint: 'CPM só FS das tarefas visíveis do protótipo ativo, com o que ficou fora declarado' },
+  { id: 'gargalos-subsistema', label: 'Quais os gargalos por subsistema?', hint: 'Radar de Gargalos (heurístico) agrupado por subsistema' },
+  { id: 'impacto-atrasar-5d', label: 'E se atrasar 5 dias?', hint: 'What If? isolado no nó selecionado (ou no maior gargalo aberto): nada é aplicado' },
+  { id: 'critico-sem-responsavel', label: 'Crítico sem responsável?', hint: 'Tarefas/marcos do caminho crítico (CPM) sem responsável cadastrado' },
   { id: 'vence-semana', label: 'O que vence esta semana?', hint: 'Prazo em até 7 dias, ainda aberto (inclui atrasados)' },
   { id: 'sobrecarregado', label: 'Quem está sobrecarregado?', hint: 'Carga derivada das tarefas abertas por membro (não é avaliação de desempenho)' },
 ];
@@ -2447,19 +2627,91 @@ export interface GraphPresetResult {
   viewMode: GraphViewMode;
   filters: GraphFilters;
   focusId: string | null;
+  focusDirection?: FocusDirection;
+  focusDepth?: number;
   bottomTab: 'radar' | 'impacto' | 'whatif' | 'cpm';
   expandAllClusters: boolean;
   membersGrouped: boolean;
   selectedId?: string | null;
   explanation: string;
+  /** Resposta curta derivada do grafo visível (linhas p/ a tela listar). */
+  answer: string[];
+  /** Impacto a rodar ao aplicar (origem + direção). */
+  impact?: { originId: string; direction: 'downstream' | 'upstream' | 'ambos' };
+  /** Simulação What If? a rodar ao aplicar (isolada, sem gravar). */
+  simulation?: SimulationScenario;
   load?: MemberLoad[];
 }
 
+export interface GraphPresetOptions {
+  /** CPM já calculado sobre tarefas visíveis (presets de caminho crítico). */
+  cpm?: CpmResult;
+  /** Nó selecionado na tela (preset "e se atrasar?"). */
+  selectedId?: string | null;
+  now?: number;
+  subsystemName?: (id: string | null) => string;
+}
+
+/** Próximo marco = marco aberto de prazo mais próximo (vencido conta:
+ *  é o mais urgente). Sem prazo cadastrado, não é "próximo" estimável. */
+export function nextMilestoneNode(
+  graph: Graph,
+): GraphNode | null {
+  const open = graph.nodes.filter((n) => n.type === 'marco'
+    && n.status !== 'Concluído' && n.dueAt
+    && !Number.isNaN(new Date(n.dueAt).getTime()));
+  if (!open.length) return null;
+  return [...open].sort((a, b) =>
+    new Date(a.dueAt as string).getTime() - new Date(b.dueAt as string).getTime()
+    || a.label.localeCompare(b.label))[0];
+}
+
+export interface SubsystemBottlenecks {
+  subsystemId: string | null;
+  label: string;
+  items: Bottleneck[];
+  topScore: number;
+}
+
+/** Radar agrupado por subsistema do nó (sem subsistema = "Geral"). */
+export function bottlenecksBySubsystem(
+  graph: Graph,
+  subsystemName: (id: string | null) => string = () => 'Geral',
+  limit = 24,
+): SubsystemBottlenecks[] {
+  const groups = new Map<string, SubsystemBottlenecks>();
+  for (const item of bottleneckRadar(graph, limit)) {
+    const id = item.node.type === 'subsistema'
+      ? item.node.entityId : item.node.subsystemId;
+    const key = id ?? 'geral';
+    const label = id
+      ? (graph.nodes.find((n) => n.type === 'subsistema' && n.entityId === id)?.label
+        ?? subsystemName(id))
+      : 'Geral (sem subsistema)';
+    const group = groups.get(key) ?? {
+      subsystemId: id, label, items: [], topScore: 0,
+    };
+    group.items.push(item);
+    group.topScore = Math.max(group.topScore, item.score);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.topScore - a.topScore
+    || a.label.localeCompare(b.label));
+}
+
+const fmtDue = (node: GraphNode) => (node.dueAt
+  ? `prazo ${new Date(node.dueAt).toLocaleDateString('pt-BR')}`
+  : 'sem prazo cadastrado');
+
 export function applyGraphPreset(
-  preset: GraphPresetId, graph: Graph,
+  preset: GraphPresetId, graph: Graph, opts: GraphPresetOptions = {},
 ): GraphPresetResult {
+  const now = opts.now ?? Date.now();
+  const byId = indexGraph(graph);
   if (preset === 'bloqueando-carro') {
     const proto = activePrototypeNode(graph);
+    const blocked = graph.nodes.filter((n) => n.blocked
+      && (!proto || n.prototypeId === proto.entityId));
     return {
       viewMode: 'bloqueios', focusId: null, bottomTab: 'radar',
       expandAllClusters: true, membersGrouped: true,
@@ -2470,14 +2722,165 @@ export function applyGraphPreset(
       explanation: proto
         ? `Bloqueios ligados ao protótipo ativo "${proto.label}" + Radar de Gargalos abaixo.`
         : 'Bloqueios do mapa inteiro + Radar de Gargalos abaixo.',
+      answer: blocked.length
+        ? blocked.slice(0, 6).map((n) =>
+          `${n.label} — bloqueado (${fmtDue(n)})`)
+        : ['Nenhum item bloqueado visível neste recorte.'],
+    };
+  }
+  if (preset === 'bloqueia-proximo-marco') {
+    const marco = nextMilestoneNode(graph);
+    if (!marco) {
+      return {
+        viewMode: 'fluxo', focusId: null, bottomTab: 'radar',
+        expandAllClusters: true, membersGrouped: true,
+        filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['marco'] },
+        explanation: 'Nenhum marco aberto com prazo cadastrado visível para você — sem prazo não dá para dizer qual é o próximo.',
+        answer: ['Cadastre prazo nos marcos (ou confira sua permissão de projetos) e pergunte de novo.'],
+      };
+    }
+    const upstream = impactAnalysis(graph, marco.id, { direction: 'upstream' });
+    const blockers = upstream.entries.filter((e) =>
+      (e.node.type === 'tarefa' || e.node.type === 'marco')
+      && e.node.status !== 'Concluído');
+    const direct = dependencies(graph, marco.id)
+      .filter((n) => n.status !== 'Concluído');
+    return {
+      viewMode: 'fluxo', focusId: marco.id, focusDirection: 'predecessores',
+      focusDepth: Infinity, selectedId: marco.id, bottomTab: 'impacto',
+      expandAllClusters: true, membersGrouped: true,
+      filters: { ...EMPTY_GRAPH_FILTERS },
+      impact: { originId: marco.id, direction: 'upstream' },
+      explanation: `Próximo marco: "${marco.label}" (${fmtDue(marco)}${marco.overdue ? ', em atraso' : ''}). Foco nas predecessoras; impacto a montante abaixo.`,
+      answer: blockers.length
+        ? [
+          `${direct.length} predecessora(s) direta(s) ainda aberta(s); ${blockers.length} tarefa(s)/marco(s) aberto(s) a montante.`,
+          ...blockers.slice(0, 6).map((e) =>
+            `${e.node.label} — ${e.node.status}${e.node.blocked ? ', bloqueado' : ''}${e.node.overdue ? ', em atraso' : ''} (${fmtDue(e.node)})`),
+        ]
+        : [`Nenhuma predecessora aberta travando "${marco.label}" no cadastro visível.`],
+    };
+  }
+  if (preset === 'caminho-critico-prototipo'
+    || preset === 'critico-sem-responsavel') {
+    const proto = activePrototypeNode(graph);
+    const cpm = opts.cpm;
+    const base: GraphPresetResult = {
+      viewMode: 'caminho-critico', focusId: null, bottomTab: 'cpm',
+      expandAllClusters: true, membersGrouped: true,
+      filters: {
+        ...EMPTY_GRAPH_FILTERS,
+        prototypeId: preset === 'caminho-critico-prototipo'
+          ? proto?.entityId ?? '' : '',
+      },
+      explanation: '',
+      answer: [],
+    };
+    if (!cpm || !cpm.ok) {
+      return {
+        ...base,
+        explanation: 'Caminho crítico não calculável com o cadastro visível (CPM só FS, com início+prazo) — detalhe na aba Caminho crítico abaixo.',
+        answer: cpm?.notes.slice(1) ?? ['Sem CPM calculado para responder.'],
+      };
+    }
+    const pathLabels = cpm.pathIds
+      .map((id) => byId.get(id)?.label).filter(Boolean) as string[];
+    if (preset === 'caminho-critico-prototipo') {
+      return {
+        ...base,
+        explanation: proto
+          ? `Caminho crítico (CPM só FS) recortado no protótipo ativo "${proto.label}"; duração estimada de ${cpm.durationDays} dia(s) no conjunto visível.`
+          : `Caminho crítico (CPM só FS) do conjunto visível; duração estimada de ${cpm.durationDays} dia(s). Sem protótipo ativo visível para recortar.`,
+        answer: [
+          pathLabels.length
+            ? `Cadeia crítica: ${pathLabels.join(' → ')}`
+            : 'Sem cadeia crítica completa no cadastro visível.',
+          `${cpm.entries.filter((e) => e.critical).length} tarefa(s)/marco(s) com folga zero.`,
+          ...(cpm.excludedNonFs
+            ? [`${cpm.excludedNonFs} dependência(s) SS/FF/SF fora do CPM (só FS entra).`]
+            : []),
+          ...(cpm.missingDateTaskIds.length
+            ? [`${cpm.missingDateTaskIds.length} tarefa(s) sem início+prazo fora do CPM (duração não inventada).`]
+            : []),
+        ],
+      };
+    }
+    const unassignedCritical = cpm.entries
+      .filter((e) => e.critical)
+      .map((e) => byId.get(e.nodeId))
+      .filter((n): n is GraphNode => Boolean(n)
+        && n?.assigneeIds.length === 0 && n?.status !== 'Concluído');
+    return {
+      ...base,
+      selectedId: unassignedCritical[0]?.id ?? null,
+      explanation: unassignedCritical.length
+        ? `${unassignedCritical.length} item(ns) do caminho crítico sem responsável cadastrado.`
+        : 'Nenhum item do caminho crítico está sem responsável no cadastro visível.',
+      answer: unassignedCritical.length
+        ? unassignedCritical.slice(0, 8).map((n) =>
+          `${n.label} — crítico no CPM, sem responsável (${fmtDue(n)})`)
+        : ['Todo o caminho crítico visível tem responsável cadastrado.'],
+    };
+  }
+  if (preset === 'gargalos-subsistema') {
+    const groups = bottlenecksBySubsystem(graph, opts.subsystemName);
+    const top = groups[0]?.items[0];
+    return {
+      viewMode: 'subsistema', focusId: null,
+      selectedId: top?.node.id ?? null, bottomTab: 'radar',
+      expandAllClusters: true, membersGrouped: true,
+      filters: { ...EMPTY_GRAPH_FILTERS },
+      explanation: 'Radar de Gargalos (heurístico, não é previsão) agrupado por subsistema; detalhe no Radar abaixo.',
+      answer: groups.length
+        ? groups.slice(0, 7).map((group) =>
+          `${group.label}: ${group.items.length} gargalo(s) — maior: ${group.items[0].node.label} (${group.items[0].severity}, ${group.items[0].reasons[0]})`)
+        : ['Nenhum gargalo acima do limiar do Radar neste cadastro.'],
+    };
+  }
+  if (preset === 'impacto-atrasar-5d') {
+    const selected = opts.selectedId ? byId.get(opts.selectedId) : undefined;
+    const fallback = bottleneckRadar(graph)
+      .map((item) => item.node)
+      .find((n) => (n.type === 'tarefa' || n.type === 'marco'
+        || n.type === 'compra') && n.status !== 'Concluído');
+    const target = (selected && !selected.clusterKey
+      && !selected.memberGroupKey) ? selected : fallback;
+    if (!target) {
+      return {
+        viewMode: 'global', focusId: null, bottomTab: 'whatif',
+        expandAllClusters: true, membersGrouped: true,
+        filters: { ...EMPTY_GRAPH_FILTERS },
+        explanation: 'Nenhum gargalo aberto visível para simular — selecione um nó no canvas e pergunte de novo.',
+        answer: ['Sem alvo visível, nenhuma simulação foi rodada.'],
+      };
+    }
+    return {
+      viewMode: 'fluxo', focusId: target.id, focusDirection: 'sucessores',
+      focusDepth: 2, selectedId: target.id, bottomTab: 'whatif',
+      expandAllClusters: true, membersGrouped: true,
+      filters: { ...EMPTY_GRAPH_FILTERS },
+      simulation: {
+        kind: target.type === 'compra' ? 'compra_atrasada' : 'atraso',
+        nodeId: target.id, days: 5,
+      },
+      explanation: `What If? isolado: "${target.label}" atrasando 5 dias${selected ? ' (nó selecionado)' : ' (maior gargalo aberto visível)'}. Nada foi aplicado ao cadastro; resultado abaixo.`,
+      answer: [`Alvo da simulação: ${target.label} (${ENTITY_LABELS[target.type]}, ${target.status}).`],
     };
   }
   if (preset === 'vence-semana') {
+    const dueSoon = applyGraphFilters(
+      graph, { ...EMPTY_GRAPH_FILTERS, dueWithinDays: 7 }, { now }).nodes;
     return {
       viewMode: 'fluxo', focusId: null, bottomTab: 'radar',
       expandAllClusters: true, membersGrouped: true,
       filters: { ...EMPTY_GRAPH_FILTERS, dueWithinDays: 7 },
       explanation: 'Itens abertos com prazo em até 7 dias (atrasados incluídos), em fluxo predecessora → sucessora.',
+      answer: dueSoon.length
+        ? [...dueSoon]
+          .sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt)))
+          .slice(0, 6)
+          .map((n) => `${n.label} — ${fmtDue(n)}${n.overdue ? ' (em atraso)' : ''}`)
+        : ['Nada vencendo em até 7 dias no cadastro visível.'],
     };
   }
   const load = memberLoad(graph);
@@ -2487,6 +2890,10 @@ export function applyGraphPreset(
     expandAllClusters: true, membersGrouped: false,
     filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['membro'] },
     explanation: 'Carga derivada do cadastro (tarefas abertas + peso p/ bloqueadas/atrasadas) — não é avaliação de desempenho.',
+    answer: load.length && load[0].openTasks > 0
+      ? load.filter((item) => item.openTasks > 0).slice(0, 5).map((item) =>
+        `${item.node.label}: ${item.openTasks} aberta(s), ${item.blockedTasks} bloqueada(s), ${item.overdueTasks} atrasada(s)`)
+      : ['Nenhum membro visível com tarefa aberta sob responsabilidade.'],
     load,
   };
 }
@@ -2510,6 +2917,8 @@ const FLAG_PARAMS: [keyof GraphFilters, string][] = [
   ['onlyOverdue', 'atrasadas'], ['onlyBlocked', 'bloqueadas'],
   ['onlyCritical', 'criticas'], ['onlyUnassigned', 'sem-responsavel'],
   ['onlyIsolated', 'sem-conexoes'],
+  ['onlyPendingPurchases', 'compras-pendentes'],
+  ['onlyLowStock', 'estoque-baixo'],
 ];
 
 /** Codifica o estado exato do mapa em query params (link compartilhável).

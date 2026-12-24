@@ -5,13 +5,15 @@
 // autorizada, sem ler conversa privada alheia).
 
 import { Download, RefreshCw, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DRAFT_KINDS, PENDING_SOURCES, READ_TOOLS, SPECIALTIES, WRITE_TOOLS,
-  buildKnowledgeIndex, caliActor, canApproveMemory, cosineSimilarity,
-  generateBriefing, generateDraft, searchChunks, summarizeUsageCost,
-  validateMemoryProposal,
-  type BriefingScope, type DraftKind,
+  DRAFT_KINDS, KNOWLEDGE_SOURCE_PERMISSION, PENDING_SOURCES, READ_TOOLS,
+  SPECIALTIES, WRITE_TOOLS, buildKnowledgeIndex, caliActor,
+  canApproveMemory, cosineSimilarity, generateBriefing, generateDraft,
+  isChunkSourceIndexable, knowledgeSourceStates, planKnowledgeReindex,
+  searchChunks, summarizeUsageCost, validateMemoryProposal,
+  type BriefingScope, type DraftKind, type KnowledgeIndexStateKind,
 } from '@/lib/cali';
 import { fmtDate } from '@/lib/format';
 import { can } from '@/lib/permissions';
@@ -24,7 +26,9 @@ import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock,
 } from '../modules/shared';
 import { CaliMarkdown } from './markdown';
-import { CaliModeBadge, useCaliStatus } from './cali-shared';
+import {
+  CaliLimitsStrip, CaliModeBadge, useCaliStatus,
+} from './cali-shared';
 
 const SCOPE_LABELS: Record<AiMemoryScope, string> = {
   conversa: 'Conversa', individual: 'Individual', subsistema: 'Subsistema',
@@ -470,12 +474,15 @@ export function CaliDraftsPanel() {
 }
 
 export function CaliKnowledgePanel() {
-  const { data, currentUser, addRecord, removeRecord, toast } = useHub();
-  const status = useCaliStatus();
+  const { data, currentUser, addRecord, removeRecord, toast, refresh } = useHub();
+  const { status } = useCaliStatus();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
   const [query, setQuery] = useState('');
   const [semantic, setSemantic] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState('');
+  const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const autoSyncDone = useRef(false);
   const chunks = useMemo(() => buildKnowledgeIndex(data, actor), [data, actor]);
   const allHits = useMemo(
     () => (query ? searchChunks(chunks, actor, query, 8) : []),
@@ -490,27 +497,69 @@ export function CaliKnowledgePanel() {
     artigo: 'Artigos', documento: 'Documentos', comunicado: 'Comunicados',
   };
 
-  async function reindex() {
-    if (!can(currentUser, 'ai.manage_knowledge')) {
+  const sourceStates = useMemo(
+    () => knowledgeSourceStates(data, actor), [data, actor]);
+  const stateCount = (state: KnowledgeIndexStateKind) =>
+    sourceStates.filter((x) => x.state === state).length;
+  const plan = useMemo(
+    () => planKnowledgeReindex(chunks, data.ai_knowledge_chunks, actor),
+    [chunks, data.ai_knowledge_chunks, actor]);
+  const canManageKnowledge = can(currentUser, 'ai.manage_knowledge');
+
+  // Reindexação por diferença: cria só o que falta, apaga só órfão/
+  // desatualizado visível para quem gerencia, preserva trecho de fonte
+  // cuja permissão o ator não tem (nunca apaga no escuro).
+  async function reindex(origin: 'manual' | 'automatica') {
+    if (!canManageKnowledge) {
       toast('Sem ai.manage_knowledge para gravar o retrato do índice.', 'erro');
       return;
     }
-    for (const old of data.ai_knowledge_chunks) {
-      await removeRecord('ai_knowledge_chunks', old.id);
+    if (syncing) return;
+    if (!plan.toCreate.length && !plan.toDeleteIds.length) {
+      setSyncNote('Retrato já sincronizado com as fontes publicadas que '
+        + `você pode abrir (${plan.unchanged} trecho(s) conferidos`
+        + `${plan.preserved ? `, ${plan.preserved} preservado(s) sem a sua permissão de fonte` : ''}).`);
+      return;
     }
-    let saved = 0;
-    for (const chunk of chunks) {
-      const ok = await addRecord('ai_knowledge_chunks', {
-        source_type: chunk.source_type, source_id: chunk.source_id,
-        title: chunk.title, section: chunk.section, version: chunk.version,
-        content: chunk.content,
-        required_permission: chunk.required_permission,
-        subsystem_id: chunk.subsystem_id,
-      });
-      if (ok) saved += 1;
+    setSyncing(true);
+    try {
+      let removed = 0;
+      for (const id of plan.toDeleteIds) {
+        if (await removeRecord('ai_knowledge_chunks', id)) removed += 1;
+      }
+      let saved = 0;
+      for (const chunk of plan.toCreate) {
+        const ok = await addRecord('ai_knowledge_chunks', {
+          source_type: chunk.source_type, source_id: chunk.source_id,
+          title: chunk.title, section: chunk.section, version: chunk.version,
+          content: chunk.content,
+          required_permission: chunk.required_permission,
+          subsystem_id: chunk.subsystem_id,
+        });
+        if (ok) saved += 1;
+      }
+      const note = `Reindexação ${origin}: ${saved} trecho(s) gravados, `
+        + `${removed} órfão(s)/desatualizado(s) removidos, `
+        + `${plan.unchanged} já estavam certos`
+        + `${plan.preserved ? `, ${plan.preserved} preservado(s) (fonte sem a sua permissão)` : ''}.`;
+      setSyncNote(note);
+      toast(note);
+      void refresh();
+    } finally {
+      setSyncing(false);
     }
-    toast(`Índice atualizado: ${saved} trecho(s) gravados.`);
   }
+
+  // Automática ao abrir a base (quem gerencia): publicar/despublicar já
+  // muda a busca derivada na hora e a migration 0024 apaga o trecho no
+  // banco; aqui o retrato converge sem clique. Uma vez por abertura.
+  useEffect(() => {
+    if (autoSyncDone.current || !canManageKnowledge) return;
+    if (!plan.toCreate.length && !plan.toDeleteIds.length) return;
+    autoSyncDone.current = true;
+    void reindex('automatica');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canManageKnowledge, plan.toCreate.length, plan.toDeleteIds.length]);
 
   async function semanticSearch() {
     if (!status?.embeddingsConfigured) {
@@ -521,7 +570,25 @@ export function CaliKnowledgePanel() {
     // Fronteira de confiança: o cliente envia só a consulta + ids dos
     // trechos GRAVADOS; o servidor carrega o texto de ai_knowledge_chunks
     // com a RLS de quem busca. Trecho derivado não gravado não é embeddado.
-    const persisted = data.ai_knowledge_chunks.slice(0, 40);
+    // Defesa em profundidade: id de trecho cuja fonte despublicou/saiu
+    // de Aprovado nem é enviado (o servidor revalida de novo).
+    const sourceOf = (c: (typeof data.ai_knowledge_chunks)[number]) => {
+      if (c.source_type === 'artigo') {
+        return data.knowledge_articles.find((a) => a.id === c.source_id);
+      }
+      if (c.source_type === 'documento') {
+        return data.documents.find((d) => d.id === c.source_id);
+      }
+      if (c.source_type === 'comunicado') {
+        return data.announcements.find((a) => a.id === c.source_id);
+      }
+      return undefined;
+    };
+    const eligible = data.ai_knowledge_chunks.filter((c) =>
+      c.required_permission === KNOWLEDGE_SOURCE_PERMISSION[c.source_type]
+      && isChunkSourceIndexable(c.source_type, sourceOf(c)));
+    const excludedStale = data.ai_knowledge_chunks.length - eligible.length;
+    const persisted = eligible.slice(0, 40);
     if (!persisted.length) {
       setSemantic('Busca semântica precisa do retrato gravado: reindexe a '
         + 'base (ai.manage_knowledge) para gravar os trechos; o servidor só '
@@ -556,7 +623,10 @@ export function CaliKnowledgePanel() {
       setSemantic(ranked.map((r) =>
         `- ${r.chunk.title} (${r.chunk.section ?? ''}) — similaridade ${r.score.toFixed(3)}`).join('\n')
         + (json.missingChunkIds?.length
-          ? `\n(${json.missingChunkIds.length} trecho(s) sem acesso não foram embeddados.)`
+          ? `\n(${json.missingChunkIds.length} trecho(s) sem acesso/fonte despublicada não foram embeddados.)`
+          : '')
+        + (excludedStale > 0
+          ? `\n(${excludedStale} trecho(s) órfão(s) nem foram enviados: fonte despublicada/removida.)`
           : ''));
     } catch (err) {
       setSemantic(`Busca semântica falhou: ${err instanceof Error ? err.message : 'erro'}`);
@@ -566,7 +636,7 @@ export function CaliKnowledgePanel() {
   return (
     <div>
       <PageHeader title="Base indexada (RAG)"
-        description="Artigos publicados, documentos e comunicados que você pode abrir, em trechos com documento/versão/seção. Permissão é verificada antes de recuperar; restrito nunca indexa." />
+        description="Só fonte publicada que você pode abrir: artigo publicado, documento Aprovado e comunicado fora de rascunho, em trechos com documento/versão/seção. Permissão da fonte é verificada antes de recuperar; quem não vê o documento não recebe o trecho." />
       <IndicatorStrip
         label="Base indexada em números (só o que você pode abrir)"
         items={[
@@ -607,24 +677,84 @@ export function CaliKnowledgePanel() {
         />
       )}
       <SectionBlock
+        title="Estado da indexação por fonte"
+        subtitle="Derivado (publicado + sua permissão, agora) × retrato gravado para embeddings. Órfão não é recuperado; desatualizado/não gravado converge na reindexação."
+        className="mb-4"
+      >
+        <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          {stateCount('indexado')} indexada(s) · {stateCount('desatualizado')} desatualizada(s)
+          {' · '}{stateCount('nao_gravado')} aguardando gravação · {stateCount('orfao')} órfã(s)
+          {canManageKnowledge
+            ? ' — reindexação automática ao abrir esta aba quando há diferença.'
+            : ' — a reindexação é de quem tem ai.manage_knowledge.'}
+        </p>
+        {sourceStates.length === 0 ? (
+          <CompactEmpty
+            title="Nenhuma fonte publicada visível para você"
+            hint="Artigo publicado, documento Aprovado ou comunicado publicado que você pode abrir aparece aqui com o estado da indexação."
+          />
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {sourceStates.map((st) => (
+              <li key={`${st.sourceType}:${st.sourceId}:${st.title}`}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
+                <Pill tone={st.state === 'indexado' ? 'green'
+                  : st.state === 'orfao' ? 'red' : 'yellow'}>
+                  {st.state === 'indexado' ? 'Indexado'
+                    : st.state === 'desatualizado' ? 'Desatualizado'
+                      : st.state === 'nao_gravado' ? 'Aguardando gravação'
+                        : 'Órfão (não recuperado)'}
+                </Pill>
+                <span className="min-w-0 flex-1 basis-48 break-words font-medium leading-snug">
+                  {st.title}
+                </span>
+                <span className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                  {SOURCE_LABELS[st.sourceType] ?? st.sourceType} ·{' '}
+                  {st.derivedChunks} trecho(s) derivado(s) ·{' '}
+                  {st.persistedChunks} gravado(s)
+                  {st.lastIndexedAt
+                    ? ` · retrato de ${fmtDate(st.lastIndexedAt)}`
+                    : ' · sem retrato gravado'}
+                </span>
+                <Link href={st.href}
+                  className="shrink-0 text-xs font-semibold text-yellow-800 underline dark:text-calango">
+                  Abrir fonte
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionBlock>
+      <SectionBlock
         title="Buscar na base"
         subtitle="Permissão é verificada antes de recuperar: trecho restrito nunca aparece, nem na busca semântica."
         action={(
           <>
             <CaliModeBadge status={status} />
-            {can(currentUser, 'ai.manage_knowledge') && (
-              <button type="button" className={btnGhost} onClick={() => void reindex()}>
-                <RefreshCw size={15} aria-hidden /> Reindexar (gravar retrato)
+            {canManageKnowledge && (
+              <button type="button" className={btnGhost} disabled={syncing}
+                onClick={() => void reindex('manual')}>
+                <RefreshCw size={15} aria-hidden />
+                {syncing ? 'Reindexando…' : 'Reindexar agora'}
               </button>
             )}
           </>
         )}
       >
         <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Atualizar/excluir o registro remove os trechos da busca derivada na hora.
+          Publicar/despublicar, aprovar/desaprovar ou excluir a fonte muda a
+          busca derivada na hora e apaga o trecho gravado no banco
+          (migration 0024); o retrato para embeddings converge na
+          reindexação automática ao abrir esta aba (quem gerencia a base)
+          ou no botão Reindexar agora.
           PDF/planilha só entram com extração de texto cadastrada (pendente declarado);
           texto/markdown/atas/regulamentos entram quando cadastrados como artigo/documento.
         </p>
+        {syncNote && (
+          <p className="mt-2 break-words rounded-lg border border-calango/40 bg-calango/10 px-3 py-2 text-xs leading-relaxed">
+            {syncNote}
+          </p>
+        )}
         <div className="mt-3">
         <FilterBar
           query={query}
@@ -729,7 +859,7 @@ function inPeriod(createdAt: string, filters: UsageFilters, now: number): boolea
 
 export function CaliControlPanel() {
   const { data, currentUser, addRecord, updateRecord, toast } = useHub();
-  const status = useCaliStatus();
+  const { status } = useCaliStatus();
   const [testResult, setTestResult] = useState<string | null>(null);
   const settings = data.ai_settings[0];
   const [externalEnabled, setExternalEnabled] = useState(
@@ -851,6 +981,9 @@ export function CaliControlPanel() {
           subtitle="Configuração do servidor; a chave nunca aparece nesta tela."
         >
           <CaliModeBadge status={status} />
+          <div className="mt-3">
+            <CaliLimitsStrip status={status} />
+          </div>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300 [&>li]:break-words">
             <li>Provedor/modelo definidos pela administração em variáveis de ambiente do servidor (CALI_PROVIDER, CALI_MODEL, chave do provedor).</li>
             <li>Adaptadores: OpenAI, Gemini, Anthropic, DeepSeek, Groq e OpenAI-compatível (fetch direto, sem SDK pesado).</li>

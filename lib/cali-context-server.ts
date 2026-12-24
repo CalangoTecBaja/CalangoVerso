@@ -14,17 +14,18 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  CALI_LIMITS, READ_TOOLS, WRITE_TOOLS, authorizedContext, classifySpecialty,
-  detectReadTools, estimateCostUsd, redactSensitive, runReadTools,
+  CALI_LIMITS, CALI_LIMITS_UNAVAILABLE, READ_TOOLS, WRITE_TOOLS,
+  authorizedContext, classifySpecialty, computeCaliLimits, detectReadTools,
+  estimateCostUsd, numberCitations, redactSensitive, runReadTools,
   visibleMemories,
-  type CaliActor, type CaliContextRef,
+  type CaliActor, type CaliContextRef, type CaliLimitsStatus,
 } from './cali';
 import {
   buildCaliSystemPrompt, dataBlock, type CaliChatRequest,
 } from './cali-contract';
 import type { ChatMessage, ProviderUsage } from './cali-server';
 import type {
-  AiMemory, AiSpecialty, HubData, Member, Permission, RoleSlug,
+  AiCitation, AiMemory, AiSpecialty, HubData, Member, Permission, RoleSlug,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -163,6 +164,53 @@ export async function checkCaliLimits(input: {
     }
   }
   return { ok: true };
+}
+
+/** Limites restantes para exibição (Fase 8): mesma leitura que o
+ *  bloqueio usa — usos de provedor do usuário hoje e custos do mês
+ *  visíveis pela RLS. Leitura que falha vira null (desconhecido
+ *  declarado na UI), nunca zero presumido. Sem banco/sessão: indisponível. */
+export async function loadCaliLimitsStatus(
+  supabase: SupabaseClient | null, userId: string | null,
+  settings: CaliSettings,
+): Promise<CaliLimitsStatus> {
+  if (!supabase || !userId) return CALI_LIMITS_UNAVAILABLE;
+  const { count, error: countError } = await supabase
+    .from('ai_usage_records')
+    .select('id', { count: 'exact', head: true })
+    .eq('actor_id', userId)
+    .gte('created_at', startOfPeriodSaoPaulo('day'));
+  if (countError) {
+    console.error('[cali] leitura de uso diário p/ limites falhou:',
+      countError.message);
+  }
+  let budgetSpentKnownUsd: number | null = null;
+  let budgetUnknownCount: number | null = null;
+  if (settings.monthly_budget_usd != null) {
+    const { data, error } = await supabase
+      .from('ai_usage_records')
+      .select('mode, estimated_cost_usd')
+      .gte('created_at', startOfPeriodSaoPaulo('month'))
+      .limit(5000);
+    if (error) {
+      console.error('[cali] leitura de orçamento p/ limites falhou:',
+        error.message);
+    } else {
+      const rows = data ?? [];
+      budgetSpentKnownUsd = rows.reduce(
+        (acc, r) => acc + (r.estimated_cost_usd == null
+          ? 0 : Number(r.estimated_cost_usd)), 0);
+      budgetUnknownCount = rows.filter(
+        (r) => r.mode === 'provedor' && r.estimated_cost_usd == null).length;
+    }
+  }
+  return computeCaliLimits({
+    dailyLimit: settings.daily_message_limit,
+    providerUsedToday: countError ? null : (count ?? 0),
+    monthlyBudgetUsd: settings.monthly_budget_usd,
+    budgetSpentKnownUsd,
+    budgetUnknownCount,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -440,6 +488,10 @@ export interface CaliChatContext {
   toolsUsed: string[];
   deniedTools: string[];
   internalContextIncluded: boolean;
+  /** Fontes REAIS consultadas no servidor (ferramentas com RLS +
+   *  externas), numeradas na ordem [1..n] que o provedor é instruído a
+   *  citar. A UI exibe estas — não citações recalculadas no cliente. */
+  citations: AiCitation[];
 }
 
 function truncate(content: string, max: number): string {
@@ -470,6 +522,7 @@ export async function buildCaliChatContext(input: {
   let toolsUsed: string[] = [];
   let deniedTools: string[] = [];
   let internalContextIncluded = false;
+  let toolCitations: AiCitation[] = [];
 
   const refs: CaliContextRef[] = request.contextRefs ?? [];
 
@@ -547,6 +600,7 @@ export async function buildCaliChatContext(input: {
         data, actor, toolNames, request.question, authorized);
       toolsUsed = results.filter((r) => !r.denied).map((r) => r.tool);
       deniedTools = results.filter((r) => r.denied).map((r) => r.tool);
+      toolCitations = results.flatMap((r) => r.citations);
       if (results.length) {
         blocks.push(dataBlock(marker, 'registros_internos',
           truncate(results.map((r) => r.markdown).join('\n\n'), 8000)));
@@ -567,6 +621,27 @@ export async function buildCaliChatContext(input: {
       truncate(input.externalResults
         .map((r) => `- ${r.title} (${r.url}): ${r.snippet}`).join('\n'),
       3000)));
+  }
+
+  // Fontes numeradas: o provedor cita [n] e a UI linka [n] para o
+  // registro. A lista vai como dado delimitado (rótulo é do registro);
+  // a instrução de citar vai nas notas do servidor, fora do bloco.
+  const citations = numberCitations([
+    ...toolCitations,
+    ...(input.externalResults ?? []).map((r) => ({
+      kind: 'externo' as const, label: r.title, href: r.url,
+    })),
+  ]);
+  if (citations.length) {
+    blocks.push(dataBlock(marker, 'fontes_numeradas',
+      citations.map((c, i) =>
+        `[${i + 1}] ${c.label}${c.detail ? ` — ${c.detail}` : ''}`)
+        .join('\n')));
+    notes.push(
+      'Cite cada fato de registro/fonte com o marcador [n] da lista '
+      + 'fontes_numeradas, logo após a afirmação (ex.: "3 atividades em '
+      + 'atraso [2]"). Não invente número de fonte fora da lista; fato '
+      + 'sem fonte na lista é declarado como sem registro.');
   }
 
   // Teto total nos BLOCOS (nunca na pergunta, que vai por último inteira).
@@ -590,5 +665,6 @@ export async function buildCaliChatContext(input: {
     toolsUsed,
     deniedTools,
     internalContextIncluded,
+    citations,
   };
 }

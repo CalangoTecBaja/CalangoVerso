@@ -10,6 +10,7 @@ import {
   INVENTORY_CATEGORIES, type InventoryItem, type InventoryMoveType, type PurchaseRequest,
 } from '@/lib/types';
 import { AskCaliButton } from '../cali/cali-shared';
+import { IntegracaoOperacionalPanel } from './integracao-operacional';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
   CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
@@ -352,6 +353,12 @@ export function EstoqueModule() {
       )}
       </SectionBlock>
 
+      {/* P2 Fase 6 (0020): fluxo atividade → necessidade → reserva/compra →
+          aprovação → financeiro → recebimento → estoque → desbloqueio. */}
+      <div className="mt-4">
+        <IntegracaoOperacionalPanel />
+      </div>
+
       <Modal open={moveItem !== null} onClose={() => setMoveItem(null)} title={`Movimentar: ${moveItem?.name ?? ''}`}>
         {moveItem && (
           <div className="space-y-3">
@@ -673,7 +680,7 @@ export function ComprasModule() {
                       </p>
                     </div>
                     <span className="font-display text-xl font-bold">{fmtMoney(Number(row.estimated_value ?? 0))}</span>
-                    {canApprove ? (
+                    {canApprove && !row.material_need_id ? (
                       <select
                         aria-label={`Status de ${row.title}`}
                         className="min-h-10 max-w-full rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
@@ -689,7 +696,12 @@ export function ComprasModule() {
                         {PURCHASE_STATUS_LABELS[row.status]}
                       </Pill>
                     )}
-                    {canApprove && (row.status === 'solicitada' || row.status === 'em_cotacao') && (
+                    {row.material_need_id && (
+                      <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                        ligada a necessidade · decida em Oficina e estoque › Estoque › Integração operacional
+                      </span>
+                    )}
+                    {canApprove && !row.material_need_id && (row.status === 'solicitada' || row.status === 'em_cotacao') && (
                       <>
                         <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
                           onClick={() => void setStatus(row, 'aprovada')}>
@@ -709,11 +721,13 @@ export function ComprasModule() {
                           onClick={() => openForm(row)}>
                           <Pencil size={15} />
                         </button>
+                        {!row.material_need_id && (
                         <button type="button" aria-label={`Excluir ${row.title}`}
                           className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
                           onClick={() => setConfirmDelete(row)}>
                           <Trash2 size={15} />
                         </button>
+                        )}
                       </>
                     )}
                   </li>

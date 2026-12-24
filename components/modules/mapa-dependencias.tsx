@@ -28,8 +28,8 @@ import {
   layoutGraph, LayoutHistory, lodForZoom, mascotTip, memberLoad, neighbors,
   nodeHierarchy, parseGraphView, parseNodeId, RELATION_LABELS, searchGrouped,
   SelectionHistory, serializeGraphView, showEdgeLabel, simulate,
-  TEMPORAL_LABELS, validateManualRelation, validateTemporalDependency,
-  viewSubgraph,
+  tasksVisibleInGraph, TEMPORAL_LABELS, validateManualRelation,
+  validateTemporalDependency, viewSubgraph,
   type FocusDirection, type Graph, type GraphEdge, type GraphEvent,
   type GraphFilters, type GraphNode, type GraphPresetId, type GraphViewMode,
   type GraphViewScope, type ImpactResult, type NodePosition,
@@ -83,9 +83,9 @@ const VIEW_ICONS: Record<GraphViewMode, LucideIcon> = {
 type BottomTab = 'radar' | 'impacto' | 'whatif' | 'cpm';
 type SideTab = 'detalhes' | 'relacoes' | 'historico';
 
-const selectCls = 'rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
+const selectCls = 'min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
 const chipCls = (active: boolean) =>
-  `rounded-full border px-2.5 py-1 text-xs font-bold transition ${
+  `inline-flex min-h-10 items-center justify-center rounded-full border px-3 py-1 text-xs font-bold transition ${
     active
       ? 'border-calango bg-calango text-black'
       : 'border-neutral-300 text-neutral-600 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'}`;
@@ -123,10 +123,16 @@ export function MapaDependenciasModule() {
     () => getGraph(data, { has, userId: currentUser?.id }),
     [data, has, currentUser?.id]);
   const fullById = useMemo(() => indexGraph(fullGraph), [fullGraph]);
+  // CPM só sobre tarefas visíveis no grafo: tarefa sem permissão não vaza
+  // por título/duração na aba Caminho crítico nem nos presets.
+  const visibleTasks = useMemo(
+    () => tasksVisibleInGraph(fullGraph, data.tasks, data.task_dependencies),
+    [fullGraph, data.tasks, data.task_dependencies]);
   const cpm = useMemo(
-    () => criticalPath(data.tasks, data.task_dependencies),
-    [data.tasks, data.task_dependencies]);
-  const indicators = useMemo(() => graphIndicators(fullGraph), [fullGraph]);
+    () => criticalPath(visibleTasks.tasks, visibleTasks.taskDeps),
+    [visibleTasks]);
+  const indicators = useMemo(
+    () => graphIndicators(fullGraph, cpm.criticalIds), [fullGraph, cpm.criticalIds]);
   const bottlenecks = useMemo(() => bottleneckRadar(fullGraph), [fullGraph]);
 
   // ---- estado da tela -------------------------------------------------------
@@ -159,6 +165,7 @@ export function MapaDependenciasModule() {
   const [connectHoverId, setConnectHoverId] = useState<string | null>(null);
   const [saveScope, setSaveScope] = useState<GraphViewScope>('pessoal');
   const [presetNote, setPresetNote] = useState<string | null>(null);
+  const [presetAnswer, setPresetAnswer] = useState<string[]>([]);
   const [bottomTab, setBottomTab] = useState<BottomTab>('radar');
   const [animateLayout, setAnimateLayout] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>('detalhes');
@@ -355,9 +362,21 @@ export function MapaDependenciasModule() {
   }, [fullGraph, filters, viewMode, cpm.criticalIds, expandedIds, focusId,
     focusDimOnly, focusDepth, focusDirection, hiddenIds]);
 
+  // Nomes resolvidos só pelo grafo visível: área sem permissão de leitura
+  // não aparece em filtro, cluster, impacto, radar ou exportação.
   const subsystemName = useCallback(
-    (id: string | null) => data.subsystems.find((sub) => sub.id === id)?.name ?? 'Geral',
-    [data.subsystems]);
+    (id: string | null) => (id
+      ? fullById.get(`subsistema:${id}`)?.label ?? 'Geral'
+      : 'Geral'),
+    [fullById]);
+  const memberLabel = useCallback(
+    (id: string) => fullById.get(`membro:${id}`)?.label
+      ?? 'responsável (sem permissão de membros)',
+    [fullById]);
+  const entityLabel = useCallback(
+    (type: GraphEntityType, id: string) =>
+      fullById.get(`${type}:${id}`)?.label ?? '—',
+    [fullById]);
   // Clusters por subsistema + membros agrupados substituem o corte de 120
   // nós: o que está recolhido aparece como nó com contagem (M1.3/M3.16).
   // Foco/selecionados/expandidos nunca são escondidos pelo agrupamento.
@@ -1015,7 +1034,7 @@ export function MapaDependenciasModule() {
         lagDays: Number(simDays) || 0,
       };
     }
-    const result = simulate(fullGraph, data.tasks, data.task_dependencies, scenario);
+    const result = simulate(fullGraph, visibleTasks.tasks, visibleTasks.taskDeps, scenario);
     setSimulation(result);
     if (!result.ok && result.error) toast(result.error, 'erro');
     showMascot('GRAPH_WHAT_IF_RUN');
@@ -1038,22 +1057,53 @@ export function MapaDependenciasModule() {
   };
 
   const applyPreset = (preset: GraphPresetId) => {
-    const result = applyGraphPreset(preset, fullGraph);
+    const result = applyGraphPreset(preset, fullGraph, {
+      cpm, selectedId: selectedNode?.id ?? null, subsystemName,
+    });
     setFilters(result.filters);
     setSearchInput('');
     setViewMode(result.viewMode);
-    setFocusId(result.focusId);
+    if (result.focusDirection) setFocusDirection(result.focusDirection);
+    if (result.focusDepth) setFocusDepth(result.focusDepth);
+    setFocusDimOnly(false);
+    setExpandedIds(new Set());
+    setHiddenIds(new Set());
     setBottomTab(result.bottomTab);
     setMembersGrouped(result.membersGrouped);
     if (result.expandAllClusters) {
-      setExpandedClusters(new Set([...data.subsystems.map((sub) => sub.id), 'geral']));
+      setExpandedClusters(new Set([
+        ...fullGraph.nodes.filter((n) => n.type === 'subsistema')
+          .map((n) => n.entityId),
+        'geral',
+      ]));
     }
     setPresetNote(result.explanation);
+    setPresetAnswer(result.answer);
     setShowAll(false);
     const presetSelected = result.selectedId ?? result.focusId;
     if (presetSelected) {
       const node = fullById.get(presetSelected);
       if (node) selectNode(node);
+    }
+    // Depois da seleção: o foco final é o do preset (selectNode manteria
+    // um foco anterior apontando para o nó selecionado).
+    setFocusId(result.focusId);
+    if (result.impact) {
+      setImpactDirection(result.impact.direction);
+      setImpact(impactAnalysis(fullGraph, result.impact.originId, {
+        direction: result.impact.direction, algorithm: impactAlgorithm,
+      }));
+    }
+    if (result.simulation) {
+      const scenario = result.simulation;
+      if (scenario.kind === 'atraso' || scenario.kind === 'compra_atrasada') {
+        setSimKind(scenario.kind);
+        setSimNodeId(scenario.nodeId);
+        setSimDays(String(scenario.days));
+      }
+      setSimulation(simulate(
+        fullGraph, visibleTasks.tasks, visibleTasks.taskDeps, scenario));
+      showMascot('GRAPH_WHAT_IF_RUN');
     }
     toast(GRAPH_PRESETS.find((item) => item.id === preset)?.label ?? 'Preset aplicado');
   };
@@ -1068,6 +1118,7 @@ export function MapaDependenciasModule() {
     setExpandedClusters(new Set());
     setMembersGrouped(true);
     setPresetNote(null);
+    setPresetAnswer([]);
     setShowAll(true);
     setEntryNote('Mostrando tudo: mapa global agrupado por subsistema — clique num cluster para expandir (a contagem mostra o que está recolhido).');
     centeredFocusRef.current = null;
@@ -1092,14 +1143,19 @@ export function MapaDependenciasModule() {
   const filtersDescription = (): string => {
     const parts: string[] = [`visão ${GRAPH_VIEW_LABELS[viewMode]}`];
     if (filters.q) parts.push(`busca "${filters.q}"`);
-    if (filters.subsystemId) parts.push(`subsistema ${data.subsystems.find((s) => s.id === filters.subsystemId)?.name ?? filters.subsystemId}`);
-    if (filters.prototypeId) parts.push(`protótipo ${data.prototypes.find((p) => p.id === filters.prototypeId)?.name ?? filters.prototypeId}`);
-    if (filters.projectId) parts.push(`projeto ${data.projects.find((p) => p.id === filters.projectId)?.name ?? filters.projectId}`);
+    if (filters.subsystemId) parts.push(`subsistema ${entityLabel('subsistema', filters.subsystemId)}`);
+    if (filters.prototypeId) parts.push(`protótipo ${entityLabel('prototipo', filters.prototypeId)}`);
+    if (filters.projectId) parts.push(`projeto ${entityLabel('projeto', filters.projectId)}`);
     if (filters.entityTypes.length) parts.push(`tipos ${filters.entityTypes.map((t) => ENTITY_LABELS[t]).join(', ')}`);
     if (filters.relationTypes.length) parts.push(`relações ${filters.relationTypes.join(', ')}`);
     if (filters.onlyBlocked) parts.push('só bloqueadas');
     if (filters.onlyOverdue) parts.push('só atrasadas');
     if (filters.onlyCritical) parts.push('só críticas');
+    if (filters.onlyUnassigned) parts.push('só sem responsável');
+    if (filters.onlyIsolated) parts.push('só sem conexões');
+    if (filters.onlyPendingPurchases) parts.push('só compras pendentes');
+    if (filters.onlyLowStock) parts.push('só estoque no mínimo');
+    if (filters.dueWithinDays > 0) parts.push(`vence em até ${filters.dueWithinDays} dia(s)`);
     if (focusId) parts.push(`foco ${fullById.get(focusId)?.label ?? focusId} profundidade ${focusDepth === Infinity ? 'todos' : focusDepth}`);
     return parts.join('; ');
   };
@@ -1281,7 +1337,7 @@ export function MapaDependenciasModule() {
 
   const menuItem = (label: string, action: () => void, disabled = false) => (
     <button key={label} type="button" role="menuitem" disabled={disabled}
-      className="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-carbon-800"
+      className="flex min-h-10 w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-carbon-800"
       onClick={() => { action(); setMenuOpen(false); }}>
       {label}
     </button>
@@ -1292,12 +1348,12 @@ export function MapaDependenciasModule() {
   const floatingToolbar = (
     <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex flex-col items-stretch gap-1.5 sm:inset-x-3 sm:top-3">
       <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-neutral-200 bg-white/95 p-1.5 shadow-lg backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/95">
-        <div className="relative min-w-40 flex-1 sm:max-w-60">
+        <div className="relative min-w-0 flex-1 basis-40 sm:max-w-60">
           <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
           <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Buscar… (Ctrl+K)"
             aria-label="Buscar entidade no mapa"
-            className="w-full rounded-lg border border-neutral-300 bg-white py-1.5 pl-8 pr-2 text-sm dark:border-carbon-700 dark:bg-carbon-900" />
+            className="min-h-10 w-full rounded-lg border border-neutral-300 bg-white py-1.5 pl-8 pr-2 text-sm dark:border-carbon-700 dark:bg-carbon-900" />
           {searchGroups.length > 0 && searchInput.trim() && (
             <div className="absolute left-0 top-full z-40 mt-1 max-h-72 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
               {searchGroups.map((group) => (
@@ -1307,7 +1363,7 @@ export function MapaDependenciasModule() {
                   </p>
                   {group.nodes.map((node) => (
                     <button key={node.id} type="button"
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                      className="flex min-h-10 w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                       onClick={() => {
                         selectNode(node);
                         setExpandedIds((prev) => new Set([...prev, node.id]));
@@ -1330,7 +1386,7 @@ export function MapaDependenciasModule() {
             return (
               <button key={modeKey} type="button" aria-pressed={active}
                 title={`${GRAPH_VIEW_LABELS[modeKey]} — ${GRAPH_VIEW_META[modeKey].description}`}
-                className={`flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold transition ${
+                className={`flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold transition ${
                   active ? 'bg-calango text-black' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-carbon-800'}`}
                 onClick={() => {
                   setViewMode(modeKey);
@@ -1415,7 +1471,7 @@ export function MapaDependenciasModule() {
           onClick={() => setShortcutsOpen(true)}>
           <HelpCircle size={15} />
         </button>
-        <span className="w-full px-1 text-[11px] text-neutral-500 dark:text-neutral-400 sm:w-auto" aria-live="polite">
+        <span className="hidden w-full px-1 text-[11px] text-neutral-500 dark:text-neutral-400 sm:block sm:w-auto" aria-live="polite">
           {limitedGraph.nodes.length} nó(s) no canvas · {visibleGraph.nodes.length} no recorte
           {' · '}{limitedGraph.edges.length} relação(ões)
           {hiddenCount > 0 && ` · ${hiddenCount} recolhido(s) em clusters/membros (contagem no nó)`}
@@ -1427,6 +1483,7 @@ export function MapaDependenciasModule() {
             setExpandedIds(new Set());
             setHiddenIds(new Set());
             setPresetNote(null);
+            setPresetAnswer([]);
           }}>
             <X size={14} /> Limpar filtros
           </button>
@@ -1437,31 +1494,31 @@ export function MapaDependenciasModule() {
         {true && (
           <div className="space-y-2 border-t border-neutral-200 pt-2 dark:border-carbon-700">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <label className="flex items-center gap-1.5">Protótipo
+              <label className="flex min-w-0 flex-wrap items-center gap-1.5">Protótipo
                 <select aria-label="Filtrar por protótipo" className={selectCls}
                   value={filters.prototypeId}
                   onChange={(e) => applyFiltersPatch({ prototypeId: e.target.value })}>
                   <option value="">Todos</option>
-                  {data.prototypes.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {fullGraph.nodes.filter((n) => n.type === 'prototipo').map((n) => <option key={n.id} value={n.entityId}>{n.label}</option>)}
                 </select>
               </label>
-              <label className="flex items-center gap-1.5">Subsistema
+              <label className="flex min-w-0 flex-wrap items-center gap-1.5">Subsistema
                 <select aria-label="Filtrar por subsistema" className={selectCls}
                   value={filters.subsystemId}
                   onChange={(e) => applyFiltersPatch({ subsystemId: e.target.value })}>
                   <option value="">Todos</option>
-                  {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {fullGraph.nodes.filter((n) => n.type === 'subsistema').map((n) => <option key={n.id} value={n.entityId}>{n.label}</option>)}
                 </select>
               </label>
-              <label className="flex items-center gap-1.5">Projeto
+              <label className="flex min-w-0 flex-wrap items-center gap-1.5">Projeto
                 <select aria-label="Filtrar por projeto" className={selectCls}
                   value={filters.projectId}
                   onChange={(e) => applyFiltersPatch({ projectId: e.target.value })}>
                   <option value="">Todos</option>
-                  {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {fullGraph.nodes.filter((n) => n.type === 'projeto').map((n) => <option key={n.id} value={n.entityId}>{n.label}</option>)}
                 </select>
               </label>
-              <label className="flex items-center gap-1.5">Status
+              <label className="flex min-w-0 flex-wrap items-center gap-1.5">Status
                 <select aria-label="Filtrar por status" className={selectCls}
                   value={filters.status}
                   onChange={(e) => applyFiltersPatch({ status: e.target.value })}>
@@ -1469,7 +1526,7 @@ export function MapaDependenciasModule() {
                   {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
                 </select>
               </label>
-              <label className="flex items-center gap-1.5">Prioridade
+              <label className="flex min-w-0 flex-wrap items-center gap-1.5">Prioridade
                 <select aria-label="Filtrar por prioridade" className={selectCls}
                   value={filters.priority}
                   onChange={(e) => applyFiltersPatch({ priority: e.target.value as GraphFilters['priority'] })}>
@@ -1480,13 +1537,13 @@ export function MapaDependenciasModule() {
                   <option value="baixa">Baixa</option>
                 </select>
               </label>
-              <label className="flex items-center gap-1.5">Responsável
+              <label className="flex min-w-0 flex-wrap items-center gap-1.5">Responsável
                 <select aria-label="Filtrar por responsável" className={selectCls}
                   value={filters.assigneeId}
                   onChange={(e) => applyFiltersPatch({ assigneeId: e.target.value })}>
                   <option value="">Todos</option>
-                  {data.members.filter((m) => m.status === 'ativo').map((m) => (
-                    <option key={m.id} value={m.id}>{m.full_name}</option>
+                  {fullGraph.nodes.filter((n) => n.type === 'membro').map((n) => (
+                    <option key={n.id} value={n.entityId}>{n.label}</option>
                   ))}
                 </select>
               </label>
@@ -1529,6 +1586,8 @@ export function MapaDependenciasModule() {
                 ['onlyOverdue', 'Atrasadas'], ['onlyBlocked', 'Bloqueadas'],
                 ['onlyCritical', 'Críticas'], ['onlyUnassigned', 'Sem responsável'],
                 ['onlyIsolated', 'Sem conexões'],
+                ['onlyPendingPurchases', 'Compras pendentes'],
+                ['onlyLowStock', 'Estoque no mínimo'],
               ] as [keyof GraphFilters, string][]).map(([key, label]) => (
                 <button key={key} type="button" className={chipCls(Boolean(filters[key]))}
                   aria-pressed={Boolean(filters[key])}
@@ -1620,7 +1679,7 @@ export function MapaDependenciasModule() {
   );
 
   return (
-    <div ref={wrapRef} className="bg-transparent">
+    <div ref={wrapRef} className="min-w-0 max-w-full overflow-x-clip bg-transparent">
       <PageHeader
         title="Mapa de Dependências" status="parcial"
         description="Grafo das entidades reais cadastradas (demo = [DEMO]). Clique num indicador para filtrar; Ctrl+K busca agrupada. Financeiro/pilotos não viram nós, para não vazar pelo mapa."
@@ -1655,12 +1714,19 @@ export function MapaDependenciasModule() {
                 ? 'yellow' as const
                 : 'neutral' as const,
           onClick: () => {
-            if (indicator.key === 'nos' || indicator.key === 'relacoes') {
-              setFilters(EMPTY_GRAPH_FILTERS);
-              setSearchInput('');
-            } else {
-              applyFiltersPatch(indicator.filter);
+            setFilters({ ...EMPTY_GRAPH_FILTERS, ...indicator.filter });
+            setSearchInput('');
+            setFocusId(null);
+            setSelectedIds(new Set());
+            setSelectedEdgeId(null);
+            setExpandedIds(new Set());
+            setHiddenIds(new Set());
+            setPresetNote(null);
+            setPresetAnswer([]);
+            if (viewMode === 'bloqueios' || viewMode === 'caminho-critico') {
+              setViewMode('global');
             }
+            showMascot('GRAPH_FILTERS_APPLIED');
           },
         }))}
       />
@@ -1683,7 +1749,7 @@ export function MapaDependenciasModule() {
               Não mostrar dicas do mascote
             </button>
           </div>
-          <button type="button" aria-label="Fechar dica" className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+          <button type="button" aria-label="Fechar dica" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
             onClick={() => setMascot(null)}>
             <X size={15} />
           </button>
@@ -1695,14 +1761,14 @@ export function MapaDependenciasModule() {
           {listMode ? (
             <div className="relative">
               {floatingToolbar}
-            <div className={`${cardCls} max-h-[82dvh] overflow-y-auto p-3 pt-44 sm:pt-36`}
+            <div className={`${cardCls} max-h-[82dvh] overflow-y-auto p-3 pt-48 sm:pt-36`}
               aria-label="Lista/árvore de entidades do mapa">
               <p className="mb-2 text-xs text-neutral-400">
                 Alternativa em lista/árvore (celular e teclado): agrupado por
                 subsistema, mesmos filtros do canvas.
               </p>
               {graphListGroups(limitedGraph, (id) =>
-                data.subsystems.find((s) => s.id === id)?.name ?? 'Geral').map((group) => (
+                subsystemName(id)).map((group) => (
                 <section key={group.title} className="mb-3">
                   <h3 className="mb-1 font-display text-lg font-bold uppercase tracking-wide">{group.title}</h3>
                   <ul className="space-y-1">
@@ -1756,7 +1822,7 @@ export function MapaDependenciasModule() {
                   : 'radial-gradient(circle, rgba(23,23,23,0.08) 1px, transparent 1px)',
                 backgroundSize: '26px 26px',
               }}
-              className={`relative h-[78dvh] min-h-[540px] touch-none select-none overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50 outline-none dark:border-carbon-700 dark:bg-carbon-900 ${reducedMotion ? '' : 'transition-shadow'}`}
+              className={`relative h-[78dvh] min-h-[440px] touch-none sm:min-h-[540px] select-none overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-50 outline-none dark:border-carbon-700 dark:bg-carbon-900 ${reducedMotion ? '' : 'transition-shadow'}`}
               onPointerDown={onCanvasPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -1770,7 +1836,7 @@ export function MapaDependenciasModule() {
               {/* Breadcrumb de foco + histórico de seleção (M1.4) */}
               {selectionHistoryRef.current.breadcrumb.length > 0 && (
                 <nav aria-label="Histórico de seleção no mapa"
-                  className="absolute left-2 top-36 z-30 flex max-w-[92%] flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-white/92 px-1.5 py-1 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92 sm:left-3 sm:top-32">
+                  className="absolute left-2 top-40 z-30 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-white/92 px-1.5 py-1 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92 sm:left-3 sm:top-32">
                   <button type="button" className="grid h-10 w-10 place-items-center rounded-lg disabled:opacity-30"
                     aria-label="Voltar ao nó anterior (Alt+←)"
                     disabled={!selectionHistoryRef.current.canBack}
@@ -1982,10 +2048,12 @@ export function MapaDependenciasModule() {
                           type="button"
                           aria-label={`Arrastar para criar conexão a partir de ${node.label}`}
                           title="Arraste até outro nó para criar conexão"
-                          className="absolute -right-2.5 top-1/2 flex h-5 w-5 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-full border-2 border-calango bg-carbon-900 text-calango"
+                          className="absolute -right-5 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-crosshair items-center justify-center text-calango"
                           onPointerDown={(e) => onConnectPointerDown(e, node)}
                         >
-                          <Plus size={12} />
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-calango bg-carbon-900">
+                            <Plus size={12} />
+                          </span>
                         </button>
                       )}
                     </div>
@@ -2014,7 +2082,7 @@ export function MapaDependenciasModule() {
 
               {/* Minimapa */}
               {limitedGraph.nodes.length > 0 && (
-                <div className="absolute bottom-3 right-3 rounded-xl border border-neutral-300 bg-white/90 p-1 shadow dark:border-carbon-700 dark:bg-carbon-850/90"
+                <div className="absolute bottom-3 right-3 hidden rounded-xl border border-neutral-300 bg-white/90 p-1 shadow dark:border-carbon-700 dark:bg-carbon-850/90 sm:block"
                   aria-label="Minimapa">
                   <svg width="168" height="112" className="block cursor-pointer"
                       role="button" aria-label="Minimapa: clique para saltar para a região"
@@ -2081,9 +2149,9 @@ export function MapaDependenciasModule() {
               )}
 
               {/* Legenda recolhível no canvas (M2.9) */}
-              <div className="absolute bottom-3 left-3 z-20 max-w-64 rounded-xl border border-neutral-200 bg-white/92 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92">
+              <div className="absolute bottom-3 left-3 z-20 max-w-[min(16rem,calc(100%-8.5rem))] rounded-xl border border-neutral-200 bg-white/92 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92 sm:max-w-64">
                 <button type="button" aria-expanded={legendOpen}
-                  className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-bold"
+                  className="flex min-h-10 w-full items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-bold"
                   onClick={() => setLegendOpen((v) => !v)}>
                   Legenda {legendOpen ? '▾' : '▸'}
                 </button>
@@ -2111,7 +2179,7 @@ export function MapaDependenciasModule() {
               </div>
 
               {/* Zoom com indicador e 100% (M1.6) */}
-              <div className="absolute bottom-36 right-3 z-20 flex items-center gap-0.5 rounded-xl border border-neutral-200 bg-white/92 p-1 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92"
+              <div className="absolute bottom-3 right-3 z-20 flex items-center gap-0.5 rounded-xl border border-neutral-200 bg-white/92 p-1 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92 sm:bottom-36"
                 aria-label="Controles de zoom">
                 <button type="button" className="grid h-10 w-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-carbon-800"
                   aria-label="Afastar"
@@ -2142,11 +2210,11 @@ export function MapaDependenciasModule() {
               {hover && visibleById.get(hover.nodeId) && (() => {
                 const node = visibleById.get(hover.nodeId) as GraphNode;
                 const card = hoverCard(limitedGraph, node,
-                  (id) => data.members.find((m) => m.id === id)?.full_name ?? id);
+                  memberLabel);
                 return (
                   <div className="pointer-events-none absolute z-40 w-60 rounded-xl border border-neutral-200 bg-white p-2.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
                     style={{
-                      left: Math.min(hover.x + 14, 520),
+                      left: `min(${hover.x + 14}px, calc(100% - 15.5rem))`,
                       top: Math.max(8, hover.y + 14),
                     }} role="status">
                     <p className="truncate text-sm font-bold">{card.title}</p>
@@ -2180,7 +2248,7 @@ export function MapaDependenciasModule() {
               {/* Menu de tipo ao soltar a conexão (M3.15) */}
               {connectMenu && fullById.get(connectMenu.sourceId) && fullById.get(connectMenu.targetId) && (
                 <div className="absolute z-40 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
-                  style={{ left: Math.min(connectMenu.x, 460), top: Math.min(connectMenu.y, 420) }}
+                  style={{ left: `min(${connectMenu.x}px, calc(100% - 16.5rem))`, top: Math.min(connectMenu.y, 420) }}
                   role="menu" aria-label="Tipo da nova conexão">
                   <p className="truncate px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-neutral-400">
                     {fullById.get(connectMenu.sourceId)?.label} → {fullById.get(connectMenu.targetId)?.label}
@@ -2189,14 +2257,14 @@ export function MapaDependenciasModule() {
                     'DOCUMENTADO_POR', 'VALIDADO_POR', 'RESPONSAVEL_POR', 'ASSOCIADO_A'] as RelationType[])
                     .map((type) => (
                       <button key={type} type="button" role="menuitem"
-                        className="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                        className="flex min-h-10 w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                         onClick={() => void createRelationOfType(
                           connectMenu.sourceId, connectMenu.targetId, type)}>
                         <strong>{type}</strong> — {RELATION_LABELS[type]}
                       </button>
                     ))}
                   <button type="button" role="menuitem"
-                    className="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                    className="flex min-h-10 w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                     onClick={() => {
                       openRelationForm(connectMenu.sourceId, connectMenu.targetId);
                       setConnectMenu(null);
@@ -2212,14 +2280,14 @@ export function MapaDependenciasModule() {
               )}
 
               {contextMenu && fullById.get(contextMenu.nodeId) && (
-                <div className="absolute z-40 w-60 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
-                  style={{ left: Math.min(contextMenu.x, 420), top: contextMenu.y }}
+                <div className="absolute z-40 max-h-[70dvh] w-60 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
+                  style={{ left: `min(${contextMenu.x}px, calc(100% - 15.5rem))`, top: contextMenu.y }}
                   role="menu" aria-label="Menu do nó">
                   {(() => {
                     const node = fullById.get(contextMenu.nodeId) as GraphNode;
                     const item = (label: string, action: () => void) => (
                       <button key={label} type="button" role="menuitem"
-                        className="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                        className="flex min-h-10 w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                         onClick={() => { action(); setContextMenu(null); }}>
                         {label}
                       </button>
@@ -2248,7 +2316,7 @@ export function MapaDependenciasModule() {
                           if (other) openRelationForm(node.id, other.id);
                         })}
                         <Link href={node.href} role="menuitem"
-                          className="block rounded-lg px-2.5 py-1.5 text-sm font-semibold hover:bg-neutral-100 dark:hover:bg-carbon-800">
+                          className="flex min-h-10 items-center rounded-lg px-2.5 py-1.5 text-sm font-semibold hover:bg-neutral-100 dark:hover:bg-carbon-800">
                           Abrir registro original
                         </Link>
                       </>
@@ -2260,9 +2328,22 @@ export function MapaDependenciasModule() {
           )}
         </div>
 
-        {/* Painel lateral Detalhes|Relações|Histórico (abaixo no celular) */}
-        <aside className={`${cardCls} max-h-[86dvh] overflow-y-auto p-3 ${reducedMotion ? '' : 'mapa-slide-in'}`}
+        {/* Painel Detalhes|Relações|Histórico: lateral no xl; folha
+            inferior (bottom sheet) abaixo do xl quando há seleção. */}
+        <aside className={`${cardCls} max-h-[86dvh] overflow-y-auto p-3 ${reducedMotion ? '' : 'mapa-slide-in'} ${(selectedNode || selectedEdge)
+            ? 'max-xl:fixed max-xl:inset-x-0 max-xl:bottom-0 max-xl:z-40 max-xl:max-h-[72dvh] max-xl:rounded-b-none max-xl:rounded-t-3xl max-xl:shadow-2xl'
+            : ''}`}
           aria-label="Painel do Mapa de Dependências">
+          {(selectedNode || selectedEdge) && (
+            <div className="mb-2 flex items-center justify-between xl:hidden">
+              <span aria-hidden className="mx-auto h-1.5 w-12 rounded-full bg-neutral-300 dark:bg-carbon-700" />
+              <button type="button" aria-label="Fechar painel de detalhes"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
+                onClick={() => { setSelectedIds(new Set()); setSelectedEdgeId(null); }}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
           <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Painel lateral do mapa">
             {([
               ['detalhes', 'Detalhes'], ['relacoes', 'Relações'],
@@ -2321,7 +2402,7 @@ export function MapaDependenciasModule() {
                           <Pencil size={14} /> Editar
                         </button>
                         <button type="button"
-                          className="inline-flex items-center gap-2 rounded-lg border border-red-400 px-3 py-2 text-sm font-bold text-red-600 dark:text-red-400"
+                          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-red-400 px-3 py-2 text-sm font-bold text-red-600 dark:text-red-400"
                           onClick={() => setConfirmDeleteRelation(selectedEdge)}>
                           <Trash2 size={14} /> Excluir relação
                         </button>
@@ -2448,7 +2529,7 @@ export function MapaDependenciasModule() {
                         <ul className="space-y-1 text-sm">
                           {directDeps.map((dep) => (
                             <li key={dep.id}>
-                              <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
+                              <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                                 onClick={() => { selectNode(dep); centerOn(dep.id); }}>
                                 ← {dep.label}
                               </button>{' '}
@@ -2467,7 +2548,7 @@ export function MapaDependenciasModule() {
                         <ul className="space-y-1 text-sm">
                           {directDependents.map((dep) => (
                             <li key={dep.id}>
-                              <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
+                              <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                                 onClick={() => { selectNode(dep); centerOn(dep.id); }}>
                                 → {dep.label}
                               </button>{' '}
@@ -2493,7 +2574,7 @@ export function MapaDependenciasModule() {
                         <ul className="space-y-1 text-sm">
                           {documents.map((doc) => (
                             <li key={doc.id}>
-                              <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
+                              <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                                 onClick={() => selectNode(doc)}>
                                 {doc.label}
                               </button>{' '}
@@ -2512,7 +2593,7 @@ export function MapaDependenciasModule() {
                       {nodeNeighbors.slice(0, 14).map(({ node: other, edge, direction }) => (
                         <li key={edge.id} className="flex flex-wrap items-center gap-1.5">
                           <span className="text-neutral-400">{direction === 'saida' ? '→' : '←'}</span>
-                          <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
+                          <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                             onClick={() => {
                               setSelectedEdgeId(edge.id);
                               setSelectedIds(new Set());
@@ -2581,6 +2662,17 @@ export function MapaDependenciasModule() {
             </button>
           ))}
         </div>
+        {presetAnswer.length > 0 && (
+          <div className="mb-3 rounded-xl border border-calango/50 bg-calango/10 p-3"
+            role="status" aria-label="Resposta da pergunta pronta">
+            <ul className="space-y-1 text-sm">
+              {presetAnswer.map((line, i) => <li key={`${i}-${line}`}>• {line}</li>)}
+            </ul>
+            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+              Resposta derivada só do cadastro visível para você.
+            </p>
+          </div>
+        )}
         {filters.entityTypes.includes('membro') && loadRanking.length > 0 && (
           <div className="mb-3 rounded-xl border border-calango/50 bg-calango/10 p-3">
             <h3 className="font-display text-lg font-bold uppercase tracking-wide">
@@ -2593,7 +2685,7 @@ export function MapaDependenciasModule() {
             <ol className="grid gap-1 text-sm sm:grid-cols-2 xl:grid-cols-4">
               {loadRanking.slice(0, 8).map((item) => (
                 <li key={item.node.id}>
-                  <button type="button" className="font-semibold hover:text-yellow-800 dark:hover:text-calango"
+                  <button type="button" className="inline-flex min-h-10 items-center text-left font-semibold hover:text-yellow-800 dark:hover:text-calango"
                     onClick={() => { selectNode(item.node); centerOn(item.node.id, 1); }}>
                     {item.node.label}
                   </button>{' '}
@@ -2654,7 +2746,7 @@ export function MapaDependenciasModule() {
                             {item.affectedCount} afetado(s) a jusante
                             {item.dueAt ? ` · prazo ${new Date(item.dueAt).toLocaleDateString('pt-BR')}` : ''}
                             {item.assigneeIds.length
-                              ? ` · ${item.assigneeIds.map((id) => data.members.find((m) => m.id === id)?.full_name ?? id).join(', ')}`
+                              ? ` · ${item.assigneeIds.map(memberLabel).join(', ')}`
                               : ''}
                           </span>
                         </button>
@@ -2672,9 +2764,10 @@ export function MapaDependenciasModule() {
               </h3>
               <p className="mb-3 text-xs text-neutral-400">
                 BFS/DFS respeitando direção e significado das relações.
-                Confirmado = caminho estrutural/temporal; potencial = passa por
-                relação informativa; desconhecido = afetado sem prazo nem
-                responsável cadastrados.
+                Confirmado = existe caminho estrutural/temporal; potencial =
+                só por relação informativa; desconhecido = afetado sem prazo
+                nem responsável. Profundidade é sempre o menor caminho
+                (DFS muda o caminho destacado, não direto × indireto).
               </p>
               <div className="space-y-2 text-sm">
                 <label className="block">Origem
@@ -2722,11 +2815,11 @@ export function MapaDependenciasModule() {
                   <dl className="space-y-1">
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-400">Subsistemas afetados</dt>
-                      <dd className="text-right">{impact.subsystemIds.map((id) => data.subsystems.find((s) => s.id === id)?.name ?? id).join(', ') || '—'}</dd>
+                      <dd className="min-w-0 break-words text-right">{impact.subsystemIds.map((id) => entityLabel('subsistema', id)).join(', ') || '—'}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-400">Projetos afetados</dt>
-                      <dd className="text-right">{impact.projectIds.map((id) => data.projects.find((p) => p.id === id)?.name ?? id).join(', ') || '—'}</dd>
+                      <dd className="min-w-0 break-words text-right">{impact.projectIds.map((id) => entityLabel('projeto', id)).join(', ') || '—'}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-400">Marcos afetados</dt>
@@ -2734,7 +2827,7 @@ export function MapaDependenciasModule() {
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-400">Responsáveis envolvidos</dt>
-                      <dd className="text-right">{impact.assigneeIds.map((id) => data.members.find((m) => m.id === id)?.full_name ?? id).join(', ') || '—'}</dd>
+                      <dd className="min-w-0 break-words text-right">{impact.assigneeIds.map(memberLabel).join(', ') || '—'}</dd>
                     </div>
                   </dl>
                   {(['direct', 'indirect'] as const).map((group) => (
@@ -2745,7 +2838,7 @@ export function MapaDependenciasModule() {
                       <ul className="space-y-1">
                         {impact[group].slice(0, 30).map((entry) => (
                           <li key={entry.node.id} className="flex flex-wrap items-center gap-1.5">
-                            <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
+                            <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                               onClick={() => { selectNode(entry.node); centerOn(entry.node.id); }}
                               title={`Caminho: ${entry.path.map((id) => fullById.get(id)?.label ?? id).join(' → ')}`}>
                               {entry.node.label}
@@ -2883,7 +2976,7 @@ export function MapaDependenciasModule() {
                   <ul className="space-y-1">
                     {simulation.affected.slice(0, 30).map((item) => (
                       <li key={item.node.id} className="flex flex-wrap items-center gap-1.5">
-                        <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
+                        <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                           onClick={() => { selectNode(item.node); centerOn(item.node.id); }}>
                           {item.node.label}
                         </button>
@@ -2920,7 +3013,7 @@ export function MapaDependenciasModule() {
                       <li key={sim.id} className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate">{sim.name}</span>
                         <button type="button" aria-label={`Excluir simulação ${sim.name}`}
-                          className="rounded-lg border border-neutral-300 p-1.5 text-red-600 dark:border-carbon-700 dark:text-red-400"
+                          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
                           onClick={async () => {
                             if (await removeRecord('impact_simulations', sim.id)) {
                               toast('Simulação excluída.');
@@ -2984,7 +3077,7 @@ export function MapaDependenciasModule() {
                             <tr key={entry.taskId}
                               className={`border-b border-neutral-100 dark:border-carbon-800 ${entry.critical ? 'bg-calango/10 font-semibold' : ''}`}>
                               <td className="py-1.5 pr-2">
-                                <button type="button" className="text-left hover:text-yellow-800 dark:hover:text-calango"
+                                <button type="button" className="inline-flex min-h-10 items-center text-left hover:text-yellow-800 dark:hover:text-calango"
                                   onClick={() => {
                                     const node = fullById.get(entry.nodeId);
                                     if (node) { selectNode(node); centerOn(node.id); }
@@ -3195,7 +3288,7 @@ export function MapaDependenciasModule() {
               <ul className="space-y-1 text-sm">
                 {[...myViews, ...teamViews].map((view) => (
                   <li key={view.id} className="flex items-center justify-between gap-2">
-                    <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
+                    <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                       onClick={() => { applySavedView(view.id); setSaveViewName(null); }}>
                       {view.name}{' '}
                       <Pill tone={view.scope === 'equipe' ? 'yellow' : 'neutral'}>
@@ -3204,7 +3297,7 @@ export function MapaDependenciasModule() {
                     </button>
                     {canEditGraphView(view, currentUser?.id) && (
                       <button type="button" aria-label={`Excluir visualização ${view.name}`}
-                        className="rounded-lg border border-neutral-300 p-1.5 text-red-600 dark:border-carbon-700 dark:text-red-400"
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
                         onClick={async () => {
                           if (await removeRecord('graph_views', view.id)) {
                             toast('Visualização excluída.');
@@ -3274,7 +3367,7 @@ export function MapaDependenciasModule() {
                   return (
                     <button key={node.id} type="button"
                       aria-current={flatIndex === paletteIndex}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${
+                      className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${
                         flatIndex === paletteIndex
                           ? 'bg-calango/20 font-semibold' : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}
                       onMouseEnter={() => setPaletteIndex(flatIndex)}

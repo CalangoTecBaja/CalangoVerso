@@ -14,9 +14,10 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
-  COMPLETENESS_LABELS, SITUATION_LABELS, allergyLabel, bloodTypeLabel,
-  canAccessCategory, displayName, entryLabel, formatCpf, formatPhoneBR,
-  isLeadership, maskCpf, maskRg, primaryRole,
+  COMPLETENESS_LABELS, SENSITIVE_ACTION_LABELS, SENSITIVE_CATEGORY_LABELS,
+  SITUATION_LABELS, allergyLabel, bloodTypeLabel, canAccessCategory,
+  displayName, entryLabel, formatCpf, formatPhoneBR, isLeadership, maskCpf,
+  maskRg, primaryRole,
 } from '@/lib/members';
 import { can, memberPermissions } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
@@ -26,8 +27,8 @@ import {
   RestrictedNotice,
 } from '../ui';
 import {
-  CarteirinhaModal, EmergencyModal, ExportMembersModal, MemberAvatar,
-  MemberFormModal, useMemberDerived,
+  CarteirinhaModal, DataRequestsPanel, EmergencyModal, ExportMembersModal,
+  MemberAvatar, MemberFormModal, PrivacyPolicyPanel, useMemberDerived,
 } from './membros';
 import { CompactEmpty, IndicatorStrip, Pill, SectionBlock, SubsystemChip, useNames } from './shared';
 
@@ -49,7 +50,7 @@ export function MembroPerfilModule({ id, voltar }: {
   voltar: string | null;
 }) {
   const {
-    data, currentUser, addRecord, updateRecord, logSensitiveAccess,
+    data, currentUser, addRecord, logSensitiveAccess,
     loadSensitiveCollections, toast,
   } = useHub();
   const derived = useMemberDerived();
@@ -183,8 +184,8 @@ export function MembroPerfilModule({ id, voltar }: {
     });
     if (ok) {
       toast(requestKind === 'exclusao'
-        ? 'Solicitação de exclusão registrada. A Capitania avalia retenção e obrigações antes de excluir.'
-        : 'Solicitação de correção registrada.');
+        ? 'Solicitação de exclusão registrada. A Capitania avalia retenção e obrigações antes de excluir; acompanhe a decisão aqui em Configurações.'
+        : 'Solicitação de correção registrada. Acompanhe o andamento e a decisão aqui em Configurações.');
       setRequestKind(null);
       setRequestMessage('');
     }
@@ -578,13 +579,15 @@ export function MembroPerfilModule({ id, voltar }: {
             </div>
             <p className="mt-4 flex items-start gap-1.5 text-xs text-neutral-500">
               <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
-              Privacidade: dado sensível fica em categoria separada, com
-              permissão própria, mascaramento e auditoria de acesso sem gravar
-              o valor. Finalidade: gestão interna e segurança em oficina,
-              viagem e competição. Retenção/base legal a definir pela equipe
-              antes de dado real (README).
+              Correção/exclusão são tratadas com decisão registrada
+              (justificativa, autor e data) — nada é apagado automaticamente
+              ao solicitar. O andamento e o desfecho aparecem abaixo.
             </p>
           </section>
+
+          {(isSelf || canManage) && <DataRequestsPanel memberId={member.id} />}
+
+          <PrivacyPolicyPanel compact />
 
           {(isSelf || can(currentUser, 'members.view_access_logs')) && (
             <section className={`${cardCls} p-4`} aria-label="Acessos aos dados sensíveis">
@@ -599,7 +602,8 @@ export function MembroPerfilModule({ id, voltar }: {
                   {accessLogs.slice(0, 20).map((log) => (
                     <li key={log.id}
                       className="border-b border-neutral-100 pb-2 last:border-0 dark:border-carbon-800">
-                      <strong>{log.action}</strong> · {log.category}
+                      <strong>{SENSITIVE_ACTION_LABELS[log.action] ?? log.action}</strong>
+                      {' · '}{SENSITIVE_CATEGORY_LABELS[log.category] ?? log.category}
                       {' · '}{names.member(log.actor_id)}
                       {' · '}{fmtDateTime(log.created_at)}
                       {log.purpose && (
@@ -617,29 +621,6 @@ export function MembroPerfilModule({ id, voltar }: {
             </section>
           )}
 
-          {canManage && data.member_data_requests
-            .filter((r) => r.member_id === member.id && r.status === 'aberta').length > 0 && (
-            <section className={`${cardCls} p-4`} aria-label="Solicitações abertas">
-              <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
-                Solicitações abertas
-              </h2>
-              {data.member_data_requests
-                .filter((r) => r.member_id === member.id && r.status === 'aberta')
-                .map((req) => (
-                  <div key={req.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                    <Pill tone="yellow">{req.kind}</Pill>
-                    <span className="flex-1">{req.message ?? 'Sem mensagem'} · {fmtDate(req.created_at)}</span>
-                    <button type="button" className={btnGhost}
-                      onClick={async () => {
-                        if (await updateRecord('member_data_requests', req.id,
-                          { status: 'atendida' })) toast('Solicitação marcada como atendida.');
-                      }}>
-                      Marcar atendida
-                    </button>
-                  </div>
-                ))}
-            </section>
-          )}
         </div>
       )}
 

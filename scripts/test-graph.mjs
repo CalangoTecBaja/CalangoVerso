@@ -520,7 +520,7 @@ check('M3 presets de pergunta aplicam visão+filtros; carga é derivada', () => 
   assert.ok(sobre.load.length > 0);
   assert.ok(sobre.load.every((item, i, arr) => i === 0 || arr[i - 1].score >= item.score));
   assert.equal(sobre.selectedId, sobre.load[0].node.id);
-  assert.equal(graph.GRAPH_PRESETS.length, 3);
+  assert.equal(graph.GRAPH_PRESETS.length, 8); // ampliado na Fase 5 (test:mapa-presets)
 });
 
 check('M3 estado na URL faz roundtrip e tolera lixo', () => {

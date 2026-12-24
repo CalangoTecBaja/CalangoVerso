@@ -7,6 +7,7 @@ import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type ReactNode,
 } from 'react';
+import { collectionsForHub } from '@/lib/lazy-collections';
 import {
   partitionOverflowTabs, resolveHubTab, tabHref, type Hub, type HubTab,
 } from '@/lib/nav';
@@ -35,11 +36,33 @@ export function HubView({
   // o módulo direto (só renderiza se a aba for permitida).
   children: ReactNode | ((activeTab: HubTab) => ReactNode);
 }) {
-  const { currentUser } = useHub();
+  const { currentUser, loadedCollections, ensureCollections } = useHub();
   const router = useRouter();
   const pathname = usePathname();
   const has = (p: Parameters<typeof can>[1]) => can(currentUser, p);
   const resolution = resolveHubTab(hubSlug, aba, has);
+
+  // Fase 10: coleções preguiçosas da aba (lib/lazy-collections.ts) são
+  // buscadas na abertura do hub+aba, só com a aba permitida. O módulo
+  // só renderiza com elas em memória — coleção não buscada nunca vira
+  // "nenhum registro". Falha mostra erro com nova tentativa, não vazio.
+  const needed = resolution?.state === 'ok'
+    ? collectionsForHub(hubSlug, resolution.active.slug, pathname)
+    : [];
+  const neededKey = needed.join(',');
+  const collectionsReady = needed.every((c) => loadedCollections.includes(c));
+  const [collectionsFailed, setCollectionsFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
+  useEffect(() => {
+    if (!neededKey || collectionsReady) return;
+    let alive = true;
+    setCollectionsFailed(false);
+    void ensureCollections(neededKey.split(',') as typeof needed)
+      .then((ok) => { if (alive && !ok) setCollectionsFailed(true); });
+    return () => { alive = false; };
+    // needed deriva de hubSlug/aba/pathname; neededKey é a identidade.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [neededKey, collectionsReady, ensureCollections, retryTick]);
 
   // Canonicaliza ?aba= (só hub com abas e aba válida/permitida): a base
   // sem parâmetro abre a padrão, mas a URL passa a dizer qual é.
@@ -65,7 +88,29 @@ export function HubView({
         <TabBar hub={hub} permitted={permitted}
           activeSlug={resolution.state === 'ok' ? resolution.active.slug : null} />
       )}
-      {resolution.state === 'ok' &&
+      {resolution.state === 'ok' && !collectionsReady && (
+        collectionsFailed ? (
+          <div role="alert" className="rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-100">
+            <p className="break-words">
+              Não foi possível carregar os dados de {resolution.active.label}.
+              Nada foi apagado — confira a conexão e tente de novo.
+            </p>
+            <button
+              type="button"
+              onClick={() => setRetryTick((t) => t + 1)}
+              className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-calango px-3 py-1.5 font-bold text-black hover:brightness-110"
+            >
+              Tentar de novo
+            </button>
+          </div>
+        ) : (
+          <p role="status" aria-live="polite" aria-busy="true"
+            className="py-8 text-center text-sm text-neutral-600 dark:text-neutral-400">
+            Carregando {resolution.active.label}…
+          </p>
+        )
+      )}
+      {resolution.state === 'ok' && collectionsReady &&
         (typeof children === 'function' ? children(resolution.active) : children)}
       {resolution.state === 'restricted' && (
         <RestrictedNotice what={`a aba ${resolution.requested.label} de ${hub.label}`} />

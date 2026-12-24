@@ -5,9 +5,12 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { Bot, ExternalLink } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { CaliProviderStatus } from '@/lib/cali';
+import { Bot, ChevronDown, ExternalLink } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  caliActor, contextualSuggestions, describeCaliLimits,
+  type CaliProviderStatus,
+} from '@/lib/cali';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import type { AiCard, AiCitation } from '@/lib/types';
@@ -72,14 +75,18 @@ export function CaliMascot({
   );
 }
 
-export function useCaliStatus(): CaliProviderStatus | null {
+/** Status do servidor (modo + limites restantes). refresh() relê após
+ *  cada resposta para o restante exibido não ficar velho. Sem
+ *  sessão/permissão, o modo declarado é o local (nunca provedor
+ *  presumido) e limites ficam indisponíveis, sem número inventado. */
+export function useCaliStatus(): {
+  status: CaliProviderStatus | null;
+  refresh: () => void;
+} {
   const [status, setStatus] = useState<CaliProviderStatus | null>(null);
-  useEffect(() => {
-    let alive = true;
+  const refresh = useCallback(() => {
     fetch('/api/cali/status')
       .then(async (r) => {
-        // Status exige ai.use com Supabase: sem sessão/permissão, o modo
-        // declarado na UI é o local (nunca provedor presumido).
         if (!r.ok) {
           return {
             mode: 'local', externalSearchConfigured: false,
@@ -88,15 +95,42 @@ export function useCaliStatus(): CaliProviderStatus | null {
         }
         return await r.json() as CaliProviderStatus;
       })
-      .then((json) => { if (alive) setStatus(json); })
+      .then((json) => setStatus(json))
       .catch(() => {
-        if (alive) {
-          setStatus({ mode: 'local', externalSearchConfigured: false, embeddingsConfigured: false });
-        }
+        setStatus({ mode: 'local', externalSearchConfigured: false, embeddingsConfigured: false });
       });
-    return () => { alive = false; };
   }, []);
-  return status;
+  useEffect(() => { refresh(); }, [refresh]);
+  return { status, refresh };
+}
+
+/** Limites restantes visíveis (servidor) + mensagens de hoje quando a
+ *  tela sabe contar. Desconhecido é declarado, nunca vira número. */
+export function CaliLimitsStrip({
+  status, messagesToday, dailyMessageLimit,
+}: {
+  status: CaliProviderStatus | null;
+  messagesToday?: number;
+  dailyMessageLimit?: number;
+}) {
+  const lines = describeCaliLimits(status?.limits);
+  return (
+    <div className="rounded-lg border border-neutral-300 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
+      <p className="font-bold uppercase tracking-widest">Limites</p>
+      <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+        {messagesToday != null && dailyMessageLimit != null && (
+          <li className="break-words">
+            Suas mensagens hoje nesta conta: {messagesToday} de{' '}
+            {dailyMessageLimit} (teto diário configurado; restam{' '}
+            {Math.max(0, dailyMessageLimit - messagesToday)}).
+          </li>
+        )}
+        {lines.map((line) => (
+          <li key={line} className="break-words">{line}</li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 export function CaliModeBadge({ status }: { status: CaliProviderStatus | null }) {
@@ -131,18 +165,21 @@ const SOURCE_LABELS: Record<AiCitation['kind'], string> = {
   inferencia: 'Inferência',
 };
 
+/** Fontes numeradas e clicáveis: [n] no texto da resposta aponta para o
+ *  item [n] daqui, que abre o registro de origem. Link só interno (/) ou
+ *  https — href gravado fora disso vira texto, nunca link clicável. */
 export function CaliCitations({ citations }: { citations: AiCitation[] }) {
   if (!citations.length) return null;
   return (
     <div className="mt-3 border-t border-neutral-200 pt-2 dark:border-carbon-700">
       <p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-        Fontes
+        Fontes consultadas (clique para abrir o registro)
       </p>
-      <ul className="flex flex-wrap gap-1.5">
+      <ol className="flex flex-wrap gap-1.5">
         {citations.map((c, i) => {
           const inner = (
             <>
-              <span className="font-bold">{SOURCE_LABELS[c.kind]}:</span> {c.label}
+              <span className="font-bold">[{i + 1}] {SOURCE_LABELS[c.kind]}:</span> {c.label}
               {c.detail ? <span className="text-neutral-600 dark:text-neutral-400"> · {c.detail}</span> : null}
             </>
           );
@@ -153,7 +190,7 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
                 <Link href={c.href} className={`${cls} hover:border-calango-dark hover:text-yellow-800 dark:hover:text-calango`}>
                   <span className="min-w-0 break-words">{inner}</span>
                 </Link>
-              ) : c.href ? (
+              ) : c.href && /^https:\/\//.test(c.href) ? (
                 <a href={c.href} target="_blank" rel="noreferrer noopener" className={`${cls} hover:border-calango-dark`}>
                   <span className="min-w-0 break-words">{inner}</span>
                   <ExternalLink size={12} aria-hidden className="shrink-0" />
@@ -164,7 +201,7 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
             </li>
           );
         })}
-      </ul>
+      </ol>
     </div>
   );
 }
@@ -240,7 +277,9 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
   );
 }
 
-/** Botão "Perguntar ao CalangoGPT" com contexto do módulo. Some sem ai.use. */
+/** Botão "Perguntar ao CalangoGPT" com contexto do módulo + sugestões
+ *  contextuais reais da tela (filtradas pela permissão de quem pergunta,
+ *  sem nome/valor de registro na pergunta). Some sem ai.use. */
 export function AskCaliButton({
   contextKind, contextId, contextLabel, question, specialty,
 }: {
@@ -251,20 +290,58 @@ export function AskCaliButton({
   specialty?: string;
 }) {
   const { currentUser } = useHub();
+  const [open, setOpen] = useState(false);
   if (!can(currentUser, 'ai.use')) return null;
-  const params = new URLSearchParams({
-    aba: 'conversa',
-    contexto: JSON.stringify([{ kind: contextKind, id: contextId, label: contextLabel }]),
-  });
-  if (question) params.set('pergunta', question);
-  if (specialty) params.set('especialidade', specialty);
+  const hrefFor = (q?: string, spec?: string) => {
+    const params = new URLSearchParams({
+      aba: 'conversa',
+      contexto: JSON.stringify([{ kind: contextKind, id: contextId, label: contextLabel }]),
+    });
+    if (q) params.set('pergunta', q);
+    if (spec) params.set('especialidade', spec);
+    return `/cali?${params.toString()}`;
+  };
+  const suggestions = contextualSuggestions(
+    contextLabel, caliActor(currentUser))
+    .filter((s) => s.question !== question);
+  const btnCls = 'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-center text-sm font-bold leading-snug text-yellow-800 transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black';
   return (
-    <Link
-      href={`/cali?${params.toString()}`}
-      className="inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-center text-sm font-bold leading-snug text-yellow-800 transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black"
-      title={`Perguntar ao CalangoGPT sobre ${contextLabel}`}
-    >
-      <Bot size={16} aria-hidden className="shrink-0" /> Perguntar ao CalangoGPT
-    </Link>
+    <span className="relative inline-flex max-w-full flex-wrap items-center gap-1.5">
+      <Link
+        href={hrefFor(question, specialty)}
+        className={btnCls}
+        title={`Perguntar ao CalangoGPT sobre ${contextLabel}`}
+      >
+        <Bot size={16} aria-hidden className="shrink-0" /> Perguntar ao CalangoGPT
+      </Link>
+      {suggestions.length > 0 && (
+        <button
+          type="button"
+          className={btnCls}
+          aria-expanded={open}
+          aria-label={`Sugestões de pergunta sobre ${contextLabel}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          Sugestões da tela <ChevronDown size={14} aria-hidden className="shrink-0" />
+        </button>
+      )}
+      {open && suggestions.length > 0 && (
+        <span className="block w-full basis-full rounded-xl border border-calango/50 bg-white p-2 shadow-lg dark:bg-carbon-850">
+          <span className="block px-1.5 pb-1 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+            Perguntas sobre {contextLabel} (seu acesso)
+          </span>
+          {suggestions.map((s) => (
+            <Link
+              key={s.question}
+              href={hrefFor(s.question, s.specialty)}
+              className="block break-words rounded-lg px-2 py-1.5 text-left text-sm leading-snug text-neutral-700 hover:bg-calango/10 hover:text-neutral-900 dark:text-neutral-200 dark:hover:text-white"
+              onClick={() => setOpen(false)}
+            >
+              {s.question}
+            </Link>
+          ))}
+        </span>
+      )}
+    </span>
   );
 }

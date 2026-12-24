@@ -1,15 +1,33 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { HubView } from '@/components/hub-view';
-import { MembrosModule, PilotosModule, SeletivosModule } from '@/components/modules/equipe';
+import { ModuleLoading } from '@/components/module-loading';
 
 // Hub Equipe (Onda A): Membros, Pilotos e Processos seletivos como abas
 // com permissão por aba — /equipe?aba=<slug>. Pilotos é restrito
 // (drivers.view): sem permissão a aba some e a URL antiga /pilotos cai no
 // aviso de acesso, sem renderizar o módulo.
+//
+// Fase 10: chunk por aba. Membros (o módulo mais pesado do hub) é
+// importado direto de membros.tsx, sem passar pelo re-export de
+// equipe.tsx; Pilotos/Seletivos só baixam quando abertos.
+const MembrosModule = dynamic(
+  () => import('@/components/modules/membros').then((m) => m.MembrosModule),
+  { loading: () => <ModuleLoading label="Membros" /> },
+);
+const PilotosModule = dynamic(
+  () => import('@/components/modules/equipe').then((m) => m.PilotosModule),
+  { loading: () => <ModuleLoading label="Pilotos" /> },
+);
+const SeletivosModule = dynamic(
+  () => import('@/components/modules/equipe').then((m) => m.SeletivosModule),
+  { loading: () => <ModuleLoading label="Processos seletivos" /> },
+);
+
 function Hub() {
   const searchParams = useSearchParams();
   return (
