@@ -1,0 +1,382 @@
+'use client';
+
+/**
+ * Busca global (P1, seção 10): Ctrl/Cmd+K, agrupada por categoria e
+ * filtrada pelas permissões de quem busca — categoria sem permissão nem
+ * aparece (Financeiro/Pilotos não vazam pelo título). Só campos de
+ * diretório/registro operacional: nunca CPF/RG/saúde/emergência, nunca
+ * e-mail de membro, nunca valor financeiro. O link cai no hub+aba exatos
+ * e, onde o módulo já aceita, no registro (?tarefa=, /projetos/<id>,
+ * /equipe/membros/<id>, /subsistemas/<id>); nos demais leva ?foco=<id>
+ * para o módulo destacar quando consumir o parâmetro.
+ * Teclado: setas navegam, Enter abre, Esc fecha.
+ */
+
+import { Search } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import {
+  useEffect, useMemo, useRef, useState, type KeyboardEvent,
+} from 'react';
+import { hubEntryHref, searchableTabs, visibleHubs } from '@/lib/nav';
+import { can } from '@/lib/permissions';
+import { effectiveRicStatus, RIC_STATUS_LABELS } from '@/lib/ric';
+import { useHub } from '@/lib/store';
+import { ROLE_LABELS, TASK_STATUS_LABELS } from '@/lib/types';
+
+interface SearchHit {
+  id: string;
+  category: string;
+  label: string;
+  subtitle?: string;
+  href: string;
+  score: number;
+}
+
+function normalize(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** 0 = começa com, 1 = palavra começa com, 2 = contém, 3 = só no subtítulo. */
+function scoreHit(query: string, label: string, extra = ''): number | null {
+  const q = normalize(query.trim());
+  if (!q) return null;
+  const tokens = q.split(/\s+/);
+  const hayLabel = normalize(label);
+  const hayAll = `${hayLabel} ${normalize(extra)}`;
+  if (!tokens.every((t) => hayAll.includes(t))) return null;
+  if (hayLabel.startsWith(q)) return 0;
+  if (hayLabel.split(/[\s›·—-]+/).some((word) => word.startsWith(tokens[0]))) return 1;
+  if (hayLabel.includes(q)) return 2;
+  return 3;
+}
+
+const CATEGORY_ORDER = [
+  'Módulos', 'Projetos', 'Atividades', 'Protótipos', 'Subsistemas',
+  'Peças (estoque)', 'Documentos', 'Membros', 'Ideias (RIC)',
+  'Competições', 'Eventos',
+] as const;
+
+export function GlobalSearch() {
+  const { data, currentUser } = useHub();
+  const router = useRouter();
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const has = (p: Parameters<typeof can>[1]) => can(currentUser, p);
+
+  // Ctrl/Cmd+K de qualquer tela (sem roubar de campo de texto alheio:
+  // se o foco já está num input/textarea diferente, ainda assim abre —
+  // é o atalho esperado de busca global).
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpen(true);
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, []);
+
+  const groups = useMemo(() => {
+    const q = query.trim();
+    const hits: SearchHit[] = [];
+    const push = (
+      category: string, id: string, label: string,
+      href: string, subtitle?: string, extra = '',
+    ) => {
+      const score = scoreHit(q, label, `${subtitle ?? ''} ${extra}`);
+      if (score !== null) hits.push({ id: `${category}:${id}`, category, label, subtitle, href, score });
+    };
+
+    if (!q) {
+      // Sem texto: atalhos de módulo permitidos (o Ctrl+K vira lançador).
+      for (const hub of visibleHubs(has)) {
+        const href = hubEntryHref(hub, has);
+        if (href) {
+          hits.push({
+            id: `Módulos:${hub.slug}`, category: 'Módulos',
+            label: hub.label, href, score: 0,
+          });
+        }
+      }
+    } else {
+      for (const { hub, tab, href } of searchableTabs(has)) {
+        push('Módulos', `${hub.slug}:${tab.slug}`,
+          hub.tabs.length > 1 ? `${hub.label} › ${tab.label}` : tab.label,
+          href, tab.description);
+      }
+
+      const subsystemName = (id?: string | null) =>
+        data.subsystems.find((s) => s.id === id)?.name;
+      const prototypeName = (id?: string | null) =>
+        data.prototypes.find((p) => p.id === id)?.name;
+      const seasonName = (id?: string | null) =>
+        data.seasons.find((s) => s.id === id)?.name;
+      const projectName = (id?: string | null) =>
+        data.projects.find((p) => p.id === id)?.name;
+
+      if (has('projects.view')) {
+        for (const p of data.projects) {
+          const proto = data.prototypes.find((x) => x.id === p.prototype_id);
+          push('Projetos', p.id, p.name, `/projetos/${p.id}`,
+            [subsystemName(p.subsystem_id), proto?.name,
+              proto ? seasonName(proto.season_id) : undefined, p.status]
+              .filter(Boolean).join(' · '));
+        }
+        for (const t of data.tasks) {
+          push('Atividades', t.id, t.title, `/projetos?tarefa=${encodeURIComponent(t.id)}`,
+            [TASK_STATUS_LABELS[t.status], projectName(t.project_id),
+              subsystemName(t.subsystem_id)].filter(Boolean).join(' · '));
+        }
+      }
+      if (has('prototypes.view')) {
+        for (const p of data.prototypes) {
+          push('Protótipos', p.id, p.name,
+            `/prototipos?foco=${encodeURIComponent(p.id)}`,
+            [seasonName(p.season_id), p.status].filter(Boolean).join(' · '));
+        }
+      }
+      if (has('subsystems.view')) {
+        for (const s of data.subsystems) {
+          push('Subsistemas', s.id, s.name, `/subsistemas/${s.id}`,
+            s.is_active ? undefined : 'Inativo', s.description ?? '');
+        }
+      }
+      if (has('inventory.view')) {
+        for (const item of data.inventory_items) {
+          if (!item.is_active) continue;
+          push('Peças (estoque)', item.id, item.name,
+            `/oficina-e-estoque?aba=estoque&foco=${encodeURIComponent(item.id)}`,
+            `${item.location} · ${item.quantity} ${item.unit} · ${item.category}`,
+            item.sku ?? '');
+        }
+      }
+      if (has('engineering.view')) {
+        for (const doc of data.documents) {
+          push('Documentos', doc.id, doc.title,
+            `/engenharia?aba=documentacao&foco=${encodeURIComponent(doc.id)}`,
+            [doc.doc_type, doc.version, prototypeName(doc.prototype_id),
+              subsystemName(doc.subsystem_id)].filter(Boolean).join(' · '));
+        }
+      }
+      if (has('knowledge.view')) {
+        for (const article of data.knowledge_articles) {
+          if (!article.is_published) continue;
+          push('Documentos', `artigo:${article.id}`, article.title,
+            `/engenharia?aba=conhecimento&foco=${encodeURIComponent(article.id)}`,
+            `Base de conhecimento · ${article.category}`);
+        }
+      }
+      if (has('members.view_directory')) {
+        for (const m of data.members) {
+          // Diretório apenas: nome de exibição, cargos e subsistemas.
+          // E-mail/CPF/RG/saúde/emergência nunca entram na busca.
+          const label = m.display_name?.trim() || m.full_name;
+          const subtitle = [
+            m.roles.map((r) => ROLE_LABELS[r]).join(', '),
+            m.subsystem_ids.map((id) => subsystemName(id)).filter(Boolean).join(', '),
+            m.status !== 'ativo' ? m.status : undefined,
+          ].filter(Boolean).join(' · ');
+          push('Membros', m.id, label, `/equipe/membros/${m.id}`, subtitle,
+            label === m.full_name ? '' : m.full_name);
+        }
+      }
+      if (has('dashboard.view')) {
+        for (const idea of data.ideas) {
+          const label = idea.ric_number
+            ? `RIC nº ${idea.ric_number} — ${idea.title}` : idea.title;
+          push('Ideias (RIC)', idea.id, label,
+            `/ideias?foco=${encodeURIComponent(idea.id)}`,
+            [RIC_STATUS_LABELS[effectiveRicStatus(idea)],
+              subsystemName(idea.subsystem_id)].filter(Boolean).join(' · '),
+            idea.title);
+        }
+      }
+      if (has('competitions.view')) {
+        for (const c of data.competitions) {
+          push('Competições', c.id, c.name,
+            `/competicoes?foco=${encodeURIComponent(c.id)}`,
+            [c.location, c.status].filter(Boolean).join(' · '));
+        }
+      }
+      if (has('calendar.view')) {
+        for (const ev of data.events) {
+          push('Eventos', ev.id, ev.title,
+            `/inicio?aba=calendario&foco=${encodeURIComponent(ev.id)}`,
+            [ev.category, ev.location, subsystemName(ev.subsystem_id)]
+              .filter(Boolean).join(' · '));
+        }
+      }
+    }
+
+    const byCategory = new Map<string, SearchHit[]>();
+    for (const hit of hits) {
+      byCategory.set(hit.category, [...(byCategory.get(hit.category) ?? []), hit]);
+    }
+    return CATEGORY_ORDER
+      .filter((category) => byCategory.has(category))
+      .map((category) => ({
+        category,
+        hits: (byCategory.get(category) ?? [])
+          .sort((a, b) => a.score - b.score || a.label.localeCompare(b.label, 'pt-BR'))
+          .slice(0, category === 'Módulos' && !q ? 12 : 5),
+      }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, data, currentUser]);
+
+  const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
+
+  useEffect(() => { setActiveIndex(0); }, [query, open]);
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector(`[data-search-index="${activeIndex}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
+
+  const go = (hit: SearchHit | undefined) => {
+    if (!hit) return;
+    setOpen(false);
+    setQuery('');
+    router.push(hit.href);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setOpen(true);
+      if (!flat.length) return;
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      setActiveIndex((i) => (i + delta + flat.length) % flat.length);
+    } else if (e.key === 'Enter') {
+      if (open && flat[activeIndex]) {
+        e.preventDefault();
+        go(flat[activeIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      if (open) {
+        e.preventDefault();
+        setOpen(false);
+      } else if (query) {
+        setQuery('');
+      }
+    }
+  };
+
+  let runningIndex = -1;
+
+  return (
+    <div ref={rootRef} className="relative min-w-0 flex-1 sm:max-w-sm">
+      <Search
+        size={16}
+        aria-hidden
+        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400"
+      />
+      <input
+        ref={inputRef}
+        value={query}
+        onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        placeholder="Buscar módulo, projeto, peça, membro…"
+        aria-label="Busca global (Ctrl+K)"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="busca-global-resultados"
+        aria-activedescendant={open && flat[activeIndex]
+          ? `busca-global-opcao-${activeIndex}` : undefined}
+        autoComplete="off"
+        className="min-h-10 w-full rounded-lg border border-neutral-300 bg-white py-2 pl-9 pr-14 text-sm outline-none focus:border-yellow-700 focus:ring-2 focus:ring-yellow-600/40 dark:border-carbon-700 dark:bg-carbon-850 dark:focus:border-calango dark:focus:ring-calango/40"
+      />
+      <kbd
+        aria-hidden
+        className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] font-bold text-neutral-500 dark:border-carbon-600 dark:text-neutral-400 sm:block"
+      >
+        Ctrl+K
+      </kbd>
+
+      {open && (
+        <div
+          className="absolute left-0 top-full z-40 mt-1 w-[min(34rem,calc(100vw-5rem))] overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850 sm:w-[min(34rem,90vw)]"
+        >
+          <div
+            ref={listRef}
+            id="busca-global-resultados"
+            role="listbox"
+            aria-label="Resultados da busca global"
+            className="max-h-[min(70dvh,32rem)] overflow-y-auto p-1.5"
+          >
+            {flat.length === 0 && (
+              <p className="px-3 py-4 text-sm text-neutral-600 dark:text-neutral-400">
+                Nada encontrado para “{query.trim()}” no que você pode acessar.
+              </p>
+            )}
+            {groups.map((group) => (
+              <div key={group.category} role="group" aria-label={group.category}>
+                <p
+                  aria-hidden
+                  className="px-3 pb-1 pt-2.5 text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400"
+                >
+                  {group.category}
+                </p>
+                <ul>
+                  {group.hits.map((hit) => {
+                    runningIndex += 1;
+                    const index = runningIndex;
+                    const active = index === activeIndex;
+                    return (
+                      <li key={hit.id}>
+                        <button
+                          type="button"
+                          id={`busca-global-opcao-${index}`}
+                          data-search-index={index}
+                          role="option"
+                          aria-selected={active}
+                          title={hit.subtitle ? `${hit.label} — ${hit.subtitle}` : hit.label}
+                          onMouseEnter={() => setActiveIndex(index)}
+                          onClick={() => go(hit)}
+                          className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left ${
+                            active
+                              ? 'bg-calango/20 dark:bg-calango/15'
+                              : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'
+                          }`}
+                        >
+                          <span className="line-clamp-2 break-words text-sm font-semibold leading-snug">
+                            {hit.label}
+                          </span>
+                          {hit.subtitle && (
+                            <span className="line-clamp-2 break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                              {hit.subtitle}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="border-t border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
+            ↑↓ navegar · Enter abrir · Esc fechar · só aparece o que seu cargo pode acessar
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

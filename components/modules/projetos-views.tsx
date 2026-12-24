@@ -191,7 +191,7 @@ export function TaskTreeView(props: TaskViewProps) {
                       <div className="min-w-52 flex-1">
                         <button
                           type="button"
-                          className="text-left font-medium hover:text-calango-dark dark:hover:text-calango"
+                          className="text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                           onClick={() => props.onOpen(task)}
                         >
                           {task.title}
@@ -252,7 +252,7 @@ export function TaskCalendarView(props: TaskViewProps) {
     <li key={task.id} className="flex flex-wrap items-center gap-2 border-b border-neutral-100 pb-2 last:border-0 dark:border-carbon-800">
       <SubsystemDot subsystemId={task.subsystem_id} />
       <div className="min-w-40 flex-1">
-        <button type="button" className="text-left text-sm font-medium hover:text-calango-dark dark:hover:text-calango"
+        <button type="button" className="text-left text-sm font-medium hover:text-yellow-800 dark:hover:text-calango"
           onClick={() => props.onOpen(task)}>
           {task.title}
         </button>
@@ -307,9 +307,9 @@ export function TaskCalendarView(props: TaskViewProps) {
                       : 'border-neutral-200 dark:border-carbon-800'
                 }`}
               >
-                <span className={`flex items-center gap-1 text-xs font-bold ${isTodayCell(dayNum) ? 'text-calango-dark dark:text-calango' : ''}`}>
+                <span className={`flex items-center gap-1 text-xs font-bold ${isTodayCell(dayNum) ? 'text-yellow-800 dark:text-calango' : ''}`}>
                   {dayNum}
-                  {hasMilestone && <Flag size={11} className="text-calango-dark dark:text-calango" />}
+                  {hasMilestone && <Flag size={11} className="text-yellow-800 dark:text-calango" />}
                 </span>
                 {stats.total > 0 && (
                   <>

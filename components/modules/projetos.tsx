@@ -310,7 +310,7 @@ function TaskDetailModal({ task, actions, onClose }: {
     <button
       type="button"
       aria-label={label}
-      className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-bold ${
+      className={`min-h-10 shrink-0 rounded-lg border px-2.5 py-1 text-xs font-bold ${
         confirmRemove === id
           ? 'border-red-500 bg-red-600 text-white'
           : 'border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400'}`}
@@ -423,7 +423,7 @@ function TaskDetailModal({ task, actions, onClose }: {
           <ViewInMapLink type={task.is_milestone ? 'marco' : 'tarefa'} id={task.id} />
           {actions.canManageTasks && (
             <button type="button"
-              className="ml-auto text-sm font-semibold text-red-500 hover:underline"
+              className="ml-auto inline-flex min-h-10 items-center text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
               onClick={() => actions.setConfirmDelete(task)}>
               Excluir tarefa
             </button>
@@ -453,13 +453,13 @@ function TaskDetailModal({ task, actions, onClose }: {
                   {task.depends_on_ids.map((id) => {
                     const dep = data.tasks.find((t) => t.id === id);
                     if (!dep) {
-                      return <li key={id} className="text-red-500">Dependência removida</li>;
+                      return <li key={id} className="text-red-600 dark:text-red-400">Dependência removida</li>;
                     }
                     return (
                       <li key={id} className="flex flex-wrap items-center gap-2">
                         <SubsystemDot subsystemId={dep.subsystem_id} />
                         <button type="button"
-                          className="text-left font-medium hover:text-calango-dark dark:hover:text-calango"
+                          className="text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                           onClick={() => actions.setDetailId(dep.id)}>
                           {dep.is_milestone ? 'Marco: ' : ''}{dep.title}
                         </button>
@@ -482,7 +482,7 @@ function TaskDetailModal({ task, actions, onClose }: {
                     <li key={dep.id} className="flex flex-wrap items-center gap-2">
                       <SubsystemDot subsystemId={dep.subsystem_id} />
                       <button type="button"
-                        className="text-left font-medium hover:text-calango-dark dark:hover:text-calango"
+                        className="text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                         onClick={() => actions.setDetailId(dep.id)}>
                         {dep.title}
                       </button>
@@ -933,7 +933,7 @@ function TaskFormModal({ request, actions, onClose }: {
 
         <div className="flex flex-wrap justify-between gap-2 pt-1">
           {editing && actions.canManageTasks ? (
-            <button type="button" className="text-sm font-semibold text-red-500 hover:underline"
+            <button type="button" className="inline-flex min-h-10 items-center text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
               onClick={() => actions.setConfirmDelete(editing)}>
               Excluir tarefa
             </button>
@@ -1067,7 +1067,7 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
         </p>
         <div className="flex flex-wrap justify-between gap-2 pt-1">
           {editing ? (
-            <button type="button" className="text-sm font-semibold text-red-500 hover:underline"
+            <button type="button" className="inline-flex min-h-10 items-center text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
               onClick={() => onDeleteRequest(editing)}>
               Excluir projeto
             </button>
@@ -1092,6 +1092,22 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
   const { data, currentUser } = useHub();
   const names = useNames();
   const [menuOpen, setMenuOpen] = useState(false);
+  // Menu do cartão fecha com Esc e com clique fora (antes só fechava ao
+  // escolher uma ação ou tocar de novo no botão — teclado ficava preso
+  // com o menu aberto sobre os cartões vizinhos).
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('[data-task-menu]')) setMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [menuOpen]);
   const editable = actions.canEdit(task);
   const prevStatus = adjacentTaskStatus(task.status, -1);
   const nextStatus = adjacentTaskStatus(task.status, 1);
@@ -1109,10 +1125,11 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
           <p className="text-sm font-semibold leading-snug">{task.title}</p>
         </button>
         {editable && (
-          <div className="relative shrink-0">
+          <div className="relative shrink-0" data-task-menu>
             <button type="button" aria-label={`Ações de ${task.title}`}
               aria-expanded={menuOpen}
-              className="rounded-lg border border-neutral-300 p-1 dark:border-carbon-700"
+              aria-haspopup="menu"
+              className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
               onClick={() => setMenuOpen((v) => !v)}>
               <MoreHorizontal size={15} />
             </button>
@@ -1123,20 +1140,20 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
                 </p>
                 {TASK_COLUMNS.filter((s) => s !== task.status).map((s) => (
                   <button key={s} type="button"
-                    className="block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                    className="block min-h-10 w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                     onClick={() => { setMenuOpen(false); void actions.moveTask(task, s); }}>
                     {TASK_STATUS_LABELS[s]}
                   </button>
                 ))}
                 <div className="my-1 border-t border-neutral-200 dark:border-carbon-700" />
                 <button type="button"
-                  className="block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                  className="block min-h-10 w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                   onClick={() => { setMenuOpen(false); actions.openEditTask(task); }}>
                   Editar
                 </button>
                 {actions.canManageTasks && (
                   <button type="button"
-                    className="block w-full rounded-lg px-2 py-1.5 text-left text-sm text-red-500 hover:bg-red-500/10"
+                    className="block min-h-10 w-full rounded-lg px-2 py-2 text-left text-sm font-semibold text-red-600 hover:bg-red-500/10 dark:text-red-400"
                     onClick={() => { setMenuOpen(false); actions.setConfirmDelete(task); }}>
                     Excluir
                   </button>
@@ -1166,7 +1183,7 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
           {prevStatus && (
             <button type="button"
               aria-label={`Voltar para ${TASK_STATUS_LABELS[prevStatus]}`}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-neutral-300 px-2 py-1.5 text-xs font-bold dark:border-carbon-700"
+              className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-neutral-300 px-2 py-1.5 text-xs font-bold dark:border-carbon-700"
               onClick={() => void actions.moveTask(task, prevStatus)}>
               <ChevronLeft size={14} /> {TASK_STATUS_LABELS[prevStatus]}
             </button>
@@ -1174,7 +1191,7 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
           {nextStatus && (
             <button type="button"
               aria-label={`Avançar para ${TASK_STATUS_LABELS[nextStatus]}`}
-              className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-calango-dark px-2 py-1.5 text-xs font-bold text-yellow-800 dark:border-calango dark:text-calango"
+              className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-calango-dark px-2 py-1.5 text-xs font-bold text-yellow-800 dark:border-calango dark:text-calango"
               onClick={() => void actions.moveTask(task, nextStatus)}>
               {TASK_STATUS_LABELS[nextStatus]} <ChevronRight size={14} />
             </button>
@@ -1447,7 +1464,7 @@ export function ProjetosModule() {
                 style={{ borderTop: `4px solid ${colorForSubsystemId(data.subsystems, p.subsystem_id)}` }}>
                 <p className="flex items-center gap-2 font-semibold">
                   <SubsystemDot subsystemId={p.subsystem_id} />
-                  <Link href={projectHref(p.id)} className="hover:text-calango-dark dark:hover:text-calango">
+                  <Link href={projectHref(p.id)} className="hover:text-yellow-800 dark:hover:text-calango">
                     {p.name}
                   </Link>
                 </p>
@@ -1749,7 +1766,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                       style={{ backgroundColor: colorForSubsystemId(data.subsystems, task.subsystem_id) }} />
                     <div className="min-w-48 flex-1">
                       <button type="button"
-                        className="text-left font-medium hover:text-calango-dark dark:hover:text-calango"
+                        className="text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                         onClick={() => actions.setDetailId(task.id)}>
                         {task.title}
                       </button>

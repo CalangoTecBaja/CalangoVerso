@@ -25,10 +25,14 @@ import type {
 } from '@/components/cad/cad-viewer';
 import {
   CAD_ACCEPTED_FORMATS, CAD_DEMO_LABEL, CAD_DEMO_STL_FILENAME,
-  CAD_MAX_UPLOAD_BYTES, CAD_SUBSYSTEMS, CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED,
-  CAD_UNGROUPED_COLOR, CAD_UNGROUPED_LABEL, cadFileFormat, cadFormatKind,
-  cadViewDimensions, formatCadBytes, formatCadDimension, isValidCadExternalUrl,
-  type CadGroupKey, type CadSubsystemSlug, type CadView,
+  CAD_MAX_UPLOAD_BYTES, CAD_QUALITY_PROFILES, CAD_SUBSYSTEMS,
+  CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED, CAD_UNGROUPED_COLOR,
+  CAD_UNGROUPED_LABEL, CAD_UNITS, cadDimensionReadings, cadFileFormat,
+  cadFormatKind, cadUnitLabel, cadViewDimensions, formatCadBytes,
+  formatCadMeasure, isCadQualityProfile, isValidCadExternalUrl,
+  normalizeCadUnit,
+  type CadGroupKey, type CadQualityProfile, type CadSubsystemSlug,
+  type CadUnit, type CadView,
 } from '@/lib/cad';
 import { fmtDateTime } from '@/lib/format';
 import { can } from '@/lib/permissions';
@@ -68,6 +72,8 @@ interface CadVersion {
   externalUrl: string | null;
   /** Tamanho original antes da otimização automática (GLB/GLTF). */
   originalSizeBytes: number | null;
+  /** Unidade original declarada (0019); desconhecida = sem medida confiável. */
+  unit: CadUnit;
 }
 
 const DEMO_VERSION: CadVersion = {
@@ -87,6 +93,8 @@ const DEMO_VERSION: CadVersion = {
   isCurrent: true,
   externalUrl: null,
   originalSizeBytes: null,
+  // Demo esquemático: nenhuma unidade física é declarada para ele.
+  unit: 'desconhecida',
 };
 
 const VIEW_LABELS: { view: CadView; label: string }[] = [
@@ -135,6 +143,21 @@ export function ModeloCadModule() {
   const [uploading, setUploading] = useState(false);
   const [uploadStage, setUploadStage] = useState<string | null>(null);
   const [uploadExternalUrl, setUploadExternalUrl] = useState('');
+  const [uploadUnit, setUploadUnit] = useState<CadUnit>('desconhecida');
+  const [quality, setQuality] = useState<CadQualityProfile>('automatico');
+  // Preferência de qualidade memorizada neste navegador.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('calangoverso:cad-quality');
+      if (isCadQualityProfile(saved)) setQuality(saved);
+    } catch { /* armazenamento indisponível: fica o automático */ }
+  }, []);
+  const changeQuality = (next: CadQualityProfile) => {
+    setQuality(next);
+    try {
+      window.localStorage.setItem('calangoverso:cad-quality', next);
+    } catch { /* sem persistência, vale nesta sessão */ }
+  };
   const viewerRef = useRef<CadViewerHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
@@ -184,6 +207,8 @@ export function ModeloCadModule() {
         externalUrl: (row.external_url as string) ?? null,
         originalSizeBytes: typeof row.original_size_bytes === 'number'
           ? row.original_size_bytes : null,
+        // Coluna da 0019: ausente/null = desconhecida declarada, sem quebrar.
+        unit: normalizeCadUnit(row.unit),
       };
     }));
     // data.subsystems entra só para mapear o slug; recarregar quando mudar.
@@ -323,6 +348,39 @@ export function ModeloCadModule() {
     toast(`Modelo atual agora é “${version.name}”.`);
   };
 
+  /** Corrige a unidade declarada de uma versão (engineering.manage).
+   *  Sem a migration 0019, avisa e não finge que gravou. */
+  const saveUnit = async (version: CadVersion, unit: CadUnit) => {
+    if (!canManage || version.kind === 'demo') return;
+    if (mode === 'demo') {
+      setVersions((prev) => prev.map(
+        (v) => (v.id === version.id ? { ...v, unit } : v),
+      ));
+      toast(`Unidade de “${version.name}” agora é ${cadUnitLabel(unit)} (só nesta sessão demo).`);
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    const { error } = await supabase
+      .from('cad_models')
+      .update({ unit })
+      .eq('id', version.id);
+    if (error) {
+      toast(
+        /unit/.test(error.message)
+          ? 'A unidade não gravou: rode a migration 0019_cad_unidade.sql no '
+            + 'Supabase e tente de novo. Até lá ela aparece como desconhecida.'
+          : `Não foi possível salvar a unidade: ${error.message}`,
+        'erro',
+      );
+      return;
+    }
+    setVersions((prev) => prev.map(
+      (v) => (v.id === version.id ? { ...v, unit } : v),
+    ));
+    toast(`Unidade de “${version.name}” agora é ${cadUnitLabel(unit)}.`);
+  };
+
   const handleUpload = async (file: File) => {
     if (!canManage) {
       toast('Enviar modelo exige a permissão de gerenciar engenharia.', 'erro');
@@ -391,6 +449,7 @@ export function ModeloCadModule() {
           isCurrent: true,
           externalUrl: externalUrl || null,
           originalSizeBytes,
+          unit: uploadUnit,
         };
         setVersions((prev) => [
           version,
@@ -438,31 +497,49 @@ export function ModeloCadModule() {
         uploaded_by: currentUser.id,
         is_current: false,
       };
-      let { data: inserted, error: insertError } = await supabase
-        .from('cad_models')
-        .insert({
-          ...baseRow,
-          external_url: externalUrl || null,
-          original_size_bytes: originalSizeBytes,
-        })
-        .select()
-        .single();
-      if (insertError && /external_url|original_size_bytes/.test(insertError.message)) {
-        // Migration 0017 ainda não rodou: registra sem os campos novos e
-        // avisa — o link do Drive só grava depois do SQL.
-        ({ data: inserted, error: insertError } = await supabase
+      // Degradação por migration pendente (0017: Drive/tamanho original;
+      // 0019: unidade): tenta completo e retira só o campo que o banco
+      // ainda não tem, avisando o que não gravou — nunca quebra o envio.
+      const extras: Record<string, unknown> = {
+        external_url: externalUrl || null,
+        original_size_bytes: originalSizeBytes,
+        unit: uploadUnit,
+      };
+      const dropped: string[] = [];
+      let inserted: unknown = null;
+      let insertError: { message: string } | null = null;
+      for (;;) {
+        const attempt = await supabase
           .from('cad_models')
-          .insert(baseRow)
+          .insert({ ...baseRow, ...extras })
           .select()
-          .single());
-        if (!insertError) {
-          toast(
-            'Versão registrada, mas o link do Drive e o tamanho original não '
-            + 'gravaram: rode a migration 0017_cad_link_drive.sql no Supabase '
-            + 'e envie de novo para guardar o link.',
-            'erro',
-          );
-        }
+          .single();
+        inserted = attempt.data;
+        insertError = attempt.error;
+        if (!insertError) break;
+        const missing = Object.keys(extras).find(
+          (field) => insertError && insertError.message.includes(field),
+        );
+        if (!missing) break;
+        delete extras[missing];
+        dropped.push(missing);
+      }
+      if (!insertError && dropped.length > 0) {
+        const migrations = [
+          ...(dropped.includes('unit') ? ['0019_cad_unidade.sql (unidade)'] : []),
+          ...(dropped.some((f) => f !== 'unit')
+            ? ['0017_cad_link_drive.sql (link do Drive/tamanho original)'] : []),
+        ];
+        toast(
+          'Versão registrada, mas nem tudo gravou: rode '
+          + `${migrations.join(' e ')} no Supabase. `
+          + (dropped.includes('unit')
+            ? 'Até lá a unidade aparece como desconhecida e pode ser '
+              + 'declarada depois na lista de versões. '
+            : '')
+          + 'O modelo em si foi enviado normalmente.',
+          'erro',
+        );
       }
       if (insertError || !inserted) {
         await supabase.storage.from('documentos').remove([storagePath]);
@@ -511,6 +588,9 @@ export function ModeloCadModule() {
   const counts = modelInfo?.counts ?? {};
   const dims = modelInfo?.dimensions ?? null;
   const viewDims = view !== '3d' && dims ? cadViewDimensions(view, dims) : null;
+  // Leituras diferenciadas: original (unidade declarada do arquivo) ×
+  // convertida (mm/cm/m). Desconhecida não converte nem finge medida.
+  const readings = dims ? cadDimensionReadings(dims, previewVersion.unit) : null;
   const showingDemoScene = source.kind === 'demo';
 
   return (
@@ -538,7 +618,7 @@ export function ModeloCadModule() {
 
       {currentVersion.kind === 'demo' && (
         <div className="mb-4 flex gap-2 rounded-xl border border-calango/50 bg-calango/10 p-4 text-sm text-neutral-800 dark:text-neutral-100">
-          <Info size={18} className="mt-0.5 shrink-0 text-calango-dark dark:text-calango" />
+          <Info size={18} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
           <p>
             <strong>Nenhum modelo CAD real foi enviado ainda.</strong> A cena abaixo é o{' '}
             <strong>modelo demo procedural [DEMO]</strong> (montagem esquemática tipo Baja,
@@ -607,6 +687,16 @@ export function ModeloCadModule() {
               onClick={() => viewerRef.current?.resetView()}>
               <RotateCcw size={15} /> Recentralizar
             </button>
+            <label className="flex items-center gap-1.5 text-sm">
+              <span className="font-semibold">Qualidade</span>
+              <select className={inputCls} value={quality}
+                aria-label="Perfil de qualidade do visualizador"
+                onChange={(event) => changeQuality(event.target.value as CadQualityProfile)}>
+                {CAD_QUALITY_PROFILES.map(({ profile, label }) => (
+                  <option key={profile} value={profile}>{label}</option>
+                ))}
+              </select>
+            </label>
             {showingDemoScene && <Pill tone="yellow">[DEMO] não é o carro oficial</Pill>}
           </div>
 
@@ -635,6 +725,7 @@ export function ModeloCadModule() {
             ref={viewerRef}
             source={source}
             view={view}
+            quality={quality}
             explode={explode}
             hidden={hidden}
             isolated={isolated}
@@ -643,29 +734,68 @@ export function ModeloCadModule() {
             onError={onViewerError}
           />
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-neutral-600 dark:text-neutral-300">
-            {dims && viewDims && (
-              <span>
-                Cotas da caixa envolvente (modelo montado):{' '}
-                <strong>{viewDims.horizontalLabel} {formatCadDimension(viewDims.horizontal)}</strong>
-                {' × '}
-                <strong>{viewDims.verticalLabel} {formatCadDimension(viewDims.vertical)}</strong>
-                {' '}({modelInfo?.unitLabel})
-              </span>
+          <div className="mt-3 space-y-1.5 text-sm text-neutral-600 dark:text-neutral-300">
+            {dims && readings && (
+              <>
+                <p>
+                  <strong>Caixa envolvente (modelo montado)</strong> — dimensão
+                  original do arquivo:{' '}
+                  <strong>
+                    Largura {formatCadMeasure(readings.original.width, readings.original.unit)}
+                    {' × '}Altura {formatCadMeasure(readings.original.height, readings.original.unit)}
+                    {' × '}Comprimento {formatCadMeasure(readings.original.length, readings.original.unit)}
+                  </strong>
+                  {viewDims && (
+                    <>
+                      {' '}· nesta vista: {viewDims.horizontalLabel}{' '}
+                      {formatCadMeasure(viewDims.horizontal, readings.original.unit)}
+                      {' × '}{viewDims.verticalLabel}{' '}
+                      {formatCadMeasure(viewDims.vertical, readings.original.unit)}
+                    </>
+                  )}
+                </p>
+                {readings.converted && readings.converted.unit !== readings.original.unit && (
+                  <p>
+                    Convertida para leitura:{' '}
+                    <strong>
+                      {formatCadMeasure(readings.converted.width, readings.converted.unit)}
+                      {' × '}{formatCadMeasure(readings.converted.height, readings.converted.unit)}
+                      {' × '}{formatCadMeasure(readings.converted.length, readings.converted.unit)}
+                    </strong>{' '}
+                    (conversão aritmética da unidade declarada; a escala
+                    original do arquivo não muda)
+                  </p>
+                )}
+                {readings.unitUnknown && (
+                  <p className="flex gap-1.5 text-amber-700 dark:text-amber-300">
+                    <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                    <span>
+                      <strong>Unidade desconhecida:</strong> estes números são
+                      as coordenadas do arquivo, <strong>não</strong> uma
+                      dimensão física confiável.
+                      {previewVersion.kind === 'demo'
+                        ? ' O modelo demo é esquemático e não declara unidade.'
+                        : canManage
+                          ? ' Declare a unidade na lista de versões para converter e ler em mm/cm/m.'
+                          : ' Quem gerencia engenharia pode declarar a unidade do modelo.'}
+                    </span>
+                  </p>
+                )}
+                <p className="text-xs text-neutral-400">
+                  Medição aproximada da caixa envolvente da malha
+                  (simplificação da prévia pode deslocar milímetros) — não é
+                  certificação técnica nem substitui a cota do desenho CAD.
+                </p>
+              </>
             )}
-            {dims && !viewDims && (
-              <span>
-                Caixa envolvente: Largura {formatCadDimension(dims.width)} × Altura{' '}
-                {formatCadDimension(dims.height)} × Comprimento {formatCadDimension(dims.length)}
-                {' '}({modelInfo?.unitLabel})
+            <p className="flex flex-wrap gap-x-4">
+              {modelInfo && <span>{modelInfo.partCount} peças na cena</span>}
+              <span className="text-neutral-400">
+                {view === '3d'
+                  ? 'Arraste para girar, role/aperte para zoom, botão direito ou dois dedos para mover. Clique numa peça para identificar e medir (aprox.).'
+                  : 'Vista ortográfica: role/aperte para zoom e arraste para mover. Clique numa peça para identificar e medir (aprox.).'}
               </span>
-            )}
-            {modelInfo && <span>{modelInfo.partCount} peças na cena</span>}
-            <span className="text-neutral-400">
-              {view === '3d'
-                ? 'Arraste para girar, role/aperte para zoom, botão direito ou dois dedos para mover. Clique numa peça para identificar.'
-                : 'Vista ortográfica: role/aperte para zoom e arraste para mover. Clique numa peça para identificar.'}
-            </span>
+            </p>
           </div>
 
           {selected && (
@@ -676,6 +806,16 @@ export function ModeloCadModule() {
               <span className="text-neutral-500 dark:text-neutral-400">
                 Subsistema: {groupLabel(selected.groupKey)}
               </span>
+              {selected.dimensions && (
+                <span>
+                  Medição aproximada (caixa da peça):{' '}
+                  <strong>
+                    {formatCadMeasure(selected.dimensions.width, previewVersion.unit)}
+                    {' × '}{formatCadMeasure(selected.dimensions.height, previewVersion.unit)}
+                    {' × '}{formatCadMeasure(selected.dimensions.length, previewVersion.unit)}
+                  </strong>
+                </span>
+              )}
               <span className="text-xs text-neutral-400">Clique no fundo para limpar.</span>
             </div>
           )}
@@ -796,6 +936,27 @@ export function ModeloCadModule() {
                 <dt className="text-neutral-400">Enviado por</dt>
                 <dd className="text-right">{uploaderName(currentVersion)}</dd>
               </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-neutral-400">Unidade original</dt>
+                <dd>
+                  {canManage && currentVersion.kind === 'upload' ? (
+                    <select className={inputCls} value={currentVersion.unit}
+                      aria-label="Unidade original declarada do modelo atual"
+                      onChange={(event) => void saveUnit(
+                        currentVersion, event.target.value as CadUnit,
+                      )}>
+                      {CAD_UNITS.map(({ unit, label }) => (
+                        <option key={unit} value={unit}>{label}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className={currentVersion.unit === 'desconhecida'
+                      ? 'font-semibold text-amber-600 dark:text-amber-400' : ''}>
+                      {cadUnitLabel(currentVersion.unit)}
+                    </span>
+                  )}
+                </dd>
+              </div>
               {currentVersion.subsystemSlug && (
                 <div className="flex justify-between gap-3">
                   <dt className="text-neutral-400">Subsistema</dt>
@@ -859,6 +1020,22 @@ export function ModeloCadModule() {
                   </select>
                 </Field>
               </div>
+              <Field label="Unidade original do arquivo">
+                <select className={inputCls} value={uploadUnit}
+                  onChange={(event) => setUploadUnit(event.target.value as CadUnit)}>
+                  {CAD_UNITS.map(({ unit, label }) => (
+                    <option key={unit} value={unit}>{label}</option>
+                  ))}
+                </select>
+              </Field>
+              <p className="-mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                Declare a unidade em que o modelo foi exportado: é ela que
+                torna as medidas da tela legíveis em mm/cm/m. STL/OBJ não
+                declaram unidade; GLB segue a especificação em metros, mas
+                confira a exportação. Sem certeza, deixe
+                “Desconhecida” — a tela avisa em vez de fingir medida, e dá
+                para corrigir depois sem reenviar o arquivo.
+              </p>
               <Field label="Link do arquivo completo no Google Drive (opcional)">
                 <input className={inputCls} type="url" inputMode="url"
                   placeholder="https://drive.google.com/…"
@@ -969,7 +1146,22 @@ export function ModeloCadModule() {
                         && version.originalSizeBytes !== version.sizeBytes
                         && ` · otimizado de ${formatCadBytes(version.originalSizeBytes)}`}
                       {version.externalUrl && ' · completo no Drive'}
+                      {` · unidade: ${cadUnitLabel(version.unit)}`}
                     </p>
+                    {canManage && version.kind === 'upload' && (
+                      <label className="mt-2 flex items-center gap-2 text-xs">
+                        <span className="font-semibold">Unidade declarada</span>
+                        <select className={inputCls} value={version.unit}
+                          aria-label={`Unidade declarada de ${version.name}`}
+                          onChange={(event) => void saveUnit(
+                            version, event.target.value as CadUnit,
+                          )}>
+                          {CAD_UNITS.map(({ unit, label }) => (
+                            <option key={unit} value={unit}>{label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-2">
                       <button type="button" className={btnGhost}
                         onClick={() => void downloadVersion(version)}>

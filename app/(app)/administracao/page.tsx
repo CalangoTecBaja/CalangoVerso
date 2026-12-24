@@ -6,6 +6,7 @@ import { Suspense, useEffect } from 'react';
 import { HubView } from '@/components/hub-view';
 import {
   AdministracaoModule, ConfiguracoesModule, RelatoriosModule,
+  StatusPlataformaModule,
 } from '@/components/modules/sistema';
 import { resolveLegacyHref } from '@/lib/nav';
 
@@ -33,6 +34,7 @@ function Hub() {
         switch (tab.slug) {
           case 'relatorios': return <RelatoriosModule />;
           case 'configuracoes': return <ConfiguracoesModule />;
+          case 'status': return <StatusPlataformaModule />;
           default: return <AdministracaoModule />;
         }
       }}
@@ -42,7 +44,7 @@ function Hub() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="text-sm text-neutral-500">Carregando…</p>}>
+    <Suspense fallback={<p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Carregando…</p>}>
       <Hub />
     </Suspense>
   );

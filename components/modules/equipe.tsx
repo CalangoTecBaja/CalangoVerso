@@ -182,7 +182,7 @@ export function CompeticoesModule() {
           question="Quando é a próxima competição cadastrada?" specialty="competicao" />} />
       {next && days !== null && (
         <div className={`${cardCls} mb-5 flex flex-wrap items-center gap-4 border-calango/60 p-5`}>
-          <p className="font-display text-6xl font-bold leading-none text-calango-dark dark:text-calango">{days}</p>
+          <p className="font-display text-6xl font-bold leading-none text-yellow-800 dark:text-calango">{days}</p>
           <div>
             <p className="font-display text-2xl font-bold uppercase tracking-wide">dia(s) para {next.name}</p>
             <p className="text-sm text-neutral-500 dark:text-neutral-400">
@@ -227,6 +227,7 @@ export function ConhecimentoModule() {
   const [reading, setReading] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' });
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const canManage = can(currentUser, 'knowledge.manage');
   const articles = data.knowledge_articles.filter((a) => {
     const q = query.trim().toLowerCase();
@@ -275,7 +276,7 @@ export function ConhecimentoModule() {
               </div>
               <h2 className="mt-2 font-display text-2xl font-bold uppercase leading-tight tracking-wide">{a.title}</h2>
               <p className="mt-1 line-clamp-3 flex-1 text-sm text-neutral-500 dark:text-neutral-400">{a.body}</p>
-              <p className="mt-2 text-xs text-neutral-400">
+              <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                 {names.member(a.author_id)} · atualizado em {fmtDate(a.updated_at)}
               </p>
               <button type="button" className={`${btnPrimary} mt-3 justify-center`} onClick={() => setReading(a.id)}>
@@ -285,7 +286,7 @@ export function ConhecimentoModule() {
           ))}
         </div>
       )}
-      <Modal open={current !== undefined} onClose={() => setReading(null)} title={current?.title ?? ''} wide>
+      <Modal open={current !== undefined} onClose={() => { setReading(null); setConfirmDelete(false); }} title={current?.title ?? ''} wide>
         {current && (
           <div>
             <div className="mb-3 flex gap-1.5">
@@ -293,16 +294,22 @@ export function ConhecimentoModule() {
               {current.subsystem_id && <Pill>{names.subsystem(current.subsystem_id)}</Pill>}
             </div>
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-700 dark:text-neutral-200">{current.body}</p>
-            <p className="mt-4 text-xs text-neutral-400">
+            <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-400">
               {names.member(current.author_id)} · atualizado em {fmtDate(current.updated_at)}
             </p>
             {canManage && (
               <div className="mt-4 flex justify-end gap-2">
-                <button type="button" className="text-sm font-semibold text-red-500 hover:underline"
+                {/* Exclusão em dois passos: um toque só arma a confirmação
+                    (antes excluía direto, sem desfazer). */}
+                <button type="button"
+                  className={`inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold hover:underline ${confirmDelete ? 'bg-red-600 text-white hover:bg-red-700' : 'text-red-600 dark:text-red-400'}`}
                   onClick={async () => {
-                    if (await removeRecord('knowledge_articles', current.id)) { toast('Artigo excluído.'); setReading(null); }
+                    if (!confirmDelete) { setConfirmDelete(true); return; }
+                    if (await removeRecord('knowledge_articles', current.id)) {
+                      toast('Artigo excluído.'); setReading(null); setConfirmDelete(false);
+                    }
                   }}>
-                  Excluir
+                  {confirmDelete ? 'Confirmar exclusão?' : 'Excluir'}
                 </button>
                 <button type="button" className={btnGhost}
                   onClick={() => {

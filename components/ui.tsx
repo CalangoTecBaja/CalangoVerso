@@ -5,16 +5,22 @@ import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import type { ModuleStatus } from '@/lib/nav';
 
+// Alvos de toque >= 40px nas ações/campos principais (min-h-10) e contraste
+// AA no tema claro: neutral-600 (7,8:1 no branco) em vez de neutral-500
+// (4,35:1 sobre o fundo #F5F5F5) e amarelo escuro legível no foco —
+// #FFCC00 sobre branco é 1,51:1 e não serve como texto/anel no claro.
 export const inputCls =
-  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-calango-dark focus:ring-2 focus:ring-calango/40 dark:border-carbon-700 dark:bg-carbon-900 dark:text-neutral-100';
-export const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400';
+  'min-h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-yellow-700 focus:ring-2 focus:ring-yellow-600/40 dark:border-carbon-700 dark:bg-carbon-900 dark:text-neutral-100 dark:focus:border-calango dark:focus:ring-calango/40';
+export const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400';
 export const btnPrimary =
-  'inline-flex items-center gap-2 rounded-lg bg-calango px-4 py-2 text-sm font-bold text-black transition hover:bg-calango-light disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg bg-calango px-4 py-2 text-center text-sm font-bold leading-snug text-black transition hover:bg-calango-light disabled:cursor-not-allowed disabled:opacity-50';
 export const btnGhost =
-  'inline-flex items-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white';
+  'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 text-center text-sm font-medium leading-snug text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white';
 export const cardCls =
-  'rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
+  'min-w-0 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
 
+/** Selo de estado — P1: fora de aba/título cotidiano; vive em
+ *  Administração › Status da Plataforma. */
 export function StatusBadge({ status }: { status: ModuleStatus }) {
   const map: Record<ModuleStatus, { label: string; cls: string }> = {
     completo: { label: 'Completo', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40' },
@@ -23,29 +29,35 @@ export function StatusBadge({ status }: { status: ModuleStatus }) {
   };
   const s = map[status];
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${s.cls}`}>
+    <span title={`Estado da funcionalidade: ${s.label.toLowerCase()}`}
+      className={`inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase leading-snug tracking-wide ${s.cls}`}>
       {s.label}
     </span>
   );
 }
 
 export function PageHeader({
-  title, description, status, actions,
+  title, description, actions,
 }: {
-  title: string; description?: string; status?: ModuleStatus; actions?: ReactNode;
+  title: string;
+  description?: string;
+  /**
+   * @deprecated P1: selo COMPLETO/PARCIAL saiu dos títulos cotidianos; o
+   * estado vive em Administração › Status da Plataforma. Aceita e ignorada
+   * para não quebrar os chamadores existentes.
+   */
+  status?: ModuleStatus;
+  actions?: ReactNode;
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
-            {title}
-          </h1>
-          {status && <StatusBadge status={status} />}
-        </div>
-        {description && <p className="mt-1 max-w-2xl text-sm text-neutral-500 dark:text-neutral-400">{description}</p>}
+      <div className="min-w-0 flex-1 basis-64">
+        <h1 title={title} className="break-words font-display text-3xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+          {title}
+        </h1>
+        {description && <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -60,8 +72,8 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
         height={144}
         className="mb-4 h-28 w-auto rounded-lg object-cover"
       />
-      <p className="font-display text-xl font-bold uppercase tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
-      {hint && <p className="mt-1 max-w-md text-sm text-neutral-500 dark:text-neutral-400">{hint}</p>}
+      <p title={title} className="max-w-full break-words font-display text-xl font-bold uppercase leading-tight tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
+      {hint && <p className="mt-1 max-w-md break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
     </div>
   );
 }
@@ -85,13 +97,38 @@ export function Modal({
   useEffect(() => {
     if (!open) return;
     modalStack.push(id);
+    // Foco: guarda quem abriu para devolver ao fechar (sem isso o foco cai
+    // no <body> e quem navega por teclado perde o lugar na página).
+    const opener = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    const focusables = () => Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ) ?? [],
+    ).filter((el) => el.offsetParent !== null || el === document.activeElement);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) {
+      if (modalStack[modalStack.length - 1] !== id) return;
+      if (e.key === 'Escape') {
         e.stopPropagation();
         onCloseRef.current();
+      } else if (e.key === 'Tab') {
+        // Trap: Tab/Shift+Tab circulam dentro do modal do topo; sem isto o
+        // foco vaza para a página atrás do overlay (aria-modal promete o
+        // contrário para leitor de tela).
+        const items = focusables();
+        if (!items.length) { e.preventDefault(); return; }
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !panelRef.current?.contains(active))) {
+          e.preventDefault(); last.focus();
+        } else if (!e.shiftKey && (active === last || !panelRef.current?.contains(active))) {
+          e.preventDefault(); first.focus();
+        }
       }
     };
     document.addEventListener('keydown', onKey, true);
+    const panel = panelRef.current;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     panelRef.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
@@ -101,6 +138,13 @@ export function Modal({
       if (idx >= 0) modalStack.splice(idx, 1);
       // Só devolve a rolagem quando o último modal fecha.
       if (modalStack.length === 0) document.body.style.overflow = prevOverflow;
+      // Devolve o foco a quem abriu, se ele ainda estiver na página e o
+      // foco não tiver sido levado para outro modal (aninhado) entretanto.
+      if (opener && document.contains(opener)
+        && (document.activeElement === document.body
+          || panel?.contains(document.activeElement))) {
+        opener.focus();
+      }
     };
   }, [open, id]);
 
@@ -111,21 +155,21 @@ export function Modal({
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby={`${id}-title`}
     >
       <div
         ref={panelRef}
         className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-neutral-200 bg-white p-5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850 sm:rounded-2xl ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="font-display text-2xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
+          <h2 id={`${id}-title`} className="min-w-0 break-words font-display text-2xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="rounded-lg border border-neutral-300 p-1.5 text-neutral-600 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
           >
             <X size={18} />
           </button>

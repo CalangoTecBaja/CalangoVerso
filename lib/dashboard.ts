@@ -1,0 +1,1298 @@
+import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
+import type {
+  HubData, Member, Permission, Prototype, RoleSlug, Season, Task,
+} from './types';
+import { ROLE_LABELS, TASK_STATUS_LABELS } from './types';
+
+// ---------------------------------------------------------------------------
+// Dashboard inteligente do Início (spec §§13–14): lógica pura, sem React.
+//
+// Regras que este arquivo carrega:
+// * Tudo é derivado de registros existentes — nenhum número, percentual ou
+//   data é inventado. Percentual só aparece como razão explícita entre duas
+//   contagens exibidas (ex.: "3/7 tarefas concluídas").
+// * Widget nunca concede acesso: cada widget e cada seção interna só existe
+//   quando a pessoa tem a permissão do módulo dono do dado. Sem permissão,
+//   o widget some (não aparece vazio anunciando o que não pode abrir).
+// * Pessoal × institucional são grupos rotulados e separados; nenhuma
+//   métrica se repete entre indicadores, marco, radar e agenda (o detalhe
+//   em lista não repete a contagem do indicador).
+// * Atividade recente nunca lê coleção sensível (dados pessoais/saúde/
+//   emergência/logs de acesso), financeiro detalhado, candidatos ou
+//   pilotos — mesmo para quem tem a permissão dessas telas, o resumo do
+//   dashboard não é o lugar desse dado.
+// * Preferências de personalização são só ordem/visibilidade de widgets,
+//   salvas por usuário no navegador (localStorage) — nenhum dado da equipe
+//   entra nelas.
+// ---------------------------------------------------------------------------
+
+export type DashboardWidgetId =
+  | 'indicadores' | 'marco' | 'radar' | 'agenda' | 'atividade' | 'financeiro';
+
+export const DASHBOARD_WIDGETS: DashboardWidgetId[] = [
+  'indicadores', 'marco', 'radar', 'agenda', 'atividade', 'financeiro',
+];
+
+export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
+  indicadores: 'Indicadores',
+  marco: 'Próximo marco / competição',
+  radar: 'Radar da equipe',
+  agenda: 'Agenda e comunicação',
+  atividade: 'Atividade recente',
+  financeiro: 'Financeiro autorizado',
+};
+
+export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
+  indicadores: 'Suas atividades e os números da equipe, clicáveis.',
+  marco: 'Contagem regressiva do próximo marco ou competição cadastrado.',
+  radar: 'Subsistemas, gargalos, estoque, aprovações e pendências.',
+  agenda: 'Eventos, prazos, lembretes, competições e comunicados.',
+  atividade: 'Resumo do que mudou nos registros que você pode ver.',
+  financeiro: 'Saldo realizado e previstos (só com permissão financeira).',
+};
+
+export type HasPermission = (permission: Permission) => boolean;
+
+export interface DashboardInput {
+  data: HubData;
+  user: Member;
+  has: HasPermission;
+  now?: number;
+  /** Fila de cadastros sem perfil (modo Supabase); só entra no radar de
+   *  quem tem admin.access, que é quem pode abrir a fila. */
+  pendingRegistrationsCount?: number;
+  selectedSeasonId?: string | null;
+  selectedPrototypeId?: string | null;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+function time(iso?: string | null): number {
+  if (!iso) return Number.NaN;
+  return new Date(iso).getTime();
+}
+
+/** Dias de calendário até a data (hoje = 0), independente da hora. */
+export function calendarDaysUntil(atIso: string, now: number): number {
+  const startOfDay = (ms: number) => {
+    const d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+  return Math.max(0, Math.round((startOfDay(time(atIso)) - startOfDay(now)) / DAY));
+}
+
+function isOpen(task: Task): boolean {
+  return task.status !== 'concluido';
+}
+
+/** Bloqueada = dependência pendente (derivado) OU status manual
+ *  'bloqueado'. O motivo acompanha o registro para não fingir que os dois
+ *  são a mesma coisa. */
+export function taskBlockReason(task: Task, allTasks: Task[]): string | null {
+  const dep = dependencyState(task, allTasks);
+  if (dep.blocked) {
+    const waiting = dep.pending.map((t) => t.title);
+    if (dep.missingIds.length) waiting.push('dependência removida');
+    return `aguardando: ${waiting.join('; ')}`;
+  }
+  if (task.status === 'bloqueado') return 'status Bloqueado registrado na tarefa';
+  return null;
+}
+
+export function isTaskBlocked(task: Task, allTasks: Task[]): boolean {
+  return isOpen(task) && taskBlockReason(task, allTasks) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Presets por cargo (§14). O preset só define ORDEM inicial dos widgets; a
+// disponibilidade continua sendo decidida pelas permissões reais — preset
+// de Capitania não entrega Financeiro a quem não tem finance.view.
+// ---------------------------------------------------------------------------
+
+export interface DashboardPreset {
+  key: string;
+  label: string;
+  order: DashboardWidgetId[];
+}
+
+const PRESETS: Record<string, DashboardPreset> = {
+  capitania: {
+    key: 'capitania', label: 'Capitania',
+    order: ['indicadores', 'marco', 'radar', 'financeiro', 'agenda', 'atividade'],
+  },
+  administrador: {
+    key: 'administrador', label: 'Administrador',
+    order: ['indicadores', 'radar', 'marco', 'agenda', 'financeiro', 'atividade'],
+  },
+  gerente: {
+    key: 'gerente', label: 'Gerência',
+    order: ['indicadores', 'radar', 'agenda', 'marco', 'financeiro', 'atividade'],
+  },
+  lider_subsistema: {
+    key: 'lider_subsistema', label: 'Liderança de subsistema',
+    order: ['indicadores', 'radar', 'agenda', 'marco', 'atividade', 'financeiro'],
+  },
+  membro: {
+    key: 'membro', label: 'Membro',
+    order: ['indicadores', 'agenda', 'marco', 'atividade', 'radar', 'financeiro'],
+  },
+  piloto: {
+    key: 'piloto', label: 'Piloto',
+    order: ['indicadores', 'agenda', 'marco', 'atividade', 'radar', 'financeiro'],
+  },
+  trainee: {
+    key: 'trainee', label: 'Trainee',
+    order: ['indicadores', 'agenda', 'marco', 'atividade', 'radar', 'financeiro'],
+  },
+  orientador: {
+    key: 'orientador', label: 'Orientador',
+    order: ['marco', 'agenda', 'radar', 'indicadores', 'financeiro', 'atividade'],
+  },
+  conselheiro: {
+    key: 'conselheiro', label: 'Conselheiro',
+    order: ['marco', 'agenda', 'radar', 'atividade', 'indicadores', 'financeiro'],
+  },
+};
+
+// Quem acumula cargos usa o preset do cargo de maior responsabilidade
+// institucional (Capitania acima de Administrador: é a guardiã da equipe;
+// o Administrador mantém o preset próprio quando não é Capitania).
+const ROLE_PRIORITY: RoleSlug[] = [
+  'capitania', 'administrador', 'gerente', 'lider_subsistema',
+  'orientador', 'conselheiro', 'piloto', 'membro', 'trainee',
+];
+
+export function presetForRoles(roles: RoleSlug[]): DashboardPreset {
+  for (const role of ROLE_PRIORITY) {
+    if (roles.includes(role)) return PRESETS[role];
+  }
+  return PRESETS.membro;
+}
+
+/** Widgets que a pessoa pode ver, já na ordem do preset. Sem permissão =
+ *  widget ausente (nem a personalização o oferece). */
+export function availableWidgets(has: HasPermission, preset: DashboardPreset): DashboardWidgetId[] {
+  const available = (id: DashboardWidgetId): boolean => {
+    switch (id) {
+      case 'indicadores': return has('dashboard.view');
+      case 'marco': return has('projects.view') || has('competitions.view');
+      case 'radar':
+        return has('subsystems.view') || has('projects.view') || has('inventory.view')
+          || has('purchases.view') || has('purchases.approve') || has('purchases.request')
+          || has('admin.access') || has('members.manage') || has('recruitment.view')
+          || has('quality.view');
+      case 'agenda':
+        return has('calendar.view') || has('announcements.view')
+          || has('competitions.view') || has('projects.view') || has('dashboard.view');
+      case 'atividade':
+        return has('projects.view') || has('inventory.view') || has('announcements.view')
+          || has('knowledge.view') || has('engineering.view') || has('dashboard.view');
+      case 'financeiro': return has('finance.view');
+      default: return false;
+    }
+  };
+  return preset.order.filter(available);
+}
+
+// ---------------------------------------------------------------------------
+// Personalização: ordem + ocultos, por usuário, sem dado sensível.
+// ---------------------------------------------------------------------------
+
+export interface DashboardPrefs {
+  order: DashboardWidgetId[];
+  hidden: DashboardWidgetId[];
+}
+
+export function defaultPrefs(available: DashboardWidgetId[]): DashboardPrefs {
+  return { order: [...available], hidden: [] };
+}
+
+/** Normaliza preferências salvas contra os widgets disponíveis HOJE:
+ *  desconhecido/duplicado sai, widget novo (ou recém-permitido) entra no
+ *  fim na ordem do preset, oculto só vale para widget disponível. Assim,
+ *  perder uma permissão nunca deixa widget fantasma na preferência. */
+export function normalizePrefs(
+  raw: unknown, available: DashboardWidgetId[],
+): DashboardPrefs {
+  const fallback = defaultPrefs(available);
+  if (!raw || typeof raw !== 'object') return fallback;
+  const record = raw as Record<string, unknown>;
+  const clean = (value: unknown): DashboardWidgetId[] => {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set<DashboardWidgetId>();
+    const out: DashboardWidgetId[] = [];
+    for (const item of value) {
+      if (typeof item !== 'string') continue;
+      const id = item as DashboardWidgetId;
+      if (!available.includes(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    return out;
+  };
+  const order = clean(record.order);
+  for (const id of available) if (!order.includes(id)) order.push(id);
+  return { order, hidden: clean(record.hidden) };
+}
+
+export function parsePrefs(json: string | null, available: DashboardWidgetId[]): DashboardPrefs {
+  if (!json) return defaultPrefs(available);
+  try {
+    return normalizePrefs(JSON.parse(json), available);
+  } catch {
+    return defaultPrefs(available);
+  }
+}
+
+export function prefsStorageKey(userId: string): string {
+  return `calangoverso-dashboard-v1:${userId}`;
+}
+
+export function visibleWidgets(prefs: DashboardPrefs): DashboardWidgetId[] {
+  return prefs.order.filter((id) => !prefs.hidden.includes(id));
+}
+
+/** Move um widget uma posição entre os VISÍVEIS (ocultos não viram
+ *  obstáculo invisível para os botões subir/descer). */
+export function moveWidget(
+  prefs: DashboardPrefs, id: DashboardWidgetId, direction: -1 | 1,
+): DashboardPrefs {
+  const visible = visibleWidgets(prefs);
+  const index = visible.indexOf(id);
+  const target = visible[index + direction];
+  if (index < 0 || !target) return prefs;
+  const order = [...prefs.order];
+  const a = order.indexOf(id);
+  const b = order.indexOf(target);
+  [order[a], order[b]] = [order[b], order[a]];
+  return { ...prefs, order };
+}
+
+export function toggleWidget(prefs: DashboardPrefs, id: DashboardWidgetId): DashboardPrefs {
+  const hidden = prefs.hidden.includes(id)
+    ? prefs.hidden.filter((h) => h !== id)
+    : [...prefs.hidden, id];
+  return { ...prefs, hidden };
+}
+
+// ---------------------------------------------------------------------------
+// Bloco A — saudação, contexto e pendências pessoais.
+// ---------------------------------------------------------------------------
+
+export interface GreetingContext {
+  greeting: string;
+  firstName: string;
+  roleLabels: string[];
+  season: Season | null;
+  prototype: Prototype | null;
+  /** Pendências pessoais derivadas (só contagens > 0 viram chip). */
+  pending: { label: string; count: number; href: string; tone: 'red' | 'yellow' | 'neutral' }[];
+  shortcuts: { label: string; href: string }[];
+}
+
+const INACTIVE_PROTOTYPE = /aposent|conclu|arquiv|encerr/i;
+
+export function currentSeason(data: HubData, selectedSeasonId?: string | null): Season | null {
+  return data.seasons.find((s) => s.id === selectedSeasonId)
+    ?? data.seasons.find((s) => s.is_current)
+    ?? null;
+}
+
+/** Protótipo atual: o selecionado no shell; senão o da temporada atual que
+ *  não esteja aposentado/concluído; senão um "em construção". Nunca elege
+ *  um protótipo aposentado como atual só por ser o primeiro da lista. */
+export function currentPrototype(
+  data: HubData, season: Season | null, selectedPrototypeId?: string | null,
+): Prototype | null {
+  const selected = data.prototypes.find((p) => p.id === selectedPrototypeId);
+  if (selected) return selected;
+  const active = data.prototypes.filter((p) => !INACTIVE_PROTOTYPE.test(p.status));
+  return active.find((p) => season && p.season_id === season.id)
+    ?? active.find((p) => /constru/i.test(p.status))
+    ?? active[0]
+    ?? null;
+}
+
+export function relevantNotifications(data: HubData, userId: string) {
+  return data.notifications
+    .filter((n) => !n.user_id || n.user_id === userId)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+function safeInternalHref(href?: string): string | null {
+  if (!href || !href.startsWith('/') || href.startsWith('//')) return null;
+  return href;
+}
+
+export function greetingContext(input: DashboardInput): GreetingContext {
+  const { data, user, has } = input;
+  const now = input.now ?? Date.now();
+  const hour = new Date(now).getHours();
+  const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+  const display = user.display_name?.trim() || user.full_name;
+  const season = has('prototypes.view') || has('dashboard.view')
+    ? currentSeason(data, input.selectedSeasonId) : null;
+  const prototype = has('prototypes.view')
+    ? currentPrototype(data, season, input.selectedPrototypeId) : null;
+
+  const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
+  const pending: GreetingContext['pending'] = [];
+  if (has('projects.view')) {
+    const overdue = mine.filter((t) => isTaskOverdue(t, now)).length;
+    const blocked = mine.filter((t) => isTaskBlocked(t, data.tasks)).length;
+    if (overdue) pending.push({ label: 'tarefa(s) sua(s) em atraso', count: overdue, href: '/inicio?aba=minhas-atividades', tone: 'red' });
+    if (blocked) pending.push({ label: 'tarefa(s) sua(s) bloqueada(s)', count: blocked, href: '/inicio?aba=minhas-atividades', tone: 'yellow' });
+  }
+  const lateReminders = data.reminders.filter(
+    (r) => !r.is_done && r.assignee_id === user.id && time(r.due_at) < now,
+  ).length;
+  if (lateReminders) {
+    pending.push({ label: 'lembrete(s) seu(s) vencido(s)', count: lateReminders, href: '/inicio?aba=lembretes', tone: 'red' });
+  }
+  const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
+  if (unread.length) {
+    pending.push({
+      label: 'notificação(ões) não lida(s)', count: unread.length,
+      href: safeInternalHref(unread[0].href) ?? '/inicio?aba=comunicados', tone: 'neutral',
+    });
+  }
+
+  const shortcuts: GreetingContext['shortcuts'] = [];
+  const add = (label: string, href: string, allowed: boolean) => {
+    if (allowed && shortcuts.length < 5 && !shortcuts.some((s) => s.href === href)) {
+      shortcuts.push({ label, href });
+    }
+  };
+  // Atalhos relevantes por cargo/permissão — nunca para tela restrita.
+  if (user.roles.includes('capitania') || user.roles.includes('administrador')) {
+    add('Administração', '/administracao?aba=administracao', has('admin.access'));
+    add('Financeiro', '/financeiro?aba=financeiro', has('finance.view'));
+    add('Competições', '/competicoes', has('competitions.view'));
+  }
+  if (user.roles.includes('gerente')) {
+    add('Compras', '/financeiro?aba=compras', has('purchases.view') || has('purchases.approve'));
+    add('Financeiro', '/financeiro?aba=financeiro', has('finance.view'));
+  }
+  if (user.roles.includes('lider_subsistema')) {
+    add('Meu subsistema', user.primary_subsystem_id
+      ? `/subsistemas/${user.primary_subsystem_id}` : '/subsistemas', has('subsystems.view'));
+    add('Compras', '/financeiro?aba=compras', has('purchases.view') || has('purchases.request'));
+  }
+  add('Minhas atividades', '/inicio?aba=minhas-atividades', has('dashboard.view'));
+  add('Kanban', '/projetos', has('projects.view'));
+  add('Calendário', '/inicio?aba=calendario', has('calendar.view'));
+  add('Estoque', '/oficina-e-estoque?aba=estoque', has('inventory.view'));
+  add('Comunicados', '/inicio?aba=comunicados', has('announcements.view'));
+  add('RIC', '/ideias', has('dashboard.view'));
+
+  return {
+    greeting,
+    firstName: display.split(' ')[0],
+    roleLabels: user.roles.map((r) => ROLE_LABELS[r]),
+    season,
+    prototype,
+    pending,
+    shortcuts,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Bloco B — indicadores compactos clicáveis, pessoais × institucionais.
+// ---------------------------------------------------------------------------
+
+export interface Indicator {
+  id: string;
+  label: string;
+  value: number;
+  hint: string;
+  href: string;
+  tone: 'neutral' | 'red' | 'yellow' | 'green';
+}
+
+export interface IndicatorGroups {
+  personal: Indicator[];
+  institutional: Indicator[];
+}
+
+export function indicators(input: DashboardInput): IndicatorGroups {
+  const { data, user, has } = input;
+  const now = input.now ?? Date.now();
+  const personal: Indicator[] = [];
+  const institutional: Indicator[] = [];
+
+  if (has('projects.view')) {
+    const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
+    const inProgress = mine.filter((t) => t.status === 'em_andamento');
+    const inReview = mine.filter((t) => t.status === 'em_revisao').length;
+    const overdue = mine.filter((t) => isTaskOverdue(t, now));
+    const blocked = mine.filter((t) => isTaskBlocked(t, data.tasks));
+    const upcoming = mine
+      .filter((t) => {
+        const due = time(t.due_at);
+        return !Number.isNaN(due) && due >= now && due <= now + 7 * DAY;
+      })
+      .sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? ''));
+    personal.push(
+      {
+        id: 'minhas', label: 'Minhas atividades', value: mine.length,
+        hint: 'abertas atribuídas a você', href: '/inicio?aba=minhas-atividades', tone: 'neutral',
+      },
+      {
+        id: 'andamento', label: 'Em andamento', value: inProgress.length,
+        hint: inReview ? `suas · ${inReview} em revisão` : 'suas, em execução',
+        href: '/inicio?aba=minhas-atividades', tone: 'neutral',
+      },
+      {
+        id: 'atrasadas', label: 'Atrasadas', value: overdue.length,
+        hint: 'suas, prazo vencido', href: '/inicio?aba=minhas-atividades',
+        tone: overdue.length ? 'red' : 'green',
+      },
+      {
+        id: 'bloqueadas', label: 'Bloqueadas', value: blocked.length,
+        hint: 'suas, por dependência ou status', href: '/inicio?aba=minhas-atividades',
+        tone: blocked.length ? 'yellow' : 'green',
+      },
+      {
+        id: 'prazos', label: 'Próximos prazos', value: upcoming.length,
+        hint: upcoming.length
+          ? `seus, em 7 dias · próximo: ${upcoming[0].title}`
+          : 'seus, nos próximos 7 dias',
+        href: '/inicio?aba=calendario', tone: upcoming.length ? 'yellow' : 'neutral',
+      },
+    );
+
+    const open = data.tasks.filter(isOpen);
+    const teamOverdue = open.filter((t) => isTaskOverdue(t, now)).length;
+    const teamBlocked = open.filter((t) => isTaskBlocked(t, data.tasks)).length;
+    const done = data.tasks.filter((t) => t.status === 'concluido').length;
+    institutional.push(
+      {
+        id: 'equipe-abertas', label: 'Abertas da equipe', value: open.length,
+        hint: `${done}/${data.tasks.length} tarefa(s) concluída(s) no total`,
+        href: '/projetos', tone: 'neutral',
+      },
+      {
+        id: 'equipe-atrasadas', label: 'Atrasadas da equipe', value: teamOverdue,
+        hint: 'prazo vencido, ainda abertas', href: '/projetos',
+        tone: teamOverdue ? 'red' : 'green',
+      },
+      {
+        id: 'equipe-bloqueadas', label: 'Bloqueadas da equipe', value: teamBlocked,
+        hint: 'aguardando dependência ou travadas', href: '/projetos',
+        tone: teamBlocked ? 'yellow' : 'green',
+      },
+    );
+  }
+
+  const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
+  personal.push({
+    id: 'notificacoes', label: 'Notificações', value: unread.length,
+    hint: unread.length ? `não lidas · última: ${unread[0].title}` : 'nenhuma não lida',
+    href: safeInternalHref(unread[0]?.href) ?? '/inicio?aba=comunicados',
+    tone: unread.length ? 'yellow' : 'neutral',
+  });
+
+  if (has('members.view_directory')) {
+    const active = data.members.filter((m) => m.status === 'ativo').length;
+    institutional.push({
+      id: 'membros', label: 'Membros ativos', value: active,
+      hint: 'no diretório da equipe', href: '/equipe?aba=membros', tone: 'neutral',
+    });
+  }
+
+  return { personal, institutional };
+}
+
+// ---------------------------------------------------------------------------
+// Bloco C — próximo marco/competição com progresso relacionado calculável.
+// ---------------------------------------------------------------------------
+
+export interface NextMilestone {
+  kind: 'marco' | 'competicao';
+  id: string;
+  title: string;
+  at: string;
+  days: number;
+  href: string;
+  detail: string;
+  progress: { done: number; total: number; label: string } | null;
+}
+
+interface DeadlineCandidate {
+  kind: 'marco' | 'competicao';
+  id: string;
+  title: string;
+  at: string;
+  task?: Task;
+}
+
+/** Marcos abertos com prazo e competições com início, do mais próximo ao
+ *  mais distante. Fonte filtrada por permissão: sem projects.view o marco
+ *  (tarefa) nem entra; sem competitions.view a competição não entra. */
+export function upcomingDeadlines(input: DashboardInput): DeadlineCandidate[] {
+  const { data, has } = input;
+  const now = input.now ?? Date.now();
+  const out: DeadlineCandidate[] = [];
+  if (has('projects.view')) {
+    for (const task of data.tasks) {
+      if (!task.is_milestone || !isOpen(task)) continue;
+      const at = time(task.due_at);
+      if (Number.isNaN(at) || at < now - DAY) continue;
+      out.push({ kind: 'marco', id: task.id, title: task.title, at: task.due_at as string, task });
+    }
+  }
+  if (has('competitions.view')) {
+    for (const competition of data.competitions) {
+      const at = time(competition.starts_at);
+      if (Number.isNaN(at) || at < now - DAY) continue;
+      out.push({ kind: 'competicao', id: competition.id, title: competition.name, at: competition.starts_at as string });
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+function milestoneProgress(input: DashboardInput, candidate: DeadlineCandidate) {
+  const { data, has } = input;
+  if (candidate.kind === 'marco' && candidate.task) {
+    const task = candidate.task;
+    const deps = (task.depends_on_ids ?? [])
+      .map((id) => data.tasks.find((t) => t.id === id))
+      .filter((t): t is Task => Boolean(t));
+    if (deps.length) {
+      return {
+        done: deps.filter((t) => t.status === 'concluido').length,
+        total: deps.length,
+        label: 'dependências do marco concluídas',
+      };
+    }
+    const checklist = data.task_checklist_items.filter((i) => i.task_id === task.id);
+    if (checklist.length) {
+      return {
+        done: checklist.filter((i) => i.is_done).length,
+        total: checklist.length,
+        label: 'itens do checklist do marco',
+      };
+    }
+    if (task.project_id) {
+      const projectTasks = data.tasks.filter((t) => t.project_id === task.project_id);
+      if (projectTasks.length) {
+        return {
+          done: projectTasks.filter((t) => t.status === 'concluido').length,
+          total: projectTasks.length,
+          label: 'tarefas do projeto do marco concluídas',
+        };
+      }
+    }
+    return null;
+  }
+  // Competição: só há progresso relacionado se existir vínculo real —
+  // protótipo associado no Mapa de Dependências ou lembretes ligados.
+  // Sem vínculo, progresso é null (a tela diz isso, não inventa razão).
+  const relation = data.entity_relationships.find(
+    (r) => !r.deleted_at && r.source_type === 'competicao' && r.source_id === candidate.id
+      && r.target_type === 'prototipo',
+  );
+  if (relation && has('projects.view')) {
+    const projectIds = new Set(
+      data.projects.filter((p) => p.prototype_id === relation.target_id).map((p) => p.id),
+    );
+    const tasks = data.tasks.filter((t) => t.project_id && projectIds.has(t.project_id));
+    if (tasks.length) {
+      return {
+        done: tasks.filter((t) => t.status === 'concluido').length,
+        total: tasks.length,
+        label: 'tarefas dos projetos do protótipo associado',
+      };
+    }
+  }
+  const reminders = data.reminders.filter((r) => r.competition_id === candidate.id);
+  if (reminders.length) {
+    return {
+      done: reminders.filter((r) => r.is_done).length,
+      total: reminders.length,
+      label: 'lembretes de preparação concluídos',
+    };
+  }
+  return null;
+}
+
+export function nextMilestone(input: DashboardInput): NextMilestone | null {
+  const now = input.now ?? Date.now();
+  const candidate = upcomingDeadlines(input)[0];
+  if (!candidate) return null;
+  const { data } = input;
+  let detail = '';
+  if (candidate.kind === 'marco' && candidate.task) {
+    const subsystem = data.subsystems.find((s) => s.id === candidate.task?.subsystem_id);
+    detail = [subsystem?.name, TASK_STATUS_LABELS[candidate.task.status]]
+      .filter(Boolean).join(' · ');
+  } else {
+    const competition = data.competitions.find((c) => c.id === candidate.id);
+    detail = [competition?.location, competition?.status].filter(Boolean).join(' · ');
+  }
+  return {
+    kind: candidate.kind,
+    id: candidate.id,
+    title: candidate.title,
+    at: candidate.at,
+    days: calendarDaysUntil(candidate.at, now),
+    href: candidate.kind === 'marco' ? `/projetos?tarefa=${candidate.id}` : '/competicoes',
+    detail,
+    progress: milestoneProgress(input, candidate),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Bloco D — radar da equipe, seção a seção conforme permissão.
+// ---------------------------------------------------------------------------
+
+export interface RadarItem {
+  id: string;
+  title: string;
+  detail: string;
+  href: string;
+  tone: 'neutral' | 'red' | 'yellow' | 'green';
+  subsystemId?: string | null;
+}
+
+export interface RadarSection {
+  id: string;
+  label: string;
+  href: string;
+  items: RadarItem[];
+  emptyText: string;
+}
+
+export interface Radar {
+  subsystems: {
+    id: string; name: string; href: string; mine: boolean;
+    done: number; total: number; overdue: number; blocked: number;
+    members: number; ratio: number;
+  }[];
+  sections: RadarSection[];
+}
+
+const PRIORITY_ORDER: Record<Task['priority'], number> = {
+  critica: 0, alta: 1, media: 2, baixa: 3,
+};
+
+export function radar(input: DashboardInput): Radar {
+  const { data, user, has } = input;
+  const now = input.now ?? Date.now();
+  const sections: RadarSection[] = [];
+  const mySubsystemIds = new Set(user.subsystem_ids);
+  const scopedToMine = user.roles.includes('lider_subsistema')
+    && !user.roles.some((r) => ['capitania', 'administrador', 'gerente'].includes(r))
+    && mySubsystemIds.size > 0;
+
+  let subsystems: Radar['subsystems'] = [];
+  if (has('subsystems.view')) {
+    const active = data.subsystems.filter((s) => s.is_active);
+    const progress = has('projects.view')
+      ? subsystemProgress(active, data.tasks, now)
+      : active.map((subsystem) => ({
+        subsystem, total: 0, done: 0, overdue: 0, blocked: 0, ratio: 0,
+      }));
+    subsystems = progress.map((row) => ({
+      id: row.subsystem.id,
+      name: row.subsystem.name,
+      href: `/subsistemas/${row.subsystem.id}`,
+      mine: mySubsystemIds.has(row.subsystem.id),
+      done: row.done,
+      total: row.total,
+      overdue: row.overdue,
+      blocked: row.blocked,
+      members: data.members.filter(
+        (m) => m.status === 'ativo' && m.subsystem_ids.includes(row.subsystem.id),
+      ).length,
+      ratio: row.ratio,
+    }));
+    // Liderança/membro veem o próprio subsistema primeiro; a ordem dos
+    // demais continua a cadastrada (sort_order).
+    if (mySubsystemIds.size && !user.roles.some(
+      (r) => ['capitania', 'administrador', 'gerente', 'orientador'].includes(r),
+    )) {
+      subsystems = [...subsystems].sort((a, b) => Number(b.mine) - Number(a.mine));
+    }
+  }
+
+  if (has('projects.view')) {
+    const blocked = data.tasks
+      .filter((t) => isTaskBlocked(t, data.tasks))
+      .filter((t) => !scopedToMine || (t.subsystem_id && mySubsystemIds.has(t.subsystem_id)))
+      .sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
+        || (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'));
+    sections.push({
+      id: 'gargalos',
+      label: scopedToMine ? 'Gargalos do seu subsistema' : 'Gargalos e bloqueios',
+      href: '/projetos',
+      emptyText: 'Nenhuma tarefa bloqueada registrada.',
+      items: blocked.slice(0, 5).map((t) => ({
+        id: t.id,
+        title: t.title,
+        detail: [
+          data.subsystems.find((s) => s.id === t.subsystem_id)?.name,
+          taskBlockReason(t, data.tasks),
+          isTaskOverdue(t, now) ? 'em atraso' : null,
+        ].filter(Boolean).join(' · '),
+        href: `/projetos?tarefa=${t.id}`,
+        tone: isTaskOverdue(t, now) ? 'red' : 'yellow',
+        subsystemId: t.subsystem_id,
+      })),
+    });
+  }
+
+  if (has('inventory.view')) {
+    const low = data.inventory_items
+      .filter((i) => i.is_active && i.quantity <= i.min_quantity)
+      .sort((a, b) => (a.quantity - a.min_quantity) - (b.quantity - b.min_quantity));
+    sections.push({
+      id: 'estoque',
+      label: 'Estoque no/abaixo do mínimo',
+      href: '/oficina-e-estoque?aba=estoque',
+      emptyText: 'Nenhum item ativo no/abaixo do mínimo.',
+      items: low.slice(0, 5).map((i) => ({
+        id: i.id,
+        title: i.name,
+        detail: `${i.quantity}/${i.min_quantity} ${i.unit} · ${i.location}`,
+        href: '/oficina-e-estoque?aba=estoque',
+        tone: i.quantity === 0 ? 'red' : 'yellow',
+        subsystemId: i.subsystem_id,
+      })),
+    });
+  }
+
+  const openPurchases = data.purchase_requests
+    .filter((p) => p.status === 'solicitada' || p.status === 'em_cotacao')
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  if (has('purchases.approve') || has('purchases.view')) {
+    sections.push({
+      id: 'aprovacoes',
+      label: has('purchases.approve')
+        ? 'Compras aguardando aprovação' : 'Compras aguardando decisão',
+      href: '/financeiro?aba=compras',
+      emptyText: 'Nenhuma compra aguardando decisão.',
+      items: openPurchases.slice(0, 5).map((p) => ({
+        id: p.id,
+        title: p.title,
+        detail: [
+          data.subsystems.find((s) => s.id === p.subsystem_id)?.name,
+          p.status === 'solicitada' ? 'solicitada' : 'em cotação',
+        ].filter(Boolean).join(' · '),
+        href: '/financeiro?aba=compras',
+        tone: 'yellow',
+        subsystemId: p.subsystem_id,
+      })),
+    });
+  } else if (has('purchases.request')) {
+    const mine = openPurchases.filter((p) => p.requested_by === user.id);
+    if (mine.length) {
+      sections.push({
+        id: 'minhas-compras',
+        label: 'Suas solicitações de compra abertas',
+        href: '/financeiro?aba=compras',
+        emptyText: '',
+        items: mine.slice(0, 5).map((p) => ({
+          id: p.id,
+          title: p.title,
+          detail: p.status === 'solicitada' ? 'solicitada' : 'em cotação',
+          href: '/financeiro?aba=compras',
+          tone: 'neutral',
+          subsystemId: p.subsystem_id,
+        })),
+      });
+    }
+  }
+
+  const adminItems: RadarItem[] = [];
+  if (has('admin.access') && (input.pendingRegistrationsCount ?? 0) > 0) {
+    adminItems.push({
+      id: 'cadastros-pendentes',
+      title: `${input.pendingRegistrationsCount} cadastro(s) aguardando aprovação`,
+      detail: 'perfil só nasce após aprovação na Administração',
+      href: '/administracao?aba=administracao',
+      tone: 'yellow',
+    });
+  }
+  if (has('members.manage')) {
+    const requests = data.member_data_requests.filter((r) => r.status === 'aberta').length;
+    if (requests) {
+      adminItems.push({
+        id: 'solicitacoes-dados',
+        title: `${requests} solicitação(ões) de dados de membro aberta(s)`,
+        detail: 'atualização/correção/exclusão pedida pelo membro',
+        href: '/equipe?aba=membros',
+        tone: 'yellow',
+      });
+    }
+  }
+  if (has('recruitment.view')) {
+    const waiting = data.candidates.filter((c) => c.stage === 'inscrito').length;
+    if (waiting) {
+      adminItems.push({
+        id: 'candidatos-triagem',
+        title: `${waiting} candidato(s) aguardando triagem`,
+        detail: 'processos seletivos em andamento',
+        href: '/equipe?aba=processos-seletivos',
+        tone: 'neutral',
+      });
+    }
+  }
+  if (has('quality.view')) {
+    const openNc = data.nonconformities.filter((n) => n.status !== 'fechada');
+    if (openNc.length) {
+      adminItems.push({
+        id: 'nao-conformidades',
+        title: `${openNc.length} não conformidade(s) aberta(s)`,
+        detail: openNc.slice(0, 2).map((n) => n.title).join('; '),
+        href: '/engenharia?aba=testes',
+        tone: openNc.some((n) => n.severity === 'critica' || n.severity === 'alta')
+          ? 'red' : 'yellow',
+      });
+    }
+    const pendingValidations = data.validation_records.filter((v) => v.result === 'pendente');
+    if (pendingValidations.length) {
+      adminItems.push({
+        id: 'validacoes-pendentes',
+        title: `${pendingValidations.length} validação(ões) pendente(s)`,
+        detail: pendingValidations.slice(0, 2).map((v) => v.title).join('; '),
+        href: '/engenharia?aba=testes',
+        tone: 'neutral',
+      });
+    }
+  }
+  if (adminItems.length) {
+    sections.push({
+      id: 'administrativas',
+      label: 'Pendências administrativas e de qualidade',
+      href: adminItems[0].href,
+      emptyText: '',
+      items: adminItems,
+    });
+  }
+
+  // Marcos seguintes ao destacado no Bloco C (o próximo não se repete).
+  const following = upcomingDeadlines(input).slice(1, 4);
+  if (following.length) {
+    sections.push({
+      id: 'marcos-seguintes',
+      label: 'Marcos e competições seguintes',
+      href: following[0].kind === 'marco'
+        ? `/projetos?tarefa=${following[0].id}` : '/competicoes',
+      emptyText: '',
+      items: following.map((d) => ({
+        id: d.id,
+        title: d.title,
+        detail: `${d.kind === 'marco' ? 'Marco' : 'Competição'} · em ${calendarDaysUntil(d.at, now)} dia(s)`,
+        href: d.kind === 'marco' ? `/projetos?tarefa=${d.id}` : '/competicoes',
+        tone: 'neutral',
+        subsystemId: d.task?.subsystem_id,
+      })),
+    });
+  }
+
+  return { subsystems, sections };
+}
+
+// ---------------------------------------------------------------------------
+// Bloco E — agenda e comunicação.
+// ---------------------------------------------------------------------------
+
+export interface AgendaItem {
+  id: string;
+  kind: 'evento' | 'reuniao' | 'prazo' | 'marco' | 'lembrete' | 'competicao';
+  title: string;
+  detail: string;
+  at: string;
+  href: string;
+  overdue: boolean;
+  mine: boolean;
+  subsystemId?: string | null;
+}
+
+export interface Agenda {
+  upcoming: AgendaItem[];
+  announcements: {
+    id: string; title: string; detail: string; at: string; pinned: boolean;
+  }[];
+}
+
+export function agenda(input: DashboardInput): Agenda {
+  const { data, user, has } = input;
+  const now = input.now ?? Date.now();
+  const featured = upcomingDeadlines(input)[0];
+  const items: AgendaItem[] = [];
+
+  if (has('calendar.view')) {
+    for (const event of data.events) {
+      const at = time(event.starts_at);
+      if (Number.isNaN(at) || at < now - DAY) continue;
+      items.push({
+        id: `evento-${event.id}`,
+        kind: /reuni/i.test(event.category) ? 'reuniao' : 'evento',
+        title: event.title,
+        detail: [event.category, event.location].filter(Boolean).join(' · '),
+        at: event.starts_at,
+        href: '/inicio?aba=calendario',
+        overdue: false,
+        mine: false,
+        subsystemId: event.subsystem_id,
+      });
+    }
+  }
+  if (has('dashboard.view')) {
+    for (const reminder of data.reminders) {
+      if (reminder.is_done) continue;
+      const at = time(reminder.due_at);
+      if (Number.isNaN(at)) continue;
+      // Lembrete vencido continua na agenda (é pendência, não some);
+      // futuro além de 30 dias fica para a aba Lembretes.
+      if (at > now + 30 * DAY) continue;
+      items.push({
+        id: `lembrete-${reminder.id}`,
+        kind: 'lembrete',
+        title: reminder.title,
+        detail: reminder.assignee_id === user.id
+          ? 'para você'
+          : `responsável: ${data.members.find((m) => m.id === reminder.assignee_id)?.full_name ?? '—'}`,
+        at: reminder.due_at,
+        href: '/inicio?aba=lembretes',
+        overdue: at < now,
+        mine: reminder.assignee_id === user.id,
+      });
+    }
+  }
+  if (has('projects.view')) {
+    for (const task of data.tasks) {
+      if (!isOpen(task)) continue;
+      const at = time(task.due_at);
+      if (Number.isNaN(at) || at < now - DAY || at > now + 14 * DAY) continue;
+      const mine = task.assignee_ids.includes(user.id);
+      // Agenda mostra marcos da equipe e prazos pessoais; prazo de
+      // terceiro sem ser marco vive no Kanban/calendário, não aqui.
+      if (!task.is_milestone && !mine) continue;
+      if (featured?.kind === 'marco' && featured.id === task.id) continue;
+      items.push({
+        id: `tarefa-${task.id}`,
+        kind: task.is_milestone ? 'marco' : 'prazo',
+        title: task.title,
+        detail: [
+          task.is_milestone ? 'marco' : 'seu prazo',
+          data.subsystems.find((s) => s.id === task.subsystem_id)?.name,
+        ].filter(Boolean).join(' · '),
+        at: task.due_at as string,
+        href: `/projetos?tarefa=${task.id}`,
+        overdue: isTaskOverdue(task, now),
+        mine,
+        subsystemId: task.subsystem_id,
+      });
+    }
+  }
+  if (has('competitions.view')) {
+    for (const competition of data.competitions) {
+      const at = time(competition.starts_at);
+      if (Number.isNaN(at) || at < now - DAY) continue;
+      if (featured?.kind === 'competicao' && featured.id === competition.id) continue;
+      items.push({
+        id: `competicao-${competition.id}`,
+        kind: 'competicao',
+        title: competition.name,
+        detail: [competition.location, competition.status].filter(Boolean).join(' · '),
+        at: competition.starts_at as string,
+        href: '/competicoes',
+        overdue: false,
+        mine: false,
+      });
+    }
+  }
+
+  items.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.at.localeCompare(b.at));
+
+  const announcements = has('announcements.view')
+    ? [...data.announcements]
+      .filter((a) => a.is_pinned || time(a.created_at) >= now - 14 * DAY)
+      .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned)
+        || b.created_at.localeCompare(a.created_at))
+      .slice(0, 3)
+      .map((a) => ({
+        id: a.id,
+        title: a.title,
+        detail: [
+          a.category,
+          data.members.find((m) => m.id === a.author_id)?.full_name,
+        ].filter(Boolean).join(' · '),
+        at: a.created_at,
+        pinned: a.is_pinned,
+      }))
+    : [];
+
+  return { upcoming: items.slice(0, 8), announcements };
+}
+
+// ---------------------------------------------------------------------------
+// Financeiro autorizado (preset Capitania/Gerência/Orientador): mesmas
+// definições do módulo Financeiro — saldo só de realizados; previstos
+// separados, nunca somados ao saldo.
+// ---------------------------------------------------------------------------
+
+export interface FinanceSummary {
+  receitasRealizadas: number;
+  despesasRealizadas: number;
+  saldoRealizado: number;
+  previstosCount: number;
+  previstosNet: number;
+  nextDue: { description: string; amount: number; dueAt: string } | null;
+  hasRecords: boolean;
+}
+
+export function financeSummary(input: DashboardInput): FinanceSummary | null {
+  if (!input.has('finance.view')) return null;
+  const now = input.now ?? Date.now();
+  const rows = input.data.financial_transactions;
+  const realized = rows.filter((t) => t.status === 'realizado');
+  const receitas = realized.filter((t) => t.type === 'receita')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const despesas = realized.filter((t) => t.type === 'despesa')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const previstos = rows.filter((t) => t.status === 'previsto');
+  const nextDue = previstos
+    .filter((t) => t.type === 'despesa' && time(t.due_at) >= now)
+    .sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? ''))[0];
+  return {
+    receitasRealizadas: receitas,
+    despesasRealizadas: despesas,
+    saldoRealizado: receitas - despesas,
+    previstosCount: previstos.length,
+    previstosNet: previstos.reduce(
+      (sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0,
+    ),
+    nextDue: nextDue
+      ? { description: nextDue.description, amount: nextDue.amount, dueAt: nextDue.due_at as string }
+      : null,
+    hasRecords: rows.length > 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Bloco F — atividade recente resumida, por permissão e sem dado sensível.
+// ---------------------------------------------------------------------------
+
+export interface ActivityItem {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  at: string;
+  href: string;
+}
+
+const INVENTORY_MOVE_LABELS: Record<string, string> = {
+  entrada: 'Entrada de estoque', retirada: 'Retirada de estoque',
+  devolucao: 'Devolução ao estoque', reserva: 'Reserva de estoque',
+  ajuste: 'Ajuste de estoque',
+};
+
+export function recentActivity(input: DashboardInput, limit = 8): ActivityItem[] {
+  const { data, user, has } = input;
+  const items: ActivityItem[] = [];
+  const memberName = (id?: string | null) =>
+    data.members.find((m) => m.id === id)?.full_name;
+  const push = (item: ActivityItem) => {
+    if (!Number.isNaN(time(item.at))) items.push(item);
+  };
+
+  if (has('projects.view')) {
+    const historyTaskIds = new Set<string>();
+    for (const event of data.task_history) {
+      const task = data.tasks.find((t) => t.id === event.task_id);
+      if (!task) continue;
+      historyTaskIds.add(`${event.task_id}:${event.event_type}`);
+      push({
+        id: `hist-${event.id}`,
+        kind: 'Tarefa',
+        title: task.title,
+        detail: [event.detail, memberName(event.actor_id)].filter(Boolean).join(' · '),
+        at: event.created_at,
+        href: `/projetos?tarefa=${task.id}`,
+      });
+    }
+    for (const task of data.tasks) {
+      // Conclusão/criação derivadas dos campos só quando o histórico
+      // auditável não tem o mesmo fato (nada duplicado, nada inventado).
+      if (task.completed_at && !historyTaskIds.has(`${task.id}:concluida`)) {
+        push({
+          id: `done-${task.id}`,
+          kind: 'Tarefa concluída',
+          title: task.title,
+          detail: memberName(task.completed_by) ?? '',
+          at: task.completed_at,
+          href: `/projetos?tarefa=${task.id}`,
+        });
+      }
+      if (!historyTaskIds.has(`${task.id}:criada`)) {
+        push({
+          id: `created-${task.id}`,
+          kind: task.is_milestone ? 'Marco criado' : 'Tarefa criada',
+          title: task.title,
+          detail: memberName(task.created_by) ?? '',
+          at: task.created_at,
+          href: `/projetos?tarefa=${task.id}`,
+        });
+      }
+    }
+  }
+
+  if (has('inventory.view')) {
+    for (const tx of data.inventory_transactions) {
+      const item = data.inventory_items.find((i) => i.id === tx.item_id);
+      push({
+        id: `tx-${tx.id}`,
+        kind: INVENTORY_MOVE_LABELS[tx.type] ?? 'Movimentação de estoque',
+        title: item ? `${item.name} — ${tx.quantity} ${item.unit}` : 'Item de estoque',
+        detail: memberName(tx.performed_by) ?? '',
+        at: tx.created_at,
+        href: '/oficina-e-estoque?aba=estoque',
+      });
+    }
+  }
+
+  if (has('announcements.view')) {
+    for (const announcement of data.announcements) {
+      push({
+        id: `ann-${announcement.id}`,
+        kind: 'Comunicado',
+        title: announcement.title,
+        detail: memberName(announcement.author_id) ?? announcement.category,
+        at: announcement.created_at,
+        href: '/inicio?aba=comunicados',
+      });
+    }
+  }
+
+  if (has('calendar.view')) {
+    for (const event of data.events) {
+      push({
+        id: `event-${event.id}`,
+        kind: 'Evento criado',
+        title: event.title,
+        detail: event.category,
+        at: event.created_at,
+        href: '/inicio?aba=calendario',
+      });
+    }
+  }
+
+  if (has('dashboard.view')) {
+    for (const idea of data.ideas) {
+      push({
+        id: `idea-${idea.id}`,
+        kind: 'RIC',
+        title: idea.title,
+        detail: idea.ric_number ? `ideia Nº ${idea.ric_number} submetida` : 'ideia submetida',
+        at: idea.created_at,
+        href: '/ideias',
+      });
+      if (idea.adopted_at) {
+        push({
+          id: `idea-adopted-${idea.id}`,
+          kind: 'RIC',
+          title: idea.title,
+          detail: `adotada${idea.adopter_name ? ` por ${idea.adopter_name}` : ''}`,
+          at: idea.adopted_at,
+          href: '/ideias',
+        });
+      }
+    }
+    for (const reminder of data.reminders) {
+      if (!reminder.is_done || !reminder.done_at) continue;
+      if (reminder.assignee_id !== user.id && reminder.created_by !== user.id) continue;
+      push({
+        id: `reminder-done-${reminder.id}`,
+        kind: 'Lembrete concluído',
+        title: reminder.title,
+        detail: 'seu lembrete',
+        at: reminder.done_at,
+        href: '/inicio?aba=lembretes',
+      });
+    }
+  }
+
+  if (has('purchases.view') || has('purchases.approve') || has('purchases.request')) {
+    for (const purchase of data.purchase_requests) {
+      const ownOnly = !has('purchases.view') && !has('purchases.approve');
+      if (ownOnly && purchase.requested_by !== user.id) continue;
+      push({
+        id: `purchase-${purchase.id}`,
+        kind: 'Compra solicitada',
+        title: purchase.title,
+        detail: memberName(purchase.requested_by) ?? '',
+        at: purchase.created_at,
+        href: '/financeiro?aba=compras',
+      });
+    }
+  }
+
+  if (has('knowledge.view')) {
+    for (const article of data.knowledge_articles) {
+      if (!article.is_published) continue;
+      push({
+        id: `kb-${article.id}`,
+        kind: 'Base de conhecimento',
+        title: article.title,
+        detail: article.category,
+        at: article.updated_at,
+        href: '/engenharia?aba=conhecimento',
+      });
+    }
+  }
+
+  if (has('engineering.view')) {
+    for (const doc of data.documents) {
+      push({
+        id: `doc-${doc.id}`,
+        kind: 'Documento técnico',
+        title: doc.title,
+        detail: [doc.doc_type, doc.version].filter(Boolean).join(' · '),
+        at: doc.created_at,
+        href: '/engenharia?aba=documentacao',
+      });
+    }
+  }
+
+  if (has('prototypes.view')) {
+    for (const prototype of data.prototypes) {
+      push({
+        id: `proto-${prototype.id}`,
+        kind: 'Protótipo',
+        title: prototype.name,
+        detail: prototype.status,
+        at: prototype.created_at,
+        href: '/prototipos',
+      });
+    }
+  }
+
+  if (has('members.view_directory')) {
+    for (const event of data.member_history) {
+      // Só marcos institucionais do diretório; cadastro/situação ficam
+      // fora do resumo (podem tocar dado pessoal).
+      if (!['ingresso', 'cargo', 'subsistema', 'projeto', 'competicao', 'treinamento', 'contribuicao']
+        .includes(event.event_type)) continue;
+      const member = data.members.find((m) => m.id === event.member_id);
+      if (!member || member.status !== 'ativo') continue;
+      push({
+        id: `member-hist-${event.id}`,
+        kind: 'Equipe',
+        title: member.display_name?.trim() || member.full_name,
+        detail: event.detail,
+        at: event.created_at,
+        href: `/equipe/membros/${member.id}`,
+      });
+    }
+  }
+
+  return items
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, limit);
+}

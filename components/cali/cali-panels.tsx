@@ -461,6 +461,42 @@ export function CaliKnowledgePanel() {
   );
 }
 
+// --- Control Center: filtros e agregados de uso (item 6) ------------------
+// Só AGREGADOS de ai_usage_records/ai_audit_logs (que a RLS já limita a
+// ai.view_usage): nenhuma conversa alheia é lida aqui. Custo segue a regra
+// da casa — real × estimado × desconhecido × local, nunca zero silencioso.
+
+type UsagePeriod = '7d' | '30d' | '90d' | 'tudo' | 'personalizado';
+
+interface UsageFilters {
+  period: UsagePeriod;
+  from: string; // yyyy-mm-dd (personalizado)
+  to: string;
+  model: string; // '' = todos; 'local' = modo local sem modelo
+  userId: string; // '' = todos; 'sem-usuario' = actor_id nulo
+}
+
+function usageModelKey(record: { mode: string; provider?: string | null; model?: string | null }): string {
+  if (record.mode === 'local') return 'local';
+  return `${record.provider ?? 'provedor?'} / ${record.model ?? 'modelo não registrado'}`;
+}
+
+function inPeriod(createdAt: string, filters: UsageFilters, now: number): boolean {
+  const at = new Date(createdAt).getTime();
+  if (!Number.isFinite(at)) return false;
+  switch (filters.period) {
+    case 'tudo': return true;
+    case '7d': return at >= now - 7 * 86400000;
+    case '30d': return at >= now - 30 * 86400000;
+    case '90d': return at >= now - 90 * 86400000;
+    case 'personalizado': {
+      const from = filters.from ? new Date(`${filters.from}T00:00:00`).getTime() : -Infinity;
+      const to = filters.to ? new Date(`${filters.to}T23:59:59`).getTime() : Infinity;
+      return at >= from && at <= to;
+    }
+  }
+}
+
 export function CaliControlPanel() {
   const { data, currentUser, addRecord, updateRecord, toast } = useHub();
   const status = useCaliStatus();
@@ -474,12 +510,77 @@ export function CaliControlPanel() {
   const [budget, setBudget] = useState(
     settings?.monthly_budget_usd != null ? String(settings.monthly_budget_usd) : '');
 
+  const canViewUsage = can(currentUser, 'ai.view_usage');
+  const canManageSettings = can(currentUser, 'ai.manage_settings');
+  const [filters, setFilters] = useState<UsageFilters>({
+    period: '30d', from: '', to: '', model: '', userId: '',
+  });
+  const now = Date.now();
+
   const usage = data.ai_usage_records;
-  const localCount = usage.filter((u) => u.mode === 'local').length;
-  const providerCount = usage.filter((u) => u.mode === 'provedor').length;
+  const modelOptions = useMemo(
+    () => [...new Set(usage.map(usageModelKey))].sort(),
+    [usage],
+  );
+  const userOptions = useMemo(() => {
+    const ids = [...new Set(usage.map((u) => u.actor_id ?? 'sem-usuario'))];
+    return ids.map((id) => ({
+      id,
+      label: id === 'sem-usuario'
+        ? 'Sem usuário registrado'
+        : data.members.find((m) => m.id === id)?.full_name ?? 'Usuário removido',
+    })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [usage, data.members]);
+
+  const filtered = usage.filter((u) =>
+    inPeriod(u.created_at, filters, now)
+    && (!filters.model || usageModelKey(u) === filters.model)
+    && (!filters.userId || (u.actor_id ?? 'sem-usuario') === filters.userId));
+  const localCount = filtered.filter((u) => u.mode === 'local').length;
+  const providerCount = filtered.filter((u) => u.mode === 'provedor').length;
+  // Origem dos tokens/custo, separada e rotulada (0018): real informado
+  // pelo provedor, estimado, desconhecido (nunca zero) e local (zero
+  // declarado, sem provedor). Registro antigo sem usage_source cai na
+  // leitura honesta pelo modo/custo presente.
+  const sourceOf = (u: (typeof filtered)[number]) =>
+    u.usage_source ?? (u.mode === 'local' ? 'local'
+      : u.estimated_cost_usd != null ? 'estimado' : 'desconhecido');
+  const bySource = {
+    real: filtered.filter((u) => sourceOf(u) === 'real'),
+    estimado: filtered.filter((u) => sourceOf(u) === 'estimado'),
+    desconhecido: filtered.filter((u) => sourceOf(u) === 'desconhecido'),
+    local: filtered.filter((u) => sourceOf(u) === 'local'),
+  };
+  const tokensOf = (records: typeof filtered) => ({
+    input: records.reduce((sum, u) => sum + (u.input_tokens ?? 0), 0),
+    output: records.reduce((sum, u) => sum + (u.output_tokens ?? 0), 0),
+    // Tokens nulos em uso de provedor = não informados, não zero medido.
+    missing: records.filter(
+      (u) => u.mode === 'provedor' && (u.input_tokens == null || u.output_tokens == null),
+    ).length,
+  });
   // Custo desconhecido (provedor sem preço/tokens) nunca soma como US$ 0.
-  const costSummary = summarizeUsageCost(usage);
-  const failures = data.ai_audit_logs.filter((a) => /falh|erro/.test(a.action));
+  const costSummary = summarizeUsageCost(filtered);
+  const breakdown = (keyOf: (u: (typeof filtered)[number]) => string) => {
+    const groups = new Map<string, typeof filtered>();
+    for (const record of filtered) {
+      const key = keyOf(record);
+      groups.set(key, [...(groups.get(key) ?? []), record]);
+    }
+    return [...groups.entries()]
+      .map(([key, records]) => ({
+        key,
+        count: records.length,
+        cost: summarizeUsageCost(records),
+      }))
+      .sort((a, b) => b.count - a.count);
+  };
+  const byModel = breakdown(usageModelKey);
+  const userLabel = (id: string) => userOptions.find((o) => o.id === id)?.label ?? id;
+  const byUser = breakdown((u) => u.actor_id ?? 'sem-usuario');
+  const failures = data.ai_audit_logs.filter(
+    (a) => /falh|erro/.test(a.action) && inPeriod(a.created_at, filters, now),
+  );
   const pendingMemories = data.ai_memories.filter((m) => m.status === 'pendente').length;
 
   async function testConnection() {
@@ -534,23 +635,157 @@ export function CaliControlPanel() {
           {testResult && <p className="mt-2 text-sm">{testResult}</p>}
         </section>
 
-        <section className={`${cardCls} p-4`}>
+        <section className={`${cardCls} p-4 lg:col-span-2`}>
           <h2 className="mb-2 font-display text-xl font-bold uppercase tracking-wide">Uso agregado</h2>
-          <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div><dt className="text-neutral-500">Respostas locais</dt><dd className="font-display text-2xl font-bold">{localCount}</dd></div>
-            <div><dt className="text-neutral-500">Respostas de provedor</dt><dd className="font-display text-2xl font-bold">{providerCount}</dd></div>
-            <div><dt className="text-neutral-500">Custo estimado (rotulado)</dt>
-              <dd className="font-display text-lg font-bold">
-                {costSummary.label}
-              </dd></div>
-            <div><dt className="text-neutral-500">Memórias pendentes</dt><dd className="font-display text-2xl font-bold">{pendingMemories}</dd></div>
-            <div><dt className="text-neutral-500">Trechos indexados (retrato)</dt><dd className="font-display text-2xl font-bold">{data.ai_knowledge_chunks.length}</dd></div>
-            <div><dt className="text-neutral-500">Falhas auditadas</dt><dd className="font-display text-2xl font-bold">{failures.length}</dd></div>
-          </dl>
-          <p className="mt-2 text-xs text-neutral-500">
-            Estatística agregada apenas: o Control Center não abre conversa de outra pessoa.
-            Token/custo nunca são inventados; estimativa só com preço configurado.
-          </p>
+          {!canViewUsage ? (
+            <p className="text-sm text-neutral-500">
+              Indicadores de uso/custo exigem a permissão{' '}
+              <code>ai.view_usage</code> (a RLS nem entrega os registros sem
+              ela). Você pode administrar limites com{' '}
+              <code>ai.manage_settings</code>, mas não ver o uso agregado.
+            </p>
+          ) : (
+            <>
+              <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="block">
+                  <span className={labelCls}>Período</span>
+                  <select value={filters.period} className={inputCls}
+                    aria-label="Período do uso"
+                    onChange={(e) => setFilters(
+                      { ...filters, period: e.target.value as UsagePeriod })}>
+                    <option value="7d">Últimos 7 dias</option>
+                    <option value="30d">Últimos 30 dias</option>
+                    <option value="90d">Últimos 90 dias</option>
+                    <option value="tudo">Todo o histórico</option>
+                    <option value="personalizado">Personalizado…</option>
+                  </select>
+                </label>
+                {filters.period === 'personalizado' && (
+                  <>
+                    <label className="block">
+                      <span className={labelCls}>De</span>
+                      <input type="date" value={filters.from} className={inputCls}
+                        onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
+                    </label>
+                    <label className="block">
+                      <span className={labelCls}>Até</span>
+                      <input type="date" value={filters.to} className={inputCls}
+                        onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
+                    </label>
+                  </>
+                )}
+                <label className="block">
+                  <span className={labelCls}>Modelo</span>
+                  <select value={filters.model} className={inputCls}
+                    aria-label="Modelo do uso"
+                    onChange={(e) => setFilters({ ...filters, model: e.target.value })}>
+                    <option value="">Todos os modelos</option>
+                    {modelOptions.map((model) => (
+                      <option key={model} value={model}>
+                        {model === 'local' ? 'Modo local (sem provedor)' : model}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={labelCls}>Usuário</span>
+                  <select value={filters.userId} className={inputCls}
+                    aria-label="Usuário do uso"
+                    onChange={(e) => setFilters({ ...filters, userId: e.target.value })}>
+                    <option value="">Todos os usuários</option>
+                    {userOptions.map((option) => (
+                      <option key={option.id} value={option.id}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {filtered.length === 0 ? (
+                <p className="text-sm text-neutral-500">
+                  Nenhum registro de uso neste recorte (período/modelo/usuário).
+                  Isso é ausência de registro — não é custo zero medido.
+                </p>
+              ) : (
+                <>
+                  <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+                    <div><dt className="text-neutral-500">Respostas no recorte</dt><dd className="font-display text-2xl font-bold">{filtered.length}</dd></div>
+                    <div><dt className="text-neutral-500">Locais (custo zero declarado)</dt><dd className="font-display text-2xl font-bold">{localCount}</dd></div>
+                    <div><dt className="text-neutral-500">De provedor</dt><dd className="font-display text-2xl font-bold">{providerCount}</dd></div>
+                    <div><dt className="text-neutral-500">Falhas auditadas no período</dt><dd className="font-display text-2xl font-bold">{failures.length}</dd></div>
+                    <div className="col-span-2">
+                      <dt className="text-neutral-500">Custo (estimativa rotulada; desconhecido nunca vira zero)</dt>
+                      <dd className="font-display text-lg font-bold">{costSummary.label}</dd>
+                    </div>
+                    <div><dt className="text-neutral-500">Memórias pendentes</dt><dd className="font-display text-2xl font-bold">{pendingMemories}</dd></div>
+                    <div><dt className="text-neutral-500">Trechos indexados (retrato)</dt><dd className="font-display text-2xl font-bold">{data.ai_knowledge_chunks.length}</dd></div>
+                  </dl>
+
+                  <h3 className="mb-1 mt-4 font-bold">Tokens e custo por origem</h3>
+                  <ul className="space-y-1 text-sm">
+                    {([
+                      ['real', 'Real (informado pelo provedor)'],
+                      ['estimado', 'Estimado (preço configurado)'],
+                      ['desconhecido', 'Desconhecido (sem preço/tokens — não é zero)'],
+                      ['local', 'Local (sem provedor, zero declarado)'],
+                    ] as const).map(([source, label]) => {
+                      const records = bySource[source];
+                      const tokens = tokensOf(records);
+                      return (
+                        <li key={source} className="flex flex-wrap gap-x-3">
+                          <strong>{label}:</strong>
+                          <span>{records.length} resposta(s)</span>
+                          {source !== 'local' && (
+                            <span>
+                              tokens entrada {tokens.input.toLocaleString('pt-BR')}
+                              {' · '}saída {tokens.output.toLocaleString('pt-BR')}
+                              {tokens.missing > 0
+                                && ` · ${tokens.missing} sem tokens informados`}
+                            </span>
+                          )}
+                          <span>custo: {records.length
+                            ? summarizeUsageCost(records).label
+                            : 'sem registro no recorte'}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    <div>
+                      <h3 className="mb-1 font-bold">Por modelo</h3>
+                      <ul className="space-y-1 text-sm">
+                        {byModel.map((row) => (
+                          <li key={row.key} className="flex flex-wrap gap-x-2">
+                            <strong>{row.key === 'local' ? 'Modo local' : row.key}</strong>
+                            <span>{row.count} resposta(s)</span>
+                            <span className="text-neutral-500">{row.cost.label}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h3 className="mb-1 font-bold">Por usuário (agregado)</h3>
+                      <ul className="space-y-1 text-sm">
+                        {byUser.map((row) => (
+                          <li key={row.key} className="flex flex-wrap gap-x-2">
+                            <strong>{userLabel(row.key)}</strong>
+                            <span>{row.count} resposta(s)</span>
+                            <span className="text-neutral-500">{row.cost.label}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </>
+              )}
+              <p className="mt-3 text-xs text-neutral-500">
+                Estatística agregada apenas: o Control Center não abre conversa
+                de outra pessoa. Token/custo nunca são inventados; estimativa
+                só com preço configurado e uso de provedor sem preço aparece
+                como desconhecido, nunca como US$ 0.
+              </p>
+            </>
+          )}
         </section>
 
         <section className={`${cardCls} p-4`}>
@@ -558,28 +793,32 @@ export function CaliControlPanel() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <input type="checkbox" checked={externalEnabled}
+                disabled={!canManageSettings}
                 onChange={(e) => setExternalEnabled(e.target.checked)} />
               Pesquisa externa liberada (ainda exige configuração no servidor e ai.use_external_search)
             </label>
             <label className="block">
               <span className={labelCls}>Limite diário por usuário</span>
               <input type="number" min="1" value={dailyLimit} className={inputCls}
+                disabled={!canManageSettings}
                 onChange={(e) => setDailyLimit(Number(e.target.value))} />
             </label>
             <label className="block">
               <span className={labelCls}>Retenção (dias)</span>
               <input type="number" min="1" value={retention} className={inputCls}
+                disabled={!canManageSettings}
                 onChange={(e) => setRetention(Number(e.target.value))} />
             </label>
             <label className="block">
               <span className={labelCls}>Orçamento mensal (US$, opcional)</span>
               <input type="number" min="0" step="0.01" value={budget} className={inputCls}
+                disabled={!canManageSettings}
                 placeholder="Sem teto"
                 onChange={(e) => setBudget(e.target.value)} />
             </label>
           </div>
           <button type="button" className={`${btnPrimary} mt-3`}
-            disabled={!can(currentUser, 'ai.manage_settings')}
+            disabled={!canManageSettings}
             onClick={() => void saveSettings()}>
             Salvar limites
           </button>
@@ -631,8 +870,16 @@ export function CaliControlPanel() {
 
         <section className={`${cardCls} p-4 lg:col-span-2`}>
           <h2 className="mb-2 font-display text-xl font-bold uppercase tracking-wide">Auditoria recente</h2>
+          {!canViewUsage && (
+            <p className="mb-2 text-sm text-neutral-500">
+              Auditoria de uso exige <code>ai.view_usage</code>; sem ela a lista
+              abaixo vem vazia da RLS, o que não significa “nada aconteceu”.
+            </p>
+          )}
           <ul className="max-h-64 space-y-1 overflow-y-auto text-sm">
-            {data.ai_audit_logs.slice(0, 30).map((a) => (
+            {data.ai_audit_logs
+              .filter((a) => inPeriod(a.created_at, filters, now))
+              .slice(0, 30).map((a) => (
               <li key={a.id} className="flex flex-wrap gap-2 border-b border-neutral-200 py-1 dark:border-carbon-800">
                 <span className="text-neutral-500">{fmtDate(a.created_at)}</span>
                 <strong>{a.action}</strong>
@@ -640,8 +887,11 @@ export function CaliControlPanel() {
                 <span className="text-neutral-600 dark:text-neutral-300">{a.detail}</span>
               </li>
             ))}
-            {!data.ai_audit_logs.length && (
-              <li className="text-neutral-500">Nenhum evento auditado ainda.</li>
+            {!data.ai_audit_logs.filter(
+              (a) => inPeriod(a.created_at, filters, now)).length && (
+              <li className="text-neutral-500">
+                Nenhum evento auditado no período selecionado.
+              </li>
             )}
           </ul>
           <p className="mt-2 text-xs text-neutral-500">

@@ -207,7 +207,7 @@ export function MembroPerfilModule({ id, voltar }: {
   return (
     <div>
       <Link href={backHref}
-        className="mb-4 inline-flex items-center gap-1.5 text-sm font-bold text-calango-dark hover:underline dark:text-calango">
+        className="mb-4 inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-yellow-800 hover:underline dark:text-calango">
         <ArrowLeft size={15} /> Voltar para Nossa equipe
       </Link>
 
@@ -334,7 +334,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 {projects.map((p) => (
                   <p key={p.id} className="border-b border-neutral-100 py-2 text-sm last:border-0 dark:border-carbon-800">
                     <Link href={`/projetos/${p.id}`}
-                      className="font-semibold hover:text-calango-dark dark:hover:text-calango">
+                      className="font-semibold hover:text-yellow-800 dark:hover:text-calango">
                       {p.name}
                     </Link>
                     {p.owner_id === member.id && <Pill tone="yellow">responsável</Pill>}
@@ -357,7 +357,7 @@ export function MembroPerfilModule({ id, voltar }: {
               Dados pessoais
             </h2>
             <p className="mb-3 flex items-start gap-1.5 text-xs text-neutral-500">
-              <ShieldCheck size={14} className="mt-0.5 shrink-0 text-calango-dark dark:text-calango" />
+              <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
               Documentos mascarados por padrão. Revelar exige finalidade e
               fica no log de auditoria (sem gravar o valor).
             </p>
@@ -368,7 +368,7 @@ export function MembroPerfilModule({ id, voltar }: {
                     {revealed.has('cpf') || isSelf ? formatCpf(personal.cpf) : maskCpf(personal.cpf)}
                   </span>
                   {!isSelf && !revealed.has('cpf') && (
-                    <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-calango-dark hover:underline dark:text-calango"
+                    <button type="button" className="inline-flex min-h-10 items-center gap-1 text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
                       onClick={() => setReveal({ field: 'cpf', purpose: '' })}>
                       <Eye size={13} /> Revelar
                     </button>
@@ -383,7 +383,7 @@ export function MembroPerfilModule({ id, voltar }: {
                       : maskRg(personal.rg)}
                   </span>
                   {!isSelf && !revealed.has('rg') && (
-                    <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-calango-dark hover:underline dark:text-calango"
+                    <button type="button" className="inline-flex min-h-10 items-center gap-1 text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
                       onClick={() => setReveal({ field: 'rg', purpose: '' })}>
                       <Eye size={13} /> Revelar
                     </button>
@@ -455,7 +455,7 @@ export function MembroPerfilModule({ id, voltar }: {
                       <p className="text-sm text-neutral-500">{contact.relationship}</p>
                     </div>
                     <a href={`tel:${contact.phone}`}
-                      className="font-display text-2xl font-bold text-calango-dark underline dark:text-calango">
+                      className="font-display text-2xl font-bold text-yellow-800 underline dark:text-calango">
                       {formatPhoneBR(contact.phone)}
                     </a>
                   </div>
@@ -556,7 +556,7 @@ export function MembroPerfilModule({ id, voltar }: {
               )}
             </div>
             <p className="mt-4 flex items-start gap-1.5 text-xs text-neutral-500">
-              <ShieldCheck size={14} className="mt-0.5 shrink-0 text-calango-dark dark:text-calango" />
+              <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
               Privacidade: dado sensível fica em categoria separada, com
               permissão própria, mascaramento e auditoria de acesso sem gravar
               o valor. Finalidade: gestão interna e segurança em oficina,

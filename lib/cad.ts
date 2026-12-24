@@ -280,6 +280,191 @@ export function formatCadDimension(value: number): string {
 }
 
 // ---------------------------------------------------------------------------
+// Unidade original do modelo (migration 0019: cad_models.unit)
+// ---------------------------------------------------------------------------
+//
+// O arquivo CAD carrega números sem unidade confiável em vários formatos
+// (STL/OBJ não declaram unidade; GLB segue a especificação em metros, mas
+// exportadores variam). Por isso a unidade é DECLARADA por quem envia
+// (mm/cm/m/polegadas) ou fica 'desconhecida' — e medida com unidade
+// desconhecida NUNCA é apresentada como dimensão física confiável.
+// A escala original é preservada: a normalização visual do viewer não
+// altera os números daqui, e nenhuma medida da tela é certificação técnica.
+
+export type CadUnit = 'mm' | 'cm' | 'm' | 'in' | 'desconhecida';
+
+export const CAD_UNITS: { unit: CadUnit; label: string; symbol: string }[] = [
+  { unit: 'mm', label: 'Milímetros (mm)', symbol: 'mm' },
+  { unit: 'cm', label: 'Centímetros (cm)', symbol: 'cm' },
+  { unit: 'm', label: 'Metros (m)', symbol: 'm' },
+  { unit: 'in', label: 'Polegadas (in)', symbol: 'in' },
+  { unit: 'desconhecida', label: 'Desconhecida (não declarada)', symbol: '' },
+];
+
+/** Fator para milímetros; null = unidade desconhecida, sem conversão. */
+const CAD_UNIT_TO_MM: Record<CadUnit, number | null> = {
+  mm: 1, cm: 10, m: 1000, in: 25.4, desconhecida: null,
+};
+
+export function isCadUnit(value: unknown): value is CadUnit {
+  return value === 'mm' || value === 'cm' || value === 'm'
+    || value === 'in' || value === 'desconhecida';
+}
+
+/** Normaliza o valor vindo do banco/formulário; qualquer outra coisa (null,
+ *  coluna ainda inexistente, texto livre) vira 'desconhecida' declarada. */
+export function normalizeCadUnit(value: unknown): CadUnit {
+  return isCadUnit(value) ? value : 'desconhecida';
+}
+
+export function cadUnitSymbol(unit: CadUnit): string {
+  return CAD_UNITS.find((u) => u.unit === unit)?.symbol ?? '';
+}
+
+export function cadUnitLabel(unit: CadUnit): string {
+  return CAD_UNITS.find((u) => u.unit === unit)?.label ?? 'Desconhecida';
+}
+
+/** Converte um valor entre unidades declaradas; null se alguma é
+ *  desconhecida (nunca inventa conversão). */
+export function convertCadValue(
+  value: number, from: CadUnit, to: CadUnit,
+): number | null {
+  const fromMm = CAD_UNIT_TO_MM[from];
+  const toMm = CAD_UNIT_TO_MM[to];
+  if (fromMm == null || toMm == null || !Number.isFinite(value)) return null;
+  return (value * fromMm) / toMm;
+}
+
+/** Medida com unidade explícita. Desconhecida sai rotulada como tal —
+ *  número pelado nunca se passa por dimensão física. */
+export function formatCadMeasure(value: number, unit: CadUnit): string {
+  if (unit === 'desconhecida') {
+    return `${formatCadDimension(value)} (unidade desconhecida)`;
+  }
+  return `${formatCadDimension(value)} ${cadUnitSymbol(unit)}`;
+}
+
+export interface CadDimensionReadings {
+  /** Caixa envolvente nos números originais do arquivo. */
+  original: { width: number; height: number; length: number; unit: CadUnit };
+  /** Mesma caixa convertida para mm/cm/m conforme a leitura, ou null
+   *  quando a unidade é desconhecida (sem conversão fingida). */
+  converted: { width: number; height: number; length: number; unit: 'mm' | 'cm' | 'm' } | null;
+  /** true = exibir o aviso explícito de unidade desconhecida. */
+  unitUnknown: boolean;
+}
+
+/** Leituras diferenciadas da caixa envolvente: original × convertida.
+ *  A convertida escolhe mm/cm/m pela maior dimensão (>= 1 m lê em m,
+ *  >= 10 cm lê em cm, abaixo lê em mm). */
+export function cadDimensionReadings(
+  dims: CadDimensions, unit: CadUnit,
+): CadDimensionReadings {
+  const original = {
+    width: dims.width, height: dims.height, length: dims.length, unit,
+  };
+  if (unit === 'desconhecida') {
+    return { original, converted: null, unitUnknown: true };
+  }
+  const maxMm = convertCadValue(dims.maxDimension, unit, 'mm') ?? 0;
+  const target: 'mm' | 'cm' | 'm' = maxMm >= 1000 ? 'm' : maxMm >= 100 ? 'cm' : 'mm';
+  return {
+    original,
+    converted: {
+      width: convertCadValue(dims.width, unit, target) ?? 0,
+      height: convertCadValue(dims.height, unit, target) ?? 0,
+      length: convertCadValue(dims.length, unit, target) ?? 0,
+      unit: target,
+    },
+    unitUnknown: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Perfis de qualidade do visualizador (preferência memorizada na tela)
+// ---------------------------------------------------------------------------
+
+export type CadQualityProfile = 'automatico' | 'economico' | 'equilibrado' | 'alta';
+
+export const CAD_QUALITY_PROFILES: { profile: CadQualityProfile; label: string }[] = [
+  { profile: 'automatico', label: 'Automático' },
+  { profile: 'economico', label: 'Econômico' },
+  { profile: 'equilibrado', label: 'Equilibrado' },
+  { profile: 'alta', label: 'Alta' },
+];
+
+export function isCadQualityProfile(value: unknown): value is CadQualityProfile {
+  return value === 'automatico' || value === 'economico'
+    || value === 'equilibrado' || value === 'alta';
+}
+
+export interface CadQualitySettings {
+  /** Teto do pixel ratio aplicado ao renderer. */
+  pixelRatio: number;
+  antialias: boolean;
+  shadows: boolean;
+}
+
+/** Resolve o perfil em ajustes concretos. 'automatico' decide pelo aparelho:
+ *  poucos núcleos/memória ou tela densa de celular cai para econômico/
+ *  equilibrado; máquina folgada sobe para alta. Sem sinal, equilibrado. */
+export function resolveCadQuality(
+  profile: CadQualityProfile,
+  device: {
+    devicePixelRatio?: number;
+    hardwareConcurrency?: number;
+    deviceMemoryGb?: number;
+  } = {},
+): CadQualitySettings {
+  const dpr = Number.isFinite(device.devicePixelRatio)
+    ? Math.max(1, device.devicePixelRatio as number) : 1;
+  switch (profile) {
+    case 'economico':
+      return { pixelRatio: 1, antialias: false, shadows: false };
+    case 'equilibrado':
+      return { pixelRatio: Math.min(dpr, 1.5), antialias: true, shadows: false };
+    case 'alta':
+      return { pixelRatio: Math.min(dpr, 2), antialias: true, shadows: true };
+    case 'automatico': {
+      const cores = device.hardwareConcurrency;
+      const memory = device.deviceMemoryGb;
+      const weak = (cores != null && cores <= 4) || (memory != null && memory <= 2);
+      if (weak) return resolveCadQuality('economico', device);
+      const strong = cores != null && cores >= 8 && (memory == null || memory >= 4);
+      return resolveCadQuality(strong ? 'alta' : 'equilibrado', device);
+    }
+  }
+}
+
+/** Progresso de download do modelo: percentual só com total conhecido;
+ *  sem Content-Length, null (a tela mostra bytes/indeterminado, não %). */
+export function cadLoadProgress(
+  receivedBytes: number, totalBytes: number | null,
+): number | null {
+  if (totalBytes == null || !(totalBytes > 0)) return null;
+  return Math.min(100, Math.max(0, Math.round((receivedBytes / totalBytes) * 100)));
+}
+
+/** Mensagem clara (com saída) para falha de leitura do modelo. */
+export function cadLoadErrorMessage(error: unknown, format?: string): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  if (/HTTP \d+/.test(raw) || /failed to fetch|network/i.test(raw)) {
+    return `Não foi possível baixar o arquivo do modelo (${raw}). `
+      + 'Confira a conexão e tente de novo; se persistir, reenvie o arquivo.';
+  }
+  if (/não contém malhas|sem malhas/i.test(raw)) {
+    return 'O arquivo abriu, mas não contém peças (malhas) reconhecíveis. '
+      + 'Exporte de novo do software CAD incluindo os sólidos e reenvie.';
+  }
+  if (/não tem pré-visualização/i.test(raw)) return raw;
+  return `Arquivo incompatível ou corrompido${format ? ` (.${format})` : ''}: `
+    + 'o navegador não conseguiu ler o modelo. Exporte GLB (preferido), STL '
+    + 'ou OBJ do software CAD e envie essa versão; o arquivo atual continua '
+    + 'guardado para download.';
+}
+
+// ---------------------------------------------------------------------------
 // Formatos de arquivo
 // ---------------------------------------------------------------------------
 

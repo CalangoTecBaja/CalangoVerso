@@ -28,7 +28,7 @@ function Hub() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="text-sm text-neutral-500">Carregando…</p>}>
+    <Suspense fallback={<p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Carregando…</p>}>
       <Hub />
     </Suspense>
   );

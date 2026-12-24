@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  BarChart3, BellRing, BookOpen, Bot, Box, Brain, CalendarDays, Car,
+  Activity, BarChart3, BellRing, BookOpen, Bot, Box, Brain, CalendarDays, Car,
   CheckSquare, Cog, FileCog, FileText, Flag, FlaskConical, Gauge, Hammer, Handshake, Home,
   KanbanSquare, LayoutDashboard, Lightbulb, Megaphone, Network, Package,
   Settings, ShieldCheck, ShoppingCart, Trophy, UserPlus,
@@ -10,7 +10,7 @@ import {
 
 // Resolve os nomes de ícone de lib/nav.ts (hubs e abas).
 export const NAV_ICONS: Record<string, LucideIcon> = {
-  BarChart3, BellRing, BookOpen, Bot, Box, Brain, CalendarDays, Car,
+  Activity, BarChart3, BellRing, BookOpen, Bot, Box, Brain, CalendarDays, Car,
   CheckSquare, Cog, FileCog, FileText, Flag, FlaskConical, Gauge, Hammer, Handshake, Home,
   KanbanSquare, LayoutDashboard, Lightbulb, Megaphone, Network, Package,
   Settings, ShieldCheck, ShoppingCart, Trophy, UserPlus,

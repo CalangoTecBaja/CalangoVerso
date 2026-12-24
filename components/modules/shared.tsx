@@ -31,12 +31,12 @@ export function StatCard({ label, value, hint, href }: {
 }) {
   const inner = (
     <>
-      <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">{label}</p>
-      <p className="mt-1 font-display text-4xl font-bold leading-none text-neutral-900 dark:text-neutral-50">{value}</p>
-      {hint && <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">{hint}</p>}
+      <p title={label} className="break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">{label}</p>
+      <p title={typeof value === 'string' || typeof value === 'number' ? String(value) : undefined} className="mt-1 break-words font-display text-3xl font-bold leading-none text-neutral-900 dark:text-neutral-50 sm:text-4xl">{value}</p>
+      {hint && <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
     </>
   );
-  const cls = `${cardCls} block p-4 ${href ? 'transition hover:border-calango-dark' : ''}`;
+  const cls = `${cardCls} block min-w-0 p-4 ${href ? 'transition hover:border-calango-dark' : ''}`;
   return href ? <a href={href} className={cls}>{inner}</a> : <div className={cls}>{inner}</div>;
 }
 
@@ -135,7 +135,7 @@ export function SimpleCrud({
             className={`${inputCls} pl-9`}
           />
         </div>
-        <span className="text-sm text-neutral-500 dark:text-neutral-400">
+        <span className="text-sm text-neutral-600 dark:text-neutral-400" aria-live="polite">
           {filtered.length} registro(s)
         </span>
         {canManage && (
@@ -149,10 +149,10 @@ export function SimpleCrud({
         <EmptyState title={emptyTitle} hint={emptyHint} />
       ) : (
         <div className={`${cardCls} overflow-x-auto`}>
-          <table className="w-full min-w-[560px] text-left text-sm">
+          <table className="w-full min-w-[480px] text-left text-sm">
             <thead>
               <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
-                {columns.map((c) => <th key={c.key} className="px-4 py-3 font-bold">{c.label}</th>)}
+                {columns.map((c) => <th key={c.key} scope="col" className="min-w-28 break-words px-4 py-3 font-bold leading-snug">{c.label}</th>)}
                 <th className="px-4 py-3 text-right font-bold">Ações</th>
               </tr>
             </thead>
@@ -160,19 +160,19 @@ export function SimpleCrud({
               {filtered.map((row) => (
                 <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
                   {columns.map((c) => (
-                    <td key={c.key} className="px-4 py-3 align-top">
+                    <td key={c.key} className="min-w-28 break-words px-4 py-3 align-top leading-snug">
                       {c.render ? c.render(row) : String(row[c.key] ?? '—')}
                     </td>
                   ))}
                   <td className="px-4 py-3">
-                    <div className="flex justify-end gap-1.5">
+                    <div className="flex flex-wrap justify-end gap-1.5">
                       {extraActions?.(row)}
                       {canManage && (
                         <>
-                          <button type="button" aria-label="Editar" className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700" onClick={() => openForm(row)}>
+                          <button type="button" aria-label={`Editar ${String(row[columns[0]?.key] ?? 'registro')}`} className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700" onClick={() => openForm(row)}>
                             <Pencil size={15} />
                           </button>
-                          <button type="button" aria-label="Excluir" className="rounded-lg border border-neutral-300 p-1.5 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
+                          <button type="button" aria-label={`Excluir ${String(row[columns[0]?.key] ?? 'registro')}`} className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
                             <Trash2 size={15} />
                           </button>
                         </>
@@ -231,7 +231,7 @@ export function SimpleCrud({
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button
             type="button"
-            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
             onClick={async () => {
               if (confirmDelete && await removeRecord(collection, confirmDelete.id)) {
                 toast('Registro excluído.');
@@ -264,7 +264,7 @@ export function Pill({ children, tone = 'neutral' }: {
     red: 'bg-red-500/15 text-red-700 dark:text-red-300',
   } as const;
   return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${tones[tone]}`}>
+    <span className={`inline-flex max-w-full items-center break-words rounded-full px-2 py-0.5 text-left text-[11px] font-bold leading-snug ${tones[tone]}`}>
       {children}
     </span>
   );
@@ -288,8 +288,9 @@ export function SubsystemChip({ subsystemId }: { subsystemId?: string | null }) 
   const color = names.subsystemColor(subsystemId);
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold"
-      style={{ borderColor: color, color }}
+      title={subsystemId ? names.subsystem(subsystemId) : 'Geral'}
+      className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border px-2 py-0.5 text-left text-[11px] font-bold leading-snug text-neutral-800 dark:text-neutral-100"
+      style={{ borderColor: color }}
     >
       <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
       {subsystemId ? names.subsystem(subsystemId) : 'Geral'}
@@ -314,7 +315,7 @@ export function ViewInMapLink({ type, id, compact }: {
       title="Ver no Mapa de Dependências"
       aria-label="Ver no mapa de dependências"
       className={compact
-        ? 'inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white'
+        ? 'inline-flex min-h-10 items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white'
         : btnGhost}
     >
       <Network size={compact ? 13 : 15} /> Ver no mapa

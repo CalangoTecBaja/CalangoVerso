@@ -26,13 +26,21 @@ html.dark body {
 }
 
 :focus-visible {
-  outline: 2px solid #ffcc00;
+  outline: 2px solid #854d0e;
   outline-offset: 2px;
+}
+html.dark :focus-visible {
+  outline-color: #ffcc00;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
@@ -78,3 +86,58 @@ html.dark body {
   .cali-bob, .cali-tilt, .cali-pulse, .cali-scan,
   .cali-pop, .cali-shake, .cali-jump { animation: none; }
 }
+
+/* ---------------------------------------------------------------------------
+   P1 (seções 9–11): barras de rolagem no tema, texto que não corta.
+   color-scheme faz o navegador desenhar rolagem/select nativos no tema
+   (sem a barra branca contrastando no escuro); as regras abaixo padronizam
+   a barra fina em qualquer área rolável (sidebar, tabelas, modais, menus).
+   --------------------------------------------------------------------------- */
+:root { color-scheme: light; }
+html.dark { color-scheme: dark; }
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c9c9c9 transparent;
+}
+html.dark * {
+  scrollbar-color: #404040 transparent;
+}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background-color: #c9c9c9;
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+html.dark *::-webkit-scrollbar-thumb { background-color: #404040; }
+*::-webkit-scrollbar-thumb:hover { background-color: #d9ad00; }
+html.dark *::-webkit-scrollbar-thumb:hover { background-color: #ffcc00; }
+*::-webkit-scrollbar-corner { background: transparent; }
+
+/* Área que rola sem barra visível (ex.: medição/overflow de abas com
+   "Mais" — a rolagem horizontal desagradável some, o acesso fica no menu). */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Títulos e textos longos quebram em vez de cortar/estourar o card. */
+h1, h2, h3, h4 {
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+p, li, td, th, dd, dt, button, a, label, span {
+  overflow-wrap: break-word;
+}
+/* Nome/código sem espaço (e-mail, SKU, URL) também quebra onde é exibido. */
+.wrap-anywhere { overflow-wrap: anywhere; }
+
+/* Tabelas: célula quebra linha; a rolagem horizontal fica só quando a
+   tabela tem min-width próprio (dado tabular de verdade). */
+table { max-width: 100%; }
+th, td { vertical-align: top; }
+
+img, svg, video, canvas { max-width: 100%; }
+
+/* Select/input nunca estouram o cabeçalho/célula em tela estreita. */
+select, input, textarea { min-width: 0; max-width: 100%; }

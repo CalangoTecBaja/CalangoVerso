@@ -227,7 +227,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
                   <li key={p.id}>
                     <Pill tone="yellow">Projeto</Pill>{' '}
                     <Link href={`/projetos/${p.id}`}
-                      className="font-medium hover:text-calango-dark dark:hover:text-calango">
+                      className="font-medium hover:text-yellow-800 dark:hover:text-calango">
                       {p.name}
                     </Link>
                   </li>
@@ -237,7 +237,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
                     <SubsystemDot subsystemId={t.subsystem_id} />
                     <Pill>{TASK_STATUS_LABELS[t.status]}</Pill>{' '}
                     <Link href={`/projetos?tarefa=${t.id}`}
-                      className="hover:text-calango-dark dark:hover:text-calango">
+                      className="hover:text-yellow-800 dark:hover:text-calango">
                       {t.title}
                     </Link>
                     {t.is_milestone && <Pill tone="yellow">Marco</Pill>}

@@ -1,5 +1,5 @@
 // Exercita a lógica pura da navegação (lib/nav.ts + lib/permissions.ts +
-// calendarItems de lib/schedule.ts): contagem 12 hubs/32 abas da R1,
+// calendarItems de lib/schedule.ts): contagem 12 hubs/33 abas (R1 + Status da Plataforma P1),
 // ordem por frequência e grupos, fusões (Calendário em Início, Compras em
 // Financeiro, Oficina+Ferramentas+Estoque), remoção das prévias do Em
 // breve, aliases antigos, permissão por aba na matriz real de cargos,
@@ -33,6 +33,7 @@ const {
   HUBS, LEGACY_REDIRECTS, REMOVED_PREVIEW_DESTINATIONS, findHub, tabHref,
   permittedTabs, visibleHubs, hubEntryHref, resolveHubTab, findHubTab,
   searchableTabs, mobilePrimaryHubs, resolveLegacyHref,
+  partitionOverflowTabs, prototypesForSeason, prototypeSelectionForSeason,
 } = nav;
 
 let passed = 0;
@@ -79,7 +80,7 @@ check('grupos Dia a dia/Carro/Gestão, 4 hubs cada, contíguos na ordem', () => 
   ]);
 });
 
-check('32 abas (33 - Em breve): mapa exato de abas por hub, sem função perdida', () => {
+check('33 abas (32 da R1 + Status da Plataforma): mapa exato por hub, sem função perdida', () => {
   const byHub = Object.fromEntries(HUBS.map((h) => [h.slug, h.tabs.map((t) => t.slug)]));
   assert.deepEqual(byHub, {
     inicio: ['dashboard', 'minhas-atividades', 'calendario', 'comunicados', 'lembretes'],
@@ -93,9 +94,9 @@ check('32 abas (33 - Em breve): mapa exato de abas por hub, sem função perdida
     financeiro: ['financeiro', 'compras', 'patrocinios'],
     equipe: ['membros', 'pilotos', 'processos-seletivos'],
     competicoes: ['competicoes'],
-    administracao: ['relatorios', 'configuracoes', 'administracao'],
+    administracao: ['relatorios', 'configuracoes', 'administracao', 'status'],
   });
-  assert.equal(HUBS.flatMap((h) => h.tabs).length, 32);
+  assert.equal(HUBS.flatMap((h) => h.tabs).length, 33);
   for (const hub of HUBS) {
     assert.equal(new Set(hub.tabs.map((t) => t.slug)).size, hub.tabs.length, hub.slug);
     assert.ok(hub.tabs.some((t) => t.slug === hub.defaultTab), `defaultTab de ${hub.slug}`);
@@ -300,9 +301,9 @@ check('entrada do hub cai na primeira aba permitida sem a padrão', () => {
 });
 
 // --- Permissão por aba na matriz real ----------------------------------------
-check('administrador vê 12 hubs e 32 abas', () => {
+check('administrador vê 12 hubs e 33 abas', () => {
   assert.equal(visibleHubs(admin).length, 12);
-  assert.equal(searchableTabs(admin).length, 32);
+  assert.equal(searchableTabs(admin).length, 33);
 });
 
 check('membro: Financeiro abre em Compras, sem ganhar Financeiro/Patrocínios', () => {
@@ -500,5 +501,52 @@ check('calendarItems reúne evento, tarefa com prazo e marco sem duplicar', () =
   const soEventos = schedule.calendarItems(events, tasks, { includeTasks: false });
   assert.deepEqual(soEventos.map((i) => i.kind), ['evento']);
 });
+
+// --- P1: Status da Plataforma, overflow de abas e temporada -------------------
+check('Status da Plataforma é aba da Administração só com admin.access', () => {
+  const adm = findHub('administracao');
+  const status = adm.tabs.find((t) => t.slug === 'status');
+  assert.equal(status.label, 'Status da Plataforma');
+  assert.equal(tabHref(adm, status), '/administracao?aba=status');
+  assert.equal(resolveHubTab('administracao', 'status', admin).state, 'ok');
+  // Capitania/gerente/membro não ganham a aba (admin.access é do administrador).
+  for (const has of [hasFor('capitania'), hasFor('gerente'), membro, trainee]) {
+    assert.equal(resolveHubTab('administracao', 'status', has).state, 'restricted');
+    assert.ok(!searchableTabs(has).some(({ tab }) => tab.slug === 'status'));
+  }
+  // Base da Administração continua abrindo a aba Administração (padrão).
+  assert.equal(resolveHubTab('administracao', null, admin).active.slug, 'administracao');
+});
+
+check('overflow "Mais": ativa priorizada, nenhuma aba some nem duplica', () => {
+  const tabs = findHub('engenharia').tabs;
+  const all = partitionOverflowTabs(tabs, 'conhecimento', 99);
+  assert.equal(all.visible.length, tabs.length);
+  assert.equal(all.overflow.length, 0);
+  const part = partitionOverflowTabs(tabs, 'conhecimento', 3);
+  assert.deepEqual(part.visible.map((t) => t.slug),
+    ['modelo-cad', 'documentacao', 'conhecimento']);
+  assert.deepEqual(part.overflow.map((t) => t.slug),
+    ['mapa-dependencias', 'testes']);
+  const semAtiva = partitionOverflowTabs(tabs, null, 2);
+  assert.deepEqual(semAtiva.visible.map((t) => t.slug), ['modelo-cad', 'documentacao']);
+  assert.equal(semAtiva.visible.length + semAtiva.overflow.length, tabs.length);
+  const minima = partitionOverflowTabs(tabs, 'testes', 0);
+  assert.deepEqual(minima.visible.map((t) => t.slug), ['testes']);
+});
+
+check('temporada restringe protótipos e limpa seleção de outra temporada', () => {
+  const protos = [
+    { id: 'p1', season_id: 's1' }, { id: 'p2', season_id: 's2' }, { id: 'p3' },
+  ];
+  assert.deepEqual(prototypesForSeason(protos, null).map((p) => p.id), ['p1', 'p2', 'p3']);
+  assert.deepEqual(prototypesForSeason(protos, 's1').map((p) => p.id), ['p1']);
+  assert.equal(prototypeSelectionForSeason(protos, 's1', 'p1'), 'p1');
+  assert.equal(prototypeSelectionForSeason(protos, 's1', 'p2'), null);
+  assert.equal(prototypeSelectionForSeason(protos, 's1', 'p3'), null);
+  assert.equal(prototypeSelectionForSeason(protos, null, 'p2'), 'p2');
+  assert.equal(prototypeSelectionForSeason(protos, 's1', null), null);
+});
+
 
 console.log(`\n${passed} verificações da navegação passaram.`);

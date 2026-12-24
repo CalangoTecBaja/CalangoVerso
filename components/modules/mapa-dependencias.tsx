@@ -1299,7 +1299,7 @@ export function MapaDependenciasModule() {
             aria-label="Buscar entidade no mapa"
             className="w-full rounded-lg border border-neutral-300 bg-white py-1.5 pl-8 pr-2 text-sm dark:border-carbon-700 dark:bg-carbon-900" />
           {searchGroups.length > 0 && searchInput.trim() && (
-            <div className="absolute left-0 top-full z-40 mt-1 max-h-72 w-72 overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
+            <div className="absolute left-0 top-full z-40 mt-1 max-h-72 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
               {searchGroups.map((group) => (
                 <div key={group.type}>
                   <p className="px-3 pb-0.5 pt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
@@ -1365,7 +1365,7 @@ export function MapaDependenciasModule() {
             <MoreHorizontal size={16} />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 top-full z-40 mt-1 max-h-[70dvh] w-64 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
+            <div className="absolute right-0 top-full z-40 mt-1 max-h-[70dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
               role="menu" aria-label="Ações do mapa">
               <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-400">Exportar recorte visível</p>
               {menuItem('Exportar PNG', exportPng)}
@@ -1757,13 +1757,13 @@ export function MapaDependenciasModule() {
               {selectionHistoryRef.current.breadcrumb.length > 0 && (
                 <nav aria-label="Histórico de seleção no mapa"
                   className="absolute left-2 top-36 z-30 flex max-w-[92%] flex-wrap items-center gap-1 rounded-xl border border-neutral-200 bg-white/92 px-1.5 py-1 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92 sm:left-3 sm:top-32">
-                  <button type="button" className="rounded-lg p-1 disabled:opacity-30"
+                  <button type="button" className="grid h-10 w-10 place-items-center rounded-lg disabled:opacity-30"
                     aria-label="Voltar ao nó anterior (Alt+←)"
                     disabled={!selectionHistoryRef.current.canBack}
                     onClick={() => goSelection(selectionHistoryRef.current.back())}>
                     <ArrowLeft size={14} />
                   </button>
-                  <button type="button" className="rounded-lg p-1 disabled:opacity-30"
+                  <button type="button" className="grid h-10 w-10 place-items-center rounded-lg disabled:opacity-30"
                     aria-label="Avançar ao próximo nó (Alt+→)"
                     disabled={!selectionHistoryRef.current.canForward}
                     onClick={() => goSelection(selectionHistoryRef.current.forward())}>
@@ -1773,7 +1773,7 @@ export function MapaDependenciasModule() {
                     <span key={`${id}-${i}`} className="flex items-center gap-1">
                       {i > 0 && <ChevronRight size={12} className="text-neutral-400" />}
                       <button type="button"
-                        className={`max-w-36 truncate rounded-lg px-1.5 py-0.5 text-xs font-semibold ${
+                        className={`min-h-10 max-w-36 truncate rounded-lg px-2 py-1 text-xs font-semibold ${
                           id === selectionHistoryRef.current.current
                             ? 'bg-calango text-black' : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}
                         onClick={() => goSelection(selectionHistoryRef.current.jumpTo(id))}>
@@ -1943,7 +1943,7 @@ export function MapaDependenciasModule() {
                             </span>
                           )}
                           {(node.clusterKey || node.memberGroupKey) && (
-                            <span className="mt-0.5 block text-[11px] font-bold text-calango-dark dark:text-calango">
+                            <span className="mt-0.5 block text-[11px] font-bold text-yellow-800 dark:text-calango">
                               {node.clusterCount} recolhido(s) — clique p/ expandir
                             </span>
                           )}
@@ -1960,7 +1960,7 @@ export function MapaDependenciasModule() {
                           )}
                         </span>
                         {(node.blocked || node.overdue) && (
-                          <AlertTriangle size={15} className="shrink-0 text-red-500" />
+                          <AlertTriangle size={15} className="shrink-0 text-red-600 dark:text-red-400" />
                         )}
                       </div>
                       {!node.clusterKey && !node.memberGroupKey && (
@@ -2076,7 +2076,7 @@ export function MapaDependenciasModule() {
                         ))}
                     </p>
                     <p>— estrutural · ╌ temporal (FS/SS/FF/SF) · ┈ informativa</p>
-                    <p><span className="font-bold text-red-500">— ⚠</span> bloqueio ativo · <span className="font-bold text-calango-dark dark:text-calango">anel amarelo</span> selecionado</p>
+                    <p><span className="font-bold text-red-600 dark:text-red-400">— ⚠</span> bloqueio ativo · <span className="font-bold text-yellow-800 dark:text-calango">anel amarelo</span> selecionado</p>
                     <p>Tracejado no cartão = cluster/membros recolhidos (contagem no nó).</p>
                     <p className="text-neutral-400">
                       Arraste o fundo · roda/pinça = zoom · Shift+clique = vários ·
@@ -2089,7 +2089,7 @@ export function MapaDependenciasModule() {
               {/* Zoom com indicador e 100% (M1.6) */}
               <div className="absolute bottom-36 right-3 z-20 flex items-center gap-0.5 rounded-xl border border-neutral-200 bg-white/92 p-1 shadow backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/92"
                 aria-label="Controles de zoom">
-                <button type="button" className="rounded-lg p-1.5 hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                <button type="button" className="grid h-10 w-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-carbon-800"
                   aria-label="Afastar"
                   onClick={() => setViewport((v) => ({ ...v, k: Math.max(0.12, v.k * 0.83) }))}>
                   <ZoomOut size={15} />
@@ -2097,17 +2097,17 @@ export function MapaDependenciasModule() {
                 <span className="min-w-11 text-center text-xs font-bold" aria-live="polite">
                   {Math.round(viewport.k * 100)}%
                 </span>
-                <button type="button" className="rounded-lg p-1.5 hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                <button type="button" className="grid h-10 w-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-carbon-800"
                   aria-label="Aproximar"
                   onClick={() => setViewport((v) => ({ ...v, k: Math.min(2.5, v.k * 1.2) }))}>
                   <ZoomIn size={15} />
                 </button>
-                <button type="button" className="rounded-lg px-1.5 py-1 text-xs font-bold hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                <button type="button" className="min-h-10 rounded-lg px-2 py-1 text-xs font-bold hover:bg-neutral-100 dark:hover:bg-carbon-800"
                   title="Zoom 100%"
                   onClick={() => setViewport((v) => ({ ...v, k: 1 }))}>
                   100%
                 </button>
-                <button type="button" className="rounded-lg p-1.5 hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                <button type="button" className="grid h-10 w-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-carbon-800"
                   aria-label="Ajustar à tela (tecla 0)" title="Ajustar à tela (0)"
                   onClick={fitView}>
                   <Crosshair size={15} />
@@ -2155,7 +2155,7 @@ export function MapaDependenciasModule() {
 
               {/* Menu de tipo ao soltar a conexão (M3.15) */}
               {connectMenu && fullById.get(connectMenu.sourceId) && fullById.get(connectMenu.targetId) && (
-                <div className="absolute z-40 w-64 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
+                <div className="absolute z-40 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
                   style={{ left: Math.min(connectMenu.x, 460), top: Math.min(connectMenu.y, 420) }}
                   role="menu" aria-label="Tipo da nova conexão">
                   <p className="truncate px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-neutral-400">
@@ -2424,7 +2424,7 @@ export function MapaDependenciasModule() {
                         <ul className="space-y-1 text-sm">
                           {directDeps.map((dep) => (
                             <li key={dep.id}>
-                              <button type="button" className="font-medium hover:text-calango-dark dark:hover:text-calango"
+                              <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
                                 onClick={() => { selectNode(dep); centerOn(dep.id); }}>
                                 ← {dep.label}
                               </button>{' '}
@@ -2443,7 +2443,7 @@ export function MapaDependenciasModule() {
                         <ul className="space-y-1 text-sm">
                           {directDependents.map((dep) => (
                             <li key={dep.id}>
-                              <button type="button" className="font-medium hover:text-calango-dark dark:hover:text-calango"
+                              <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
                                 onClick={() => { selectNode(dep); centerOn(dep.id); }}>
                                 → {dep.label}
                               </button>{' '}
@@ -2469,7 +2469,7 @@ export function MapaDependenciasModule() {
                         <ul className="space-y-1 text-sm">
                           {documents.map((doc) => (
                             <li key={doc.id}>
-                              <button type="button" className="font-medium hover:text-calango-dark dark:hover:text-calango"
+                              <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
                                 onClick={() => selectNode(doc)}>
                                 {doc.label}
                               </button>{' '}
@@ -2488,7 +2488,7 @@ export function MapaDependenciasModule() {
                       {nodeNeighbors.slice(0, 14).map(({ node: other, edge, direction }) => (
                         <li key={edge.id} className="flex flex-wrap items-center gap-1.5">
                           <span className="text-neutral-400">{direction === 'saida' ? '→' : '←'}</span>
-                          <button type="button" className="font-medium hover:text-calango-dark dark:hover:text-calango"
+                          <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
                             onClick={() => {
                               setSelectedEdgeId(edge.id);
                               setSelectedIds(new Set());
@@ -2569,7 +2569,7 @@ export function MapaDependenciasModule() {
             <ol className="grid gap-1 text-sm sm:grid-cols-2 xl:grid-cols-4">
               {loadRanking.slice(0, 8).map((item) => (
                 <li key={item.node.id}>
-                  <button type="button" className="font-semibold hover:text-calango-dark dark:hover:text-calango"
+                  <button type="button" className="font-semibold hover:text-yellow-800 dark:hover:text-calango"
                     onClick={() => { selectNode(item.node); centerOn(item.node.id, 1); }}>
                     {item.node.label}
                   </button>{' '}
@@ -2721,7 +2721,7 @@ export function MapaDependenciasModule() {
                       <ul className="space-y-1">
                         {impact[group].slice(0, 30).map((entry) => (
                           <li key={entry.node.id} className="flex flex-wrap items-center gap-1.5">
-                            <button type="button" className="font-medium hover:text-calango-dark dark:hover:text-calango"
+                            <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
                               onClick={() => { selectNode(entry.node); centerOn(entry.node.id); }}
                               title={`Caminho: ${entry.path.map((id) => fullById.get(id)?.label ?? id).join(' → ')}`}>
                               {entry.node.label}
@@ -2859,7 +2859,7 @@ export function MapaDependenciasModule() {
                   <ul className="space-y-1">
                     {simulation.affected.slice(0, 30).map((item) => (
                       <li key={item.node.id} className="flex flex-wrap items-center gap-1.5">
-                        <button type="button" className="font-medium hover:text-calango-dark dark:hover:text-calango"
+                        <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
                           onClick={() => { selectNode(item.node); centerOn(item.node.id); }}>
                           {item.node.label}
                         </button>
@@ -2960,7 +2960,7 @@ export function MapaDependenciasModule() {
                             <tr key={entry.taskId}
                               className={`border-b border-neutral-100 dark:border-carbon-800 ${entry.critical ? 'bg-calango/10 font-semibold' : ''}`}>
                               <td className="py-1.5 pr-2">
-                                <button type="button" className="text-left hover:text-calango-dark dark:hover:text-calango"
+                                <button type="button" className="text-left hover:text-yellow-800 dark:hover:text-calango"
                                   onClick={() => {
                                     const node = fullById.get(entry.nodeId);
                                     if (node) { selectNode(node); centerOn(node.id); }
@@ -3171,7 +3171,7 @@ export function MapaDependenciasModule() {
               <ul className="space-y-1 text-sm">
                 {[...myViews, ...teamViews].map((view) => (
                   <li key={view.id} className="flex items-center justify-between gap-2">
-                    <button type="button" className="font-medium hover:text-calango-dark dark:hover:text-calango"
+                    <button type="button" className="font-medium hover:text-yellow-800 dark:hover:text-calango"
                       onClick={() => { applySavedView(view.id); setSaveViewName(null); }}>
                       {view.name}{' '}
                       <Pill tone={view.scope === 'equipe' ? 'yellow' : 'neutral'}>

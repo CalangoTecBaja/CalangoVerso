@@ -504,7 +504,7 @@ export function MembrosModule() {
             ['organograma', Network, 'Organograma'],
           ] as const).map(([value, Icon, label]) => (
             <button key={value} type="button" role="tab" aria-selected={view === value}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${view === value ? 'bg-calango text-black' : 'text-neutral-600 dark:text-neutral-300'}`}
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${view === value ? 'bg-calango text-black' : 'text-neutral-600 dark:text-neutral-300'}`}
               onClick={() => setView(value)}>
               <Icon size={15} /> <span className="hidden sm:inline">{label}</span>
             </button>
@@ -557,7 +557,7 @@ export function MembrosModule() {
                       <MemberAvatar member={m} />
                       <div className="min-w-0 flex-1">
                         <Link href={profileHref(m)}
-                          className="block truncate font-display text-xl font-bold uppercase leading-tight tracking-wide hover:text-calango-dark dark:hover:text-calango">
+                          className="block truncate font-display text-xl font-bold uppercase leading-tight tracking-wide hover:text-yellow-800 dark:hover:text-calango">
                           {displayName(m)}
                         </Link>
                         {displayName(m) !== m.full_name && (
@@ -565,7 +565,7 @@ export function MembrosModule() {
                         )}
                         <p className="text-sm font-semibold">
                           {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
-                          {isLeadership(m) && <span className="text-calango-dark dark:text-calango"> · liderança</span>}
+                          {isLeadership(m) && <span className="text-yellow-800 dark:text-calango"> · liderança</span>}
                         </p>
                       </div>
                       <Pill tone={m.status === 'ativo' ? 'green' : m.status === 'pendente' ? 'yellow' : 'neutral'}>
@@ -593,7 +593,7 @@ export function MembrosModule() {
                         ? <CompletenessPill detail={detail} />
                         : <span />}
                       <Link href={profileHref(m)}
-                        className="text-sm font-bold text-calango-dark hover:underline dark:text-calango">
+                        className="text-sm font-bold text-yellow-800 hover:underline dark:text-calango">
                         Ver perfil →
                       </Link>
                     </div>
@@ -686,7 +686,7 @@ export function MembrosModule() {
                       const primary = m.primary_subsystem_id ?? m.subsystem_ids[0];
                       const cells: Record<string, ReactNode> = {
                         nome: (
-                          <Link href={profileHref(m)} className="flex items-center gap-2 font-semibold hover:text-calango-dark dark:hover:text-calango">
+                          <Link href={profileHref(m)} className="flex items-center gap-2 font-semibold hover:text-yellow-800 dark:hover:text-calango">
                             <MemberAvatar member={m} size={30} /> {displayName(m)}
                           </Link>
                         ),
@@ -755,7 +755,7 @@ export function MembrosModule() {
       {showFilters && (
         <div className="fixed inset-0 z-[70] bg-black/60 lg:hidden"
           onMouseDown={(e) => { if (e.target === e.currentTarget) setShowFilters(false); }}>
-          <div className="absolute inset-y-0 left-0 w-72 overflow-y-auto bg-white p-4 dark:bg-carbon-850"
+          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white p-4 dark:bg-carbon-850"
             role="dialog" aria-label="Filtros do diretório">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-2xl font-bold uppercase">Filtros</h2>
@@ -775,7 +775,7 @@ export function MembrosModule() {
       )}
 
       <p className="mt-6 flex items-start gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-        <ShieldCheck size={15} className="mt-0.5 shrink-0 text-calango-dark dark:text-calango" />
+        <ShieldCheck size={15} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
         <span>
           Privacidade: o diretório mostra só nome, cargo, subsistema e situação.
           CPF, RG, saúde e contato de emergência ficam em categorias separadas,
@@ -827,13 +827,13 @@ function OrgTree({ node, profileHref, depth = 0 }: {
         {node.children.length > 0 && depth > 0 ? (
           <button type="button" onClick={toggle}
             aria-expanded={isOpen} aria-label={`${isOpen ? 'Recolher' : 'Expandir'} ${node.label}`}
-            className="rounded border border-neutral-300 p-0.5 dark:border-carbon-700">
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700">
             {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
-        ) : <span className="w-5" aria-hidden />}
+        ) : <span className="w-10 shrink-0" aria-hidden />}
         {node.kind === 'membro' && node.memberId ? (
           <Link href={profileHref({ id: node.memberId } as Member)}
-            className="font-semibold hover:text-calango-dark dark:hover:text-calango">
+            className="font-semibold hover:text-yellow-800 dark:hover:text-calango">
             {node.label}
             {node.roleLabel && (
               <span className="ml-2 text-xs font-normal text-neutral-500">{node.roleLabel}</span>
@@ -1141,7 +1141,7 @@ export function MemberFormModal({ member, onClose }: {
 
   const lockedNote = (categoryLabel: string) => (
     <p className="rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
-      <ShieldCheck size={15} className="mr-1.5 inline text-calango-dark dark:text-calango" />
+      <ShieldCheck size={15} className="mr-1.5 inline text-yellow-800 dark:text-calango" />
       {categoryLabel}: você não tem permissão para editar esta categoria de
       outra pessoa. Os dados não são exibidos nem alterados aqui — a própria
       pessoa pode preencher no autocadastro.
@@ -1164,7 +1164,7 @@ export function MemberFormModal({ member, onClose }: {
               className={`rounded-full border px-3 py-1.5 text-xs font-bold ${i === step
                 ? 'border-calango bg-calango text-black'
                 : i < step
-                  ? 'border-calango/60 text-calango-dark dark:text-calango'
+                  ? 'border-calango/60 text-yellow-800 dark:text-calango'
                   : 'border-neutral-300 text-neutral-500 dark:border-carbon-700'}`}>
               {i + 1}. {label}
             </button>
@@ -1535,7 +1535,7 @@ export function MemberFormModal({ member, onClose }: {
               <dd>{values.entry_date || data.seasons.find((s) => s.id === values.entry_season_id)?.name || 'Não informado'}</dd></div>
           </dl>
           <p className="rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
-            <ShieldCheck size={14} className="mr-1 inline text-calango-dark dark:text-calango" />
+            <ShieldCheck size={14} className="mr-1 inline text-yellow-800 dark:text-calango" />
             Finalidade: gestão interna da equipe e segurança em oficina,
             viagem e competição. Dado sensível não vai para diretório, busca,
             notificações ou carteirinha, e todo acesso é auditado sem gravar o
@@ -1800,7 +1800,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
                     <span className="w-44 shrink-0">
                       {field.label}{field.required ? ' *' : ''}
                       {field.sensitive && (
-                        <span className="ml-1 text-[10px] font-bold uppercase text-red-500">
+                        <span className="ml-1 text-[10px] font-bold uppercase text-red-600 dark:text-red-400">
                           sensível
                         </span>
                       )}
@@ -2063,7 +2063,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
                     }} />
                   {field.label}
                   {field.sensitive && (
-                    <span className="text-[10px] font-bold uppercase text-red-500">
+                    <span className="text-[10px] font-bold uppercase text-red-600 dark:text-red-400">
                       sensível{locked ? ' · sem permissão' : ''}
                     </span>
                   )}

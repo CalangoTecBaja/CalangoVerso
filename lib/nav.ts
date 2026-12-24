@@ -6,7 +6,7 @@ export type ModuleStatus = 'completo' | 'parcial' | 'planejado';
 // Fonte única da navegação (R1 — reorganização visível, 2026-12-23).
 //
 // Antes (Onda A + CalangoGPT): 15 hubs / 33 abas, na ordem do spec original.
-// Agora: 12 hubs / 32 abas, ordenados por frequência de uso, em 3 grupos:
+// Agora: 12 hubs / 33 abas, ordenados por frequência de uso, em 3 grupos:
 //   Dia a dia: Início, Projetos, CalangoGPT, Repositório de Ideias (RIC)
 //   Carro:     Protótipos, Subsistemas, Engenharia, Oficina e estoque
 //   Gestão:    Financeiro, Equipe, Competições, Administração
@@ -57,6 +57,8 @@ export interface Hub {
   slug: string;
   href: string; // rota base do hub
   label: string;
+  /** Rótulo curto p/ barra mobile (sem cortar o nome institucional). */
+  shortLabel?: string;
   icon: string;
   group: NavGroup;
   defaultTab: string; // slug da aba aberta pela base sem ?aba= (e pelo clique no hub)
@@ -93,7 +95,7 @@ export const HUBS: Hub[] = [
     ],
   },
   {
-    slug: 'ideias', href: '/ideias', label: 'Repositório de Ideias (RIC)', icon: 'Lightbulb', group: 'Dia a dia', defaultTab: 'ideias',
+    slug: 'ideias', href: '/ideias', label: 'Repositório de Ideias (RIC)', shortLabel: 'RIC', icon: 'Lightbulb', group: 'Dia a dia', defaultTab: 'ideias',
     tabs: [
       { slug: 'ideias', label: 'Repositório de Ideias (RIC)', icon: 'Lightbulb', status: 'completo', permission: 'dashboard.view', description: 'RIC da CalangoTec: submeter, adotar e acompanhar ideias até a implementação.' },
     ],
@@ -123,7 +125,7 @@ export const HUBS: Hub[] = [
   {
     // R1: Oficina + Ferramentas + Estoque num hub só (quem retira peça usa
     // os três na mesma visita física), permissões por aba preservadas.
-    slug: 'oficina-estoque', href: '/oficina-e-estoque', label: 'Oficina e estoque', icon: 'Wrench', group: 'Carro', defaultTab: 'oficina',
+    slug: 'oficina-estoque', href: '/oficina-e-estoque', label: 'Oficina e estoque', shortLabel: 'Oficina', icon: 'Wrench', group: 'Carro', defaultTab: 'oficina',
     tabs: [
       { slug: 'oficina', label: 'Oficina', icon: 'Wrench', status: 'parcial', permission: 'workshop.view', legacyHref: '/oficina', description: 'Bancadas, reservas e rotina da oficina.' },
       { slug: 'ferramentas', label: 'Ferramentas', icon: 'Hammer', status: 'parcial', permission: 'tools.view', legacyHref: '/ferramentas', description: 'Ferramental da oficina e responsáveis.' },
@@ -163,6 +165,11 @@ export const HUBS: Hub[] = [
       { slug: 'relatorios', label: 'Relatórios', icon: 'BarChart3', status: 'parcial', permission: 'reports.view', legacyHref: '/relatorios', description: 'Resumos derivados dos registros, com exportação.' },
       { slug: 'configuracoes', label: 'Configurações', icon: 'Settings', status: 'parcial', legacyHref: '/configuracoes', description: 'Perfil, senha, tema e preferências.' },
       { slug: 'administracao', label: 'Administração', icon: 'ShieldCheck', status: 'parcial', permission: 'admin.access', description: 'Aprovações, cargos, convites e auditoria.' },
+      // P1 (seções 9–11): os selos COMPLETO/PARCIAL saíram das abas e dos
+      // títulos cotidianos; o estado de cada funcionalidade vive aqui,
+      // derivado de `status` desta fonte + modo demo/Supabase + status do
+      // CalangoGPT. Só admin.access: é área administrativa, não vitrine.
+      { slug: 'status', label: 'Status da Plataforma', icon: 'Activity', status: 'parcial', permission: 'admin.access', description: 'Funcionalidades disponíveis e experimentais, dependências de configuração, serviços indisponíveis, versão e histórico resumido.' },
       // R1: a aba "Em breve" saiu — as 3 prévias superadas (Telemetria,
       // Radar de conformidade, Passaporte do bajeiro) foram removidas e
       // não restou prévia legítima. Nenhuma função real foi removida.
@@ -375,4 +382,54 @@ export function resolveLegacyHref(href: string): string {
   merged.delete('modulo');
   const qs = merged.toString();
   return qs ? `${destPath}?${qs}` : destPath;
+}
+
+// ---------------------------------------------------------------------------
+// P1 — abas compactas com overflow "Mais" (components/hub-view.tsx mede as
+// larguras reais e chama isto): cabem `fitsCount` abas; a ativa é
+// priorizada — se ela cairia no overflow, entra no lugar da última visível
+// (que vai para o "Mais"), nunca some da barra.
+// ---------------------------------------------------------------------------
+export function partitionOverflowTabs<T extends { slug: string }>(
+  tabs: T[],
+  activeSlug: string | null,
+  fitsCount: number,
+): { visible: T[]; overflow: T[] } {
+  if (fitsCount >= tabs.length) return { visible: [...tabs], overflow: [] };
+  const count = Math.max(1, fitsCount);
+  const visible = tabs.slice(0, count);
+  const active = tabs.find((t) => t.slug === activeSlug);
+  if (active && !visible.includes(active)) {
+    visible[count - 1] = active;
+  }
+  const visibleSet = new Set(visible);
+  return { visible, overflow: tabs.filter((t) => !visibleSet.has(t)) };
+}
+
+// ---------------------------------------------------------------------------
+// P1 — temporada do cabeçalho com efeito consistente: protótipo é o elo
+// (prototypes.season_id). Escolher temporada restringe o seletor de
+// protótipo aos carros dela e limpa uma seleção de outra temporada — é o
+// filtro que Projetos/Dashboard já consomem (selectedPrototypeId), sem
+// fingir filtro em módulo cujo registro não tem season_id/protótipo.
+// ---------------------------------------------------------------------------
+export interface SeasonPrototypeRef { id: string; season_id?: string | null }
+
+export function prototypesForSeason<T extends SeasonPrototypeRef>(
+  prototypes: T[],
+  seasonId: string | null,
+): T[] {
+  if (!seasonId) return [...prototypes];
+  return prototypes.filter((p) => p.season_id === seasonId);
+}
+
+/** Seleção de protótipo válida para a temporada (null se for de outra). */
+export function prototypeSelectionForSeason(
+  prototypes: SeasonPrototypeRef[],
+  seasonId: string | null,
+  prototypeId: string | null,
+): string | null {
+  if (!prototypeId || !seasonId) return prototypeId;
+  const proto = prototypes.find((p) => p.id === prototypeId);
+  return proto && proto.season_id === seasonId ? prototypeId : null;
 }

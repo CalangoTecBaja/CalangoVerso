@@ -1,11 +1,11 @@
--- Calangoverso — baseline de homologação (R2, 2026-12-24; anexo 0018)
--- Consolidação ORDENADA das migrations 0001-0018. Equivalente mecânico
+-- Calangoverso — baseline de homologação (R2, 2026-12-24; anexo 0019)
+-- Consolidação ORDENADA das migrations 0001-0019. Equivalente mecânico
 -- à soma das migrations (ver scripts/audit-baseline.mjs e
 -- supabase/baseline/INVENTARIO.md).
 -- Uso: rodar UMA vez, inteiro, num projeto Supabase de TESTE vazio.
 -- NÃO rodar sobre banco que já tenha as migrations aplicadas — banco
 -- existente recebe só as migrations que faltam, na ordem (ex.: projeto
--- já com 0001-0017 recebe apenas a 0018).
+-- já com 0001-0018 recebe apenas a 0019).
 -- As migrations originais seguem intactas como histórico.
 
 -- ===== 0001_core.sql =====
@@ -5133,3 +5133,30 @@ comment on function public.log_ai_event(
 comment on function public.get_member_sensitive(uuid, text, text) is
   'Leitura sensível auditada (log antes de devolver). Select direto '
   'ainda não revogado — revogar só após o cliente migrar (0018).';
+
+-- ===== 0019_cad_unidade.sql =====
+-- Calangoverso — 0019: unidade original do Modelo CAD (2026-12-24).
+-- STL/OBJ não declaram unidade e exportadores de GLB variam: a unidade é
+-- DECLARADA por quem envia (mm/cm/m/polegadas) ou fica 'desconhecida', e
+-- medida com unidade desconhecida nunca é apresentada como dimensão
+-- física confiável na tela. A escala original do arquivo é preservada
+-- (a normalização visual do viewer não altera número nenhum).
+--
+-- Coluna nova em cad_models (aditiva, nada destrutivo):
+--   unit  unidade original declarada do arquivo; editável depois por quem
+--         tem engineering.manage (a policy cad_models_update da 0008 já
+--         cobre; o guard_cad_model NÃO lista unit entre os metadados de
+--         origem imutáveis de propósito — corrigir a unidade declarada
+--         não exige reenviar o arquivo). Versões antigas nascem
+--         'desconhecida' até alguém declarar a unidade delas.
+-- Sem permissão nova: ver = engineering.view, declarar/corrigir =
+-- engineering.manage, como o restante do Modelo CAD.
+
+alter table public.cad_models
+  add column if not exists unit text not null default 'desconhecida'
+    check (unit in ('mm', 'cm', 'm', 'in', 'desconhecida'));
+
+comment on column public.cad_models.unit is
+  'Unidade original declarada do arquivo CAD (mm/cm/m/in/desconhecida). '
+  'Editável por engineering.manage; desconhecida = medida sem unidade '
+  'confiável, nunca apresentada como dimensão física.';

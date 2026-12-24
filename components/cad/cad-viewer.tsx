@@ -16,7 +16,7 @@
 //   nem chega ao viewer (só armazenar/baixar, aviso na tela).
 
 import {
-  forwardRef, useEffect, useImperativeHandle, useRef, useState,
+  forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState,
 } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -27,8 +27,10 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED, CAD_UNGROUPED_COLOR, cadDimensions,
-  explodeOffset, resolveCadSubsystem,
-  type CadDimensions, type CadGroupKey, type CadSubsystemSlug, type CadView,
+  cadLoadErrorMessage, cadLoadProgress, explodeOffset, resolveCadSubsystem,
+  resolveCadQuality,
+  type CadDimensions, type CadGroupKey, type CadQualityProfile,
+  type CadQualitySettings, type CadSubsystemSlug, type CadView,
 } from '@/lib/cad';
 
 export type CadViewerSource =
@@ -45,6 +47,9 @@ export type CadViewerSource =
 export interface CadPartSelection {
   name: string;
   groupKey: CadGroupKey;
+  /** Caixa envolvente da peça nas unidades ORIGINAIS do arquivo (medição
+   *  aproximada declarada na tela; nunca certificação técnica). */
+  dimensions: { width: number; height: number; length: number } | null;
 }
 
 export interface CadModelInfo {
@@ -52,8 +57,10 @@ export interface CadModelInfo {
   grouped: boolean;
   counts: Partial<Record<CadGroupKey, number>>;
   partCount: number;
+  /** Caixa envolvente nos números originais do arquivo (escala original
+   *  preservada; a normalização é só visual). A unidade declarada vive no
+   *  registro do modelo (cad_models.unit), não no viewer. */
   dimensions: CadDimensions | null;
-  unitLabel: string;
 }
 
 export interface CadViewerHandle {
@@ -65,6 +72,8 @@ export interface CadViewerHandle {
 interface CadViewerProps {
   source: CadViewerSource;
   view: CadView;
+  /** Perfil de qualidade (pixel ratio/antialias/sombras) — lib/cad.ts. */
+  quality: CadQualityProfile;
   /** Explosão alvo 0–100 (animada até o valor). */
   explode: number;
   hidden: CadGroupKey[];
@@ -286,10 +295,39 @@ function buildDemoModel(): THREE.Group {
 // ---------------------------------------------------------------------------
 // Modelo enviado: lê GLB/GLTF/STL/OBJ e agrupa por nome de objeto/grupo.
 // ---------------------------------------------------------------------------
-async function loadUploadedModel(source: Extract<CadViewerSource, { kind: 'file' }>) {
+async function loadUploadedModel(
+  source: Extract<CadViewerSource, { kind: 'file' }>,
+  onProgress: (percent: number | null, receivedBytes: number) => void,
+) {
   const response = await fetch(source.url);
   if (!response.ok) throw new Error(`Não foi possível ler o arquivo (HTTP ${response.status}).`);
-  const buffer = await response.arrayBuffer();
+  // Download em fluxo para progresso real; sem Content-Length o percentual
+  // é null (indeterminado declarado, nunca % inventado).
+  const totalHeader = Number(response.headers.get('content-length'));
+  const total = Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : null;
+  let buffer: ArrayBuffer;
+  if (response.body) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    onProgress(cadLoadProgress(0, total), 0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        onProgress(cadLoadProgress(received, total), received);
+      }
+    }
+    const joined = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
+    buffer = joined.buffer;
+  } else {
+    buffer = await response.arrayBuffer();
+    onProgress(100, buffer.byteLength);
+  }
   let loaded: THREE.Object3D;
   if (source.format === 'glb' || source.format === 'gltf') {
     const loader = new GLTFLoader();
@@ -357,24 +395,59 @@ async function loadUploadedModel(source: Extract<CadViewerSource, { kind: 'file'
   return root;
 }
 
+const TEXTURE_SLOTS = [
+  'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap',
+  'aoMap', 'alphaMap', 'bumpMap', 'displacementMap', 'envMap', 'lightMap',
+] as const;
+
+/** Descarte de GPU ao trocar de modelo/sair da página: geometrias,
+ *  materiais e texturas (o material original do arquivo já é descartado
+ *  no agrupamento; aqui vai o que está na cena). */
 function disposeObject(root: THREE.Object3D) {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.geometry?.dispose();
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      materials.forEach((material) => material?.dispose());
+      materials.forEach((material) => {
+        if (!material) return;
+        const withMaps = material as unknown as Record<string, unknown>;
+        for (const slot of TEXTURE_SLOTS) {
+          const texture = withMaps[slot] as THREE.Texture | undefined;
+          texture?.dispose?.();
+        }
+        material.dispose();
+      });
     }
   });
 }
 
 const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer(
-  { source, view, explode, hidden, isolated, onSelect, onModelInfo, onError },
+  { source, view, quality, explode, hidden, isolated, onSelect, onModelInfo, onError },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'carregando' | 'pronto' | 'erro'>('carregando');
   const [statusMessage, setStatusMessage] = useState('Carregando modelo…');
+  const [progress, setProgress] = useState<{ percent: number | null; bytes: number } | null>(null);
+  // Recriar a cena (antialias muda, WebGL caiu, "tentar de novo") remonta
+  // renderer + modelo; sceneEpoch avisa o efeito de carga que há cena nova.
+  const [sceneEpoch, setSceneEpoch] = useState(0);
+  const [retry, setRetry] = useState(0);
+
+  const qualitySettings: CadQualitySettings = useMemo(
+    () => resolveCadQuality(quality, {
+      devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio : 1,
+      hardwareConcurrency: typeof navigator !== 'undefined'
+        ? navigator.hardwareConcurrency : undefined,
+      deviceMemoryGb: typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+        : undefined,
+    }),
+    [quality],
+  );
+  const qualityRef = useRef(qualitySettings);
+  qualityRef.current = qualitySettings;
 
   const callbacksRef = useRef({ onSelect, onModelInfo, onError });
   callbacksRef.current = { onSelect, onModelInfo, onError };
@@ -398,8 +471,12 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
     groundY: number;
     explodeFactor: number;
     selected: THREE.Mesh | null;
+    /** Escala só de exibição; dimensões originais = mundo / displayScale. */
+    displayScale: number;
     applyView: (next: CadView) => void;
     applyVisibility: () => void;
+    applyQuality: (settings: CadQualitySettings) => void;
+    requestRender: () => void;
   } | null>(null);
 
   useImperativeHandle(ref, () => ({
@@ -438,24 +515,63 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       state.applyView(viewRef.current);
       state.controls.target.set(0, 0, 0);
       state.controls.update();
+      state.requestRender();
     },
   }), []);
 
-  // Cena, câmeras, controles e laço de renderização (uma vez).
+  // Cena, câmeras e controles. Remonta só quando o antialias resolvido
+  // muda (não dá para trocar antialias de renderer vivo) ou no retry.
+  // Renderização SOB DEMANDA: quadro só quando algo muda (interação com
+  // damping, explosão animando, resize, vista/visibilidade/seleção/modelo).
+  const antialias = qualitySettings.antialias;
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias, alpha: true });
+    } catch {
+      setStatus('erro');
+      setStatusMessage(
+        'WebGL indisponível neste navegador/aparelho: a pré-visualização 3D '
+        + 'não abre aqui. Saídas: ativar a aceleração de hardware do '
+        + 'navegador, tentar o perfil de qualidade Econômico ou baixar o '
+        + 'arquivo e abrir no software CAD.',
+      );
+      callbacksRef.current.onError('WebGL indisponível para a pré-visualização 3D.');
+      return undefined;
+    }
+    renderer.setPixelRatio(qualityRef.current.pixelRatio);
+    renderer.shadowMap.enabled = qualityRef.current.shadows;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.cursor = 'grab';
     container.appendChild(renderer.domElement);
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      setStatus('erro');
+      setStatusMessage(
+        'O contexto WebGL caiu (memória de vídeo ou driver). Saídas: '
+        + 'recarregar o visualizador abaixo, usar o perfil Econômico ou '
+        + 'baixar o arquivo e abrir no software CAD.',
+      );
+      callbacksRef.current.onError('Contexto WebGL perdido.');
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0x222222, 0.95));
     const key = new THREE.DirectionalLight(0xffffff, 2.4);
     key.position.set(5, 8, 4);
+    key.castShadow = qualityRef.current.shadows;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.left = -4;
+    key.shadow.camera.right = 4;
+    key.shadow.camera.top = 4;
+    key.shadow.camera.bottom = -4;
+    key.shadow.camera.far = 30;
     scene.add(key);
     const fill = new THREE.DirectionalLight(0xffcc00, 0.55);
     fill.position.set(-6, 3, -5);
@@ -468,6 +584,16 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.55;
     scene.add(grid);
+
+    // Chão receptor de sombra (só aparece com sombras ligadas).
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(30, 30),
+      new THREE.ShadowMaterial({ opacity: 0.35 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    ground.visible = qualityRef.current.shadows;
+    scene.add(ground);
 
     const persp = new THREE.PerspectiveCamera(42, 1, 0.05, 200);
     persp.position.set(4.8, 3.1, 5.4);
@@ -490,8 +616,11 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       groundY: -1.2,
       explodeFactor: explodeTargetRef.current,
       selected: null as THREE.Mesh | null,
+      displayScale: 1,
       applyView: (_next: CadView) => undefined as void,
       applyVisibility: () => undefined as void,
+      applyQuality: (_settings: CadQualitySettings) => undefined as void,
+      requestRender: () => undefined as void,
     };
     sceneRef.current = state;
 
@@ -546,6 +675,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       }
       controls.target.set(0, 0, 0);
       controls.update();
+      state.requestRender();
     };
 
     state.applyVisibility = () => {
@@ -553,6 +683,27 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       for (const [key, group] of state.groups) {
         group.visible = isolatedNow ? key === isolatedNow : !hiddenNow.includes(key);
       }
+      state.requestRender();
+    };
+
+    // Pixel ratio/sombras aplicam ao vivo; antialias remonta a cena.
+    state.applyQuality = (settings: CadQualitySettings) => {
+      renderer.setPixelRatio(settings.pixelRatio);
+      const shadowsChanged = renderer.shadowMap.enabled !== settings.shadows;
+      renderer.shadowMap.enabled = settings.shadows;
+      key.castShadow = settings.shadows;
+      ground.visible = settings.shadows;
+      if (shadowsChanged) {
+        state.scene.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const materials = Array.isArray(mesh.material)
+            ? mesh.material : [mesh.material];
+          materials.forEach((material) => { if (material) material.needsUpdate = true; });
+        });
+      }
+      resize();
+      state.requestRender();
     };
 
     const resize = () => {
@@ -562,6 +713,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       persp.aspect = width / height;
       persp.updateProjectionMatrix();
       fitOrtho();
+      state.requestRender();
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -609,23 +761,42 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
         material.emissive = new THREE.Color(groupColor(mesh.userData.cadGroup as CadGroupKey));
         material.emissiveIntensity = 0.65;
         state.selected = mesh;
+        // Medição aproximada: caixa envolvente da peça de volta às
+        // unidades originais (divide a escala só de exibição).
+        mesh.updateWorldMatrix(true, false);
+        const partBox = new THREE.Box3().setFromObject(mesh);
+        const inv = state.displayScale > 0 ? 1 / state.displayScale : 1;
         callbacksRef.current.onSelect({
           name: mesh.userData.cadPartName as string,
           groupKey: mesh.userData.cadGroup as CadGroupKey,
+          dimensions: {
+            width: Math.abs(partBox.max.x - partBox.min.x) * inv,
+            height: Math.abs(partBox.max.y - partBox.min.y) * inv,
+            length: Math.abs(partBox.max.z - partBox.min.z) * inv,
+          },
         });
       } else {
         callbacksRef.current.onSelect(null);
       }
+      state.requestRender();
     };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
+    // Renderização sob demanda: sem mudança, nenhum quadro é desenhado
+    // (nem rAF girando). Interação/damping/explosão reagendam quadros até
+    // assentar; controls.update() dispara 'change' enquanto o damping move.
     let frame = 0;
-    const renderLoop = () => {
-      frame = requestAnimationFrame(renderLoop);
+    let scheduled = false;
+    let disposed = false;
+    const renderFrame = () => {
+      scheduled = false;
+      if (disposed) return;
       const target = explodeTargetRef.current;
+      let animating = false;
       if (Math.abs(state.explodeFactor - target) > 0.0005) {
         state.explodeFactor += (target - state.explodeFactor) * 0.14;
+        animating = true;
       } else {
         state.explodeFactor = target;
       }
@@ -634,38 +805,63 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
         group.position.set(offset.x, offset.y, offset.z);
       }
       grid.position.y = state.groundY;
+      ground.position.y = state.groundY - 0.001;
       controls.update();
       renderer.render(scene, viewRef.current === '3d' ? persp : ortho);
+      if (animating) state.requestRender();
     };
-    renderLoop();
+    state.requestRender = () => {
+      if (scheduled || disposed) return;
+      scheduled = true;
+      frame = requestAnimationFrame(renderFrame);
+    };
+    controls.addEventListener('change', state.requestRender);
+    state.requestRender();
+    setSceneEpoch((epoch) => epoch + 1);
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
+      controls.removeEventListener('change', state.requestRender);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       controls.dispose();
       if (state.modelRoot) disposeObject(state.modelRoot);
+      disposeObject(grid);
+      disposeObject(ground);
       renderer.dispose();
+      try { renderer.forceContextLoss(); } catch { /* contexto já caiu */ }
       renderer.domElement.remove();
-      sceneRef.current = null;
+      if (sceneRef.current === state) sceneRef.current = null;
     };
-    // Cena montada uma vez; fonte/visão/visibilidade têm efeitos próprios.
+    // Fonte/visão/visibilidade/qualidade têm efeitos próprios; aqui só
+    // antialias (remonta renderer) e retry (WebGL/erro: saída do usuário).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [antialias, retry]);
 
-  // Carrega/troca o modelo quando a fonte muda.
+  // Carrega/troca o modelo quando a fonte muda (ou a cena remonta).
+  // Trocar de modelo descarta geometrias/materiais/texturas do anterior.
   useEffect(() => {
+    if (sceneEpoch === 0) return undefined; // cena ainda não montou
     let cancelled = false;
     setStatus('carregando');
-    setStatusMessage(source.kind === 'demo' ? 'Montando modelo demo…' : `Lendo ${source.name}…`);
+    setProgress(null);
+    setStatusMessage(source.kind === 'demo' ? 'Montando modelo demo…' : `Baixando ${source.name}…`);
     callbacksRef.current.onSelect(null);
 
     (async () => {
       try {
         const model = source.kind === 'demo'
           ? buildDemoModel()
-          : await loadUploadedModel(source);
+          : await loadUploadedModel(source, (percent, bytes) => {
+            if (cancelled) return;
+            setProgress({ percent, bytes });
+            setStatusMessage(percent != null && percent < 100
+              ? `Baixando ${source.name}… ${percent}%`
+              : `Lendo ${source.name}…`);
+          });
         if (cancelled) { disposeObject(model); return; }
         const state = sceneRef.current;
         if (!state) { disposeObject(model); return; }
@@ -695,6 +891,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
         );
         state.scene.add(wrapper);
         state.modelRoot = wrapper;
+        state.displayScale = scale;
         state.normalized = {
           ...dimensions,
           width: dimensions.width * scale,
@@ -713,38 +910,39 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
             state.groups.set(key, object as THREE.Group);
           }
           if ((object as THREE.Mesh).isMesh) {
-            state.meshes.push(object as THREE.Mesh);
+            const mesh = object as THREE.Mesh;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            state.meshes.push(mesh);
             const meshKey = (object.userData.cadGroup ?? CAD_UNGROUPED) as CadGroupKey;
             counts[meshKey] = (counts[meshKey] ?? 0) + 1;
           }
         });
         state.applyVisibility();
         state.applyView(viewRef.current);
+        state.requestRender();
+        setProgress(null);
         setStatus('pronto');
         callbacksRef.current.onModelInfo({
           grouped: Object.keys(counts).some((key) => key !== CAD_UNGROUPED),
           counts,
           partCount: state.meshes.length,
           dimensions,
-          unitLabel: source.kind === 'demo'
-            ? 'unidades do modelo demo (esquemático, aprox. metros)'
-            : 'unidades do arquivo (sem conversão)',
         });
       } catch (error) {
         if (cancelled) return;
-        const message = error instanceof Error
-          ? error.message
-          : 'Falha ao ler o modelo.';
-        setStatus('erro');
-        setStatusMessage(
-          `${message} Confira o arquivo ou exporte GLB/STL/OBJ do software CAD.`,
+        const message = cadLoadErrorMessage(
+          error, source.kind === 'file' ? source.format : undefined,
         );
+        setProgress(null);
+        setStatus('erro');
+        setStatusMessage(message);
         callbacksRef.current.onError(message);
       }
     })();
 
     return () => { cancelled = true; };
-  }, [source]);
+  }, [source, sceneEpoch]);
 
   useEffect(() => {
     sceneRef.current?.applyView(view);
@@ -753,6 +951,16 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
   useEffect(() => {
     sceneRef.current?.applyVisibility();
   }, [hidden, isolated]);
+
+  // Explosão: alvo mudou, anima sob demanda até assentar.
+  useEffect(() => {
+    sceneRef.current?.requestRender();
+  }, [explode]);
+
+  // Qualidade ao vivo (pixel ratio/sombras); antialias remonta a cena.
+  useEffect(() => {
+    sceneRef.current?.applyQuality(qualitySettings);
+  }, [qualitySettings, sceneEpoch]);
 
   return (
     <div
@@ -768,10 +976,41 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
     >
       <div ref={containerRef} className="absolute inset-0" />
       {status !== 'pronto' && (
-        <div className="absolute inset-0 flex items-center justify-center p-6 text-center">
-          <p className={`max-w-md text-sm ${status === 'erro' ? 'text-red-300' : 'text-neutral-300'}`}>
-            {statusMessage}
-          </p>
+        <div className="absolute inset-0 flex items-center justify-center bg-carbon-950/70 p-6 text-center">
+          <div className="max-w-md">
+            <p className={`text-sm ${status === 'erro' ? 'text-red-300' : 'text-neutral-300'}`}
+              role={status === 'erro' ? 'alert' : 'status'}>
+              {statusMessage}
+            </p>
+            {status === 'carregando' && progress && (
+              <div className="mt-3">
+                <div className="h-2 overflow-hidden rounded bg-neutral-800"
+                  role="progressbar"
+                  aria-valuemin={0} aria-valuemax={100}
+                  aria-valuenow={progress.percent ?? undefined}
+                  aria-label="Progresso do carregamento do modelo">
+                  <div className="h-full bg-calango transition-[width]"
+                    style={{
+                      width: progress.percent != null
+                        ? `${progress.percent}%` : '33%',
+                    }} />
+                </div>
+                <p className="mt-1 text-xs text-neutral-400">
+                  {progress.percent != null
+                    ? `${progress.percent}%`
+                    : 'tamanho total não informado pelo servidor'}
+                  {` · ${(progress.bytes / 1048576).toFixed(1)} MB baixados`}
+                </p>
+              </div>
+            )}
+            {status === 'erro' && (
+              <button type="button"
+                className="mt-3 rounded-lg bg-calango px-4 py-2 text-sm font-bold text-black"
+                onClick={() => setRetry((value) => value + 1)}>
+                Tentar de novo
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

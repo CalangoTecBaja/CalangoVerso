@@ -1373,6 +1373,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
+            role={t.kind === 'erro' ? 'alert' : 'status'}
             className={`pointer-events-auto w-full rounded-xl border px-4 py-3 text-sm shadow-lg ${
               t.kind === 'erro'
                 ? 'border-red-500/50 bg-red-950 text-red-100'

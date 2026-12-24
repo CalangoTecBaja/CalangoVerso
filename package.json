@@ -44,6 +44,7 @@
     "test:ric": "node scripts/test-ric.mjs",
     "test:cad": "node scripts/test-cad.mjs",
     "test:nav": "node scripts/test-nav.mjs",
+    "test:dashboard": "node scripts/test-dashboard.mjs",
     "test:projects": "node scripts/test-projects.mjs",
     "test:graph": "node scripts/test-graph.mjs",
     "test:members": "node scripts/test-members.mjs",
@@ -51,7 +52,8 @@
     "test:remove-demo": "node scripts/test-remove-demo.mjs",
     "audit:baseline": "node scripts/audit-baseline.mjs",
     "audit:permissions": "node scripts/audit-permissions.mjs",
-    "test:seguranca": "node scripts/test-seguranca.mjs"
+    "test:seguranca": "node scripts/test-seguranca.mjs",
+    "test:a11y": "node scripts/test-a11y.mjs"
   },
   "version": "0.1.0"
 }

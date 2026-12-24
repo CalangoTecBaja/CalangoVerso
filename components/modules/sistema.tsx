@@ -1,15 +1,20 @@
 'use client';
 
 import { Download, Mail } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import packageJson from '@/package.json';
 import { inviteMember } from '@/app/actions';
 import { useTheme } from '@/components/shell';
 import { fmtMoney } from '@/lib/format';
+import { HUBS, tabHref, type ModuleStatus } from '@/lib/nav';
 import { can, ROLE_PERMISSIONS } from '@/lib/permissions';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice } from '../ui';
+import {
+  btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader,
+  RestrictedNotice, StatusBadge,
+} from '../ui';
 import { Pill, StatCard } from './shared';
 
 function downloadCsv(filename: string, header: string, lines: string[]) {
@@ -27,7 +32,7 @@ export function RelatoriosModule() {
   if (!can(currentUser, 'reports.view')) {
     return (
       <div>
-        <PageHeader title="Relatórios" status="parcial" />
+        <PageHeader title="Relatórios" />
         <RestrictedNotice what="ver os relatórios da equipe" />
       </div>
     );
@@ -66,7 +71,7 @@ export function RelatoriosModule() {
 
   return (
     <div>
-      <PageHeader title="Relatórios" status="parcial"
+      <PageHeader title="Relatórios"
         description={`Resumos derivados dos registros${mode === 'demo' ? ' de demonstração [DEMO]' : ''} e exportações CSV. Relatórios por período com gráficos são evolução planejada.`} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Membros ativos" value={data.members.filter((m) => m.status === 'ativo').length} />
@@ -79,7 +84,7 @@ export function RelatoriosModule() {
       <section className={`${cardCls} mt-5 p-4`}>
         <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">Por subsistema</h2>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-sm">
+          <table className="w-full min-w-[420px] text-left text-sm">
             <thead>
               <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
                 <th className="py-2 pr-4">Subsistema</th><th className="py-2 pr-4">Membros</th>
@@ -90,7 +95,7 @@ export function RelatoriosModule() {
             <tbody>
               {data.subsystems.map((s) => (
                 <tr key={s.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
-                  <td className="py-2.5 pr-4 font-semibold">{s.name}</td>
+                  <td title={s.name} className="min-w-36 break-words py-2.5 pr-4 font-semibold leading-snug">{s.name}</td>
                   <td className="py-2.5 pr-4">{data.members.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id)).length}</td>
                   <td className="py-2.5 pr-4">{data.projects.filter((p) => p.subsystem_id === s.id).length}</td>
                   <td className="py-2.5 pr-4">{data.tasks.filter((t) => t.subsystem_id === s.id && t.status !== 'concluido').length}</td>
@@ -158,7 +163,7 @@ export function ConfiguracoesModule() {
 
   return (
     <div>
-      <PageHeader title="Configurações" status="parcial"
+      <PageHeader title="Configurações"
         description="Seu perfil, senha, tema e preferências. Configurações da equipe (temporadas, subsistemas) ficam em Administração." />
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={`${cardCls} p-5`}>
@@ -253,7 +258,7 @@ export function AdministracaoModule() {
   if (!can(currentUser, 'admin.access')) {
     return (
       <div>
-        <PageHeader title="Administração" status="parcial" />
+        <PageHeader title="Administração" />
         <RestrictedNotice what="acessar a administração do sistema" />
       </div>
     );
@@ -279,7 +284,7 @@ export function AdministracaoModule() {
 
   return (
     <div>
-      <PageHeader title="Administração" status="parcial"
+      <PageHeader title="Administração"
         description="Aprovações, convites, temporadas e matriz de permissões. Auditoria detalhada (audit_logs) é registrada no banco; a tela de consulta é evolução planejada." />
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={`${cardCls} p-5`}>
@@ -369,7 +374,7 @@ export function AdministracaoModule() {
                 {s.is_current
                   ? <Pill tone="green">atual</Pill>
                   : (
-                    <button type="button" className="font-bold text-calango-dark hover:underline dark:text-calango"
+                    <button type="button" className="font-bold text-yellow-800 hover:underline dark:text-calango"
                       onClick={async () => {
                         for (const other of data.seasons.filter((x) => x.is_current)) {
                           await updateRecord('seasons', other.id, { is_current: false });
@@ -408,7 +413,7 @@ export function AdministracaoModule() {
       <section className={`${cardCls} mt-5 p-5`}>
         <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">Matriz de cargos × permissões</h2>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-sm">
+          <table className="w-full min-w-[520px] text-left text-sm">
             <thead>
               <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
                 <th className="py-2 pr-4">Cargo</th><th className="py-2 pr-4">Permissões</th><th className="py-2">Destaques</th>
@@ -426,9 +431,9 @@ export function AdministracaoModule() {
                 ].filter(Boolean).join(', ') || 'consulta e tarefas';
                 return (
                   <tr key={role} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
-                    <td className="py-2.5 pr-4 font-semibold">{ROLE_LABELS[role]}</td>
+                    <td className="min-w-32 break-words py-2.5 pr-4 font-semibold leading-snug">{ROLE_LABELS[role]}</td>
                     <td className="py-2.5 pr-4">{perms.length}</td>
-                    <td className="py-2.5 text-neutral-500 dark:text-neutral-400">{highlights}</td>
+                    <td className="min-w-40 break-words py-2.5 leading-snug text-neutral-600 dark:text-neutral-400">{highlights}</td>
                   </tr>
                 );
               })}
@@ -443,3 +448,304 @@ export function AdministracaoModule() {
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// Status da Plataforma (P1, seções 9–11): o estado de cada funcionalidade
+// saiu das abas/títulos cotidianos e vive aqui, só para admin.access.
+// Nada é inventado: "disponível/experimental" deriva de `status` em
+// lib/nav.ts (completo = disponível; parcial = em evolução/experimental,
+// com a descrição da própria aba), o ambiente deriva de mode/loadError do
+// store e o CalangoGPT do endpoint /api/cali/status (nome/modelo, nunca
+// chave). O que o navegador não consegue verificar é dito como tal.
+// ---------------------------------------------------------------------------
+
+type CaliStatusState =
+  | { state: 'carregando' }
+  | { state: 'erro'; message: string }
+  | {
+      state: 'ok';
+      mode: 'local' | 'provedor';
+      provider?: string;
+      model?: string;
+      externalSearchConfigured: boolean;
+      embeddingsConfigured: boolean;
+    };
+
+const PLATFORM_HISTORY: { date: string; text: string }[] = [
+  {
+    date: '2026-12-23',
+    text: 'R1 — navegação reorganizada em 12 hubs por frequência de uso (Dia a dia, Carro, Gestão), com permissão por aba e rotas antigas redirecionando.',
+  },
+  {
+    date: '2026-12-23',
+    text: 'Membros (“Nossa equipe”), Mapa de Dependências, Modelo CAD, RIC e CalangoGPT incorporados ao pacote (migrations 0010–0013).',
+  },
+  {
+    date: '2026-12-24',
+    text: 'Otimização automática de GLB/GLTF no navegador e preparação da homologação R2 (baseline, auditoria de permissões e remoção de [DEMO] testada).',
+  },
+  {
+    date: 'Atual',
+    text: 'Layout P1: abas compactas com “Mais”, sidebar com favoritos/recentes, busca global Ctrl+K, temporada consistente e esta página de status (selos fora do uso cotidiano).',
+  },
+];
+
+function StatusSection({
+  title, hint, children,
+}: {
+  title: string; hint?: string; children: React.ReactNode;
+}) {
+  return (
+    <section className={`${cardCls} p-4 sm:p-5`}>
+      <h2 className="break-words font-display text-2xl font-bold uppercase leading-tight tracking-wide">
+        {title}
+      </h2>
+      {hint && (
+        <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          {hint}
+        </p>
+      )}
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+export function StatusPlataformaModule() {
+  const { data, currentUser, mode, loadError } = useHub();
+  const [cali, setCali] = useState<CaliStatusState>({ state: 'carregando' });
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/cali/status')
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`resposta ${response.status} do servidor`);
+        }
+        return await response.json() as Omit<CaliStatusState & { state: 'ok' }, 'state'>;
+      })
+      .then((json) => { if (alive) setCali({ state: 'ok', ...json }); })
+      .catch((error: unknown) => {
+        if (alive) {
+          setCali({
+            state: 'erro',
+            message: error instanceof Error ? error.message : 'falha de rede',
+          });
+        }
+      });
+    return () => { alive = false; };
+  }, []);
+
+  if (!can(currentUser, 'admin.access')) {
+    return (
+      <div>
+        <PageHeader title="Status da Plataforma" />
+        <RestrictedNotice what="ver o status da plataforma" />
+      </div>
+    );
+  }
+
+  const tabs = HUBS.flatMap((hub) => hub.tabs.map((tab) => ({ hub, tab })));
+  const byStatus = (status: ModuleStatus) => tabs.filter(({ tab }) => tab.status === status);
+  const available = byStatus('completo');
+  const evolving = byStatus('parcial');
+  const planned = byStatus('planejado');
+  const aiSettings = data.ai_settings[0];
+
+  const caliLabel = cali.state === 'carregando'
+    ? 'Verificando…'
+    : cali.state === 'erro'
+      ? `Não verificado (${cali.message})`
+      : cali.mode === 'provedor'
+        ? `Provedor configurado: ${cali.provider ?? 'provedor'} · ${cali.model ?? 'modelo não informado'}`
+        : 'Modo local (sem provedor): ferramentas internas, custo zero';
+
+  const dependencies: { name: string; state: string; detail: string }[] = [
+    {
+      name: 'Supabase (login, banco, RLS)',
+      state: mode === 'supabase' ? 'Conectado' : 'Não configurado neste ambiente',
+      detail: mode === 'supabase'
+        ? (loadError
+          ? `Conectado, mas a última carga relatou: ${loadError}`
+          : 'Sessão e dados vêm do Supabase; permissões decididas por RLS e server actions.')
+        : 'Sem NEXT_PUBLIC_SUPABASE_URL/ANON_KEY o app roda em demonstração isolada [DEMO], sem login real nem dado compartilhado.',
+    },
+    {
+      name: 'CalangoGPT — provedor de IA',
+      state: caliLabel,
+      detail: cali.state === 'ok' && cali.mode === 'provedor'
+        ? 'Chave e modelo vivem só no servidor; esta página nunca mostra a chave.'
+        : 'Para provedor real, a administração configura provedor, modelo e chave nas variáveis do servidor. Sem isso, o modo local identificado continua funcionando.',
+    },
+    {
+      name: 'CalangoGPT — embeddings / base indexada',
+      state: cali.state === 'ok'
+        ? (cali.embeddingsConfigured ? 'Configurado' : 'Não configurado')
+        : caliLabel,
+      detail: 'Sem embeddings, a base indexada não faz busca semântica; o restante do CalangoGPT não depende disso.',
+    },
+    {
+      name: 'CalangoGPT — pesquisa externa',
+      state: cali.state === 'ok'
+        ? (cali.externalSearchConfigured
+          ? (aiSettings?.external_search_enabled
+            ? 'Configurada e ligada no Control Center'
+            : 'Configurada no servidor, desligada no Control Center')
+          : 'Não configurada no servidor')
+        : caliLabel,
+      detail: 'Exige configuração do servidor, o interruptor do Control Center e a permissão ai.use_external_search de quem pergunta.',
+    },
+    {
+      name: 'Convites por e-mail',
+      state: mode === 'demo'
+        ? 'Indisponível na demonstração'
+        : 'Depende da chave de serviço no servidor',
+      detail: mode === 'demo'
+        ? 'Convite real exige Supabase; na demo a fila de aprovação usa os perfis fictícios.'
+        : 'O navegador não consegue verificar a chave de serviço (e não deve): a server action confirma ao enviar o convite.',
+    },
+    {
+      name: 'Modelo CAD real',
+      state: 'Depende de upload da equipe',
+      detail: 'Nasce com modelo [DEMO]; o modelo real entra por upload para o bucket privado de documentos, ligado ao protótipo.',
+    },
+  ];
+
+  const unavailable: string[] = [];
+  if (mode === 'demo') {
+    unavailable.push('Login real, dados compartilhados e convites (ambiente de demonstração [DEMO]).');
+  }
+  if (cali.state === 'erro') {
+    unavailable.push(`Status do CalangoGPT não verificado agora (${cali.message}); a conversa segue no modo que o servidor declarar.`);
+  }
+  if (cali.state === 'ok' && cali.mode === 'local') {
+    unavailable.push('Respostas de provedor de IA do CalangoGPT (modo local ativo, declarado na conversa).');
+  }
+  if (cali.state === 'ok' && !cali.embeddingsConfigured) {
+    unavailable.push('Busca semântica da base indexada (embeddings não configurados).');
+  }
+  if (loadError) {
+    unavailable.push(`Carga de dados com erro relatado: ${loadError}`);
+  }
+
+  const tabList = (rows: typeof tabs) => (
+    <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
+      {rows.map(({ hub, tab }) => (
+        <li key={`${hub.slug}:${tab.slug}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2.5">
+          <div className="min-w-0 flex-1 basis-56">
+            <a
+              href={tabHref(hub, tab)}
+              title={`${hub.label} › ${tab.label}`}
+              className="break-words text-sm font-bold leading-snug text-yellow-800 hover:underline dark:text-calango"
+            >
+              {hub.tabs.length > 1 ? `${hub.label} › ${tab.label}` : tab.label}
+            </a>
+            <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              {tab.description}
+            </p>
+          </div>
+          <StatusBadge status={tab.status} />
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div>
+      <PageHeader
+        title="Status da Plataforma"
+        description="Estado real das funcionalidades, dependências de configuração e serviços — derivado da navegação, do ambiente e do servidor, sem selo repetido no uso cotidiano."
+      />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Versão da aplicação" value={packageJson.version}
+          hint="Versão do pacote (package.json)" />
+        <StatCard label="Ambiente" value={mode === 'demo' ? 'Demo [DEMO]' : 'Supabase'}
+          hint={mode === 'demo' ? 'Dados fictícios neste navegador' : 'Login e dados reais'} />
+        <StatCard label="Funcionalidades disponíveis" value={available.length}
+          hint={`de ${tabs.length} abas em ${HUBS.length} hubs`} />
+        <StatCard label="Em evolução / experimentais" value={evolving.length + planned.length}
+          hint="Parciais e planejadas, listadas abaixo" />
+      </div>
+
+      <div className="mt-5 grid items-start gap-5 xl:grid-cols-2">
+        <StatusSection
+          title="Disponíveis"
+          hint="Abas marcadas como completas na fonte de navegação: fluxo fechado de ponta a ponta no pacote atual."
+        >
+          {tabList(available)}
+        </StatusSection>
+
+        <div className="space-y-5">
+          <StatusSection
+            title="Experimentais / em evolução"
+            hint="Abas parciais: funcionam, mas com limite declarado na descrição (ex.: modo local sem provedor, modelo CAD demo até o upload real). Avisos DEMO/erro/experimental continuam aparecendo na própria tela quando importam."
+          >
+            {tabList(evolving)}
+            {planned.length > 0 && (
+              <>
+                <h3 className="mt-4 font-display text-lg font-bold uppercase tracking-wide">
+                  Planejadas
+                </h3>
+                {tabList(planned)}
+              </>
+            )}
+          </StatusSection>
+
+          <StatusSection
+            title="Dependências de configuração"
+            hint="O que depende de ambiente/servidor para funcionar por completo. Nenhum segredo é exibido aqui."
+          >
+            <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
+              {dependencies.map((dep) => (
+                <li key={dep.name} className="py-2.5">
+                  <p className="flex flex-wrap items-baseline gap-x-2">
+                    <strong className="break-words text-sm leading-snug">{dep.name}</strong>
+                    <span className="break-words text-xs font-bold leading-snug text-yellow-800 dark:text-calango">
+                      {dep.state}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {dep.detail}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </StatusSection>
+
+          <StatusSection title="Serviços indisponíveis agora">
+            {unavailable.length === 0 ? (
+              <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Nenhuma indisponibilidade detectada neste ambiente: Supabase conectado,
+                provedor do CalangoGPT respondendo ao status e sem erro de carga relatado.
+              </p>
+            ) : (
+              <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                {unavailable.map((item) => (
+                  <li key={item} className="break-words">{item}</li>
+                ))}
+              </ul>
+            )}
+          </StatusSection>
+
+          <StatusSection
+            title="Histórico de atualizações"
+            hint="Resumo dos marcos registrados no pacote (README e fonte de navegação), do mais antigo ao atual."
+          >
+            <ol className="space-y-3">
+              {PLATFORM_HISTORY.map((entry) => (
+                <li key={`${entry.date}-${entry.text}`} className="flex gap-3">
+                  <span className="w-24 shrink-0 break-words text-xs font-bold leading-snug text-yellow-800 dark:text-calango">
+                    {entry.date}
+                  </span>
+                  <span className="min-w-0 break-words text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
+                    {entry.text}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </StatusSection>
+        </div>
+      </div>
+    </div>
+  );
+}

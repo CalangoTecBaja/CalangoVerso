@@ -1,270 +1,23 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
-import { BellRing, Flag, Pin, Plus, Trophy } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Flag, Pin, Plus } from 'lucide-react';
+import { useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
-  calendarItems, canCompleteTask, dependencyState, isTaskOverdue, nextDeadline,
-  subsystemColor, subsystemProgress, type CalendarItem, type CalendarItemKind,
+  calendarItems, canCompleteTask, dependencyState, isTaskOverdue,
+  type CalendarItem, type CalendarItemKind,
 } from '@/lib/schedule';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
-import { AskCaliButton } from '../cali/cali-shared';
 import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, PageHeader, Modal } from '../ui';
 import { Pill, StatCard, SubsystemDot, useNames } from './shared';
 
-// Dashboard: TODOS os indicadores são derivados dos registros existentes.
-// Nenhum percentual arbitrário é apresentado como dado real; quando há
-// percentual, ele é a razão explícita entre duas contagens exibidas.
-export function DashboardModule() {
-  const { data, currentUser, mode, selectedPrototypeId } = useHub();
-  const names = useNames();
-
-  const activeMembers = data.members.filter((m) => m.status === 'ativo');
-  const openTasks = data.tasks.filter((t) => t.status !== 'concluido');
-  // Atraso derivado da data (aberta + prazo passado), nunca status manual.
-  const overdueTasks = openTasks.filter((t) => isTaskOverdue(t));
-  const doneTasks = data.tasks.filter((t) => t.status === 'concluido');
-  const blockedTasks = openTasks.filter((t) => dependencyState(t, data.tasks).blocked);
-  const upcomingReminders = [...data.reminders]
-    .filter((r) => !r.is_done)
-    .sort((a, b) => a.due_at.localeCompare(b.due_at))
-    .slice(0, 4);
-  const myTasks = openTasks.filter((t) => currentUser && t.assignee_ids.includes(currentUser.id));
-  const lowStock = data.inventory_items.filter((i) => i.is_active && i.quantity <= i.min_quantity);
-  const nextEvents = [...data.events]
-    .filter((e) => new Date(e.starts_at).getTime() >= Date.now() - 86400000)
-    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
-    .slice(0, 5);
-  // Contagem regressiva derivada do próximo marco/competição cadastrado.
-  const deadline = nextDeadline(data.tasks, data.competitions);
-  const pinned = data.announcements.filter((a) => a.is_pinned);
-  const prototype = data.prototypes.find((p) => p.id === selectedPrototypeId)
-    ?? data.prototypes.find((p) => p.status.toLowerCase().includes('constru'))
-    ?? data.prototypes[0];
-
-  const tasksBySubsystem = useMemo(
-    () => subsystemProgress(data.subsystems, data.tasks).map((row) => ({
-      ...row,
-      members: activeMembers.filter((m) => m.subsystem_ids.includes(row.subsystem.id)).length,
-    })),
-    [data, activeMembers],
-  );
-
-  return (
-    <div>
-      <PageHeader
-        title="Dashboard"
-        status="completo"
-        description={`Visão geral da CalangoTec Baja${mode === 'demo' ? ' (dados de demonstração [DEMO])' : ''}. Indicadores calculados dos registros cadastrados.`}
-        actions={<AskCaliButton contextKind="geral" contextLabel="Dashboard"
-          question="O que está atrasado ou bloqueado na equipe?" />}
-      />
-      <div className={`${cardCls} mb-5 flex flex-wrap items-center gap-4 overflow-hidden p-0`}>
-        <Image src="/mascote-calangotec.png" alt="Mascote da CalangoTec" width={110} height={165} className="h-28 w-20 object-cover sm:h-32 sm:w-24" />
-        <div className="min-w-56 flex-1 py-4 pr-4">
-          <p className="font-display text-2xl font-bold uppercase tracking-wide">
-            Olá, {currentUser?.full_name.split(' ')[0]}. Bora acelerar?
-          </p>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            {prototype
-              ? <>Protótipo em foco: <strong className="text-neutral-800 dark:text-neutral-100">{prototype.name}</strong> — {prototype.status}.</>
-              : 'Nenhum protótipo cadastrado ainda.'}
-            {deadline && (
-              <> Próximo {deadline.kind === 'marco' ? 'marco' : 'prazo de competição'} em{' '}
-                <strong className="text-neutral-800 dark:text-neutral-100">{deadline.days} dia(s)</strong>{' '}
-                ({fmtDate(deadline.at)}).</>
-            )}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/inicio?aba=minhas-atividades" className={btnPrimary}>Minhas atividades ({myTasks.length})</Link>
-            <Link href="/projetos" className={btnGhost}>Abrir Kanban</Link>
-            <Link href="/oficina-e-estoque?aba=estoque" className={btnGhost}>Estoque</Link>
-          </div>
-        </div>
-      </div>
-
-      <section className={`${cardCls} mb-5 overflow-hidden p-0`} aria-label="Contagem regressiva do próximo prazo">
-        <div className="flex flex-wrap items-stretch">
-          <div className="flex min-w-52 flex-1 flex-col justify-center bg-calango px-5 py-4 text-black">
-            {deadline ? (
-              <>
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest">
-                  {deadline.kind === 'marco' ? <Flag size={13} /> : <Trophy size={13} />}
-                  {deadline.kind === 'marco' ? 'Próximo marco' : 'Próxima competição'}
-                  {mode === 'demo' ? ' · [DEMO]' : ''}
-                </p>
-                <p className="font-display text-6xl font-bold leading-none">
-                  {deadline.days}
-                  <span className="ml-2 text-2xl uppercase">{deadline.days === 1 ? 'dia' : 'dias'}</span>
-                </p>
-                <p className="mt-1 text-sm font-semibold">{deadline.title}</p>
-                <p className="text-xs font-medium">{fmtDate(deadline.at)} · derivado do registro cadastrado</p>
-              </>
-            ) : (
-              <>
-                <p className="text-[11px] font-bold uppercase tracking-widest">Próximo prazo</p>
-                <p className="font-display text-3xl font-bold uppercase leading-tight">Nenhum marco ou competição cadastrado</p>
-                <p className="text-xs font-medium">Cadastre um marco em Projetos ou uma competição para a contagem aparecer.</p>
-              </>
-            )}
-          </div>
-          <dl className="grid flex-[2] grid-cols-2 gap-px bg-neutral-200 dark:bg-carbon-800 sm:grid-cols-4">
-            {[
-              ['Tarefas', `${doneTasks.length}/${data.tasks.length} concluídas`],
-              ['Abertas', String(openTasks.length)],
-              ['Em atraso', String(overdueTasks.length)],
-              ['Bloqueadas', `${blockedTasks.length} por dependência`],
-            ].map(([label, value]) => (
-              <div key={label} className="bg-white px-4 py-4 dark:bg-carbon-850">
-                <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">{label}</dt>
-                <dd className={`mt-1 font-display text-3xl font-bold leading-none ${label === 'Em atraso' && overdueTasks.length > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </section>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Membros ativos" value={activeMembers.length} hint={`${data.members.filter((m) => m.status === 'pendente').length} cadastro(s) pendente(s)`} href="/equipe?aba=membros" />
-        <StatCard label="Tarefas abertas" value={openTasks.length} hint={`${overdueTasks.length} em atraso · ${doneTasks.length} concluída(s) no total`} href="/projetos" />
-        <StatCard label="Itens em estoque" value={data.inventory_items.filter((i) => i.is_active).length} hint={`${lowStock.length} no/abaixo do mínimo`} href="/oficina-e-estoque?aba=estoque" />
-        <StatCard label="Subsistemas" value={data.subsystems.filter((s) => s.is_active).length} hint="Sete times, um carro" href="/subsistemas" />
-      </div>
-
-      <div className="mt-5 grid gap-5 lg:grid-cols-2">
-        <section className={`${cardCls} p-4`}>
-          <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">Subsistemas</h2>
-          <ul className="space-y-3">
-            {tasksBySubsystem.map(({ subsystem, total, done, overdue, blocked, ratio, members }) => (
-              <li key={subsystem.id}>
-                <div className="flex items-baseline justify-between gap-2 text-sm">
-                  <Link href={`/subsistemas/${subsystem.id}`} className="flex items-center gap-2 font-semibold hover:text-calango-dark dark:hover:text-calango">
-                    <SubsystemDot subsystemId={subsystem.id} size={11} />
-                    {subsystem.name}
-                  </Link>
-                  <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                    {members} membro(s) · {done}/{total} concluída(s)
-                    {overdue > 0 ? ` · ${overdue} em atraso` : ''}
-                    {blocked > 0 ? ` · ${blocked} bloqueada(s)` : ''}
-                  </span>
-                </div>
-                <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800" role="img"
-                  aria-label={total ? `${done} de ${total} tarefas concluídas` : 'Sem tarefas'}>
-                  <div className="h-full" style={{ backgroundColor: subsystemColor(subsystem), width: `${ratio * 100}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-xs text-neutral-400">
-            Barra na cor fixa do subsistema = tarefas concluídas ÷ tarefas cadastradas dele.
-          </p>
-        </section>
-
-        <div className="space-y-5">
-          <section className={`${cardCls} p-4`}>
-            <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">Próximos eventos</h2>
-            {nextEvents.length === 0 ? (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">Nenhum evento futuro cadastrado.</p>
-            ) : (
-              <ul className="space-y-2.5">
-                {nextEvents.map((e) => (
-                  <li key={e.id} className="flex items-start justify-between gap-3 text-sm">
-                    <span>
-                      <span className="font-semibold">{e.title}</span>
-                      <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-                        {e.category}{e.location ? ` · ${e.location}` : ''}
-                      </span>
-                    </span>
-                    <Pill tone="yellow">{fmtDateTime(e.starts_at)}</Pill>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Link href="/inicio?aba=calendario" className="mt-3 inline-block text-sm font-bold text-calango-dark hover:underline dark:text-calango">
-              Abrir calendário
-            </Link>
-          </section>
-
-          <section className={`${cardCls} p-4`}>
-            <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">Atenção</h2>
-            <ul className="space-y-2 text-sm">
-              {overdueTasks.slice(0, 4).map((t) => (
-                <li key={t.id} className="flex items-start justify-between gap-3">
-                  <span className="flex items-center gap-1.5">
-                    <SubsystemDot subsystemId={t.subsystem_id} />
-                    <Pill tone="red">Em atraso</Pill> <span className="font-medium">{t.title}</span>
-                  </span>
-                  <span className="shrink-0 text-xs text-neutral-500">{fmtDate(t.due_at)}</span>
-                </li>
-              ))}
-              {lowStock.slice(0, 4).map((i) => (
-                <li key={i.id} className="flex items-start justify-between gap-3">
-                  <span><Pill tone="yellow">Estoque</Pill> <span className="font-medium">{i.name}</span></span>
-                  <span className="shrink-0 text-xs text-neutral-500">{i.quantity}/{i.min_quantity} {i.unit} · {i.location}</span>
-                </li>
-              ))}
-              {overdueTasks.length === 0 && lowStock.length === 0 && (
-                <li className="text-neutral-500 dark:text-neutral-400">Nada em atraso nem abaixo do mínimo. Pista livre.</li>
-              )}
-            </ul>
-          </section>
-
-          <section className={`${cardCls} p-4`}>
-            <h2 className="mb-3 flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
-              <BellRing size={18} className="text-calango-dark dark:text-calango" /> Próximos lembretes
-            </h2>
-            {upcomingReminders.length === 0 ? (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">Nenhum lembrete pendente.</p>
-            ) : (
-              <ul className="space-y-2.5">
-                {upcomingReminders.map((r) => {
-                  const late = new Date(r.due_at).getTime() < Date.now();
-                  return (
-                    <li key={r.id} className="flex items-start justify-between gap-3 text-sm">
-                      <span>
-                        <span className="font-semibold">{r.title}</span>
-                        <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-                          {names.member(r.assignee_id)}
-                        </span>
-                      </span>
-                      <Pill tone={late ? 'red' : 'yellow'}>
-                        {late ? 'Em atraso · ' : ''}{fmtDateTime(r.due_at)}
-                      </Pill>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <Link href="/inicio?aba=lembretes" className="mt-3 inline-block text-sm font-bold text-calango-dark hover:underline dark:text-calango">
-              Abrir lembretes
-            </Link>
-          </section>
-
-          {pinned.length > 0 && (
-            <section className={`${cardCls} border-calango/60 p-4`}>
-              <h2 className="mb-2 flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
-                <Pin size={18} className="text-calango-dark dark:text-calango" /> Comunicado fixado
-              </h2>
-              {pinned.slice(0, 2).map((a) => (
-                <div key={a.id} className="mb-2 last:mb-0">
-                  <p className="font-semibold">{a.title}</p>
-                  <p className="text-sm text-neutral-500 dark:text-neutral-400">{a.body}</p>
-                  <p className="mt-1 text-xs text-neutral-400">{names.member(a.author_id)} · {fmtDateTime(a.created_at)}</p>
-                </div>
-              ))}
-            </section>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
+// Dashboard inteligente (spec §§13–14) mora em inicio-dashboard.tsx, com a
+// derivação pura em lib/dashboard.ts. Re-exportado aqui para preservar o
+// import da página do Início e dos demais consumidores deste módulo.
+export { DashboardModule } from './inicio-dashboard';
 
 export function ComunicadosModule() {
   const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
@@ -300,7 +53,7 @@ export function ComunicadosModule() {
             <article key={a.id} className={`${cardCls} p-4 ${a.is_pinned ? 'border-calango/60' : ''}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase tracking-wide">
-                  {a.is_pinned && <Pin size={18} className="text-calango-dark dark:text-calango" />}
+                  {a.is_pinned && <Pin size={18} className="text-yellow-800 dark:text-calango" />}
                   {a.title}
                 </h2>
                 <div className="flex gap-1.5">
@@ -313,11 +66,11 @@ export function ComunicadosModule() {
                 <span>{names.member(a.author_id)} · {fmtDateTime(a.created_at)}</span>
                 {canManage && (
                   <span className="flex gap-2">
-                    <button type="button" className="font-semibold hover:text-calango-dark dark:hover:text-calango"
+                    <button type="button" className="font-semibold hover:text-yellow-800 dark:hover:text-calango"
                       onClick={() => void updateRecord('announcements', a.id, { is_pinned: !a.is_pinned })}>
                       {a.is_pinned ? 'Desafixar' : 'Fixar'}
                     </button>
-                    <button type="button" className="font-semibold text-red-500 hover:underline"
+                    <button type="button" className="font-semibold text-red-600 dark:text-red-400 hover:underline"
                       onClick={async () => { if (await removeRecord('announcements', a.id)) toast('Comunicado excluído.'); }}>
                       Excluir
                     </button>
@@ -504,7 +257,7 @@ export function CalendarioModule() {
                       ? 'border-calango bg-calango/10'
                       : 'border-neutral-200 dark:border-carbon-800'
                 }`}>
-                  {dayNum && <span className={`text-xs font-bold ${isToday ? 'text-calango-dark dark:text-calango' : ''}`}>{dayNum}</span>}
+                  {dayNum && <span className={`text-xs font-bold ${isToday ? 'text-yellow-800 dark:text-calango' : ''}`}>{dayNum}</span>}
                   {dayItems.map(chip)}
                 </div>
               );
@@ -530,7 +283,7 @@ export function CalendarioModule() {
                     {item.kind === 'evento' ? (
                       <span>{item.title}</span>
                     ) : (
-                      <Link href={item.href} className="hover:text-calango-dark hover:underline dark:hover:text-calango">
+                      <Link href={item.href} className="hover:text-yellow-800 hover:underline dark:hover:text-calango">
                         {item.title}
                       </Link>
                     )}
@@ -543,7 +296,7 @@ export function CalendarioModule() {
                   </p>
                   {item.description && <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">{item.description}</p>}
                   {item.kind === 'evento' && canManage && (
-                    <button type="button" className="mt-1 text-xs font-semibold text-red-500 hover:underline"
+                    <button type="button" className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
                       onClick={async () => { if (await removeRecord('events', item.id)) toast('Evento excluído.'); }}>
                       Excluir
                     </button>

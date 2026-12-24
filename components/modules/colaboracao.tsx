@@ -235,7 +235,7 @@ export function IdeiasModule() {
                 href={googleForm.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-sm font-bold text-calango-dark underline-offset-2 hover:underline dark:text-calango"
+                className="inline-flex items-center gap-1 text-sm font-bold text-yellow-800 underline-offset-2 hover:underline dark:text-calango"
               >
                 abrir em nova janela <ExternalLink size={14} aria-hidden />
               </a>
@@ -323,7 +323,7 @@ export function IdeiasModule() {
                   <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                 </div>
                 <h3 className="mt-2 flex items-start gap-2 font-display text-xl font-bold uppercase leading-tight tracking-wide">
-                  <Lightbulb size={18} className="mt-0.5 shrink-0 text-calango-dark dark:text-calango" />
+                  <Lightbulb size={18} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
                   {idea.title}
                 </h3>
                 {idea.description && (
@@ -371,7 +371,7 @@ export function IdeiasModule() {
                     <button
                       type="button"
                       onClick={() => openAdopt(idea)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-calango-dark transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black"
                     >
                       <HandHeart size={15} /> Adotar ideia
                     </button>

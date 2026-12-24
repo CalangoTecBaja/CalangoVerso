@@ -105,10 +105,12 @@ await check('0018: get_member_sensitive loga antes de devolver, sem revogar sele
   assert.ok(!/revoke select on public\.member_(personal|health)/.test(mig));
 });
 
-await check('baseline: cabeçalho 0001-0018 e anexo verbatim da 0018', () => {
-  has(baseline, 'Consolidação ORDENADA das migrations 0001-0018');
+await check('baseline: cabeçalho 0001-0019 e anexos verbatim 0018+0019', async () => {
+  has(baseline, 'Consolidação ORDENADA das migrations 0001-0019');
   has(baseline, '-- ===== 0018_seguranca_rls.sql =====');
-  assert.ok(baseline.endsWith(mig), 'baseline deve terminar com a 0018 verbatim');
+  const mig19 = read('supabase/migrations/0019_cad_unidade.sql');
+  assert.ok(baseline.includes(mig), 'baseline deve conter a 0018 verbatim');
+  assert.ok(baseline.endsWith(mig19), 'baseline deve terminar com a 0019 verbatim');
 });
 
 await check('cabeçalhos: CSP/HSTS/XFO/nosniff/referrer/permissions, sem powered-by', async () => {
