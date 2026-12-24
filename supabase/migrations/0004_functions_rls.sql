@@ -199,11 +199,13 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_row jsonb := to_jsonb(case when tg_op = 'DELETE' then old else new end);
 begin
   insert into public.audit_logs (actor_id, table_name, record_id, action, details)
   values (
     auth.uid(), tg_table_name,
-    coalesce((case when tg_op = 'DELETE' then old.id else new.id end)::text, null),
+    coalesce(v_row ->> 'id', v_row ->> 'user_id'),
     tg_op, null
   );
   return coalesce(new, old);
