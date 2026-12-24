@@ -427,10 +427,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
       setCurrentUserId(uidAuth);
       if (!uidAuth) { setData(EMPTY); setPendingRegistrations([]); setLoading(false); return; }
 
-      const { data: pendingRows } = await supabase
+      const { data: pendingRows, error: pendingError } = await supabase
         .from('pending_registrations')
         .select('id, full_name, email, created_at')
         .order('created_at');
+      if (pendingError) {
+        // Não silencia: fila vazia por erro de leitura precisa aparecer.
+        setLoadError(`Fila de cadastros pendentes: ${pendingError.message}`);
+      }
       setPendingRegistrations((pendingRows ?? []) as PendingRegistration[]);
 
       const next: HubData = { ...EMPTY };
@@ -470,7 +474,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         }),
       );
       setData(normalizeData(next));
-      setLoadError(null);
+      if (!pendingError) setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
     } finally {
