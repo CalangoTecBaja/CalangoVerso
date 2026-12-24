@@ -208,7 +208,8 @@ export function ModeloCadModule() {
     let cancelled = false;
     void supabase.storage
       .from(previewVersion.bucket)
-      .createSignedUrl(previewVersion.storagePath, 60 * 60)
+      // URL assinada curta (0018): prévia 15 min (era 1h); download 5 min.
+      .createSignedUrl(previewVersion.storagePath, 15 * 60)
       .then(({ data: signed, error }) => {
         if (cancelled) return;
         if (error || !signed?.signedUrl) {
@@ -290,7 +291,7 @@ export function ModeloCadModule() {
     }
     const { data: signed, error } = await supabase.storage
       .from(version.bucket)
-      .createSignedUrl(version.storagePath, 60 * 60, { download: version.name });
+      .createSignedUrl(version.storagePath, 300, { download: version.name });
     if (error || !signed?.signedUrl) {
       toast(`Não foi possível gerar o download: ${error?.message ?? 'sem URL assinada'}`, 'erro');
       return;

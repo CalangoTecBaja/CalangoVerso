@@ -1,18 +1,37 @@
 import { NextResponse } from 'next/server';
-import { CALI_LIMITS } from '@/lib/cali';
-import { guardCaliRoute } from '@/lib/cali-api-guard';
+import { sanitizeExternalQuery } from '@/lib/cali';
+import { guardCaliRoute, readJsonBody } from '@/lib/cali-api-guard';
+import { parseCaliChatRequest } from '@/lib/cali-contract';
 import {
-  fallbackConfigs, providerConfig, streamChat, type ChatMessage,
+  buildCaliChatContext, checkCaliLimits, loadCaliSettings,
+  recordCaliAudit, recordCaliUsage,
+} from '@/lib/cali-context-server';
+import {
+  externalSearch, externalSearchConfig, fallbackConfigs, providerConfig,
+  streamChat, type ExternalResult, type ProviderConfig, type ProviderUsage,
+  type StreamEvent,
 } from '@/lib/cali-server';
 
-// Chat com provedor real (streaming). O cliente envia a pergunta e o
-// contexto já filtrado pelas ferramentas/permissões (lib/cali.ts); o
-// servidor verifica sessão+ai.use (com Supabase), aplica rate limit e
-// transmite o texto do provedor. Sem provedor: 409 modo local declarado —
-// a UI responde deterministicamente, nunca fingindo LLM.
+// Chat com provedor real (streaming de texto). Fronteira de confiança
+// P0 §4+§6: o cliente envia só {conversationId?, question, specialty,
+// contextRefs?, attachmentText?, externalSearch?} (Zod estrito —
+// messages/role/system são rejeitados). O servidor constrói o system
+// prompt, lê histórico/memórias e executa as ferramentas internas com a
+// RLS de quem pergunta; conteúdo recuperado vai como dado delimitado.
+// Uso/auditoria são gravados aqui. Sem provedor: 409 modo local declarado.
 export async function POST(request: Request) {
-  const guard = await guardCaliRoute(request, 'ai.use');
+  const guard = await guardCaliRoute(request, {
+    route: 'chat', permissions: ['ai.use'], perMinute: 20,
+  });
   if (!guard.ok) return guard.response;
+
+  const json = await readJsonBody(request);
+  if (!json.ok) return json.response;
+  const parsed = parseCaliChatRequest(json.body);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+  const input = parsed.value;
 
   const cfg = providerConfig();
   if (!cfg) {
@@ -22,56 +41,171 @@ export async function POST(request: Request) {
     }, { status: 409 });
   }
 
-  let body: { messages?: ChatMessage[] };
-  try {
-    body = await request.json() as { messages?: ChatMessage[] };
-  } catch {
-    return NextResponse.json({ error: 'JSON inválido.' }, { status: 400 });
+  const settings = await loadCaliSettings(guard.supabase);
+  const limits = await checkCaliLimits({
+    supabase: guard.supabase, userId: guard.userId, settings,
+    countDaily: true,
+  });
+  if (!limits.ok) {
+    return NextResponse.json(
+      { error: limits.error, mode: 'local' }, { status: limits.status });
   }
-  const messages = (body.messages ?? [])
-    .filter((m) => ['system', 'user', 'assistant'].includes(m.role)
-      && typeof m.content === 'string')
-    .slice(-12)
-    .map((m) => ({
-      role: m.role,
-      content: m.content.slice(0, CALI_LIMITS.maxContextCharsToProvider),
-    }));
-  if (!messages.length) {
-    return NextResponse.json({ error: 'Sem mensagens.' }, { status: 400 });
+
+  // Pesquisa externa embutida: permissão + ai_settings + config do
+  // servidor, tudo conferido aqui (o cliente só pede o booleano).
+  let externalResults: ExternalResult[] | undefined;
+  let externalNote = '';
+  if (input.externalSearch) {
+    if (!guard.supabase
+      || !(await guard.hasPermission('ai.use_external_search'))) {
+      return NextResponse.json({
+        error: 'Sem ai.use_external_search para pesquisa externa.',
+      }, { status: 403 });
+    }
+    if (!settings.external_search_enabled) {
+      return NextResponse.json({
+        error: 'Pesquisa externa desligada nas configurações do CalangoGPT '
+          + '(ai_settings.external_search_enabled).',
+      }, { status: 403 });
+    }
+    if (!externalSearchConfig()) {
+      return NextResponse.json({
+        error: 'Pesquisa externa indisponível: sem provedor de busca '
+          + 'configurado no servidor.',
+      }, { status: 409 });
+    }
+    try {
+      externalResults = await externalSearch(
+        sanitizeExternalQuery(input.question));
+    } catch (err) {
+      console.error('[cali] busca externa no chat falhou:', err);
+      externalNote = '\n\n> Pesquisa externa indisponível nesta resposta '
+        + '(falha registrada no servidor); respondi com os registros internos.';
+    }
+  }
+
+  const context = await buildCaliChatContext({
+    supabase: guard.supabase,
+    userId: guard.userId,
+    hasPermission: guard.hasPermission,
+    request: input,
+    externalResults,
+  });
+  if ('error' in context) {
+    return NextResponse.json(
+      { error: context.error }, { status: context.status });
+  }
+
+  // Fallback só ANTES do primeiro delta: tentamos cada provedor autorizado
+  // até o primeiro texto; depois disso, erro encerra a resposta declarando
+  // a interrupção (nunca mistura dois provedores na mesma resposta).
+  // Como o primeiro delta é aguardado antes de responder, os headers
+  // refletem o provedor/modelo REAIS que responderam.
+  const configs = [cfg, ...fallbackConfigs()];
+  let chosen: ProviderConfig | null = null;
+  let iterator: AsyncIterator<StreamEvent> | null = null;
+  let firstDelta = '';
+  let usage: ProviderUsage = { inputTokens: null, outputTokens: null };
+  let lastError: unknown = null;
+
+  for (const config of configs) {
+    try {
+      const it = streamChat(config, context.messages, request.signal)
+        [Symbol.asyncIterator]();
+      for (;;) {
+        const next = await it.next();
+        if (next.done) break;
+        if (next.value.usage) usage = next.value.usage;
+        if (next.value.delta) {
+          chosen = config;
+          iterator = it;
+          firstDelta = next.value.delta;
+          break;
+        }
+      }
+      if (chosen) break;
+      lastError = new Error(`Provedor ${config.slug} não retornou texto.`);
+    } catch (err) {
+      lastError = err;
+      console.error(
+        `[cali] chat: provedor ${config.slug} falhou antes do 1º delta:`, err);
+    }
+  }
+
+  if (!chosen || !iterator) {
+    await recordCaliAudit(guard.supabase, guard.userId,
+      'consulta_provedor_falhou', context.toolsUsed.join(',') || 'nenhuma',
+      `Especialidade ${context.specialtyUsed}; nenhum provedor autorizado `
+      + 'respondeu (detalhe no log do servidor).');
+    void lastError;
+    return NextResponse.json({
+      error: 'Provedor indisponível no momento. Respondi em modo local '
+        + 'com as ferramentas internas.',
+      mode: 'local',
+    }, { status: 502 });
   }
 
   const encoder = new TextEncoder();
-  const configs = [cfg, ...fallbackConfigs()];
+  const provider = chosen;
+  const streamIterator = iterator;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let lastError: unknown = null;
-      for (const config of configs) {
-        try {
-          let sent = false;
-          for await (const delta of streamChat(
-            config, messages, request.signal,
-          )) {
-            sent = true;
-            controller.enqueue(encoder.encode(delta));
+      let interrupted = false;
+      try {
+        controller.enqueue(encoder.encode(firstDelta));
+        for (;;) {
+          const next = await streamIterator.next();
+          if (next.done) break;
+          if (next.value.usage) usage = next.value.usage;
+          if (next.value.delta) {
+            controller.enqueue(encoder.encode(next.value.delta));
           }
-          if (sent) { controller.close(); return; }
-          lastError = new Error(`Provedor ${config.slug} não retornou texto.`);
-        } catch (err) {
-          lastError = err;
-          // Fallback só entre autorizados e só antes de enviar texto.
         }
+      } catch (err) {
+        interrupted = true;
+        console.error(
+          `[cali] chat: provedor ${provider.slug} interrompeu após delta:`, err);
+        controller.enqueue(encoder.encode(
+          '\n\n> [CalangoGPT] O provedor interrompeu a resposta no meio; '
+          + 'o texto acima pode estar incompleto. Sem fallback após o '
+          + 'primeiro trecho, para não misturar provedores.'));
       }
-      controller.enqueue(encoder.encode(
-        `\n\n[CalangoGPT] Provedor indisponível: ${lastError instanceof Error ? lastError.message : 'erro desconhecido'} `
-        + 'Use o modo local ou tente de novo.'));
+      if (externalResults?.length) {
+        controller.enqueue(encoder.encode(
+          '\n\n### Fontes externas\n' + externalResults
+            .map((r) => `- [${r.title}](${r.url}) — ${r.snippet}`)
+            .join('\n')));
+      }
+      if (externalNote) controller.enqueue(encoder.encode(externalNote));
+      await recordCaliUsage(guard.supabase, guard.userId, {
+        mode: 'provedor',
+        provider: provider.slug,
+        model: provider.model,
+        usage,
+        inputPricePerMillion: provider.inputPricePerMillion,
+        outputPricePerMillion: provider.outputPricePerMillion,
+        action: interrupted
+          ? 'consulta_provedor_interrompida' : 'consulta_provedor',
+        tool: context.toolsUsed.join(',') || 'nenhuma',
+        detail: `Especialidade ${context.specialtyUsed}; ferramentas `
+          + `${context.toolsUsed.join(', ') || 'nenhuma'}`
+          + `${context.deniedTools.length
+            ? `; negadas: ${context.deniedTools.join(', ')}` : ''}`
+          + `${externalResults ? '; com pesquisa externa' : ''}`
+          + `${context.internalContextIncluded
+            ? '' : '; sem contexto interno'}`,
+      });
       controller.close();
     },
   });
+
   return new Response(stream, {
     headers: {
       'content-type': 'text/plain; charset=utf-8',
-      'x-cali-provider': cfg.slug,
-      'x-cali-model': cfg.model,
+      'x-cali-provider': provider.slug,
+      'x-cali-model': provider.model,
+      'x-cali-rate-limit': guard.rateLimitMode,
+      'x-cali-usage-recorded': guard.supabase ? 'servidor' : 'demo-sem-banco',
       'cache-control': 'no-store',
     },
   });

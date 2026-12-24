@@ -5,12 +5,36 @@ import { NextResponse, type NextRequest } from 'next/server';
 // a entrada é por seleção de perfil demo, guardada no cliente e declarada como
 // NÃO sendo login real. Com Supabase, o middleware renova a sessão e protege
 // as rotas internas; a autorização fina é RLS + server actions.
+//
+// Fail-fast (0018): produção (VERCEL_ENV=production ou
+// NODE_ENV=production) sem credenciais Supabase responde 503 explícito
+// — nunca demo público. Demo em build de produção só com opt-in
+// NEXT_PUBLIC_ALLOW_DEMO=true (preview de homologação declarado).
 const PUBLIC_PATHS = ['/login', '/cadastro', '/recuperar-senha', '/auth/callback'];
 
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anonKey) return NextResponse.next();
+  if (!url || !anonKey) {
+    const isProduction = process.env.VERCEL_ENV === 'production'
+      || process.env.NODE_ENV === 'production';
+    if (isProduction && process.env.NEXT_PUBLIC_ALLOW_DEMO !== 'true') {
+      return new NextResponse(
+        'Calangoverso indisponível: configuração do Supabase ausente '
+        + 'neste ambiente de produção (NEXT_PUBLIC_SUPABASE_URL / '
+        + 'NEXT_PUBLIC_SUPABASE_ANON_KEY). Modo demonstração não é '
+        + 'servido em produção.',
+        {
+          status: 503,
+          headers: {
+            'content-type': 'text/plain; charset=utf-8',
+            'cache-control': 'no-store',
+          },
+        },
+      );
+    }
+    return NextResponse.next();
+  }
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(url, anonKey, {

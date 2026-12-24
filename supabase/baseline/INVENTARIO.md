@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 13 (0001_core.sql … 0013_cali.sql)
+Migrations: 18 (0001_core.sql … 0018_seguranca_rls.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 69 | 69 | idêntico |
-| policies | 120 | 120 | idêntico |
-| funcoes | 36 | 36 | idêntico |
-| triggers | 36 | 36 | idêntico |
-| indices | 57 | 57 | idêntico |
-| rls | 72 | 72 | idêntico |
+| tabelas | 71 | 71 | idêntico |
+| policies | 139 | 139 | idêntico |
+| funcoes | 50 | 50 | idêntico |
+| triggers | 40 | 40 | idêntico |
+| indices | 58 | 58 | idêntico |
+| rls | 74 | 74 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

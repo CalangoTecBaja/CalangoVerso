@@ -199,7 +199,10 @@ check('legacyHref de cada aba bate com o redirect (e vice-versa)', () => {
 
 check('next.config.js espelha LEGACY_REDIRECTS sem divergir (incl. has)', () => {
   const config = readFileSync(join(root, 'next.config.js'), 'utf8');
-  const lines = config.split('\n').filter((l) => l.includes("source: '"));
+  // Só linhas de redirect (com destination): headers() da 0018 também
+  // usa source, mas não é redirect.
+  const lines = config.split('\n')
+    .filter((l) => l.includes("source: '") && l.includes('destination:'));
   assert.equal(lines.length, LEGACY_REDIRECTS.length);
   LEGACY_REDIRECTS.forEach((entry, i) => {
     const line = lines[i];

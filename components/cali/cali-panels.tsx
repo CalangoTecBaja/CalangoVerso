@@ -9,7 +9,8 @@ import { useMemo, useState } from 'react';
 import {
   DRAFT_KINDS, PENDING_SOURCES, READ_TOOLS, SPECIALTIES, WRITE_TOOLS,
   buildKnowledgeIndex, caliActor, canApproveMemory, cosineSimilarity,
-  generateBriefing, generateDraft, searchChunks, validateMemoryProposal,
+  generateBriefing, generateDraft, searchChunks, summarizeUsageCost,
+  validateMemoryProposal,
   type BriefingScope, type DraftKind,
 } from '@/lib/cali';
 import { fmtDate } from '@/lib/format';
@@ -354,20 +355,46 @@ export function CaliKnowledgePanel() {
         + 'configurado no servidor. A busca textual acima continua valendo.');
       return;
     }
+    // Fronteira de confiança: o cliente envia só a consulta + ids dos
+    // trechos GRAVADOS; o servidor carrega o texto de ai_knowledge_chunks
+    // com a RLS de quem busca. Trecho derivado não gravado não é embeddado.
+    const persisted = data.ai_knowledge_chunks.slice(0, 40);
+    if (!persisted.length) {
+      setSemantic('Busca semântica precisa do retrato gravado: reindexe a '
+        + 'base (ai.manage_knowledge) para gravar os trechos; o servidor só '
+        + 'embedda trecho autorizado carregado do banco. A busca textual '
+        + 'acima continua valendo.');
+      return;
+    }
     try {
-      const texts = [query, ...chunks.slice(0, 40).map((c) => c.content)];
       const res = await fetch('/api/cali/embeddings', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ texts }),
+        body: JSON.stringify({
+          query, chunkIds: persisted.map((c) => c.id),
+        }),
       });
-      const json = await res.json() as { embeddings?: number[][]; error?: string };
-      if (!res.ok || !json.embeddings) throw new Error(json.error ?? 'embeddings falharam');
-      const [queryVector, ...vectors] = json.embeddings;
-      const ranked = chunks.slice(0, 40)
-        .map((chunk, i) => ({ chunk, score: cosineSimilarity(queryVector, vectors[i] ?? []) }))
+      const json = await res.json() as {
+        queryEmbedding?: number[];
+        embeddings?: { chunkId: string; embedding: number[] }[];
+        missingChunkIds?: string[];
+        error?: string;
+      };
+      if (!res.ok || !json.queryEmbedding || !json.embeddings) {
+        throw new Error(json.error ?? 'embeddings falharam');
+      }
+      const byId = new Map(persisted.map((c) => [c.id, c]));
+      const ranked = json.embeddings
+        .filter((e) => byId.has(e.chunkId))
+        .map((e) => ({
+          chunk: byId.get(e.chunkId)!,
+          score: cosineSimilarity(json.queryEmbedding!, e.embedding),
+        }))
         .sort((a, b) => b.score - a.score).slice(0, 5);
       setSemantic(ranked.map((r) =>
-        `- ${r.chunk.title} (${r.chunk.section ?? ''}) — similaridade ${r.score.toFixed(3)}`).join('\n'));
+        `- ${r.chunk.title} (${r.chunk.section ?? ''}) — similaridade ${r.score.toFixed(3)}`).join('\n')
+        + (json.missingChunkIds?.length
+          ? `\n(${json.missingChunkIds.length} trecho(s) sem acesso não foram embeddados.)`
+          : ''));
     } catch (err) {
       setSemantic(`Busca semântica falhou: ${err instanceof Error ? err.message : 'erro'}`);
     }
@@ -450,9 +477,8 @@ export function CaliControlPanel() {
   const usage = data.ai_usage_records;
   const localCount = usage.filter((u) => u.mode === 'local').length;
   const providerCount = usage.filter((u) => u.mode === 'provedor').length;
-  const estimated = usage.reduce(
-    (acc, u) => acc + (u.estimated_cost_usd ?? 0), 0);
-  const hasEstimate = usage.some((u) => u.estimated_cost_usd != null);
+  // Custo desconhecido (provedor sem preço/tokens) nunca soma como US$ 0.
+  const costSummary = summarizeUsageCost(usage);
   const failures = data.ai_audit_logs.filter((a) => /falh|erro/.test(a.action));
   const pendingMemories = data.ai_memories.filter((m) => m.status === 'pendente').length;
 
@@ -514,8 +540,8 @@ export function CaliControlPanel() {
             <div><dt className="text-neutral-500">Respostas locais</dt><dd className="font-display text-2xl font-bold">{localCount}</dd></div>
             <div><dt className="text-neutral-500">Respostas de provedor</dt><dd className="font-display text-2xl font-bold">{providerCount}</dd></div>
             <div><dt className="text-neutral-500">Custo estimado (rotulado)</dt>
-              <dd className="font-display text-2xl font-bold">
-                {hasEstimate ? `US$ ${estimated.toFixed(4)}` : 'sem preço configurado'}
+              <dd className="font-display text-lg font-bold">
+                {costSummary.label}
               </dd></div>
             <div><dt className="text-neutral-500">Memórias pendentes</dt><dd className="font-display text-2xl font-bold">{pendingMemories}</dd></div>
             <div><dt className="text-neutral-500">Trechos indexados (retrato)</dt><dd className="font-display text-2xl font-bold">{data.ai_knowledge_chunks.length}</dd></div>

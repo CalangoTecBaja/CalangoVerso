@@ -1,7 +1,57 @@
 /** @type {import('next').NextConfig} */
+
+// Cabeçalhos de segurança (0018). CSP sem nonce, declarado: nonce via
+// middleware forçaria renderização dinâmica em todas as rotas (perde o
+// estático) e o Next injeta scripts inline próprios (payload RSC), que
+// hash do script de tema/SW (app/layout.tsx) não cobre — por isso
+// script-src mantém 'unsafe-inline' (e 'unsafe-eval' só em dev, para o
+// HMR; 'wasm-unsafe-eval' é do decoder meshopt do viewer CAD). O resto
+// é fechado: frame-ancestors 'none', object-src 'none', base-uri e
+// form-action 'self'. frame-src libera só os embeds Google do RIC
+// (formulários/docs/drive); connect-src libera Supabase (REST/Auth/
+// Storage/Realtime) e blob: (GLB local do viewer CAD); img-src https:
+// porque photo_url de membro pode ser URL externa colada pela equipe.
+const isProd = process.env.NODE_ENV === 'production';
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isProd ? '' : " 'unsafe-eval'"}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co",
+  "media-src 'self' blob: https://*.supabase.co",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "frame-src https://docs.google.com https://drive.google.com",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  ...(isProd ? ['upgrade-insecure-requests'] : []),
+].join('; ');
+
+const securityHeaders = [
+  { key: 'Content-Security-Policy', value: contentSecurityPolicy },
+  // HSTS só em produção (dev local é http; max-age em localhost grudaria).
+  ...(isProd
+    ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }]
+    : []),
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  {
+    key: 'Permissions-Policy',
+    value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  },
+];
+
 const nextConfig = {
   images: { remotePatterns: [{ hostname: '**.supabase.co', protocol: 'https' }] },
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }];
+  },
   // Otimização de GLB no navegador (@gltf-transform, lib/cad-optimize.ts):
   // o pacote traz NodeIO com node:fs/node:path, que nunca roda no cliente
   // (usamos WebIO). Fallback vazio só no bundle do navegador.

@@ -48,7 +48,10 @@ export function MembroPerfilModule({ id, voltar }: {
   id: string;
   voltar: string | null;
 }) {
-  const { data, currentUser, addRecord, updateRecord, logSensitiveAccess, toast } = useHub();
+  const {
+    data, currentUser, addRecord, updateRecord, logSensitiveAccess,
+    loadSensitiveCollections, toast,
+  } = useHub();
   const derived = useMemberDerived();
   const names = useNames();
   const [tab, setTab] = useState<ProfileTab>('visao-geral');
@@ -76,21 +79,45 @@ export function MembroPerfilModule({ id, voltar }: {
   const emergencyContacts = member ? derived.emergencyOf(member) : [];
   const detail = member ? derived.detailOf(member) : null;
 
-  // Consulta a categoria sensível de outra pessoa é auditada (uma vez por
-  // abertura da aba nesta visita; sem gravar valor algum).
+  // Sensível sob demanda (0018): abrir a aba busca só aquela categoria
+  // daquele membro; para terceiro, a store grava o log de consulta
+  // ANTES de revelar (uma vez por aba nesta visita). A carga inicial
+  // traz só a própria linha — perfil de terceiro não vem no login.
   useEffect(() => {
-    if (!member || isSelf) return;
+    if (!member) return;
     const category = tab === 'dados-pessoais' ? 'dados_pessoais'
       : tab === 'saude' ? 'saude'
         : tab === 'emergencia' ? 'emergencia' : null;
     if (!category || !canView(category) || loggedTabs.current.has(tab)) return;
     loggedTabs.current.add(tab);
-    void logSensitiveAccess({
-      targetMemberId: member.id, category, action: 'consulta',
-      purpose: 'Consulta no perfil do membro',
+    void loadSensitiveCollections({
+      targetMemberId: member.id, categories: [category],
+    }).then((ok) => {
+      if (!ok) loggedTabs.current.delete(tab); // permite tentar de novo
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, member?.id]);
+
+  // Logs de acesso também são preguiçosos: só na aba Histórico, para a
+  // própria pessoa ou quem tem members.view_access_logs.
+  useEffect(() => {
+    if (!member || tab !== 'historico') return;
+    if (!isSelf && !can(currentUser, 'members.view_access_logs')) return;
+    void loadSensitiveCollections({
+      targetMemberId: member.id, categories: [], includeAccessLogs: true,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, member?.id]);
+
+  // Formulário de edição lê os valores atuais das coleções: carrega o
+  // alvo (com log de consulta por categoria) antes de abrir, senão o
+  // formulário abriria vazio e salvaria por cima do cadastro real.
+  const openEditing = async () => {
+    if (!member) return;
+    if (await loadSensitiveCollections({ targetMemberId: member.id })) {
+      setEditing(true);
+    }
+  };
 
   const projects = useMemo(() => {
     if (!member) return [];
@@ -218,7 +245,7 @@ export function MembroPerfilModule({ id, voltar }: {
           <div className="flex flex-wrap gap-2">
             {(canManage || isSelf) && (
               <button type="button" className={btnPrimary}
-                onClick={() => setEditing(true)}>
+                onClick={() => void openEditing()}>
                 <Pencil size={15} /> {isSelf && !canManage ? 'Meu cadastro' : 'Editar'}
               </button>
             )}
@@ -504,7 +531,7 @@ export function MembroPerfilModule({ id, voltar }: {
             <div className="mt-4 flex flex-wrap gap-2">
               {(canManage || isSelf) && (
                 <button type="button" className={btnPrimary}
-                  onClick={() => setEditing(true)}>
+                  onClick={() => void openEditing()}>
                   <Pencil size={15} /> Editar cadastro
                 </button>
               )}

@@ -11,11 +11,14 @@ import {
 import { caliActor, canApproveMemory } from './cali';
 import { can, memberPermissions } from './permissions';
 import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
-import { getSupabaseBrowserClient, IS_DEMO_MODE } from './supabase/client';
+import {
+  getSupabaseBrowserClient, IS_DEMO_MODE, SUPABASE_CONFIG_ERROR,
+} from './supabase/client';
 import {
   TASK_STATUS_LABELS,
   ROLE_LABELS,
   type Collection, type HubData, type InventoryMoveType, type Member,
+  type Permission,
   type MemberHistoryEvent, type RicRole, type RoleSlug,
   type SensitiveAccessLog, type TaskHistoryEvent,
 } from './types';
@@ -67,7 +70,9 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   impact_simulations: 'impact_simulations',
   // Membros (0012): categorias sensíveis em tabelas próprias; a RLS filtra
   // as linhas (própria pessoa ou permissão da categoria) antes de chegarem
-  // aqui — o diretório nunca renderiza estas coleções.
+  // aqui — o diretório nunca renderiza estas coleções. Desde a 0018 elas
+  // NÃO entram na carga inicial (só a própria linha); o restante é sob
+  // demanda via loadSensitiveCollections (Equipe/perfil).
   member_personal_data: 'member_personal_data',
   member_health_data: 'member_health_data',
   member_emergency_contacts: 'member_emergency_contacts',
@@ -87,6 +92,21 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   ai_knowledge_chunks: 'ai_knowledge_chunks',
   ai_drafts: 'ai_drafts',
   ai_settings: 'ai_settings',
+};
+
+// Coleções sensíveis fora da carga inicial (0018): personal/health/
+// emergency de terceiros e logs de acesso só entram sob demanda, nas
+// telas autorizadas (Equipe/perfil), com log de consulta antes de
+// revelar categoria de terceiro. Na carga inicial entra só a própria
+// linha (autocadastro/completude), nunca a de terceiros.
+const LAZY_SENSITIVE_COLLECTIONS: Collection[] = [
+  'member_personal_data', 'member_health_data',
+  'member_emergency_contacts', 'sensitive_access_logs',
+];
+const SENSITIVE_VIEW_PERMISSION: Record<string, Permission> = {
+  dados_pessoais: 'members.view_personal_data',
+  saude: 'members.view_health_data',
+  emergencia: 'members.view_emergency_contacts',
 };
 
 const EMPTY: HubData = {
@@ -162,6 +182,21 @@ interface HubContextValue {
     action: SensitiveAccessLog['action'];
     purpose?: string;
   }) => Promise<boolean>;
+  /** Carga sob demanda das coleções sensíveis (0018). Sem alvo: completa
+   *  as categorias que o ator pode ver (tela Equipe) e mantém só a
+   *  própria linha nas demais. Com targetMemberId: busca só daquele
+   *  membro, gravando log de consulta por categoria ANTES de revelar
+   *  (terceiro); skipAuditLog só quando o chamador já auditou a
+   *  revelação/exportação/emergência. Erro de leitura vira loadError
+   *  visível + toast, nunca coleção vazia silenciosa. Retorna os dados
+   *  já mesclados (quem monta arquivo na sequência não usa closure
+   *  obsoleta) ou null em falha. Demo: devolve os dados atuais. */
+  loadSensitiveCollections: (opts?: {
+    targetMemberId?: string;
+    categories?: ('dados_pessoais' | 'saude' | 'emergencia')[];
+    includeAccessLogs?: boolean;
+    skipAuditLog?: boolean;
+  }) => Promise<HubData | null>;
   toast: (message: string, kind?: 'ok' | 'erro') => void;
   refresh: () => Promise<void>;
 }
@@ -387,8 +422,8 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
 export function HubProvider({ children }: { children: ReactNode }) {
   const mode = IS_DEMO_MODE ? 'demo' : 'supabase';
   const [data, setData] = useState<HubData>(EMPTY);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!SUPABASE_CONFIG_ERROR);
+  const [loadError, setLoadError] = useState<string | null>(SUPABASE_CONFIG_ERROR);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [pendingRegistrations, setPendingRegistrations] = useState<PendingRegistration[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
@@ -419,7 +454,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
   // ---- carga inicial -------------------------------------------------------
   const loadSupabase = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
-    if (!supabase) return;
+    if (!supabase) {
+      // Produção sem env: indisponibilidade explícita (nunca demo).
+      if (SUPABASE_CONFIG_ERROR) {
+        setLoadError(SUPABASE_CONFIG_ERROR);
+        setLoading(false);
+      }
+      return;
+    }
     setLoading(true);
     try {
       const { data: auth } = await supabase.auth.getUser();
@@ -427,13 +469,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
       setCurrentUserId(uidAuth);
       if (!uidAuth) { setData(EMPTY); setPendingRegistrations([]); setLoading(false); return; }
 
+      const loadErrors: string[] = [];
       const { data: pendingRows, error: pendingError } = await supabase
         .from('pending_registrations')
         .select('id, full_name, email, created_at')
         .order('created_at');
       if (pendingError) {
         // Não silencia: fila vazia por erro de leitura precisa aparecer.
-        setLoadError(`Fila de cadastros pendentes: ${pendingError.message}`);
+        loadErrors.push(`Fila de cadastros pendentes: ${pendingError.message}`);
       }
       setPendingRegistrations((pendingRows ?? []) as PendingRegistration[]);
 
@@ -464,17 +507,40 @@ export function HubProvider({ children }: { children: ReactNode }) {
       }));
 
       await Promise.all(
-        (Object.entries(TABLE_OF) as [Collection, string][]).map(async ([collection, table]) => {
-          const { data: rows, error } = await supabase.from(table).select('*').limit(500);
-          if (!error && rows) {
+        (Object.entries(TABLE_OF) as [Collection, string][])
+          // Sensíveis fora da carga inicial (0018): ver
+          // LAZY_SENSITIVE_COLLECTIONS/loadSensitiveCollections.
+          .filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection))
+          .map(async ([collection, table]) => {
+            const { data: rows, error } = await supabase.from(table).select('*').limit(500);
+            if (!error && rows) {
+              (next[collection] as unknown[]) = rows as unknown[];
+            }
+            // Erro de permissão (RLS) numa tabela restrita = coleção vazia na UI,
+            // não falha geral: ex.: financeiro para quem não tem finance.view.
+          }),
+      );
+      // Sensível inicial: SÓ a própria linha de cada categoria
+      // (autocadastro/completude). Terceiros e logs de acesso entram
+      // sob demanda na Equipe/perfil. Erro aqui é visível, não vazio
+      // silencioso (a pessoa acharia que o cadastro sumiu).
+      await Promise.all(
+        (['member_personal_data', 'member_health_data',
+          'member_emergency_contacts'] as Collection[]).map(async (collection) => {
+          const { data: rows, error } = await supabase
+            .from(TABLE_OF[collection]!)
+            .select('*')
+            .eq('member_id', uidAuth);
+          if (error) {
+            loadErrors.push(
+              `Seus dados (${collection}): ${error.message}`);
+          } else if (rows) {
             (next[collection] as unknown[]) = rows as unknown[];
           }
-          // Erro de permissão (RLS) numa tabela restrita = coleção vazia na UI,
-          // não falha geral: ex.: financeiro para quem não tem finance.view.
         }),
       );
       setData(normalizeData(next));
-      if (!pendingError) setLoadError(null);
+      setLoadError(loadErrors.length ? loadErrors.join(' | ') : null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
     } finally {
@@ -691,6 +757,41 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
+      if (collection === 'ai_audit_logs' || collection === 'ai_usage_records') {
+        // 0018: insert direto revogado (forjável). A escrita passa pela
+        // RPC log_ai_event (ator = auth.uid(), ação de lista fechada,
+        // detalhe <= 300, tokens/custo >= 0). Quem chama addRecord não
+        // muda; auditoria e uso continuam registros separados.
+        const isAudit = collection === 'ai_audit_logs';
+        const str = (v: unknown) => (typeof v === 'string' ? v : null);
+        const num = (v: unknown) => (typeof v === 'number' ? v : null);
+        const { data: result, error } = await supabase.rpc('log_ai_event', {
+          p_action: isAudit
+            ? String(input.action ?? '')
+            : (input.mode === 'local' ? 'consulta_local' : 'consulta_provedor'),
+          p_tool: str(input.tool),
+          p_detail: str(input.detail)?.slice(0, 300) ?? null,
+          p_mode: isAudit ? null : str(input.mode),
+          p_provider: str(input.provider),
+          p_model: str(input.model),
+          p_input_tokens: num(input.input_tokens),
+          p_output_tokens: num(input.output_tokens),
+          p_estimated_cost_usd: num(input.estimated_cost_usd),
+          p_usage_source: str(input.usage_source)
+            ?? (input.mode === 'local' ? 'local' : 'desconhecido'),
+          p_record_audit: isAudit,
+          p_record_usage: !isAudit,
+        });
+        if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return null; }
+        const row = (result as { audit?: Rec; usage?: Rec } | null)
+          ?.[isAudit ? 'audit' : 'usage'];
+        if (!row) { toast('Registro de auditoria/uso não retornou do servidor.', 'erro'); return null; }
+        applyData({
+          ...dataRef.current,
+          [collection]: [row, ...(dataRef.current[collection] as unknown as Rec[])],
+        } as HubData);
+        return String(row.id);
+      }
       const table = TABLE_OF[collection];
       if (!table) { toast('Coleção sem tabela correspondente.', 'erro'); return null; }
       // UUID e created_at vêm do banco (default), não do cliente.
@@ -1103,6 +1204,103 @@ export function HubProvider({ children }: { children: ReactNode }) {
       return true;
     }, [mode, applyData, toast, actorMember]);
 
+  // ---- carga preguiçosa de sensíveis (0018) --------------------------------
+  const loadSensitiveCollections = useCallback<HubContextValue['loadSensitiveCollections']>(
+    async (opts) => {
+      if (mode === 'demo') return dataRef.current; // seed fictício em memória
+      const supabase = getSupabaseBrowserClient();
+      const me = userRef.current;
+      if (!supabase || !me) return null;
+      const perms = memberPermissions(actorMember());
+      const target = opts?.targetMemberId;
+      const categories = opts?.categories
+        ?? (['dados_pessoais', 'saude', 'emergencia'] as const);
+      const collectionOf = {
+        dados_pessoais: 'member_personal_data',
+        saude: 'member_health_data',
+        emergencia: 'member_emergency_contacts',
+      } as const;
+      const errors: string[] = [];
+      const patch: Partial<Record<Collection, Rec[]>> = {};
+
+      for (const category of categories) {
+        const collection = collectionOf[category];
+        const table = TABLE_OF[collection]!;
+        const canViewAll = perms.has(SENSITIVE_VIEW_PERMISSION[category]);
+        if (target && target !== me) {
+          // Terceiro: sem permissão da categoria nem busca (a própria
+          // linha já carregada fica). Com permissão, log de consulta
+          // ANTES de revelar — se o log falhar, nada é buscado.
+          if (!canViewAll) continue;
+          if (!opts?.skipAuditLog) {
+            const { error: logError } = await supabase.rpc('log_sensitive_access', {
+              p_target_member_id: target,
+              p_category: category,
+              p_action: 'consulta',
+              p_purpose: 'Consulta sob demanda (Equipe/perfil do membro)',
+            });
+            if (logError) {
+              errors.push(`Auditoria de consulta (${category}): ${logError.message}`);
+              continue;
+            }
+          }
+          const { data: rows, error } = await supabase
+            .from(table).select('*').eq('member_id', target);
+          if (error) {
+            errors.push(`Dados sensíveis (${category}): ${error.message}`);
+            continue;
+          }
+          const kept = (dataRef.current[collection] as unknown as Rec[])
+            .filter((r) => r.member_id !== target);
+          patch[collection] = [...((rows ?? []) as Rec[]), ...kept];
+        } else {
+          // Tela Equipe (sem alvo) ou própria pessoa: completa o que o
+          // ator pode ver; sem permissão da categoria, só a própria
+          // linha (e linhas de terceiros eventualmente em memória saem).
+          let query = supabase.from(table).select('*');
+          query = canViewAll && !target
+            ? query.limit(500)
+            : query.eq('member_id', me);
+          const { data: rows, error } = await query;
+          if (error) {
+            errors.push(`Dados sensíveis (${category}): ${error.message}`);
+            continue;
+          }
+          patch[collection] = (rows ?? []) as Rec[];
+        }
+      }
+
+      if (opts?.includeAccessLogs) {
+        let query = supabase
+          .from('sensitive_data_access_logs')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(500);
+        if (target) query = query.eq('target_member_id', target);
+        const { data: rows, error } = await query;
+        if (error) {
+          errors.push(`Logs de acesso sensível: ${error.message}`);
+        } else if (target) {
+          const kept = dataRef.current.sensitive_access_logs
+            .filter((l) => l.target_member_id !== target) as unknown as Rec[];
+          patch.sensitive_access_logs = [...((rows ?? []) as Rec[]), ...kept];
+        } else {
+          patch.sensitive_access_logs = (rows ?? []) as Rec[];
+        }
+      }
+
+      const merged = { ...dataRef.current, ...patch } as HubData;
+      if (Object.keys(patch).length) applyData(merged);
+      if (errors.length) {
+        // Visível, nunca vazio silencioso.
+        const message = errors.join(' | ');
+        setLoadError(message);
+        toast(`Falha ao carregar dados sensíveis: ${message}`, 'erro');
+        return null;
+      }
+      return merged;
+    }, [mode, actorMember, applyData, toast]);
+
   const selectDemoProfile = useCallback((memberId: string) => {
     setCurrentUserId(memberId);
     if (mode === 'demo') persistDemo(dataRef.current, memberId);
@@ -1164,7 +1362,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
     addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, adoptIdea, assignRoles,
-    logSensitiveAccess,
+    logSensitiveAccess, loadSensitiveCollections,
     toast, refresh: loadSupabase,
   };
 

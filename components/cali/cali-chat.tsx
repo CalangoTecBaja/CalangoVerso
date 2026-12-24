@@ -15,12 +15,12 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CALI_LIMITS, CALI_SLOGAN, EXTERNAL_PROCESSING_NOTICE, SPECIALTIES,
-  WRITE_TOOLS, answerLocal, buildProviderContext, buildWritePreview,
+  WRITE_PAYLOAD_FIELDS, WRITE_TOOLS, answerLocal, buildWritePreview,
   caliActor, checkDailyLimit, checkRateLimit, describeWrite,
-  detectWriteIntent, estimateCostUsd, externalSearchGate,
+  detectWriteIntent, externalSearchGate,
   findIdempotentResult, parseContext, sanitizeExternalQuery,
   suggestionsFor, validateAttachment, validateConfirmation,
-  validateMemoryProposal, visibleMemories,
+  validateMemoryProposal,
   type CaliContextKind, type CaliContextRef, type WritePayload,
   type WritePreview,
 } from '@/lib/cali';
@@ -64,7 +64,7 @@ export function CaliChat({
 }) {
   const {
     data, currentUser, mode, addRecord, addRecordReturning, updateRecord,
-    removeRecord, toast,
+    removeRecord, toast, refresh,
   } = useHub();
   const status = useCaliStatus();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
@@ -138,12 +138,8 @@ export function CaliChat({
     return id;
   }
 
-  async function audit(action: string, tool: string, detail: string) {
-    await addRecord('ai_audit_logs', {
-      actor_id: currentUser?.id ?? null, action, tool,
-      detail: detail.slice(0, 300),
-    });
-  }
+  // Uso/auditoria NÃO são gravados pelo cliente: as rotas /api/cali/*
+  // gravam no servidor com provedor/modelo/tokens reais (ou null).
 
   async function ask(rawQuestion: string) {
     const text = rawQuestion.trim();
@@ -191,6 +187,12 @@ export function CaliChat({
     const citations: AiCitation[] = [...local.citations];
     const cards: AiCard[] = [...local.cards];
 
+    // Pesquisa externa: com provedor, o servidor busca e delimita as
+    // fontes (externalSearch: true no contrato); em modo local, a rota
+    // /external-search devolve as fontes para anexar à resposta local.
+    // Nos dois casos permissão + ai_settings são conferidos no servidor.
+    const willUseProvider = status?.mode === 'provedor' && useProvider;
+    let externalForProvider = false;
     if (useExternal) {
       setMascot('searching');
       const gate = externalSearchGate({
@@ -201,6 +203,8 @@ export function CaliChat({
       if (!gate.ok) {
         answerText += `\n\n> Pesquisa externa não usada: ${gate.message}`;
         setMascot('warning');
+      } else if (willUseProvider) {
+        externalForProvider = true;
       } else {
         try {
           const res = await fetch('/api/cali/external-search', {
@@ -223,31 +227,26 @@ export function CaliChat({
       }
     }
 
-    if (status?.mode === 'provedor' && useProvider) {
+    if (willUseProvider) {
       setMascot('writing');
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        const memories = visibleMemories(data.ai_memories, actor, contextRefs);
-        const system = buildProviderContext({
-          specialty: local.specialtyUsed,
-          toolMarkdown: local.markdown,
-          memories,
-          contextLabels: contextRefs.map((r) => r.label),
-        });
-        const history = messages.slice(-8).map((m) => ({
-          role: m.role === 'assistant' ? 'assistant' as const : 'user' as const,
-          content: m.content,
-        }));
+        // Contrato da fronteira de confiança: só pergunta + referências
+        // tipadas. System prompt, histórico, memórias e ferramentas são
+        // montados no servidor com a RLS de quem pergunta — o cliente
+        // não envia mensagens, papel nem contexto recuperado.
+        // Cards/citações locais continuam na UI.
         const res = await fetch('/api/cali/chat', {
           method: 'POST', headers: { 'content-type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
-            messages: [
-              { role: 'system', content: system },
-              ...history,
-              { role: 'user', content: text },
-            ],
+            ...(mode === 'supabase' ? { conversationId: convId } : {}),
+            question: text,
+            specialty,
+            contextRefs,
+            ...(attachment?.text ? { attachmentText: attachment.text } : {}),
+            ...(externalForProvider ? { externalSearch: true } : {}),
           }),
         });
         if (!res.ok || !res.body) {
@@ -291,22 +290,9 @@ export function CaliChat({
       citations: JSON.stringify(citations), cards: JSON.stringify(cards),
       tools_used: JSON.stringify(local.toolsUsed),
     });
-    await addRecord('ai_usage_records', {
-      actor_id: currentUser?.id ?? null, mode: answerMode,
-      provider: providerName ?? null, model: modelName ?? null,
-      // Tokens reais só viriam do provedor; sem medição, 0 declarado e
-      // custo estimado nulo (nunca inventado). Local: custo 0.
-      input_tokens: 0, output_tokens: 0,
-      estimated_cost_usd: estimateCostUsd({
-        mode: answerMode, inputTokens: 0, outputTokens: 0,
-      }),
-    });
-    await audit(
-      answerMode === 'local' ? 'consulta_local' : 'consulta_provedor',
-      local.toolsUsed.join(',') || 'nenhuma',
-      `Especialidade ${local.specialtyUsed}; ferramentas ${local.toolsUsed.join(', ') || 'nenhuma'}`
-      + `${local.deniedTools.length ? `; negadas: ${local.deniedTools.join(', ')}` : ''}`,
-    );
+    // Uso/auditoria desta consulta foram gravados pelo servidor na rota
+    // (provedor/busca) — o cliente não insere ai_usage_records/ai_audit_logs.
+    if (mode === 'supabase') void refresh();
     setAttachment(null);
     setBusy(false);
     setMascot((m) => (m === 'warning' ? m : 'success'));
@@ -322,8 +308,15 @@ export function CaliChat({
   }, [initialQuestion]);
 
   async function openPreview(
-    tool: string, payload: WritePayload, convId?: string,
+    tool: string, rawPayload: WritePayload, convId?: string,
   ) {
+    // Só campos da allowlist da ferramenta entram na prévia (o formulário
+    // mistura campos entre ferramentas); o servidor revalida na confirmação.
+    const payload: WritePayload = Object.fromEntries(
+      (WRITE_PAYLOAD_FIELDS[tool] ?? [])
+        .filter((field) => rawPayload[field] !== undefined
+          && rawPayload[field] !== '')
+        .map((field) => [field, rawPayload[field]]));
     const built = buildWritePreview(tool, payload, actor, data);
     if ('error' in built) {
       toast(built.error, 'erro');
@@ -344,29 +337,74 @@ export function CaliChat({
 
   async function confirmPreview() {
     if (!preview || !previewRunId) return;
-    const existing = findIdempotentResult(data.ai_action_runs, preview.idempotencyKey);
-    if (existing) {
-      toast('Esta ação já foi executada (idempotência): nada duplicado.');
-      setPreview(null);
-      return;
-    }
-    const error = validateConfirmation({
-      tool: preview.tool, payload: JSON.stringify(preview.payload),
-      confirmation_hash: preview.hash, status: 'previa',
-      expires_at: preview.expiresAt,
-    }, actor);
-    if (error) { toast(error, 'erro'); setMascot('error'); return; }
     setBusy(true);
     try {
+      if (mode === 'supabase') {
+        // Confirmação revalidada no servidor: ele relê a prévia do dono,
+        // confere permissões/allowlist/expiração, faz claim atômico e
+        // executa o alvo com a RLS de quem confirma. O cliente envia só
+        // o id da prévia — nunca ferramenta/payload de novo.
+        const res = await fetch('/api/cali/actions/confirm', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ runId: previewRunId }),
+        });
+        const json = await res.json().catch(() => ({})) as {
+          ok?: boolean; alreadyExecuted?: boolean; summary?: string;
+          href?: string; error?: string; message?: string;
+          result?: { summary?: string; href?: string } | null;
+        };
+        const summary = json.summary ?? json.result?.summary
+          ?? json.message ?? 'Ação executada.';
+        const href = json.href ?? json.result?.href ?? '/cali';
+        if (res.ok && json.ok) {
+          if (conversationId) {
+            await addRecord('ai_messages', {
+              conversation_id: conversationId,
+              owner_id: currentUser?.id ?? null,
+              role: 'assistant', mode: 'local', specialty,
+              content: json.alreadyExecuted
+                ? `Esta ação já tinha sido executada (idempotência): ${summary} [Abrir registro](${href})`
+                : `✅ ${summary} [Abrir registro](${href})`,
+              tools_used: JSON.stringify([preview.tool]),
+            });
+          }
+          toast(json.alreadyExecuted
+            ? 'Esta ação já foi executada (idempotência): nada duplicado.'
+            : summary);
+          setMascot('celebration');
+          void refresh();
+        } else {
+          toast(json.error ?? 'A ação não foi executada.', 'erro');
+          setMascot('error');
+          void refresh();
+        }
+        return;
+      }
+      // Demo sem servidor/banco: confirmação local declarada (mesmas
+      // regras puras de prévia/hash/idempotência, dados [DEMO]).
+      const existing = findIdempotentResult(
+        data.ai_action_runs, preview.idempotencyKey);
+      if (existing) {
+        toast('Esta ação já foi executada (idempotência): nada duplicado.');
+        return;
+      }
+      const error = validateConfirmation({
+        tool: preview.tool, payload: JSON.stringify(preview.payload),
+        confirmation_hash: preview.hash, status: 'previa',
+        expires_at: preview.expiresAt,
+      }, actor);
+      if (error) { toast(error, 'erro'); setMascot('error'); return; }
       const descriptor = describeWrite(preview.tool, preview.payload, actor);
       const ok = descriptor.kind === 'add'
         ? await addRecord(descriptor.collection, descriptor.record ?? {})
-        : await updateRecord(descriptor.collection, descriptor.id!, descriptor.patch ?? {});
+        : await updateRecord(
+          descriptor.collection, descriptor.id!, descriptor.patch ?? {});
       await updateRecord('ai_action_runs', previewRunId, {
         status: ok ? 'executada' : 'falhou',
-        result: JSON.stringify({ summary: descriptor.summary, href: descriptor.href, ok }),
+        result: JSON.stringify({
+          summary: descriptor.summary, href: descriptor.href, ok,
+        }),
       });
-      await audit(ok ? 'acao_executada' : 'acao_falhou', preview.tool, descriptor.summary);
       if (conversationId) {
         await addRecord('ai_messages', {
           conversation_id: conversationId, owner_id: currentUser?.id ?? null,
@@ -377,8 +415,12 @@ export function CaliChat({
           tools_used: JSON.stringify([preview.tool]),
         });
       }
-      toast(ok ? descriptor.summary : 'A ação não foi gravada.', ok ? 'ok' : 'erro');
+      toast(ok ? descriptor.summary : 'A ação não foi gravada.',
+        ok ? 'ok' : 'erro');
       setMascot(ok ? 'celebration' : 'error');
+    } catch {
+      toast('Falha ao confirmar a ação.', 'erro');
+      setMascot('error');
     } finally {
       setBusy(false);
       setPreview(null);
@@ -390,7 +432,6 @@ export function CaliChat({
   async function cancelPreview() {
     if (previewRunId) {
       await updateRecord('ai_action_runs', previewRunId, { status: 'recusada' });
-      await audit('acao_recusada', preview?.tool ?? '', 'Prévia recusada pela pessoa.');
     }
     setPreview(null);
     setPreviewRunId(null);

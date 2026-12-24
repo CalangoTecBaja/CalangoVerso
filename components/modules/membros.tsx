@@ -141,8 +141,17 @@ const TABLE_COLUMNS = [
 export function MembrosModule() {
   const {
     data, mode, loading, loadError, currentUser, updateRecord, addRecord,
-    toast, pendingRegistrations,
+    toast, pendingRegistrations, loadSensitiveCollections,
   } = useHub();
+  // Sensíveis sob demanda (0018): a carga inicial traz só a própria
+  // linha; a tela Equipe (formulário/importação/exportação/emergência)
+  // completa as categorias que o ator pode ver ao abrir.
+  const sensitiveLoadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!currentUser || sensitiveLoadedFor.current === currentUser.id) return;
+    sensitiveLoadedFor.current = currentUser.id;
+    void loadSensitiveCollections();
+  }, [currentUser, loadSensitiveCollections]);
   const derived = useMemberDerived();
   const searchParams = useSearchParams();
   const canManage = can(currentUser, 'members.manage');
@@ -1884,7 +1893,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
   selectedIds?: Set<string>;
   onClose: () => void;
 }) {
-  const { data, currentUser, logSensitiveAccess, toast } = useHub();
+  const { data, currentUser, logSensitiveAccess, loadSensitiveCollections, toast } = useHub();
   const derived = useMemberDerived();
   const canExportSensitive = can(currentUser, 'members.export_sensitive_data')
     || (initialScope === 'ficha' && currentUser?.id === memberId);
@@ -1912,12 +1921,20 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
   const sensitiveSelected = EXPORT_FIELDS
     .filter((f) => f.sensitive && fields.has(f.key));
 
-  const build = () => buildExport(members, [...fields], {
+  const build = (fresh?: typeof data) => buildExport(members, [...fields], {
     subsystems: data.subsystems,
     seasons: data.seasons,
-    personalOf: derived.personalOf,
-    healthOf: derived.healthOf,
-    emergencyOf: derived.emergencyOf,
+    // Com dados recém-carregados (0018), monta deles — não da closure
+    // anterior à carga preguiçosa.
+    personalOf: fresh
+      ? (m) => fresh.member_personal_data.find((x) => x.member_id === m.id)
+      : derived.personalOf,
+    healthOf: fresh
+      ? (m) => fresh.member_health_data.find((x) => x.member_id === m.id)
+      : derived.healthOf,
+    emergencyOf: fresh
+      ? (m) => fresh.member_emergency_contacts.filter((x) => x.member_id === m.id)
+      : derived.emergencyOf,
     completenessOf: (m) => derived.detailOf(m).status,
     canExportSensitive,
   });
@@ -1942,7 +1959,14 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
           : ' [sem campos sensíveis]'} · escopo ${scope} · ${members.length} registro(s)`,
       });
       if (!logged) return;
-      const { csv, omitted } = build();
+      // Sensíveis sob demanda (0018): carrega depois de auditar a
+      // exportação e antes de montar o arquivo (skipAuditLog: a
+      // auditoria desta revelação é a de exportação, acima).
+      const fresh = scope === 'ficha' && memberId
+        ? await loadSensitiveCollections({ targetMemberId: memberId, skipAuditLog: true })
+        : await loadSensitiveCollections({ skipAuditLog: true });
+      if (!fresh) return;
+      const { csv, omitted } = build(fresh);
       if (omitted.length) {
         toast(`Campos omitidos por falta de permissão: ${omitted.map((f) => f.label).join(', ')}.`, 'erro');
       }
@@ -2245,7 +2269,7 @@ export function EmergencyModal({ member: initial, onClose }: {
   member: Member | null;
   onClose: () => void;
 }) {
-  const { data, currentUser, logSensitiveAccess } = useHub();
+  const { data, currentUser, logSensitiveAccess, loadSensitiveCollections } = useHub();
   const derived = useMemberDerived();
   const [memberId, setMemberId] = useState(initial?.id ?? '');
   const [purpose, setPurpose] = useState('');
@@ -2260,7 +2284,15 @@ export function EmergencyModal({ member: initial, onClose }: {
       targetMemberId: member.id, category: 'saude',
       action: 'modo_emergencia', purpose: purpose.trim(),
     });
-    if (logged) setRevealed(true);
+    if (!logged) return;
+    // Sensíveis sob demanda (0018): busca só depois de auditar o modo
+    // emergência; se a carga falhar, não revela cartão vazio.
+    const loaded = await loadSensitiveCollections({
+      targetMemberId: member.id,
+      categories: ['saude', 'emergencia'],
+      skipAuditLog: true,
+    });
+    if (loaded) setRevealed(true);
   };
 
   const card = member && revealed

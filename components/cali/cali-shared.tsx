@@ -77,8 +77,18 @@ export function useCaliStatus(): CaliProviderStatus | null {
   useEffect(() => {
     let alive = true;
     fetch('/api/cali/status')
-      .then((r) => r.json())
-      .then((json) => { if (alive) setStatus(json as CaliProviderStatus); })
+      .then(async (r) => {
+        // Status exige ai.use com Supabase: sem sessão/permissão, o modo
+        // declarado na UI é o local (nunca provedor presumido).
+        if (!r.ok) {
+          return {
+            mode: 'local', externalSearchConfigured: false,
+            embeddingsConfigured: false,
+          } as CaliProviderStatus;
+        }
+        return await r.json() as CaliProviderStatus;
+      })
+      .then((json) => { if (alive) setStatus(json); })
       .catch(() => {
         if (alive) {
           setStatus({ mode: 'local', externalSearchConfigured: false, embeddingsConfigured: false });

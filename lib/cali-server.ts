@@ -107,6 +107,8 @@ export function fallbackConfigs(
       temperature: num(env.CALI_TEMPERATURE, 0.3),
       timeoutMs: num(env.CALI_TIMEOUT_MS, 60000),
       maxOutputTokens: num(env.CALI_MAX_OUTPUT_TOKENS, 2048),
+      // Sem preço próprio configurado p/ o fallback: custo desconhecido
+      // (null), nunca estimado com a tarifa do provedor principal.
       inputPricePerMillion: null, outputPricePerMillion: null,
       embeddingModel: null,
     });
@@ -197,6 +199,10 @@ function chatRequest(
           model: cfg.model, stream: true,
           temperature: cfg.temperature, max_tokens: cfg.maxOutputTokens,
           messages,
+          // Tokens reais no evento final (quando o provedor suporta);
+          // compatível genérico pode rejeitar campo desconhecido.
+          ...(cfg.slug === 'compativel'
+            ? {} : { stream_options: { include_usage: true } }),
         },
       };
   }
@@ -216,13 +222,56 @@ export function extractDelta(slug: CaliProviderSlug, event: unknown): string {
   return String(e.choices?.[0]?.delta?.content ?? '');
 }
 
-/** Streaming real do provedor, normalizado para texto puro.
+export interface ProviderUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
+/** Tokens REAIS de um evento SSE, quando o provedor informa. Sem usage no
+ *  evento: null/null (desconhecido) — nunca 0 silencioso. */
+export function extractUsage(
+  slug: CaliProviderSlug, event: unknown,
+): Partial<ProviderUsage> {
+  const e = event as Record<string, any>;
+  if (!e || typeof e !== 'object') return {};
+  const num = (v: unknown) =>
+    (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+  if (slug === 'anthropic') {
+    if (e.type === 'message_start') {
+      return { inputTokens: num(e.message?.usage?.input_tokens) };
+    }
+    if (e.type === 'message_delta') {
+      return { outputTokens: num(e.usage?.output_tokens) };
+    }
+    return {};
+  }
+  if (slug === 'gemini') {
+    return {
+      inputTokens: num(e.usageMetadata?.promptTokenCount),
+      outputTokens: num(e.usageMetadata?.candidatesTokenCount),
+    };
+  }
+  // OpenAI/Groq/DeepSeek/compatível: usage no evento final do stream.
+  return {
+    inputTokens: num(e.usage?.prompt_tokens),
+    outputTokens: num(e.usage?.completion_tokens),
+  };
+}
+
+export interface StreamEvent {
+  delta: string;
+  /** Preenchido no fim do stream com os tokens reais (ou null/null). */
+  usage?: ProviderUsage;
+}
+
+/** Streaming real do provedor, normalizado para texto puro + usage final.
  *  Defesa em profundidade: redação sensível na entrada (a garantia
- *  estrutural é a ferramenta nunca ler coleção sensível). */
+ *  estrutural é a ferramenta nunca ler coleção sensível).
+ *  Erro do provedor: detalhe vai para o log do servidor, nunca ao cliente. */
 export async function* streamChat(
   cfg: ProviderConfig, messages: ChatMessage[],
   signal?: AbortSignal,
-): AsyncGenerator<string> {
+): AsyncGenerator<StreamEvent> {
   const safe = messages.map((m) => ({ ...m, content: redactSensitive(m.content) }));
   const { url, body } = chatRequest(cfg, safe);
   const timeout = AbortSignal.timeout(cfg.timeoutMs);
@@ -234,12 +283,27 @@ export async function* streamChat(
   });
   if (!res.ok || !res.body) {
     const detail = await res.text().catch(() => '');
-    throw new Error(
-      `Provedor ${cfg.slug} respondeu HTTP ${res.status}. ${detail.slice(0, 200)}`);
+    console.error(
+      `[cali] provedor ${cfg.slug} HTTP ${res.status}: ${detail.slice(0, 500)}`);
+    throw new Error(`Provedor ${cfg.slug} respondeu HTTP ${res.status}.`);
   }
+  const usage: ProviderUsage = { inputTokens: null, outputTokens: null };
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  const handleLine = (line: string): string => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return '';
+    const data = trimmed.slice(5).trim();
+    if (!data || data === '[DONE]') return '';
+    try {
+      const event: unknown = JSON.parse(data);
+      const partial = extractUsage(cfg.slug, event);
+      if (partial.inputTokens != null) usage.inputTokens = partial.inputTokens;
+      if (partial.outputTokens != null) usage.outputTokens = partial.outputTokens;
+      return extractDelta(cfg.slug, event);
+    } catch { return ''; /* evento parcial: ignora */ }
+  };
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -247,23 +311,24 @@ export async function* streamChat(
     const lines = buffer.split('\n');
     buffer = lines.pop() ?? '';
     for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      const data = trimmed.slice(5).trim();
-      if (!data || data === '[DONE]') continue;
-      try {
-        const delta = extractDelta(cfg.slug, JSON.parse(data));
-        if (delta) yield delta;
-      } catch { /* evento parcial: ignora */ }
+      const delta = handleLine(line);
+      if (delta) yield { delta };
     }
   }
+  const tail = handleLine(buffer);
+  if (tail) yield { delta: tail };
+  yield { delta: '', usage };
 }
 
 /** Teste de conexão: chamada mínima real ao provedor (nunca simulada).
- *  Sem provedor configurado, devolve o modo local declarado. */
+ *  Sem provedor configurado, devolve o modo local declarado. Detalhe de
+ *  erro do provedor fica no log do servidor. */
 export async function testProviderConnection(
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ ok: boolean; mode: 'local' | 'provedor'; message: string }> {
+): Promise<{
+  ok: boolean; mode: 'local' | 'provedor'; message: string;
+  provider?: CaliProviderSlug; model?: string; usage?: ProviderUsage;
+}> {
   const cfg = providerConfig(env);
   if (!cfg) {
     return {
@@ -273,29 +338,35 @@ export async function testProviderConnection(
   }
   try {
     let text = '';
-    for await (const delta of streamChat(cfg, [
+    let usage: ProviderUsage = { inputTokens: null, outputTokens: null };
+    for await (const event of streamChat(cfg, [
       { role: 'user', content: 'Responda apenas: ok' },
     ])) {
-      text += delta;
-      if (text.length > 20) break;
+      text += event.delta;
+      if (event.usage) usage = event.usage;
+      if (text.length > 20 && event.usage) break;
     }
     return {
-      ok: true, mode: 'provedor',
+      ok: true, mode: 'provedor', provider: cfg.slug, model: cfg.model,
+      usage,
       message: `Conexão real com ${cfg.slug} (${cfg.model}) respondeu.`,
     };
   } catch (err) {
+    console.error('[cali] teste de conexão falhou:', err);
     return {
-      ok: false, mode: 'provedor',
-      message: err instanceof Error ? err.message : 'Falha no teste de conexão.',
+      ok: false, mode: 'provedor', provider: cfg.slug, model: cfg.model,
+      message: 'O provedor configurado não respondeu ao teste. '
+        + 'Detalhe registrado no log do servidor.',
     };
   }
 }
 
 /** Embeddings do provedor (OpenAI-compatível e Gemini). Sem modelo de
- *  embedding configurado, lança — a busca textual local continua valendo. */
+ *  embedding configurado, lança — a busca textual local continua valendo.
+ *  Devolve também os tokens reais de entrada quando o provedor informa. */
 export async function embedTexts(
   cfg: ProviderConfig, texts: string[],
-): Promise<number[][]> {
+): Promise<{ embeddings: number[][]; usage: ProviderUsage }> {
   if (!cfg.embeddingModel) {
     throw new Error('CALI_EMBEDDING_MODEL não configurado: busca semântica indisponível.');
   }
@@ -313,9 +384,16 @@ export async function embedTexts(
         }),
         signal: AbortSignal.timeout(cfg.timeoutMs),
       });
-    if (!res.ok) throw new Error(`Embeddings HTTP ${res.status}`);
+    if (!res.ok) {
+      console.error(`[cali] embeddings gemini HTTP ${res.status}`);
+      throw new Error(`Embeddings HTTP ${res.status}`);
+    }
     const json = await res.json() as { embeddings?: { values: number[] }[] };
-    return (json.embeddings ?? []).map((e) => e.values);
+    return {
+      embeddings: (json.embeddings ?? []).map((e) => e.values),
+      // batchEmbedContents não informa tokens: desconhecido, nunca 0.
+      usage: { inputTokens: null, outputTokens: null },
+    };
   }
   if (cfg.slug === 'anthropic') {
     throw new Error('Provedor anthropic não oferece embeddings nesta integração; use busca textual ou outro provedor para embeddings.');
@@ -325,9 +403,22 @@ export async function embedTexts(
     body: JSON.stringify({ model: cfg.embeddingModel, input: safe }),
     signal: AbortSignal.timeout(cfg.timeoutMs),
   });
-  if (!res.ok) throw new Error(`Embeddings HTTP ${res.status}`);
-  const json = await res.json() as { data?: { embedding: number[] }[] };
-  return (json.data ?? []).map((d) => d.embedding);
+  if (!res.ok) {
+    console.error(`[cali] embeddings ${cfg.slug} HTTP ${res.status}`);
+    throw new Error(`Embeddings HTTP ${res.status}`);
+  }
+  const json = await res.json() as {
+    data?: { embedding: number[] }[];
+    usage?: { prompt_tokens?: number; total_tokens?: number };
+  };
+  return {
+    embeddings: (json.data ?? []).map((d) => d.embedding),
+    usage: {
+      inputTokens: typeof json.usage?.prompt_tokens === 'number'
+        ? json.usage.prompt_tokens : null,
+      outputTokens: null,
+    },
+  };
 }
 
 export interface ExternalResult { title: string; url: string; snippet: string }
@@ -349,7 +440,7 @@ export async function externalSearch(
       body: JSON.stringify({ api_key: cfg.apiKey, query: q, max_results: 5 }),
       signal: AbortSignal.timeout(20000),
     });
-    if (!res.ok) throw new Error(`Busca externa HTTP ${res.status}`);
+    if (!res.ok) { console.error(`[cali] busca externa HTTP ${res.status}`); throw new Error(`Busca externa HTTP ${res.status}`); }
     const json = await res.json() as {
       results?: { title: string; url: string; content: string }[];
     };
@@ -363,7 +454,7 @@ export async function externalSearch(
       headers: { 'x-subscription-token': cfg.apiKey, accept: 'application/json' },
       signal: AbortSignal.timeout(20000),
     });
-  if (!res.ok) throw new Error(`Busca externa HTTP ${res.status}`);
+  if (!res.ok) { console.error(`[cali] busca externa HTTP ${res.status}`); throw new Error(`Busca externa HTTP ${res.status}`); }
   const json = await res.json() as {
     web?: { results?: { title: string; url: string; description: string }[] };
   };
@@ -372,7 +463,9 @@ export async function externalSearch(
   }));
 }
 
-// Rate limit simples em memória do servidor (por chave de chamador).
+// Rate limit em memória: FALLBACK quando a RPC persistente
+// cali_consume_rate_limit (migration 0018) não existe/falha. A chave é
+// rota+usuário (nunca bucket compartilhado entre rotas/usuários).
 const rateBuckets = new Map<string, number[]>();
 export function serverRateLimit(
   key: string, perMinute: number, now = Date.now(),

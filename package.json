@@ -50,7 +50,8 @@
     "test:cali": "node scripts/test-cali.mjs",
     "test:remove-demo": "node scripts/test-remove-demo.mjs",
     "audit:baseline": "node scripts/audit-baseline.mjs",
-    "audit:permissions": "node scripts/audit-permissions.mjs"
+    "audit:permissions": "node scripts/audit-permissions.mjs",
+    "test:seguranca": "node scripts/test-seguranca.mjs"
   },
   "version": "0.1.0"
 }

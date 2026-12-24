@@ -8,7 +8,9 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import AuthFrame from '@/components/auth-frame';
 import { btnPrimary, Field, inputCls } from '@/components/ui';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import {
+  getSupabaseBrowserClient, SUPABASE_CONFIG_ERROR,
+} from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS } from '@/lib/types';
 
@@ -24,6 +26,17 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
+
+  // Produção sem Supabase (0018): indisponibilidade explícita, sem demo.
+  if (SUPABASE_CONFIG_ERROR) {
+    return (
+      <AuthFrame title="Indisponível">
+        <p className="rounded-lg border border-red-500/50 bg-red-950 px-3 py-2 text-sm text-red-100" role="alert">
+          {SUPABASE_CONFIG_ERROR}
+        </p>
+      </AuthFrame>
+    );
+  }
 
   if (mode === 'demo') {
     return (

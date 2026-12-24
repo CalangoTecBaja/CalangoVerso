@@ -686,18 +686,23 @@ export interface AiAuditLog {
   created_at: string;
 }
 
-/** Uso de provedor. Modo local grava tokens 0 e custo 0 declarados —
- *  token/custo nunca são inventados; estimativa só com preço configurado. */
+/** Uso gravado pelo SERVIDOR (rotas /api/cali/*). Tokens são os reais
+ *  informados pelo provedor; quando o provedor não informa, null
+ *  (desconhecido) — nunca 0 silencioso. Modo local: 0 declarado.
+ *  Estimativa de custo só com preço configurado. */
 export interface AiUsageRecord {
   id: string;
   actor_id?: string | null;
   mode: 'local' | 'provedor';
   provider?: string | null;
   model?: string | null;
-  input_tokens: number;
-  output_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
   /** Estimativa rotulada; null = sem preço configurado (não inventar). */
   estimated_cost_usd?: number | null;
+  /** Origem dos tokens (0018): 'real' | 'estimado' | 'desconhecido' |
+   *  'local'. Com 'desconhecido', tokens gravados 0 NÃO são medição. */
+  usage_source?: 'real' | 'estimado' | 'desconhecido' | 'local';
   created_at: string;
 }
 
