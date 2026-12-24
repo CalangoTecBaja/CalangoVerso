@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #f5f5f5;
+  color: #171717;
+}
+
+html.dark body {
+  background-color: #0a0a0a;
+  color: #f5f5f5;
+}
+
+/* Faixa diagonal de competição (amarelo/preto), usada com parcimônia. */
+.hazard-stripe {
+  background: repeating-linear-gradient(
+    -45deg,
+    #ffcc00 0 14px,
+    #0a0a0a 14px 28px
+  );
+}
+
+:focus-visible {
+  outline: 2px solid #ffcc00;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Mapa de Dependências (M2): pulso discreto de bloqueio e entrada do
+   painel lateral; movimento reduzido desliga os dois. */
+@keyframes mapa-blocked-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.mapa-blocked-pulse {
+  animation: mapa-blocked-pulse 2.2s ease-in-out infinite;
+}
+@keyframes mapa-slide-in {
+  from { transform: translateX(18px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.mapa-slide-in {
+  animation: mapa-slide-in 0.28s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mapa-blocked-pulse, .mapa-slide-in {
+    animation: none;
+  }
+}
+
+/* CalangoGPT: estados do mascote por eventos reais (digitando, ferramenta,
+   streaming, sucesso, erro). Movimento reduzido desliga tudo. */
+@keyframes cali-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes cali-tilt { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(-4deg); } }
+@keyframes cali-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes cali-scan { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@keyframes cali-pop { 0% { transform: scale(1); } 40% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@keyframes cali-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@keyframes cali-jump { 0%,100% { transform: translateY(0); } 30% { transform: translateY(-10px); } 60% { transform: translateY(-3px); } }
+.cali-bob { animation: cali-bob 1.6s ease-in-out infinite; }
+.cali-tilt { animation: cali-tilt 1.2s ease-in-out infinite; }
+.cali-pulse { animation: cali-pulse 1.1s ease-in-out infinite; }
+.cali-scan { animation: cali-scan 1.4s ease-in-out infinite; }
+.cali-pop { animation: cali-pop 0.6s ease-out; }
+.cali-shake { animation: cali-shake 0.45s ease-in-out 2; }
+.cali-jump { animation: cali-jump 0.9s ease-out 2; }
+@media (prefers-reduced-motion: reduce) {
+  .cali-bob, .cali-tilt, .cali-pulse, .cali-scan,
+  .cali-pop, .cali-shake, .cali-jump { animation: none; }
+}

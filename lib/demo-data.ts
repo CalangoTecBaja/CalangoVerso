@@ -1,0 +1,311 @@
+import type { HubData } from './types';
+
+// Dados de DEMONSTRAÇÃO. Tudo aqui é fictício e marcado [DEMO] na interface.
+// Fatos reais usados (site institucional, 2026-12-23): equipe desde 2017,
+// 7 subsistemas, próximo protótipo é o primeiro 4x4 em construção, estrutura
+// Capitania/Gerentes/Líderes/Membros/Orientadores/Pilotos/Conselheiros.
+// Nenhum nome, número ou data abaixo é dado oficial da CalangoTec.
+
+const now = Date.now();
+const day = 24 * 60 * 60 * 1000;
+const iso = (offsetDays: number, hour = 12) => {
+  const d = new Date(now + offsetDays * day);
+  d.setHours(hour, 0, 0, 0);
+  return d.toISOString();
+};
+
+// Cor fixa por subsistema (lib/schedule.ts): 5 do cronograma observado +
+// Ergonomia roxo e Gestão amarelo como extras documentados dos 7 times.
+export const DEMO_SUBSYSTEMS = [
+  { id: 'sub-estrutura', name: 'Estrutura', slug: 'estrutura', color: '#22C55E' },
+  { id: 'sub-freios', name: 'Freios', slug: 'freios', color: '#EC4899' },
+  { id: 'sub-suspensao', name: 'Suspensão e direção', slug: 'suspensao-direcao', color: '#3B82F6' },
+  { id: 'sub-powertrain', name: 'Powertrain', slug: 'powertrain', color: '#F97316' },
+  { id: 'sub-eletronica', name: 'Eletrônica', slug: 'eletronica', color: '#06B6D4' },
+  { id: 'sub-ergonomia', name: 'Ergonomia', slug: 'ergonomia', color: '#A855F7' },
+  { id: 'sub-gestao', name: 'Gestão', slug: 'gestao', color: '#FFCC00' },
+];
+
+export function buildDemoData(): HubData {
+  return {
+    seasons: [
+      { id: 'season-atual', name: 'Temporada atual [DEMO]', year: new Date().getFullYear(), is_current: true },
+      { id: 'season-anterior', name: 'Temporada anterior [DEMO]', year: new Date().getFullYear() - 1, is_current: false },
+    ],
+    subsystems: DEMO_SUBSYSTEMS.map((s, i) => ({
+      ...s,
+      description: `Subsistema de ${s.name.toLowerCase()} [DEMO] — nome configurável em Administração.`,
+      leader_id: i === 0 ? 'm-lider' : undefined,
+      sort_order: i,
+      is_active: true,
+    })),
+    // Membros [DEMO]: identidade institucional + categorias separadas abaixo
+    // (personal/health/emergency). CPFs fictícios sequenciais com dígitos
+    // verificadores válidos só para teste (000.000.001-91 etc.) — nenhum
+    // dado real. Telefones 90000-000X também fictícios.
+    members: [
+      { id: 'm-admin', full_name: 'Admin Demo', display_name: 'Admin Demo', email: 'admin@demo.calangoverso', roles: ['administrador'], subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao', status: 'ativo', course: 'Engenharia [DEMO]', entry_date: iso(-90).slice(0, 10), entry_season_id: 'season-atual', skills: ['Administração do sistema [DEMO]'], created_at: iso(-90), updated_at: iso(-10) },
+      { id: 'm-capitania', full_name: 'Capitania Demo', display_name: 'Capitania Demo', email: 'capitania@demo.calangoverso', roles: ['capitania'], subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao', status: 'ativo', entry_date: iso(-90).slice(0, 10), entry_season_id: 'season-atual', skills: ['Gestão de equipe [DEMO]', 'Planejamento [DEMO]'], created_at: iso(-90), updated_at: iso(-5) },
+      { id: 'm-gerente', full_name: 'Gerente Demo', display_name: 'Gerente Demo', email: 'gerente@demo.calangoverso', roles: ['gerente'], subsystem_ids: ['sub-gestao', 'sub-powertrain'], primary_subsystem_id: 'sub-gestao', status: 'ativo', entry_date: iso(-80).slice(0, 10), entry_season_id: 'season-atual', skills: ['Cronograma [DEMO]'], created_at: iso(-80), updated_at: iso(-7) },
+      { id: 'm-lider', full_name: 'Líder Demo', display_name: 'Líder Demo', email: 'lider@demo.calangoverso', roles: ['lider_subsistema', 'membro'], subsystem_ids: ['sub-estrutura'], primary_subsystem_id: 'sub-estrutura', status: 'ativo', entry_date: iso(-70).slice(0, 10), entry_season_id: 'season-atual', skills: ['Soldagem [DEMO]', 'CAD [DEMO]'], created_at: iso(-70), updated_at: iso(-3) },
+      { id: 'm-membro', full_name: 'Membro Demo', display_name: 'Membro Demo', email: 'membro@demo.calangoverso', roles: ['membro'], subsystem_ids: ['sub-freios'], primary_subsystem_id: 'sub-freios', status: 'ativo', entry_date: iso(-60).slice(0, 10), entry_season_id: 'season-atual', skills: ['Freios [DEMO]'], created_at: iso(-60), updated_at: iso(-4) },
+      { id: 'm-piloto', full_name: 'Piloto Demo', display_name: 'Piloto Demo', email: 'piloto@demo.calangoverso', roles: ['piloto', 'membro'], subsystem_ids: ['sub-suspensao'], primary_subsystem_id: 'sub-suspensao', status: 'ativo', entry_date: iso(-55).slice(0, 10), entry_season_id: 'season-atual', skills: ['Pilotagem [DEMO]'], created_at: iso(-55), updated_at: iso(-6) },
+      { id: 'm-orientador', full_name: 'Orientador Demo', display_name: 'Orientador Demo', email: 'orientador@demo.calangoverso', roles: ['orientador'], subsystem_ids: [], status: 'ativo', entry_date: iso(-100).slice(0, 10), entry_season_id: 'season-anterior', created_at: iso(-100), updated_at: iso(-20) },
+      { id: 'm-trainee', full_name: 'Trainee Demo', email: 'trainee@demo.calangoverso', roles: ['trainee'], subsystem_ids: ['sub-eletronica'], primary_subsystem_id: 'sub-eletronica', status: 'ativo', entry_season_id: 'season-atual', created_at: iso(-20), updated_at: iso(-20) },
+      { id: 'm-pendente', full_name: 'Cadastro Pendente Demo', email: 'pendente@demo.calangoverso', roles: [], subsystem_ids: [], status: 'pendente', created_at: iso(-2) },
+      { id: 'm-arquivado', full_name: 'Ex-membro Demo', display_name: 'Ex-membro Demo', email: 'arquivado@demo.calangoverso', roles: ['conselheiro'], subsystem_ids: [], status: 'arquivado', entry_date: iso(-300).slice(0, 10), entry_season_id: 'season-anterior', created_at: iso(-300), updated_at: iso(-40) },
+    ],
+    // Categorias sensíveis [DEMO] — fictícias, separadas do diretório.
+    // Estados de alergia/sangue variados de propósito (possui / não possui
+    // conhecidas / não sabe / prefere não informar; nao_sei /
+    // prefiro_nao_informar) para exercitar completude e modo emergência.
+    member_personal_data: [
+      { id: 'pers-capitania', member_id: 'm-capitania', cpf: '00000000191', rg: 'DEMO-0001', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000001', contact_email: 'capitania.contato@demo.calangoverso', created_at: iso(-90), updated_at: iso(-5) },
+      { id: 'pers-gerente', member_id: 'm-gerente', cpf: '00000000272', rg: 'DEMO-0002', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000002', contact_email: 'gerente.contato@demo.calangoverso', created_at: iso(-80), updated_at: iso(-7) },
+      { id: 'pers-lider', member_id: 'm-lider', cpf: '00000000353', rg: 'DEMO-0003', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000003', contact_email: 'lider.contato@demo.calangoverso', created_at: iso(-70), updated_at: iso(-3) },
+      { id: 'pers-membro', member_id: 'm-membro', cpf: '00000000434', phone: '+5571900000004', contact_email: 'membro.contato@demo.calangoverso', created_at: iso(-60), updated_at: iso(-4) },
+      { id: 'pers-piloto', member_id: 'm-piloto', cpf: '00000000515', rg: 'DEMO-0005', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000005', contact_email: 'piloto.contato@demo.calangoverso', created_at: iso(-55), updated_at: iso(-6) },
+      { id: 'pers-admin', member_id: 'm-admin', phone: '+5571900000006', contact_email: 'admin.contato@demo.calangoverso', created_at: iso(-90), updated_at: iso(-10) },
+    ],
+    member_health_data: [
+      { id: 'health-capitania', member_id: 'm-capitania', blood_type: 'O+', allergy_status: 'nao_possui_conhecidas', created_at: iso(-90), updated_at: iso(-5) },
+      { id: 'health-lider', member_id: 'm-lider', blood_type: 'A-', allergy_status: 'possui', allergy_description: 'Poeira de oficina [DEMO]', created_at: iso(-70), updated_at: iso(-3) },
+      { id: 'health-membro', member_id: 'm-membro', blood_type: 'nao_sei', allergy_status: 'nao_sabe', created_at: iso(-60), updated_at: iso(-4) },
+      { id: 'health-piloto', member_id: 'm-piloto', blood_type: 'B+', allergy_status: 'prefere_nao_informar', created_at: iso(-55), updated_at: iso(-6) },
+      { id: 'health-gerente', member_id: 'm-gerente', blood_type: 'prefiro_nao_informar', allergy_status: 'nao_possui_conhecidas', created_at: iso(-80), updated_at: iso(-7) },
+    ],
+    member_emergency_contacts: [
+      { id: 'emg-capitania', member_id: 'm-capitania', name: 'Contato de Emergência Demo', phone: '+5571900000101', relationship: 'Familiar [DEMO]', is_primary: true, sort_order: 0, created_at: iso(-90), updated_at: iso(-5) },
+      { id: 'emg-lider', member_id: 'm-lider', name: 'Contato de Emergência Demo', phone: '+5571900000103', relationship: 'Familiar [DEMO]', is_primary: true, sort_order: 0, created_at: iso(-70), updated_at: iso(-3) },
+      { id: 'emg-membro', member_id: 'm-membro', name: 'Contato de Emergência Demo', phone: '+5571900000104', relationship: 'Responsável [DEMO]', is_primary: true, sort_order: 0, created_at: iso(-60), updated_at: iso(-4) },
+      { id: 'emg-piloto', member_id: 'm-piloto', name: 'Contato de Emergência Demo', phone: '+5571900000105', relationship: 'Familiar [DEMO]', is_primary: true, sort_order: 0, created_at: iso(-55), updated_at: iso(-6) },
+      { id: 'emg-gerente', member_id: 'm-gerente', name: 'Contato de Emergência Demo', phone: '+5571900000102', relationship: 'Familiar [DEMO]', is_primary: true, sort_order: 0, created_at: iso(-80), updated_at: iso(-7) },
+    ],
+    member_history: [
+      { id: 'mh-1', member_id: 'm-lider', event_type: 'ingresso', detail: 'Ingresso na equipe [DEMO].', created_at: iso(-70) },
+      { id: 'mh-2', member_id: 'm-lider', event_type: 'cargo', detail: 'Cargo atribuído: Líder de subsistema [DEMO].', actor_id: 'm-capitania', created_at: iso(-65) },
+      { id: 'mh-3', member_id: 'm-lider', event_type: 'subsistema', detail: 'Entrou no subsistema Estrutura [DEMO].', actor_id: 'm-capitania', created_at: iso(-65) },
+      { id: 'mh-4', member_id: 'm-membro', event_type: 'ingresso', detail: 'Ingresso na equipe [DEMO].', created_at: iso(-60) },
+      { id: 'mh-5', member_id: 'm-piloto', event_type: 'treinamento', detail: 'Treino de pilotagem registrado [DEMO].', created_at: iso(-12) },
+      { id: 'mh-6', member_id: 'm-trainee', event_type: 'ingresso', detail: 'Ingresso como trainee [DEMO].', created_at: iso(-20) },
+    ],
+    // Auditoria [DEMO]: categoria/ação/finalidade — nunca o valor acessado.
+    sensitive_access_logs: [
+      { id: 'sal-1', actor_id: 'm-capitania', target_member_id: 'm-lider', category: 'emergencia', action: 'consulta', purpose: 'Conferência de cadastro [DEMO]', created_at: iso(-2) },
+    ],
+    member_data_requests: [
+      { id: 'mdr-1', member_id: 'm-trainee', requested_by: 'm-capitania', kind: 'atualizacao', message: 'Complete seu cadastro quando puder [DEMO].', status: 'aberta', created_at: iso(-1) },
+    ],
+    // Completude é DERIVADA (lib/members.ts no demo; view no Supabase).
+    member_completeness: [],
+    prototypes: [
+      {
+        id: 'proto-4x4', name: 'Protótipo 4x4 — em construção [DEMO]', season_id: 'season-atual',
+        status: 'Em construção',
+        description: 'Registro de demonstração derivado do site institucional: o próximo protótipo da CalangoTec é o primeiro 4x4 da equipe, em construção. Detalhes técnicos reais devem ser cadastrados pela equipe.',
+        started_at: iso(-120), created_at: iso(-120),
+      },
+      {
+        id: 'proto-anterior', name: 'Protótipo anterior [DEMO]', season_id: 'season-anterior',
+        status: 'Aposentado', description: 'Exemplo fictício para demonstrar o histórico por temporada.',
+        started_at: iso(-480), created_at: iso(-480),
+      },
+    ],
+    projects: [
+      // Status gravado legado de propósito: a tela mostra o DERIVADO das
+      // tarefas (só Pausado/Arquivado manuais vencem — lib/projects.ts).
+      { id: 'proj-chassi', name: 'Chassi do 4x4 [DEMO]', description: 'Projeto e fabricação do chassi do primeiro 4x4 [DEMO].', subsystem_id: 'sub-estrutura', prototype_id: 'proto-4x4', status: 'Em andamento', owner_id: 'm-lider', starts_at: iso(-40), ends_at: iso(30), created_at: iso(-40) },
+      { id: 'proj-freio', name: 'Dimensionamento de freios [DEMO]', description: 'Cálculo, seleção e montagem do sistema de freios [DEMO].', subsystem_id: 'sub-freios', prototype_id: 'proto-4x4', status: 'Em andamento', owner_id: 'm-membro', starts_at: iso(-35), ends_at: iso(21), created_at: iso(-35) },
+      { id: 'proj-gestao', name: 'Captação de patrocínio [DEMO]', description: 'Prospecção e material para patrocinadores [DEMO] (sem protótipo ligado de propósito: some quando o filtro de protótipo está ativo).', subsystem_id: 'sub-gestao', status: 'Em andamento', owner_id: 'm-gerente', starts_at: iso(-25), ends_at: iso(45), created_at: iso(-25) },
+    ],
+    tasks: [
+      { id: 't-1', title: 'Finalizar gabarito de soldagem do chassi [DEMO]', description: 'Gabarito de soldagem dos nós principais; conferir esquadro antes do marco do chassi [DEMO].', project_id: 'proj-chassi', subsystem_id: 'sub-estrutura', status: 'em_andamento', priority: 'alta', assignee_ids: ['m-lider'], starts_at: iso(-6), due_at: iso(3), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-6) },
+      { id: 't-2', title: 'Revisar cálculo de bias de frenagem [DEMO]', project_id: 'proj-freio', subsystem_id: 'sub-freios', status: 'em_revisao', priority: 'media', assignee_ids: ['m-membro'], starts_at: iso(-9), due_at: iso(2), is_milestone: false, depends_on_ids: [], created_by: 'm-lider', created_at: iso(-9) },
+      { id: 't-3', title: 'Montar apresentação para patrocinador [DEMO]', project_id: 'proj-gestao', subsystem_id: 'sub-gestao', status: 'a_fazer', priority: 'alta', assignee_ids: ['m-gerente', 'm-capitania'], starts_at: iso(1), due_at: iso(7), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-4) },
+      { id: 't-4', title: 'Testar telemetria básica em bancada [DEMO]', subsystem_id: 'sub-eletronica', status: 'backlog', priority: 'baixa', assignee_ids: ['m-trainee'], starts_at: iso(14), due_at: iso(20), is_milestone: false, depends_on_ids: [], created_by: 'm-lider', created_at: iso(-3) },
+      // Aberta com prazo passado: aparece como "Em atraso" derivado da data.
+      { id: 't-5', title: 'Aguardando tubo de aço chegar [DEMO]', project_id: 'proj-chassi', subsystem_id: 'sub-estrutura', status: 'bloqueado', priority: 'critica', assignee_ids: ['m-lider'], starts_at: iso(-12), due_at: iso(-1), is_milestone: false, depends_on_ids: [], created_by: 'm-gerente', created_at: iso(-12) },
+      { id: 't-6', title: 'Inventário inicial da oficina [DEMO]', subsystem_id: 'sub-gestao', status: 'concluido', priority: 'media', assignee_ids: ['m-admin'], starts_at: iso(-15), due_at: iso(-5), is_milestone: false, depends_on_ids: [], created_by: 'm-admin', created_at: iso(-15), completed_at: iso(-5), completed_by: 'm-admin' },
+      { id: 't-7', title: 'Treino de pilotagem em terra [DEMO]', subsystem_id: 'sub-suspensao', status: 'a_fazer', priority: 'media', assignee_ids: ['m-piloto'], starts_at: iso(10), due_at: iso(10), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-2) },
+      // Dependência cruzada 1: Eletrônica espera o Powertrain instalar o conjunto.
+      { id: 't-8', title: 'Instalar conjunto motriz no chassi [DEMO]', subsystem_id: 'sub-powertrain', status: 'em_andamento', priority: 'alta', assignee_ids: ['m-gerente'], starts_at: iso(-2), due_at: iso(6), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-5) },
+      { id: 't-9', title: 'Chicote e sensores do conjunto motriz [DEMO]', subsystem_id: 'sub-eletronica', status: 'a_fazer', priority: 'alta', assignee_ids: ['m-trainee'], starts_at: iso(7), due_at: iso(12), is_milestone: false, depends_on_ids: ['t-8'], created_by: 'm-lider', created_at: iso(-2) },
+      // Marco [DEMO] com data futura RELATIVA (nunca uma data oficial): ao ser
+      // concluído, libera Freios e Suspensão (dependência cruzada 2 e 3).
+      { id: 't-marco', title: 'Marco: chassi liberado para montagem [DEMO]', project_id: 'proj-chassi', subsystem_id: 'sub-estrutura', status: 'a_fazer', priority: 'critica', assignee_ids: ['m-lider', 'm-capitania'], starts_at: iso(4), due_at: iso(9), is_milestone: true, depends_on_ids: ['t-1'], created_by: 'm-capitania', created_at: iso(-3) },
+      { id: 't-10', title: 'Montar pinças e linhas de freio no chassi [DEMO]', project_id: 'proj-freio', subsystem_id: 'sub-freios', status: 'a_fazer', priority: 'alta', assignee_ids: ['m-membro'], starts_at: iso(10), due_at: iso(16), is_milestone: false, depends_on_ids: ['t-marco'], created_by: 'm-lider', created_at: iso(-2) },
+      { id: 't-11', title: 'Montar bandejas e amortecedores [DEMO]', subsystem_id: 'sub-suspensao', status: 'backlog', priority: 'media', assignee_ids: ['m-piloto'], starts_at: iso(10), due_at: iso(18), is_milestone: false, depends_on_ids: ['t-marco'], created_by: 'm-lider', created_at: iso(-2) },
+      { id: 't-12', title: 'Ajuste de posição do banco e pedais [DEMO]', subsystem_id: 'sub-ergonomia', status: 'concluido', priority: 'media', assignee_ids: ['m-piloto'], starts_at: iso(-10), due_at: iso(-3), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-12), completed_at: iso(-3), completed_by: 'm-piloto' },
+      { id: 't-13', title: 'Definir metas de captação da temporada [DEMO]', subsystem_id: 'sub-gestao', status: 'concluido', priority: 'media', assignee_ids: ['m-gerente'], starts_at: iso(-20), due_at: iso(-8), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-22), completed_at: iso(-8), completed_by: 'm-gerente' },
+      // Vence hoje: alimenta o painel "Hoje" do calendário de tarefas.
+      { id: 't-14', title: 'Confirmar escala do mutirão de oficina [DEMO]', subsystem_id: 'sub-gestao', status: 'em_andamento', priority: 'media', assignee_ids: ['m-capitania'], starts_at: iso(0, 9), due_at: iso(0, 18), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-1) },
+    ],
+    // P2 [DEMO]: comentários, checklist, link de evidência e histórico numa
+    // tarefa (t-1) e comentários no marco — tudo fictício e marcado.
+    task_comments: [
+      { id: 'tc-1', task_id: 't-1', author_id: 'm-lider', body: 'Gabarito montado na bancada 2; falta conferir o esquadro dos nós traseiros [DEMO].', created_at: iso(-2) },
+      { id: 'tc-2', task_id: 't-1', author_id: 'm-capitania', body: 'Depois do esquadro, libera o marco do chassi para Freios e Suspensão [DEMO].', created_at: iso(-1) },
+      { id: 'tc-3', task_id: 't-marco', author_id: 'm-membro', body: 'Freios aguardando este marco para montar pinças e linhas [DEMO].', created_at: iso(-1) },
+    ],
+    task_checklist_items: [
+      { id: 'chk-1', task_id: 't-1', title: 'Cortar e chanfrar tubos do gabarito [DEMO]', is_done: true, done_by: 'm-lider', done_at: iso(-3), sort_order: 0, created_by: 'm-lider', created_at: iso(-6) },
+      { id: 'chk-2', task_id: 't-1', title: 'Conferir esquadro dos nós principais [DEMO]', is_done: true, done_by: 'm-lider', done_at: iso(-2), sort_order: 1, created_by: 'm-lider', created_at: iso(-6) },
+      { id: 'chk-3', task_id: 't-1', title: 'Pontear e medir diagonal [DEMO]', is_done: false, sort_order: 2, created_by: 'm-capitania', created_at: iso(-6) },
+      { id: 'chk-4', task_id: 't-1', title: 'Registrar foto do gabarito pronto [DEMO]', is_done: false, sort_order: 3, created_by: 'm-capitania', created_at: iso(-6) },
+    ],
+    task_links: [
+      { id: 'lnk-1', task_id: 't-1', label: 'Foto do gabarito na bancada [DEMO]', url: 'https://example.com/calangoverso-demo/gabarito', created_by: 'm-lider', created_at: iso(-2) },
+    ],
+    // Histórico [DEMO] coerente com os fatos do seed (criação/comentário/
+    // checklist) — nenhum passado inventado além do próprio seed fictício.
+    task_history: [
+      { id: 'hist-1', task_id: 't-1', actor_id: 'm-capitania', event_type: 'criada', detail: 'Tarefa criada.', created_at: iso(-6) },
+      { id: 'hist-2', task_id: 't-1', actor_id: 'm-lider', event_type: 'checklist', detail: 'Checklist: "Cortar e chanfrar tubos do gabarito [DEMO]" concluído.', created_at: iso(-3) },
+      { id: 'hist-3', task_id: 't-1', actor_id: 'm-lider', event_type: 'comentario', detail: 'Comentário adicionado.', created_at: iso(-2) },
+      { id: 'hist-4', task_id: 't-6', actor_id: 'm-admin', event_type: 'concluida', detail: 'Status: Em andamento → Concluído.', created_at: iso(-5) },
+    ],
+    announcements: [
+      { id: 'a-1', title: 'Bem-vindo ao Calangoverso [DEMO]', body: 'Este é o ambiente de demonstração: dados fictícios marcados [DEMO], entrada por seleção de perfil (não é login real). Sete times. Um carro. Uma plataforma.', category: 'Geral', audience: 'Toda a equipe', is_pinned: true, author_id: 'm-admin', created_at: iso(-1) },
+      { id: 'a-2', title: 'Mutirão de oficina no sábado [DEMO]', body: 'Organização das bancadas e conferência do estoque. Tragam EPI.', category: 'Oficina', audience: 'Toda a equipe', is_pinned: false, author_id: 'm-capitania', created_at: iso(-3) },
+    ],
+    events: [
+      { id: 'e-1', title: 'Reunião geral [DEMO]', category: 'Reunião', starts_at: iso(2, 19), location: 'Sala da equipe [DEMO]', created_by: 'm-capitania', created_at: iso(-5) },
+      { id: 'e-2', title: 'Teste de freios em bancada [DEMO]', category: 'Teste', starts_at: iso(5, 9), location: 'Oficina [DEMO]', subsystem_id: 'sub-freios', created_by: 'm-membro', created_at: iso(-4) },
+      { id: 'e-3', title: 'Prazo interno: relatório de projeto [DEMO]', category: 'Prazo', starts_at: iso(14, 23), created_by: 'm-gerente', created_at: iso(-6) },
+    ],
+    inventory_items: [
+      { id: 'inv-1', name: 'Parafuso sextavado M8 [DEMO]', sku: 'DEMO-FIX-001', category: 'Fixadores', unit: 'un', quantity: 120, min_quantity: 40, location: 'Gaveta A1 [DEMO]', is_active: true, created_at: iso(-30) },
+      { id: 'inv-2', name: 'Rolamento 6205 [DEMO]', sku: 'DEMO-ROL-001', category: 'Rolamentos', unit: 'un', quantity: 6, min_quantity: 8, location: 'Caixa B2 [DEMO]', subsystem_id: 'sub-suspensao', is_active: true, created_at: iso(-28) },
+      { id: 'inv-3', name: 'Pastilha de freio [DEMO]', sku: 'DEMO-FRE-001', category: 'Freios', unit: 'par', quantity: 4, min_quantity: 2, location: 'Prateleira C1 [DEMO]', subsystem_id: 'sub-freios', is_active: true, created_at: iso(-25) },
+      { id: 'inv-4', name: 'Tubo de aço 1" [DEMO]', sku: 'DEMO-EST-001', category: 'Estrutura', unit: 'm', quantity: 0, min_quantity: 6, location: 'Suporte lateral [DEMO]', subsystem_id: 'sub-estrutura', is_active: true, created_at: iso(-20) },
+      { id: 'inv-5', name: 'Fio flexível 1,5 mm² [DEMO]', sku: 'DEMO-ELE-001', category: 'Elétrica', unit: 'm', quantity: 50, min_quantity: 10, location: 'Gaveta D3 [DEMO]', subsystem_id: 'sub-eletronica', is_active: true, created_at: iso(-18) },
+    ],
+    inventory_transactions: [
+      { id: 'tx-1', item_id: 'inv-1', type: 'entrada', quantity: 150, balance_after: 150, reason: 'Estoque inicial [DEMO]', performed_by: 'm-admin', created_at: iso(-30) },
+      { id: 'tx-2', item_id: 'inv-1', type: 'retirada', quantity: 30, balance_after: 120, reason: 'Montagem [DEMO]', performed_by: 'm-lider', created_at: iso(-10) },
+      { id: 'tx-3', item_id: 'inv-4', type: 'retirada', quantity: 12, balance_after: 0, reason: 'Chassi [DEMO]', performed_by: 'm-lider', created_at: iso(-8) },
+    ],
+    tools: [
+      { id: 'tool-1', name: 'Torquímetro [DEMO]', category: 'Medição', location: 'Armário 1 [DEMO]', status: 'disponivel', created_at: iso(-60) },
+      { id: 'tool-2', name: 'Máquina de solda MIG [DEMO]', category: 'Soldagem', location: 'Bancada 2 [DEMO]', status: 'em_uso', responsible_id: 'm-lider', created_at: iso(-60) },
+      { id: 'tool-3', name: 'Paquímetro digital [DEMO]', category: 'Medição', location: 'Gaveta de metrologia [DEMO]', status: 'manutencao', created_at: iso(-60) },
+    ],
+    purchase_requests: [
+      { id: 'pr-1', title: 'Tubos de aço para o chassi [DEMO]', subsystem_id: 'sub-estrutura', project_id: 'proj-chassi', estimated_value: 1800, status: 'em_cotacao', requested_by: 'm-lider', created_at: iso(-6) },
+      { id: 'pr-2', title: 'Pneus de competição [DEMO]', subsystem_id: 'sub-suspensao', estimated_value: 2400, status: 'solicitada', requested_by: 'm-piloto', created_at: iso(-2) },
+      { id: 'pr-3', title: 'Pastilhas e fluido de freio [DEMO]', subsystem_id: 'sub-freios', project_id: 'proj-freio', estimated_value: 320, status: 'aprovada', requested_by: 'm-membro', created_at: iso(-4) },
+      { id: 'pr-4', title: 'Mangueiras aeroquip de freio [DEMO]', subsystem_id: 'sub-freios', project_id: 'proj-freio', estimated_value: 540, status: 'solicitada', requested_by: 'm-membro', created_at: iso(-1) },
+      { id: 'pr-5', title: 'Sensores de rotação e temperatura [DEMO]', subsystem_id: 'sub-eletronica', estimated_value: 460, status: 'em_cotacao', requested_by: 'm-trainee', created_at: iso(-3) },
+      { id: 'pr-6', title: 'Correia e polias do CVT [DEMO]', subsystem_id: 'sub-powertrain', estimated_value: 890, status: 'comprada', requested_by: 'm-gerente', created_at: iso(-8) },
+      { id: 'pr-7', title: 'Item recusado de exemplo [DEMO]', subsystem_id: 'sub-gestao', estimated_value: 150, status: 'rejeitada', requested_by: 'm-gerente', created_at: iso(-9) },
+    ],
+    financial_transactions: [
+      { id: 'fin-1', description: 'Patrocínio recebido [DEMO]', category: 'Patrocínio', type: 'receita', amount: 5000, status: 'realizado', paid_at: iso(-15), created_at: iso(-15) },
+      { id: 'fin-2', description: 'Material de soldagem [DEMO]', category: 'Oficina', type: 'despesa', amount: 640, status: 'realizado', paid_at: iso(-9), subsystem_id: 'sub-estrutura', created_at: iso(-9) },
+      { id: 'fin-3', description: 'Inscrição em competição [DEMO]', category: 'Competição', type: 'despesa', amount: 3200, status: 'previsto', due_at: iso(40), created_at: iso(-7) },
+    ],
+    sponsors: [
+      { id: 'sp-1', name: 'Empresa exemplo A [DEMO]', segment: 'Indústria', stage: 'proposta', estimated_value: 8000, created_at: iso(-20) },
+      { id: 'sp-2', name: 'Empresa exemplo B [DEMO]', segment: 'Varejo', stage: 'contato', estimated_value: 3000, created_at: iso(-12) },
+      { id: 'sp-3', name: 'Empresa exemplo C [DEMO]', segment: 'Serviços', stage: 'fechado', estimated_value: 5000, created_at: iso(-40) },
+    ],
+    competitions: [
+      { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data fictícia de demonstração — cadastre a data oficial quando confirmada.', created_at: iso(-10) },
+    ],
+    driver_records: [
+      { id: 'drv-1', member_id: 'm-piloto', name: 'Piloto Demo', license_category: 'B [DEMO]', license_expires_at: iso(300), medical_clearance_at: iso(-30), training_hours: 12, created_at: iso(-50) },
+    ],
+    recruitment_processes: [
+      { id: 'rec-1', name: 'Seletivo de novos membros [DEMO]', status: 'Aberto', opens_at: iso(-5), closes_at: iso(25), description: 'Processo fictício. O banco de talentos do site institucional é independente.', created_at: iso(-5) },
+    ],
+    candidates: [
+      { id: 'cand-1', process_id: 'rec-1', name: 'Candidata Demo', course: 'Engenharia [DEMO]', subsystem_interest: 'Eletrônica', stage: 'entrevista', created_at: iso(-3) },
+      { id: 'cand-2', process_id: 'rec-1', name: 'Candidato Demo', course: 'Engenharia [DEMO]', subsystem_interest: 'Estrutura', stage: 'inscrito', created_at: iso(-1) },
+    ],
+    knowledge_articles: [
+      { id: 'kb-1', title: 'Como registrar retirada de estoque [DEMO]', body: '1. Abra Estoque.\n2. Encontre o item pela busca ou localização física.\n3. Clique em Movimentar, escolha Retirada e informe a quantidade.\nO sistema impede saldo negativo e registra responsável, data e hora.', category: 'Procedimentos', author_id: 'm-admin', is_published: true, created_at: iso(-14), updated_at: iso(-14) },
+      { id: 'kb-2', title: 'Checklist de segurança da oficina [DEMO]', body: 'EPI obrigatório, área de soldagem isolada, extintor acessível e bancadas livres ao fim do turno.', category: 'Segurança', author_id: 'm-capitania', is_published: true, created_at: iso(-11), updated_at: iso(-11) },
+    ],
+    documents: [
+      { id: 'doc-1', title: 'Relatório de projeto do chassi [DEMO]', doc_type: 'Relatório', subsystem_id: 'sub-estrutura', prototype_id: 'proto-4x4', project_id: 'proj-chassi', version: 'v0.3', status: 'Em revisão', created_at: iso(-8) },
+      { id: 'doc-2', title: 'Desenho do suporte de pinça [DEMO]', doc_type: 'Desenho técnico', subsystem_id: 'sub-freios', prototype_id: 'proto-4x4', project_id: 'proj-freio', version: 'v1.0', status: 'Aprovado', created_at: iso(-16) },
+    ],
+    validation_records: [
+      { id: 'val-1', title: 'Teste de frenagem em bancada [DEMO]', subsystem_id: 'sub-freios', prototype_id: 'proto-4x4', result: 'pendente', scheduled_at: iso(5, 9), created_at: iso(-4) },
+      { id: 'val-2', title: 'Inspeção de soldas do chassi [DEMO]', subsystem_id: 'sub-estrutura', prototype_id: 'proto-4x4', result: 'parcial', scheduled_at: iso(-6), notes: 'Reinspecionar nós críticos [DEMO].', created_at: iso(-7) },
+    ],
+    nonconformities: [
+      { id: 'nc-1', title: 'Solda com porosidade em nó do chassi [DEMO]', subsystem_id: 'sub-estrutura', severity: 'alta', status: 'em_tratamento', description: 'Registro fictício de demonstração.', created_at: iso(-6) },
+    ],
+    // RIC [DEMO]: uma ideia em cada status, datas RELATIVAS. A Nº 5 está
+    // gravada "em_espera" há 45 dias de propósito: aparece como "Velha"
+    // derivada (regra dos 30 dias, lib/ric.ts) sem status manual.
+    ideas: [
+      { id: 'idea-1', ric_number: 1, title: 'Checklist de inspeção técnica no celular [DEMO]', description: 'Transformar o checklist pré-competição em formulário rápido com foto por item.', subsystem_id: 'sub-gestao', author_id: 'm-capitania', author_name: 'Capitania Demo', author_role: 'capitao', status: 'em_espera', waiting_since: iso(-3), created_at: iso(-3), updated_at: iso(-3) },
+      { id: 'idea-2', ric_number: 2, title: 'Bancada de teste de freios com registro digital [DEMO]', description: 'Registrar pressão e temperatura de cada teste na base de conhecimento, ligado à tarefa do subsistema.', subsystem_id: 'sub-freios', author_id: 'm-membro', author_name: 'Membro Demo', author_role: 'membro', status: 'desenvolvimento', waiting_since: iso(-10), adopter_name: 'Líder Demo', adopter_role: 'lider', adopted_at: iso(-6), created_at: iso(-10), updated_at: iso(-6) },
+      { id: 'idea-3', ric_number: 3, title: 'Simulador simples de relação do CVT [DEMO]', description: 'Ferramenta interna para comparar relações antes de comprar polias; aprovada em reunião e em prática com acompanhamento da Capitania.', subsystem_id: 'sub-powertrain', author_id: 'm-gerente', author_name: 'Gerente Demo', author_role: 'gerente', status: 'execucao', waiting_since: iso(-20), adopter_name: 'Gerente Demo', adopter_role: 'gerente', adopted_at: iso(-14), created_at: iso(-20), updated_at: iso(-5) },
+      { id: 'idea-4', ric_number: 4, title: 'Quadro de ferramentas com sombra pintada [DEMO]', description: 'Silhueta de cada ferramenta no painel para conferir devolução no fim do turno.', subsystem_id: 'sub-estrutura', author_id: 'm-lider', author_name: 'Líder Demo', author_role: 'lider', status: 'implementada', waiting_since: iso(-80), adopter_name: 'Membro Demo', adopter_role: 'membro', adopted_at: iso(-70), created_at: iso(-80), updated_at: iso(-40) },
+      { id: 'idea-5', ric_number: 5, title: 'Etiquetas QR nas caixas de parafusos [DEMO]', description: 'Exemplo da regra dos 30 dias: em espera há mais de 30 dias sem evoluir, aparece como Velha e pode ser adotada.', subsystem_id: 'sub-eletronica', author_id: 'm-trainee', author_name: 'Trainee Demo', author_role: 'trainee', status: 'em_espera', waiting_since: iso(-45), created_at: iso(-45), updated_at: iso(-45) },
+      { id: 'idea-6', ric_number: 6, title: 'Registro de treinos de pilotagem em planilha única [DEMO]', description: 'Consolidar horas e condições de cada treino para acompanhar a evolução dos pilotos.', author_id: 'm-piloto', author_name: 'Piloto Demo', author_role: 'membro', status: 'em_espera', waiting_since: iso(-1), created_at: iso(-1), updated_at: iso(-1) },
+    ],
+    idea_votes: [
+      { id: 'vote-1', idea_id: 'idea-2', user_id: 'm-lider', created_at: iso(-5) },
+      { id: 'vote-2', idea_id: 'idea-2', user_id: 'm-piloto', created_at: iso(-4) },
+      { id: 'vote-3', idea_id: 'idea-1', user_id: 'm-membro', created_at: iso(-2) },
+      { id: 'vote-4', idea_id: 'idea-5', user_id: 'm-membro', created_at: iso(-30) },
+    ],
+    reminders: [
+      { id: 'rem-1', title: 'Cobrar cotação dos tubos de aço [DEMO]', notes: 'Fornecedor prometeu retorno; ligar de manhã.', due_at: iso(1, 9), assignee_id: 'm-lider', created_by: 'm-gerente', task_id: 't-5', is_done: false, created_at: iso(-2) },
+      { id: 'rem-2', title: 'Revisar documentos da próxima competição [DEMO]', due_at: iso(12, 18), assignee_id: 'm-capitania', created_by: 'm-capitania', competition_id: 'comp-1', is_done: false, created_at: iso(-1) },
+      { id: 'rem-3', title: 'Lembrete vencido de exemplo [DEMO]', due_at: iso(-2, 18), assignee_id: 'm-membro', created_by: 'm-lider', is_done: false, created_at: iso(-6) },
+      { id: 'rem-4', title: 'Lembrete já feito de exemplo [DEMO]', due_at: iso(-4, 18), assignee_id: 'm-admin', created_by: 'm-admin', is_done: true, done_at: iso(-4, 17), created_at: iso(-7) },
+    ],
+    // Mapa de Dependências [DEMO]: relações MANUAIS de exemplo (as derivadas
+    // de FK/depends_on_ids não são recadastradas) e metadados temporais de
+    // dois pares que já existem em depends_on_ids — sem duplicar aresta.
+    entity_relationships: [
+      { id: 'rel-demo-1', source_type: 'tarefa', source_id: 't-5', target_type: 'compra', target_id: 'pr-1', relation_type: 'REQUER', notes: 'Tarefa aguardando o tubo depende desta compra [DEMO].', created_by: 'm-gerente', created_at: iso(-5) },
+      { id: 'rel-demo-2', source_type: 'projeto', source_id: 'proj-chassi', target_type: 'item_estoque', target_id: 'inv-4', relation_type: 'UTILIZA', notes: 'Chassi consome o tubo de aço do estoque [DEMO].', created_by: 'm-lider', created_at: iso(-5) },
+      { id: 'rel-demo-3', source_type: 'competicao', source_id: 'comp-1', target_type: 'prototipo', target_id: 'proto-4x4', relation_type: 'ASSOCIADO_A', notes: 'Etapa associada ao protótipo em construção [DEMO].', created_by: 'm-capitania', created_at: iso(-4) },
+      { id: 'rel-demo-4', source_type: 'tarefa', source_id: 't-1', target_type: 'documento', target_id: 'doc-1', relation_type: 'DOCUMENTADO_POR', notes: 'Gabarito documentado no relatório do chassi [DEMO].', created_by: 'm-lider', created_at: iso(-3) },
+    ],
+    task_dependencies: [
+      { id: 'tdep-demo-1', predecessor_id: 't-marco', successor_id: 't-10', dependency_type: 'FS', lag_days: 1, justification: 'Um dia para liberar a bancada depois do marco [DEMO].', criticality: 'alta', created_by: 'm-lider', created_at: iso(-2) },
+      { id: 'tdep-demo-2', predecessor_id: 't-8', successor_id: 't-9', dependency_type: 'SS', lag_days: 2, justification: 'Chicote pode começar 2 dias depois do início da instalação [DEMO]. SS fica fora do CPM (só FS).', criticality: 'media', created_by: 'm-lider', created_at: iso(-2) },
+    ],
+    graph_views: [],
+    graph_node_positions: [],
+    impact_simulations: [],
+    // CalangoGPT [DEMO]: conversa em modo local (sem provedor), memórias em
+    // estados variados e configuração padrão (pesquisa externa desligada).
+    // Nenhum dado sensível; custo local zero declarado.
+    ai_conversations: [
+      { id: 'ai-conv-demo', owner_id: 'm-capitania', title: 'Bloqueios da semana [DEMO]', specialty: 'gestao', context: '[{"kind":"geral","label":"Geral"}]', is_archived: false, is_favorite: true, created_at: iso(-1), updated_at: iso(-1) },
+    ],
+    ai_messages: [
+      { id: 'ai-msg-1', conversation_id: 'ai-conv-demo', owner_id: 'm-capitania', role: 'user', content: 'O que está bloqueado na equipe? [DEMO]', specialty: 'gestao', created_at: iso(-1) },
+      { id: 'ai-msg-2', conversation_id: 'ai-conv-demo', owner_id: 'm-capitania', role: 'assistant', content: 'Resposta de demonstração em modo local: consulte as atividades bloqueadas em Projetos. [DEMO]', specialty: 'gestao', mode: 'local', tools_used: '["tarefas","mapa"]', created_at: iso(-1) },
+    ],
+    ai_memories: [
+      { id: 'ai-mem-1', scope: 'institucional', content: 'Reunião geral semanal é o ponto de sincronização da equipe [DEMO].', status: 'aprovada', origin: 'sugestão aprovada [DEMO]', owner_id: 'm-capitania', proposed_by: 'm-capitania', approved_by: 'm-capitania', created_at: iso(-10), updated_at: iso(-9) },
+      { id: 'ai-mem-2', scope: 'subsistema', scope_id: 'sub-freios', content: 'Testes de freio em bancada acontecem na oficina com EPI [DEMO].', status: 'pendente', origin: 'sugestão da conversa [DEMO]', owner_id: 'm-membro', proposed_by: 'm-membro', created_at: iso(-2) },
+      { id: 'ai-mem-3', scope: 'individual', content: 'Prefiro resumos curtos com prazos primeiro [DEMO].', status: 'aprovada', origin: 'manual [DEMO]', owner_id: 'm-capitania', proposed_by: 'm-capitania', approved_by: 'm-capitania', created_at: iso(-5) },
+    ],
+    ai_action_runs: [],
+    ai_audit_logs: [
+      { id: 'ai-audit-1', actor_id: 'm-capitania', action: 'consulta_local', tool: 'tarefas', detail: 'Ferramentas: tarefas, mapa [DEMO]', created_at: iso(-1) },
+    ],
+    ai_usage_records: [
+      { id: 'ai-usage-1', actor_id: 'm-capitania', mode: 'local', provider: null, model: null, input_tokens: 0, output_tokens: 0, estimated_cost_usd: 0, created_at: iso(-1) },
+    ],
+    ai_knowledge_chunks: [],
+    ai_drafts: [],
+    ai_settings: [
+      { id: 'ai-settings-1', external_search_enabled: false, daily_message_limit: 200, monthly_budget_usd: null, retention_days: 365, created_at: iso(-30) },
+    ],
+    notifications: [
+      { id: 'n-1', title: 'Estoque abaixo do mínimo [DEMO]', body: 'Rolamento 6205 e Tubo de aço estão no/abaixo do mínimo.', href: '/oficina-e-estoque?aba=estoque', is_read: false, created_at: iso(-1) },
+      { id: 'n-2', title: 'Novo comunicado [DEMO]', body: 'Mutirão de oficina no sábado.', href: '/inicio?aba=comunicados', is_read: false, created_at: iso(-3) },
+    ],
+  };
+}

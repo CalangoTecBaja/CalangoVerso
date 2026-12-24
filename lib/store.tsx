@@ -1,0 +1,1132 @@
+'use client';
+
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
+  type ReactNode,
+} from 'react';
+import { buildDemoData } from './demo-data';
+import {
+  canAccessCategory, computeCompleteness, sanitizeSelfMemberPatch,
+} from './members';
+import { caliActor, canApproveMemory } from './cali';
+import { can, memberPermissions } from './permissions';
+import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
+import { getSupabaseBrowserClient, IS_DEMO_MODE } from './supabase/client';
+import {
+  TASK_STATUS_LABELS,
+  ROLE_LABELS,
+  type Collection, type HubData, type InventoryMoveType, type Member,
+  type MemberHistoryEvent, type RicRole, type RoleSlug,
+  type SensitiveAccessLog, type TaskHistoryEvent,
+} from './types';
+
+// ---------------------------------------------------------------------------
+// Fonte de dados única da interface.
+// - Modo demonstração (sem NEXT_PUBLIC_SUPABASE_URL/ANON_KEY): dados [DEMO] em
+//   memória + localStorage, entrada por seleção de perfil (NÃO é login real).
+// - Modo Supabase: Auth real + leituras/escritas nas tabelas das migrations.
+//   A autorização é decidida por RLS e pelas server actions; a UI só reflete.
+// ---------------------------------------------------------------------------
+
+type Rec = Record<string, unknown> & { id: string };
+
+const TABLE_OF: Partial<Record<Collection, string>> = {
+  seasons: 'seasons',
+  prototypes: 'prototypes',
+  subsystems: 'subsystems',
+  projects: 'projects',
+  tasks: 'tasks',
+  task_comments: 'task_comments',
+  task_checklist_items: 'task_checklist_items',
+  task_links: 'task_links',
+  task_history: 'task_history',
+  announcements: 'announcements',
+  events: 'events',
+  inventory_items: 'inventory_items',
+  inventory_transactions: 'inventory_transactions',
+  tools: 'tools',
+  purchase_requests: 'purchase_requests',
+  financial_transactions: 'financial_transactions',
+  sponsors: 'sponsors',
+  competitions: 'competitions',
+  driver_records: 'driver_records',
+  recruitment_processes: 'recruitment_processes',
+  candidates: 'candidates',
+  knowledge_articles: 'knowledge_articles',
+  documents: 'documents',
+  validation_records: 'validation_records',
+  nonconformities: 'nonconformities',
+  notifications: 'notifications',
+  ideas: 'ideas',
+  idea_votes: 'idea_votes',
+  reminders: 'reminders',
+  entity_relationships: 'entity_relationships',
+  task_dependencies: 'task_dependencies',
+  graph_views: 'graph_views',
+  graph_node_positions: 'graph_node_positions',
+  impact_simulations: 'impact_simulations',
+  // Membros (0012): categorias sensíveis em tabelas próprias; a RLS filtra
+  // as linhas (própria pessoa ou permissão da categoria) antes de chegarem
+  // aqui — o diretório nunca renderiza estas coleções.
+  member_personal_data: 'member_personal_data',
+  member_health_data: 'member_health_data',
+  member_emergency_contacts: 'member_emergency_contacts',
+  member_history: 'member_history',
+  sensitive_access_logs: 'sensitive_access_logs',
+  member_data_requests: 'member_data_requests',
+  // View derivada (só percentual/status/categorias genéricas).
+  member_completeness: 'member_directory_completeness',
+  // CalangoGPT (0013): conversa/memória/rascunho são do dono (RLS); auditoria e
+  // uso são gerados pelo sistema; chunks são o retrato da base indexada.
+  ai_conversations: 'ai_conversations',
+  ai_messages: 'ai_messages',
+  ai_memories: 'ai_memories',
+  ai_action_runs: 'ai_action_runs',
+  ai_audit_logs: 'ai_audit_logs',
+  ai_usage_records: 'ai_usage_records',
+  ai_knowledge_chunks: 'ai_knowledge_chunks',
+  ai_drafts: 'ai_drafts',
+  ai_settings: 'ai_settings',
+};
+
+const EMPTY: HubData = {
+  seasons: [], members: [], prototypes: [], subsystems: [], projects: [], tasks: [],
+  task_comments: [], task_checklist_items: [], task_links: [], task_history: [],
+  announcements: [], events: [], inventory_items: [], inventory_transactions: [],
+  tools: [], purchase_requests: [], financial_transactions: [], sponsors: [],
+  competitions: [], driver_records: [], recruitment_processes: [], candidates: [],
+  knowledge_articles: [], documents: [], validation_records: [],
+  nonconformities: [], notifications: [], ideas: [], idea_votes: [], reminders: [],
+  entity_relationships: [], task_dependencies: [], graph_views: [],
+  graph_node_positions: [], impact_simulations: [],
+  member_personal_data: [], member_health_data: [],
+  member_emergency_contacts: [], member_history: [],
+  sensitive_access_logs: [], member_data_requests: [],
+  member_completeness: [],
+  ai_conversations: [], ai_messages: [], ai_memories: [],
+  ai_action_runs: [], ai_audit_logs: [], ai_usage_records: [],
+  ai_knowledge_chunks: [], ai_drafts: [], ai_settings: [],
+};
+
+// v6: Membros (2026-12-23) — categorias sensíveis [DEMO] separadas no seed;
+// o demo antigo em localStorage é descartado e o seed novo entra.
+// v7: CalangoGPT (2026-12-23) — coleções ai_* no seed; demo antigo descartado.
+const DEMO_KEY = 'calangoverso-demo-v7';
+const PREF_KEY = 'calangoverso-prefs-v1';
+
+export function uid(prefix = 'id'): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+interface HubContextValue {
+  mode: 'demo' | 'supabase';
+  data: HubData;
+  loading: boolean;
+  loadError: string | null;
+  currentUser: Member | null;
+  selectedSeasonId: string | null;
+  selectedPrototypeId: string | null;
+  setSelectedSeasonId: (id: string | null) => void;
+  setSelectedPrototypeId: (id: string | null) => void;
+  selectDemoProfile: (memberId: string) => void;
+  signOut: () => Promise<void>;
+  resetDemo: () => void;
+  addRecord: <C extends Collection>(collection: C, record: Partial<HubData[C][number]> & Record<string, unknown>) => Promise<boolean>;
+  /** Como addRecord, devolvendo o id gravado (CalangoGPT: conversa/mensagem/prévia
+   *  precisam do id real nos dois modos; no Supabase o id vem do banco). */
+  addRecordReturning: <C extends Collection>(collection: C, record: Partial<HubData[C][number]> & Record<string, unknown>) => Promise<string | null>;
+  updateRecord: <C extends Collection>(collection: C, id: string, patch: Partial<HubData[C][number]>) => Promise<boolean>;
+  removeRecord: (collection: Collection, id: string) => Promise<boolean>;
+  inventoryMove: (itemId: string, type: InventoryMoveType, quantity: number, reason?: string) => Promise<{ ok: boolean; message: string }>;
+  adoptIdea: (ideaId: string, adopterName: string, adopterRole: RicRole) => Promise<boolean>;
+  assignRoles: (memberId: string, roles: RoleSlug[], subsystemIds: string[], primarySubsystemId?: string | null) => Promise<boolean>;
+  /** Auditoria de acesso sensível (consulta/revelação/exportação/emergência):
+   *  grava categoria/ação/finalidade, nunca o valor. Supabase: RPC
+   *  log_sensitive_access (confere permissão no servidor); demo: log local. */
+  logSensitiveAccess: (input: {
+    targetMemberId?: string;
+    category: SensitiveAccessLog['category'];
+    action: SensitiveAccessLog['action'];
+    purpose?: string;
+  }) => Promise<boolean>;
+  toast: (message: string, kind?: 'ok' | 'erro') => void;
+  refresh: () => Promise<void>;
+}
+
+const HubContext = createContext<HubContextValue | null>(null);
+
+export function useHub(): HubContextValue {
+  const ctx = useContext(HubContext);
+  if (!ctx) throw new Error('useHub fora do HubProvider');
+  return ctx;
+}
+
+/** Garante os campos do cronograma (0006) mesmo vindos de banco/demo antigo:
+ *  depends_on_ids/is_milestone sempre presentes, cor do subsistema pelo slug. */
+function normalizeData(input: HubData): HubData {
+  return {
+    ...EMPTY,
+    ...input,
+    subsystems: (input.subsystems ?? []).map((sub) => ({
+      ...sub,
+      color: sub.color ?? undefined,
+    })),
+    tasks: (input.tasks ?? []).map((t) => ({
+      ...t,
+      is_milestone: Boolean(t.is_milestone),
+      depends_on_ids: Array.isArray(t.depends_on_ids) ? t.depends_on_ids : [],
+      assignee_ids: Array.isArray(t.assignee_ids) ? t.assignee_ids : [],
+    })),
+    // RIC (0007): status genérico antigo é mapeado, Nº do RIC ausente é
+    // atribuído em ordem de criação e waiting_since cai para created_at.
+    ideas: (() => {
+      const sorted = [...(input.ideas ?? [])].sort((a, b) =>
+        a.created_at.localeCompare(b.created_at));
+      let next = nextRicNumber(sorted);
+      const numberById = new Map<string, number>();
+      for (const idea of sorted) {
+        numberById.set(idea.id, idea.ric_number ?? next++);
+      }
+      return (input.ideas ?? []).map((idea) => ({
+        ...idea,
+        ric_number: numberById.get(idea.id),
+        status: mapLegacyIdeaStatus(idea.status as string),
+        author_role: idea.author_role && RIC_ROLES.includes(idea.author_role)
+          ? idea.author_role : undefined,
+        adopter_role: idea.adopter_role && RIC_ROLES.includes(idea.adopter_role)
+          ? idea.adopter_role : undefined,
+        waiting_since: idea.waiting_since ?? idea.created_at,
+      }));
+    })(),
+    task_comments: input.task_comments ?? [],
+    task_checklist_items: (input.task_checklist_items ?? []).map((i) => ({
+      ...i, is_done: Boolean(i.is_done), sort_order: i.sort_order ?? 0,
+    })),
+    task_links: input.task_links ?? [],
+    task_history: input.task_history ?? [],
+    idea_votes: input.idea_votes ?? [],
+    reminders: (input.reminders ?? []).map((r) => ({ ...r, is_done: Boolean(r.is_done) })),
+    entity_relationships: input.entity_relationships ?? [],
+    task_dependencies: (input.task_dependencies ?? []).map((d) => ({
+      ...d, lag_days: Number(d.lag_days ?? 0),
+    })),
+    graph_views: input.graph_views ?? [],
+    graph_node_positions: input.graph_node_positions ?? [],
+    impact_simulations: input.impact_simulations ?? [],
+    member_personal_data: input.member_personal_data ?? [],
+    member_health_data: input.member_health_data ?? [],
+    member_emergency_contacts: (input.member_emergency_contacts ?? []).map((c) => ({
+      ...c, is_primary: Boolean(c.is_primary), sort_order: c.sort_order ?? 0,
+    })),
+    member_history: input.member_history ?? [],
+    sensitive_access_logs: input.sensitive_access_logs ?? [],
+    member_data_requests: input.member_data_requests ?? [],
+    ai_conversations: (input.ai_conversations ?? []).map((c) => ({
+      ...c, is_archived: Boolean(c.is_archived),
+      is_favorite: Boolean(c.is_favorite), context: c.context ?? '[]',
+    })),
+    ai_messages: input.ai_messages ?? [],
+    ai_memories: input.ai_memories ?? [],
+    ai_action_runs: input.ai_action_runs ?? [],
+    ai_audit_logs: input.ai_audit_logs ?? [],
+    ai_usage_records: input.ai_usage_records ?? [],
+    ai_knowledge_chunks: input.ai_knowledge_chunks ?? [],
+    ai_drafts: input.ai_drafts ?? [],
+    ai_settings: input.ai_settings ?? [],
+    // Completude: no Supabase vem da view; sem linhas (demo ou migration
+    // ainda não aplicada) é derivada localmente das coleções presentes.
+    member_completeness: (input.member_completeness?.length
+      ? input.member_completeness
+      : (input.members ?? []).map((m) => computeCompleteness(
+        m,
+        (input.member_personal_data ?? []).find((x) => x.member_id === m.id),
+        (input.member_health_data ?? []).find((x) => x.member_id === m.id),
+        (input.member_emergency_contacts ?? []).filter((x) => x.member_id === m.id).length,
+      ))),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Membros (0012) — regras equivalentes no demo e no Supabase.
+// Demo não tem servidor: o store aplica as MESMAS regras da RLS (categoria
+// sensível só própria pessoa ou permissão granular; autocadastro sem elevar
+// privilégio) para o comportamento testado ser o comportamento real.
+// ---------------------------------------------------------------------------
+const SENSITIVE_COLLECTION_CATEGORY: Partial<Record<Collection, 'dados_pessoais' | 'saude' | 'emergencia'>> = {
+  member_personal_data: 'dados_pessoais',
+  member_health_data: 'saude',
+  member_emergency_contacts: 'emergencia',
+};
+
+function sensitiveLogRecord(
+  actorId: string | null,
+  targetMemberId: string | undefined,
+  category: SensitiveAccessLog['category'],
+  action: SensitiveAccessLog['action'],
+  purpose?: string,
+): SensitiveAccessLog {
+  return {
+    id: uid('sal'), actor_id: actorId ?? undefined,
+    target_member_id: targetMemberId, category, action, purpose,
+    created_at: new Date().toISOString(),
+  };
+}
+
+function memberHistoryRecord(
+  memberId: string,
+  eventType: MemberHistoryEvent['event_type'],
+  detail: string,
+  actorId: string | null,
+): MemberHistoryEvent {
+  return {
+    id: uid('mh'), member_id: memberId, event_type: eventType, detail,
+    actor_id: actorId ?? undefined, created_at: new Date().toISOString(),
+  };
+}
+
+// Histórico da tarefa no DEMO (P2 item 11): equivalente local do trigger da
+// migration 0009 — cada escrita em tarefa/comentário/checklist/link gera o
+// evento com ator e data. No Supabase quem grava é o trigger (o cliente não
+// tem insert em task_history). Nada de passado inventado: só o que acontece
+// a partir da escrita.
+function demoHistoryEvents(
+  collection: Collection,
+  action: 'add' | 'update' | 'remove',
+  before: Rec | null,
+  after: Rec | null,
+  actorId: string | null,
+): TaskHistoryEvent[] {
+  const rec = after ?? before;
+  if (!rec) return [];
+  const at = new Date().toISOString();
+  const event = (
+    taskId: string, eventType: TaskHistoryEvent['event_type'], detail: string,
+  ): TaskHistoryEvent => ({
+    id: uid('hist'), task_id: taskId, actor_id: actorId,
+    event_type: eventType, detail, created_at: at,
+  });
+  if (collection === 'tasks') {
+    if (action === 'add') return [event(rec.id, 'criada', 'Tarefa criada.')];
+    if (action === 'update' && before && after) {
+      const events: TaskHistoryEvent[] = [];
+      if (before.status !== after.status) {
+        const from = TASK_STATUS_LABELS[before.status as keyof typeof TASK_STATUS_LABELS] ?? String(before.status);
+        const to = TASK_STATUS_LABELS[after.status as keyof typeof TASK_STATUS_LABELS] ?? String(after.status);
+        const type = after.status === 'concluido' ? 'concluida'
+          : before.status === 'concluido' ? 'reaberta' : 'status';
+        events.push(event(rec.id, type, `Status: ${from} → ${to}.`));
+      }
+      const watched: [string, string][] = [
+        ['title', 'título'], ['priority', 'prioridade'], ['due_at', 'prazo'],
+        ['starts_at', 'início'], ['project_id', 'projeto'],
+        ['subsystem_id', 'subsistema'], ['assignee_ids', 'responsáveis'],
+        ['depends_on_ids', 'dependências'], ['is_milestone', 'marco'],
+      ];
+      const changed = watched
+        .filter(([key]) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null))
+        .map(([, label]) => label);
+      if (changed.length) {
+        events.push(event(rec.id, 'editada', `Editou: ${changed.join(', ')}.`));
+      }
+      return events;
+    }
+    return [];
+  }
+  const taskId = String(rec.task_id ?? '');
+  if (!taskId) return [];
+  if (collection === 'task_comments') {
+    return [event(taskId, 'comentario',
+      action === 'remove' ? 'Comentário excluído.' : 'Comentário adicionado.')];
+  }
+  if (collection === 'task_checklist_items') {
+    if (action === 'add') return [event(taskId, 'checklist', `Checklist: item "${String(rec.title)}" adicionado.`)];
+    if (action === 'remove') return [event(taskId, 'checklist', `Checklist: item "${String(rec.title)}" removido.`)];
+    if (before && after && before.is_done !== after.is_done) {
+      return [event(taskId, 'checklist',
+        `Checklist: "${String(after.title)}" ${after.is_done ? 'concluído' : 'reaberto'}.`)];
+    }
+    return [];
+  }
+  if (collection === 'task_links') {
+    return [event(taskId, 'link',
+      action === 'remove'
+        ? `Link de evidência "${String(rec.label)}" removido.`
+        : `Link de evidência "${String(rec.label)}" adicionado.`)];
+  }
+  return [];
+}
+
+function withDemoHistory(
+  next: HubData, events: TaskHistoryEvent[],
+): HubData {
+  if (events.length === 0) return next;
+  return { ...next, task_history: [...events, ...next.task_history] };
+}
+
+// undefined é removido (campo não tocado); null EXPLÍCITO é preservado — é
+// assim que reabrir tarefa limpa completed_at/completed_by de verdade.
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) if (v !== undefined) out[k] = v;
+  return out as T;
+}
+
+export function HubProvider({ children }: { children: ReactNode }) {
+  const mode = IS_DEMO_MODE ? 'demo' : 'supabase';
+  const [data, setData] = useState<HubData>(EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
+  const [selectedPrototypeId, setSelectedPrototypeId] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; message: string; kind: 'ok' | 'erro' }[]>([]);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const userRef = useRef(currentUserId);
+  userRef.current = currentUserId;
+
+  const toast = useCallback((message: string, kind: 'ok' | 'erro' = 'ok') => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t.slice(-3), { id, message, kind }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
+  }, []);
+
+  const persistDemo = useCallback((next: HubData, userId: string | null) => {
+    try {
+      localStorage.setItem(DEMO_KEY, JSON.stringify({ data: next, userId }));
+    } catch { /* armazenamento cheio/indisponível: segue em memória */ }
+  }, []);
+
+  const applyData = useCallback((next: HubData, userId?: string | null) => {
+    setData(next);
+    if (mode === 'demo') persistDemo(next, userId === undefined ? userRef.current : userId);
+  }, [mode, persistDemo]);
+
+  // ---- carga inicial -------------------------------------------------------
+  const loadSupabase = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    setLoading(true);
+    try {
+      const { data: auth } = await supabase.auth.getUser();
+      const uidAuth = auth.user?.id ?? null;
+      setCurrentUserId(uidAuth);
+      if (!uidAuth) { setData(EMPTY); setLoading(false); return; }
+
+      const next: HubData = { ...EMPTY };
+      // Membros: profiles + cargos (user_roles) + subsistemas (subsystem_members)
+      const [{ data: profiles }, { data: userRoles }, { data: subMembers }] = await Promise.all([
+        supabase.from('profiles').select('*').order('full_name'),
+        supabase.from('user_roles').select('user_id, roles(slug)'),
+        supabase.from('subsystem_members').select('user_id, subsystem_id, is_primary'),
+      ]);
+      const rolesByUser = new Map<string, RoleSlug[]>();
+      for (const row of (userRoles ?? []) as unknown as { user_id: string; roles: { slug: RoleSlug } | null }[]) {
+        if (!row.roles) continue;
+        rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.roles.slug]);
+      }
+      const subsByUser = new Map<string, string[]>();
+      const primaryByUser = new Map<string, string>();
+      for (const row of (subMembers ?? []) as { user_id: string; subsystem_id: string; is_primary?: boolean }[]) {
+        subsByUser.set(row.user_id, [...(subsByUser.get(row.user_id) ?? []), row.subsystem_id]);
+        if (row.is_primary) primaryByUser.set(row.user_id, row.subsystem_id);
+      }
+      next.members = ((profiles ?? []) as Record<string, unknown>[]).map((p) => ({
+        ...(p as unknown as Member),
+        roles: rolesByUser.get(p.id as string) ?? [],
+        subsystem_ids: subsByUser.get(p.id as string) ?? [],
+        primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
+          ?? primaryByUser.get(p.id as string),
+      }));
+
+      await Promise.all(
+        (Object.entries(TABLE_OF) as [Collection, string][]).map(async ([collection, table]) => {
+          const { data: rows, error } = await supabase.from(table).select('*').limit(500);
+          if (!error && rows) {
+            (next[collection] as unknown[]) = rows as unknown[];
+          }
+          // Erro de permissão (RLS) numa tabela restrita = coleção vazia na UI,
+          // não falha geral: ex.: financeiro para quem não tem finance.view.
+        }),
+      );
+      setData(normalizeData(next));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Preferências (temporada/protótipo selecionados) — não são dado sensível.
+    try {
+      const prefs = JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}') as {
+        seasonId?: string; prototypeId?: string;
+      };
+      if (prefs.seasonId) setSelectedSeasonId(prefs.seasonId);
+      if (prefs.prototypeId) setSelectedPrototypeId(prefs.prototypeId);
+    } catch { /* ignora */ }
+
+    if (mode === 'demo') {
+      try {
+        const raw = localStorage.getItem(DEMO_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { data: HubData; userId: string | null };
+          setData(normalizeData(parsed.data));
+          setCurrentUserId(parsed.userId ?? null);
+        } else {
+          const seed = buildDemoData();
+          setData(seed);
+          persistDemo(seed, null);
+        }
+      } catch {
+        setData(buildDemoData());
+      }
+      setLoading(false);
+    } else {
+      void loadSupabase();
+      const supabase = getSupabaseBrowserClient();
+      const { data: sub } = supabase?.auth.onAuthStateChange(() => { void loadSupabase(); }) ?? { data: null };
+      return () => sub?.subscription.unsubscribe();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify({
+        seasonId: selectedSeasonId, prototypeId: selectedPrototypeId,
+      }));
+    } catch { /* ignora */ }
+  }, [selectedSeasonId, selectedPrototypeId]);
+
+  const currentUser = useMemo(
+    () => data.members.find((m) => m.id === currentUserId) ?? null,
+    [data.members, currentUserId],
+  );
+
+  // ---- guardas de membros/sensível (mesmas regras da RLS, também no demo) --
+  const actorMember = useCallback(
+    () => dataRef.current.members.find((m) => m.id === userRef.current) ?? null, []);
+  const guardSensitiveWrite = useCallback(
+    (collection: Collection, memberId: string | undefined): string | null => {
+      const category = SENSITIVE_COLLECTION_CATEGORY[collection];
+      if (!category) return null;
+      const actor = actorMember();
+      if (!actor) return 'Sessão necessária.';
+      const allowed = canAccessCategory(
+        memberPermissions(actor), category, actor.id === memberId, 'edit');
+      return allowed ? null
+        : 'Sem permissão para editar esta categoria de dados deste membro.';
+    }, [actorMember]);
+
+
+  // CalangoGPT (0013) — guardas equivalentes à RLS, também no demo: conversa,
+  // mensagem, memória individual, rascunho e prévia são do dono; auditoria
+  // e uso são gerados pelo sistema (sem edição/exclusão manual); settings
+  // exige ai.manage_settings; chunks exigem ai.manage_knowledge. Admin do
+  // Control Center NÃO lê conversa privada alheia por aqui.
+  const guardAiWrite = useCallback((
+    collection: Collection,
+    action: 'add' | 'update' | 'remove',
+    record: Record<string, unknown> | null,
+    existing: Rec | null,
+  ): string | null => {
+    const actor = actorMember();
+    const me = userRef.current;
+    if (collection === 'ai_audit_logs' || collection === 'ai_usage_records') {
+      return action === 'add' ? null
+        : 'Registro de auditoria/uso do CalangoGPT não é editável nem excluível manualmente.';
+    }
+    if (collection === 'ai_settings') {
+      return can(actor, 'ai.manage_settings') ? null
+        : 'Sem ai.manage_settings para alterar a configuração do CalangoGPT.';
+    }
+    if (collection === 'ai_knowledge_chunks') {
+      return can(actor, 'ai.manage_knowledge') ? null
+        : 'Sem ai.manage_knowledge para alterar a base indexada.';
+    }
+    const ownerCollections: Collection[] = [
+      'ai_conversations', 'ai_messages', 'ai_drafts', 'ai_action_runs',
+    ];
+    if (ownerCollections.includes(collection)) {
+      const owner = (existing?.owner_id ?? record?.owner_id) as string | undefined;
+      if (owner && owner !== me) return 'Registro do CalangoGPT de outra pessoa.';
+      return null;
+    }
+    if (collection === 'ai_memories') {
+      const scope = String(existing?.scope ?? record?.scope ?? '');
+      const owner = (existing?.owner_id ?? record?.owner_id) as string | undefined;
+      if ((scope === 'individual' || scope === 'conversa') && owner && owner !== me) {
+        return 'Memória individual de outra pessoa.';
+      }
+      const nextStatus = record?.status as string | undefined;
+      if (action === 'update' && existing && nextStatus
+        && nextStatus !== existing.status
+        && (nextStatus === 'aprovada' || nextStatus === 'rejeitada')) {
+        const ok = canApproveMemory(caliActor(actor), {
+          scope: scope as never, owner_id: owner ?? null,
+          proposed_by: (existing.proposed_by as string | undefined) ?? null,
+        });
+        if (!ok) return 'Sem permissão para aprovar/rejeitar esta memória.';
+      }
+      return null;
+    }
+    return null;
+  }, [actorMember]);
+
+  // ---- CRUD genérico -------------------------------------------------------
+  // Efeitos automáticos de membros: histórico institucional (ingresso) e
+  // auditoria de escrita sensível (categoria/ação, nunca o valor). No
+  // Supabase os triggers da 0012 gravam o mesmo; aqui é o espelho local
+  // imediato (recarregar substitui pelo que está no banco).
+  const withMemberSideEffects = useCallback((
+    next: HubData,
+    collection: Collection,
+    action: 'criacao' | 'alteracao' | 'exclusao',
+    rec: Rec,
+    before?: Rec | null,
+  ): HubData => {
+    let out = next;
+    const category = SENSITIVE_COLLECTION_CATEGORY[collection];
+    if (category) {
+      out = {
+        ...out,
+        sensitive_access_logs: [
+          sensitiveLogRecord(userRef.current, rec.member_id as string, category, action),
+          ...out.sensitive_access_logs,
+        ],
+      };
+    }
+    if (collection === 'members' && action === 'criacao') {
+      out = {
+        ...out,
+        member_history: [
+          memberHistoryRecord(rec.id, 'ingresso', 'Ingresso na equipe.', userRef.current),
+          ...out.member_history,
+        ],
+      };
+    }
+    if (collection === 'members' && action === 'alteracao' && before
+      && before.status !== rec.status) {
+      const label = rec.status === 'arquivado' ? 'Inativo (arquivado)'
+        : rec.status === 'ativo' ? 'Ativo' : 'Pendente';
+      out = {
+        ...out,
+        member_history: [
+          memberHistoryRecord(rec.id, 'situacao', `Situação alterada para ${label}.`, userRef.current),
+          ...out.member_history,
+        ],
+      };
+    }
+    return out;
+  }, []);
+
+  const addRecordInternal = useCallback(async (collection: Collection, record: Record<string, unknown>): Promise<string | null> => {
+    const input = record as Record<string, unknown>;
+    if (collection === 'member_history' || collection === 'sensitive_access_logs'
+      || collection === 'member_completeness') {
+      toast('Registro gerado pelo sistema; não é cadastrável manualmente.', 'erro');
+      return null;
+    }
+    if (collection === 'members') {
+      if (mode === 'supabase') {
+        toast('No Supabase, novo membro entra por convite (e-mail de autenticação) e nasce pendente até aprovação.', 'erro');
+        return null;
+      }
+      if (!can(actorMember(), 'members.manage')) {
+        toast('Sem permissão para cadastrar membros.', 'erro');
+        return null;
+      }
+    }
+    const sensitiveError = guardSensitiveWrite(
+      collection, input.member_id as string | undefined);
+    if (sensitiveError) { toast(sensitiveError, 'erro'); return null; }
+    const aiError = guardAiWrite(collection, 'add', input, null);
+    if (aiError) { toast(aiError, 'erro'); return null; }
+    if (collection === 'member_data_requests') {
+      const actor = actorMember();
+      if (!actor || (input.member_id !== actor.id && !can(actor, 'members.manage'))) {
+        toast('Solicitação só para o próprio cadastro ou com members.manage.', 'erro');
+        return null;
+      }
+    }
+    const rec = stripUndefined({
+      id: uid(collection.slice(0, 4)),
+      created_at: new Date().toISOString(),
+      ...(record as Record<string, unknown>),
+    }) as Rec;
+    if (collection === 'ideas') {
+      // Nº do RIC sequencial: demo atribui max+1 aqui; no Supabase quem
+      // atribui é a sequence da migration 0007 (valor do cliente é ignorado).
+      if (mode === 'demo' && typeof rec.ric_number !== 'number') {
+        rec.ric_number = nextRicNumber(dataRef.current.ideas);
+      }
+      if (!rec.waiting_since) rec.waiting_since = rec.created_at;
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const table = TABLE_OF[collection];
+      if (!table) { toast('Coleção sem tabela correspondente.', 'erro'); return null; }
+      // UUID e created_at vêm do banco (default), não do cliente.
+      const { id: _id, created_at: _created, ric_number: _ric, ...dbRec } = rec;
+      const { data: inserted, error } = await supabase.from(table).insert(dbRec).select().single();
+      if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return null; }
+      let next = { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
+      next = withMemberSideEffects(next, collection, 'criacao', inserted as Rec);
+      applyData(next);
+      return String((inserted as Rec).id);
+    }
+    let next = { ...dataRef.current, [collection]: [rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
+    next = withMemberSideEffects(next, collection, 'criacao', rec);
+    applyData(withDemoHistory(next,
+      demoHistoryEvents(collection, 'add', null, rec, userRef.current)));
+    return rec.id;
+  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects]);
+
+
+  const addRecord = useCallback<HubContextValue['addRecord']>(
+    async (collection, record) =>
+      (await addRecordInternal(collection, record as Record<string, unknown>)) !== null,
+    [addRecordInternal]);
+  const addRecordReturning = useCallback<HubContextValue['addRecordReturning']>(
+    async (collection, record) =>
+      addRecordInternal(collection, record as Record<string, unknown>),
+    [addRecordInternal]);
+
+  const updateRecord = useCallback<HubContextValue['updateRecord']>(async (collection, id, patch) => {
+    if (collection === 'member_history' || collection === 'sensitive_access_logs'
+      || collection === 'member_completeness') {
+      toast('Registro gerado pelo sistema; não é editável manualmente.', 'erro');
+      return false;
+    }
+    const existing = (dataRef.current[collection] as unknown as Rec[])
+      .find((r) => r.id === id) ?? null;
+    const sensitiveError = guardSensitiveWrite(
+      collection, existing?.member_id as string | undefined);
+    if (sensitiveError) { toast(sensitiveError, 'erro'); return false; }
+    const aiError = guardAiWrite(
+      collection, 'update', patch as Record<string, unknown>, existing);
+    if (aiError) { toast(aiError, 'erro'); return false; }
+    let clean = stripUndefined(patch as Record<string, unknown>);
+    if (collection === 'members' && !can(actorMember(), 'members.manage')) {
+      // Autocadastro: só os próprios dados exibíveis, sem elevar privilégio
+      // (cargo/subsistema/situação/e-mail de autenticação são removidos).
+      if (userRef.current !== id) {
+        toast('Sem permissão para editar outro membro.', 'erro');
+        return false;
+      }
+      clean = sanitizeSelfMemberPatch(clean);
+      if (!Object.keys(clean).length) {
+        toast('Nenhum campo editável no autocadastro foi informado.', 'erro');
+        return false;
+      }
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      if (collection === 'members') {
+        // Cargos/subsistemas vão por assignRoles; aqui só campos do perfil.
+        const { roles: _r, subsystem_ids: _s, ...profilePatch } = clean;
+        const { error } = await supabase.from('profiles').update(profilePatch).eq('id', id);
+        if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return false; }
+      } else {
+        const table = TABLE_OF[collection];
+        if (!table) return false;
+        const { error } = await supabase.from(table).update(clean).eq('id', id);
+        if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return false; }
+      }
+    }
+    const before = existing;
+    const stamped = collection === 'members'
+      || SENSITIVE_COLLECTION_CATEGORY[collection]
+      ? { ...clean, updated_at: new Date().toISOString() }
+      : clean;
+    const list = (dataRef.current[collection] as unknown as Rec[]).map((r) => (r.id === id ? { ...r, ...stamped } : r));
+    const after = list.find((r) => r.id === id) ?? null;
+    let next = { ...dataRef.current, [collection]: list } as HubData;
+    if (after) next = withMemberSideEffects(next, collection, 'alteracao', after, before);
+    // No Supabase o histórico é do trigger da 0009; aqui só o demo registra.
+    applyData(mode === 'demo'
+      ? withDemoHistory(next,
+        demoHistoryEvents(collection, 'update', before, after, userRef.current))
+      : next);
+    return true;
+  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects]);
+
+  const removeRecord = useCallback(async (collection: Collection, id: string) => {
+    if (collection === 'members') {
+      toast('Membro não é excluído: arquive para preservar o histórico.', 'erro');
+      return false;
+    }
+    if (collection === 'member_history' || collection === 'sensitive_access_logs'
+      || collection === 'member_completeness') {
+      toast('Registro gerado pelo sistema; não é excluível manualmente.', 'erro');
+      return false;
+    }
+    const existingRec = (dataRef.current[collection] as unknown as Rec[])
+      .find((r) => r.id === id) ?? null;
+    const sensitiveError = guardSensitiveWrite(
+      collection, existingRec?.member_id as string | undefined);
+    if (sensitiveError) { toast(sensitiveError, 'erro'); return false; }
+    const aiError = guardAiWrite(collection, 'remove', null, existingRec);
+    if (aiError) { toast(aiError, 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const table = TABLE_OF[collection];
+      if (!table) return false;
+      const { error } = await supabase.from(table).delete().eq('id', id);
+      if (error) { toast(`Não foi possível excluir: ${error.message}`, 'erro'); return false; }
+    }
+    const removed = (dataRef.current[collection] as unknown as Rec[])
+      .find((r) => r.id === id) ?? null;
+    let next = {
+      ...dataRef.current,
+      [collection]: (dataRef.current[collection] as unknown as Rec[]).filter((r) => r.id !== id),
+    } as HubData;
+    if (collection === 'tasks') {
+      // Espelho das FKs cascade/set null do banco: comentários, checklist,
+      // links e histórico somem com a tarefa; dependentes perdem a referência.
+      next = {
+        ...next,
+        tasks: next.tasks.map((t) => ({
+          ...t, depends_on_ids: t.depends_on_ids.filter((d) => d !== id),
+        })),
+        task_comments: next.task_comments.filter((c) => c.task_id !== id),
+        task_checklist_items: next.task_checklist_items.filter((i) => i.task_id !== id),
+        task_links: next.task_links.filter((l) => l.task_id !== id),
+        task_history: next.task_history.filter((h) => h.task_id !== id),
+      };
+    }
+    if (collection === 'projects') {
+      // FK on delete set null: tarefas/compras/documentos são desvinculados,
+      // nunca apagados junto com o projeto.
+      next = {
+        ...next,
+        tasks: next.tasks.map((t) => (t.project_id === id ? { ...t, project_id: null } : t)),
+        purchase_requests: next.purchase_requests.map((p) =>
+          (p.project_id === id ? { ...p, project_id: null } : p)),
+        documents: next.documents.map((d) =>
+          (d.project_id === id ? { ...d, project_id: null } : d)),
+      };
+    }
+    if (mode === 'demo' && removed
+      && (collection === 'task_comments' || collection === 'task_checklist_items'
+        || collection === 'task_links')) {
+      next = withDemoHistory(next,
+        demoHistoryEvents(collection, 'remove', removed, null, userRef.current));
+    }
+    if (collection === 'ideas') {
+      next = { ...next, idea_votes: next.idea_votes.filter((v) => v.idea_id !== id) };
+    }
+    if (collection === 'ai_conversations') {
+      // Excluir conversa apaga as mensagens dela (LGPD; FK cascade no banco).
+      next = {
+        ...next,
+        ai_messages: next.ai_messages.filter((m) => m.conversation_id !== id),
+      };
+    }
+    // Mapa de Dependências: excluir entidade limpa relações manuais e
+    // metadados temporais dela (espelho dos triggers/FKs da migration 0010;
+    // relação órfã nunca vira nó fantasma).
+    const graphTypes: Partial<Record<Collection, string[]>> = {
+      prototypes: ['prototipo'], subsystems: ['subsistema'],
+      projects: ['projeto'], tasks: ['tarefa', 'marco'],
+      inventory_items: ['item_estoque'], documents: ['documento'],
+      purchase_requests: ['compra'], members: ['membro'],
+      competitions: ['competicao'], validation_records: ['validacao'],
+    };
+    const deletedTypes = graphTypes[collection];
+    if (deletedTypes) {
+      next = {
+        ...next,
+        entity_relationships: next.entity_relationships.filter((r) =>
+          !(deletedTypes.includes(r.source_type) && r.source_id === id)
+          && !(deletedTypes.includes(r.target_type) && r.target_id === id)),
+        graph_node_positions: next.graph_node_positions.filter((pos) =>
+          !(deletedTypes.includes(pos.entity_type) && pos.entity_id === id)),
+      };
+    }
+    if (collection === 'tasks') {
+      next = {
+        ...next,
+        task_dependencies: next.task_dependencies.filter(
+          (d) => d.predecessor_id !== id && d.successor_id !== id),
+      };
+    }
+    if (collection === 'graph_views') {
+      next = {
+        ...next,
+        graph_node_positions: next.graph_node_positions.filter(
+          (pos) => pos.view_id !== id),
+      };
+    }
+    if (removed) next = withMemberSideEffects(next, collection, 'exclusao', removed);
+    applyData(next);
+    return true;
+  }, [mode, applyData, toast, guardSensitiveWrite, guardAiWrite, withMemberSideEffects]);
+
+  // ---- estoque: movimentação transacional, nunca negativa ------------------
+  const inventoryMove = useCallback(async (
+    itemId: string, type: InventoryMoveType, quantity: number, reason?: string,
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!Number.isFinite(quantity) || quantity < 0 || (type !== 'ajuste' && quantity === 0)) {
+      return { ok: false, message: 'Informe uma quantidade válida maior que zero.' };
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      // RPC transacional com lock (migration 0004): impede saldo negativo e
+      // grava a transação com responsável (auth.uid()) e data/hora do servidor.
+      const { error } = await supabase.rpc('inventory_move', {
+        p_item_id: itemId, p_type: type, p_quantity: quantity, p_reason: reason ?? null,
+      });
+      if (error) return { ok: false, message: error.message };
+      await loadSupabase();
+      return { ok: true, message: 'Movimentação registrada.' };
+    }
+    const item = dataRef.current.inventory_items.find((i) => i.id === itemId);
+    if (!item) return { ok: false, message: 'Item não encontrado.' };
+    let balance = item.quantity;
+    if (type === 'entrada' || type === 'devolucao') balance += quantity;
+    else if (type === 'retirada') balance -= quantity;
+    else if (type === 'ajuste') balance = quantity;
+    // 'reserva' registra a intenção sem baixar o saldo físico.
+    if (balance < 0) {
+      return { ok: false, message: `Saldo insuficiente: há ${item.quantity} ${item.unit} em estoque. O estoque nunca fica negativo.` };
+    }
+    const tx = {
+      id: uid('tx'), item_id: itemId, type, quantity,
+      balance_after: balance, reason, performed_by: userRef.current ?? undefined,
+      created_at: new Date().toISOString(),
+    };
+    const next: HubData = {
+      ...dataRef.current,
+      inventory_items: dataRef.current.inventory_items.map((i) =>
+        i.id === itemId ? { ...i, quantity: balance } : i),
+      inventory_transactions: [tx, ...dataRef.current.inventory_transactions],
+    };
+    applyData(next);
+    return { ok: true, message: 'Movimentação registrada.' };
+  }, [mode, applyData, loadSupabase]);
+
+  // ---- adoção de ideia do RIC ------------------------------------------------
+  // Registra adotante (nome + cargo + data) e move para “Desenvolvimento”.
+  // Demo: patch local (lib/ric.ts). Supabase: RPC adopt_idea (migration
+  // 0007, security definer + is_member), pois quem adota em geral não é o
+  // autor e a RLS de update de ideas é autor/knowledge.manage.
+  const adoptIdea = useCallback(async (ideaId: string, adopterName: string, adopterRole: RicRole) => {
+    const idea = dataRef.current.ideas.find((i) => i.id === ideaId);
+    if (!idea) { toast('Ideia não encontrada.', 'erro'); return false; }
+    if (!canAdoptRicIdea(idea)) {
+      toast('Esta ideia não está disponível para adoção (já em execução/implementada ou já adotada).', 'erro');
+      return false;
+    }
+    let patch: ReturnType<typeof adoptRicIdeaPatch>;
+    try {
+      patch = adoptRicIdeaPatch(adopterName, adopterRole);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Dados de adoção inválidos.', 'erro');
+      return false;
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { data: updated, error } = await supabase.rpc('adopt_idea', {
+        p_idea_id: ideaId,
+        p_adopter_name: patch.adopter_name,
+        p_adopter_role: patch.adopter_role,
+      });
+      if (error) { toast(`Não foi possível adotar: ${error.message}`, 'erro'); return false; }
+      const row = (Array.isArray(updated) ? updated[0] : updated) as Record<string, unknown> | null;
+      const ideas = dataRef.current.ideas.map((i) =>
+        i.id === ideaId ? { ...i, ...(row ?? patch) } : i);
+      applyData({ ...dataRef.current, ideas });
+      return true;
+    }
+    const ideas = dataRef.current.ideas.map((i) => (i.id === ideaId ? { ...i, ...patch } : i));
+    applyData({ ...dataRef.current, ideas });
+    return true;
+  }, [mode, applyData, toast]);
+
+  // ---- cargos/subsistemas de um membro --------------------------------------
+  // Só members.manage (demo e Supabase; a RLS repete a regra). Mudanças de
+  // cargo/subsistema geram histórico institucional automático — no Supabase
+  // quem grava é o trigger da 0012, aqui fica o espelho local imediato.
+  const assignRoles = useCallback(async (
+    memberId: string, roles: RoleSlug[], subsystemIds: string[],
+    primarySubsystemId?: string | null,
+  ) => {
+    if (!can(actorMember(), 'members.manage')) {
+      toast('Sem permissão para alterar cargos/subsistemas.', 'erro');
+      return false;
+    }
+    const primary = primarySubsystemId === undefined
+      ? (subsystemIds[0] ?? null)
+      : primarySubsystemId;
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { data: roleRows, error: roleErr } = await supabase.from('roles').select('id, slug');
+      if (roleErr) { toast(roleErr.message, 'erro'); return false; }
+      const idBySlug = new Map((roleRows ?? []).map((r: { id: string; slug: string }) => [r.slug, r.id]));
+      const del1 = await supabase.from('user_roles').delete().eq('user_id', memberId);
+      if (del1.error) { toast(del1.error.message, 'erro'); return false; }
+      if (roles.length) {
+        const ins = await supabase.from('user_roles').insert(
+          roles.map((slug) => ({ user_id: memberId, role_id: idBySlug.get(slug) })),
+        );
+        if (ins.error) { toast(ins.error.message, 'erro'); return false; }
+      }
+      const del2 = await supabase.from('subsystem_members').delete().eq('user_id', memberId);
+      if (del2.error) { toast(del2.error.message, 'erro'); return false; }
+      if (subsystemIds.length) {
+        const ins2 = await supabase.from('subsystem_members').insert(
+          subsystemIds.map((sid) => ({
+            user_id: memberId, subsystem_id: sid, is_primary: sid === primary,
+          })),
+        );
+        if (ins2.error) { toast(ins2.error.message, 'erro'); return false; }
+      }
+      const upd = await supabase.from('profiles')
+        .update({ primary_subsystem_id: primary }).eq('id', memberId);
+      if (upd.error) { toast(upd.error.message, 'erro'); return false; }
+    }
+    const before = dataRef.current.members.find((m) => m.id === memberId);
+    const history: MemberHistoryEvent[] = [];
+    if (before) {
+      for (const role of roles.filter((r) => !before.roles.includes(r))) {
+        history.push(memberHistoryRecord(
+          memberId, 'cargo', `Cargo atribuído: ${ROLE_LABELS[role]}.`, userRef.current));
+      }
+      for (const role of before.roles.filter((r) => !roles.includes(r))) {
+        history.push(memberHistoryRecord(
+          memberId, 'cargo', `Cargo removido: ${ROLE_LABELS[role]}.`, userRef.current));
+      }
+      const subName = (id: string) =>
+        dataRef.current.subsystems.find((x) => x.id === id)?.name ?? id;
+      for (const sid of subsystemIds.filter((x) => !before.subsystem_ids.includes(x))) {
+        history.push(memberHistoryRecord(
+          memberId, 'subsistema', `Entrou no subsistema ${subName(sid)}.`, userRef.current));
+      }
+      for (const sid of before.subsystem_ids.filter((x) => !subsystemIds.includes(x))) {
+        history.push(memberHistoryRecord(
+          memberId, 'subsistema', `Saiu do subsistema ${subName(sid)}.`, userRef.current));
+      }
+      if (primary && primary !== before.primary_subsystem_id
+        && before.subsystem_ids.includes(primary)) {
+        history.push(memberHistoryRecord(
+          memberId, 'subsistema',
+          `Subsistema principal: ${subName(primary)}.`, userRef.current));
+      }
+    }
+    const members = dataRef.current.members.map((m) =>
+      m.id === memberId
+        ? {
+          ...m, roles, subsystem_ids: subsystemIds,
+          primary_subsystem_id: primary ?? undefined,
+          updated_at: new Date().toISOString(),
+        }
+        : m);
+    applyData({
+      ...dataRef.current, members,
+      member_history: [...history, ...dataRef.current.member_history],
+    });
+    return true;
+  }, [mode, applyData, toast, actorMember]);
+
+  // ---- auditoria de acesso sensível -----------------------------------------
+  const logSensitiveAccess = useCallback<HubContextValue['logSensitiveAccess']>(
+    async ({ targetMemberId, category, action, purpose }) => {
+      if (mode === 'supabase') {
+        const supabase = getSupabaseBrowserClient()!;
+        // A RPC confere sessão + permissão da categoria/ação no servidor e
+        // grava só categoria/ação/finalidade — nunca o valor acessado.
+        const { error } = await supabase.rpc('log_sensitive_access', {
+          p_target_member_id: targetMemberId ?? null,
+          p_category: category, p_action: action, p_purpose: purpose ?? null,
+        });
+        if (error) {
+          toast(`Acesso não autorizado ou não auditável: ${error.message}`, 'erro');
+          return false;
+        }
+      } else {
+        const actor = actorMember();
+        if (!actor) { toast('Sessão necessária.', 'erro'); return false; }
+        const perms = memberPermissions(actor);
+        const isSelf = actor.id === targetMemberId;
+        const allowed = category === 'exportacao'
+          ? perms.has('members.manage') || perms.has('members.export_sensitive_data')
+            || isSelf
+          : action === 'modo_emergencia'
+            ? perms.has('members.view_health_data')
+              && perms.has('members.view_emergency_contacts')
+            : canAccessCategory(perms, category, isSelf, 'view');
+        if (!allowed) {
+          toast('Sem permissão para este acesso a dado sensível.', 'erro');
+          return false;
+        }
+        if ((action === 'exportacao' || action === 'modo_emergencia'
+          || action === 'revelacao') && !purpose?.trim()) {
+          toast('Informe a finalidade do acesso.', 'erro');
+          return false;
+        }
+      }
+      applyData({
+        ...dataRef.current,
+        sensitive_access_logs: [
+          sensitiveLogRecord(userRef.current, targetMemberId, category, action, purpose),
+          ...dataRef.current.sensitive_access_logs,
+        ],
+      });
+      return true;
+    }, [mode, applyData, toast, actorMember]);
+
+  const selectDemoProfile = useCallback((memberId: string) => {
+    setCurrentUserId(memberId);
+    if (mode === 'demo') persistDemo(dataRef.current, memberId);
+  }, [mode, persistDemo]);
+
+  const signOut = useCallback(async () => {
+    if (mode === 'supabase') {
+      await getSupabaseBrowserClient()?.auth.signOut();
+    }
+    setCurrentUserId(null);
+    if (mode === 'demo') persistDemo(dataRef.current, null);
+  }, [mode, persistDemo]);
+
+  const resetDemo = useCallback(() => {
+    const seed = buildDemoData();
+    setCurrentUserId(null);
+    setData(seed);
+    persistDemo(seed, null);
+    toast('Dados de demonstração restaurados.');
+  }, [persistDemo, toast]);
+
+  const value: HubContextValue = {
+    mode, data, loading, loadError, currentUser,
+    selectedSeasonId, selectedPrototypeId,
+    setSelectedSeasonId, setSelectedPrototypeId,
+    selectDemoProfile, signOut, resetDemo,
+    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, adoptIdea, assignRoles,
+    logSensitiveAccess,
+    toast, refresh: loadSupabase,
+  };
+
+  return (
+    <HubContext.Provider value={value}>
+      {children}
+      <div aria-live="polite" className="pointer-events-none fixed bottom-4 left-1/2 z-[90] flex w-full max-w-md -translate-x-1/2 flex-col items-center gap-2 px-4">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`pointer-events-auto w-full rounded-xl border px-4 py-3 text-sm shadow-lg ${
+              t.kind === 'erro'
+                ? 'border-red-500/50 bg-red-950 text-red-100'
+                : 'border-calango/50 bg-carbon-850 text-neutral-100'
+            }`}
+          >
+            {t.message}
+          </div>
+        ))}
+      </div>
+    </HubContext.Provider>
+  );
+}

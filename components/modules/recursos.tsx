@@ -1,0 +1,744 @@
+'use client';
+
+import { Download, History, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { fmtDateTime, fmtMoney } from '@/lib/format';
+import { can } from '@/lib/permissions';
+import { useHub } from '@/lib/store';
+import { purchaseGroups } from '@/lib/schedule';
+import {
+  INVENTORY_CATEGORIES, type InventoryItem, type InventoryMoveType, type PurchaseRequest,
+} from '@/lib/types';
+import { AskCaliButton } from '../cali/cali-shared';
+import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
+import {
+  dateCell, Pill, SimpleCrud, StatCard, SubsystemChip, SubsystemDot, useNames,
+  ViewInMapLink, type Rec,
+} from './shared';
+
+const MOVE_LABELS: Record<InventoryMoveType, string> = {
+  entrada: 'Entrada', retirada: 'Retirada', devolucao: 'Devolução',
+  reserva: 'Reserva', ajuste: 'Ajuste autorizado',
+};
+
+export function EstoqueModule() {
+  const { data, currentUser, addRecord, updateRecord, inventoryMove, toast } = useHub();
+  const names = useNames();
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [onlyLow, setOnlyLow] = useState(false);
+  const [itemOpen, setItemOpen] = useState(false);
+  const [editing, setEditing] = useState<InventoryItem | null>(null);
+  const [moveItem, setMoveItem] = useState<InventoryItem | null>(null);
+  const [historyItem, setHistoryItem] = useState<InventoryItem | null>(null);
+  const [moveForm, setMoveForm] = useState({ type: 'retirada' as InventoryMoveType, quantity: '1', reason: '' });
+  const [itemForm, setItemForm] = useState({
+    name: '', sku: '', category: 'Outros', unit: 'un', quantity: '0',
+    min_quantity: '0', location: '', subsystem_id: '', notes: '',
+  });
+  const canMove = can(currentUser, 'inventory.move');
+  const canManage = can(currentUser, 'inventory.manage');
+  const canAdjust = can(currentUser, 'inventory.adjust');
+
+  const items = useMemo(() => data.inventory_items.filter((i) => {
+    if (!i.is_active) return false;
+    if (category && i.category !== category) return false;
+    if (onlyLow && i.quantity > i.min_quantity) return false;
+    const q = query.trim().toLowerCase();
+    return !q || [i.name, i.sku ?? '', i.location, i.category].join(' ').toLowerCase().includes(q);
+  }), [data, query, category, onlyLow]);
+
+  const lowCount = data.inventory_items.filter((i) => i.is_active && i.quantity <= i.min_quantity).length;
+
+  const exportCsv = () => {
+    const header = 'nome;sku;categoria;quantidade;unidade;minimo;localizacao;subsistema';
+    const lines = items.map((i) => [
+      i.name, i.sku ?? '', i.category, i.quantity, i.unit, i.min_quantity,
+      i.location, names.subsystem(i.subsystem_id),
+    ].map((v) => `"${String(v).replaceAll('"', '""')}"`).join(';'));
+    const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'calangoverso-estoque.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast(`CSV exportado com ${items.length} item(ns).`);
+  };
+
+  const openNewItem = () => {
+    setEditing(null);
+    setItemForm({ name: '', sku: '', category: 'Outros', unit: 'un', quantity: '0', min_quantity: '0', location: '', subsystem_id: '', notes: '' });
+    setItemOpen(true);
+  };
+  const openEditItem = (item: InventoryItem) => {
+    setEditing(item);
+    setItemForm({
+      name: item.name, sku: item.sku ?? '', category: item.category, unit: item.unit,
+      quantity: String(item.quantity), min_quantity: String(item.min_quantity),
+      location: item.location, subsystem_id: item.subsystem_id ?? '', notes: item.notes ?? '',
+    });
+    setItemOpen(true);
+  };
+
+  const submitItem = async () => {
+    if (!itemForm.name.trim() || !itemForm.location.trim()) {
+      toast('Preencha nome e localização física.', 'erro');
+      return;
+    }
+    const base = {
+      name: itemForm.name, sku: itemForm.sku || undefined, category: itemForm.category,
+      unit: itemForm.unit || 'un', min_quantity: Number(itemForm.min_quantity) || 0,
+      location: itemForm.location, subsystem_id: itemForm.subsystem_id || undefined,
+      notes: itemForm.notes || undefined,
+    };
+    if (editing) {
+      // Saldo só muda por movimentação (histórico), nunca por edição direta.
+      const ok = await updateRecord('inventory_items', editing.id, base);
+      if (ok) { toast('Item atualizado. Saldo só muda por movimentação.'); setItemOpen(false); }
+    } else {
+      const ok = await addRecord('inventory_items', {
+        ...base, quantity: 0, is_active: true,
+      });
+      if (ok) {
+        toast('Item criado com saldo zero. Registre uma entrada para dar saldo.');
+        setItemOpen(false);
+      }
+    }
+  };
+
+  const submitMove = async () => {
+    if (!moveItem) return;
+    const result = await inventoryMove(
+      moveItem.id, moveForm.type, Number(moveForm.quantity), moveForm.reason || undefined,
+    );
+    toast(result.message, result.ok ? 'ok' : 'erro');
+    if (result.ok) setMoveItem(null);
+  };
+
+  const history = historyItem
+    ? data.inventory_transactions.filter((tx) => tx.item_id === historyItem.id)
+    : [];
+
+  return (
+    <div>
+      <PageHeader
+        title="Estoque" status="completo"
+        description="Peças e materiais internos (sem vendas). Saldo nunca fica negativo; toda movimentação registra responsável, data e hora."
+        actions={(
+          <>
+            <AskCaliButton contextKind="geral" contextLabel="Estoque"
+              question="Quais itens estão abaixo do estoque mínimo?" specialty="engenharia" />
+            <button type="button" className={btnGhost} onClick={exportCsv}>
+              <Download size={16} /> Exportar CSV
+            </button>
+            {canManage && (
+              <button type="button" className={btnPrimary} onClick={openNewItem}>
+                <Plus size={16} /> Novo item
+              </button>
+            )}
+          </>
+        )}
+      />
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Itens ativos" value={data.inventory_items.filter((i) => i.is_active).length} />
+        <StatCard label="No/abaixo do mínimo" value={lowCount} hint="Alerta de reposição" />
+        <StatCard label="Movimentações" value={data.inventory_transactions.length} />
+        <StatCard label="Categorias em uso" value={new Set(data.inventory_items.map((i) => i.category)).size} />
+      </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-52 flex-1 sm:max-w-xs">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar nome, SKU, localização…"
+            aria-label="Buscar no estoque" className={`${inputCls} pl-9`} />
+        </div>
+        <select aria-label="Filtrar categoria" value={category} onChange={(e) => setCategory(e.target.value)}
+          className="rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          <option value="">Todas as categorias</option>
+          {INVENTORY_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} />
+          Só abaixo do mínimo
+        </label>
+        <span className="text-sm text-neutral-500">{items.length} item(ns)</span>
+      </div>
+
+      {items.length === 0 ? (
+        <EmptyState title="Nenhum item encontrado" hint="Ajuste a busca ou cadastre o primeiro item com sua localização física." />
+      ) : (
+        <div className={`${cardCls} overflow-x-auto`}>
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
+                <th className="px-4 py-3">Item</th><th className="px-4 py-3">Categoria</th>
+                <th className="px-4 py-3">Saldo</th><th className="px-4 py-3">Localização física</th>
+                <th className="px-4 py-3">Subsistema</th><th className="px-4 py-3 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const low = item.quantity <= item.min_quantity;
+                return (
+                  <tr key={item.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
+                    <td className="px-4 py-3">
+                      <span className="font-semibold">{item.name}</span>
+                      {item.sku && <span className="block text-xs text-neutral-400">{item.sku}</span>}
+                    </td>
+                    <td className="px-4 py-3">{item.category}</td>
+                    <td className="px-4 py-3">
+                      <span className={`font-display text-2xl font-bold ${low ? 'text-red-600 dark:text-red-400' : ''}`}>
+                        {item.quantity}
+                      </span>{' '}
+                      {item.unit}
+                      <span className="block text-xs text-neutral-400">mínimo {item.min_quantity}</span>
+                      {low && <Pill tone="red">repor</Pill>}
+                    </td>
+                    <td className="px-4 py-3 font-medium">{item.location}</td>
+                    <td className="px-4 py-3"><SubsystemChip subsystemId={item.subsystem_id} /></td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <ViewInMapLink type="item_estoque" id={item.id} compact />
+                        {canMove && (
+                          <button type="button" className="rounded-lg bg-calango px-3 py-1.5 text-sm font-bold text-black hover:bg-calango-light"
+                            onClick={() => { setMoveItem(item); setMoveForm({ type: 'retirada', quantity: '1', reason: '' }); }}>
+                            Movimentar
+                          </button>
+                        )}
+                        <button type="button" aria-label={`Histórico de ${item.name}`}
+                          className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+                          onClick={() => setHistoryItem(item)}>
+                          <History size={15} />
+                        </button>
+                        {canManage && (
+                          <button type="button" className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm dark:border-carbon-700"
+                            onClick={() => openEditItem(item)}>
+                            Editar
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal open={moveItem !== null} onClose={() => setMoveItem(null)} title={`Movimentar: ${moveItem?.name ?? ''}`}>
+        {moveItem && (
+          <div className="space-y-3">
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              Saldo atual: <strong>{moveItem.quantity} {moveItem.unit}</strong> · {moveItem.location}
+            </p>
+            <Field label="Tipo de movimentação">
+              <select className={inputCls} value={moveForm.type}
+                onChange={(e) => setMoveForm({ ...moveForm, type: e.target.value as InventoryMoveType })}>
+                {(Object.keys(MOVE_LABELS) as InventoryMoveType[])
+                  .filter((t) => t !== 'ajuste' || canAdjust)
+                  .map((t) => <option key={t} value={t}>{MOVE_LABELS[t]}</option>)}
+              </select>
+            </Field>
+            <Field label={moveForm.type === 'ajuste' ? 'Novo saldo (ajuste autorizado)' : `Quantidade (${moveItem.unit})`}>
+              <input type="number" min="0" step="any" className={inputCls} value={moveForm.quantity}
+                onChange={(e) => setMoveForm({ ...moveForm, quantity: e.target.value })} />
+            </Field>
+            <Field label="Motivo">
+              <input className={inputCls} value={moveForm.reason} placeholder="Ex.: montagem do chassi"
+                onChange={(e) => setMoveForm({ ...moveForm, reason: e.target.value })} />
+            </Field>
+            <p className="text-xs text-neutral-400">
+              Retirada maior que o saldo é bloqueada. Reserva registra a intenção sem baixar o saldo físico.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" className={btnGhost} onClick={() => setMoveItem(null)}>Cancelar</button>
+              <button type="button" className={btnPrimary} onClick={submitMove}>Registrar</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={itemOpen} onClose={() => setItemOpen(false)} title={editing ? 'Editar item' : 'Novo item de estoque'}>
+        <div className="space-y-3">
+          <Field label="Nome *">
+            <input className={inputCls} value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="SKU / código">
+              <input className={inputCls} value={itemForm.sku} onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })} />
+            </Field>
+            <Field label="Categoria">
+              <select className={inputCls} value={itemForm.category} onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}>
+                {INVENTORY_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </Field>
+            <Field label="Unidade">
+              <input className={inputCls} value={itemForm.unit} onChange={(e) => setItemForm({ ...itemForm, unit: e.target.value })} />
+            </Field>
+            <Field label="Estoque mínimo">
+              <input type="number" min="0" step="any" className={inputCls} value={itemForm.min_quantity}
+                onChange={(e) => setItemForm({ ...itemForm, min_quantity: e.target.value })} />
+            </Field>
+            <Field label="Localização física *">
+              <input className={inputCls} value={itemForm.location} placeholder="Ex.: Gaveta A1, prateleira 2"
+                onChange={(e) => setItemForm({ ...itemForm, location: e.target.value })} />
+            </Field>
+            <Field label="Subsistema">
+              <select className={inputCls} value={itemForm.subsystem_id} onChange={(e) => setItemForm({ ...itemForm, subsystem_id: e.target.value })}>
+                <option value="">Geral</option>
+                {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </Field>
+          </div>
+          <Field label="Observações">
+            <textarea rows={2} className={inputCls} value={itemForm.notes} onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })} />
+          </Field>
+          {!editing && <p className="text-xs text-neutral-400">O item nasce com saldo zero; dê entrada pela movimentação para ficar o histórico.</p>}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" className={btnGhost} onClick={() => setItemOpen(false)}>Cancelar</button>
+            <button type="button" className={btnPrimary} onClick={submitItem}>Salvar</button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={historyItem !== null} onClose={() => setHistoryItem(null)} title={`Histórico: ${historyItem?.name ?? ''}`} wide>
+        {history.length === 0 ? (
+          <p className="text-sm text-neutral-500">Nenhuma movimentação registrada para este item.</p>
+        ) : (
+          <ul className="space-y-2.5 text-sm">
+            {history.map((tx) => (
+              <li key={tx.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-2 last:border-0 dark:border-carbon-800">
+                <span>
+                  <Pill tone="yellow">{MOVE_LABELS[tx.type]}</Pill>{' '}
+                  <strong>{tx.quantity}</strong> → saldo {tx.balance_after}
+                  {tx.reason ? <span className="block text-xs text-neutral-500">{tx.reason}</span> : null}
+                </span>
+                <span className="text-right text-xs text-neutral-400">
+                  {names.member(tx.performed_by)}<br />{fmtDateTime(tx.created_at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+export function FerramentasModule() {
+  const { data, currentUser } = useHub();
+  const names = useNames();
+  return (
+    <div>
+      <PageHeader title="Ferramentas" status="parcial"
+        description="Ferramental da oficina, localização e situação. A rotina de uso fica em Oficina." />
+      <SimpleCrud
+        collection="tools"
+        rows={data.tools as unknown as Rec[]}
+        searchKeys={['name', 'category', 'location']}
+        canManage={can(currentUser, 'tools.manage')}
+        newLabel="Nova ferramenta"
+        emptyTitle="Nenhuma ferramenta cadastrada"
+        columns={[
+          { key: 'name', label: 'Ferramenta', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
+          { key: 'category', label: 'Categoria' },
+          { key: 'location', label: 'Localização' },
+          { key: 'status', label: 'Situação', render: (r) => <Pill tone={r.status === 'disponivel' ? 'green' : r.status === 'manutencao' ? 'red' : 'yellow'}>{String(r.status).replace('_', ' ')}</Pill> },
+          { key: 'responsible_id', label: 'Responsável', render: (r) => names.member(r.responsible_id as string) },
+        ]}
+        fields={[
+          { key: 'name', label: 'Nome', required: true },
+          { key: 'category', label: 'Categoria', required: true },
+          { key: 'location', label: 'Localização', required: true },
+          { key: 'status', label: 'Situação', type: 'select', required: true, options: [{ value: 'disponivel', label: 'disponível' }, { value: 'em_uso', label: 'em uso' }, { value: 'manutencao', label: 'manutenção' }, { value: 'indisponivel', label: 'indisponível' }] },
+          { key: 'notes', label: 'Observações', type: 'textarea' },
+        ]}
+        defaults={{ status: 'disponivel' }}
+      />
+    </div>
+  );
+}
+
+const PURCHASE_STATUS_LABELS: Record<PurchaseRequest['status'], string> = {
+  solicitada: 'Solicitada', em_cotacao: 'Em cotação', aprovada: 'Aprovada',
+  rejeitada: 'Rejeitada', comprada: 'Comprada', recebida: 'Recebida',
+};
+
+/** Compras por subsistema (cor fixa), total estimado geral e por grupo
+ *  derivados dos registros (rejeitadas fora do total), status inline para
+ *  quem aprova, mantendo o fluxo solicitação → aprovação → recebimento. */
+export function ComprasModule() {
+  const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
+  const names = useNames();
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<PurchaseRequest | 'new' | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<PurchaseRequest | null>(null);
+  const [form, setForm] = useState({
+    title: '', description: '', subsystem_id: '', project_id: '',
+    estimated_value: '', supplier_name: '',
+  });
+  const canRequest = can(currentUser, 'purchases.request') || can(currentUser, 'purchases.approve');
+  const canApprove = can(currentUser, 'purchases.approve');
+  if (!can(currentUser, 'purchases.view') && !canRequest) {
+    return (
+      <div>
+        <PageHeader title="Compras" status="parcial" />
+        <RestrictedNotice what="ver as compras da equipe" />
+      </div>
+    );
+  }
+  const visible = data.purchase_requests.filter((r) =>
+    !query.trim() || r.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const { groups, grandTotal } = purchaseGroups(visible, data.subsystems);
+  const openCount = data.purchase_requests.filter(
+    (r) => r.status === 'solicitada' || r.status === 'em_cotacao').length;
+
+  const openForm = (row: PurchaseRequest | 'new') => {
+    setForm(row === 'new'
+      ? { title: '', description: '', subsystem_id: '', project_id: '', estimated_value: '', supplier_name: '' }
+      : {
+          title: row.title, description: row.description ?? '',
+          subsystem_id: row.subsystem_id ?? '',
+          project_id: row.project_id ?? '',
+          estimated_value: String(row.estimated_value),
+          supplier_name: row.supplier_name ?? '',
+        });
+    setEditing(row);
+  };
+  const submit = async () => {
+    if (!form.title.trim() || form.estimated_value === '') {
+      toast('Preencha o que comprar e o valor estimado.', 'erro');
+      return;
+    }
+    const payload = {
+      title: form.title,
+      description: form.description || undefined,
+      subsystem_id: form.subsystem_id || undefined,
+      // null explícito desvincula do projeto no update.
+      project_id: form.project_id || null,
+      estimated_value: Number(form.estimated_value) || 0,
+      supplier_name: form.supplier_name || undefined,
+    };
+    const ok = editing === 'new'
+      ? await addRecord('purchase_requests', {
+          ...payload, status: 'solicitada' as const, requested_by: currentUser?.id,
+        })
+      : await updateRecord('purchase_requests', (editing as PurchaseRequest).id, payload);
+    if (ok) { toast(editing === 'new' ? 'Solicitação criada.' : 'Solicitação atualizada.'); setEditing(null); }
+  };
+  const setStatus = async (row: PurchaseRequest, status: PurchaseRequest['status']) => {
+    if (await updateRecord('purchase_requests', row.id, { status })) {
+      toast(`"${row.title}" → ${PURCHASE_STATUS_LABELS[status]}.`);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader title="Compras" status="parcial"
+        description="Agrupadas por subsistema (cor fixa), com total estimado derivado. Fluxo solicitação → cotação → aprovação → compra → recebimento; cotações detalhadas por fornecedor são evolução planejada."
+        actions={canRequest && (
+          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
+            <Plus size={16} /> Nova solicitação
+          </button>
+        )} />
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Total estimado" value={fmtMoney(grandTotal)}
+          hint="Soma das solicitações visíveis, exceto rejeitadas" />
+        <StatCard label="Aguardando decisão" value={openCount} hint="Solicitadas ou em cotação" />
+        <StatCard label="Compradas/recebidas"
+          value={data.purchase_requests.filter((r) => r.status === 'comprada' || r.status === 'recebida').length} />
+        <StatCard label="Subsistemas com compras" value={groups.length} />
+      </div>
+      <div className="relative mb-4 min-w-52 sm:max-w-xs">
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar solicitação…"
+          aria-label="Buscar compras" className={`${inputCls} pl-9`} />
+      </div>
+      {groups.length === 0 ? (
+        <EmptyState title="Nenhuma solicitação de compra"
+          hint="Solicite a primeira compra indicando o subsistema e o valor estimado." />
+      ) : (
+        <div className="space-y-4">
+          {groups.map((group) => (
+            <section key={group.subsystem?.id ?? 'geral'} className={`${cardCls} overflow-hidden`}>
+              <header className="flex flex-wrap items-center gap-2 px-4 py-3"
+                style={{ borderLeft: `6px solid ${group.color}` }}>
+                <SubsystemDot subsystemId={group.subsystem?.id} size={12} />
+                <h2 className="font-display text-xl font-bold uppercase tracking-wide">
+                  {group.subsystem?.name ?? 'Geral'}
+                </h2>
+                <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {group.items.length} item(ns)
+                </span>
+                <span className="ml-auto font-display text-2xl font-bold" style={{ color: group.color }}>
+                  {fmtMoney(group.total)}
+                </span>
+              </header>
+              <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
+                {group.items.map((row) => (
+                  <li key={row.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
+                    <div className="min-w-52 flex-1">
+                      <p className="font-semibold">{row.title}</p>
+                      <p className="text-xs text-neutral-400">
+                        {names.member(row.requested_by)}
+                        {row.supplier_name ? ` · ${row.supplier_name}` : ''}
+                        {row.project_id ? ` · projeto: ${names.project(row.project_id)}` : ''}
+                        {row.description ? ` · ${row.description}` : ''}
+                      </p>
+                    </div>
+                    <span className="font-display text-xl font-bold">{fmtMoney(Number(row.estimated_value ?? 0))}</span>
+                    {canApprove ? (
+                      <select
+                        aria-label={`Status de ${row.title}`}
+                        className="rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
+                        value={row.status}
+                        onChange={(e) => void setStatus(row, e.target.value as PurchaseRequest['status'])}
+                      >
+                        {Object.entries(PURCHASE_STATUS_LABELS).map(([v, l]) => (
+                          <option key={v} value={v}>{l}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Pill tone={row.status === 'aprovada' || row.status === 'recebida' ? 'green' : row.status === 'rejeitada' ? 'red' : 'yellow'}>
+                        {PURCHASE_STATUS_LABELS[row.status]}
+                      </Pill>
+                    )}
+                    {canApprove && (row.status === 'solicitada' || row.status === 'em_cotacao') && (
+                      <>
+                        <button type="button" className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                          onClick={() => void setStatus(row, 'aprovada')}>
+                          Aprovar
+                        </button>
+                        <button type="button" className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                          onClick={() => void setStatus(row, 'rejeitada')}>
+                          Rejeitar
+                        </button>
+                      </>
+                    )}
+                    <ViewInMapLink type="compra" id={row.id} compact />
+                    {(canApprove || row.requested_by === currentUser?.id) && (
+                      <>
+                        <button type="button" aria-label={`Editar ${row.title}`}
+                          className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+                          onClick={() => openForm(row)}>
+                          <Pencil size={15} />
+                        </button>
+                        <button type="button" aria-label={`Excluir ${row.title}`}
+                          className="rounded-lg border border-neutral-300 p-1.5 text-red-600 dark:border-carbon-700 dark:text-red-400"
+                          onClick={() => setConfirmDelete(row)}>
+                          <Trash2 size={15} />
+                        </button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      <Modal open={editing !== null} onClose={() => setEditing(null)}
+        title={editing === 'new' ? 'Nova solicitação de compra' : 'Editar solicitação'}>
+        <div className="space-y-3">
+          <Field label="O que comprar *">
+            <input className={inputCls} value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          </Field>
+          <Field label="Justificativa">
+            <textarea rows={3} className={inputCls} value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Subsistema">
+              <select className={inputCls} value={form.subsystem_id}
+                onChange={(e) => setForm({ ...form, subsystem_id: e.target.value })}>
+                <option value="">Geral</option>
+                {data.subsystems.map((sub) => <option key={sub.id} value={sub.id}>{sub.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Valor estimado (R$) *">
+              <input type="number" min="0" step="0.01" className={inputCls} value={form.estimated_value}
+                onChange={(e) => setForm({ ...form, estimated_value: e.target.value })} />
+            </Field>
+          </div>
+          <Field label="Projeto ligado">
+            <select className={inputCls} value={form.project_id}
+              onChange={(e) => {
+                const project = data.projects.find((p) => p.id === e.target.value);
+                setForm({
+                  ...form, project_id: e.target.value,
+                  subsystem_id: project?.subsystem_id ?? form.subsystem_id,
+                });
+              }}>
+              <option value="">Sem projeto</option>
+              {data.projects.filter((p) => p.status !== 'Arquivado').map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Fornecedor sugerido">
+            <input className={inputCls} value={form.supplier_name}
+              onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />
+          </Field>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
+            <button type="button" className={btnPrimary} onClick={submit}>Salvar</button>
+          </div>
+        </div>
+      </Modal>
+      <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir solicitação?">
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          Esta ação remove a solicitação de compra.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
+          <button type="button"
+            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500"
+            onClick={async () => {
+              if (confirmDelete && await removeRecord('purchase_requests', confirmDelete.id)) {
+                toast('Solicitação excluída.');
+              }
+              setConfirmDelete(null);
+            }}>
+            Excluir
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+export function FinanceiroModule() {
+  const { data, currentUser } = useHub();
+  const names = useNames();
+  if (!can(currentUser, 'finance.view')) {
+    return (
+      <div>
+        <PageHeader title="Financeiro" status="parcial" description="Acesso restrito por permissão." />
+        <RestrictedNotice what="ver o financeiro da equipe" />
+      </div>
+    );
+  }
+  const realized = data.financial_transactions.filter((t) => t.status === 'realizado');
+  const receitas = realized.filter((t) => t.type === 'receita').reduce((s, t) => s + t.amount, 0);
+  const despesas = realized.filter((t) => t.type === 'despesa').reduce((s, t) => s + t.amount, 0);
+  const previsto = data.financial_transactions.filter((t) => t.status === 'previsto');
+  return (
+    <div>
+      <PageHeader title="Financeiro" status="parcial"
+        description="Lançamentos de receita e despesa (acesso restrito). Saldo = receitas realizadas − despesas realizadas; previstos não entram no saldo."
+        actions={<AskCaliButton contextKind="geral" contextLabel="Financeiro"
+          question="Como está o financeiro realizado × previsto?" specialty="financeiro" />} />
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Receitas realizadas" value={fmtMoney(receitas)} />
+        <StatCard label="Despesas realizadas" value={fmtMoney(despesas)} />
+        <StatCard label="Saldo realizado" value={fmtMoney(receitas - despesas)} />
+        <StatCard label="Lançamentos previstos" value={previsto.length} hint={fmtMoney(previsto.reduce((s, t) => s + (t.type === 'receita' ? t.amount : -t.amount), 0))} />
+      </div>
+      <SimpleCrud
+        collection="financial_transactions"
+        rows={data.financial_transactions as unknown as Rec[]}
+        searchKeys={['description', 'category']}
+        canManage={can(currentUser, 'finance.manage')}
+        newLabel="Novo lançamento"
+        emptyTitle="Nenhum lançamento"
+        columns={[
+          { key: 'description', label: 'Descrição', render: (r) => <span className="font-semibold">{String(r.description)}</span> },
+          { key: 'category', label: 'Categoria' },
+          { key: 'type', label: 'Tipo', render: (r) => <Pill tone={r.type === 'receita' ? 'green' : 'red'}>{String(r.type)}</Pill> },
+          { key: 'amount', label: 'Valor', render: (r) => fmtMoney(Number(r.amount ?? 0)) },
+          { key: 'status', label: 'Status' },
+          { key: 'subsystem_id', label: 'Subsistema', render: (r) => names.subsystem(r.subsystem_id as string) },
+          { key: 'due_at', label: 'Vencimento', render: (r) => dateCell(r.due_at) },
+        ]}
+        fields={[
+          { key: 'description', label: 'Descrição', required: true },
+          { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },
+          { key: 'type', label: 'Tipo', type: 'select', required: true, options: [{ value: 'receita', label: 'Receita' }, { value: 'despesa', label: 'Despesa' }] },
+          { key: 'amount', label: 'Valor (R$)', type: 'number', step: '0.01', required: true },
+          { key: 'status', label: 'Status', type: 'select', required: true, options: ['previsto', 'realizado', 'cancelado'].map((v) => ({ value: v, label: v })) },
+          { key: 'due_at', label: 'Vencimento', type: 'date' },
+          { key: 'subsystem_id', label: 'Subsistema', type: 'select', options: data.subsystems.map((s) => ({ value: s.id, label: s.name })) },
+        ]}
+        defaults={{ type: 'despesa', status: 'previsto' }}
+      />
+    </div>
+  );
+}
+
+const SPONSOR_STAGES = [
+  { value: 'prospecto', label: 'Prospecto' },
+  { value: 'contato', label: 'Contato' },
+  { value: 'proposta', label: 'Proposta enviada' },
+  { value: 'negociacao', label: 'Negociação' },
+  { value: 'fechado', label: 'Fechado' },
+  { value: 'encerrado', label: 'Encerrado' },
+] as const;
+
+export function PatrociniosModule() {
+  const { data, currentUser, updateRecord, toast } = useHub();
+  const canManage = can(currentUser, 'sponsors.manage');
+  if (!can(currentUser, 'sponsors.view')) {
+    return (
+      <div>
+        <PageHeader title="Patrocínios" status="parcial" />
+        <RestrictedNotice what="ver o funil de patrocínios" />
+      </div>
+    );
+  }
+  return (
+    <div>
+      <PageHeader title="Patrocínios" status="parcial"
+        description="Funil de patrocinadores. Interações detalhadas e contrapartidas são evolução planejada." />
+      <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
+        {SPONSOR_STAGES.map((stage) => {
+          const rows = data.sponsors.filter((s) => s.stage === stage.value);
+          return (
+            <div key={stage.value} className={`${cardCls} min-w-40 flex-1 p-3 text-center`}>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-400">{stage.label}</p>
+              <p className="font-display text-3xl font-bold">{rows.length}</p>
+              <p className="text-xs text-neutral-500">{fmtMoney(rows.reduce((s, r) => s + (r.estimated_value ?? 0), 0))}</p>
+            </div>
+          );
+        })}
+      </div>
+      <SimpleCrud
+        collection="sponsors"
+        rows={data.sponsors as unknown as Rec[]}
+        searchKeys={['name', 'segment']}
+        canManage={canManage}
+        newLabel="Novo patrocinador"
+        emptyTitle="Nenhum patrocinador no funil"
+        columns={[
+          { key: 'name', label: 'Empresa', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
+          { key: 'segment', label: 'Segmento' },
+          { key: 'stage', label: 'Etapa', render: (r) => <Pill tone={r.stage === 'fechado' ? 'green' : 'yellow'}>{SPONSOR_STAGES.find((s) => s.value === r.stage)?.label ?? String(r.stage)}</Pill> },
+          { key: 'estimated_value', label: 'Valor estimado', render: (r) => (r.estimated_value ? fmtMoney(Number(r.estimated_value)) : '—') },
+        ]}
+        fields={[
+          { key: 'name', label: 'Empresa', required: true },
+          { key: 'segment', label: 'Segmento' },
+          { key: 'contact_name', label: 'Contato' },
+          { key: 'stage', label: 'Etapa', type: 'select', required: true, options: SPONSOR_STAGES.map((s) => ({ ...s })) },
+          { key: 'estimated_value', label: 'Valor estimado (R$)', type: 'number', step: '0.01' },
+          { key: 'notes', label: 'Observações', type: 'textarea' },
+        ]}
+        defaults={{ stage: 'prospecto' }}
+        extraActions={canManage ? (row) => {
+          const idx = SPONSOR_STAGES.findIndex((s) => s.value === row.stage);
+          const next = SPONSOR_STAGES[idx + 1];
+          if (!next || row.stage === 'fechado' || row.stage === 'encerrado') return null;
+          return (
+            <button type="button" className="rounded-lg bg-calango px-2.5 py-1.5 text-xs font-bold text-black"
+              onClick={async () => {
+                if (await updateRecord('sponsors', row.id, { stage: next.value })) toast(`Movido para ${next.label}.`);
+              }}>
+              Avançar →
+            </button>
+          );
+        } : undefined}
+      />
+    </div>
+  );
+}

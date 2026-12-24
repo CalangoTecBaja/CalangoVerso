@@ -1,0 +1,863 @@
+// Lógica pura do módulo de Membros (redesign 2026-12-23, migration 0012).
+// Sem React, sem rede: CPF/telefone/e-mail, completude, busca/filtros do
+// diretório, organograma, importação (validação/duplicidade), exportação
+// (sem sensível por padrão) e regras de acesso por categoria. Testada por
+// scripts/test-members.mjs.
+//
+// REGRA DE PRIVACIDADE que atravessa o arquivo: diretório, cards, tabela,
+// busca e organograma trabalham só com dado institucional (nome, cargo,
+// subsistema, situação, ingresso). CPF/RG/saúde/emergência vivem em
+// coleções separadas, com permissão própria, e nunca entram em texto de
+// busca, exportação padrão, QR/código da carteirinha ou log de acesso.
+
+import {
+  ROLE_LABELS,
+  type AllergyStatus, type BloodType, type CompletenessStatus, type Member,
+  type MemberCompleteness, type MemberEmergencyContact, type MemberHealthData,
+  type MemberPersonalData, type Permission, type RoleSlug, type Season,
+  type SensitiveCategory, type Subsystem,
+} from './types';
+
+// ---------------------------------------------------------------------------
+// CPF: dígitos verificadores, normalização (só dígitos) e mascaramento.
+// ---------------------------------------------------------------------------
+
+export function normalizeCpf(value: string): string {
+  return (value ?? '').replace(/\D/g, '');
+}
+
+export function isValidCpf(value: string): boolean {
+  const cpf = normalizeCpf(value);
+  if (cpf.length !== 11) return false;
+  if (/^(\d)\1{10}$/.test(cpf)) return false; // 111.111.111-11 etc.
+  const digit = (len: number): number => {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(cpf[i]) * (len + 1 - i);
+    const rest = (sum * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  return digit(9) === Number(cpf[9]) && digit(10) === Number(cpf[10]);
+}
+
+export function formatCpf(value?: string | null): string {
+  const cpf = normalizeCpf(value ?? '');
+  if (cpf.length !== 11) return value ?? '—';
+  return `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`;
+}
+
+/** Máscara padrão de exibição: só os 2 dígitos verificadores aparecem. */
+export function maskCpf(value?: string | null): string {
+  const cpf = normalizeCpf(value ?? '');
+  if (cpf.length !== 11) return '***.***.***-**';
+  return `***.***.***-${cpf.slice(9)}`;
+}
+
+export function maskRg(value?: string | null): string {
+  const rg = (value ?? '').trim();
+  if (!rg) return '—';
+  const tail = rg.replace(/\D/g, '').slice(-2);
+  return tail ? `**.***.***-${tail}` : '***';
+}
+
+/** Máscara de digitação do CPF (000.000.000-00), sem validar. */
+export function cpfInputMask(value: string): string {
+  const d = normalizeCpf(value).slice(0, 11);
+  return d
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+}
+
+// ---------------------------------------------------------------------------
+// Telefone brasileiro: DDD + 8/9 dígitos, normalizado com +55.
+// ---------------------------------------------------------------------------
+
+export function normalizePhoneBR(value: string): string | null {
+  let d = (value ?? '').replace(/\D/g, '');
+  if (d.startsWith('55') && (d.length === 12 || d.length === 13)) d = d.slice(2);
+  if (d.length !== 10 && d.length !== 11) return null;
+  const ddd = Number(d.slice(0, 2));
+  if (ddd < 11 || ddd > 99) return null;
+  // Celular (11 dígitos) começa com 9; fixo (10) com 2–5.
+  if (d.length === 11 && d[2] !== '9') return null;
+  if (d.length === 10 && !'2345'.includes(d[2])) return null;
+  return `+55${d}`;
+}
+
+export function isValidPhoneBR(value: string): boolean {
+  return normalizePhoneBR(value) !== null;
+}
+
+export function formatPhoneBR(value?: string | null): string {
+  const normalized = value ? normalizePhoneBR(value) : null;
+  if (!normalized) return value ?? '—';
+  const d = normalized.slice(3);
+  const [ddd, rest] = [d.slice(0, 2), d.slice(2)];
+  const cut = rest.length === 9 ? 5 : 4;
+  return `+55 (${ddd}) ${rest.slice(0, cut)}-${rest.slice(cut)}`;
+}
+
+/** Máscara de digitação do telefone ((71) 90000-0000), sem validar. */
+export function phoneInputMask(value: string): string {
+  let d = (value ?? '').replace(/\D/g, '');
+  if (d.startsWith('55') && d.length > 11) d = d.slice(2);
+  d = d.slice(0, 11);
+  if (d.length <= 2) return d ? `(${d}` : '';
+  const rest = d.slice(2);
+  const cut = rest.length > 8 ? 5 : 4;
+  return `(${d.slice(0, 2)}) ${rest.slice(0, cut)}${rest.length > cut ? `-${rest.slice(cut)}` : ''}`;
+}
+
+export function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((value ?? '').trim());
+}
+
+// ---------------------------------------------------------------------------
+// Saúde: rótulos. Tipo sanguíneo é AUTODECLARADO (não validado
+// clinicamente); alergia "não sabe" nunca é exibida como ausência.
+// ---------------------------------------------------------------------------
+
+export const BLOOD_TYPES: { value: BloodType; label: string }[] = [
+  { value: 'A+', label: 'A+' }, { value: 'A-', label: 'A−' },
+  { value: 'B+', label: 'B+' }, { value: 'B-', label: 'B−' },
+  { value: 'AB+', label: 'AB+' }, { value: 'AB-', label: 'AB−' },
+  { value: 'O+', label: 'O+' }, { value: 'O-', label: 'O−' },
+  { value: 'nao_sei', label: 'Não sei' },
+  { value: 'prefiro_nao_informar', label: 'Prefiro não informar' },
+];
+
+export const ALLERGY_STATUSES: { value: AllergyStatus; label: string }[] = [
+  { value: 'possui', label: 'Possui alergia(s)' },
+  { value: 'nao_possui_conhecidas', label: 'Não possui alergias conhecidas' },
+  { value: 'nao_sabe', label: 'Não sabe' },
+  { value: 'prefere_nao_informar', label: 'Prefere não informar' },
+];
+
+export function bloodTypeLabel(value?: BloodType | null): string {
+  return BLOOD_TYPES.find((b) => b.value === value)?.label ?? 'Não informado';
+}
+
+export function allergyLabel(health?: MemberHealthData | null): string {
+  if (!health?.allergy_status) return 'Não informado';
+  const base = ALLERGY_STATUSES.find((a) => a.value === health.allergy_status)?.label
+    ?? 'Não informado';
+  return health.allergy_status === 'possui' && health.allergy_description
+    ? `${base}: ${health.allergy_description}`
+    : base;
+}
+
+// ---------------------------------------------------------------------------
+// Identidade institucional (o que o diretório pode mostrar).
+// ---------------------------------------------------------------------------
+
+export function displayName(member: Member): string {
+  return member.display_name?.trim() || member.full_name;
+}
+
+export function initials(member: Member): string {
+  const parts = displayName(member).replace(/\[DEMO\]/g, '').trim().split(/\s+/)
+    .filter(Boolean);
+  if (!parts.length) return '?';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : ''))
+    .toUpperCase();
+}
+
+/** Hierarquia para o "cargo principal" do card/organograma. */
+export const ROLE_HIERARCHY: RoleSlug[] = [
+  'capitania', 'administrador', 'gerente', 'lider_subsistema', 'orientador',
+  'piloto', 'membro', 'conselheiro', 'trainee',
+];
+
+export function primaryRole(member: Member): RoleSlug | null {
+  return ROLE_HIERARCHY.find((r) => member.roles.includes(r)) ?? null;
+}
+
+export function isLeadership(member: Member): boolean {
+  return member.roles.some((r) =>
+    ['capitania', 'administrador', 'gerente', 'lider_subsistema'].includes(r));
+}
+
+export const SITUATION_LABELS: Record<Member['status'], string> = {
+  ativo: 'Ativo',
+  pendente: 'Pendente',
+  arquivado: 'Inativo',
+};
+
+export function entryLabel(member: Member, seasons: Season[]): string {
+  if (member.entry_date) {
+    const d = new Date(`${member.entry_date}T12:00:00`);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
+    }
+  }
+  const season = seasons.find((s) => s.id === member.entry_season_id);
+  if (season) return season.name.replace(/\s*\[DEMO\]/g, '');
+  if (member.entry_year) return String(member.entry_year);
+  return '—';
+}
+
+// ---------------------------------------------------------------------------
+// Completude do cadastro. "Prefiro não informar" e "não sei" são respostas
+// válidas e NÃO penalizam. Saúde entra só como respondido/não respondido e
+// a categoria faltante é genérica ("dados complementares") — o percentual
+// nunca revela o conteúdo. Foto é opcional e fica fora da conta.
+// ---------------------------------------------------------------------------
+
+export const COMPLETENESS_LABELS: Record<CompletenessStatus, string> = {
+  completo: 'Completo',
+  parcial: 'Parcial',
+  atualizacao_necessaria: 'Atualização necessária',
+  aguardando: 'Aguardando',
+};
+
+const STALE_MS = 365 * 24 * 60 * 60 * 1000;
+
+export interface CompletenessDetail extends MemberCompleteness {
+  /** Campos pendentes nomeados — só para a própria pessoa ou quem tem
+   *  permissão de edição da categoria (autocadastro). */
+  pending_fields: string[];
+}
+
+export function computeCompleteness(
+  member: Member,
+  personal: MemberPersonalData | undefined,
+  health: MemberHealthData | undefined,
+  emergencyCount: number,
+  now: number = Date.now(),
+): CompletenessDetail {
+  const items: { done: boolean; field: string; category: string }[] = [
+    { done: Boolean(member.display_name?.trim()), field: 'Nome de exibição', category: 'identificação' },
+    { done: Boolean(personal?.phone), field: 'Telefone de contato', category: 'contato' },
+    { done: Boolean(personal?.contact_email), field: 'E-mail de contato', category: 'contato' },
+    { done: Boolean(personal?.cpf), field: 'CPF', category: 'documentos' },
+    { done: Boolean(personal?.rg), field: 'RG', category: 'documentos' },
+    { done: Boolean(health?.blood_type), field: 'Tipo sanguíneo', category: 'dados complementares' },
+    { done: Boolean(health?.allergy_status), field: 'Alergias', category: 'dados complementares' },
+    { done: emergencyCount > 0, field: 'Contato de emergência', category: 'contato de emergência' },
+    { done: member.roles.length > 0, field: 'Cargo', category: 'dados da equipe' },
+    { done: member.subsystem_ids.length > 0, field: 'Subsistema', category: 'dados da equipe' },
+    {
+      done: Boolean(member.entry_date || member.entry_season_id || member.entry_year),
+      field: 'Ingresso na equipe', category: 'dados da equipe',
+    },
+  ];
+  const done = items.filter((i) => i.done).length;
+  const percent = Math.round((done / items.length) * 100);
+  const pending = items.filter((i) => !i.done);
+  const lastUpdated = [personal?.updated_at, health?.updated_at, member.updated_at]
+    .filter(Boolean).sort().at(-1);
+  const stale = (lastUpdated ? new Date(lastUpdated).getTime() : new Date(member.created_at).getTime())
+    < now - STALE_MS;
+  const status: CompletenessStatus = member.status === 'pendente'
+    ? 'aguardando'
+    : percent === 100 && !stale
+      ? 'completo'
+      : stale && percent >= 60
+        ? 'atualizacao_necessaria'
+        : 'parcial';
+  return {
+    id: member.id,
+    member_id: member.id,
+    percent,
+    status,
+    missing_categories: [...new Set(pending.map((i) => i.category))],
+    pending_fields: pending.map((i) => i.field),
+    last_updated_at: lastUpdated,
+    created_at: member.created_at,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Diretório: busca e filtros. O texto de busca NUNCA inclui CPF/RG/saúde/
+// emergência/telefone; e-mail só entra para quem tem members.manage (ou é a
+// própria pessoa) — "e-mail autorizado".
+// ---------------------------------------------------------------------------
+
+export interface DirectoryFilters {
+  query: string;
+  subsystemId: string;
+  role: string;
+  situation: string;
+  entrySeasonId: string;
+  leadership: '' | 'liderancas' | 'sem_lideranca';
+  trainee: '' | 'trainees' | 'sem_trainees';
+  completeness: string;
+}
+
+export const EMPTY_FILTERS: DirectoryFilters = {
+  query: '', subsystemId: '', role: '', situation: '', entrySeasonId: '',
+  leadership: '', trainee: '', completeness: '',
+};
+
+export function directorySearchText(
+  member: Member,
+  subsystems: Subsystem[],
+  canSeeEmail: boolean,
+): string {
+  const parts = [
+    member.full_name,
+    member.display_name ?? '',
+    ...member.roles.map((r) => ROLE_LABELS[r]),
+    ...member.subsystem_ids.map(
+      (id) => subsystems.find((s) => s.id === id)?.name ?? ''),
+    member.course ?? '',
+    ...(member.skills ?? []),
+  ];
+  if (canSeeEmail) parts.push(member.email);
+  return parts.join(' ').toLowerCase();
+}
+
+export function filterMembers(
+  members: Member[],
+  filters: DirectoryFilters,
+  ctx: {
+    subsystems: Subsystem[];
+    canSeeEmail: (m: Member) => boolean;
+    completenessOf: (m: Member) => CompletenessStatus | undefined;
+  },
+): Member[] {
+  const q = filters.query.trim().toLowerCase();
+  return members.filter((m) => {
+    if (filters.subsystemId && !m.subsystem_ids.includes(filters.subsystemId)) return false;
+    if (filters.role && !m.roles.includes(filters.role as RoleSlug)) return false;
+    if (filters.situation && m.status !== filters.situation) return false;
+    if (filters.entrySeasonId && m.entry_season_id !== filters.entrySeasonId) return false;
+    if (filters.leadership === 'liderancas' && !isLeadership(m)) return false;
+    if (filters.leadership === 'sem_lideranca' && isLeadership(m)) return false;
+    if (filters.trainee === 'trainees' && !m.roles.includes('trainee')) return false;
+    if (filters.trainee === 'sem_trainees' && m.roles.includes('trainee')) return false;
+    if (filters.completeness && ctx.completenessOf(m) !== filters.completeness) return false;
+    if (q && !directorySearchText(m, ctx.subsystems, ctx.canSeeEmail(m)).includes(q)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export type MemberSortKey = 'nome' | 'cargo' | 'subsistema' | 'situacao' | 'ingresso' | 'completude';
+
+export function sortMembers(
+  members: Member[],
+  key: MemberSortKey,
+  dir: 1 | -1,
+  ctx: {
+    subsystems: Subsystem[];
+    completenessOf: (m: Member) => number;
+  },
+): Member[] {
+  const value = (m: Member): string | number => {
+    switch (key) {
+      case 'cargo': return primaryRole(m) ? ROLE_HIERARCHY.indexOf(primaryRole(m)!) : 99;
+      case 'subsistema':
+        return ctx.subsystems.find((s) => s.id === (m.primary_subsystem_id ?? m.subsystem_ids[0]))
+          ?.name ?? '￿';
+      case 'situacao': return SITUATION_LABELS[m.status];
+      case 'ingresso': return m.entry_date ?? (m.entry_year ? `${m.entry_year}-01-01` : '9999');
+      case 'completude': return ctx.completenessOf(m);
+      default: return displayName(m).toLowerCase();
+    }
+  };
+  return [...members].sort((a, b) => {
+    const [va, vb] = [value(a), value(b)];
+    const cmp = typeof va === 'number' && typeof vb === 'number'
+      ? va - vb
+      : String(va).localeCompare(String(vb), 'pt-BR');
+    return cmp * dir || displayName(a).localeCompare(displayName(b), 'pt-BR');
+  });
+}
+
+export function memberStats(members: Member[], subsystems: Subsystem[]) {
+  return {
+    total: members.length,
+    ativos: members.filter((m) => m.status === 'ativo').length,
+    inativos: members.filter((m) => m.status === 'arquivado').length,
+    trainees: members.filter((m) => m.roles.includes('trainee') && m.status === 'ativo').length,
+    liderancas: members.filter((m) => isLeadership(m) && m.status === 'ativo').length,
+    subsistemas: subsystems.filter((s) => s.is_active).length,
+    pendentes: members.filter((m) => m.status === 'pendente').length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Organograma: estrutura real derivada de cargos + subsistemas.
+// Capitania → Gerentes → subsistemas (líder + membros/trainees) e ramos de
+// Orientadores/Conselheiros e de quem está sem subsistema. Quem participa
+// de vários subsistemas aparece em cada um (é a estrutura real), com o
+// principal marcado. Só dado institucional — nada sensível.
+// ---------------------------------------------------------------------------
+
+export interface OrgNode {
+  id: string;
+  label: string;
+  kind: 'raiz' | 'grupo' | 'subsistema' | 'membro';
+  memberId?: string;
+  roleLabel?: string;
+  subsystemId?: string;
+  color?: string;
+  count?: number;
+  children: OrgNode[];
+}
+
+export function buildOrgChart(members: Member[], subsystems: Subsystem[]): OrgNode {
+  const active = members.filter((m) => m.status === 'ativo');
+  const memberNode = (m: Member, subsystemId?: string): OrgNode => ({
+    id: `m-${m.id}-${subsystemId ?? 'geral'}`,
+    label: displayName(m),
+    kind: 'membro',
+    memberId: m.id,
+    roleLabel: [
+      primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo',
+      subsystemId && m.primary_subsystem_id === subsystemId ? 'principal' : '',
+      m.roles.includes('trainee') ? 'trainee' : '',
+    ].filter(Boolean).join(' · '),
+    subsystemId,
+    children: [],
+  });
+  const byName = (a: Member, b: Member) =>
+    displayName(a).localeCompare(displayName(b), 'pt-BR');
+
+  const capitania = active.filter((m) => m.roles.includes('capitania')).sort(byName);
+  const gerentes = active.filter(
+    (m) => m.roles.includes('gerente') && !m.roles.includes('capitania')).sort(byName);
+  const orientadores = active.filter((m) => m.roles.includes('orientador')).sort(byName);
+  const conselheiros = active.filter(
+    (m) => m.roles.includes('conselheiro') && !m.roles.includes('orientador')).sort(byName);
+
+  const subsystemNodes: OrgNode[] = [...subsystems]
+    .filter((s) => s.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((sub) => {
+      const inSub = active.filter((m) => m.subsystem_ids.includes(sub.id));
+      const leader = inSub.find((m) => m.id === sub.leader_id)
+        ?? inSub.find((m) => m.roles.includes('lider_subsistema'));
+      const rest = inSub.filter((m) => m.id !== leader?.id).sort(byName);
+      return {
+        id: `sub-${sub.id}`,
+        label: sub.name,
+        kind: 'subsistema' as const,
+        subsystemId: sub.id,
+        color: sub.color,
+        count: inSub.length,
+        children: [
+          ...(leader
+            ? [{ ...memberNode(leader, sub.id), roleLabel: `Líder de subsistema${leader.primary_subsystem_id === sub.id ? ' · principal' : ''}` }]
+            : []),
+          ...rest.map((m) => memberNode(m, sub.id)),
+        ],
+      };
+    });
+
+  const semSubsistema = active.filter(
+    (m) => m.subsystem_ids.length === 0
+      && !m.roles.includes('orientador') && !m.roles.includes('conselheiro')
+      && !m.roles.includes('capitania') && !m.roles.includes('gerente'),
+  ).sort(byName);
+
+  const group = (id: string, label: string, people: Member[]): OrgNode => ({
+    id, label, kind: 'grupo', count: people.length,
+    children: people.map((m) => memberNode(m)),
+  });
+
+  return {
+    id: 'raiz',
+    label: 'CalangoTec Baja',
+    kind: 'raiz',
+    count: active.length,
+    children: [
+      group('capitania', 'Capitania', capitania),
+      group('gerentes', 'Gerentes', gerentes),
+      {
+        id: 'subsistemas', label: 'Subsistemas', kind: 'grupo' as const,
+        count: subsystemNodes.reduce((acc, n) => acc + (n.count ?? 0), 0),
+        children: subsystemNodes,
+      },
+      group('orientadores', 'Orientadores', orientadores),
+      group('conselheiros', 'Conselheiros', conselheiros),
+      ...(semSubsistema.length
+        ? [group('sem-subsistema', 'Sem subsistema', semSubsistema)]
+        : []),
+    ].filter((n) => (n.count ?? 0) > 0 || n.id === 'subsistemas'),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Acesso por categoria: a própria pessoa sempre acessa os próprios dados;
+// terceiros só com a permissão granular da categoria. Administrador NÃO
+// recebe saúde/emergência por ser administrador (lib/permissions.ts).
+// ---------------------------------------------------------------------------
+
+export const CATEGORY_PERMISSIONS: Record<
+  Exclude<SensitiveCategory, 'exportacao'>,
+  { view: Permission; edit: Permission }
+> = {
+  dados_pessoais: { view: 'members.view_personal_data', edit: 'members.edit_personal_data' },
+  saude: { view: 'members.view_health_data', edit: 'members.edit_health_data' },
+  emergencia: { view: 'members.view_emergency_contacts', edit: 'members.edit_emergency_contacts' },
+};
+
+export function canAccessCategory(
+  permissions: Set<Permission>,
+  category: Exclude<SensitiveCategory, 'exportacao'>,
+  isSelf: boolean,
+  mode: 'view' | 'edit',
+): boolean {
+  if (isSelf) return true;
+  return permissions.has(CATEGORY_PERMISSIONS[category][mode]);
+}
+
+/** Patch que a própria pessoa pode aplicar no perfil institucional sem
+ *  elevar privilégio: cargo/subsistema/situação/e-mail de autenticação são
+ *  removidos (institucional só com members.manage). */
+export const SELF_EDITABLE_MEMBER_FIELDS = [
+  'full_name', 'display_name', 'photo_url', 'course', 'skills',
+] as const;
+
+export function sanitizeSelfMemberPatch(
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of SELF_EDITABLE_MEMBER_FIELDS) {
+    if (key in patch) out[key] = patch[key];
+  }
+  // Desativar a própria conta continua permitido (Configurações).
+  if (patch.status === 'arquivado') out.status = 'arquivado';
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Carteirinha: código de verificação determinístico SEM dado sensível
+// (deriva só do id interno + temporada). QR não é gerado: sem biblioteca
+// leve no projeto, um QR desenhado à mão seria falso — a carteirinha leva
+// o código e a declaração de documento interno não oficial.
+// ---------------------------------------------------------------------------
+
+export function verificationCode(memberId: string, seasonName = ''): string {
+  let hash = 0;
+  const input = `${memberId}|${seasonName}`;
+  for (let i = 0; i < input.length; i++) {
+    hash = ((hash << 5) - hash + input.charCodeAt(i)) | 0;
+  }
+  const body = Math.abs(hash).toString(36).toUpperCase().padStart(6, '0').slice(-6);
+  return `CT-${body.slice(0, 3)}-${body.slice(3)}`;
+}
+
+export function internalId(memberId: string): string {
+  return memberId.replace(/[^a-z0-9]/gi, '').slice(-8).toUpperCase() || memberId;
+}
+
+/** Dados do modo emergência: SOMENTE o necessário, nada além. */
+export function emergencyCardData(
+  member: Member,
+  health: MemberHealthData | undefined,
+  contacts: MemberEmergencyContact[],
+) {
+  const primary = [...contacts].sort(
+    (a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order,
+  )[0];
+  return {
+    name: displayName(member),
+    photo_url: member.photo_url,
+    blood_type: bloodTypeLabel(health?.blood_type),
+    blood_note: 'Tipo sanguíneo autodeclarado, não validado clinicamente.',
+    allergies: allergyLabel(health),
+    emergency_contact: primary
+      ? { name: primary.name, phone: primary.phone, relationship: primary.relationship }
+      : null,
+    last_updated_at: health?.updated_at ?? member.updated_at ?? member.created_at,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// CSV: leitura (aspas, ; ou ,) e escrita com escape. Sem biblioteca.
+// ---------------------------------------------------------------------------
+
+export function parseCsv(text: string): string[][] {
+  const clean = text.replace(/^﻿/, '');
+  const firstLine = clean.split(/\r?\n/, 1)[0] ?? '';
+  const delimiter = (firstLine.match(/;/g)?.length ?? 0)
+    >= (firstLine.match(/,/g)?.length ?? 0) ? ';' : ',';
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') { cell += '"'; i++; } else inQuotes = false;
+      } else cell += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === delimiter) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && clean[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim() !== '')) rows.push(row);
+  return rows.map((r) => r.map((c) => c.trim()));
+}
+
+export function toCsv(headers: string[], rows: string[][]): string {
+  const escape = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return [headers, ...rows].map((r) => r.map(escape).join(';')).join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Importação: campos, modelo, validação e duplicidade. Linha duplicada
+// (e-mail de autenticação ou CPF já existentes, ou repetidos no arquivo) é
+// PULADA e reportada — nunca sobrescreve cadastro existente em silêncio.
+// Campo sensível preenchido sem a permissão de edição da categoria é erro
+// da linha, não importação parcial silenciosa.
+// ---------------------------------------------------------------------------
+
+export interface ImportField {
+  key: string;
+  label: string;
+  required?: boolean;
+  sensitive?: Exclude<SensitiveCategory, 'exportacao'>;
+  hint?: string;
+}
+
+export const IMPORT_FIELDS: ImportField[] = [
+  { key: 'nome_completo', label: 'Nome completo', required: true },
+  { key: 'nome_exibicao', label: 'Nome de exibição' },
+  { key: 'email_autenticacao', label: 'E-mail de autenticação', required: true, hint: 'login; único' },
+  { key: 'email_contato', label: 'E-mail de contato', sensitive: 'dados_pessoais' },
+  { key: 'telefone', label: 'Telefone', sensitive: 'dados_pessoais', hint: '(71) 90000-0000' },
+  { key: 'cpf', label: 'CPF', sensitive: 'dados_pessoais', hint: '000.000.000-00' },
+  { key: 'rg', label: 'RG', sensitive: 'dados_pessoais' },
+  { key: 'rg_orgao', label: 'Órgão emissor do RG', sensitive: 'dados_pessoais' },
+  { key: 'rg_uf', label: 'UF do RG', sensitive: 'dados_pessoais', hint: 'BA' },
+  { key: 'tipo_sanguineo', label: 'Tipo sanguíneo', sensitive: 'saude', hint: 'A+, O-, nao_sei, prefiro_nao_informar' },
+  { key: 'alergias_status', label: 'Alergias (estado)', sensitive: 'saude', hint: 'possui, nao_possui_conhecidas, nao_sabe, prefere_nao_informar' },
+  { key: 'alergias_descricao', label: 'Alergias (descrição)', sensitive: 'saude', hint: 'só se possui' },
+  { key: 'emergencia_nome', label: 'Emergência: nome', sensitive: 'emergencia' },
+  { key: 'emergencia_telefone', label: 'Emergência: telefone', sensitive: 'emergencia' },
+  { key: 'emergencia_vinculo', label: 'Emergência: vínculo', sensitive: 'emergencia' },
+  { key: 'cargos', label: 'Cargos', hint: 'slugs separados por | (membro, trainee…)' },
+  { key: 'subsistema_principal', label: 'Subsistema principal', hint: 'nome ou slug' },
+  { key: 'subsistemas_adicionais', label: 'Subsistemas adicionais', hint: 'nomes/slugs separados por |' },
+  { key: 'data_ingresso', label: 'Data de ingresso', hint: 'AAAA-MM-DD' },
+  { key: 'temporada_ingresso', label: 'Temporada de ingresso', hint: 'nome da temporada' },
+  { key: 'situacao', label: 'Situação', hint: 'ativo, pendente ou inativo' },
+  { key: 'curso', label: 'Curso' },
+  { key: 'competencias', label: 'Competências', hint: 'separadas por |' },
+];
+
+export function importTemplateCsv(includeSensitive: boolean): string {
+  const fields = IMPORT_FIELDS.filter((f) => includeSensitive || !f.sensitive);
+  return toCsv(fields.map((f) => f.key), [
+    fields.map((f) => {
+      if (f.key === 'nome_completo') return 'Nome Exemplo [DEMO]';
+      if (f.key === 'email_autenticacao') return 'exemplo@demo.calangoverso';
+      return '';
+    }),
+  ]);
+}
+
+export interface ImportRowResult {
+  line: number;
+  values: Record<string, string>;
+  errors: string[];
+  duplicate: string | null;
+}
+
+export function validateImportRows(
+  rows: Record<string, string>[],
+  ctx: {
+    existingEmails: Set<string>;
+    existingCpfs: Set<string>;
+    subsystems: Subsystem[];
+    seasons: Season[];
+    canEditCategory: (c: Exclude<SensitiveCategory, 'exportacao'>) => boolean;
+  },
+): ImportRowResult[] {
+  const seenEmails = new Set<string>();
+  const seenCpfs = new Set<string>();
+  const subByKey = new Map<string, Subsystem>();
+  for (const s of ctx.subsystems) {
+    subByKey.set(s.slug.toLowerCase(), s);
+    subByKey.set(s.name.toLowerCase(), s);
+  }
+  return rows.map((values, idx) => {
+    const errors: string[] = [];
+    const get = (k: string) => (values[k] ?? '').trim();
+    if (!get('nome_completo')) errors.push('Nome completo é obrigatório.');
+    const email = get('email_autenticacao').toLowerCase();
+    if (!email) errors.push('E-mail de autenticação é obrigatório.');
+    else if (!isValidEmail(email)) errors.push('E-mail de autenticação inválido.');
+    if (get('email_contato') && !isValidEmail(get('email_contato'))) {
+      errors.push('E-mail de contato inválido.');
+    }
+    if (get('telefone') && !isValidPhoneBR(get('telefone'))) {
+      errors.push('Telefone inválido (esperado DDD + número brasileiro).');
+    }
+    const cpf = normalizeCpf(get('cpf'));
+    if (get('cpf') && !isValidCpf(cpf)) errors.push('CPF inválido (dígitos verificadores).');
+    if (get('rg_uf') && !/^[A-Za-z]{2}$/.test(get('rg_uf'))) {
+      errors.push('UF do RG deve ter 2 letras.');
+    }
+    const blood = get('tipo_sanguineo');
+    if (blood && !BLOOD_TYPES.some((b) => b.value === blood)) {
+      errors.push(`Tipo sanguíneo inválido: "${blood}".`);
+    }
+    const allergy = get('alergias_status');
+    if (allergy && !ALLERGY_STATUSES.some((a) => a.value === allergy)) {
+      errors.push(`Estado de alergias inválido: "${allergy}".`);
+    }
+    if (allergy === 'possui' && !get('alergias_descricao')) {
+      errors.push('Alergias "possui" exige a descrição.');
+    }
+    if (allergy && allergy !== 'possui' && get('alergias_descricao')) {
+      errors.push('Descrição de alergias só pode existir quando o estado é "possui".');
+    }
+    const emergencyParts = ['emergencia_nome', 'emergencia_telefone', 'emergencia_vinculo']
+      .filter((k) => get(k));
+    if (emergencyParts.length > 0 && emergencyParts.length < 3) {
+      errors.push('Contato de emergência incompleto (nome, telefone e vínculo).');
+    }
+    if (get('emergencia_telefone') && !isValidPhoneBR(get('emergencia_telefone'))) {
+      errors.push('Telefone de emergência inválido.');
+    }
+    for (const role of get('cargos').split('|').map((r) => r.trim()).filter(Boolean)) {
+      if (!(role in ROLE_LABELS)) errors.push(`Cargo desconhecido: "${role}".`);
+    }
+    const subKeys = [get('subsistema_principal'),
+      ...get('subsistemas_adicionais').split('|').map((s) => s.trim())].filter(Boolean);
+    for (const key of subKeys) {
+      if (!subByKey.has(key.toLowerCase())) errors.push(`Subsistema desconhecido: "${key}".`);
+    }
+    if (get('data_ingresso') && Number.isNaN(new Date(`${get('data_ingresso')}T12:00:00`).getTime())) {
+      errors.push('Data de ingresso inválida (AAAA-MM-DD).');
+    }
+    if (get('temporada_ingresso')
+      && !ctx.seasons.some((s) => s.name.toLowerCase() === get('temporada_ingresso').toLowerCase())) {
+      errors.push(`Temporada desconhecida: "${get('temporada_ingresso')}".`);
+    }
+    if (get('situacao') && !['ativo', 'pendente', 'inativo', 'arquivado'].includes(get('situacao').toLowerCase())) {
+      errors.push(`Situação inválida: "${get('situacao')}".`);
+    }
+    // Sensível preenchido sem permissão da categoria: erro explícito.
+    for (const field of IMPORT_FIELDS) {
+      if (field.sensitive && get(field.key) && !ctx.canEditCategory(field.sensitive)) {
+        errors.push(`Sem permissão para importar "${field.label}" (dado sensível).`);
+      }
+    }
+    let duplicate: string | null = null;
+    if (email && ctx.existingEmails.has(email)) duplicate = 'E-mail já cadastrado';
+    else if (email && seenEmails.has(email)) duplicate = 'E-mail repetido no arquivo';
+    else if (cpf && ctx.existingCpfs.has(cpf)) duplicate = 'CPF já cadastrado';
+    else if (cpf && seenCpfs.has(cpf)) duplicate = 'CPF repetido no arquivo';
+    if (email) seenEmails.add(email);
+    if (cpf) seenCpfs.add(cpf);
+    return { line: idx + 2, values, errors: [...new Set(errors)], duplicate };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Exportação: campos institucionais por padrão; sensível só com
+// members.export_sensitive_data + finalidade + auditoria (a UI registra o
+// log antes de baixar). Campo sensível pedido sem permissão é REMOVIDO e
+// reportado em `omitted` — nunca exportado em silêncio.
+// ---------------------------------------------------------------------------
+
+export interface ExportField {
+  key: string;
+  label: string;
+  sensitive?: Exclude<SensitiveCategory, 'exportacao'>;
+}
+
+export const EXPORT_FIELDS: ExportField[] = [
+  { key: 'nome_completo', label: 'Nome completo' },
+  { key: 'nome_exibicao', label: 'Nome de exibição' },
+  { key: 'cargos', label: 'Cargos' },
+  { key: 'subsistema_principal', label: 'Subsistema principal' },
+  { key: 'subsistemas', label: 'Subsistemas' },
+  { key: 'situacao', label: 'Situação' },
+  { key: 'ingresso', label: 'Ingresso' },
+  { key: 'temporada_ingresso', label: 'Temporada de ingresso' },
+  { key: 'curso', label: 'Curso' },
+  { key: 'competencias', label: 'Competências' },
+  { key: 'completude', label: 'Completude' },
+  { key: 'email_autenticacao', label: 'E-mail de autenticação', sensitive: 'dados_pessoais' },
+  { key: 'email_contato', label: 'E-mail de contato', sensitive: 'dados_pessoais' },
+  { key: 'telefone', label: 'Telefone', sensitive: 'dados_pessoais' },
+  { key: 'cpf', label: 'CPF', sensitive: 'dados_pessoais' },
+  { key: 'rg', label: 'RG', sensitive: 'dados_pessoais' },
+  { key: 'tipo_sanguineo', label: 'Tipo sanguíneo (autodeclarado)', sensitive: 'saude' },
+  { key: 'alergias', label: 'Alergias', sensitive: 'saude' },
+  { key: 'emergencia', label: 'Contato de emergência', sensitive: 'emergencia' },
+];
+
+export const DEFAULT_EXPORT_KEYS = EXPORT_FIELDS.filter((f) => !f.sensitive)
+  .map((f) => f.key);
+
+export function buildExport(
+  members: Member[],
+  requestedKeys: string[],
+  ctx: {
+    subsystems: Subsystem[];
+    seasons: Season[];
+    personalOf: (m: Member) => MemberPersonalData | undefined;
+    healthOf: (m: Member) => MemberHealthData | undefined;
+    emergencyOf: (m: Member) => MemberEmergencyContact[];
+    completenessOf: (m: Member) => CompletenessStatus | undefined;
+    canExportSensitive: boolean;
+  },
+): { csv: string; fields: ExportField[]; omitted: ExportField[] } {
+  const fields: ExportField[] = [];
+  const omitted: ExportField[] = [];
+  for (const key of requestedKeys) {
+    const field = EXPORT_FIELDS.find((f) => f.key === key);
+    if (!field) continue;
+    if (field.sensitive && !ctx.canExportSensitive) omitted.push(field);
+    else fields.push(field);
+  }
+  const subName = (id?: string) =>
+    ctx.subsystems.find((s) => s.id === id)?.name ?? '';
+  const value = (m: Member, key: string): string => {
+    const personal = ctx.personalOf(m);
+    const health = ctx.healthOf(m);
+    switch (key) {
+      case 'nome_completo': return m.full_name;
+      case 'nome_exibicao': return displayName(m);
+      case 'cargos': return m.roles.map((r) => ROLE_LABELS[r]).join(' | ');
+      case 'subsistema_principal': return subName(m.primary_subsystem_id ?? m.subsystem_ids[0]);
+      case 'subsistemas': return m.subsystem_ids.map(subName).join(' | ');
+      case 'situacao': return SITUATION_LABELS[m.status];
+      case 'ingresso': return m.entry_date ?? (m.entry_year ? String(m.entry_year) : '');
+      case 'temporada_ingresso':
+        return ctx.seasons.find((s) => s.id === m.entry_season_id)?.name ?? '';
+      case 'curso': return m.course ?? '';
+      case 'competencias': return (m.skills ?? []).join(' | ');
+      case 'completude': {
+        const c = ctx.completenessOf(m);
+        return c ? COMPLETENESS_LABELS[c] : '';
+      }
+      case 'email_autenticacao': return m.email;
+      case 'email_contato': return personal?.contact_email ?? '';
+      case 'telefone': return personal?.phone ? formatPhoneBR(personal.phone) : '';
+      case 'cpf': return personal?.cpf ? formatCpf(personal.cpf) : '';
+      case 'rg': return [personal?.rg, personal?.rg_issuer, personal?.rg_uf]
+        .filter(Boolean).join(' ');
+      case 'tipo_sanguineo': return health?.blood_type ? bloodTypeLabel(health.blood_type) : '';
+      case 'alergias': return health?.allergy_status ? allergyLabel(health) : '';
+      case 'emergencia': {
+        const primary = [...ctx.emergencyOf(m)].sort(
+          (a, b) => Number(b.is_primary) - Number(a.is_primary))[0];
+        return primary
+          ? `${primary.name} (${primary.relationship}) ${formatPhoneBR(primary.phone)}`
+          : '';
+      }
+      default: return '';
+    }
+  };
+  return {
+    csv: toCsv(fields.map((f) => f.key), members.map((m) => fields.map((f) => value(m, f.key)))),
+    fields,
+    omitted,
+  };
+}

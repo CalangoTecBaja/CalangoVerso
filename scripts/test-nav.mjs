@@ -1,0 +1,501 @@
+// Exercita a lógica pura da navegação (lib/nav.ts + lib/permissions.ts +
+// calendarItems de lib/schedule.ts): contagem 12 hubs/32 abas da R1,
+// ordem por frequência e grupos, fusões (Calendário em Início, Compras em
+// Financeiro, Oficina+Ferramentas+Estoque), remoção das prévias do Em
+// breve, aliases antigos, permissão por aba na matriz real de cargos,
+// hub oculto, aba padrão/primeira permitida, breadcrumb, busca, barra
+// mobile, rotas no filesystem, links internos e o espelho de redirects
+// em next.config.js. Sem navegador e sem Supabase. Uso: npm run test:nav
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = mkdtempSync(join(tmpdir(), 'nav-test-'));
+
+async function loadTs(relPath, outName) {
+  const source = readFileSync(join(root, relPath), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  const out = join(tmp, outName);
+  writeFileSync(out, outputText);
+  return import(pathToFileURL(out).href);
+}
+
+const nav = await loadTs('lib/nav.ts', 'nav.mjs');
+const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
+const schedule = await loadTs('lib/schedule.ts', 'schedule.mjs');
+const {
+  HUBS, LEGACY_REDIRECTS, REMOVED_PREVIEW_DESTINATIONS, findHub, tabHref,
+  permittedTabs, visibleHubs, hubEntryHref, resolveHubTab, findHubTab,
+  searchableTabs, mobilePrimaryHubs, resolveLegacyHref,
+} = nav;
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+// Pessoa sintética por cargo, usando a matriz real de lib/permissions.ts.
+const hasFor = (...roles) => {
+  const set = perms.memberPermissions({ status: 'ativo', roles });
+  return (p) => set.has(p);
+};
+// Conjunto sintético de permissões (isola a regra por aba da matriz).
+const hasOnly = (...permissions) => (p) => permissions.includes(p);
+const admin = hasFor('administrador');
+const membro = hasFor('membro');
+const lider = hasFor('lider_subsistema');
+const trainee = hasFor('trainee');
+const conselheiro = hasFor('conselheiro');
+const piloto = hasFor('piloto');
+const orientador = hasFor('orientador');
+const ninguem = () => false;
+
+// --- Contagem e ordem: 15/33 -> 12/32 --------------------------------------
+check('12 hubs na ordem de frequência aprovada, slugs e rotas únicos', () => {
+  assert.equal(HUBS.length, 12);
+  assert.equal(new Set(HUBS.map((h) => h.slug)).size, 12);
+  assert.equal(new Set(HUBS.map((h) => h.href)).size, 12);
+  assert.deepEqual(HUBS.map((h) => h.label), [
+    'Início', 'Projetos', 'CalangoGPT', 'Repositório de Ideias (RIC)',
+    'Protótipos', 'Subsistemas', 'Engenharia', 'Oficina e estoque',
+    'Financeiro', 'Equipe', 'Competições', 'Administração',
+  ]);
+  assert.deepEqual(HUBS.map((h) => h.href), [
+    '/inicio', '/projetos', '/cali', '/ideias', '/prototipos',
+    '/subsistemas', '/engenharia', '/oficina-e-estoque', '/financeiro',
+    '/equipe', '/competicoes', '/administracao',
+  ]);
+});
+
+check('grupos Dia a dia/Carro/Gestão, 4 hubs cada, contíguos na ordem', () => {
+  assert.deepEqual(HUBS.map((h) => h.group), [
+    'Dia a dia', 'Dia a dia', 'Dia a dia', 'Dia a dia',
+    'Carro', 'Carro', 'Carro', 'Carro',
+    'Gestão', 'Gestão', 'Gestão', 'Gestão',
+  ]);
+});
+
+check('32 abas (33 - Em breve): mapa exato de abas por hub, sem função perdida', () => {
+  const byHub = Object.fromEntries(HUBS.map((h) => [h.slug, h.tabs.map((t) => t.slug)]));
+  assert.deepEqual(byHub, {
+    inicio: ['dashboard', 'minhas-atividades', 'calendario', 'comunicados', 'lembretes'],
+    projetos: ['projetos'],
+    cali: ['conversa', 'memoria', 'rascunhos', 'base-indexada', 'controle'],
+    ideias: ['ideias'],
+    prototipos: ['prototipos'],
+    subsistemas: ['subsistemas'],
+    engenharia: ['modelo-cad', 'documentacao', 'mapa-dependencias', 'testes', 'conhecimento'],
+    'oficina-estoque': ['oficina', 'ferramentas', 'estoque'],
+    financeiro: ['financeiro', 'compras', 'patrocinios'],
+    equipe: ['membros', 'pilotos', 'processos-seletivos'],
+    competicoes: ['competicoes'],
+    administracao: ['relatorios', 'configuracoes', 'administracao'],
+  });
+  assert.equal(HUBS.flatMap((h) => h.tabs).length, 32);
+  for (const hub of HUBS) {
+    assert.equal(new Set(hub.tabs.map((t) => t.slug)).size, hub.tabs.length, hub.slug);
+    assert.ok(hub.tabs.some((t) => t.slug === hub.defaultTab), `defaultTab de ${hub.slug}`);
+  }
+});
+
+check('fusões: Calendário/Compras/Estoque são abas, não hubs', () => {
+  for (const slug of ['calendario', 'compras', 'estoque', 'oficina']) {
+    assert.equal(findHub(slug), undefined, slug);
+  }
+  assert.ok(findHub('inicio').tabs.some((t) => t.slug === 'calendario'));
+  assert.ok(findHub('financeiro').tabs.some((t) => t.slug === 'compras'));
+  assert.deepEqual(findHub('oficina-estoque').tabs.map((t) => t.label),
+    ['Oficina', 'Ferramentas', 'Estoque']);
+});
+
+check('Em breve removido: sem aba, sem PLANNED_MODULES, sem prévia na navegação', () => {
+  assert.equal(nav.PLANNED_MODULES, undefined);
+  const tabs = HUBS.flatMap((h) => h.tabs);
+  assert.ok(!tabs.some((t) => t.slug === 'em-breve'));
+  for (const label of ['Telemetria', 'Radar de conformidade', 'Passaporte do bajeiro', 'Em breve']) {
+    assert.ok(!tabs.some((t) => t.label === label), label);
+    assert.ok(!HUBS.some((h) => h.label === label), label);
+  }
+  assert.ok(!tabs.some((t) => t.status === 'planejado'));
+});
+
+check('rotas no filesystem são exatamente as 12 bases de hub', () => {
+  const dirs = readdirSync(join(root, 'app/(app)'), { withFileTypes: true })
+    .filter((e) => e.isDirectory()).map((e) => `/${e.name}`).sort();
+  assert.deepEqual(dirs, HUBS.map((h) => h.href).sort());
+});
+
+// --- Aliases antigos ---------------------------------------------------------
+const OLD_ROUTES = [
+  '/dashboard', '/comunicados', '/calendario', '/minhas-atividades',
+  '/ideias', '/lembretes', '/prototipos', '/subsistemas', '/modelo-cad',
+  '/projetos', '/engenharia', '/testes', '/oficina', '/estoque',
+  '/ferramentas', '/compras', '/financeiro', '/patrocinios', '/membros',
+  '/pilotos', '/processos-seletivos', '/competicoes', '/conhecimento',
+  '/relatorios', '/configuracoes', '/administracao',
+  '/futuro/calango-ai', '/futuro/telemetria', '/futuro/conformidade',
+  '/futuro/passaporte', '/futuro/garagem-virtual',
+];
+
+check('toda rota antiga (26 + 5 /futuro/*) redireciona ou é base de hub, sem loop', () => {
+  assert.equal(OLD_ROUTES.length, 31);
+  const bases = new Set(HUBS.map((h) => h.href));
+  const sources = new Set(LEGACY_REDIRECTS.map((r) => r.source));
+  // Redirect genérico (sem hasQuery) nunca pode ter como fonte uma base
+  // de hub (loop); o condicionado por query pode (/administracao?aba=
+  // em-breve), porque só casa na query antiga.
+  const genericSources = new Set(
+    LEGACY_REDIRECTS.filter((r) => !r.hasQuery).map((r) => r.source));
+  for (const route of OLD_ROUTES) {
+    assert.ok(bases.has(route) || sources.has(route), route);
+    assert.ok(!(bases.has(route) && genericSources.has(route)), `loop em ${route}`);
+  }
+});
+
+check('destinos exatos das fusões e das prévias removidas', () => {
+  const bySource = new Map(LEGACY_REDIRECTS.map((r) => [r.source, r.destination]));
+  assert.equal(bySource.get('/calendario'), '/inicio?aba=calendario');
+  assert.equal(bySource.get('/compras'), '/financeiro?aba=compras');
+  assert.equal(bySource.get('/estoque'), '/oficina-e-estoque?aba=estoque');
+  assert.equal(bySource.get('/oficina'), '/oficina-e-estoque?aba=oficina');
+  assert.equal(bySource.get('/ferramentas'), '/oficina-e-estoque?aba=ferramentas');
+  // Prévias removidas: destino sensato, sem 404 e sem aba Em breve.
+  assert.equal(bySource.get('/futuro/telemetria'), '/engenharia?aba=testes');
+  assert.equal(bySource.get('/futuro/conformidade'), '/engenharia?aba=mapa-dependencias');
+  assert.equal(bySource.get('/futuro/passaporte'), '/equipe?aba=membros');
+  assert.equal(bySource.get('/futuro/garagem-virtual'), '/engenharia?aba=modelo-cad');
+  assert.equal(bySource.get('/futuro/calango-ai'), '/cali?aba=conversa');
+  for (const destination of Object.values(REMOVED_PREVIEW_DESTINATIONS)) {
+    assert.ok(!destination.includes('em-breve'), destination);
+  }
+});
+
+check('destino de cada alias é hub+aba exata e válida', () => {
+  for (const { source, destination } of LEGACY_REDIRECTS) {
+    const [path, query] = destination.split('?');
+    const hub = HUBS.find((h) => h.href === path);
+    assert.ok(hub, `${source} -> ${destination}: hub inexistente`);
+    const aba = new URLSearchParams(query ?? '').get('aba');
+    assert.ok(aba, `${source} -> ${destination}: sem ?aba=`);
+    const tab = hub.tabs.find((t) => t.slug === aba);
+    assert.ok(tab, `${source} -> ${destination}: aba inexistente`);
+    assert.equal(tabHref(hub, tab), `${path}?aba=${aba}`);
+  }
+});
+
+check('legacyHref de cada aba bate com o redirect (e vice-versa)', () => {
+  const bySource = new Map(LEGACY_REDIRECTS.map((r) => [r.source, r.destination]));
+  for (const hub of HUBS) {
+    for (const tab of hub.tabs) {
+      if (!tab.legacyHref) continue;
+      assert.equal(bySource.get(tab.legacyHref), tabHref(hub, tab), tab.legacyHref);
+    }
+  }
+});
+
+check('next.config.js espelha LEGACY_REDIRECTS sem divergir (incl. has)', () => {
+  const config = readFileSync(join(root, 'next.config.js'), 'utf8');
+  const lines = config.split('\n').filter((l) => l.includes("source: '"));
+  assert.equal(lines.length, LEGACY_REDIRECTS.length);
+  LEGACY_REDIRECTS.forEach((entry, i) => {
+    const line = lines[i];
+    assert.ok(line.includes(`source: '${entry.source}'`), line);
+    assert.ok(line.includes(`destination: '${entry.destination}'`), line);
+    assert.ok(line.includes('permanent: false'), line);
+    for (const [key, value] of Object.entries(entry.hasQuery ?? {})) {
+      assert.ok(line.includes(`key: '${key}', value: '${value}'`), line);
+    }
+    if (!entry.hasQuery) assert.ok(!line.includes('has:'), line);
+  });
+  // Condicionado vem antes do genérico da mesma base (Next usa o 1º).
+  const oficina = LEGACY_REDIRECTS.filter((r) => r.source === '/oficina');
+  assert.ok(oficina[0].hasQuery && !oficina[1].hasQuery);
+});
+
+check('resolveLegacyHref normaliza href guardado, aba antiga vence a do destino', () => {
+  assert.equal(resolveLegacyHref('/calendario'), '/inicio?aba=calendario');
+  assert.equal(resolveLegacyHref('/compras'), '/financeiro?aba=compras');
+  assert.equal(resolveLegacyHref('/estoque'), '/oficina-e-estoque?aba=estoque');
+  assert.equal(resolveLegacyHref('/oficina'), '/oficina-e-estoque?aba=oficina');
+  assert.equal(resolveLegacyHref('/oficina?aba=ferramentas'),
+    '/oficina-e-estoque?aba=ferramentas');
+  assert.equal(resolveLegacyHref('/ferramentas'), '/oficina-e-estoque?aba=ferramentas');
+  assert.equal(resolveLegacyHref('/comunicados'), '/inicio?aba=comunicados');
+  assert.equal(resolveLegacyHref('/pilotos'), '/equipe?aba=pilotos');
+  assert.equal(resolveLegacyHref('/futuro/telemetria'), '/engenharia?aba=testes');
+  assert.equal(resolveLegacyHref('/futuro/conformidade'),
+    '/engenharia?aba=mapa-dependencias');
+  assert.equal(resolveLegacyHref('/futuro/passaporte'), '/equipe?aba=membros');
+  assert.equal(resolveLegacyHref('/futuro/garagem-virtual'),
+    '/engenharia?aba=modelo-cad');
+  assert.equal(resolveLegacyHref('/administracao?aba=em-breve&modulo=passaporte'),
+    '/equipe?aba=membros');
+  assert.equal(resolveLegacyHref('/administracao?aba=em-breve'),
+    '/administracao?aba=configuracoes');
+  assert.equal(resolveLegacyHref('/administracao?aba=configuracoes'),
+    '/administracao?aba=configuracoes');
+  assert.equal(resolveLegacyHref('/inicio?aba=calendario'), '/inicio?aba=calendario');
+  assert.equal(resolveLegacyHref('/financeiro?aba=compras'), '/financeiro?aba=compras');
+  assert.equal(resolveLegacyHref('/projetos'), '/projetos');
+  assert.equal(resolveLegacyHref('https://exemplo.com/x'), 'https://exemplo.com/x');
+});
+
+check('nenhum link interno aponta para rota antiga (fora de lib/nav.ts)', () => {
+  const stale = [
+    "'/estoque'", '"/estoque"', "'/compras'", '"/compras"',
+    "'/calendario'", '"/calendario"', '"/oficina?aba=', "'/oficina'",
+    'EmBreveModule', 'PLANNED_MODULES',
+  ];
+  const walk = (dir) => readdirSync(join(root, dir), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
+  for (const dir of ['app', 'components', 'lib']) {
+    for (const file of walk(dir)) {
+      if (!/\.(ts|tsx)$/.test(file) || file === 'lib/nav.ts') continue;
+      const source = readFileSync(join(root, file), 'utf8');
+      for (const pattern of stale) {
+        assert.ok(!source.includes(pattern), `${file} contém ${pattern}`);
+      }
+    }
+  }
+});
+
+// --- URL canônica e aba padrão ----------------------------------------------
+check('tabHref: aba única sem query, hub com abas com ?aba= exata', () => {
+  assert.equal(tabHref(findHub('projetos'), findHub('projetos').tabs[0]), '/projetos');
+  const inicio = findHub('inicio');
+  assert.equal(tabHref(inicio, inicio.tabs.find((t) => t.slug === 'calendario')),
+    '/inicio?aba=calendario');
+  const oficina = findHub('oficina-estoque');
+  assert.equal(tabHref(oficina, oficina.tabs.find((t) => t.slug === 'estoque')),
+    '/oficina-e-estoque?aba=estoque');
+  const financeiro = findHub('financeiro');
+  assert.equal(tabHref(financeiro, financeiro.tabs.find((t) => t.slug === 'compras')),
+    '/financeiro?aba=compras');
+});
+
+check('base sem ?aba= abre a aba padrão', () => {
+  assert.equal(resolveHubTab('inicio', null, admin).active.slug, 'dashboard');
+  assert.equal(resolveHubTab('engenharia', null, admin).active.slug, 'documentacao');
+  assert.equal(resolveHubTab('oficina-estoque', null, admin).active.slug, 'oficina');
+  assert.equal(resolveHubTab('financeiro', null, admin).active.slug, 'financeiro');
+  assert.equal(resolveHubTab('equipe', null, admin).active.slug, 'membros');
+  assert.equal(resolveHubTab('administracao', null, admin).active.slug, 'administracao');
+});
+
+check('entrada do hub cai na primeira aba permitida sem a padrão', () => {
+  assert.equal(hubEntryHref(findHub('administracao'), conselheiro),
+    '/administracao?aba=relatorios');
+  assert.equal(hubEntryHref(findHub('administracao'), membro),
+    '/administracao?aba=configuracoes');
+  assert.equal(hubEntryHref(findHub('engenharia'), trainee),
+    '/engenharia?aba=conhecimento');
+  assert.equal(resolveHubTab('administracao', null, membro).active.slug, 'configuracoes');
+});
+
+// --- Permissão por aba na matriz real ----------------------------------------
+check('administrador vê 12 hubs e 32 abas', () => {
+  assert.equal(visibleHubs(admin).length, 12);
+  assert.equal(searchableTabs(admin).length, 32);
+});
+
+check('membro: Financeiro abre em Compras, sem ganhar Financeiro/Patrocínios', () => {
+  assert.deepEqual(permittedTabs(findHub('financeiro'), membro).map((t) => t.slug),
+    ['compras']);
+  assert.equal(hubEntryHref(findHub('financeiro'), membro), '/financeiro?aba=compras');
+  assert.equal(resolveHubTab('financeiro', null, membro).active.slug, 'compras');
+  assert.equal(resolveHubTab('financeiro', 'financeiro', membro).state, 'restricted');
+  assert.equal(resolveHubTab('financeiro', 'patrocinios', membro).state, 'restricted');
+  assert.equal(resolveHubTab('financeiro', 'compras', membro).state, 'ok');
+});
+
+check('líder: Compras + Patrocínios, Financeiro restrito sem vazar', () => {
+  assert.deepEqual(permittedTabs(findHub('financeiro'), lider).map((t) => t.slug),
+    ['compras', 'patrocinios']);
+  assert.equal(hubEntryHref(findHub('financeiro'), lider), '/financeiro?aba=compras');
+  const r = resolveHubTab('financeiro', 'financeiro', lider);
+  assert.equal(r.state, 'restricted');
+  assert.equal(r.requested.slug, 'financeiro');
+  assert.equal(resolveHubTab('financeiro', null, lider).active.slug, 'compras');
+});
+
+check('orientador vê as 3 abas do Financeiro e abre na padrão', () => {
+  assert.deepEqual(permittedTabs(findHub('financeiro'), orientador).map((t) => t.slug),
+    ['financeiro', 'compras', 'patrocinios']);
+  assert.equal(hubEntryHref(findHub('financeiro'), orientador),
+    '/financeiro?aba=financeiro');
+});
+
+check('trainee: sem Financeiro e sem Compras (matriz não dá purchases.*)', () => {
+  assert.equal(trainee('finance.view'), false);
+  assert.equal(trainee('purchases.view'), false);
+  assert.equal(trainee('purchases.request'), false);
+  assert.equal(trainee('purchases.approve'), false);
+  assert.equal(hubEntryHref(findHub('financeiro'), trainee), null);
+  assert.ok(!visibleHubs(trainee).some((h) => h.slug === 'financeiro'));
+  assert.equal(resolveHubTab('financeiro', 'compras', trainee).state, 'hidden');
+  assert.equal(resolveHubTab('financeiro', 'financeiro', trainee).state, 'hidden');
+});
+
+check('quem só tem finance.view não ganha Compras (e vice-versa)', () => {
+  const soFinanceiro = hasOnly('finance.view');
+  assert.deepEqual(permittedTabs(findHub('financeiro'), soFinanceiro).map((t) => t.slug),
+    ['financeiro']);
+  assert.equal(resolveHubTab('financeiro', 'compras', soFinanceiro).state, 'restricted');
+  const soCompras = hasOnly('purchases.request');
+  assert.deepEqual(permittedTabs(findHub('financeiro'), soCompras).map((t) => t.slug),
+    ['compras']);
+  assert.equal(hubEntryHref(findHub('financeiro'), soCompras), '/financeiro?aba=compras');
+  assert.equal(resolveHubTab('financeiro', 'financeiro', soCompras).state, 'restricted');
+});
+
+check('membro sem Pilotos; piloto com Pilotos e sem Financeiro', () => {
+  assert.deepEqual(permittedTabs(findHub('equipe'), membro).map((t) => t.slug), ['membros']);
+  assert.equal(resolveHubTab('equipe', 'pilotos', membro).state, 'restricted');
+  assert.ok(permittedTabs(findHub('equipe'), piloto).some((t) => t.slug === 'pilotos'));
+  assert.equal(resolveHubTab('equipe', 'processos-seletivos', piloto).state, 'restricted');
+  assert.equal(resolveHubTab('equipe', 'processos-seletivos', lider).state, 'ok');
+  assert.equal(hubEntryHref(findHub('financeiro'), piloto), null);
+});
+
+check('Oficina e estoque: permissões por aba preservadas', () => {
+  assert.deepEqual(permittedTabs(findHub('oficina-estoque'), membro).map((t) => t.slug),
+    ['oficina', 'ferramentas', 'estoque']);
+  assert.equal(hubEntryHref(findHub('oficina-estoque'), membro),
+    '/oficina-e-estoque?aba=oficina');
+  // Trainee não tem workshop/tools/inventory: hub some inteiro.
+  assert.ok(!visibleHubs(trainee).some((h) => h.slug === 'oficina-estoque'));
+  assert.equal(resolveHubTab('oficina-estoque', 'estoque', trainee).state, 'hidden');
+  // Só estoque: abre direto no Estoque, Oficina/Ferramentas restritas.
+  const soEstoque = hasOnly('inventory.view');
+  assert.deepEqual(permittedTabs(findHub('oficina-estoque'), soEstoque).map((t) => t.slug),
+    ['estoque']);
+  assert.equal(hubEntryHref(findHub('oficina-estoque'), soEstoque),
+    '/oficina-e-estoque?aba=estoque');
+  assert.equal(resolveHubTab('oficina-estoque', null, soEstoque).active.slug, 'estoque');
+  assert.equal(resolveHubTab('oficina-estoque', 'oficina', soEstoque).state, 'restricted');
+  assert.equal(resolveHubTab('oficina-estoque', 'ferramentas', soEstoque).state, 'restricted');
+  // Só ferramentas / só oficina idem.
+  assert.equal(hubEntryHref(findHub('oficina-estoque'), hasOnly('tools.view')),
+    '/oficina-e-estoque?aba=ferramentas');
+  assert.equal(hubEntryHref(findHub('oficina-estoque'), hasOnly('workshop.view')),
+    '/oficina-e-estoque?aba=oficina');
+});
+
+check('Calendário é aba do Início com calendar.view; sem ela, restrito', () => {
+  assert.ok(permittedTabs(findHub('inicio'), trainee).some((t) => t.slug === 'calendario'));
+  assert.equal(resolveHubTab('inicio', 'calendario', membro).state, 'ok');
+  const semCalendario = hasOnly('dashboard.view');
+  assert.ok(!permittedTabs(findHub('inicio'), semCalendario)
+    .some((t) => t.slug === 'calendario'));
+  assert.equal(resolveHubTab('inicio', 'calendario', semCalendario).state, 'restricted');
+  const soCalendario = hasOnly('calendar.view');
+  assert.deepEqual(permittedTabs(findHub('inicio'), soCalendario).map((t) => t.slug),
+    ['calendario']);
+  assert.equal(hubEntryHref(findHub('inicio'), soCalendario), '/inicio?aba=calendario');
+});
+
+check('Mapa de Dependências segue aba de Engenharia, restrito ao trainee', () => {
+  const eng = findHub('engenharia');
+  const mapa = eng.tabs.find((t) => t.slug === 'mapa-dependencias');
+  assert.equal(tabHref(eng, mapa), '/engenharia?aba=mapa-dependencias');
+  assert.equal(resolveHubTab('engenharia', 'mapa-dependencias', trainee).state, 'restricted');
+  assert.equal(resolveHubTab('engenharia', 'mapa-dependencias', membro).state, 'ok');
+});
+
+check('sem permissão nenhuma: só Configurações (Em breve não existe mais)', () => {
+  assert.deepEqual(visibleHubs(ninguem).map((h) => h.slug), ['administracao']);
+  assert.deepEqual(permittedTabs(findHub('administracao'), ninguem).map((t) => t.slug),
+    ['configuracoes']);
+});
+
+check('aba inexistente é invalid-tab, hub inexistente é undefined', () => {
+  assert.equal(resolveHubTab('inicio', 'nada', admin).state, 'invalid-tab');
+  assert.equal(resolveHubTab('administracao', 'em-breve', admin).state, 'invalid-tab');
+  assert.equal(resolveHubTab('nada', null, admin), undefined);
+  assert.equal(resolveHubTab('calendario', null, admin), undefined);
+  assert.equal(resolveHubTab('compras', null, admin), undefined);
+  assert.equal(resolveHubTab('estoque', null, admin), undefined);
+});
+
+// --- Breadcrumb, busca e barra mobile ----------------------------------------
+check('breadcrumb hub › aba nos lugares novos; restrita fora da trilha', () => {
+  const cal = findHubTab('/inicio', 'calendario', admin);
+  assert.equal(cal.hub.label, 'Início');
+  assert.equal(cal.tab.label, 'Calendário');
+  const est = findHubTab('/oficina-e-estoque', 'estoque', admin);
+  assert.equal(est.hub.label, 'Oficina e estoque');
+  assert.equal(est.tab.label, 'Estoque');
+  const com = findHubTab('/financeiro', 'compras', membro);
+  assert.equal(com.hub.label, 'Financeiro');
+  assert.equal(com.tab.label, 'Compras');
+  assert.equal(findHubTab('/financeiro', 'financeiro', membro).tab, null);
+  assert.equal(findHubTab('/equipe', 'pilotos', membro).tab, null);
+  assert.equal(findHubTab('/projetos', null, admin).tab, null);
+  assert.equal(findHubTab('/subsistemas/abc', null, admin).hub.slug, 'subsistemas');
+  assert.equal(findHubTab('/administracao', 'em-breve', admin).tab, null);
+  assert.equal(findHubTab('/login', null, admin), undefined);
+});
+
+check('busca só oferece abas permitidas, com URL da aba exata', () => {
+  const membroTabs = searchableTabs(membro);
+  const labels = membroTabs.map(({ tab }) => tab.label);
+  assert.ok(!labels.includes('Financeiro'));
+  assert.ok(!labels.includes('Pilotos'));
+  assert.ok(!labels.includes('Patrocínios'));
+  assert.ok(labels.includes('Compras'));
+  assert.equal(membroTabs.find(({ tab }) => tab.slug === 'compras').href,
+    '/financeiro?aba=compras');
+  assert.equal(membroTabs.find(({ tab }) => tab.slug === 'calendario').href,
+    '/inicio?aba=calendario');
+  assert.equal(membroTabs.find(({ tab }) => tab.slug === 'estoque').href,
+    '/oficina-e-estoque?aba=estoque');
+  const traineeLabels = searchableTabs(trainee).map(({ tab }) => tab.label);
+  assert.ok(!traineeLabels.includes('Compras'));
+  assert.ok(!traineeLabels.includes('Estoque'));
+  assert.ok(!traineeLabels.includes('Financeiro'));
+  assert.ok(traineeLabels.includes('Calendário'));
+  const cad = searchableTabs(admin).find(({ tab }) => tab.slug === 'modelo-cad');
+  assert.equal(cad.href, '/engenharia?aba=modelo-cad');
+});
+
+check('barra mobile: Início/Projetos/CalangoGPT/Oficina e estoque, completa sem buraco', () => {
+  assert.deepEqual(mobilePrimaryHubs(admin).map((h) => h.slug),
+    ['inicio', 'projetos', 'cali', 'oficina-estoque']);
+  // Trainee não vê Oficina e estoque: completa com o próximo visível (RIC).
+  assert.deepEqual(mobilePrimaryHubs(trainee).map((h) => h.slug),
+    ['inicio', 'projetos', 'cali', 'ideias']);
+  const bar = mobilePrimaryHubs(membro).map((h) => h.slug);
+  assert.equal(bar.length, 4);
+  assert.ok(bar.every((slug) => visibleHubs(membro).some((h) => h.slug === slug)));
+});
+
+// --- Calendário único ---------------------------------------------------------
+check('calendarItems reúne evento, tarefa com prazo e marco sem duplicar', () => {
+  const events = [
+    { id: 'e1', title: 'Reunião geral', category: 'Reunião', starts_at: '2026-12-28T19:00:00.000Z', subsystem_id: 'sub-gestao', created_at: '2026-12-01T00:00:00.000Z' },
+    { id: 'e2', title: 'Data quebrada', category: 'Teste', starts_at: 'não-é-data', created_at: '2026-12-01T00:00:00.000Z' },
+  ];
+  const tasks = [
+    { id: 't1', title: 'Usinar suporte', status: 'em_andamento', due_at: '2026-12-27T12:00:00.000Z', is_milestone: false, subsystem_id: 'sub-estrutura' },
+    { id: 't2', title: 'Carro pronto para teste', status: 'a_fazer', due_at: '2026-12-29T12:00:00.000Z', is_milestone: true, subsystem_id: null },
+    { id: 't3', title: 'Sem prazo', status: 'backlog', due_at: null, is_milestone: false },
+    { id: 't4', title: 'Prazo quebrado', status: 'backlog', due_at: 'xx', is_milestone: false },
+  ];
+  const items = schedule.calendarItems(events, tasks);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.id}`),
+    ['tarefa:t1', 'evento:e1', 'marco:t2']);
+  // Marco aparece uma vez só, como marco.
+  assert.equal(items.filter((i) => i.id === 't2').length, 1);
+  assert.equal(items.find((i) => i.id === 't1').href, '/projetos?tarefa=t1');
+  assert.equal(items.find((i) => i.id === 't2').href, '/projetos?tarefa=t2');
+  assert.equal(items.find((i) => i.id === 'e1').href, '/inicio?aba=calendario');
+  // Sem projects.view: só eventos, título de tarefa não vaza.
+  const soEventos = schedule.calendarItems(events, tasks, { includeTasks: false });
+  assert.deepEqual(soEventos.map((i) => i.kind), ['evento']);
+});
+
+console.log(`\n${passed} verificações da navegação passaram.`);

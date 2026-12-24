@@ -1,0 +1,912 @@
+'use client';
+
+// Aba Modelo CAD (hub Engenharia, /engenharia?aba=modelo-cad; rota antiga
+// /modelo-cad redireciona) — evolui a antiga prévia
+// "Garagem virtual" do Futuro (que agora redireciona para cá).
+//
+// Pedido de Marcelo (2026-12-23): baixar o modelo CAD atual do projeto e
+// pré-visualizar no site em 3D, 2D, normal, explodida, completo e por
+// subsistema. Não há CAD oficial neste pacote: a aba nasce com o modelo demo
+// procedural [DEMO] e o fluxo real é o upload pela equipe (GLB/GLTF/STL/OBJ
+// com preview; STEP/STP e outros CAD só armazenar/baixar, com aviso honesto).
+//
+// Permissões existentes, sem permissão nova na matriz (9 cargos/44):
+// ver/baixar = engineering.view; enviar/trocar o atual = engineering.manage
+// (RLS + RPC da migration 0008 repetem a regra no banco).
+
+import dynamic from 'next/dynamic';
+import {
+  AlertTriangle, Crosshair, Download, Eye, EyeOff, History, Info,
+  RotateCcw, Upload,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  CadModelInfo, CadPartSelection, CadViewerHandle, CadViewerSource,
+} from '@/components/cad/cad-viewer';
+import {
+  CAD_ACCEPTED_FORMATS, CAD_DEMO_LABEL, CAD_DEMO_STL_FILENAME,
+  CAD_MAX_UPLOAD_BYTES, CAD_SUBSYSTEMS, CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED,
+  CAD_UNGROUPED_COLOR, CAD_UNGROUPED_LABEL, cadFileFormat, cadFormatKind,
+  cadViewDimensions, formatCadBytes, formatCadDimension,
+  type CadGroupKey, type CadSubsystemSlug, type CadView,
+} from '@/lib/cad';
+import { fmtDateTime } from '@/lib/format';
+import { can } from '@/lib/permissions';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import { useHub } from '@/lib/store';
+import {
+  btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice,
+} from '../ui';
+import { Pill } from './shared';
+
+const CadViewer = dynamic(() => import('@/components/cad/cad-viewer'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[400px] items-center justify-center rounded-xl border border-carbon-700 bg-carbon-950 text-sm text-neutral-300 sm:h-[520px]">
+      Carregando visualizador 3D…
+    </div>
+  ),
+});
+
+interface CadVersion {
+  id: string;
+  kind: 'demo' | 'upload';
+  name: string;
+  format: string;
+  sizeBytes: number | null;
+  createdAt: string | null;
+  uploadedById: string | null;
+  uploadedByName: string;
+  subsystemSlug: CadSubsystemSlug | null;
+  prototypeId: string | null;
+  storagePath: string | null;
+  bucket: string;
+  /** Demo local: object URL da sessão (não persiste sem backend). */
+  objectUrl: string | null;
+  isCurrent: boolean;
+}
+
+const DEMO_VERSION: CadVersion = {
+  id: 'demo-procedural',
+  kind: 'demo',
+  name: CAD_DEMO_LABEL,
+  format: 'stl (gerado da cena)',
+  sizeBytes: null,
+  createdAt: null,
+  uploadedById: null,
+  uploadedByName: '— (gerado no navegador)',
+  subsystemSlug: null,
+  prototypeId: null,
+  storagePath: null,
+  bucket: 'documentos',
+  objectUrl: null,
+  isCurrent: true,
+};
+
+const VIEW_LABELS: { view: CadView; label: string }[] = [
+  { view: '3d', label: '3D' },
+  { view: 'frente', label: '2D Frente' },
+  { view: 'topo', label: '2D Topo' },
+  { view: 'lateral', label: '2D Lateral' },
+];
+
+function groupLabel(key: CadGroupKey): string {
+  return key === CAD_UNGROUPED ? CAD_UNGROUPED_LABEL : CAD_SUBSYSTEM_BY_SLUG[key].name;
+}
+
+function groupColor(key: CadGroupKey): string {
+  return key === CAD_UNGROUPED ? CAD_UNGROUPED_COLOR : CAD_SUBSYSTEM_BY_SLUG[key].color;
+}
+
+function downloadUrl(url: string, filename: string) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+export function ModeloCadModule() {
+  const { data, currentUser, mode, toast } = useHub();
+  const canView = can(currentUser, 'engineering.view');
+  const canManage = can(currentUser, 'engineering.manage');
+
+  const [versions, setVersions] = useState<CadVersion[]>(
+    mode === 'demo' ? [DEMO_VERSION] : [],
+  );
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  const [view, setView] = useState<CadView>('3d');
+  const [explode, setExplode] = useState(0);
+  const [hidden, setHidden] = useState<CadGroupKey[]>([]);
+  const [isolated, setIsolated] = useState<CadGroupKey | null>(null);
+  const [selected, setSelected] = useState<CadPartSelection | null>(null);
+  const [modelInfo, setModelInfo] = useState<CadModelInfo | null>(null);
+  const [uploadSubsystem, setUploadSubsystem] = useState<string>('');
+  const [uploadPrototype, setUploadPrototype] = useState<string>('');
+  const [uploading, setUploading] = useState(false);
+  const viewerRef = useRef<CadViewerHandle>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const objectUrlsRef = useRef<string[]>([]);
+
+  const currentVersion = versions.find((v) => v.isCurrent) ?? DEMO_VERSION;
+  const previewVersion = versions.find((v) => v.id === previewId) ?? currentVersion;
+  const previewingPrevious = previewVersion.id !== currentVersion.id;
+  const previewKind = previewVersion.kind === 'demo'
+    ? 'preview'
+    : cadFormatKind(previewVersion.format);
+
+  const loadVersions = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    const { data: rows, error } = await supabase
+      .from('cad_models')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) {
+      setVersionsError(
+        `Não foi possível ler as versões do modelo CAD (${error.message}). `
+        + 'Se a migration 0008_modelo_cad.sql ainda não rodou neste projeto '
+        + 'Supabase, rode-a depois da 0007 (ordem no README). Enquanto isso, '
+        + 'a pré-visualização abaixo é o modelo demo [DEMO].',
+      );
+      return;
+    }
+    setVersionsError(null);
+    setVersions(((rows ?? []) as Record<string, unknown>[]).map((row) => {
+      const subsystem = data.subsystems.find((s) => s.id === row.subsystem_id);
+      const slug = subsystem?.slug as CadSubsystemSlug | undefined;
+      return {
+        id: row.id as string,
+        kind: 'upload' as const,
+        name: (row.original_filename as string) || (row.name as string),
+        format: row.format as string,
+        sizeBytes: typeof row.size_bytes === 'number' ? row.size_bytes : null,
+        createdAt: (row.created_at as string) ?? null,
+        uploadedById: (row.uploaded_by as string) ?? null,
+        uploadedByName: '—',
+        subsystemSlug: slug && slug in CAD_SUBSYSTEM_BY_SLUG ? slug : null,
+        prototypeId: (row.prototype_id as string) ?? null,
+        storagePath: (row.storage_path as string) ?? null,
+        bucket: (row.bucket as string) || 'documentos',
+        objectUrl: null,
+        isCurrent: Boolean(row.is_current),
+      };
+    }));
+    // data.subsystems entra só para mapear o slug; recarregar quando mudar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.subsystems.length]);
+
+  useEffect(() => {
+    if (mode === 'supabase' && canView) void loadVersions();
+  }, [mode, canView, loadVersions]);
+
+  useEffect(() => () => {
+    objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  // URL assinada (bucket privado) para pré-visualizar modelo do Supabase.
+  useEffect(() => {
+    if (mode !== 'supabase' || previewVersion.kind !== 'upload'
+      || !previewVersion.storagePath || previewKind !== 'preview'
+      || signedUrls[previewVersion.id]) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void supabase.storage
+      .from(previewVersion.bucket)
+      .createSignedUrl(previewVersion.storagePath, 60 * 60)
+      .then(({ data: signed, error }) => {
+        if (cancelled) return;
+        if (error || !signed?.signedUrl) {
+          toast(`Não foi possível abrir o modelo: ${error?.message ?? 'sem URL assinada'}`, 'erro');
+          return;
+        }
+        setSignedUrls((prev) => ({ ...prev, [previewVersion.id]: signed.signedUrl }));
+      });
+    return () => { cancelled = true; };
+  }, [mode, previewVersion, previewKind, signedUrls, toast]);
+
+  const source: CadViewerSource = useMemo(() => {
+    if (previewVersion.kind === 'demo') return { kind: 'demo' };
+    const url = previewVersion.objectUrl ?? signedUrls[previewVersion.id];
+    if (!url || previewKind !== 'preview') return { kind: 'demo' };
+    return {
+      kind: 'file',
+      url,
+      format: previewVersion.format,
+      name: previewVersion.name,
+      forcedSubsystem: previewVersion.subsystemSlug,
+    };
+  }, [previewVersion, previewKind, signedUrls]);
+
+  const onSelect = useCallback((selection: CadPartSelection | null) => {
+    setSelected(selection);
+  }, []);
+  const onModelInfo = useCallback((info: CadModelInfo) => setModelInfo(info), []);
+  const onViewerError = useCallback((message: string) => {
+    toast(`Pré-visualização: ${message}`, 'erro');
+  }, [toast]);
+
+  const resetVisibility = useCallback(() => {
+    setHidden([]);
+    setIsolated(null);
+  }, []);
+
+  const previewVersionById = (id: string | null) => {
+    setPreviewId(id);
+    resetVisibility();
+    setSelected(null);
+  };
+
+  const uploaderName = (version: CadVersion): string => {
+    if (version.kind === 'demo') return version.uploadedByName;
+    return data.members.find((m) => m.id === version.uploadedById)?.full_name
+      ?? version.uploadedByName;
+  };
+
+  const downloadVersion = async (version: CadVersion) => {
+    if (version.kind === 'demo') {
+      if (previewVersion.id !== version.id) {
+        previewVersionById(version.id === currentVersion.id ? null : version.id);
+        toast('Pré-visualizando o modelo demo: clique em baixar de novo para gerar o STL [DEMO].');
+        return;
+      }
+      const blob = viewerRef.current?.exportStl();
+      if (!blob) { toast('O visualizador ainda está carregando o modelo.', 'erro'); return; }
+      const url = URL.createObjectURL(blob);
+      downloadUrl(url, CAD_DEMO_STL_FILENAME);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('STL do modelo demo [DEMO] gerado da cena. Não é o CAD oficial.');
+      return;
+    }
+    if (version.objectUrl) {
+      downloadUrl(version.objectUrl, version.name);
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !version.storagePath) {
+      toast('Arquivo indisponível nesta sessão.', 'erro');
+      return;
+    }
+    const { data: signed, error } = await supabase.storage
+      .from(version.bucket)
+      .createSignedUrl(version.storagePath, 60 * 60, { download: version.name });
+    if (error || !signed?.signedUrl) {
+      toast(`Não foi possível gerar o download: ${error?.message ?? 'sem URL assinada'}`, 'erro');
+      return;
+    }
+    downloadUrl(signed.signedUrl, version.name);
+  };
+
+  const makeCurrent = async (version: CadVersion) => {
+    if (!canManage) {
+      toast('Trocar o modelo atual exige a permissão de gerenciar engenharia.', 'erro');
+      return;
+    }
+    if (mode === 'demo') {
+      setVersions((prev) => prev.map((v) => ({ ...v, isCurrent: v.id === version.id })));
+      previewVersionById(null);
+      toast(`Modelo atual agora é “${version.name}” (só nesta sessão demo).`);
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    // RPC transacional da migration 0008: desmarca o anterior e marca este.
+    const { error } = await supabase.rpc('set_current_cad_model', { p_id: version.id });
+    if (error) {
+      toast(`Não foi possível trocar o modelo atual: ${error.message}`, 'erro');
+      return;
+    }
+    previewVersionById(null);
+    await loadVersions();
+    toast(`Modelo atual agora é “${version.name}”.`);
+  };
+
+  const handleUpload = async (file: File) => {
+    if (!canManage) {
+      toast('Enviar modelo exige a permissão de gerenciar engenharia.', 'erro');
+      return;
+    }
+    const format = cadFileFormat(file.name);
+    const kind = cadFormatKind(format);
+    if (kind === 'unsupported') {
+      toast(
+        `Formato .${format || '?'} não aceito. Envie ${CAD_ACCEPTED_FORMATS.map((f) => `.${f}`).join(', ')}.`,
+        'erro',
+      );
+      return;
+    }
+    if (file.size === 0) { toast('O arquivo está vazio.', 'erro'); return; }
+    if (file.size > CAD_MAX_UPLOAD_BYTES) {
+      toast(`Arquivo maior que o limite de ${formatCadBytes(CAD_MAX_UPLOAD_BYTES)}.`, 'erro');
+      return;
+    }
+    const subsystemSlug = (uploadSubsystem || null) as CadSubsystemSlug | null;
+    setUploading(true);
+    try {
+      if (mode === 'demo') {
+        const objectUrl = URL.createObjectURL(file);
+        objectUrlsRef.current.push(objectUrl);
+        const version: CadVersion = {
+          id: `sessao-${Date.now().toString(36)}`,
+          kind: 'upload',
+          name: file.name,
+          format,
+          sizeBytes: file.size,
+          createdAt: new Date().toISOString(),
+          uploadedById: currentUser?.id ?? null,
+          uploadedByName: currentUser?.full_name ?? '—',
+          subsystemSlug,
+          prototypeId: uploadPrototype || null,
+          storagePath: null,
+          bucket: 'documentos',
+          objectUrl,
+          isCurrent: true,
+        };
+        setVersions((prev) => [
+          version,
+          ...prev.map((v) => ({ ...v, isCurrent: false })),
+        ]);
+        previewVersionById(null);
+        toast(
+          kind === 'preview'
+            ? 'Modelo enviado e pré-visualizado. Demo local: fica só nesta sessão do navegador, sem Supabase não persiste.'
+            : 'Arquivo guardado nesta sessão para download. Sem pré-visualização neste formato (exporte GLB/STL/OBJ para ver) e sem persistência sem Supabase.',
+        );
+        return;
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !currentUser) throw new Error('Sessão Supabase indisponível.');
+      const safeName = file.name
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/[^a-zA-Z0-9._-]+/g, '-');
+      const storagePath = `modelo-cad/${crypto.randomUUID()}-${safeName}`;
+      const { error: uploadError } = await supabase.storage
+        .from('documentos')
+        .upload(storagePath, file, {
+          contentType: file.type || 'application/octet-stream',
+          upsert: false,
+        });
+      if (uploadError) throw new Error(uploadError.message);
+      const subsystemId = subsystemSlug
+        ? data.subsystems.find((s) => s.slug === subsystemSlug)?.id ?? null
+        : null;
+      const { data: inserted, error: insertError } = await supabase
+        .from('cad_models')
+        .insert({
+          name: file.name.replace(/\.[^.]+$/, ''),
+          original_filename: file.name,
+          format,
+          size_bytes: file.size,
+          storage_path: storagePath,
+          bucket: 'documentos',
+          subsystem_id: subsystemId,
+          prototype_id: uploadPrototype || null,
+          uploaded_by: currentUser.id,
+          is_current: false,
+        })
+        .select()
+        .single();
+      if (insertError || !inserted) {
+        await supabase.storage.from('documentos').remove([storagePath]);
+        throw new Error(insertError?.message ?? 'Falha ao registrar a versão.');
+      }
+      const { error: rpcError } = await supabase.rpc('set_current_cad_model', {
+        p_id: (inserted as { id: string }).id,
+      });
+      if (rpcError) {
+        toast(
+          `Arquivo enviado e registrado, mas não virou o atual: ${rpcError.message}. `
+          + 'Use “Tornar atual” na lista de versões.',
+          'erro',
+        );
+      } else {
+        toast(
+          kind === 'preview'
+            ? 'Modelo atual atualizado e pré-visualizado.'
+            : 'Arquivo enviado como modelo atual (download). Sem pré-visualização neste formato: exporte GLB/STL/OBJ para ver no site.',
+        );
+      }
+      previewVersionById(null);
+      await loadVersions();
+    } catch (error) {
+      toast(
+        `Upload não concluído: ${error instanceof Error ? error.message : 'erro desconhecido'}`,
+        'erro',
+      );
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  if (!canView) {
+    return (
+      <div>
+        <PageHeader title="Modelo CAD" status="parcial" />
+        <RestrictedNotice what="ver o modelo CAD do projeto" />
+      </div>
+    );
+  }
+
+  const grouped = modelInfo?.grouped ?? true;
+  const counts = modelInfo?.counts ?? {};
+  const dims = modelInfo?.dimensions ?? null;
+  const viewDims = view !== '3d' && dims ? cadViewDimensions(view, dims) : null;
+  const showingDemoScene = source.kind === 'demo';
+
+  return (
+    <div>
+      <PageHeader
+        title="Modelo CAD"
+        status="parcial"
+        description="Download do modelo atual do projeto e pré-visualização 3D/2D, normal e explodida, completa ou por subsistema. Sem CAD oficial cadastrado, o que aparece é o modelo demo procedural [DEMO] — o real entra por upload da equipe."
+        actions={(
+          <button type="button" className={btnPrimary}
+            onClick={() => void downloadVersion(currentVersion)}>
+            <Download size={16} />
+            Baixar modelo atual
+            {currentVersion.kind === 'demo' ? ' [DEMO] (STL)' : ` (.${currentVersion.format})`}
+          </button>
+        )}
+      />
+
+      {versionsError && (
+        <div className="mb-4 flex gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <p>{versionsError}</p>
+        </div>
+      )}
+
+      {currentVersion.kind === 'demo' && (
+        <div className="mb-4 flex gap-2 rounded-xl border border-calango/50 bg-calango/10 p-4 text-sm text-neutral-800 dark:text-neutral-100">
+          <Info size={18} className="mt-0.5 shrink-0 text-calango-dark dark:text-calango" />
+          <p>
+            <strong>Nenhum modelo CAD real foi enviado ainda.</strong> A cena abaixo é o{' '}
+            <strong>modelo demo procedural [DEMO]</strong> (montagem esquemática tipo Baja,
+            não é o carro oficial) e o download gera um STL dessa cena, nomeado como demo.
+            {canManage
+              ? ' Para publicar o modelo atual de verdade, envie o arquivo em “Enviar novo modelo” abaixo (GLB é o formato preferido).'
+              : ' Quem tem a permissão de gerenciar engenharia pode enviar o modelo atual de verdade.'}
+          </p>
+        </div>
+      )}
+
+      {previewingPrevious && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-neutral-300 p-4 text-sm dark:border-carbon-700">
+          <History size={18} className="shrink-0" />
+          <p className="min-w-0 flex-1">
+            Pré-visualizando a versão <strong>{previewVersion.name}</strong>. O modelo
+            atual continua sendo <strong>{currentVersion.name}</strong>.
+          </p>
+          <button type="button" className={btnGhost} onClick={() => previewVersionById(null)}>
+            Voltar ao modelo atual
+          </button>
+        </div>
+      )}
+
+      {previewKind === 'storage-only' && (
+        <div className="mb-4 flex gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <p>
+            <strong>{previewVersion.name}</strong> (.{previewVersion.format}) está guardado
+            para <strong>download</strong>, mas <strong>não tem pré-visualização no
+            navegador</strong> — STEP/STP e outros formatos CAD nativos não são lidos aqui.
+            Para ver no site, exporte <strong>GLB, STL ou OBJ</strong> do software CAD e
+            envie essa versão. A cena abaixo continua sendo{' '}
+            {showingDemoScene ? 'o modelo demo [DEMO]' : 'a última pré-visualização'}.
+          </p>
+        </div>
+      )}
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section className={`${cardCls} min-w-0 p-4`}>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Vista">
+              {VIEW_LABELS.map(({ view: option, label }) => (
+                <button key={option} type="button"
+                  aria-pressed={view === option}
+                  className={view === option ? btnPrimary : btnGhost}
+                  onClick={() => setView(option)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Normal ou explodida">
+              <button type="button" aria-pressed={explode === 0}
+                className={explode === 0 ? btnPrimary : btnGhost}
+                onClick={() => setExplode(0)}>
+                Normal
+              </button>
+              <button type="button" aria-pressed={explode === 100}
+                className={explode === 100 ? btnPrimary : btnGhost}
+                disabled={!grouped}
+                onClick={() => setExplode(100)}>
+                Explodida
+              </button>
+            </div>
+            <button type="button" className={btnGhost}
+              onClick={() => viewerRef.current?.resetView()}>
+              <RotateCcw size={15} /> Recentralizar
+            </button>
+            {showingDemoScene && <Pill tone="yellow">[DEMO] não é o carro oficial</Pill>}
+          </div>
+
+          <label className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+            <span className="font-semibold">Explosão</span>
+            <input
+              type="range" min={0} max={100} step={1} value={explode}
+              disabled={!grouped}
+              onChange={(event) => setExplode(Number(event.target.value))}
+              className="min-w-[160px] flex-1 accent-[#FFCC00]"
+              aria-label="Explosão do modelo em porcentagem"
+            />
+            <span className="w-12 text-right font-bold">{explode}%</span>
+          </label>
+          {!grouped && (
+            <p className="mb-3 text-sm text-neutral-500 dark:text-neutral-400">
+              Separação por subsistema indisponível neste arquivo: nenhuma peça ou grupo
+              traz o nome de um subsistema reconhecível, então o modelo é tratado como
+              completo (sem agrupamento inventado) e a explosão não se aplica. Nomeie
+              peças/grupos no CAD contendo o subsistema (ex.: “Estrutura – gaiola”,
+              “Freios – pinça”) e exporte de novo para separar.
+            </p>
+          )}
+
+          <CadViewer
+            ref={viewerRef}
+            source={source}
+            view={view}
+            explode={explode}
+            hidden={hidden}
+            isolated={isolated}
+            onSelect={onSelect}
+            onModelInfo={onModelInfo}
+            onError={onViewerError}
+          />
+
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-neutral-600 dark:text-neutral-300">
+            {dims && viewDims && (
+              <span>
+                Cotas da caixa envolvente (modelo montado):{' '}
+                <strong>{viewDims.horizontalLabel} {formatCadDimension(viewDims.horizontal)}</strong>
+                {' × '}
+                <strong>{viewDims.verticalLabel} {formatCadDimension(viewDims.vertical)}</strong>
+                {' '}({modelInfo?.unitLabel})
+              </span>
+            )}
+            {dims && !viewDims && (
+              <span>
+                Caixa envolvente: Largura {formatCadDimension(dims.width)} × Altura{' '}
+                {formatCadDimension(dims.height)} × Comprimento {formatCadDimension(dims.length)}
+                {' '}({modelInfo?.unitLabel})
+              </span>
+            )}
+            {modelInfo && <span>{modelInfo.partCount} peças na cena</span>}
+            <span className="text-neutral-400">
+              {view === '3d'
+                ? 'Arraste para girar, role/aperte para zoom, botão direito ou dois dedos para mover. Clique numa peça para identificar.'
+                : 'Vista ortográfica: role/aperte para zoom e arraste para mover. Clique numa peça para identificar.'}
+            </span>
+          </div>
+
+          {selected && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
+              <span className="inline-block h-3 w-3 rounded-sm"
+                style={{ backgroundColor: groupColor(selected.groupKey) }} />
+              <strong className="min-w-0 break-words">{selected.name}</strong>
+              <span className="text-neutral-500 dark:text-neutral-400">
+                Subsistema: {groupLabel(selected.groupKey)}
+              </span>
+              <span className="text-xs text-neutral-400">Clique no fundo para limpar.</span>
+            </div>
+          )}
+        </section>
+
+        <div className="min-w-0 space-y-5">
+          <section className={`${cardCls} p-4`}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-bold uppercase tracking-wide">Subsistemas</h2>
+              <button type="button" className={btnGhost} onClick={resetVisibility}>
+                Modelo completo
+              </button>
+            </div>
+            <ul className="space-y-2">
+              {CAD_SUBSYSTEMS.map((subsystem) => {
+                const count = counts[subsystem.slug] ?? 0;
+                const isHidden = hidden.includes(subsystem.slug);
+                const isIsolated = isolated === subsystem.slug;
+                return (
+                  <li key={subsystem.slug}
+                    className="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+                    <span className="h-3.5 w-3.5 shrink-0 rounded-sm"
+                      style={{ backgroundColor: subsystem.color }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{subsystem.name}</span>
+                      <span className="block text-xs text-neutral-400">
+                        {count > 0
+                          ? `${count} peça${count > 1 ? 's' : ''}`
+                          : subsystem.slug === 'gestao'
+                            ? 'sem peça física no modelo (declarado)'
+                            : 'sem peça neste modelo'}
+                      </span>
+                    </span>
+                    <button type="button" className={btnGhost}
+                      disabled={count === 0 || isIsolated}
+                      aria-pressed={isHidden}
+                      aria-label={`${isHidden ? 'Mostrar' : 'Ocultar'} ${subsystem.name}`}
+                      title={isHidden ? 'Mostrar' : 'Ocultar'}
+                      onClick={() => setHidden((prev) => (isHidden
+                        ? prev.filter((key) => key !== subsystem.slug)
+                        : [...prev, subsystem.slug]))}>
+                      {isHidden ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                    <button type="button"
+                      className={isIsolated ? btnPrimary : btnGhost}
+                      disabled={count === 0}
+                      aria-pressed={isIsolated}
+                      aria-label={`Isolar ${subsystem.name}`}
+                      title="Isolar (mostrar só este)"
+                      onClick={() => setIsolated(isIsolated ? null : subsystem.slug)}>
+                      <Crosshair size={15} />
+                    </button>
+                  </li>
+                );
+              })}
+              {(counts[CAD_UNGROUPED] ?? 0) > 0 && (
+                <li className="flex items-center gap-2 rounded-lg border border-dashed border-neutral-300 px-3 py-2 dark:border-carbon-600">
+                  <span className="h-3.5 w-3.5 shrink-0 rounded-sm"
+                    style={{ backgroundColor: CAD_UNGROUPED_COLOR }} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">
+                      Sem subsistema reconhecido
+                    </span>
+                    <span className="block text-xs text-neutral-400">
+                      {counts[CAD_UNGROUPED]} peça{(counts[CAD_UNGROUPED] ?? 0) > 1 ? 's' : ''} fora dos grupos
+                    </span>
+                  </span>
+                  <button type="button" className={btnGhost}
+                    aria-pressed={hidden.includes(CAD_UNGROUPED)}
+                    aria-label="Mostrar ou ocultar peças sem subsistema"
+                    onClick={() => setHidden((prev) => (prev.includes(CAD_UNGROUPED)
+                      ? prev.filter((key) => key !== CAD_UNGROUPED)
+                      : [...prev, CAD_UNGROUPED]))}>
+                    {hidden.includes(CAD_UNGROUPED) ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </li>
+              )}
+            </ul>
+            {(isolated || hidden.length > 0) && (
+              <button type="button" className={`${btnGhost} mt-3 w-full justify-center`}
+                onClick={resetVisibility}>
+                Voltar ao modelo completo
+              </button>
+            )}
+          </section>
+
+          <section className={`${cardCls} p-4`}>
+            <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">
+              Modelo atual
+            </h2>
+            <dl className="space-y-1.5 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-neutral-400">Arquivo</dt>
+                <dd className="min-w-0 break-words text-right font-semibold">
+                  {currentVersion.name}
+                  {currentVersion.kind === 'demo' && ' [DEMO]'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-neutral-400">Formato</dt>
+                <dd className="font-semibold uppercase">{currentVersion.format}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-neutral-400">Tamanho</dt>
+                <dd>{currentVersion.sizeBytes != null
+                  ? formatCadBytes(currentVersion.sizeBytes)
+                  : 'gerado na hora'}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-neutral-400">Enviado em</dt>
+                <dd>{currentVersion.createdAt ? fmtDateTime(currentVersion.createdAt) : '—'}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-neutral-400">Enviado por</dt>
+                <dd className="text-right">{uploaderName(currentVersion)}</dd>
+              </div>
+              {currentVersion.subsystemSlug && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-neutral-400">Subsistema</dt>
+                  <dd>{CAD_SUBSYSTEM_BY_SLUG[currentVersion.subsystemSlug].name}</dd>
+                </div>
+              )}
+              {currentVersion.prototypeId && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-neutral-400">Protótipo</dt>
+                  <dd className="text-right">
+                    {data.prototypes.find((p) => p.id === currentVersion.prototypeId)?.name ?? '—'}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <button type="button" className={`${btnPrimary} mt-4 w-full justify-center`}
+              onClick={() => void downloadVersion(currentVersion)}>
+              <Download size={16} /> Baixar modelo atual
+            </button>
+            {mode === 'demo' && currentVersion.kind === 'upload' && (
+              <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                Demo local sem Supabase: este arquivo vive só nesta sessão do navegador
+                e some ao recarregar. Com Supabase, ele fica no Storage privado da equipe.
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <section className={`${cardCls} p-5`}>
+          <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
+            Enviar novo modelo
+          </h2>
+          {canManage ? (
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Escopo do arquivo">
+                  <select className={inputCls} value={uploadSubsystem}
+                    onChange={(event) => setUploadSubsystem(event.target.value)}>
+                    <option value="">Modelo completo (agrupar por nome)</option>
+                    {CAD_SUBSYSTEMS.map((subsystem) => (
+                      <option key={subsystem.slug} value={subsystem.slug}>
+                        Só {subsystem.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Protótipo (opcional)">
+                  <select className={inputCls} value={uploadPrototype}
+                    onChange={(event) => setUploadPrototype(event.target.value)}>
+                    <option value="">Não vincular</option>
+                    {data.prototypes.map((prototype) => (
+                      <option key={prototype.id} value={prototype.id}>
+                        {prototype.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                accept={CAD_ACCEPTED_FORMATS.map((f) => `.${f}`).join(',')}
+                aria-label="Arquivo do modelo CAD"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void handleUpload(file);
+                }}
+              />
+              <button type="button" className={btnPrimary} disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}>
+                <Upload size={16} />
+                {uploading ? 'Enviando…' : 'Escolher arquivo e tornar atual'}
+              </button>
+              <p className="text-sm text-neutral-500 dark:text-neutral-400">
+                <strong>GLB/GLTF, STL e OBJ</strong> têm pré-visualização imediata.{' '}
+                <strong>STEP/STP</strong> e outros CAD nativos são aceitos para guardar e
+                baixar, <strong>sem pré-visualização</strong> no navegador. Limite de{' '}
+                {formatCadBytes(CAD_MAX_UPLOAD_BYTES)} por arquivo.
+                {mode === 'demo'
+                  ? ' No demo local, o upload fica só nesta sessão (não persiste sem Supabase).'
+                  : ' O arquivo vai para o bucket privado do Supabase e o download usa URL assinada.'}
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              Seu cargo pode ver e baixar o modelo, mas enviar ou trocar o atual exige a
+              permissão de <strong>gerenciar engenharia</strong> (gerente, líder de
+              subsistema, capitania ou administrador). Peça a quem tem a permissão para
+              publicar a nova versão.
+            </p>
+          )}
+          <h3 className="mb-2 mt-5 font-display text-lg font-bold uppercase tracking-wide">
+            Como exportar do CAD
+          </h3>
+          <ol className="list-decimal space-y-1.5 pl-5 text-sm text-neutral-600 dark:text-neutral-300">
+            <li>
+              <strong>GLB</strong> é o preferido: arquivo único e preserva nomes de
+              peças/grupos, que é o que separa por subsistema aqui. (GLTF com arquivos
+              externos pode não abrir; prefira GLB.)
+            </li>
+            <li>
+              Nomeie peças ou grupos contendo o subsistema — ex.: “Estrutura – gaiola”,
+              “Powertrain – motor”, “Freios – pinça”. Sem nome reconhecível, o modelo
+              entra como completo, sem separação.
+            </li>
+            <li>
+              <strong>STL</strong> é malha única (sem grupos): serve para ver/baixar, e a
+              separação só acontece se o nome do arquivo trouxer o subsistema.
+              <strong> OBJ</strong> separa quando os grupos são exportados.
+            </li>
+            <li>
+              <strong>STEP/STP</strong> continua sendo o arquivo de engenharia para
+              arquivar e baixar aqui, mas a pré-visualização pede a exportação
+              GLB/STL/OBJ ao lado.
+            </li>
+          </ol>
+        </section>
+
+        <section className={`${cardCls} p-5`}>
+          <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
+            Versões
+          </h2>
+          {versions.length === 0 ? (
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              Nenhuma versão enviada ainda. A pré-visualização é o modelo demo
+              procedural [DEMO]; a primeira versão real enviada vira o modelo atual e
+              as seguintes entram aqui como histórico, com download de cada uma.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {versions.map((version) => {
+                const kind = version.kind === 'demo'
+                  ? 'preview'
+                  : cadFormatKind(version.format);
+                return (
+                  <li key={version.id}
+                    className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="min-w-0 flex-1 break-words text-sm">
+                        {version.name}
+                      </strong>
+                      {version.isCurrent && <Pill tone="green">atual</Pill>}
+                      {version.kind === 'demo' && <Pill tone="yellow">[DEMO]</Pill>}
+                      {kind === 'storage-only' && <Pill>sem preview</Pill>}
+                    </div>
+                    <p className="mt-1 text-xs text-neutral-400">
+                      {version.format.toUpperCase()}
+                      {version.sizeBytes != null && ` · ${formatCadBytes(version.sizeBytes)}`}
+                      {version.createdAt && ` · ${fmtDateTime(version.createdAt)}`}
+                      {` · ${uploaderName(version)}`}
+                      {version.subsystemSlug
+                        && ` · só ${CAD_SUBSYSTEM_BY_SLUG[version.subsystemSlug].name}`}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" className={btnGhost}
+                        onClick={() => void downloadVersion(version)}>
+                        <Download size={14} /> Baixar
+                      </button>
+                      {kind === 'preview' && previewVersion.id !== version.id && (
+                        <button type="button" className={btnGhost}
+                          onClick={() => previewVersionById(
+                            version.id === currentVersion.id ? null : version.id,
+                          )}>
+                          <Eye size={14} /> Pré-visualizar
+                        </button>
+                      )}
+                      {!version.isCurrent && canManage && (
+                        <button type="button" className={btnGhost}
+                          onClick={() => void makeCurrent(version)}>
+                          Tornar atual
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-neutral-400">
+            Trocar o modelo atual exige a permissão de gerenciar engenharia
+            {mode === 'supabase'
+              ? ' e é transacional no banco (RPC da migration 0008): nunca ficam dois “atuais”.'
+              : ' (no demo local, vale só nesta sessão).'}
+          </p>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,155 @@
+'use client';
+
+import Image from 'next/image';
+import { X } from 'lucide-react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import type { ModuleStatus } from '@/lib/nav';
+
+export const inputCls =
+  'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-calango-dark focus:ring-2 focus:ring-calango/40 dark:border-carbon-700 dark:bg-carbon-900 dark:text-neutral-100';
+export const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400';
+export const btnPrimary =
+  'inline-flex items-center gap-2 rounded-lg bg-calango px-4 py-2 text-sm font-bold text-black transition hover:bg-calango-light disabled:cursor-not-allowed disabled:opacity-50';
+export const btnGhost =
+  'inline-flex items-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white';
+export const cardCls =
+  'rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
+
+export function StatusBadge({ status }: { status: ModuleStatus }) {
+  const map: Record<ModuleStatus, { label: string; cls: string }> = {
+    completo: { label: 'Completo', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40' },
+    parcial: { label: 'Parcial', cls: 'bg-calango/15 text-yellow-800 dark:text-calango border-calango/40' },
+    planejado: { label: 'Planejado', cls: 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-300 border-neutral-500/40' },
+  };
+  const s = map[status];
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${s.cls}`}>
+      {s.label}
+    </span>
+  );
+}
+
+export function PageHeader({
+  title, description, status, actions,
+}: {
+  title: string; description?: string; status?: ModuleStatus; actions?: ReactNode;
+}) {
+  return (
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-display text-3xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
+            {title}
+          </h1>
+          {status && <StatusBadge status={status} />}
+        </div>
+        {description && <p className="mt-1 max-w-2xl text-sm text-neutral-500 dark:text-neutral-400">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className={`${cardCls} flex flex-col items-center px-6 py-10 text-center`}>
+      <Image
+        src="/mascote-calangotec.png"
+        alt="Mascote da CalangoTec"
+        width={96}
+        height={144}
+        className="mb-4 h-28 w-auto rounded-lg object-cover"
+      />
+      <p className="font-display text-xl font-bold uppercase tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
+      {hint && <p className="mt-1 max-w-md text-sm text-neutral-500 dark:text-neutral-400">{hint}</p>}
+    </div>
+  );
+}
+
+// Pilha de modais abertos: Esc fecha SÓ o do topo (detalhe da tarefa com
+// edição/confirmação aninhadas — fechar o de cima nunca fecha nem reabre o
+// de baixo). Sem a pilha, cada Modal ouvia o Esc no document e todos
+// fechavam juntos.
+const modalStack: string[] = [];
+
+export function Modal({
+  open, onClose, title, children, wide,
+}: {
+  open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    modalStack.push(id);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) {
+        e.stopPropagation();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panelRef.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      const idx = modalStack.indexOf(id);
+      if (idx >= 0) modalStack.splice(idx, 1);
+      // Só devolve a rolagem quando o último modal fecha.
+      if (modalStack.length === 0) document.body.style.overflow = prevOverflow;
+    };
+  }, [open, id]);
+
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        ref={panelRef}
+        className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-neutral-200 bg-white p-5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850 sm:rounded-2xl ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}
+      >
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <h2 className="font-display text-2xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="rounded-lg border border-neutral-300 p-1.5 text-neutral-600 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className={labelCls}>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function RestrictedNotice({ what }: { what: string }) {
+  return (
+    <EmptyState
+      title="Acesso restrito"
+      hint={`Seu cargo atual não tem permissão para ${what}. Se isso estiver errado, peça à capitania ou a um administrador para revisar seus cargos.`}
+    />
+  );
+}

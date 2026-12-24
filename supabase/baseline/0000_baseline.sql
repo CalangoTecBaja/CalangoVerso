@@ -1,0 +1,3997 @@
+-- Calangoverso — baseline de homologação (R2, 2026-12-24)
+-- Consolidação ORDENADA das migrations 0001-0013, que nunca rodaram em
+-- banco real. Equivalente mecânico à soma das migrations (ver
+-- scripts/audit-baseline.mjs e supabase/baseline/INVENTARIO.md).
+-- Uso: rodar UMA vez, inteiro, num projeto Supabase de TESTE vazio.
+-- NÃO rodar sobre banco que já tenha as migrations aplicadas.
+-- As 13 migrations originais seguem intactas como histórico.
+
+-- ===== 0001_core.sql =====
+-- Calangoverso — 0001: núcleo (perfis, RBAC, temporadas, protótipos,
+-- subsistemas, projetos/tarefas, comunicação, notificações, auditoria).
+-- Rode na ordem: 0001 → 0002 → 0003 → 0004 → 0005. Seed demo é opcional e
+-- separado (supabase/seed.sql), nunca dado oficial.
+create extension if not exists pgcrypto;
+
+-- Perfis: 1:1 com auth.users. Cadastro público nasce 'pendente' e SEM cargo;
+-- só ganha acesso quando aprovado com cargo (ver trigger em 0004).
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  full_name text not null default '',
+  email text not null default '',
+  status text not null default 'pendente'
+    check (status in ('ativo', 'pendente', 'arquivado')),
+  course text,
+  entry_year integer,
+  phone text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.roles (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  label text not null,
+  description text,
+  created_at timestamptz not null default now()
+);
+
+create table public.permissions (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  label text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Múltiplos cargos por pessoa.
+create table public.user_roles (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  role_id uuid not null references public.roles (id) on delete cascade,
+  granted_by uuid references public.profiles (id),
+  created_at timestamptz not null default now(),
+  primary key (user_id, role_id)
+);
+
+create table public.role_permissions (
+  role_id uuid not null references public.roles (id) on delete cascade,
+  permission_id uuid not null references public.permissions (id) on delete cascade,
+  primary key (role_id, permission_id)
+);
+
+create table public.seasons (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  year integer not null,
+  is_current boolean not null default false,
+  created_at timestamptz not null default now()
+);
+-- No máximo uma temporada atual.
+create unique index seasons_one_current on public.seasons (is_current) where is_current;
+
+create table public.prototypes (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  season_id uuid references public.seasons (id) on delete set null,
+  status text not null default 'Em projeto',
+  description text,
+  started_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Sete subsistemas configuráveis (nomes oficiais ajustáveis pela equipe).
+create table public.subsystems (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  slug text not null unique,
+  description text,
+  leader_id uuid references public.profiles (id) on delete set null,
+  color text,
+  sort_order integer not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Múltiplos subsistemas por pessoa.
+create table public.subsystem_members (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  subsystem_id uuid not null references public.subsystems (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, subsystem_id)
+);
+
+create table public.projects (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  description text,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  prototype_id uuid references public.prototypes (id) on delete set null,
+  status text not null default 'Planejado',
+  owner_id uuid references public.profiles (id) on delete set null,
+  starts_at timestamptz,
+  ends_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- assignee_ids como array (adaptação documentada: evita tabela de junção só
+-- para responsáveis; índice GIN sustenta "minhas tarefas").
+create table public.tasks (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text,
+  project_id uuid references public.projects (id) on delete set null,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  status text not null default 'a_fazer'
+    check (status in ('backlog', 'a_fazer', 'em_andamento', 'em_revisao', 'bloqueado', 'concluido')),
+  priority text not null default 'media'
+    check (priority in ('baixa', 'media', 'alta', 'critica')),
+  assignee_ids uuid[] not null default '{}',
+  due_at timestamptz,
+  created_by uuid references public.profiles (id) on delete set null,
+  completed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index tasks_assignees_idx on public.tasks using gin (assignee_ids);
+create index tasks_status_idx on public.tasks (status);
+create index tasks_subsystem_idx on public.tasks (subsystem_id);
+
+create table public.task_comments (
+  id uuid primary key default gen_random_uuid(),
+  task_id uuid not null references public.tasks (id) on delete cascade,
+  author_id uuid references public.profiles (id) on delete set null,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index task_comments_task_idx on public.task_comments (task_id);
+
+create table public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  body text not null,
+  category text not null default 'Geral',
+  audience text not null default 'Toda a equipe',
+  is_pinned boolean not null default false,
+  author_id uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.events (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text,
+  category text not null default 'Reunião',
+  starts_at timestamptz not null,
+  ends_at timestamptz,
+  location text,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index events_starts_idx on public.events (starts_at);
+
+create table public.meetings (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  event_id uuid references public.events (id) on delete set null,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  minutes text,
+  decisions text,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table public.attendance (
+  id uuid primary key default gen_random_uuid(),
+  meeting_id uuid references public.meetings (id) on delete cascade,
+  event_id uuid references public.events (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  status text not null default 'presente'
+    check (status in ('presente', 'ausente', 'justificado')),
+  created_at timestamptz not null default now(),
+  check (meeting_id is not null or event_id is not null)
+);
+
+create table public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles (id) on delete cascade,
+  title text not null,
+  body text,
+  href text,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index notifications_user_idx on public.notifications (user_id, is_read);
+
+create table public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_id uuid,
+  table_name text not null,
+  record_id text,
+  action text not null,
+  details jsonb,
+  created_at timestamptz not null default now()
+);
+create index audit_logs_created_idx on public.audit_logs (created_at desc);
+
+-- ===== 0002_rbac_seed.sql =====
+-- Calangoverso — 0002: cargos, permissões e matriz cargo→permissão.
+-- GERADO a partir de lib/permissions.ts (mesma matriz da UI); se mudar um,
+-- mude o outro. Aplicada no banco por RLS (0004), não só na interface.
+insert into public.roles (slug, label) values
+  ('administrador', 'Administrador'),
+  ('capitania', 'Capitania'),
+  ('gerente', 'Gerente'),
+  ('lider_subsistema', 'Líder de subsistema'),
+  ('membro', 'Membro'),
+  ('piloto', 'Piloto'),
+  ('orientador', 'Orientador'),
+  ('conselheiro', 'Conselheiro'),
+  ('trainee', 'Trainee')
+on conflict (slug) do nothing;
+
+insert into public.permissions (slug, label) values
+  ('dashboard.view', 'dashboard.view'),
+  ('announcements.view', 'announcements.view'),
+  ('announcements.manage', 'announcements.manage'),
+  ('calendar.view', 'calendar.view'),
+  ('calendar.manage', 'calendar.manage'),
+  ('prototypes.view', 'prototypes.view'),
+  ('prototypes.manage', 'prototypes.manage'),
+  ('subsystems.view', 'subsystems.view'),
+  ('subsystems.manage', 'subsystems.manage'),
+  ('projects.view', 'projects.view'),
+  ('projects.manage', 'projects.manage'),
+  ('tasks.manage', 'tasks.manage'),
+  ('engineering.view', 'engineering.view'),
+  ('engineering.manage', 'engineering.manage'),
+  ('quality.view', 'quality.view'),
+  ('quality.manage', 'quality.manage'),
+  ('workshop.view', 'workshop.view'),
+  ('workshop.manage', 'workshop.manage'),
+  ('inventory.view', 'inventory.view'),
+  ('inventory.move', 'inventory.move'),
+  ('inventory.manage', 'inventory.manage'),
+  ('inventory.adjust', 'inventory.adjust'),
+  ('tools.view', 'tools.view'),
+  ('tools.manage', 'tools.manage'),
+  ('purchases.view', 'purchases.view'),
+  ('purchases.request', 'purchases.request'),
+  ('purchases.approve', 'purchases.approve'),
+  ('finance.view', 'finance.view'),
+  ('finance.manage', 'finance.manage'),
+  ('sponsors.view', 'sponsors.view'),
+  ('sponsors.manage', 'sponsors.manage'),
+  ('members.view', 'members.view'),
+  ('members.manage', 'members.manage'),
+  ('drivers.view', 'drivers.view'),
+  ('drivers.manage', 'drivers.manage'),
+  ('recruitment.view', 'recruitment.view'),
+  ('recruitment.manage', 'recruitment.manage'),
+  ('competitions.view', 'competitions.view'),
+  ('competitions.manage', 'competitions.manage'),
+  ('knowledge.view', 'knowledge.view'),
+  ('knowledge.manage', 'knowledge.manage'),
+  ('reports.view', 'reports.view'),
+  ('settings.manage', 'settings.manage'),
+  ('admin.access', 'admin.access')
+on conflict (slug) do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'administrador' and p.slug in ('dashboard.view', 'announcements.view', 'announcements.manage', 'calendar.view', 'calendar.manage', 'prototypes.view', 'prototypes.manage', 'subsystems.view', 'subsystems.manage', 'projects.view', 'projects.manage', 'tasks.manage', 'engineering.view', 'engineering.manage', 'quality.view', 'quality.manage', 'workshop.view', 'workshop.manage', 'inventory.view', 'inventory.move', 'inventory.manage', 'inventory.adjust', 'tools.view', 'tools.manage', 'purchases.view', 'purchases.request', 'purchases.approve', 'finance.view', 'finance.manage', 'sponsors.view', 'sponsors.manage', 'members.view', 'members.manage', 'drivers.view', 'drivers.manage', 'recruitment.view', 'recruitment.manage', 'competitions.view', 'competitions.manage', 'knowledge.view', 'knowledge.manage', 'reports.view', 'settings.manage', 'admin.access')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'capitania' and p.slug in ('dashboard.view', 'announcements.view', 'announcements.manage', 'calendar.view', 'calendar.manage', 'prototypes.view', 'prototypes.manage', 'subsystems.view', 'subsystems.manage', 'projects.view', 'projects.manage', 'tasks.manage', 'engineering.view', 'engineering.manage', 'quality.view', 'quality.manage', 'workshop.view', 'workshop.manage', 'inventory.view', 'inventory.move', 'inventory.manage', 'inventory.adjust', 'tools.view', 'tools.manage', 'purchases.view', 'purchases.request', 'purchases.approve', 'finance.view', 'finance.manage', 'sponsors.view', 'sponsors.manage', 'members.view', 'members.manage', 'drivers.view', 'drivers.manage', 'recruitment.view', 'recruitment.manage', 'competitions.view', 'competitions.manage', 'knowledge.view', 'knowledge.manage', 'reports.view', 'settings.manage')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'gerente' and p.slug in ('dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view', 'subsystems.view', 'projects.view', 'engineering.view', 'quality.view', 'workshop.view', 'inventory.view', 'tools.view', 'members.view', 'competitions.view', 'knowledge.view', 'announcements.manage', 'calendar.manage', 'prototypes.manage', 'subsystems.manage', 'projects.manage', 'tasks.manage', 'engineering.manage', 'quality.manage', 'workshop.manage', 'inventory.move', 'inventory.manage', 'inventory.adjust', 'tools.manage', 'purchases.view', 'purchases.request', 'purchases.approve', 'finance.view', 'finance.manage', 'sponsors.view', 'sponsors.manage', 'members.manage', 'recruitment.view', 'recruitment.manage', 'competitions.manage', 'knowledge.manage', 'reports.view')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'lider_subsistema' and p.slug in ('dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view', 'subsystems.view', 'projects.view', 'engineering.view', 'quality.view', 'workshop.view', 'inventory.view', 'tools.view', 'members.view', 'competitions.view', 'knowledge.view', 'announcements.manage', 'calendar.manage', 'projects.manage', 'tasks.manage', 'engineering.manage', 'quality.manage', 'workshop.manage', 'inventory.move', 'inventory.manage', 'tools.manage', 'purchases.view', 'purchases.request', 'sponsors.view', 'recruitment.view', 'knowledge.manage', 'reports.view')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'membro' and p.slug in ('dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view', 'subsystems.view', 'projects.view', 'engineering.view', 'quality.view', 'workshop.view', 'inventory.view', 'tools.view', 'members.view', 'competitions.view', 'knowledge.view', 'tasks.manage', 'inventory.move', 'purchases.request', 'knowledge.manage')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'piloto' and p.slug in ('dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view', 'subsystems.view', 'projects.view', 'engineering.view', 'quality.view', 'workshop.view', 'inventory.view', 'tools.view', 'members.view', 'competitions.view', 'knowledge.view', 'tasks.manage', 'drivers.view')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'orientador' and p.slug in ('dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view', 'subsystems.view', 'projects.view', 'engineering.view', 'quality.view', 'workshop.view', 'inventory.view', 'tools.view', 'members.view', 'competitions.view', 'knowledge.view', 'announcements.manage', 'calendar.manage', 'reports.view', 'finance.view', 'sponsors.view', 'purchases.view', 'recruitment.view')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'conselheiro' and p.slug in ('dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view', 'subsystems.view', 'projects.view', 'engineering.view', 'quality.view', 'workshop.view', 'inventory.view', 'tools.view', 'members.view', 'competitions.view', 'knowledge.view', 'reports.view')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'trainee' and p.slug in ('dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view', 'subsystems.view', 'projects.view', 'members.view', 'knowledge.view', 'competitions.view')
+on conflict do nothing;
+
+-- Estrutura inicial: sete subsistemas configuráveis (nomes do spec; a equipe
+-- ajusta para os nomes oficiais) e uma temporada corrente editável.
+insert into public.subsystems (name, slug, sort_order) values
+  ('Estrutura', 'estrutura', 0),
+  ('Freios', 'freios', 1),
+  ('Suspensão e direção', 'suspensao-direcao', 2),
+  ('Powertrain', 'powertrain', 3),
+  ('Eletrônica', 'eletronica', 4),
+  ('Ergonomia', 'ergonomia', 5),
+  ('Gestão', 'gestao', 6)
+on conflict (slug) do nothing;
+
+insert into public.seasons (name, year, is_current)
+select 'Temporada ' || extract(year from now())::int, extract(year from now())::int, true
+where not exists (select 1 from public.seasons);
+
+-- ===== 0003_operations.sql =====
+-- Calangoverso — 0003: operação (estoque, oficina, engenharia, qualidade,
+-- financeiro, compras, patrocínios, competições, pilotos, seletivos, wiki).
+
+-- Estoque interno (sem vendas). Saldo muda SOMENTE via RPC inventory_move
+-- (0004), que grava a transação com responsável/data e impede saldo negativo.
+create table public.inventory_items (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  sku text,
+  category text not null default 'Outros',
+  unit text not null default 'un',
+  quantity numeric not null default 0 check (quantity >= 0),
+  min_quantity numeric not null default 0 check (min_quantity >= 0),
+  location text not null, -- localização física (gaveta, caixa, prateleira…)
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  notes text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index inventory_items_category_idx on public.inventory_items (category);
+create unique index inventory_items_sku_idx on public.inventory_items (sku) where sku is not null;
+
+create table public.inventory_transactions (
+  id uuid primary key default gen_random_uuid(),
+  item_id uuid not null references public.inventory_items (id) on delete restrict,
+  type text not null check (type in ('entrada', 'retirada', 'devolucao', 'reserva', 'ajuste')),
+  quantity numeric not null check (quantity >= 0),
+  balance_after numeric not null check (balance_after >= 0),
+  reason text,
+  performed_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index inventory_tx_item_idx on public.inventory_transactions (item_id, created_at desc);
+create index inventory_tx_actor_idx on public.inventory_transactions (performed_by);
+
+create table public.tools (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  category text not null default 'Geral',
+  location text not null,
+  status text not null default 'disponivel'
+    check (status in ('disponivel', 'em_uso', 'manutencao', 'indisponivel')),
+  responsible_id uuid references public.profiles (id) on delete set null,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.reservations (
+  id uuid primary key default gen_random_uuid(),
+  resource_type text not null check (resource_type in ('ferramenta', 'bancada', 'sala', 'veiculo')),
+  tool_id uuid references public.tools (id) on delete cascade,
+  resource_name text,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  status text not null default 'ativa' check (status in ('ativa', 'cancelada', 'concluida')),
+  notes text,
+  created_at timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+
+create table public.documents (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  doc_type text not null default 'Relatório',
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  prototype_id uuid references public.prototypes (id) on delete set null,
+  version text not null default 'v0.1',
+  status text not null default 'Rascunho',
+  storage_path text, -- arquivo no bucket privado 'documentos' (0005)
+  notes text,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.document_versions (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid not null references public.documents (id) on delete cascade,
+  version text not null,
+  storage_path text,
+  change_notes text,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (document_id, version)
+);
+
+create table public.bom_items (
+  id uuid primary key default gen_random_uuid(),
+  prototype_id uuid references public.prototypes (id) on delete cascade,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  inventory_item_id uuid references public.inventory_items (id) on delete set null,
+  name text not null,
+  quantity numeric not null default 1 check (quantity > 0),
+  unit text not null default 'un',
+  estimated_cost numeric,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table public.engineering_changes (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  prototype_id uuid references public.prototypes (id) on delete set null,
+  status text not null default 'proposta'
+    check (status in ('proposta', 'em_analise', 'aprovada', 'rejeitada', 'implementada')),
+  requested_by uuid references public.profiles (id) on delete set null,
+  decided_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.requirements (
+  id uuid primary key default gen_random_uuid(),
+  code text,
+  title text not null,
+  description text,
+  source text, -- ex.: regulamento Baja SAE (item)
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  prototype_id uuid references public.prototypes (id) on delete set null,
+  status text not null default 'pendente'
+    check (status in ('pendente', 'em_andamento', 'atendido', 'nao_atendido', 'nao_aplicavel')),
+  evidence text,
+  responsible_id uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.validation_records (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  prototype_id uuid references public.prototypes (id) on delete set null,
+  requirement_id uuid references public.requirements (id) on delete set null,
+  result text not null default 'pendente'
+    check (result in ('pendente', 'aprovado', 'reprovado', 'parcial')),
+  scheduled_at timestamptz,
+  notes text,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.nonconformities (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  severity text not null default 'media'
+    check (severity in ('baixa', 'media', 'alta', 'critica')),
+  status text not null default 'aberta'
+    check (status in ('aberta', 'em_tratamento', 'fechada')),
+  responsible_id uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Financeiro: acesso restrito por permissão (finance.view / finance.manage).
+create table public.financial_transactions (
+  id uuid primary key default gen_random_uuid(),
+  description text not null,
+  category text not null default 'Outros',
+  type text not null check (type in ('receita', 'despesa')),
+  amount numeric not null check (amount >= 0),
+  status text not null default 'previsto'
+    check (status in ('previsto', 'realizado', 'cancelado')),
+  due_at timestamptz,
+  paid_at timestamptz,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index financial_status_idx on public.financial_transactions (status, type);
+
+create table public.budgets (
+  id uuid primary key default gen_random_uuid(),
+  season_id uuid references public.seasons (id) on delete set null,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  category text not null,
+  planned_amount numeric not null default 0 check (planned_amount >= 0),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.suppliers (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  segment text,
+  contact_name text,
+  email text,
+  phone text,
+  notes text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table public.purchase_requests (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  estimated_value numeric not null default 0 check (estimated_value >= 0),
+  supplier_id uuid references public.suppliers (id) on delete set null,
+  supplier_name text,
+  status text not null default 'solicitada'
+    check (status in ('solicitada', 'em_cotacao', 'aprovada', 'rejeitada', 'comprada', 'recebida')),
+  requested_by uuid references public.profiles (id) on delete set null,
+  approved_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.quotations (
+  id uuid primary key default gen_random_uuid(),
+  purchase_request_id uuid not null references public.purchase_requests (id) on delete cascade,
+  supplier_id uuid references public.suppliers (id) on delete set null,
+  supplier_name text,
+  amount numeric not null check (amount >= 0),
+  delivery_days integer,
+  notes text,
+  is_chosen boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table public.sponsors (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  segment text,
+  contact_name text,
+  contact_email text,
+  stage text not null default 'prospecto'
+    check (stage in ('prospecto', 'contato', 'proposta', 'negociacao', 'fechado', 'encerrado')),
+  estimated_value numeric check (estimated_value is null or estimated_value >= 0),
+  notes text,
+  owner_id uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.sponsorship_interactions (
+  id uuid primary key default gen_random_uuid(),
+  sponsor_id uuid not null references public.sponsors (id) on delete cascade,
+  kind text not null default 'contato',
+  summary text not null,
+  occurred_at timestamptz not null default now(),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table public.competitions (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  location text,
+  starts_at timestamptz,
+  ends_at timestamptz,
+  status text not null default 'Planejada',
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.competition_checklists (
+  id uuid primary key default gen_random_uuid(),
+  competition_id uuid not null references public.competitions (id) on delete cascade,
+  title text not null,
+  category text,
+  is_done boolean not null default false,
+  responsible_id uuid references public.profiles (id) on delete set null,
+  due_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+-- Pilotos: acesso restrito (drivers.view / drivers.manage). Dado sensível (LGPD).
+create table public.driver_records (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid references public.profiles (id) on delete set null,
+  name text not null,
+  license_category text,
+  license_expires_at timestamptz,
+  medical_clearance_at timestamptz,
+  training_hours numeric not null default 0 check (training_hours >= 0),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.recruitment_processes (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  status text not null default 'Planejado',
+  opens_at timestamptz,
+  closes_at timestamptz,
+  description text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.candidates (
+  id uuid primary key default gen_random_uuid(),
+  process_id uuid references public.recruitment_processes (id) on delete cascade,
+  name text not null,
+  email text,
+  course text,
+  subsystem_interest text,
+  stage text not null default 'inscrito'
+    check (stage in ('inscrito', 'triagem', 'entrevista', 'dinamica', 'aprovado', 'reprovado')),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.knowledge_articles (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  body text not null,
+  category text not null default 'Procedimentos',
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  author_id uuid references public.profiles (id) on delete set null,
+  is_published boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- ===== 0004_functions_rls.sql =====
+-- Calangoverso — 0004: funções de permissão, RPC de estoque, triggers e RLS.
+-- Princípio: a UI esconde, mas quem decide é o banco (RLS) + server actions.
+
+-- Usuário é membro ativo com algum cargo?
+create or replace function public.is_member()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select p.status = 'ativo' and exists (
+      select 1 from public.user_roles ur where ur.user_id = p.id
+    )
+    from public.profiles p
+    where p.id = auth.uid()
+  ), false);
+$$;
+
+-- Permissão do usuário da sessão. Sem sessão/perfil pendente => false
+-- (coalesce evita o clássico "not (null ...)" que vazaria acesso).
+create or replace function public.has_permission(p_permission text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select p.status = 'ativo' and exists (
+      select 1
+      from public.user_roles ur
+      join public.role_permissions rp on rp.role_id = ur.role_id
+      join public.permissions perm on perm.id = rp.permission_id
+      where ur.user_id = p.id and perm.slug = p_permission
+    )
+    from public.profiles p
+    where p.id = auth.uid()
+  ), false);
+$$;
+
+revoke execute on function public.is_member() from anon;
+revoke execute on function public.has_permission(text) from anon;
+grant execute on function public.is_member() to authenticated;
+grant execute on function public.has_permission(text) to authenticated;
+
+-- Cadastro/convite: cria perfil PENDENTE e sem cargo. Acesso só após aprovação.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, full_name, email, status)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'full_name', ''),
+    coalesce(new.email, ''),
+    'pendente'
+  )
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Estoque: movimentação transacional com lock de linha. Impede saldo
+-- negativo, confere permissão dentro da RPC e grava responsável + data/hora.
+create or replace function public.inventory_move(
+  p_item_id uuid,
+  p_type text,
+  p_quantity numeric,
+  p_reason text default null
+)
+returns public.inventory_transactions
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_item public.inventory_items%rowtype;
+  v_balance numeric;
+  v_tx public.inventory_transactions%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'Sessão necessária.';
+  end if;
+  if p_type = 'ajuste' then
+    if not public.has_permission('inventory.adjust') then
+      raise exception 'Sem permissão para ajuste de estoque.';
+    end if;
+    if p_quantity < 0 then
+      raise exception 'Ajuste não pode deixar saldo negativo.';
+    end if;
+  else
+    if not public.has_permission('inventory.move') then
+      raise exception 'Sem permissão para movimentar estoque.';
+    end if;
+    if p_quantity <= 0 then
+      raise exception 'Quantidade deve ser maior que zero.';
+    end if;
+  end if;
+
+  select * into v_item from public.inventory_items where id = p_item_id for update;
+  if not found then
+    raise exception 'Item não encontrado.';
+  end if;
+
+  v_balance := case p_type
+    when 'entrada' then v_item.quantity + p_quantity
+    when 'devolucao' then v_item.quantity + p_quantity
+    when 'retirada' then v_item.quantity - p_quantity
+    when 'ajuste' then p_quantity
+    when 'reserva' then v_item.quantity -- reserva registra intenção, não baixa saldo
+    else null
+  end;
+  if v_balance is null then
+    raise exception 'Tipo de movimentação inválido: %', p_type;
+  end if;
+  if v_balance < 0 then
+    raise exception 'Saldo insuficiente: há % % em estoque. O estoque nunca fica negativo.',
+      v_item.quantity, v_item.unit;
+  end if;
+
+  perform set_config('app.inventory_rpc', 'on', true);
+  update public.inventory_items
+     set quantity = v_balance, updated_at = now()
+   where id = p_item_id;
+
+  insert into public.inventory_transactions
+    (item_id, type, quantity, balance_after, reason, performed_by)
+  values
+    (p_item_id, p_type, p_quantity, v_balance, p_reason, auth.uid())
+  returning * into v_tx;
+
+  return v_tx;
+end;
+$$;
+
+revoke execute on function public.inventory_move(uuid, text, numeric, text) from anon;
+grant execute on function public.inventory_move(uuid, text, numeric, text) to authenticated;
+
+-- Saldo só muda pela RPC: update direto de quantity é bloqueado (a RPC liga a
+-- flag transacional app.inventory_rpc antes de atualizar).
+create or replace function public.guard_inventory_quantity()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.quantity is distinct from old.quantity
+     and coalesce(current_setting('app.inventory_rpc', true), '') <> 'on' then
+    raise exception 'Saldo só muda por movimentação (inventory_move), para manter o histórico.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists inventory_quantity_guard on public.inventory_items;
+create trigger inventory_quantity_guard
+  before update on public.inventory_items
+  for each row execute function public.guard_inventory_quantity();
+
+-- Perfil: dono edita nome/curso/telefone, mas NÃO muda status/e-mail sozinho
+-- (aprovação e arquivamento são de quem tem members.manage).
+create or replace function public.guard_profile_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.has_permission('members.manage') then
+    if new.status is distinct from old.status
+       or new.email is distinct from old.email
+       or new.id is distinct from old.id then
+      raise exception 'Sem permissão para alterar status/e-mail do perfil.';
+    end if;
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists profile_update_guard on public.profiles;
+create trigger profile_update_guard
+  before update on public.profiles
+  for each row execute function public.guard_profile_update();
+
+-- Auditoria mínima em tabelas sensíveis (leitura só com admin.access).
+create or replace function public.log_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.audit_logs (actor_id, table_name, record_id, action, details)
+  values (
+    auth.uid(), tg_table_name,
+    coalesce((case when tg_op = 'DELETE' then old.id else new.id end)::text, null),
+    tg_op, null
+  );
+  return coalesce(new, old);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------------
+alter table public.profiles enable row level security;
+alter table public.roles enable row level security;
+alter table public.permissions enable row level security;
+alter table public.user_roles enable row level security;
+alter table public.role_permissions enable row level security;
+alter table public.seasons enable row level security;
+alter table public.prototypes enable row level security;
+alter table public.subsystems enable row level security;
+alter table public.subsystem_members enable row level security;
+alter table public.projects enable row level security;
+alter table public.tasks enable row level security;
+alter table public.task_comments enable row level security;
+alter table public.announcements enable row level security;
+alter table public.events enable row level security;
+alter table public.meetings enable row level security;
+alter table public.attendance enable row level security;
+alter table public.notifications enable row level security;
+alter table public.audit_logs enable row level security;
+alter table public.inventory_items enable row level security;
+alter table public.inventory_transactions enable row level security;
+alter table public.tools enable row level security;
+alter table public.reservations enable row level security;
+alter table public.documents enable row level security;
+alter table public.document_versions enable row level security;
+alter table public.bom_items enable row level security;
+alter table public.engineering_changes enable row level security;
+alter table public.requirements enable row level security;
+alter table public.validation_records enable row level security;
+alter table public.nonconformities enable row level security;
+alter table public.financial_transactions enable row level security;
+alter table public.budgets enable row level security;
+alter table public.suppliers enable row level security;
+alter table public.purchase_requests enable row level security;
+alter table public.quotations enable row level security;
+alter table public.sponsors enable row level security;
+alter table public.sponsorship_interactions enable row level security;
+alter table public.competitions enable row level security;
+alter table public.competition_checklists enable row level security;
+alter table public.driver_records enable row level security;
+alter table public.recruitment_processes enable row level security;
+alter table public.candidates enable row level security;
+alter table public.knowledge_articles enable row level security;
+
+-- Perfis: membro ativo vê o diretório; cada um vê/edita o próprio (guard acima).
+create policy profiles_select on public.profiles for select to authenticated
+  using (public.is_member() or id = auth.uid());
+create policy profiles_update on public.profiles for update to authenticated
+  using (id = auth.uid() or public.has_permission('members.manage'))
+  with check (id = auth.uid() or public.has_permission('members.manage'));
+create policy profiles_delete on public.profiles for delete to authenticated
+  using (public.has_permission('admin.access'));
+
+-- RBAC: leitura para autenticados (a UI precisa da matriz); escrita admin.
+create policy roles_select on public.roles for select to authenticated using (true);
+create policy roles_write on public.roles for all to authenticated
+  using (public.has_permission('admin.access')) with check (public.has_permission('admin.access'));
+create policy permissions_select on public.permissions for select to authenticated using (true);
+create policy permissions_write on public.permissions for all to authenticated
+  using (public.has_permission('admin.access')) with check (public.has_permission('admin.access'));
+create policy role_permissions_select on public.role_permissions for select to authenticated using (true);
+create policy role_permissions_write on public.role_permissions for all to authenticated
+  using (public.has_permission('admin.access')) with check (public.has_permission('admin.access'));
+
+create policy user_roles_select on public.user_roles for select to authenticated
+  using (public.is_member() or user_id = auth.uid());
+create policy user_roles_write on public.user_roles for all to authenticated
+  using (public.has_permission('members.manage')) with check (public.has_permission('members.manage'));
+create policy subsystem_members_select on public.subsystem_members for select to authenticated
+  using (public.is_member() or user_id = auth.uid());
+create policy subsystem_members_write on public.subsystem_members for all to authenticated
+  using (public.has_permission('members.manage') or public.has_permission('subsystems.manage'))
+  with check (public.has_permission('members.manage') or public.has_permission('subsystems.manage'));
+
+-- Políticas padrão por permissão (select = view, escrita = manage).
+do $$
+declare
+  cfg record;
+begin
+  for cfg in
+    select * from (values
+      ('seasons', 'dashboard.view', 'admin.access'),
+      ('prototypes', 'prototypes.view', 'prototypes.manage'),
+      ('subsystems', 'subsystems.view', 'subsystems.manage'),
+      ('projects', 'projects.view', 'projects.manage'),
+      ('announcements', 'announcements.view', 'announcements.manage'),
+      ('events', 'calendar.view', 'calendar.manage'),
+      ('meetings', 'calendar.view', 'calendar.manage'),
+      ('attendance', 'calendar.view', 'calendar.manage'),
+      ('inventory_items', 'inventory.view', 'inventory.manage'),
+      ('tools', 'tools.view', 'tools.manage'),
+      ('reservations', 'workshop.view', 'workshop.manage'),
+      ('documents', 'engineering.view', 'engineering.manage'),
+      ('document_versions', 'engineering.view', 'engineering.manage'),
+      ('bom_items', 'engineering.view', 'engineering.manage'),
+      ('engineering_changes', 'engineering.view', 'engineering.manage'),
+      ('requirements', 'quality.view', 'quality.manage'),
+      ('validation_records', 'quality.view', 'quality.manage'),
+      ('nonconformities', 'quality.view', 'quality.manage'),
+      ('financial_transactions', 'finance.view', 'finance.manage'),
+      ('budgets', 'finance.view', 'finance.manage'),
+      ('suppliers', 'purchases.view', 'purchases.approve'),
+      ('quotations', 'purchases.view', 'purchases.approve'),
+      ('sponsors', 'sponsors.view', 'sponsors.manage'),
+      ('sponsorship_interactions', 'sponsors.view', 'sponsors.manage'),
+      ('competitions', 'competitions.view', 'competitions.manage'),
+      ('competition_checklists', 'competitions.view', 'competitions.manage'),
+      ('driver_records', 'drivers.view', 'drivers.manage'),
+      ('recruitment_processes', 'recruitment.view', 'recruitment.manage'),
+      ('candidates', 'recruitment.view', 'recruitment.manage'),
+      ('knowledge_articles', 'knowledge.view', 'knowledge.manage')
+    ) as t(tbl, view_perm, write_perm)
+  loop
+    execute format(
+      'create policy %I on public.%I for select to authenticated using (public.has_permission(%L))',
+      cfg.tbl || '_select', cfg.tbl, cfg.view_perm);
+    execute format(
+      'create policy %I on public.%I for insert to authenticated with check (public.has_permission(%L))',
+      cfg.tbl || '_insert', cfg.tbl, cfg.write_perm);
+    execute format(
+      'create policy %I on public.%I for update to authenticated using (public.has_permission(%L)) with check (public.has_permission(%L))',
+      cfg.tbl || '_update', cfg.tbl, cfg.write_perm, cfg.write_perm);
+    execute format(
+      'create policy %I on public.%I for delete to authenticated using (public.has_permission(%L))',
+      cfg.tbl || '_delete', cfg.tbl, cfg.write_perm);
+  end loop;
+end;
+$$;
+
+-- Tarefas: quem gerencia tarefas escreve; responsável pode atualizar a própria.
+create policy tasks_select on public.tasks for select to authenticated
+  using (public.has_permission('projects.view'));
+create policy tasks_insert on public.tasks for insert to authenticated
+  with check (public.has_permission('tasks.manage'));
+create policy tasks_update on public.tasks for update to authenticated
+  using (public.has_permission('tasks.manage') or auth.uid() = any (assignee_ids))
+  with check (public.has_permission('tasks.manage') or auth.uid() = any (assignee_ids));
+create policy tasks_delete on public.tasks for delete to authenticated
+  using (public.has_permission('tasks.manage'));
+
+create policy task_comments_select on public.task_comments for select to authenticated
+  using (public.has_permission('projects.view'));
+create policy task_comments_insert on public.task_comments for insert to authenticated
+  with check (public.is_member() and author_id = auth.uid());
+create policy task_comments_delete on public.task_comments for delete to authenticated
+  using (author_id = auth.uid() or public.has_permission('tasks.manage'));
+
+-- Transações de estoque: leitura com inventory.view; escrita NENHUMA direta
+-- (só a RPC security definer grava). Sem policy de insert/update/delete.
+create policy inventory_tx_select on public.inventory_transactions for select to authenticated
+  using (public.has_permission('inventory.view'));
+
+-- Compras: solicitante vê as próprias; quem tem purchases.view vê todas;
+-- cria quem tem purchases.request (como si mesmo); aprova quem tem approve.
+create policy purchases_select on public.purchase_requests for select to authenticated
+  using (public.has_permission('purchases.view') or requested_by = auth.uid());
+create policy purchases_insert on public.purchase_requests for insert to authenticated
+  with check (public.has_permission('purchases.request') and requested_by = auth.uid());
+create policy purchases_update on public.purchase_requests for update to authenticated
+  using (public.has_permission('purchases.approve'))
+  with check (public.has_permission('purchases.approve'));
+create policy purchases_delete on public.purchase_requests for delete to authenticated
+  using (public.has_permission('purchases.approve'));
+
+-- Notificações: cada um vê/marca as próprias (user_id nulo = aviso geral de membro).
+create policy notifications_select on public.notifications for select to authenticated
+  using (user_id = auth.uid() or (user_id is null and public.is_member()));
+create policy notifications_update on public.notifications for update to authenticated
+  using (user_id = auth.uid() or (user_id is null and public.is_member()))
+  with check (user_id = auth.uid() or (user_id is null and public.is_member()));
+create policy notifications_insert on public.notifications for insert to authenticated
+  with check (public.has_permission('announcements.manage'));
+
+-- Auditoria: leitura só administração; escrita só pelos triggers (definer).
+create policy audit_select on public.audit_logs for select to authenticated
+  using (public.has_permission('admin.access'));
+
+drop trigger if exists audit_profiles on public.profiles;
+create trigger audit_profiles after insert or update or delete on public.profiles
+  for each row execute function public.log_audit();
+drop trigger if exists audit_user_roles on public.user_roles;
+create trigger audit_user_roles after insert or update or delete on public.user_roles
+  for each row execute function public.log_audit();
+drop trigger if exists audit_financial on public.financial_transactions;
+create trigger audit_financial after insert or update or delete on public.financial_transactions
+  for each row execute function public.log_audit();
+
+-- ===== 0005_storage.sql =====
+-- Calangoverso — 0005: buckets privados do Storage.
+-- Nenhum bucket público: documento da equipe só com sessão e permissão.
+insert into storage.buckets (id, name, public)
+values
+  ('documentos', 'documentos', false),
+  ('avatars', 'avatars', false),
+  ('competicoes', 'competicoes', false)
+on conflict (id) do nothing;
+
+-- Documentos técnicos: leitura engineering.view, escrita engineering.manage.
+create policy "documentos_select" on storage.objects for select to authenticated
+  using (bucket_id = 'documentos' and public.has_permission('engineering.view'));
+create policy "documentos_insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'documentos' and public.has_permission('engineering.manage'));
+create policy "documentos_update" on storage.objects for update to authenticated
+  using (bucket_id = 'documentos' and public.has_permission('engineering.manage'))
+  with check (bucket_id = 'documentos' and public.has_permission('engineering.manage'));
+create policy "documentos_delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'documentos' and public.has_permission('engineering.manage'));
+
+-- Avatares: membro ativo lê; cada um escreve na própria pasta (<uid>/...).
+create policy "avatars_select" on storage.objects for select to authenticated
+  using (bucket_id = 'avatars' and public.is_member());
+create policy "avatars_write_own" on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "avatars_update_own" on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "avatars_delete_own" on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Competições: leitura competitions.view, escrita competitions.manage.
+create policy "competicoes_select" on storage.objects for select to authenticated
+  using (bucket_id = 'competicoes' and public.has_permission('competitions.view'));
+create policy "competicoes_insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'competicoes' and public.has_permission('competitions.manage'));
+create policy "competicoes_update" on storage.objects for update to authenticated
+  using (bucket_id = 'competicoes' and public.has_permission('competitions.manage'))
+  with check (bucket_id = 'competicoes' and public.has_permission('competitions.manage'));
+create policy "competicoes_delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'competicoes' and public.has_permission('competitions.manage'));
+
+-- ===== 0006_cronograma_ideias.sql =====
+-- Calangoverso — 0006: ideias do Cronograma Pré-Teste Baja incorporadas
+-- (2026-12-23), SEM importar tarefas nem nomes reais dele.
+-- Rode DEPOIS de 0001 → 0002 → 0003 → 0004 → 0005. Não quebra as anteriores:
+-- só adiciona colunas/tabelas/triggers novos e preenche cores vazias.
+--
+-- Conteúdo:
+--   1. Cor fixa por subsistema (coluna `color` já existia na 0001; aqui ela
+--      ganha formato validado e os padrões por slug).
+--   2. Tarefas: starts_at (Gantt), is_milestone (marco) e depends_on_ids
+--      (dependências, inclusive de outro subsistema) + triggers de
+--      integridade: sem auto-dependência, sem ciclo, tarefa bloqueada NÃO
+--      conclui, excluir tarefa limpa quem dependia dela.
+--   3. Tabelas ideas, idea_votes e reminders com RLS coerente com
+--      has_permission/is_member (0004) e proteção contra sessão nula.
+-- Atraso e estado liberado/bloqueado são DERIVADOS na aplicação
+-- (lib/schedule.ts); não existe coluna de "atrasado" digitada à mão.
+
+-- ---------------------------------------------------------------------------
+-- 1. Cor fixa por subsistema
+-- ---------------------------------------------------------------------------
+-- 5 cores do cronograma observado (Powertrain laranja, Suspensão azul,
+-- Freio rosa/vermelho, Eletrônica ciano, Estrutura verde) + 2 extras dos
+-- 7 subsistemas: Ergonomia roxo e Gestão amarelo (cor da equipe/"geral").
+-- Cor já cadastrada pela equipe é preservada (só preenche onde está vazia).
+update public.subsystems set color = case slug
+    when 'powertrain' then '#F97316'
+    when 'suspensao-direcao' then '#3B82F6'
+    when 'freios' then '#EC4899'
+    when 'eletronica' then '#06B6D4'
+    when 'estrutura' then '#22C55E'
+    when 'ergonomia' then '#A855F7'
+    when 'gestao' then '#FFCC00'
+    else color
+  end
+where color is null or color !~ '^#[0-9a-fA-F]{6}$';
+
+alter table public.subsystems
+  drop constraint if exists subsystems_color_hex;
+alter table public.subsystems
+  add constraint subsystems_color_hex
+  check (color is null or color ~ '^#[0-9a-fA-F]{6}$');
+
+-- ---------------------------------------------------------------------------
+-- 2. Tarefas: início, marco e dependências
+-- ---------------------------------------------------------------------------
+alter table public.tasks
+  add column if not exists starts_at timestamptz,
+  add column if not exists is_milestone boolean not null default false,
+  add column if not exists depends_on_ids uuid[] not null default '{}';
+
+alter table public.tasks
+  drop constraint if exists tasks_starts_before_due;
+alter table public.tasks
+  add constraint tasks_starts_before_due
+  check (starts_at is null or due_at is null or starts_at <= due_at);
+
+create index if not exists tasks_depends_idx
+  on public.tasks using gin (depends_on_ids);
+create index if not exists tasks_milestone_due_idx
+  on public.tasks (due_at) where is_milestone;
+
+-- Integridade das dependências + regra de bloqueio:
+--   * tarefa não depende de si mesma;
+--   * sem ciclo (A depende de B que depende de A, direta ou indiretamente);
+--   * tarefa com dependência ainda não concluída (ou removida) NÃO pode
+--     passar para 'concluido' — marco concluído libera os dependentes
+--     porque a dependência passa a estar concluída.
+create or replace function public.guard_task_dependencies()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_cycle boolean;
+  v_blocked boolean;
+begin
+  if new.depends_on_ids is null then
+    new.depends_on_ids := '{}';
+  end if;
+
+  if new.id = any (new.depends_on_ids) then
+    raise exception 'Uma tarefa não pode depender de si mesma.';
+  end if;
+
+  -- Ciclo: seguindo as dependências a partir das novas, voltamos a esta?
+  with recursive walk(id) as (
+    select unnest(new.depends_on_ids)
+    union
+    select unnest(t.depends_on_ids)
+    from public.tasks t
+    join walk w on t.id = w.id
+  )
+  select exists (select 1 from walk where id = new.id) into v_cycle;
+  if coalesce(v_cycle, false) then
+    raise exception 'Dependência criaria um ciclo entre tarefas.';
+  end if;
+
+  if new.status = 'concluido'
+     and (tg_op = 'INSERT' or old.status is distinct from 'concluido') then
+    select exists (
+      select 1
+      from unnest(new.depends_on_ids) as dep(id)
+      where not exists (
+        select 1 from public.tasks t
+        where t.id = dep.id and t.status = 'concluido'
+      )
+    ) into v_blocked;
+    if coalesce(v_blocked, false) then
+      raise exception 'Tarefa bloqueada: conclua antes as dependências (ou o marco) dela.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_task_dependencies on public.tasks;
+create trigger guard_task_dependencies
+  before insert or update of depends_on_ids, status on public.tasks
+  for each row execute function public.guard_task_dependencies();
+
+-- Excluir uma tarefa tira o id dela das dependências das outras (array não
+-- tem FK; sem isto o dependente ficaria bloqueado para sempre).
+create or replace function public.cleanup_task_dependencies()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.tasks
+     set depends_on_ids = array_remove(depends_on_ids, old.id)
+   where old.id = any (depends_on_ids);
+  return old;
+end;
+$$;
+
+drop trigger if exists cleanup_task_dependencies on public.tasks;
+create trigger cleanup_task_dependencies
+  after delete on public.tasks
+  for each row execute function public.cleanup_task_dependencies();
+
+-- ---------------------------------------------------------------------------
+-- 3. Repositório de Ideias, votos e Lembretes
+-- ---------------------------------------------------------------------------
+create table if not exists public.ideas (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  author_id uuid references public.profiles (id) on delete set null,
+  status text not null default 'nova'
+    check (status in ('nova', 'em_analise', 'aprovada', 'arquivada')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ideas_status_idx on public.ideas (status);
+create index if not exists ideas_subsystem_idx on public.ideas (subsystem_id);
+
+create table if not exists public.idea_votes (
+  id uuid primary key default gen_random_uuid(),
+  idea_id uuid not null references public.ideas (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (idea_id, user_id)
+);
+create index if not exists idea_votes_idea_idx on public.idea_votes (idea_id);
+
+create table if not exists public.reminders (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  notes text,
+  due_at timestamptz not null,
+  assignee_id uuid references public.profiles (id) on delete set null,
+  created_by uuid references public.profiles (id) on delete set null,
+  task_id uuid references public.tasks (id) on delete set null,
+  competition_id uuid references public.competitions (id) on delete set null,
+  is_done boolean not null default false,
+  done_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists reminders_due_idx on public.reminders (due_at) where not is_done;
+create index if not exists reminders_assignee_idx on public.reminders (assignee_id);
+
+alter table public.ideas enable row level security;
+alter table public.idea_votes enable row level security;
+alter table public.reminders enable row level security;
+
+-- Sem permissão nova (matriz segue com 44): membro ativo cria/apoia;
+-- editar/excluir é do autor ou de quem modera (knowledge.manage nas ideias,
+-- calendar.manage nos lembretes). is_member()/has_permission() já retornam
+-- false sem sessão (coalesce na 0004) e as comparações com auth.uid()
+-- nulo resultam em nulo = negado; o "auth.uid() is not null" deixa explícito.
+drop policy if exists ideas_select on public.ideas;
+create policy ideas_select on public.ideas for select to authenticated
+  using (public.is_member());
+drop policy if exists ideas_insert on public.ideas;
+create policy ideas_insert on public.ideas for insert to authenticated
+  with check (auth.uid() is not null and public.is_member() and author_id = auth.uid());
+drop policy if exists ideas_update on public.ideas;
+create policy ideas_update on public.ideas for update to authenticated
+  using (author_id = auth.uid() or public.has_permission('knowledge.manage'))
+  with check (author_id = auth.uid() or public.has_permission('knowledge.manage'));
+drop policy if exists ideas_delete on public.ideas;
+create policy ideas_delete on public.ideas for delete to authenticated
+  using (author_id = auth.uid() or public.has_permission('knowledge.manage'));
+
+drop policy if exists idea_votes_select on public.idea_votes;
+create policy idea_votes_select on public.idea_votes for select to authenticated
+  using (public.is_member());
+drop policy if exists idea_votes_insert on public.idea_votes;
+create policy idea_votes_insert on public.idea_votes for insert to authenticated
+  with check (auth.uid() is not null and public.is_member() and user_id = auth.uid());
+drop policy if exists idea_votes_delete on public.idea_votes;
+create policy idea_votes_delete on public.idea_votes for delete to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists reminders_select on public.reminders;
+create policy reminders_select on public.reminders for select to authenticated
+  using (public.is_member());
+drop policy if exists reminders_insert on public.reminders;
+create policy reminders_insert on public.reminders for insert to authenticated
+  with check (auth.uid() is not null and public.is_member() and created_by = auth.uid());
+drop policy if exists reminders_update on public.reminders;
+create policy reminders_update on public.reminders for update to authenticated
+  using (
+    created_by = auth.uid()
+    or assignee_id = auth.uid()
+    or public.has_permission('calendar.manage')
+  )
+  with check (
+    created_by = auth.uid()
+    or assignee_id = auth.uid()
+    or public.has_permission('calendar.manage')
+  );
+drop policy if exists reminders_delete on public.reminders;
+create policy reminders_delete on public.reminders for delete to authenticated
+  using (created_by = auth.uid() or public.has_permission('calendar.manage'));
+
+-- Auditoria (mesmo trigger da 0004).
+drop trigger if exists audit_ideas on public.ideas;
+create trigger audit_ideas after insert or update or delete on public.ideas
+  for each row execute function public.log_audit();
+drop trigger if exists audit_reminders on public.reminders;
+create trigger audit_reminders after insert or update or delete on public.reminders
+  for each row execute function public.log_audit();
+
+-- ===== 0007_ric_repositorio_ideias.sql =====
+-- Calangoverso — 0007: Repositório de Ideias (RIC) da CalangoTec (2026-12-23).
+-- Rode DEPOIS de 0001 → 0002 → 0003 → 0004 → 0005 → 0006. Não quebra as
+-- anteriores: só adiciona colunas/sequence/trigger/RPC em public.ideas e
+-- migra os valores de status. Nenhuma permissão nova (matriz segue 9 cargos
+-- / 44 permissões; Financeiro/Pilotos restritos como estão).
+--
+-- Conteúdo:
+--   1. Nº do RIC sequencial e visível (sequence + unique + imutável).
+--   2. Autor nome + cargo (Trainee/Membro/Líder/Gerente/Capitão), como no
+--      formulário "Submeter RIC" (autor pode não ter conta na plataforma).
+--   3. Adoção: adotante nome + cargo + data (formulário "Adote uma ideia":
+--      Nome e Sobrenome, Cargo, Nº do RIC) via RPC adopt_idea, que move a
+--      ideia para 'desenvolvimento'. Quem adota em geral não é o autor, por
+--      isso a RPC é security definer com is_member() — a RLS de update de
+--      ideas continua autor/knowledge.manage.
+--   4. Status do RIC substituindo os genéricos da 0006, com migração:
+--        nova       → em_espera       (aguardando triagem do responsável)
+--        em_analise → desenvolvimento (já sendo trabalhada/avaliada)
+--        aprovada   → execucao        (aprovada em reunião entra em prática)
+--        arquivada  → velha           (saiu de circulação sem implementar)
+--      Novos: em_espera, desenvolvimento, execucao, velha, implementada.
+--      "Velha" também é DERIVADA na aplicação (lib/ric.ts): ideia gravada
+--      como em_espera há 30 dias ou mais (waiting_since) aparece como
+--      Velha sem rotina manual; 'velha' gravado é a marcação explícita.
+--      "Implementada" sai da lista ativa para a aba Implementadas (UI).
+--   5. RLS coerente com a 0006 e sessão nula explicitamente negada;
+--      auditoria pelo mesmo trigger log_audit() da 0004.
+-- As 6 URLs externas do RIC (botões/formulários Google) são configuração da
+-- aplicação (lib/ric.ts), não do banco.
+
+-- ---------------------------------------------------------------------------
+-- 1. Colunas novas
+-- ---------------------------------------------------------------------------
+alter table public.ideas
+  add column if not exists ric_number integer,
+  add column if not exists author_name text,
+  add column if not exists author_role text,
+  add column if not exists adopter_name text,
+  add column if not exists adopter_role text,
+  add column if not exists adopted_at timestamptz,
+  add column if not exists waiting_since timestamptz;
+
+-- Cargos dos formulários do RIC.
+alter table public.ideas drop constraint if exists ideas_author_role_check;
+alter table public.ideas add constraint ideas_author_role_check
+  check (author_role is null
+    or author_role in ('trainee', 'membro', 'lider', 'gerente', 'capitao'));
+alter table public.ideas drop constraint if exists ideas_adopter_role_check;
+alter table public.ideas add constraint ideas_adopter_role_check
+  check (adopter_role is null
+    or adopter_role in ('trainee', 'membro', 'lider', 'gerente', 'capitao'));
+
+-- Adoção é tudo-ou-nada: nome, cargo e data juntos (ou nenhum).
+alter table public.ideas drop constraint if exists ideas_adoption_complete;
+alter table public.ideas add constraint ideas_adoption_complete check (
+  (adopter_name is null and adopter_role is null and adopted_at is null)
+  or (adopter_name is not null and adopter_role is not null and adopted_at is not null)
+);
+
+-- ---------------------------------------------------------------------------
+-- 2. Nº do RIC sequencial: backfill em ordem de criação + sequence
+-- ---------------------------------------------------------------------------
+create sequence if not exists public.ideas_ric_number_seq;
+
+with base as (
+  select coalesce(max(ric_number), 0) as offset_n from public.ideas
+), numbered as (
+  select id, row_number() over (order by created_at, id) as n
+  from public.ideas
+  where ric_number is null
+)
+update public.ideas i
+   set ric_number = numbered.n + base.offset_n
+  from numbered, base
+ where numbered.id = i.id;
+
+select setval(
+  'public.ideas_ric_number_seq',
+  coalesce((select max(ric_number) from public.ideas), 0) + 1,
+  false
+);
+
+alter table public.ideas
+  alter column ric_number set default nextval('public.ideas_ric_number_seq'),
+  alter column ric_number set not null;
+alter sequence public.ideas_ric_number_seq owned by public.ideas.ric_number;
+
+create unique index if not exists ideas_ric_number_key
+  on public.ideas (ric_number);
+
+-- Base da regra dos 30 dias para registros antigos.
+update public.ideas set waiting_since = created_at where waiting_since is null;
+
+-- ---------------------------------------------------------------------------
+-- 3. Status do RIC (migração dos genéricos da 0006)
+-- ---------------------------------------------------------------------------
+alter table public.ideas drop constraint if exists ideas_status_check;
+
+update public.ideas set status = case status
+    when 'nova' then 'em_espera'
+    when 'em_analise' then 'desenvolvimento'
+    when 'aprovada' then 'execucao'
+    when 'arquivada' then 'velha'
+    else status
+  end
+where status in ('nova', 'em_analise', 'aprovada', 'arquivada');
+
+alter table public.ideas alter column status set default 'em_espera';
+alter table public.ideas add constraint ideas_status_check
+  check (status in ('em_espera', 'desenvolvimento', 'execucao', 'velha', 'implementada'));
+
+create index if not exists ideas_waiting_idx
+  on public.ideas (waiting_since) where status = 'em_espera';
+
+-- ---------------------------------------------------------------------------
+-- 4. Trigger de integridade do RIC
+--    * ric_number é imutável depois de atribuído;
+--    * entrar em 'em_espera' (insert ou transição, inclusive reabrir uma
+--      Velha derivada) reinicia waiting_since — a contagem dos 30 dias;
+--    * campos de adoção só mudam pela RPC adopt_idea (flag de sessão) ou
+--      por quem modera (knowledge.manage); adotante sem data ganha now().
+-- ---------------------------------------------------------------------------
+create or replace function public.guard_ric_idea()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and new.ric_number is distinct from old.ric_number then
+    raise exception 'O Nº do RIC é sequencial e não pode ser alterado.';
+  end if;
+
+  if new.status = 'em_espera'
+     and (tg_op = 'INSERT' or old.status is distinct from 'em_espera') then
+    new.waiting_since := coalesce(new.waiting_since, now());
+    if tg_op = 'UPDATE' then
+      new.waiting_since := now();
+    end if;
+  end if;
+
+  if tg_op = 'UPDATE'
+     and (new.adopter_name is distinct from old.adopter_name
+       or new.adopter_role is distinct from old.adopter_role
+       or new.adopted_at is distinct from old.adopted_at)
+     and coalesce(current_setting('app.ric_adoption', true), '') <> 'on'
+     and not coalesce(public.has_permission('knowledge.manage'), false) then
+    raise exception 'Adoção só pela ação "Adotar ideia" (RPC adopt_idea) ou por quem modera o RIC.';
+  end if;
+
+  if new.adopter_name is not null and new.adopted_at is null then
+    new.adopted_at := now();
+  end if;
+
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_ric_idea on public.ideas;
+create trigger guard_ric_idea
+  before insert or update on public.ideas
+  for each row execute function public.guard_ric_idea();
+
+-- ---------------------------------------------------------------------------
+-- 5. RPC de adoção (Nome e Sobrenome, Cargo, Nº do RIC → Desenvolvimento)
+-- ---------------------------------------------------------------------------
+create or replace function public.adopt_idea(
+  p_idea_id uuid,
+  p_adopter_name text,
+  p_adopter_role text
+)
+returns public.ideas
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_idea public.ideas;
+begin
+  -- Sessão nula negada explicitamente (auth.uid() nulo não adota nada).
+  if auth.uid() is null or not coalesce(public.is_member(), false) then
+    raise exception 'É preciso estar logado como membro ativo para adotar uma ideia.';
+  end if;
+  if p_adopter_name is null or btrim(p_adopter_name) = '' then
+    raise exception 'Informe Nome e Sobrenome de quem adota.';
+  end if;
+  if p_adopter_role not in ('trainee', 'membro', 'lider', 'gerente', 'capitao') then
+    raise exception 'Cargo inválido: use Trainee, Membro, Líder, Gerente ou Capitão.';
+  end if;
+
+  select * into v_idea from public.ideas where id = p_idea_id for update;
+  if not found then
+    raise exception 'Ideia não encontrada.';
+  end if;
+  -- Adotável: Em espera/Velha, ou em Desenvolvimento ainda sem adotante
+  -- (mesma regra de canAdoptRicIdea em lib/ric.ts). Execução/Implementada
+  -- e ideia já adotada não são readotadas por esta via.
+  if v_idea.status in ('execucao', 'implementada')
+     or (v_idea.status = 'desenvolvimento' and v_idea.adopter_name is not null) then
+    raise exception 'Esta ideia não está disponível para adoção.';
+  end if;
+
+  perform set_config('app.ric_adoption', 'on', true);
+  update public.ideas
+     set status = 'desenvolvimento',
+         adopter_name = btrim(p_adopter_name),
+         adopter_role = p_adopter_role,
+         adopted_at = now()
+   where id = p_idea_id
+  returning * into v_idea;
+  return v_idea;
+end;
+$$;
+
+revoke execute on function public.adopt_idea(uuid, text, text) from anon;
+grant execute on function public.adopt_idea(uuid, text, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6. RLS (mesma regra da 0006, sessão nula explícita) + auditoria
+-- ---------------------------------------------------------------------------
+alter table public.ideas enable row level security;
+
+drop policy if exists ideas_select on public.ideas;
+create policy ideas_select on public.ideas for select to authenticated
+  using (auth.uid() is not null and public.is_member());
+drop policy if exists ideas_insert on public.ideas;
+create policy ideas_insert on public.ideas for insert to authenticated
+  with check (auth.uid() is not null and public.is_member() and author_id = auth.uid());
+drop policy if exists ideas_update on public.ideas;
+create policy ideas_update on public.ideas for update to authenticated
+  using (auth.uid() is not null
+    and (author_id = auth.uid() or public.has_permission('knowledge.manage')))
+  with check (auth.uid() is not null
+    and (author_id = auth.uid() or public.has_permission('knowledge.manage')));
+drop policy if exists ideas_delete on public.ideas;
+create policy ideas_delete on public.ideas for delete to authenticated
+  using (auth.uid() is not null
+    and (author_id = auth.uid() or public.has_permission('knowledge.manage')));
+
+-- Auditoria (mesmo trigger da 0004, já ligado na 0006; religado por garantia).
+drop trigger if exists audit_ideas on public.ideas;
+create trigger audit_ideas after insert or update or delete on public.ideas
+  for each row execute function public.log_audit();
+
+-- ===== 0008_modelo_cad.sql =====
+-- Calangoverso — 0008: Modelo CAD (aba /modelo-cad, 2026-12-23).
+-- Rode DEPOIS de 0001 → 0002 → 0003 → 0004 → 0005 → 0006 → 0007. Não quebra
+-- as anteriores: só adiciona a tabela public.cad_models, uma RPC e triggers.
+-- Nenhuma permissão nova (matriz segue com 9 cargos / 44 permissões):
+--   ver/baixar o modelo  = engineering.view
+--   enviar/trocar o atual = engineering.manage
+-- (as mesmas de documentos/engenharia; Financeiro/Pilotos intactos).
+--
+-- Conteúdo:
+--   1. cad_models: metadados e versões do modelo CAD (nome, arquivo
+--      original, formato, tamanho, caminho no Storage, subsistema opcional
+--      quando o arquivo é de um subsistema só, protótipo opcional,
+--      is_current, uploaded_by, timestamps). Histórico = linhas antigas com
+--      is_current = false; no máximo UM atual (índice único parcial).
+--   2. Arquivo no bucket privado 'documentos' da 0005 (prefixo
+--      'modelo-cad/'): as políticas de lá já são exatamente
+--      engineering.view (leitura) / engineering.manage (escrita), então
+--      nenhum bucket novo é criado nem política duplicada. Download e
+--      pré-visualização usam URL assinada gerada pela aplicação.
+--   3. RPC set_current_cad_model: troca do modelo atual transacional
+--      (desmarca o anterior e marca o novo na mesma transação, com lock),
+--      só com engineering.manage e sessão válida. Update direto de
+--      is_current é bloqueado por trigger (flag transacional da RPC,
+--      mesmo padrão do estoque na 0004).
+--   4. RLS negando sessão nula explicitamente + auditoria pelo log_audit()
+--      existente (0004). Sem policy de delete: histórico de versões não é
+--      apagado pela aplicação (exclusão, se um dia necessária, é operação
+--      administrativa consciente no painel/SQL, registrada na auditoria
+--      quando feita por trigger — aqui, sem policy, nem admin apaga via API).
+--
+-- Formatos: GLB/GLTF/STL/OBJ têm pré-visualização no navegador; STEP/STP e
+-- outros CAD nativos são aceitos para armazenar/baixar, sem preview fingido
+-- (a aplicação avisa e orienta exportar GLB/STL/OBJ do software CAD).
+
+-- ---------------------------------------------------------------------------
+-- 1. Tabela de metadados/versões
+-- ---------------------------------------------------------------------------
+create table if not exists public.cad_models (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  original_filename text not null,
+  format text not null
+    check (format ~ '^[a-z0-9_]{2,10}$'),
+  size_bytes bigint not null check (size_bytes > 0),
+  bucket text not null default 'documentos',
+  storage_path text not null unique,
+  -- Nulo = modelo completo; preenchido = arquivo de um subsistema só.
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  prototype_id uuid references public.prototypes (id) on delete set null,
+  is_current boolean not null default false,
+  uploaded_by uuid references public.profiles (id) on delete set null,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- No máximo um modelo atual por vez.
+create unique index if not exists cad_models_one_current
+  on public.cad_models (is_current) where is_current;
+create index if not exists cad_models_created_idx
+  on public.cad_models (created_at desc);
+create index if not exists cad_models_subsystem_idx
+  on public.cad_models (subsystem_id);
+
+-- ---------------------------------------------------------------------------
+-- 2. Guard: is_current só muda pela RPC; origem do arquivo é imutável
+-- ---------------------------------------------------------------------------
+create or replace function public.guard_cad_model()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    -- Nasce sempre como versão comum; virar "atual" é a RPC transacional.
+    if new.is_current then
+      raise exception 'Modelo novo nasce como versão; use set_current_cad_model para torná-lo atual.';
+    end if;
+    return new;
+  end if;
+  if new.is_current is distinct from old.is_current
+     and coalesce(current_setting('app.cad_rpc', true), '') <> 'on' then
+    raise exception 'Trocar o modelo atual só pela RPC set_current_cad_model (transacional).';
+  end if;
+  if new.storage_path is distinct from old.storage_path
+     or new.bucket is distinct from old.bucket
+     or new.uploaded_by is distinct from old.uploaded_by
+     or new.original_filename is distinct from old.original_filename
+     or new.format is distinct from old.format
+     or new.size_bytes is distinct from old.size_bytes then
+    raise exception 'Metadados de origem do arquivo CAD são imutáveis; envie uma nova versão.';
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_cad_model on public.cad_models;
+create trigger guard_cad_model
+  before insert or update on public.cad_models
+  for each row execute function public.guard_cad_model();
+
+-- ---------------------------------------------------------------------------
+-- 3. RPC de troca do modelo atual (transacional, com lock)
+-- ---------------------------------------------------------------------------
+create or replace function public.set_current_cad_model(p_id uuid)
+returns public.cad_models
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_model public.cad_models;
+begin
+  -- Sessão nula negada explicitamente; trocar o atual exige a permissão de
+  -- gerenciar engenharia (a mesma do upload).
+  if auth.uid() is null or not public.has_permission('engineering.manage') then
+    raise exception 'Sem permissão para trocar o modelo CAD atual (engineering.manage).';
+  end if;
+
+  -- Lock em todas as linhas candidatas a "atual" + alvo: duas trocas
+  -- simultâneas serializam e o índice único parcial nunca é violado.
+  perform 1 from public.cad_models
+   where is_current or id = p_id
+   order by id
+   for update;
+
+  select * into v_model from public.cad_models where id = p_id;
+  if not found then
+    raise exception 'Versão do modelo CAD não encontrada.';
+  end if;
+  if v_model.is_current then
+    return v_model; -- já é o atual: nada a trocar
+  end if;
+
+  perform set_config('app.cad_rpc', 'on', true);
+  update public.cad_models
+     set is_current = false
+   where is_current;
+  update public.cad_models
+     set is_current = true
+   where id = p_id
+  returning * into v_model;
+  return v_model;
+end;
+$$;
+
+revoke execute on function public.set_current_cad_model(uuid) from anon;
+grant execute on function public.set_current_cad_model(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. RLS (sessão nula negada) + auditoria
+-- ---------------------------------------------------------------------------
+alter table public.cad_models enable row level security;
+
+drop policy if exists cad_models_select on public.cad_models;
+create policy cad_models_select on public.cad_models for select to authenticated
+  using (auth.uid() is not null and public.has_permission('engineering.view'));
+
+drop policy if exists cad_models_insert on public.cad_models;
+create policy cad_models_insert on public.cad_models for insert to authenticated
+  with check (
+    auth.uid() is not null
+    and public.has_permission('engineering.manage')
+    and uploaded_by = auth.uid()
+    and is_current = false
+  );
+
+-- Update de metadados editáveis (nome/notas/vínculos) por quem gerencia;
+-- is_current e origem são travados pelo guard acima.
+drop policy if exists cad_models_update on public.cad_models;
+create policy cad_models_update on public.cad_models for update to authenticated
+  using (auth.uid() is not null and public.has_permission('engineering.manage'))
+  with check (auth.uid() is not null and public.has_permission('engineering.manage'));
+
+-- Sem policy de delete de propósito: o histórico de versões é preservado.
+
+drop trigger if exists audit_cad_models on public.cad_models;
+create trigger audit_cad_models after insert or update or delete on public.cad_models
+  for each row execute function public.log_audit();
+
+-- ===== 0009_projetos_p1_p2.sql =====
+-- Calangoverso — 0009: aba Projetos P1+P2 (2026-12-23).
+-- Rode DEPOIS de 0001 → ... → 0008. Não quebra as anteriores: só adiciona
+-- colunas/tabelas/triggers novos e reforça policies de task_comments.
+--
+-- Conteúdo:
+--   1. tasks.completed_by + trigger de conclusão auditável: concluir grava
+--      quando/quem; REABRIR limpa completed_at/completed_by no banco, mesmo
+--      se o cliente esquecer (a UI também manda null explícito).
+--   2. projects.archived_at (arquivar ≠ excluir; status do projeto é
+--      derivado das tarefas na aplicação, só Pausado/Arquivado são manuais).
+--   3. purchase_requests.project_id e documents.project_id (página do
+--      projeto: compras ligadas com total e documentos ligados).
+--   4. task_checklist_items (checklist estruturado — decisão P2 em vez de
+--      subtarefa) e task_links (links de evidência com rótulo + URL http(s);
+--      upload de anexo de tarefa NÃO entra: sem tela genérica de anexo no
+--      padrão existente, limite declarado no README).
+--   5. task_history: histórico auditável gravado SÓ por trigger (cliente
+--      não tem insert/update/delete). Começa a registrar a partir desta
+--      migration — passado anterior não é inventado nem retropreenchido.
+--   6. RLS coerente com 0004: leitura com projects.view; escrita de
+--      checklist/links por quem gerencia tarefas OU é responsável da
+--      tarefa (mesma regra de tasks_update); comentários por membro ativo
+--      como si mesmo, exclusão do autor ou de tasks.manage. Sessão nula é
+--      negada explicitamente (auth.uid() is not null + coalesce das
+--      funções da 0004).
+
+-- ---------------------------------------------------------------------------
+-- 1. Conclusão auditável
+-- ---------------------------------------------------------------------------
+alter table public.tasks
+  add column if not exists completed_by uuid
+    references public.profiles (id) on delete set null;
+
+create index if not exists tasks_completed_by_idx
+  on public.tasks (completed_by) where completed_by is not null;
+
+create or replace function public.guard_task_completion()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status = 'concluido' then
+    -- Só carimba na transição para concluído (editar tarefa já concluída
+    -- não reescreve quando/quem concluiu).
+    if tg_op = 'INSERT' or old.status is distinct from 'concluido' then
+      new.completed_at := coalesce(new.completed_at, now());
+      new.completed_by := coalesce(new.completed_by, auth.uid());
+    end if;
+  else
+    -- Reabrir (ou nascer aberta) limpa a conclusão de verdade.
+    new.completed_at := null;
+    new.completed_by := null;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_task_completion on public.tasks;
+create trigger guard_task_completion
+  before insert or update of status, completed_at, completed_by
+  on public.tasks
+  for each row execute function public.guard_task_completion();
+
+-- ---------------------------------------------------------------------------
+-- 2/3. Arquivo do projeto e vínculos da página do projeto
+-- ---------------------------------------------------------------------------
+alter table public.projects
+  add column if not exists archived_at timestamptz;
+
+alter table public.purchase_requests
+  add column if not exists project_id uuid
+    references public.projects (id) on delete set null;
+create index if not exists purchase_requests_project_idx
+  on public.purchase_requests (project_id);
+
+alter table public.documents
+  add column if not exists project_id uuid
+    references public.projects (id) on delete set null;
+create index if not exists documents_project_idx
+  on public.documents (project_id);
+
+-- ---------------------------------------------------------------------------
+-- 4. Checklist e links de evidência
+-- ---------------------------------------------------------------------------
+create table if not exists public.task_checklist_items (
+  id uuid primary key default gen_random_uuid(),
+  task_id uuid not null references public.tasks (id) on delete cascade,
+  title text not null check (length(trim(title)) > 0),
+  is_done boolean not null default false,
+  done_by uuid references public.profiles (id) on delete set null,
+  done_at timestamptz,
+  sort_order integer not null default 0,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists task_checklist_task_idx
+  on public.task_checklist_items (task_id, sort_order);
+
+create table if not exists public.task_links (
+  id uuid primary key default gen_random_uuid(),
+  task_id uuid not null references public.tasks (id) on delete cascade,
+  label text not null check (length(trim(label)) > 0),
+  url text not null check (url ~ '^https?://[^[:space:]]+$'),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists task_links_task_idx
+  on public.task_links (task_id);
+
+-- Quem concluiu o item é carimbado pelo banco (auth.uid()), não pelo
+-- cliente; desmarcar limpa done_at/done_by.
+create or replace function public.guard_checklist_done()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.is_done then
+    if tg_op = 'INSERT' or not coalesce(old.is_done, false) then
+      new.done_at := now();
+      new.done_by := auth.uid();
+    end if;
+  else
+    new.done_at := null;
+    new.done_by := null;
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_checklist_done on public.task_checklist_items;
+create trigger guard_checklist_done
+  before insert or update on public.task_checklist_items
+  for each row execute function public.guard_checklist_done();
+
+-- ---------------------------------------------------------------------------
+-- 5. Histórico auditável (só trigger grava)
+-- ---------------------------------------------------------------------------
+create table if not exists public.task_history (
+  id uuid primary key default gen_random_uuid(),
+  task_id uuid not null references public.tasks (id) on delete cascade,
+  actor_id uuid references public.profiles (id) on delete set null,
+  event_type text not null check (event_type in (
+    'criada', 'status', 'concluida', 'reaberta', 'editada',
+    'comentario', 'checklist', 'link')),
+  detail text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists task_history_task_idx
+  on public.task_history (task_id, created_at desc);
+
+create or replace function public.log_task_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_changed text[] := '{}';
+begin
+  if tg_op = 'INSERT' then
+    insert into public.task_history (task_id, actor_id, event_type, detail)
+    values (new.id, auth.uid(), 'criada', 'Tarefa criada.');
+    return new;
+  end if;
+
+  if old.status is distinct from new.status then
+    insert into public.task_history (task_id, actor_id, event_type, detail)
+    values (
+      new.id, auth.uid(),
+      case
+        when new.status = 'concluido' then 'concluida'
+        when old.status = 'concluido' then 'reaberta'
+        else 'status'
+      end,
+      'Status: ' || old.status || ' → ' || new.status || '.'
+    );
+  end if;
+
+  if old.title is distinct from new.title then v_changed := v_changed || 'título'; end if;
+  if old.description is distinct from new.description then v_changed := v_changed || 'descrição'; end if;
+  if old.priority is distinct from new.priority then v_changed := v_changed || 'prioridade'; end if;
+  if old.due_at is distinct from new.due_at then v_changed := v_changed || 'prazo'; end if;
+  if old.starts_at is distinct from new.starts_at then v_changed := v_changed || 'início'; end if;
+  if old.project_id is distinct from new.project_id then v_changed := v_changed || 'projeto'; end if;
+  if old.subsystem_id is distinct from new.subsystem_id then v_changed := v_changed || 'subsistema'; end if;
+  if old.assignee_ids is distinct from new.assignee_ids then v_changed := v_changed || 'responsáveis'; end if;
+  if old.depends_on_ids is distinct from new.depends_on_ids then v_changed := v_changed || 'dependências'; end if;
+  if old.is_milestone is distinct from new.is_milestone then v_changed := v_changed || 'marco'; end if;
+
+  if array_length(v_changed, 1) is not null then
+    insert into public.task_history (task_id, actor_id, event_type, detail)
+    values (new.id, auth.uid(), 'editada',
+            'Editou: ' || array_to_string(v_changed, ', ') || '.');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists log_task_history on public.tasks;
+create trigger log_task_history
+  after insert or update on public.tasks
+  for each row execute function public.log_task_history();
+
+create or replace function public.log_task_child_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_old jsonb := case when tg_op = 'INSERT' then null else to_jsonb(old) end;
+  v_new jsonb := case when tg_op = 'DELETE' then null else to_jsonb(new) end;
+  v_rec jsonb := coalesce(v_new, v_old);
+  v_type text;
+  v_detail text;
+begin
+  if tg_table_name = 'task_comments' then
+    v_type := 'comentario';
+    v_detail := case when tg_op = 'DELETE'
+      then 'Comentário excluído.' else 'Comentário adicionado.' end;
+  elsif tg_table_name = 'task_checklist_items' then
+    v_type := 'checklist';
+    if tg_op = 'INSERT' then
+      v_detail := 'Checklist: item "' || (v_new ->> 'title') || '" adicionado.';
+    elsif tg_op = 'DELETE' then
+      v_detail := 'Checklist: item "' || (v_old ->> 'title') || '" removido.';
+    elsif (v_old ->> 'is_done') is distinct from (v_new ->> 'is_done') then
+      v_detail := 'Checklist: "' || (v_new ->> 'title') || '" '
+        || case when (v_new ->> 'is_done')::boolean
+             then 'concluído.' else 'reaberto.' end;
+    else
+      return coalesce(new, old);
+    end if;
+  elsif tg_table_name = 'task_links' then
+    v_type := 'link';
+    v_detail := case when tg_op = 'DELETE'
+      then 'Link de evidência "' || (v_old ->> 'label') || '" removido.'
+      else 'Link de evidência "' || (v_new ->> 'label') || '" adicionado.' end;
+  else
+    return coalesce(new, old);
+  end if;
+
+  -- Se a tarefa já foi excluída (cascade), não há onde pendurar o evento.
+  if exists (select 1 from public.tasks t where t.id = (v_rec ->> 'task_id')::uuid) then
+    insert into public.task_history (task_id, actor_id, event_type, detail)
+    values ((v_rec ->> 'task_id')::uuid, auth.uid(), v_type, v_detail);
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists log_task_comment_history on public.task_comments;
+create trigger log_task_comment_history
+  after insert or delete on public.task_comments
+  for each row execute function public.log_task_child_history();
+
+drop trigger if exists log_task_checklist_history on public.task_checklist_items;
+create trigger log_task_checklist_history
+  after insert or update or delete on public.task_checklist_items
+  for each row execute function public.log_task_child_history();
+
+drop trigger if exists log_task_link_history on public.task_links;
+create trigger log_task_link_history
+  after insert or delete on public.task_links
+  for each row execute function public.log_task_child_history();
+
+-- Auditoria administrativa (mesmo trigger da 0004).
+drop trigger if exists audit_task_checklist on public.task_checklist_items;
+create trigger audit_task_checklist
+  after insert or update or delete on public.task_checklist_items
+  for each row execute function public.log_audit();
+drop trigger if exists audit_task_links on public.task_links;
+create trigger audit_task_links
+  after insert or update or delete on public.task_links
+  for each row execute function public.log_audit();
+
+-- ---------------------------------------------------------------------------
+-- 6. RLS
+-- ---------------------------------------------------------------------------
+-- Mesma regra de escrita da tarefa (tasks_update, 0004): quem gerencia
+-- tarefas ou é responsável dela. Sem sessão = false, nunca nulo.
+create or replace function public.can_write_task(p_task_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select public.has_permission('tasks.manage')
+        or auth.uid() = any (t.assignee_ids)
+    from public.tasks t
+    where t.id = p_task_id
+  ), false) and auth.uid() is not null;
+$$;
+
+revoke execute on function public.can_write_task(uuid) from anon;
+grant execute on function public.can_write_task(uuid) to authenticated;
+
+alter table public.task_checklist_items enable row level security;
+alter table public.task_links enable row level security;
+alter table public.task_history enable row level security;
+
+drop policy if exists task_checklist_select on public.task_checklist_items;
+create policy task_checklist_select on public.task_checklist_items
+  for select to authenticated
+  using (public.has_permission('projects.view'));
+drop policy if exists task_checklist_insert on public.task_checklist_items;
+create policy task_checklist_insert on public.task_checklist_items
+  for insert to authenticated
+  with check (public.can_write_task(task_id) and created_by = auth.uid());
+drop policy if exists task_checklist_update on public.task_checklist_items;
+create policy task_checklist_update on public.task_checklist_items
+  for update to authenticated
+  using (public.can_write_task(task_id))
+  with check (public.can_write_task(task_id));
+drop policy if exists task_checklist_delete on public.task_checklist_items;
+create policy task_checklist_delete on public.task_checklist_items
+  for delete to authenticated
+  using (public.can_write_task(task_id));
+
+drop policy if exists task_links_select on public.task_links;
+create policy task_links_select on public.task_links
+  for select to authenticated
+  using (public.has_permission('projects.view'));
+drop policy if exists task_links_insert on public.task_links;
+create policy task_links_insert on public.task_links
+  for insert to authenticated
+  with check (public.can_write_task(task_id) and created_by = auth.uid());
+drop policy if exists task_links_delete on public.task_links;
+create policy task_links_delete on public.task_links
+  for delete to authenticated
+  using (public.can_write_task(task_id));
+
+-- Histórico: leitura para quem vê projetos; escrita NENHUMA direta
+-- (só os triggers security definer acima gravam).
+drop policy if exists task_history_select on public.task_history;
+create policy task_history_select on public.task_history
+  for select to authenticated
+  using (public.has_permission('projects.view'));
+
+-- Comentários: mesma regra da 0004, com sessão nula negada explicitamente.
+-- Sem policy de update de propósito: comentário não se edita.
+drop policy if exists task_comments_select on public.task_comments;
+create policy task_comments_select on public.task_comments
+  for select to authenticated
+  using (public.has_permission('projects.view'));
+drop policy if exists task_comments_insert on public.task_comments;
+create policy task_comments_insert on public.task_comments
+  for insert to authenticated
+  with check (auth.uid() is not null and public.is_member()
+              and author_id = auth.uid());
+drop policy if exists task_comments_delete on public.task_comments;
+create policy task_comments_delete on public.task_comments
+  for delete to authenticated
+  using (auth.uid() is not null
+         and (author_id = auth.uid()
+              or public.has_permission('tasks.manage')));
+
+-- ===== 0010_mapa_dependencias.sql =====
+-- Calangoverso — 0010: Mapa de Dependências (2026-12-23).
+-- Rode DEPOIS de 0001 → ... → 0009. Não quebra as anteriores: só adiciona
+-- tabelas/funções/triggers novos. NUNCA foi rodada num Supabase real nesta
+-- entrega (declarado no README) — homologar em projeto de teste antes.
+--
+-- Conteúdo:
+--   1. entity_relationships: relações MANUAIS entre entidades do mapa.
+--      Relações derivadas de FK/depends_on_ids NÃO são recadastradas aqui.
+--      Anti-duplicada por índice único parcial (relação ativa), exclusão
+--      lógica (deleted_at/deleted_by) auditada, pontas validadas por
+--      trigger (entidade precisa existir) e ciclo entre relações manuais
+--      temporais (DEPENDE_DE/BLOQUEIA) recusado no banco.
+--   2. task_dependencies: metadados da dependência temporal entre tarefas
+--      (FS/SS/FF/SF, lag, justificativa, criticidade). A MEMBRESIA continua
+--      sendo tasks.depends_on_ids (0006, fonte da verdade): trigger
+--      sincroniza os dois lados e recusa ciclo temporal considerando a
+--      união depends_on_ids + task_dependencies. Backfill dos pares que já
+--      existiam em depends_on_ids como FS (sem duplicar aresta no mapa).
+--   3. graph_views + graph_node_positions: visualização pessoal salva
+--      (filtros/visão/viewport no jsonb + posições/fixados em tabela).
+--   4. impact_simulations: What If? salvo, isolado do dado oficial.
+--   5. RLS: sessão nula negada explicitamente (auth.uid() is not null +
+--      coalesce de is_member/has_permission da 0004); nó/relação só para
+--      quem pode ver a entidade (Financeiro/Pilotos nem são tipos do mapa);
+--      relação manual exige gestão de pelo menos uma área envolvida;
+--      dependência temporal exige tasks.manage; view/simulação só do dono.
+--   6. Auditoria (log_audit da 0004) em relações, dependências temporais e
+--      simulações; limpeza de relação órfã quando a entidade é excluída.
+
+-- ---------------------------------------------------------------------------
+-- 1. Funções de apoio: existência, leitura e gestão por tipo de entidade
+-- ---------------------------------------------------------------------------
+
+create or replace function public.graph_entity_exists(p_type text, p_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case p_type
+    when 'prototipo' then exists (select 1 from public.prototypes where id = p_id)
+    when 'subsistema' then exists (select 1 from public.subsystems where id = p_id)
+    when 'projeto' then exists (select 1 from public.projects where id = p_id)
+    when 'tarefa' then exists (select 1 from public.tasks where id = p_id)
+    when 'marco' then exists (select 1 from public.tasks where id = p_id and is_milestone)
+    when 'item_estoque' then exists (select 1 from public.inventory_items where id = p_id)
+    when 'documento' then exists (select 1 from public.documents where id = p_id)
+    when 'compra' then exists (select 1 from public.purchase_requests where id = p_id)
+    when 'membro' then exists (select 1 from public.profiles where id = p_id and status = 'ativo')
+    when 'competicao' then exists (select 1 from public.competitions where id = p_id)
+    when 'validacao' then exists (select 1 from public.validation_records where id = p_id)
+    else false
+  end;
+$$;
+
+-- Leitura da entidade no mapa (espelho de ENTITY_VIEW_PERMISSIONS em
+-- lib/graph.ts e das policies das tabelas de origem). Sessão nula = false
+-- explícito: auth.uid() is null nunca passa por negação de null.
+create or replace function public.graph_can_view_entity(p_type text, p_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null
+    and public.graph_entity_exists(p_type, p_id)
+    and case p_type
+      when 'prototipo' then public.has_permission('prototypes.view')
+      when 'subsistema' then public.has_permission('subsystems.view')
+      when 'projeto' then public.has_permission('projects.view')
+      when 'tarefa' then public.has_permission('projects.view')
+      when 'marco' then public.has_permission('projects.view')
+      when 'item_estoque' then public.has_permission('inventory.view')
+      when 'documento' then public.has_permission('engineering.view')
+      when 'compra' then public.has_permission('purchases.view')
+        or public.has_permission('purchases.approve')
+        or (public.has_permission('purchases.request') and exists (
+          select 1 from public.purchase_requests
+          where id = p_id and requested_by = auth.uid()))
+      when 'membro' then public.has_permission('members.view')
+      when 'competicao' then public.has_permission('competitions.view')
+      when 'validacao' then public.has_permission('quality.view')
+      else false
+    end;
+$$;
+
+-- Gestão da área (espelho de ENTITY_MANAGE_PERMISSION em lib/graph.ts).
+create or replace function public.graph_can_manage_entity(p_type text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null and case p_type
+    when 'prototipo' then public.has_permission('prototypes.manage')
+    when 'subsistema' then public.has_permission('subsystems.manage')
+    when 'projeto' then public.has_permission('projects.manage')
+    when 'tarefa' then public.has_permission('tasks.manage')
+    when 'marco' then public.has_permission('tasks.manage')
+    when 'item_estoque' then public.has_permission('inventory.manage')
+    when 'documento' then public.has_permission('engineering.manage')
+    when 'compra' then public.has_permission('purchases.approve')
+    when 'membro' then public.has_permission('members.manage')
+    when 'competicao' then public.has_permission('competitions.manage')
+    when 'validacao' then public.has_permission('quality.manage')
+    else false
+  end;
+$$;
+
+-- Relação manual: leitura das duas pontas + gestão de pelo menos uma área.
+create or replace function public.graph_can_manage_relation(
+  p_source_type text, p_source_id uuid, p_target_type text, p_target_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null
+    and public.graph_can_view_entity(p_source_type, p_source_id)
+    and public.graph_can_view_entity(p_target_type, p_target_id)
+    and (public.graph_can_manage_entity(p_source_type)
+      or public.graph_can_manage_entity(p_target_type));
+$$;
+
+revoke execute on function public.graph_entity_exists(text, uuid) from anon;
+revoke execute on function public.graph_can_view_entity(text, uuid) from anon;
+revoke execute on function public.graph_can_manage_entity(text) from anon;
+revoke execute on function public.graph_can_manage_relation(text, uuid, text, uuid) from anon;
+grant execute on function public.graph_entity_exists(text, uuid) to authenticated;
+grant execute on function public.graph_can_view_entity(text, uuid) to authenticated;
+grant execute on function public.graph_can_manage_entity(text) to authenticated;
+grant execute on function public.graph_can_manage_relation(text, uuid, text, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2. entity_relationships (relações manuais)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.entity_relationships (
+  id uuid primary key default gen_random_uuid(),
+  source_type text not null check (source_type in (
+    'prototipo', 'subsistema', 'projeto', 'tarefa', 'marco', 'item_estoque',
+    'documento', 'compra', 'membro', 'competicao', 'validacao')),
+  source_id uuid not null,
+  target_type text not null check (target_type in (
+    'prototipo', 'subsistema', 'projeto', 'tarefa', 'marco', 'item_estoque',
+    'documento', 'compra', 'membro', 'competicao', 'validacao')),
+  target_id uuid not null,
+  relation_type text not null check (relation_type in (
+    'PERTENCE_A', 'CONTEM', 'DEPENDE_DE', 'BLOQUEIA', 'RELACIONADO_A',
+    'UTILIZA', 'REQUER', 'DOCUMENTADO_POR', 'VALIDADO_POR',
+    'RESPONSAVEL_POR', 'FORNECIDO_POR', 'FINANCIADO_POR', 'SUBSTITUI',
+    'REVISA', 'ASSOCIADO_A', 'AFETADO_POR')),
+  notes text,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  deleted_by uuid references public.profiles (id) on delete set null,
+  check (source_type <> target_type or source_id <> target_id),
+  check ((deleted_at is null) = (deleted_by is null) or deleted_at is not null)
+);
+
+-- Anti-duplicada: mesma origem/destino/tipo ativa só uma vez. Relação
+-- excluída logicamente libera recriar (histórico fica na linha excluída).
+create unique index if not exists entity_relationships_unique_active
+  on public.entity_relationships
+    (source_type, source_id, target_type, target_id, relation_type)
+  where deleted_at is null;
+create index if not exists entity_relationships_source_idx
+  on public.entity_relationships (source_type, source_id) where deleted_at is null;
+create index if not exists entity_relationships_target_idx
+  on public.entity_relationships (target_type, target_id) where deleted_at is null;
+
+create or replace function public.guard_entity_relationship()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_cycle boolean;
+begin
+  if not public.graph_entity_exists(new.source_type, new.source_id) then
+    raise exception 'Entidade de origem da relação não existe (%).', new.source_type;
+  end if;
+  if not public.graph_entity_exists(new.target_type, new.target_id) then
+    raise exception 'Entidade de destino da relação não existe (%).', new.target_type;
+  end if;
+  if tg_op = 'INSERT' then
+    new.created_by := coalesce(new.created_by, auth.uid());
+  end if;
+  new.updated_at := now();
+
+  -- Ciclo entre relações manuais temporais: informativas podem ciclar,
+  -- DEPENDE_DE/BLOQUEIA não. (O ciclo temporal entre TAREFAS, incluindo
+  -- depends_on_ids, é validado em guard_task_dependency abaixo.)
+  if new.deleted_at is null and new.relation_type in ('DEPENDE_DE', 'BLOQUEIA') then
+    with recursive walk(type, id) as (
+      select new.target_type, new.target_id
+      union
+      select r.target_type, r.target_id
+      from public.entity_relationships r
+      join walk w on r.source_type = w.type and r.source_id = w.id
+      where r.deleted_at is null
+        and r.relation_type in ('DEPENDE_DE', 'BLOQUEIA')
+        and r.id <> new.id
+    )
+    select exists (
+      select 1 from walk where type = new.source_type and id = new.source_id
+    ) into v_cycle;
+    if coalesce(v_cycle, false) then
+      raise exception 'Relação criaria um ciclo temporal.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_entity_relationship on public.entity_relationships;
+create trigger guard_entity_relationship
+  before insert or update on public.entity_relationships
+  for each row execute function public.guard_entity_relationship();
+
+-- ---------------------------------------------------------------------------
+-- 3. task_dependencies (metadados temporais; membresia em depends_on_ids)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.task_dependencies (
+  id uuid primary key default gen_random_uuid(),
+  predecessor_id uuid not null references public.tasks (id) on delete cascade,
+  successor_id uuid not null references public.tasks (id) on delete cascade,
+  dependency_type text not null default 'FS'
+    check (dependency_type in ('FS', 'SS', 'FF', 'SF')),
+  lag_days integer not null default 0 check (lag_days between -365 and 365),
+  justification text,
+  criticality text not null default 'media'
+    check (criticality in ('baixa', 'media', 'alta', 'critica')),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (predecessor_id <> successor_id),
+  unique (predecessor_id, successor_id)
+);
+create index if not exists task_dependencies_predecessor_idx
+  on public.task_dependencies (predecessor_id);
+create index if not exists task_dependencies_successor_idx
+  on public.task_dependencies (successor_id);
+
+-- Sem ciclo temporal, considerando a UNIÃO depends_on_ids (0006) +
+-- task_dependencies: seguindo as predecessoras da nova predecessora,
+-- voltamos à sucessora? Então é ciclo e a escrita é recusada.
+create or replace function public.guard_task_dependency()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_cycle boolean;
+begin
+  if new.predecessor_id = new.successor_id then
+    raise exception 'Uma tarefa não pode depender de si mesma.';
+  end if;
+  with recursive walk(id) as (
+    select new.predecessor_id
+    union
+    select pred.id
+    from walk w
+    join lateral (
+      select unnest(t.depends_on_ids) as id
+      from public.tasks t where t.id = w.id
+      union
+      select d.predecessor_id
+      from public.task_dependencies d
+      where d.successor_id = w.id and d.id <> new.id
+    ) pred on true
+  )
+  select exists (select 1 from walk where id = new.successor_id) into v_cycle;
+  if coalesce(v_cycle, false) then
+    raise exception 'Dependência criaria um ciclo temporal entre tarefas.';
+  end if;
+  if tg_op = 'INSERT' then
+    new.created_by := coalesce(new.created_by, auth.uid());
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_task_dependency on public.task_dependencies;
+create trigger guard_task_dependency
+  before insert or update on public.task_dependencies
+  for each row execute function public.guard_task_dependency();
+
+-- Sincronização da membresia: inserir/atualizar aqui adiciona a
+-- predecessora em depends_on_ids da sucessora; excluir aqui remove.
+-- (Editar depends_on_ids direto na tarefa continua valendo: o mapa mostra
+-- o par como FS sem metadados até alguém detalhar aqui — sem duplicar.)
+create or replace function public.sync_task_dependency_membership()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'DELETE' then
+    update public.tasks
+       set depends_on_ids = array_remove(depends_on_ids, old.predecessor_id)
+     where id = old.successor_id
+       and old.predecessor_id = any (depends_on_ids);
+    return old;
+  end if;
+  if tg_op = 'UPDATE'
+     and (old.predecessor_id <> new.predecessor_id
+       or old.successor_id <> new.successor_id) then
+    update public.tasks
+       set depends_on_ids = array_remove(depends_on_ids, old.predecessor_id)
+     where id = old.successor_id
+       and old.predecessor_id = any (depends_on_ids);
+  end if;
+  update public.tasks
+     set depends_on_ids = array_append(depends_on_ids, new.predecessor_id)
+   where id = new.successor_id
+     and not (new.predecessor_id = any (depends_on_ids));
+  return new;
+end;
+$$;
+
+drop trigger if exists sync_task_dependency_membership on public.task_dependencies;
+create trigger sync_task_dependency_membership
+  after insert or update or delete on public.task_dependencies
+  for each row execute function public.sync_task_dependency_membership();
+
+-- Backfill: pares que já existiam em depends_on_ids ganham metadados FS
+-- editáveis. Idempotente (on conflict do nothing); predecessora removida
+-- (id órfão no array) é ignorada, como no mapa.
+insert into public.task_dependencies
+  (predecessor_id, successor_id, dependency_type, lag_days, justification, criticality)
+select pred.id, t.id, 'FS', 0,
+  'Migrado de tasks.depends_on_ids na migration 0010 (metadados a detalhar).',
+  'media'
+from public.tasks t
+cross join lateral unnest(t.depends_on_ids) as dep(id)
+join public.tasks pred on pred.id = dep.id
+on conflict (predecessor_id, successor_id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 4. graph_views, graph_node_positions, impact_simulations
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.graph_views (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles (id) on delete cascade,
+  name text not null check (length(trim(name)) > 0),
+  -- { filters, viewMode, viewport, positions, pinned, focusId, focusDepth }
+  config jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists graph_views_owner_idx
+  on public.graph_views (owner_id, created_at desc);
+create unique index if not exists graph_views_owner_name_unique
+  on public.graph_views (owner_id, lower(name));
+
+create table if not exists public.graph_node_positions (
+  id uuid primary key default gen_random_uuid(),
+  view_id uuid not null references public.graph_views (id) on delete cascade,
+  entity_type text not null check (entity_type in (
+    'prototipo', 'subsistema', 'projeto', 'tarefa', 'marco', 'item_estoque',
+    'documento', 'compra', 'membro', 'competicao', 'validacao')),
+  entity_id uuid not null,
+  x double precision not null,
+  y double precision not null,
+  pinned boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (view_id, entity_type, entity_id)
+);
+create index if not exists graph_node_positions_view_idx
+  on public.graph_node_positions (view_id);
+
+create table if not exists public.impact_simulations (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles (id) on delete cascade,
+  name text not null check (length(trim(name)) > 0),
+  -- Cenário What If? + resultado resumido. Isolado: salvar simulação
+  -- NUNCA altera o dado oficial.
+  scenario jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists impact_simulations_owner_idx
+  on public.impact_simulations (owner_id, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- 5. Limpeza de órfãs + auditoria
+-- ---------------------------------------------------------------------------
+
+-- Excluir a entidade limpa relações manuais/posições dela (relação órfã
+-- nunca vira nó fantasma; a exclusão da relação fica na auditoria).
+create or replace function public.cleanup_graph_entity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.entity_relationships
+   where (source_type = tg_argv[0] and source_id = old.id)
+      or (target_type = tg_argv[0] and target_id = old.id);
+  delete from public.graph_node_positions
+   where entity_type = tg_argv[0] and entity_id = old.id;
+  return old;
+end;
+$$;
+
+do $$
+declare
+  pair text[];
+begin
+  foreach pair slice 1 in array array[
+    array['prototypes', 'prototipo'],
+    array['subsystems', 'subsistema'],
+    array['projects', 'projeto'],
+    array['tasks', 'tarefa'],
+    array['inventory_items', 'item_estoque'],
+    array['documents', 'documento'],
+    array['purchase_requests', 'compra'],
+    array['profiles', 'membro'],
+    array['competitions', 'competicao'],
+    array['validation_records', 'validacao']
+  ] loop
+    execute format('drop trigger if exists cleanup_graph_entity on public.%I', pair[1]);
+    execute format(
+      'create trigger cleanup_graph_entity after delete on public.%I '
+      || 'for each row execute function public.cleanup_graph_entity(%L)',
+      pair[1], pair[2]);
+  end loop;
+end;
+$$;
+-- Marco é tarefa com is_milestone: a limpeza de 'tarefa' cobre o id; uma
+-- relação gravada como 'marco' do mesmo id é limpa aqui também.
+create or replace function public.cleanup_graph_milestone()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.entity_relationships
+   where (source_type = 'marco' and source_id = old.id)
+      or (target_type = 'marco' and target_id = old.id);
+  delete from public.graph_node_positions
+   where entity_type = 'marco' and entity_id = old.id;
+  return old;
+end;
+$$;
+drop trigger if exists cleanup_graph_milestone on public.tasks;
+create trigger cleanup_graph_milestone
+  after delete on public.tasks
+  for each row execute function public.cleanup_graph_milestone();
+
+drop trigger if exists audit_entity_relationships on public.entity_relationships;
+create trigger audit_entity_relationships
+  after insert or update or delete on public.entity_relationships
+  for each row execute function public.log_audit();
+drop trigger if exists audit_task_dependencies on public.task_dependencies;
+create trigger audit_task_dependencies
+  after insert or update or delete on public.task_dependencies
+  for each row execute function public.log_audit();
+drop trigger if exists audit_impact_simulations on public.impact_simulations;
+create trigger audit_impact_simulations
+  after insert or update or delete on public.impact_simulations
+  for each row execute function public.log_audit();
+
+-- ---------------------------------------------------------------------------
+-- 6. RLS (sessão nula negada explicitamente em toda policy)
+-- ---------------------------------------------------------------------------
+
+alter table public.entity_relationships enable row level security;
+alter table public.task_dependencies enable row level security;
+alter table public.graph_views enable row level security;
+alter table public.graph_node_positions enable row level security;
+alter table public.impact_simulations enable row level security;
+
+drop policy if exists entity_relationships_select on public.entity_relationships;
+create policy entity_relationships_select on public.entity_relationships
+  for select to authenticated
+  using (
+    auth.uid() is not null
+    and public.graph_can_view_entity(source_type, source_id)
+    and public.graph_can_view_entity(target_type, target_id)
+    and (deleted_at is null or public.has_permission('admin.access'))
+  );
+drop policy if exists entity_relationships_insert on public.entity_relationships;
+create policy entity_relationships_insert on public.entity_relationships
+  for insert to authenticated
+  with check (
+    auth.uid() is not null
+    and deleted_at is null
+    and created_by = auth.uid()
+    and public.graph_can_manage_relation(source_type, source_id, target_type, target_id)
+  );
+drop policy if exists entity_relationships_update on public.entity_relationships;
+create policy entity_relationships_update on public.entity_relationships
+  for update to authenticated
+  using (
+    auth.uid() is not null
+    and public.graph_can_manage_relation(source_type, source_id, target_type, target_id)
+  )
+  with check (
+    auth.uid() is not null
+    and public.graph_can_manage_relation(source_type, source_id, target_type, target_id)
+    and (deleted_by is null or deleted_by = auth.uid())
+  );
+-- Exclusão física só admin; o caminho normal é exclusão lógica auditada.
+drop policy if exists entity_relationships_delete on public.entity_relationships;
+create policy entity_relationships_delete on public.entity_relationships
+  for delete to authenticated
+  using (auth.uid() is not null and public.has_permission('admin.access'));
+
+drop policy if exists task_dependencies_select on public.task_dependencies;
+create policy task_dependencies_select on public.task_dependencies
+  for select to authenticated
+  using (auth.uid() is not null and public.has_permission('projects.view'));
+drop policy if exists task_dependencies_insert on public.task_dependencies;
+create policy task_dependencies_insert on public.task_dependencies
+  for insert to authenticated
+  with check (
+    auth.uid() is not null
+    and public.has_permission('tasks.manage')
+    and created_by = auth.uid()
+  );
+drop policy if exists task_dependencies_update on public.task_dependencies;
+create policy task_dependencies_update on public.task_dependencies
+  for update to authenticated
+  using (auth.uid() is not null and public.has_permission('tasks.manage'))
+  with check (auth.uid() is not null and public.has_permission('tasks.manage'));
+drop policy if exists task_dependencies_delete on public.task_dependencies;
+create policy task_dependencies_delete on public.task_dependencies
+  for delete to authenticated
+  using (auth.uid() is not null and public.has_permission('tasks.manage'));
+
+drop policy if exists graph_views_all_own on public.graph_views;
+create policy graph_views_all_own on public.graph_views
+  for all to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid())
+  with check (auth.uid() is not null and owner_id = auth.uid());
+
+drop policy if exists graph_node_positions_all_own on public.graph_node_positions;
+create policy graph_node_positions_all_own on public.graph_node_positions
+  for all to authenticated
+  using (
+    auth.uid() is not null and exists (
+      select 1 from public.graph_views v
+      where v.id = view_id and v.owner_id = auth.uid())
+  )
+  with check (
+    auth.uid() is not null and exists (
+      select 1 from public.graph_views v
+      where v.id = view_id and v.owner_id = auth.uid())
+  );
+
+drop policy if exists impact_simulations_all_own on public.impact_simulations;
+create policy impact_simulations_all_own on public.impact_simulations
+  for all to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid())
+  with check (auth.uid() is not null and owner_id = auth.uid());
+
+-- ===== 0011_mapa_views_equipe.sql =====
+-- Calangoverso — migration 0011: visualização salva do Mapa de
+-- Dependências com escopo de equipe (M3 da revisão do mapa, 2026-12-23).
+--
+-- Decisão: REUTILIZAR graph_views (0010) com coluna de escopo, em vez de
+-- tabela nova. `scope = 'pessoal'` (padrão, comportamento da 0010: só o
+-- dono) ou `scope = 'equipe'` (quem tem engineering.view LÊ; criar,
+-- editar e excluir continua sendo só do dono, e criar de equipe exige
+-- engineering.manage). A config (filtros/visão/foco/zoom/posições) pode
+-- citar ids de entidades restritas: isso não vaza dado, porque ao aplicar
+-- a visualização o grafo é montado já filtrado por permissão — nó sem
+-- leitura não entra no mapa, na busca, no impacto nem na exportação.
+-- Aditiva e idempotente; nenhuma tabela é removida.
+
+alter table public.graph_views
+  add column if not exists scope text not null default 'pessoal'
+  check (scope in ('pessoal', 'equipe'));
+
+comment on column public.graph_views.scope is
+  'pessoal = só o dono; equipe = engineering.view lê, dono edita/exclui (criar de equipe exige engineering.manage).';
+
+-- Unicidade de nome por escopo: pessoal continua única por dono; equipe é
+-- única na equipe inteira (dois "Bloqueios do chassi" da equipe confundem).
+drop index if exists public.graph_views_owner_name_unique;
+create unique index if not exists graph_views_personal_name_unique
+  on public.graph_views (owner_id, lower(name)) where scope = 'pessoal';
+create unique index if not exists graph_views_team_name_unique
+  on public.graph_views (lower(name)) where scope = 'equipe';
+create index if not exists graph_views_scope_idx
+  on public.graph_views (scope, created_at desc);
+
+-- RLS: sessão nula negada explicitamente em toda policy (padrão da 0010).
+alter table public.graph_views enable row level security;
+
+drop policy if exists graph_views_all_own on public.graph_views;
+drop policy if exists graph_views_select on public.graph_views;
+create policy graph_views_select on public.graph_views
+  for select to authenticated
+  using (
+    auth.uid() is not null
+    and (
+      owner_id = auth.uid()
+      or (scope = 'equipe' and public.has_permission('engineering.view'))
+    )
+  );
+
+drop policy if exists graph_views_insert on public.graph_views;
+create policy graph_views_insert on public.graph_views
+  for insert to authenticated
+  with check (
+    auth.uid() is not null
+    and owner_id = auth.uid()
+    and (
+      scope = 'pessoal'
+      or public.has_permission('engineering.manage')
+    )
+  );
+
+drop policy if exists graph_views_update on public.graph_views;
+create policy graph_views_update on public.graph_views
+  for update to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid())
+  with check (
+    auth.uid() is not null
+    and owner_id = auth.uid()
+    and (
+      scope = 'pessoal'
+      or public.has_permission('engineering.manage')
+    )
+  );
+
+drop policy if exists graph_views_delete on public.graph_views;
+create policy graph_views_delete on public.graph_views
+  for delete to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid());
+
+-- Posições da visualização: leitura acompanha a leitura da view (equipe
+-- lê as posições da view de equipe); escrita continua só do dono.
+alter table public.graph_node_positions enable row level security;
+
+drop policy if exists graph_node_positions_all_own on public.graph_node_positions;
+drop policy if exists graph_node_positions_select on public.graph_node_positions;
+create policy graph_node_positions_select on public.graph_node_positions
+  for select to authenticated
+  using (
+    auth.uid() is not null and exists (
+      select 1 from public.graph_views v
+      where v.id = view_id
+        and (
+          v.owner_id = auth.uid()
+          or (v.scope = 'equipe' and public.has_permission('engineering.view'))
+        )
+    )
+  );
+
+drop policy if exists graph_node_positions_write_own on public.graph_node_positions;
+create policy graph_node_positions_write_own on public.graph_node_positions
+  for all to authenticated
+  using (
+    auth.uid() is not null and exists (
+      select 1 from public.graph_views v
+      where v.id = view_id and v.owner_id = auth.uid())
+  )
+  with check (
+    auth.uid() is not null and exists (
+      select 1 from public.graph_views v
+      where v.id = view_id and v.owner_id = auth.uid())
+  );
+
+-- Auditoria da visualização (quem criou/promoveu p/ equipe/excluiu).
+drop trigger if exists audit_graph_views on public.graph_views;
+create trigger audit_graph_views
+  after insert or update or delete on public.graph_views
+  for each row execute function public.log_audit();
+
+-- ===== 0012_membros.sql =====
+-- Calangoverso — 0012: Membros ("Nossa equipe"), cadastro ampliado com
+-- categorias sensíveis separadas e permissões granulares.
+-- ADITIVA: preserva profiles/user_roles/subsystem_members e todos os
+-- registros existentes; nada é apagado nem recriado.
+--
+-- PRIVACIDADE (regra central desta migration):
+-- * CPF/RG (member_personal_data), saúde (member_health_data) e emergência
+--   (member_emergency_contacts) vivem FORA de profiles, em tabelas próprias
+--   com RLS por categoria. Diretório/cards/tabela/busca/notificações só leem
+--   profiles + cargos/subsistemas — nunca estas tabelas.
+-- * Administrador geral NÃO recebe saúde/emergência/dados pessoais/
+--   exportação sensível por ser administrador. Mapeamento de cargos:
+--     view_directory          todos os cargos
+--     manage                  administrador, capitania, gerente (existente)
+--     view/edit_personal_data capitania, gerente
+--     view_health_data        capitania, orientador (designados)
+--     edit_health_data        capitania
+--     view_emergency_contacts capitania, orientador
+--     edit_emergency_contacts capitania
+--     export_sensitive_data   capitania
+--     view_access_logs        administrador, capitania
+--   A Capitania é a guardiã designada (responsável pela equipe em viagem/
+--   competição); o Orientador acompanha saúde/emergência só em consulta.
+-- * A própria pessoa sempre vê/edita os próprios dados (member_id =
+--   auth.uid()), sem que isso conceda cargo/subsistema/permissão.
+-- * Sessão nula é negada explicitamente (auth.uid() is not null) além do
+--   coalesce de has_permission/is_member — null nunca vira acesso.
+-- * Auditoria (sensitive_data_access_logs) guarda ator/alvo/categoria/ação/
+--   finalidade — NUNCA o valor acessado.
+-- * LGPD: finalidade = gestão interna e segurança em oficina/viagem/
+--   competição. Base legal e prazo de retenção precisam ser definidos pela
+--   equipe ANTES de cadastrar dado real (ver README).
+
+-- ---------------------------------------------------------------------------
+-- 1. Campos institucionais novos em profiles + subsistema principal
+-- ---------------------------------------------------------------------------
+alter table public.profiles
+  add column if not exists display_name text,
+  add column if not exists photo_url text,
+  add column if not exists primary_subsystem_id uuid
+    references public.subsystems (id) on delete set null,
+  add column if not exists entry_date date,
+  add column if not exists entry_season_id uuid
+    references public.seasons (id) on delete set null,
+  add column if not exists skills text[] not null default '{}';
+
+alter table public.subsystem_members
+  add column if not exists is_primary boolean not null default false;
+
+-- No máximo um subsistema principal por pessoa.
+create unique index if not exists subsystem_members_one_primary
+  on public.subsystem_members (user_id) where is_primary;
+
+-- Backfill do principal a partir de profiles (se já preenchido) e vice-versa.
+update public.subsystem_members sm
+   set is_primary = true
+  from public.profiles p
+ where p.id = sm.user_id and p.primary_subsystem_id = sm.subsystem_id
+   and not exists (
+     select 1 from public.subsystem_members x
+      where x.user_id = sm.user_id and x.is_primary);
+
+-- ---------------------------------------------------------------------------
+-- 2. Validação de CPF no banco (dígitos verificadores, só dígitos gravados)
+-- ---------------------------------------------------------------------------
+create or replace function public.is_valid_cpf(p_cpf text)
+returns boolean
+language plpgsql
+immutable
+as $$
+declare
+  d int[];
+  s int;
+  r int;
+  i int;
+begin
+  if p_cpf is null or p_cpf !~ '^[0-9]{11}$' then
+    return false;
+  end if;
+  if p_cpf ~ '^([0-9])\1{10}$' then
+    return false;
+  end if;
+  d := array(select substr(p_cpf, g, 1)::int from generate_series(1, 11) g);
+  s := 0;
+  for i in 1..9 loop s := s + d[i] * (11 - i); end loop;
+  r := (s * 10) % 11;
+  if r = 10 then r := 0; end if;
+  if r <> d[10] then return false; end if;
+  s := 0;
+  for i in 1..10 loop s := s + d[i] * (12 - i); end loop;
+  r := (s * 10) % 11;
+  if r = 10 then r := 0; end if;
+  return r = d[11];
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 3. Tabelas por categoria
+-- ---------------------------------------------------------------------------
+create table if not exists public.member_personal_data (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null unique references public.profiles (id) on delete cascade,
+  rg text,
+  rg_issuer text,
+  rg_uf text check (rg_uf is null or rg_uf ~ '^[A-Z]{2}$'),
+  -- CPF normalizado: somente os 11 dígitos (máscara é só exibição).
+  cpf text unique check (cpf is null or public.is_valid_cpf(cpf)),
+  phone text check (phone is null or phone ~ '^\+55[0-9]{10,11}$'),
+  contact_email text check (
+    contact_email is null or contact_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]{2,}$'),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles (id) on delete set null
+);
+
+create table if not exists public.member_health_data (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null unique references public.profiles (id) on delete cascade,
+  -- Autodeclarado, NÃO validado clinicamente.
+  blood_type text check (blood_type is null or blood_type in (
+    'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-',
+    'nao_sei', 'prefiro_nao_informar')),
+  -- 'nao_sabe' nunca vira 'nao_possui_conhecidas': estados distintos.
+  allergy_status text check (allergy_status is null or allergy_status in (
+    'possui', 'nao_possui_conhecidas', 'nao_sabe', 'prefere_nao_informar')),
+  allergy_description text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles (id) on delete set null,
+  -- Descrição obrigatória só com 'possui' e proibida nos demais estados.
+  constraint member_health_allergy_description check (
+    (allergy_status = 'possui' and allergy_description is not null
+      and length(trim(allergy_description)) > 0)
+    or (allergy_status is distinct from 'possui' and allergy_description is null)
+  )
+);
+
+-- Arquitetura para contatos adicionais: várias linhas por membro, um
+-- principal (índice parcial único).
+create table if not exists public.member_emergency_contacts (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null references public.profiles (id) on delete cascade,
+  name text not null check (length(trim(name)) > 0),
+  phone text not null check (phone ~ '^\+55[0-9]{10,11}$'),
+  relationship text not null check (length(trim(relationship)) > 0),
+  is_primary boolean not null default false,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles (id) on delete set null
+);
+create unique index if not exists member_emergency_one_primary
+  on public.member_emergency_contacts (member_id) where is_primary;
+create index if not exists member_emergency_member_idx
+  on public.member_emergency_contacts (member_id, sort_order);
+
+-- Histórico institucional (ingresso/cargo/subsistema/situação...). O detail
+-- NUNCA carrega dado sensível. Escrita só por trigger (sem insert do cliente).
+create table if not exists public.member_history (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null references public.profiles (id) on delete cascade,
+  event_type text not null check (event_type in (
+    'ingresso', 'cargo', 'subsistema', 'situacao', 'cadastro', 'projeto',
+    'competicao', 'treinamento', 'contribuicao')),
+  detail text not null,
+  actor_id uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists member_history_member_idx
+  on public.member_history (member_id, created_at desc);
+
+-- Auditoria de acesso sensível: categoria/ação/finalidade, NUNCA o valor.
+create table if not exists public.sensitive_data_access_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_id uuid references public.profiles (id) on delete set null,
+  target_member_id uuid references public.profiles (id) on delete set null,
+  category text not null check (category in (
+    'dados_pessoais', 'saude', 'emergencia', 'exportacao')),
+  action text not null check (action in (
+    'consulta', 'revelacao', 'criacao', 'alteracao', 'exclusao',
+    'exportacao', 'modo_emergencia')),
+  purpose text,
+  created_at timestamptz not null default now()
+);
+create index if not exists sensitive_logs_target_idx
+  on public.sensitive_data_access_logs (target_member_id, created_at desc);
+create index if not exists sensitive_logs_actor_idx
+  on public.sensitive_data_access_logs (actor_id, created_at desc);
+
+-- Solicitações de atualização/correção/exclusão (LGPD).
+create table if not exists public.member_data_requests (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null references public.profiles (id) on delete cascade,
+  requested_by uuid references public.profiles (id) on delete set null,
+  kind text not null check (kind in ('atualizacao', 'correcao', 'exclusao')),
+  message text,
+  status text not null default 'aberta'
+    check (status in ('aberta', 'atendida', 'recusada')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists member_data_requests_member_idx
+  on public.member_data_requests (member_id, status);
+
+-- ---------------------------------------------------------------------------
+-- 4. Permissões granulares + mapeamento de cargos (espelho de
+--    lib/permissions.ts). O delete do administrador é explícito: mesmo que
+--    uma concessão manual antiga exista, admin geral não fica com sensível.
+-- ---------------------------------------------------------------------------
+insert into public.permissions (slug, label) values
+  ('members.view_directory', 'Ver diretório de membros'),
+  ('members.view_personal_data', 'Ver dados pessoais de membros'),
+  ('members.edit_personal_data', 'Editar dados pessoais de membros'),
+  ('members.view_health_data', 'Ver dados de saúde de membros'),
+  ('members.edit_health_data', 'Editar dados de saúde de membros'),
+  ('members.view_emergency_contacts', 'Ver contatos de emergência'),
+  ('members.edit_emergency_contacts', 'Editar contatos de emergência'),
+  ('members.export_sensitive_data', 'Exportar dados sensíveis de membros'),
+  ('members.view_access_logs', 'Ver logs de acesso a dados sensíveis')
+on conflict (slug) do nothing;
+
+-- Diretório: todos os cargos.
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where p.slug = 'members.view_directory'
+on conflict do nothing;
+
+-- Capitania: guardiã designada de todas as categorias + logs.
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'capitania' and p.slug in (
+  'members.view_personal_data', 'members.edit_personal_data',
+  'members.view_health_data', 'members.edit_health_data',
+  'members.view_emergency_contacts', 'members.edit_emergency_contacts',
+  'members.export_sensitive_data', 'members.view_access_logs')
+on conflict do nothing;
+
+-- Gerente: documentos/contato (cadastro operacional), sem saúde/emergência.
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'gerente' and p.slug in (
+  'members.view_personal_data', 'members.edit_personal_data')
+on conflict do nothing;
+
+-- Orientador: consulta designada de saúde/emergência, sem edição.
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'orientador' and p.slug in (
+  'members.view_health_data', 'members.view_emergency_contacts')
+on conflict do nothing;
+
+-- Administrador: só logs de acesso (supervisão), NUNCA as categorias.
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug = 'administrador' and p.slug = 'members.view_access_logs'
+on conflict do nothing;
+
+delete from public.role_permissions rp
+using public.roles r, public.permissions p
+where rp.role_id = r.id and rp.permission_id = p.id
+  and r.slug = 'administrador'
+  and p.slug in (
+    'members.view_personal_data', 'members.edit_personal_data',
+    'members.view_health_data', 'members.edit_health_data',
+    'members.view_emergency_contacts', 'members.edit_emergency_contacts',
+    'members.export_sensitive_data');
+
+-- ---------------------------------------------------------------------------
+-- 5. Triggers: updated_at/by, auditoria de escrita sensível, histórico
+--    institucional automático e proteção do autocadastro.
+-- ---------------------------------------------------------------------------
+create or replace function public.touch_member_sensitive()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  new.updated_at := now();
+  new.updated_by := auth.uid();
+  if tg_op = 'UPDATE' and new.member_id is distinct from old.member_id then
+    raise exception 'member_id não pode ser alterado.';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.log_sensitive_write()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_category text := case tg_table_name
+    when 'member_personal_data' then 'dados_pessoais'
+    when 'member_health_data' then 'saude'
+    when 'member_emergency_contacts' then 'emergencia'
+  end;
+  v_action text := case tg_op
+    when 'INSERT' then 'criacao'
+    when 'UPDATE' then 'alteracao'
+    when 'DELETE' then 'exclusao'
+  end;
+begin
+  -- Só categoria/ação/ator/alvo. O valor NUNCA entra no log.
+  insert into public.sensitive_data_access_logs
+    (actor_id, target_member_id, category, action, purpose)
+  values (
+    auth.uid(),
+    -- Em exclusão em cascata do perfil, o alvo já não existe: loga sem alvo
+    -- em vez de quebrar a FK.
+    case when exists (
+      select 1 from public.profiles
+       where id = case when tg_op = 'DELETE' then old.member_id
+                       else new.member_id end)
+      then case when tg_op = 'DELETE' then old.member_id else new.member_id end
+    end,
+    v_category, v_action, null);
+  return coalesce(new, old);
+end;
+$$;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'member_personal_data', 'member_health_data', 'member_emergency_contacts']
+  loop
+    execute format('drop trigger if exists touch_%I on public.%I', t, t);
+    execute format(
+      'create trigger touch_%I before insert or update on public.%I '
+      'for each row execute function public.touch_member_sensitive()', t, t);
+    execute format('drop trigger if exists audit_%I on public.%I', t, t);
+    execute format(
+      'create trigger audit_%I after insert or update or delete on public.%I '
+      'for each row execute function public.log_sensitive_write()', t, t);
+  end loop;
+end;
+$$;
+
+-- Histórico: ingresso e mudança de situação a partir de profiles.
+create or replace function public.log_member_profile_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.member_history (member_id, event_type, detail, actor_id)
+    values (new.id, 'ingresso', 'Ingresso na equipe.', auth.uid());
+  elsif new.status is distinct from old.status then
+    insert into public.member_history (member_id, event_type, detail, actor_id)
+    values (new.id, 'situacao',
+      'Situação alterada para ' || case new.status
+        when 'ativo' then 'Ativo'
+        when 'pendente' then 'Pendente'
+        else 'Inativo (arquivado)' end || '.',
+      auth.uid());
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists member_profile_history on public.profiles;
+create trigger member_profile_history
+  after insert or update of status on public.profiles
+  for each row execute function public.log_member_profile_history();
+
+-- Histórico: cargo atribuído/removido.
+create or replace function public.log_member_role_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_label text;
+begin
+  select label into v_label from public.roles
+   where id = coalesce(new.role_id, old.role_id);
+  if not exists (select 1 from public.profiles
+                  where id = coalesce(new.user_id, old.user_id)) then
+    return coalesce(new, old); -- exclusão em cascata do perfil
+  end if;
+  insert into public.member_history (member_id, event_type, detail, actor_id)
+  values (
+    coalesce(new.user_id, old.user_id), 'cargo',
+    case when tg_op = 'INSERT' then 'Cargo atribuído: '
+         else 'Cargo removido: ' end || coalesce(v_label, 'cargo') || '.',
+    auth.uid());
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists member_role_history on public.user_roles;
+create trigger member_role_history
+  after insert or delete on public.user_roles
+  for each row execute function public.log_member_role_history();
+
+-- Histórico: entrada/saída de subsistema e troca do principal.
+create or replace function public.log_member_subsystem_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_name text;
+begin
+  select name into v_name from public.subsystems
+   where id = coalesce(new.subsystem_id, old.subsystem_id);
+  if not exists (select 1 from public.profiles
+                  where id = coalesce(new.user_id, old.user_id)) then
+    return coalesce(new, old); -- exclusão em cascata do perfil
+  end if;
+  if tg_op = 'INSERT' then
+    insert into public.member_history (member_id, event_type, detail, actor_id)
+    values (new.user_id, 'subsistema',
+      'Entrou no subsistema ' || coalesce(v_name, 'subsistema') || '.',
+      auth.uid());
+  elsif tg_op = 'DELETE' then
+    insert into public.member_history (member_id, event_type, detail, actor_id)
+    values (old.user_id, 'subsistema',
+      'Saiu do subsistema ' || coalesce(v_name, 'subsistema') || '.',
+      auth.uid());
+  elsif new.is_primary and not old.is_primary then
+    insert into public.member_history (member_id, event_type, detail, actor_id)
+    values (new.user_id, 'subsistema',
+      'Subsistema principal: ' || coalesce(v_name, 'subsistema') || '.',
+      auth.uid());
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists member_subsystem_history on public.subsystem_members;
+create trigger member_subsystem_history
+  after insert or update or delete on public.subsystem_members
+  for each row execute function public.log_member_subsystem_history();
+
+-- Perfil: dono edita exibição/foto/curso/competências e pode desativar a
+-- própria conta (arquivar), mas NÃO muda status para ativo/pendente,
+-- e-mail de autenticação, ingresso ou subsistema principal sozinho —
+-- institucional é de quem tem members.manage (autocadastro sem privilégio).
+create or replace function public.guard_profile_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.has_permission('members.manage') then
+    if new.email is distinct from old.email
+       or new.id is distinct from old.id
+       or new.entry_date is distinct from old.entry_date
+       or new.entry_season_id is distinct from old.entry_season_id
+       or new.primary_subsystem_id is distinct from old.primary_subsystem_id
+       or (new.status is distinct from old.status and new.status <> 'arquivado') then
+      raise exception 'Sem permissão para alterar dados institucionais do perfil.';
+    end if;
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 6. RPC de auditoria de leitura/revelação/exportação/emergência.
+--    Confere sessão + permissão da categoria/ação no servidor e grava só
+--    categoria/ação/finalidade. Finalidade obrigatória para revelação,
+--    exportação e modo emergência.
+-- ---------------------------------------------------------------------------
+create or replace function public.log_sensitive_access(
+  p_target_member_id uuid,
+  p_category text,
+  p_action text,
+  p_purpose text default null
+)
+returns public.sensitive_data_access_logs
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.sensitive_data_access_logs%rowtype;
+  v_allowed boolean := false;
+begin
+  if auth.uid() is null then
+    raise exception 'Sessão necessária.';
+  end if;
+  if p_action in ('revelacao', 'exportacao', 'modo_emergencia')
+     and coalesce(trim(p_purpose), '') = '' then
+    raise exception 'Finalidade obrigatória para este acesso.';
+  end if;
+  v_allowed := case
+    when p_category = 'exportacao' then
+      public.has_permission('members.manage')
+      or public.has_permission('members.export_sensitive_data')
+      or p_target_member_id = auth.uid()
+    when p_action = 'modo_emergencia' then
+      public.has_permission('members.view_health_data')
+      and public.has_permission('members.view_emergency_contacts')
+    when p_category = 'dados_pessoais' then
+      p_target_member_id = auth.uid()
+      or public.has_permission('members.view_personal_data')
+    when p_category = 'saude' then
+      p_target_member_id = auth.uid()
+      or public.has_permission('members.view_health_data')
+    when p_category = 'emergencia' then
+      p_target_member_id = auth.uid()
+      or public.has_permission('members.view_emergency_contacts')
+    else false
+  end;
+  if not coalesce(v_allowed, false) then
+    raise exception 'Sem permissão para este acesso a dado sensível.';
+  end if;
+  insert into public.sensitive_data_access_logs
+    (actor_id, target_member_id, category, action, purpose)
+  values (auth.uid(), p_target_member_id, p_category, p_action, p_purpose)
+  returning * into v_row;
+  return v_row;
+end;
+$$;
+
+revoke execute on function public.log_sensitive_access(uuid, text, text, text) from anon;
+grant execute on function public.log_sensitive_access(uuid, text, text, text) to authenticated;
+revoke execute on function public.is_valid_cpf(text) from anon;
+
+-- ---------------------------------------------------------------------------
+-- 7. RLS por categoria. Sessão nula negada explicitamente em toda política.
+-- ---------------------------------------------------------------------------
+alter table public.member_personal_data enable row level security;
+alter table public.member_health_data enable row level security;
+alter table public.member_emergency_contacts enable row level security;
+alter table public.member_history enable row level security;
+alter table public.sensitive_data_access_logs enable row level security;
+alter table public.member_data_requests enable row level security;
+
+-- Dados pessoais: própria pessoa ou permissão da categoria.
+drop policy if exists member_personal_select on public.member_personal_data;
+create policy member_personal_select on public.member_personal_data
+  for select to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.view_personal_data')));
+drop policy if exists member_personal_insert on public.member_personal_data;
+create policy member_personal_insert on public.member_personal_data
+  for insert to authenticated
+  with check (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_personal_data')));
+drop policy if exists member_personal_update on public.member_personal_data;
+create policy member_personal_update on public.member_personal_data
+  for update to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_personal_data')))
+  with check (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_personal_data')));
+drop policy if exists member_personal_delete on public.member_personal_data;
+create policy member_personal_delete on public.member_personal_data
+  for delete to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_personal_data')));
+
+-- Saúde: idem, com as permissões de saúde (admin NÃO tem).
+drop policy if exists member_health_select on public.member_health_data;
+create policy member_health_select on public.member_health_data
+  for select to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.view_health_data')));
+drop policy if exists member_health_insert on public.member_health_data;
+create policy member_health_insert on public.member_health_data
+  for insert to authenticated
+  with check (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_health_data')));
+drop policy if exists member_health_update on public.member_health_data;
+create policy member_health_update on public.member_health_data
+  for update to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_health_data')))
+  with check (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_health_data')));
+drop policy if exists member_health_delete on public.member_health_data;
+create policy member_health_delete on public.member_health_data
+  for delete to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_health_data')));
+
+-- Emergência: idem, com as permissões de emergência.
+drop policy if exists member_emergency_select on public.member_emergency_contacts;
+create policy member_emergency_select on public.member_emergency_contacts
+  for select to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.view_emergency_contacts')));
+drop policy if exists member_emergency_insert on public.member_emergency_contacts;
+create policy member_emergency_insert on public.member_emergency_contacts
+  for insert to authenticated
+  with check (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_emergency_contacts')));
+drop policy if exists member_emergency_update on public.member_emergency_contacts;
+create policy member_emergency_update on public.member_emergency_contacts
+  for update to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_emergency_contacts')))
+  with check (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_emergency_contacts')));
+drop policy if exists member_emergency_delete on public.member_emergency_contacts;
+create policy member_emergency_delete on public.member_emergency_contacts
+  for delete to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.edit_emergency_contacts')));
+
+-- Histórico institucional: diretório ou própria pessoa. Sem escrita direta
+-- do cliente (só triggers) — nenhuma policy de insert/update/delete.
+drop policy if exists member_history_select on public.member_history;
+create policy member_history_select on public.member_history
+  for select to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.view_directory')));
+
+-- Logs: supervisão (view_access_logs), o ator ou a pessoa alvo. Escrita só
+-- por RPC/trigger — nenhuma policy de insert do cliente.
+drop policy if exists sensitive_logs_select on public.sensitive_data_access_logs;
+create policy sensitive_logs_select on public.sensitive_data_access_logs
+  for select to authenticated
+  using (auth.uid() is not null and (
+    actor_id = auth.uid()
+    or target_member_id = auth.uid()
+    or public.has_permission('members.view_access_logs')));
+
+-- Solicitações: própria pessoa, solicitante ou quem gerencia membros.
+drop policy if exists member_requests_select on public.member_data_requests;
+create policy member_requests_select on public.member_data_requests
+  for select to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid() or requested_by = auth.uid()
+    or public.has_permission('members.manage')));
+drop policy if exists member_requests_insert on public.member_data_requests;
+create policy member_requests_insert on public.member_data_requests
+  for insert to authenticated
+  with check (auth.uid() is not null and requested_by = auth.uid() and (
+    member_id = auth.uid()
+    or public.has_permission('members.manage')));
+drop policy if exists member_requests_update on public.member_data_requests;
+create policy member_requests_update on public.member_data_requests
+  for update to authenticated
+  using (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.manage')))
+  with check (auth.uid() is not null and (
+    member_id = auth.uid()
+    or public.has_permission('members.manage')));
+
+-- ---------------------------------------------------------------------------
+-- 8. Completude derivada para o diretório: SÓ percentual/status/categorias
+--    genéricas — nunca o conteúdo sensível. A view roda como dona (ignora a
+--    RLS das categorias de propósito, para o percentual ser correto para
+--    quem não acessa a categoria) e por isso filtra o chamador aqui dentro:
+--    membro ativo com view_directory ou a própria pessoa; sessão nula não
+--    recebe linha alguma. "Prefiro não informar"/"não sei" contam como
+--    respondido. Espelho de computeCompleteness (lib/members.ts).
+-- ---------------------------------------------------------------------------
+create or replace view public.member_directory_completeness as
+with base as (
+  select
+    p.id as member_id,
+    p.status,
+    p.created_at,
+    (p.display_name is not null and length(trim(p.display_name)) > 0) as has_display,
+    (pd.phone is not null) as has_phone,
+    (pd.contact_email is not null) as has_contact_email,
+    (pd.cpf is not null) as has_cpf,
+    (pd.rg is not null) as has_rg,
+    (hd.blood_type is not null) as has_blood,
+    (hd.allergy_status is not null) as has_allergy,
+    exists (
+      select 1 from public.member_emergency_contacts ec
+       where ec.member_id = p.id) as has_emergency,
+    exists (
+      select 1 from public.user_roles ur where ur.user_id = p.id) as has_role,
+    exists (
+      select 1 from public.subsystem_members sm where sm.user_id = p.id)
+      as has_subsystem,
+    (p.entry_date is not null or p.entry_season_id is not null
+      or p.entry_year is not null) as has_entry,
+    greatest(
+      coalesce(pd.updated_at, '-infinity'::timestamptz),
+      coalesce(hd.updated_at, '-infinity'::timestamptz),
+      coalesce(p.updated_at, '-infinity'::timestamptz)) as last_updated_at
+  from public.profiles p
+  left join public.member_personal_data pd on pd.member_id = p.id
+  left join public.member_health_data hd on hd.member_id = p.id
+),
+scored as (
+  select
+    *,
+    (has_display::int + has_phone::int + has_contact_email::int
+      + has_cpf::int + has_rg::int + has_blood::int + has_allergy::int
+      + has_emergency::int + has_role::int + has_subsystem::int
+      + has_entry::int) as done_count
+  from base
+)
+select
+  member_id as id,
+  member_id,
+  round(done_count * 100.0 / 11)::int as percent,
+  case
+    when status = 'pendente' then 'aguardando'
+    when done_count = 11
+      and last_updated_at >= now() - interval '365 days' then 'completo'
+    when last_updated_at < now() - interval '365 days'
+      and round(done_count * 100.0 / 11) >= 60 then 'atualizacao_necessaria'
+    else 'parcial'
+  end as status,
+  array_remove(array[
+    case when not has_display then 'identificação' end,
+    case when not (has_phone and has_contact_email) then 'contato' end,
+    case when not (has_cpf and has_rg) then 'documentos' end,
+    case when not (has_blood and has_allergy) then 'dados complementares' end,
+    case when not has_emergency then 'contato de emergência' end,
+    case when not (has_role and has_subsystem and has_entry)
+      then 'dados da equipe' end
+  ], null) as missing_categories,
+  nullif(last_updated_at, '-infinity'::timestamptz) as last_updated_at,
+  created_at
+from scored
+where auth.uid() is not null
+  and (member_id = auth.uid()
+    or public.has_permission('members.view_directory'));
+
+revoke all on public.member_directory_completeness from anon;
+grant select on public.member_directory_completeness to authenticated;
+
+comment on table public.member_health_data is
+  'Saúde autodeclarada (não validada clinicamente). RLS: própria pessoa ou '
+  'members.view/edit_health_data (Capitania/Orientador). Admin geral NÃO '
+  'acessa por ser administrador. LGPD: retenção/base legal a definir antes '
+  'de dado real.';
+comment on table public.sensitive_data_access_logs is
+  'Auditoria de acesso sensível: categoria/ação/finalidade, nunca o valor.';
+
+-- ===== 0013_cali.sql =====
+-- Calangoverso — 0013: CalangoGPT, assistente interno da CalangoTec Baja.
+-- "A inteligência por trás de cada conquista."
+-- ADITIVA: preserva todas as tabelas/registros existentes; nada é apagado.
+--
+-- REGRAS QUE ESTA MIGRATION CARREGA:
+-- * CalangoGPT ≤ acesso de quem pergunta: conversa/mensagem/rascunho/prévia são
+--   do DONO (owner_id = auth.uid()); Control Center lê agregados/auditoria,
+--   nunca conversa privada alheia. Sessão nula é negada explicitamente
+--   (auth.uid() is not null) — null nunca vira acesso.
+-- * Sensível de membro (CPF/RG/telefone/e-mail pessoal/sangue/alergias/
+--   emergência) NÃO tem tabela nem coluna aqui e nunca é indexado:
+--   ai_knowledge_chunks só guarda artigo/documento/comunicado autorizado,
+--   com a permissão exigida gravada no trecho e verificada na leitura.
+-- * Chave de provedor NÃO vive no banco: só em variável de ambiente do
+--   servidor. ai_settings guarda limites/retenção, nunca segredo.
+-- * Escrita do CalangoGPT passa por ai_action_runs (prévia → confirmação
+--   vinculada por hash → idempotência única → auditoria). A gravação no
+--   módulo dono continua sujeita à RLS daquele módulo.
+-- * pgvector: extensão criada se disponível; a coluna embedding é
+--   vector(1536) apenas como capacidade — dimensão/modelo reais dependem
+--   do provedor escolhido pela administração (ajustar antes de indexar
+--   em produção se o modelo tiver outra dimensão). Sem provedor, a busca
+--   textual funciona e embedding fica nulo.
+
+-- ---------------------------------------------------------------------------
+-- 1. Permissões ai.* + mapeamento de cargos (espelho de lib/permissions.ts)
+-- ---------------------------------------------------------------------------
+insert into public.permissions (slug, label) values
+  ('ai.use', 'Usar o CalangoGPT'),
+  ('ai.use_internal_tools', 'CalangoGPT consultar ferramentas internas'),
+  ('ai.use_external_search', 'CalangoGPT pesquisar fontes externas'),
+  ('ai.execute_actions', 'CalangoGPT executar ações com prévia/confirmação'),
+  ('ai.manage_knowledge', 'Gerenciar base indexada do CalangoGPT'),
+  ('ai.approve_memories', 'Aprovar memórias do CalangoGPT'),
+  ('ai.manage_models', 'Gerenciar provedores/modelos do CalangoGPT'),
+  ('ai.view_usage', 'Ver uso/custos do CalangoGPT'),
+  ('ai.manage_settings', 'Gerenciar configurações do CalangoGPT')
+on conflict (slug) do nothing;
+
+-- Todos os cargos ativos: usar + ferramentas internas (a ferramenta ainda
+-- verifica a permissão do módulo dono — trainee não lê financeiro).
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where p.slug in ('ai.use', 'ai.use_internal_tools')
+on conflict do nothing;
+
+-- Quem já escreve nos módulos pode executar ação com prévia/confirmação.
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug in ('administrador', 'capitania', 'gerente',
+                 'lider_subsistema', 'membro', 'piloto')
+  and p.slug = 'ai.execute_actions'
+on conflict do nothing;
+
+-- Liderança: pesquisa externa, base indexada e aprovação de memórias.
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug in ('administrador', 'capitania', 'gerente', 'lider_subsistema')
+  and p.slug in ('ai.use_external_search', 'ai.manage_knowledge',
+                 'ai.approve_memories')
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug in ('administrador', 'capitania', 'gerente')
+  and p.slug = 'ai.view_usage'
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r, public.permissions p
+where r.slug in ('administrador', 'capitania')
+  and p.slug in ('ai.manage_models', 'ai.manage_settings')
+on conflict do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 2. pgvector (capacidade; sem provedor, embedding fica nulo)
+-- ---------------------------------------------------------------------------
+create extension if not exists vector;
+
+-- ---------------------------------------------------------------------------
+-- 3. Tabelas ai_*
+-- ---------------------------------------------------------------------------
+create table if not exists public.ai_conversations (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles (id) on delete cascade,
+  title text not null,
+  specialty text not null default 'automatico',
+  context text not null default '[]',
+  is_archived boolean not null default false,
+  is_favorite boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ai_conversations_owner_idx
+  on public.ai_conversations (owner_id, updated_at desc);
+
+create table if not exists public.ai_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null
+    references public.ai_conversations (id) on delete cascade,
+  owner_id uuid not null references public.profiles (id) on delete cascade,
+  role text not null check (role in ('user', 'assistant', 'system')),
+  content text not null,
+  specialty text,
+  mode text check (mode in ('local', 'provedor')),
+  provider text,
+  model text,
+  citations text,
+  cards text,
+  tools_used text,
+  feedback text check (feedback in ('util', 'nao_util')),
+  created_at timestamptz not null default now()
+);
+create index if not exists ai_messages_conversation_idx
+  on public.ai_messages (conversation_id, created_at);
+
+create table if not exists public.ai_memories (
+  id uuid primary key default gen_random_uuid(),
+  scope text not null check (scope in
+    ('conversa', 'individual', 'subsistema', 'projeto', 'prototipo',
+     'institucional')),
+  scope_id uuid,
+  content text not null check (char_length(content) <= 1000),
+  status text not null default 'pendente' check (status in
+    ('pendente', 'aprovada', 'rejeitada', 'arquivada')),
+  origin text not null default 'manual',
+  owner_id uuid references public.profiles (id) on delete set null,
+  proposed_by uuid references public.profiles (id) on delete set null,
+  approved_by uuid references public.profiles (id) on delete set null,
+  valid_until timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ai_memories_scope_idx
+  on public.ai_memories (scope, scope_id, status);
+
+create table if not exists public.ai_action_runs (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles (id) on delete cascade,
+  conversation_id uuid
+    references public.ai_conversations (id) on delete set null,
+  tool text not null,
+  payload text not null,
+  confirmation_hash text not null,
+  idempotency_key text not null unique,
+  status text not null default 'previa' check (status in
+    ('previa', 'confirmada', 'executada', 'recusada', 'expirada', 'falhou')),
+  result text,
+  expires_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ai_action_runs_owner_idx
+  on public.ai_action_runs (owner_id, created_at desc);
+
+create table if not exists public.ai_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_id uuid references public.profiles (id) on delete set null,
+  action text not null,
+  tool text,
+  detail text,
+  created_at timestamptz not null default now()
+);
+create index if not exists ai_audit_logs_created_idx
+  on public.ai_audit_logs (created_at desc);
+
+create table if not exists public.ai_usage_records (
+  id uuid primary key default gen_random_uuid(),
+  actor_id uuid references public.profiles (id) on delete set null,
+  mode text not null check (mode in ('local', 'provedor')),
+  provider text,
+  model text,
+  input_tokens integer not null default 0 check (input_tokens >= 0),
+  output_tokens integer not null default 0 check (output_tokens >= 0),
+  estimated_cost_usd numeric,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.ai_knowledge_chunks (
+  id uuid primary key default gen_random_uuid(),
+  source_type text not null check (source_type in
+    ('artigo', 'documento', 'comunicado')),
+  source_id uuid not null,
+  title text not null,
+  section text,
+  version text,
+  content text not null,
+  required_permission text,
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  embedding vector(1536),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+  -- Sem unique por seção: um artigo gera vários trechos na mesma categoria.
+);
+create index if not exists ai_knowledge_chunks_source_idx
+  on public.ai_knowledge_chunks (source_type, source_id);
+-- Índice vetorial criado só quando houver embeddings reais (ivfflat exige
+-- dados para treinar); busca textual usa o índice abaixo.
+create index if not exists ai_knowledge_chunks_content_idx
+  on public.ai_knowledge_chunks
+  using gin (to_tsvector('portuguese', title || ' ' || content));
+
+create table if not exists public.ai_drafts (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles (id) on delete cascade,
+  kind text not null,
+  title text not null,
+  content text not null,
+  status text not null default 'rascunho' check (status in
+    ('rascunho', 'em_revisao', 'descartado')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.ai_settings (
+  id uuid primary key default gen_random_uuid(),
+  external_search_enabled boolean not null default false,
+  daily_message_limit integer not null default 200
+    check (daily_message_limit > 0),
+  monthly_budget_usd numeric,
+  retention_days integer not null default 365 check (retention_days > 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 4. RLS: dono/escopo, sessão nula negada
+-- ---------------------------------------------------------------------------
+alter table public.ai_conversations enable row level security;
+alter table public.ai_messages enable row level security;
+alter table public.ai_memories enable row level security;
+alter table public.ai_action_runs enable row level security;
+alter table public.ai_audit_logs enable row level security;
+alter table public.ai_usage_records enable row level security;
+alter table public.ai_knowledge_chunks enable row level security;
+alter table public.ai_drafts enable row level security;
+alter table public.ai_settings enable row level security;
+
+-- Conversa/mensagem/rascunho/prévia: só o dono, com ai.use.
+create policy ai_conversations_owner on public.ai_conversations
+  for all to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid()
+         and public.has_permission('ai.use'))
+  with check (auth.uid() is not null and owner_id = auth.uid()
+              and public.has_permission('ai.use'));
+
+create policy ai_messages_owner on public.ai_messages
+  for all to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid()
+         and public.has_permission('ai.use'))
+  with check (auth.uid() is not null and owner_id = auth.uid()
+              and public.has_permission('ai.use'));
+
+create policy ai_drafts_owner on public.ai_drafts
+  for all to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid()
+         and public.has_permission('ai.use'))
+  with check (auth.uid() is not null and owner_id = auth.uid()
+              and public.has_permission('ai.use'));
+
+create policy ai_action_runs_owner on public.ai_action_runs
+  for all to authenticated
+  using (auth.uid() is not null and owner_id = auth.uid()
+         and public.has_permission('ai.execute_actions'))
+  with check (auth.uid() is not null and owner_id = auth.uid()
+              and public.has_permission('ai.execute_actions'));
+
+-- Memória: individual/conversa só do dono; aprovada de escopo coletivo é
+-- legível por quem usa o CalangoGPT; aprovar exige ai.approve_memories (e a
+-- regra institucional Capitania/Admin é reforçada na aplicação).
+create policy ai_memories_select on public.ai_memories
+  for select to authenticated
+  using (
+    auth.uid() is not null and public.has_permission('ai.use') and (
+      owner_id = auth.uid()
+      or (status = 'aprovada' and scope in
+            ('subsistema', 'projeto', 'prototipo', 'institucional'))
+      or public.has_permission('ai.approve_memories')
+    ));
+create policy ai_memories_insert on public.ai_memories
+  for insert to authenticated
+  with check (
+    auth.uid() is not null and public.has_permission('ai.use')
+    and proposed_by = auth.uid() and status = 'pendente');
+create policy ai_memories_update on public.ai_memories
+  for update to authenticated
+  using (
+    auth.uid() is not null and (
+      owner_id = auth.uid()
+      or public.has_permission('ai.approve_memories')))
+  with check (
+    auth.uid() is not null and (
+      owner_id = auth.uid()
+      or public.has_permission('ai.approve_memories')));
+create policy ai_memories_delete on public.ai_memories
+  for delete to authenticated
+  using (
+    auth.uid() is not null and (
+      owner_id = auth.uid()
+      or public.has_permission('ai.approve_memories')));
+
+-- Auditoria/uso: ator grava o próprio evento; leitura agregada só com
+-- ai.view_usage. Sem update/delete pelo cliente.
+create policy ai_audit_insert on public.ai_audit_logs
+  for insert to authenticated
+  with check (auth.uid() is not null and actor_id = auth.uid()
+              and public.has_permission('ai.use'));
+create policy ai_audit_select on public.ai_audit_logs
+  for select to authenticated
+  using (auth.uid() is not null
+         and public.has_permission('ai.view_usage'));
+
+create policy ai_usage_insert on public.ai_usage_records
+  for insert to authenticated
+  with check (auth.uid() is not null and actor_id = auth.uid()
+              and public.has_permission('ai.use'));
+create policy ai_usage_select on public.ai_usage_records
+  for select to authenticated
+  using (auth.uid() is not null
+         and (actor_id = auth.uid()
+              or public.has_permission('ai.view_usage')));
+
+-- Trechos: leitura só com a permissão gravada no trecho (ou sem exigência
+-- e com ai.use); escrita só ai.manage_knowledge.
+create policy ai_chunks_select on public.ai_knowledge_chunks
+  for select to authenticated
+  using (
+    auth.uid() is not null and public.has_permission('ai.use') and (
+      required_permission is null
+      or public.has_permission(required_permission)));
+create policy ai_chunks_write on public.ai_knowledge_chunks
+  for all to authenticated
+  using (auth.uid() is not null
+         and public.has_permission('ai.manage_knowledge'))
+  with check (auth.uid() is not null
+              and public.has_permission('ai.manage_knowledge'));
+
+-- Settings: leitura por quem usa o CalangoGPT; escrita ai.manage_settings.
+create policy ai_settings_select on public.ai_settings
+  for select to authenticated
+  using (auth.uid() is not null and public.has_permission('ai.use'));
+create policy ai_settings_write on public.ai_settings
+  for all to authenticated
+  using (auth.uid() is not null
+         and public.has_permission('ai.manage_settings'))
+  with check (auth.uid() is not null
+              and public.has_permission('ai.manage_settings'));
+
+-- Linha única de configuração padrão (pesquisa externa desligada).
+insert into public.ai_settings (external_search_enabled)
+select false
+where not exists (select 1 from public.ai_settings);
+
+-- ---------------------------------------------------------------------------
+-- 5. Retenção configurável (função para agendar; não apaga sozinha aqui)
+-- ---------------------------------------------------------------------------
+create or replace function public.cali_apply_retention()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_days integer;
+  v_deleted integer := 0;
+  v_count integer;
+begin
+  select retention_days into v_days from public.ai_settings limit 1;
+  if v_days is null then
+    return 0;
+  end if;
+  delete from public.ai_conversations
+   where updated_at < now() - make_interval(days => v_days);
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted + v_count;
+  delete from public.ai_audit_logs
+   where created_at < now() - make_interval(days => v_days);
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted + v_count;
+  return v_deleted;
+end;
+$$;
+revoke execute on function public.cali_apply_retention() from anon, authenticated;
+-- Agendamento sugerido (pg_cron, se habilitado pela equipe):
+-- select cron.schedule('cali-retencao', '0 4 * * *',
+--                      $$select public.cali_apply_retention()$$);

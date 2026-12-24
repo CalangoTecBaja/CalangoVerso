@@ -1,0 +1,387 @@
+// Exercita a lógica pura de Membros (lib/members.ts + lib/permissions.ts +
+// seed demo + migration 0012): CPF, telefone, completude sem penalizar
+// "prefiro não informar", organograma, importação com duplicidade,
+// exportação padrão sem sensível e saúde isolada do administrador.
+// Sem navegador e sem Supabase. Uso: npm run test:members
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = mkdtempSync(join(tmpdir(), 'members-test-'));
+
+async function loadTs(relPath, outName) {
+  const source = readFileSync(join(root, relPath), 'utf8')
+    .replaceAll("from './types'", "from './types.mjs'");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  const out = join(tmp, outName);
+  writeFileSync(out, outputText);
+  return import(pathToFileURL(out).href);
+}
+
+await loadTs('lib/types.ts', 'types.mjs');
+const members = await loadTs('lib/members.ts', 'members.mjs');
+const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
+const demo = await loadTs('lib/demo-data.ts', 'demo-data.mjs');
+const {
+  isValidCpf, normalizeCpf, formatCpf, maskCpf, normalizePhoneBR,
+  isValidPhoneBR, formatPhoneBR, computeCompleteness, buildOrgChart,
+  filterMembers, directorySearchText, validateImportRows, buildExport,
+  DEFAULT_EXPORT_KEYS, EXPORT_FIELDS, canAccessCategory,
+  sanitizeSelfMemberPatch, verificationCode, emergencyCardData,
+  allergyLabel, parseCsv, importTemplateCsv, memberStats,
+} = members;
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+const data = demo.buildDemoData();
+const byId = (id) => data.members.find((m) => m.id === id);
+const personalOf = (m) => data.member_personal_data.find((x) => x.member_id === m.id);
+const healthOf = (m) => data.member_health_data.find((x) => x.member_id === m.id);
+const emergencyOf = (m) => data.member_emergency_contacts.filter((x) => x.member_id === m.id);
+
+// --- CPF -------------------------------------------------------------------
+check('CPF válido (fictício sequencial) passa nos dígitos verificadores', () => {
+  assert.equal(isValidCpf('000.000.001-91'), true);
+  assert.equal(isValidCpf('00000000272'), true);
+  assert.equal(normalizeCpf('000.000.001-91'), '00000000191');
+  assert.equal(formatCpf('00000000191'), '000.000.001-91');
+});
+check('CPF inválido é rejeitado (dígito errado, repetido, curto)', () => {
+  assert.equal(isValidCpf('000.000.001-92'), false);
+  assert.equal(isValidCpf('111.111.111-11'), false);
+  assert.equal(isValidCpf('123'), false);
+  assert.equal(isValidCpf(''), false);
+});
+check('máscara de CPF mostra só os verificadores', () => {
+  assert.equal(maskCpf('00000000191'), '***.***.***-91');
+  assert.ok(!maskCpf('00000000191').includes('000.000'));
+});
+
+// --- Telefone --------------------------------------------------------------
+check('telefone BR normaliza com +55 (celular e fixo)', () => {
+  assert.equal(normalizePhoneBR('(71) 90000-0001'), '+5571900000001');
+  assert.equal(normalizePhoneBR('+55 71 90000-0001'), '+5571900000001');
+  assert.equal(normalizePhoneBR('71 3333-4444'), '+557133334444');
+  assert.equal(formatPhoneBR('+5571900000001'), '+55 (71) 90000-0001');
+});
+check('telefone inválido é rejeitado', () => {
+  assert.equal(isValidPhoneBR('90000-0001'), false); // sem DDD
+  assert.equal(isValidPhoneBR('(71) 80000-0001'), false); // celular sem 9
+  assert.equal(isValidPhoneBR('(01) 90000-0001'), false); // DDD inválido
+  assert.equal(normalizePhoneBR('abc'), null);
+});
+
+// --- Completude ------------------------------------------------------------
+check('completude: cadastro cheio = completo 100%', () => {
+  const m = byId('m-capitania');
+  const detail = computeCompleteness(m, personalOf(m), healthOf(m), emergencyOf(m).length);
+  assert.equal(detail.percent, 100);
+  assert.equal(detail.status, 'completo');
+  assert.deepEqual(detail.pending_fields, []);
+});
+check('completude: "prefiro não informar" e "não sei" não penalizam', () => {
+  const m = byId('m-gerente'); // sangue prefiro_nao_informar
+  const detail = computeCompleteness(m, personalOf(m), healthOf(m), emergencyOf(m).length);
+  assert.equal(detail.percent, 100);
+  assert.equal(detail.status, 'completo');
+  const piloto = byId('m-piloto'); // alergia prefere_nao_informar
+  const d2 = computeCompleteness(piloto, personalOf(piloto), healthOf(piloto), 1);
+  assert.equal(d2.percent, 100);
+  const membro = byId('m-membro'); // sangue nao_sei + alergia nao_sabe, sem RG
+  const d3 = computeCompleteness(membro, personalOf(membro), healthOf(membro), 1);
+  assert.ok(!d3.pending_fields.includes('Tipo sanguíneo'));
+  assert.ok(!d3.pending_fields.includes('Alergias'));
+  assert.ok(d3.pending_fields.includes('RG'));
+  assert.equal(d3.status, 'parcial');
+});
+check('completude: pendente = aguardando; antigo = atualização necessária', () => {
+  const pendente = byId('m-pendente');
+  assert.equal(computeCompleteness(pendente, undefined, undefined, 0).status, 'aguardando');
+  const m = byId('m-capitania');
+  const old = { ...personalOf(m), updated_at: '2020-01-01T00:00:00Z' };
+  const oldHealth = { ...healthOf(m), updated_at: '2020-01-01T00:00:00Z' };
+  const oldMember = { ...m, updated_at: '2020-01-01T00:00:00Z' };
+  const detail = computeCompleteness(oldMember, old, oldHealth, 1);
+  assert.equal(detail.status, 'atualizacao_necessaria');
+});
+check('completude: categoria faltante é genérica, sem revelar saúde', () => {
+  const trainee = byId('m-trainee');
+  const detail = computeCompleteness(trainee, undefined, undefined, 0);
+  assert.ok(detail.missing_categories.includes('dados complementares'));
+  assert.ok(!detail.missing_categories.join(' ').match(/sangue|alergia|\bcpf\b|\brg\b/i));
+});
+check('alergia "não sabe" nunca vira ausência', () => {
+  assert.equal(allergyLabel(healthOf(byId('m-membro'))), 'Não sabe');
+  assert.match(allergyLabel(healthOf(byId('m-lider'))), /Possui/);
+  assert.equal(allergyLabel(undefined), 'Não informado');
+});
+
+// --- Diretório: busca/filtros sem sensível ---------------------------------
+check('busca do diretório nunca indexa CPF/RG/saúde/emergência/telefone', () => {
+  const m = byId('m-lider');
+  const text = directorySearchText(m, data.subsystems, false);
+  for (const secret of ['00000000353', 'DEMO-0003', '9000000003', 'poeira', 'a-']) {
+    assert.ok(!text.includes(secret.toLowerCase()), `vazou: ${secret}`);
+  }
+  assert.ok(text.includes('líder demo'));
+  assert.ok(!text.includes(m.email)); // e-mail só autorizado
+  assert.ok(directorySearchText(m, data.subsystems, true).includes(m.email));
+});
+check('filtros combináveis do diretório', () => {
+  const ctx = {
+    subsystems: data.subsystems,
+    canSeeEmail: () => false,
+    completenessOf: (m) => computeCompleteness(
+      m, personalOf(m), healthOf(m), emergencyOf(m).length).status,
+  };
+  const base = {
+    query: '', subsystemId: '', role: '', situation: '', entrySeasonId: '',
+    leadership: '', trainee: '', completeness: '',
+  };
+  assert.equal(filterMembers(data.members, { ...base, trainee: 'trainees' }, ctx).length, 1);
+  assert.equal(filterMembers(data.members, { ...base, situation: 'pendente' }, ctx).length, 1);
+  assert.ok(filterMembers(data.members, { ...base, leadership: 'liderancas' }, ctx)
+    .every((m) => members.isLeadership(m)));
+  assert.equal(filterMembers(data.members,
+    { ...base, subsystemId: 'sub-estrutura' }, ctx)[0].id, 'm-lider');
+  assert.equal(filterMembers(data.members,
+    { ...base, query: 'estrutura' }, ctx).length, 1);
+  assert.equal(filterMembers(data.members,
+    { ...base, completeness: 'aguardando' }, ctx).length, 1);
+});
+check('indicadores derivados do seed demo', () => {
+  const stats = memberStats(data.members, data.subsystems);
+  assert.deepEqual(stats, {
+    total: 10, ativos: 8, inativos: 1, trainees: 1,
+    liderancas: 4, subsistemas: 7, pendentes: 1,
+  });
+});
+
+// --- Organograma -----------------------------------------------------------
+check('organograma monta capitania/gerentes/subsistemas/orientadores', () => {
+  const org = buildOrgChart(data.members, data.subsystems);
+  const labels = org.children.map((n) => n.label);
+  assert.deepEqual(labels,
+    ['Capitania', 'Gerentes', 'Subsistemas', 'Orientadores']);
+  const subs = org.children.find((n) => n.id === 'subsistemas');
+  assert.equal(subs.children.length, 7);
+  const estrutura = subs.children.find((n) => n.subsystemId === 'sub-estrutura');
+  assert.equal(estrutura.children[0].memberId, 'm-lider'); // líder primeiro
+  assert.match(estrutura.children[0].roleLabel, /Líder/);
+  const eletronica = subs.children.find((n) => n.subsystemId === 'sub-eletronica');
+  assert.match(eletronica.children[0].roleLabel, /trainee/);
+  // Pendente/arquivado não entram na estrutura ativa.
+  const allIds = JSON.stringify(org);
+  assert.ok(!allIds.includes('m-pendente'));
+  assert.ok(!allIds.includes('m-arquivado'));
+  // Nada sensível no organograma.
+  assert.ok(!/cpf|00000000|poeira/i.test(allIds));
+});
+
+// --- Permissões: saúde isolada ---------------------------------------------
+const permsOf = (...roles) =>
+  perms.memberPermissions({ status: 'ativo', roles });
+check('administrador NÃO tem saúde/emergência/pessoal/exportação sensível', () => {
+  const admin = permsOf('administrador');
+  for (const p of [
+    'members.view_health_data', 'members.edit_health_data',
+    'members.view_emergency_contacts', 'members.edit_emergency_contacts',
+    'members.view_personal_data', 'members.edit_personal_data',
+    'members.export_sensitive_data',
+  ]) assert.equal(admin.has(p), false, p);
+  assert.equal(admin.has('members.manage'), true);
+  assert.equal(admin.has('members.view_access_logs'), true);
+  assert.equal(admin.has('members.view_directory'), true);
+});
+check('capitania é a guardiã; orientador só consulta saúde/emergência', () => {
+  const cap = permsOf('capitania');
+  assert.equal(cap.has('members.view_health_data'), true);
+  assert.equal(cap.has('members.edit_health_data'), true);
+  assert.equal(cap.has('members.export_sensitive_data'), true);
+  assert.equal(cap.has('admin.access'), false);
+  const ori = permsOf('orientador');
+  assert.equal(ori.has('members.view_health_data'), true);
+  assert.equal(ori.has('members.view_emergency_contacts'), true);
+  assert.equal(ori.has('members.edit_health_data'), false);
+  assert.equal(ori.has('members.export_sensitive_data'), false);
+  const gerente = permsOf('gerente');
+  assert.equal(gerente.has('members.edit_personal_data'), true);
+  assert.equal(gerente.has('members.view_health_data'), false);
+  for (const role of ['lider_subsistema', 'membro', 'piloto', 'conselheiro', 'trainee']) {
+    const p = permsOf(role);
+    assert.equal(p.has('members.view_directory'), true, role);
+    assert.equal(p.has('members.view_health_data'), false, role);
+    assert.equal(p.has('members.view_personal_data'), false, role);
+  }
+});
+check('acesso por categoria: própria pessoa sempre; terceiro só com permissão', () => {
+  const membro = permsOf('membro');
+  assert.equal(canAccessCategory(membro, 'saude', true, 'edit'), true);
+  assert.equal(canAccessCategory(membro, 'saude', false, 'view'), false);
+  const admin = permsOf('administrador');
+  assert.equal(canAccessCategory(admin, 'emergencia', false, 'view'), false);
+  const cap = permsOf('capitania');
+  assert.equal(canAccessCategory(cap, 'emergencia', false, 'edit'), true);
+});
+check('autocadastro não eleva privilégio (patch sanitizado)', () => {
+  const patch = sanitizeSelfMemberPatch({
+    display_name: 'Novo nome', roles: ['administrador'],
+    subsystem_ids: ['sub-gestao'], status: 'ativo', email: 'x@y.com',
+    primary_subsystem_id: 'sub-gestao', entry_date: '2020-01-01',
+  });
+  assert.deepEqual(patch, { display_name: 'Novo nome' });
+  assert.deepEqual(sanitizeSelfMemberPatch({ status: 'arquivado' }),
+    { status: 'arquivado' }); // desativar a própria conta continua possível
+});
+
+// --- Importação ------------------------------------------------------------
+const importCtx = (canEdit) => ({
+  existingEmails: new Set(data.members.map((m) => m.email.toLowerCase())),
+  existingCpfs: new Set(data.member_personal_data.map((x) => x.cpf).filter(Boolean)),
+  subsystems: data.subsystems,
+  seasons: data.seasons,
+  canEditCategory: canEdit,
+});
+check('importação: linha válida passa; duplicidades são puladas, não sobrescritas', () => {
+  const rows = [
+    { nome_completo: 'Nova Pessoa [DEMO]', email_autenticacao: 'nova@demo.calangoverso', cargos: 'membro', subsistema_principal: 'Freios' },
+    { nome_completo: 'Duplicada E-mail', email_autenticacao: 'membro@demo.calangoverso' },
+    { nome_completo: 'Duplicada CPF', email_autenticacao: 'outra@demo.calangoverso', cpf: '000.000.001-91' },
+    { nome_completo: 'Repetida no arquivo', email_autenticacao: 'nova@demo.calangoverso' },
+  ];
+  const result = validateImportRows(rows, importCtx(() => true));
+  assert.deepEqual(result[0].errors, []);
+  assert.equal(result[0].duplicate, null);
+  assert.match(result[1].duplicate, /E-mail já cadastrado/);
+  assert.match(result[2].duplicate, /CPF já cadastrado/);
+  assert.match(result[3].duplicate, /repetido no arquivo/);
+});
+check('importação: inconsistências viram erro da linha', () => {
+  const rows = [{
+    nome_completo: '', email_autenticacao: 'invalido', cpf: '000.000.001-92',
+    telefone: '123', tipo_sanguineo: 'X+', alergias_status: 'possui',
+    cargos: 'chefao', subsistema_principal: 'Nárnia', situacao: 'voando',
+  }];
+  const [row] = validateImportRows(rows, importCtx(() => true));
+  assert.ok(row.errors.length >= 7, row.errors.join(' | '));
+});
+check('importação: sensível sem permissão da categoria é erro explícito', () => {
+  const rows = [{
+    nome_completo: 'Pessoa [DEMO]', email_autenticacao: 'p@demo.calangoverso',
+    tipo_sanguineo: 'O+', cpf: '000.000.006-04',
+  }];
+  const [row] = validateImportRows(rows, importCtx(() => false));
+  assert.ok(row.errors.some((e) => e.includes('Tipo sanguíneo')));
+  assert.ok(row.errors.some((e) => e.includes('CPF')));
+  const [ok] = validateImportRows(rows, importCtx(() => true));
+  assert.deepEqual(ok.errors, []);
+});
+check('modelo de importação e parser CSV (aspas, ; e ,)', () => {
+  const template = importTemplateCsv(true);
+  assert.match(template, /nome_completo/);
+  assert.match(template, /tipo_sanguineo/);
+  assert.ok(!importTemplateCsv(false).includes('tipo_sanguineo'));
+  assert.deepEqual(parseCsv('a;b\n"x;y";2'), [['a', 'b'], ['x;y', '2']]);
+  assert.deepEqual(parseCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+});
+
+// --- Exportação ------------------------------------------------------------
+const exportCtx = (canSensitive) => ({
+  subsystems: data.subsystems,
+  seasons: data.seasons,
+  personalOf, healthOf, emergencyOf,
+  completenessOf: (m) => computeCompleteness(
+    m, personalOf(m), healthOf(m), emergencyOf(m).length).status,
+  canExportSensitive: canSensitive,
+});
+check('exportação padrão NÃO contém campo nem valor sensível', () => {
+  const { csv, fields, omitted } = buildExport(
+    data.members, DEFAULT_EXPORT_KEYS, exportCtx(false));
+  assert.equal(omitted.length, 0);
+  assert.ok(fields.every((f) => !f.sensitive));
+  for (const secret of ['00000000191', '000.000.001-91', 'DEMO-0001',
+    '90000-0001', 'poeira', 'contato@demo']) {
+    assert.ok(!csv.includes(secret), `vazou na exportação: ${secret}`);
+  }
+  assert.match(csv, /Capitania Demo/);
+});
+check('exportação sensível sem permissão omite e reporta; com permissão inclui', () => {
+  const keys = [...DEFAULT_EXPORT_KEYS, 'cpf', 'tipo_sanguineo', 'emergencia'];
+  const denied = buildExport(data.members, keys, exportCtx(false));
+  assert.deepEqual(denied.omitted.map((f) => f.key),
+    ['cpf', 'tipo_sanguineo', 'emergencia']);
+  assert.ok(!denied.csv.includes('000.000.001-91'));
+  const allowed = buildExport(data.members, keys, exportCtx(true));
+  assert.equal(allowed.omitted.length, 0);
+  assert.ok(allowed.csv.includes('000.000.001-91'));
+  assert.ok(EXPORT_FIELDS.filter((f) => f.sensitive).length >= 8);
+});
+
+// --- Carteirinha / emergência ----------------------------------------------
+check('código de verificação da carteirinha não carrega dado sensível', () => {
+  const code = verificationCode('m-lider', 'Temporada atual');
+  assert.match(code, /^CT-[A-Z0-9]{3}-[A-Z0-9]{3}$/);
+  assert.equal(code, verificationCode('m-lider', 'Temporada atual'));
+  assert.notEqual(code, verificationCode('m-membro', 'Temporada atual'));
+});
+check('modo emergência expõe só o necessário', () => {
+  const m = byId('m-lider');
+  const card = emergencyCardData(m, healthOf(m), emergencyOf(m));
+  assert.deepEqual(Object.keys(card).sort(), [
+    'allergies', 'blood_note', 'blood_type', 'emergency_contact',
+    'last_updated_at', 'name', 'photo_url',
+  ]);
+  assert.equal(card.blood_type, 'A−');
+  assert.match(card.allergies, /Poeira/);
+  assert.equal(card.emergency_contact.phone, '+5571900000103');
+  assert.ok(!JSON.stringify(card).includes('00000000353')); // sem CPF
+});
+
+// --- Seed demo + migration ---------------------------------------------------
+check('seed demo: categorias separadas, fictícias e marcadas', () => {
+  assert.ok(data.member_personal_data.length >= 5);
+  for (const p of data.member_personal_data) {
+    if (p.cpf) assert.ok(p.cpf.startsWith('00000000'), p.cpf);
+    if (p.phone) assert.match(p.phone, /^\+55719000000/);
+  }
+  const allergyStates = new Set(data.member_health_data.map((h) => h.allergy_status));
+  assert.deepEqual([...allergyStates].sort(), [
+    'nao_possui_conhecidas', 'nao_sabe', 'possui', 'prefere_nao_informar',
+  ]);
+  assert.ok(data.sensitive_access_logs.every((l) => !('value' in l)));
+});
+check('migration 0012: tabelas, RLS por categoria e admin sem saúde', () => {
+  const sql = readFileSync(
+    join(root, 'supabase/migrations/0012_membros.sql'), 'utf8');
+  for (const table of [
+    'member_personal_data', 'member_health_data', 'member_emergency_contacts',
+    'member_history', 'sensitive_data_access_logs', 'member_data_requests',
+  ]) {
+    assert.match(sql, new RegExp(`create table if not exists public\\.${table}`), table);
+    assert.match(sql, new RegExp(`alter table public\\.${table} enable row level security`), table);
+  }
+  for (const perm of [
+    'members.view_directory', 'members.view_personal_data',
+    'members.edit_personal_data', 'members.view_health_data',
+    'members.edit_health_data', 'members.view_emergency_contacts',
+    'members.edit_emergency_contacts', 'members.export_sensitive_data',
+    'members.view_access_logs',
+  ]) assert.ok(sql.includes(`'${perm}'`), perm);
+  // Sessão nula negada explicitamente nas políticas sensíveis.
+  assert.ok((sql.match(/auth\.uid\(\) is not null/g) ?? []).length >= 12);
+  // Admin explicitamente removido das categorias sensíveis.
+  assert.match(sql, /delete from public\.role_permissions[\s\S]*administrador[\s\S]*members\.export_sensitive_data/);
+  // Log sem coluna de valor; view de completude sem conteúdo sensível.
+  assert.ok(!/sensitive_data_access_logs \([^)]*\bvalue\b/.test(sql));
+  assert.match(sql, /create or replace view public\.member_directory_completeness/);
+  assert.match(sql, /revoke all on public\.member_directory_completeness from anon/);
+});
+
+console.log(`\n${passed} testes de membros passaram.`);

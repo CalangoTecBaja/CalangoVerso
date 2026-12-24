@@ -1,0 +1,119 @@
+'use client';
+
+// Markdown seguro do CalangoGPT: renderiza só os blocos de parseMarkdownSafe
+// (lib/cali.ts) com elementos próprios. HTML/JS do modelo nunca vira DOM;
+// link só interno (começando com /) ou https explícito com rel seguro.
+
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { parseMarkdownSafe } from '@/lib/cali';
+
+function inline(text: string, keyPrefix: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let i = 0;
+  while ((match = re.exec(text)) !== null) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    const token = match[0];
+    const key = `${keyPrefix}-${i++}`;
+    if (token.startsWith('**')) {
+      parts.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('`')) {
+      parts.push(
+        <code key={key} className="rounded bg-neutral-200 px-1 py-0.5 text-[0.85em] dark:bg-carbon-800">
+          {token.slice(1, -1)}
+        </code>,
+      );
+    } else {
+      const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const href = link?.[2] ?? '';
+      if (link && href.startsWith('/')) {
+        parts.push(
+          <Link key={key} href={href} className="font-semibold text-yellow-800 underline dark:text-calango">
+            {link[1]}
+          </Link>,
+        );
+      } else if (link && /^https:\/\//.test(href)) {
+        parts.push(
+          <a key={key} href={href} target="_blank" rel="noreferrer noopener"
+            className="font-semibold text-yellow-800 underline dark:text-calango">
+            {link[1]}
+          </a>,
+        );
+      } else {
+        parts.push(token);
+      }
+    }
+    last = match.index + token.length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+export function CaliMarkdown({ text }: { text: string }) {
+  const blocks = parseMarkdownSafe(text);
+  return (
+    <div className="space-y-2.5 text-sm leading-relaxed">
+      {blocks.map((block, i) => {
+        const key = `b-${i}`;
+        switch (block.type) {
+          case 'heading': {
+            const cls = block.level <= 2
+              ? 'font-display text-lg font-bold uppercase tracking-wide'
+              : 'font-bold';
+            return <p key={key} className={cls}>{inline(block.text, key)}</p>;
+          }
+          case 'list': {
+            const Tag = block.ordered ? 'ol' : 'ul';
+            return (
+              <Tag key={key} className={block.ordered ? 'list-decimal space-y-1 pl-5' : 'list-disc space-y-1 pl-5'}>
+                {block.items.map((item, j) => (
+                  <li key={`${key}-${j}`}>{inline(item, `${key}-${j}`)}</li>
+                ))}
+              </Tag>
+            );
+          }
+          case 'quote':
+            return (
+              <blockquote key={key} className="border-l-4 border-calango bg-calango/10 px-3 py-2 text-neutral-700 dark:text-neutral-200">
+                {inline(block.text, key)}
+              </blockquote>
+            );
+          case 'code':
+            return (
+              <pre key={key} className="overflow-x-auto rounded-lg bg-carbon-900 p-3 text-xs text-neutral-100">
+                <code>{block.text}</code>
+              </pre>
+            );
+          case 'table':
+            return (
+              <div key={key} className="overflow-x-auto">
+                <table className="w-full min-w-[420px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-neutral-300 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
+                      {block.headers.map((h, j) => (
+                        <th key={j} className="py-1.5 pr-3">{inline(h, `${key}-h${j}`)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, r) => (
+                      <tr key={r} className="border-b border-neutral-200 dark:border-carbon-800">
+                        {row.map((cell, c) => (
+                          <td key={c} className="py-1.5 pr-3">{inline(cell, `${key}-${r}-${c}`)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          default:
+            return <p key={key}>{inline(block.text, key)}</p>;
+        }
+      })}
+    </div>
+  );
+}

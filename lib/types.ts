@@ -1,0 +1,804 @@
+// Tipos centrais do Calangoverso. Os campos usam snake_case de propósito: são os
+// mesmos nomes das colunas do Postgres (supabase/migrations), o que permite ao
+// modo Supabase ler/escrever nas tabelas sem camada de tradução.
+
+export type RoleSlug =
+  | 'administrador'
+  | 'capitania'
+  | 'gerente'
+  | 'lider_subsistema'
+  | 'membro'
+  | 'piloto'
+  | 'orientador'
+  | 'conselheiro'
+  | 'trainee';
+
+export const ROLE_LABELS: Record<RoleSlug, string> = {
+  administrador: 'Administrador',
+  capitania: 'Capitania',
+  gerente: 'Gerente',
+  lider_subsistema: 'Líder de subsistema',
+  membro: 'Membro',
+  piloto: 'Piloto',
+  orientador: 'Orientador',
+  conselheiro: 'Conselheiro',
+  trainee: 'Trainee',
+};
+
+export type Permission =
+  | 'dashboard.view'
+  | 'announcements.view' | 'announcements.manage'
+  | 'calendar.view' | 'calendar.manage'
+  | 'prototypes.view' | 'prototypes.manage'
+  | 'subsystems.view' | 'subsystems.manage'
+  | 'projects.view' | 'projects.manage' | 'tasks.manage'
+  | 'engineering.view' | 'engineering.manage'
+  | 'quality.view' | 'quality.manage'
+  | 'workshop.view' | 'workshop.manage'
+  | 'inventory.view' | 'inventory.move' | 'inventory.manage' | 'inventory.adjust'
+  | 'tools.view' | 'tools.manage'
+  | 'purchases.view' | 'purchases.request' | 'purchases.approve'
+  | 'finance.view' | 'finance.manage'
+  | 'sponsors.view' | 'sponsors.manage'
+  | 'members.view' | 'members.manage'
+  // Membros (migration 0012): permissões granulares por categoria de dado.
+  // Saúde/emergência NÃO derivam de admin.access — ver lib/permissions.ts.
+  | 'members.view_directory' | 'members.view_personal_data'
+  | 'members.edit_personal_data' | 'members.view_health_data'
+  | 'members.edit_health_data' | 'members.view_emergency_contacts'
+  | 'members.edit_emergency_contacts' | 'members.export_sensitive_data'
+  | 'members.view_access_logs'
+  | 'drivers.view' | 'drivers.manage'
+  | 'recruitment.view' | 'recruitment.manage'
+  | 'competitions.view' | 'competitions.manage'
+  | 'knowledge.view' | 'knowledge.manage'
+  | 'reports.view'
+  | 'settings.manage'
+  | 'admin.access'
+  // CalangoGPT (migration 0013): assistente interno. Especialidade NUNCA amplia
+  // acesso — cada ferramenta verifica também a permissão do módulo dono
+  // (finance.view, drivers.view etc.). Ver lib/permissions.ts e lib/cali.ts.
+  | 'ai.use' | 'ai.use_internal_tools' | 'ai.use_external_search'
+  | 'ai.execute_actions' | 'ai.manage_knowledge' | 'ai.approve_memories'
+  | 'ai.manage_models' | 'ai.view_usage' | 'ai.manage_settings';
+
+export interface Member {
+  id: string;
+  full_name: string;
+  /** Nome de exibição no diretório/cards/carteirinha (migration 0012). */
+  display_name?: string;
+  /** Foto (URL ou data URL no demo); sem foto, a UI usa as iniciais. */
+  photo_url?: string;
+  /** E-mail de AUTENTICAÇÃO (login). E-mail de contato vive em
+   *  member_personal_data e nunca aparece no diretório sem permissão. */
+  email: string;
+  roles: RoleSlug[];
+  subsystem_ids: string[];
+  /** Subsistema principal (destaque no card/organograma); os demais de
+   *  subsystem_ids são adicionais. */
+  primary_subsystem_id?: string;
+  status: 'ativo' | 'pendente' | 'arquivado';
+  course?: string;
+  entry_year?: number;
+  /** Data de ingresso na equipe (migration 0012). */
+  entry_date?: string;
+  /** Temporada de ingresso (seasons.id). */
+  entry_season_id?: string;
+  /** Competências declaradas (texto livre, sem dado sensível). */
+  skills?: string[];
+  phone?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Membros — dados por categoria (migration 0012, lib/members.ts).
+// PRIVACIDADE: CPF/RG/saúde/emergência NUNCA entram em diretório, cards,
+// tabela, busca global, notificações ou logs de acesso (o log guarda só
+// categoria/ação/finalidade, nunca o valor). Cada categoria tem permissão
+// própria verificada por RLS; a própria pessoa sempre acessa os seus dados.
+// ---------------------------------------------------------------------------
+
+/** Tipo sanguíneo AUTODECLARADO (não validado clinicamente). */
+export type BloodType =
+  | 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-'
+  | 'nao_sei' | 'prefiro_nao_informar';
+
+/** Alergias: "não sabe" NUNCA vira "não possui" — são estados distintos. */
+export type AllergyStatus =
+  | 'possui' | 'nao_possui_conhecidas' | 'nao_sabe' | 'prefere_nao_informar';
+
+export interface MemberPersonalData {
+  id: string;
+  member_id: string;
+  rg?: string;
+  rg_issuer?: string;
+  rg_uf?: string;
+  /** CPF normalizado: só os 11 dígitos (máscara é só exibição). */
+  cpf?: string;
+  /** Telefone de contato normalizado (+55DDD9XXXXXXXX). */
+  phone?: string;
+  /** E-mail de contato, distinto do e-mail de autenticação. */
+  contact_email?: string;
+  updated_at?: string;
+  updated_by?: string;
+  created_at: string;
+}
+
+export interface MemberHealthData {
+  id: string;
+  member_id: string;
+  blood_type?: BloodType;
+  allergy_status?: AllergyStatus;
+  /** Obrigatória só quando allergy_status = 'possui'; proibida nos demais. */
+  allergy_description?: string;
+  updated_at?: string;
+  updated_by?: string;
+  created_at: string;
+}
+
+export interface MemberEmergencyContact {
+  id: string;
+  member_id: string;
+  name: string;
+  phone: string;
+  relationship: string;
+  is_primary: boolean;
+  sort_order: number;
+  updated_at?: string;
+  created_at: string;
+}
+
+export type MemberHistoryEventType =
+  | 'ingresso' | 'cargo' | 'subsistema' | 'situacao' | 'cadastro' | 'projeto'
+  | 'competicao' | 'treinamento' | 'contribuicao';
+
+/** Histórico institucional do membro (sem nenhum dado sensível no detail). */
+export interface MemberHistoryEvent {
+  id: string;
+  member_id: string;
+  event_type: MemberHistoryEventType;
+  detail: string;
+  actor_id?: string;
+  created_at: string;
+}
+
+export type SensitiveCategory =
+  | 'dados_pessoais' | 'saude' | 'emergencia' | 'exportacao';
+
+export type SensitiveAction =
+  | 'consulta' | 'revelacao' | 'criacao' | 'alteracao' | 'exclusao'
+  | 'exportacao' | 'modo_emergencia';
+
+/** Auditoria de acesso a dado sensível: categoria/ação/finalidade — o VALOR
+ *  acessado nunca é gravado aqui. */
+export interface SensitiveAccessLog {
+  id: string;
+  actor_id?: string;
+  target_member_id?: string;
+  category: SensitiveCategory;
+  action: SensitiveAction;
+  purpose?: string;
+  created_at: string;
+}
+
+/** Solicitação de atualização/correção/exclusão de cadastro (LGPD). */
+export interface MemberDataRequest {
+  id: string;
+  member_id: string;
+  requested_by?: string;
+  kind: 'atualizacao' | 'correcao' | 'exclusao';
+  message?: string;
+  status: 'aberta' | 'atendida' | 'recusada';
+  created_at: string;
+  updated_at?: string;
+}
+
+export type CompletenessStatus =
+  | 'completo' | 'parcial' | 'atualizacao_necessaria' | 'aguardando';
+
+/** Completude derivada (view no Supabase; lib/members.ts no demo). Só
+ *  percentual/status/categorias genéricas — nunca revela dado de saúde. */
+export interface MemberCompleteness {
+  id: string; // = member_id
+  member_id: string;
+  percent: number;
+  status: CompletenessStatus;
+  missing_categories: string[];
+  last_updated_at?: string;
+  created_at: string;
+}
+
+export interface Season { id: string; name: string; year: number; is_current: boolean }
+
+export interface Prototype {
+  id: string; name: string; season_id?: string; status: string;
+  description?: string; started_at?: string; created_at: string;
+}
+
+export interface Subsystem {
+  id: string; name: string; slug: string; description?: string;
+  leader_id?: string; color?: string; sort_order: number; is_active: boolean;
+}
+
+export interface Project {
+  id: string; name: string; description?: string | null;
+  subsystem_id?: string | null; prototype_id?: string | null;
+  /**
+   * Status GRAVADO: só 'Pausado' e 'Arquivado' são decisões manuais que
+   * vencem a derivação. Os demais valores legados ('Planejado',
+   * 'Em andamento'...) são ignorados na exibição — o status mostrado é
+   * DERIVADO das tarefas (lib/projects.ts, derivedProjectStatus).
+   */
+  status: string; owner_id?: string | null;
+  starts_at?: string | null; ends_at?: string | null;
+  /** Preenchido ao arquivar (migration 0009); arquivar não apaga nada. */
+  archived_at?: string | null;
+  created_at: string;
+}
+
+export type TaskStatus = 'backlog' | 'a_fazer' | 'em_andamento' | 'em_revisao' | 'bloqueado' | 'concluido';
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  backlog: 'Backlog', a_fazer: 'A fazer', em_andamento: 'Em andamento',
+  em_revisao: 'Em revisão', bloqueado: 'Bloqueado', concluido: 'Concluído',
+};
+
+export interface Task {
+  id: string; title: string; description?: string | null;
+  project_id?: string | null; subsystem_id?: string | null;
+  status: TaskStatus; priority: 'baixa' | 'media' | 'alta' | 'critica';
+  assignee_ids: string[]; due_at?: string | null; created_by?: string | null;
+  created_at: string;
+  /**
+   * Conclusão auditável (P1/P2, migration 0009): concluir grava quando e
+   * quem; REABRIR limpa os dois com null EXPLÍCITO no update (undefined
+   * seria removido pelo store e não limparia nada).
+   */
+  completed_at?: string | null;
+  completed_by?: string | null;
+  // Cronograma (migration 0006): início p/ Gantt, marco que libera
+  // dependentes e dependências (inclusive de outro subsistema). O estado
+  // liberado/bloqueado e o atraso são DERIVADOS (lib/schedule.ts), nunca
+  // status manual.
+  starts_at?: string | null;
+  is_milestone: boolean;
+  depends_on_ids: string[];
+}
+
+
+/** Comentário de tarefa (tabela task_comments desde a 0001; tela no P2). */
+export interface TaskComment {
+  id: string; task_id: string; author_id?: string | null;
+  body: string; created_at: string;
+}
+
+/**
+ * Item de checklist da tarefa (migration 0009). Decisão P2: checklist
+ * estruturado em vez de subtarefa — item simples, marcável, com quem/quando
+ * concluiu; subtarefa de verdade (responsável/prazo próprios) fica para
+ * evolução futura se a equipe pedir.
+ */
+export interface TaskChecklistItem {
+  id: string; task_id: string; title: string; is_done: boolean;
+  done_by?: string | null; done_at?: string | null;
+  sort_order: number; created_by?: string | null; created_at: string;
+}
+
+/**
+ * Link de evidência da tarefa (migration 0009): rótulo + URL http(s)
+ * validada. Upload de arquivo NÃO entra aqui: o padrão existente de upload
+ * é o bucket privado do Modelo CAD/documentos, sem tela genérica de anexo
+ * de tarefa — limite declarado no README.
+ */
+export interface TaskLink {
+  id: string; task_id: string; label: string; url: string;
+  created_by?: string | null; created_at: string;
+}
+
+export type TaskHistoryEventType =
+  | 'criada' | 'status' | 'concluida' | 'reaberta' | 'editada'
+  | 'comentario' | 'checklist' | 'link';
+
+/**
+ * Histórico auditável da tarefa (migration 0009): gravado por trigger no
+ * Supabase (sem insert direto do cliente) e pelo store no demo. Começa a
+ * registrar a partir da 0009 — passado anterior NÃO é inventado; o detalhe
+ * mostra criação/conclusão dos campos que já existiam como fatos derivados.
+ */
+export interface TaskHistoryEvent {
+  id: string; task_id: string; actor_id?: string | null;
+  event_type: TaskHistoryEventType; detail: string; created_at: string;
+}
+
+/**
+ * Status do Repositório de Ideias (RIC), substituindo os genéricos da
+ * migration 0006 (nova/em_analise/aprovada/arquivada — mapeamento em
+ * lib/ric.ts e na migration 0007). “Velha” é DERIVADA na exibição: ideia
+ * gravada como em_espera há 30 dias ou mais (ver effectiveRicStatus).
+ */
+export type IdeaStatus =
+  | 'em_espera' | 'desenvolvimento' | 'execucao' | 'velha' | 'implementada';
+
+/** Cargos dos formulários do RIC (autor e adotante). */
+export type RicRole = 'trainee' | 'membro' | 'lider' | 'gerente' | 'capitao';
+
+/** Repositório de Ideias (RIC): hub em /ideias (lib/ric.ts). */
+export interface Idea {
+  id: string;
+  /** Nº do RIC sequencial e visível (sequence no Supabase; demo: max+1). */
+  ric_number?: number;
+  title: string; description?: string; subsystem_id?: string;
+  author_id?: string;
+  /** Nome/cargo do autor como no formulário do RIC (autor pode não ter conta). */
+  author_name?: string; author_role?: RicRole;
+  status: IdeaStatus;
+  /** Desde quando está em “Em espera” (base da regra dos 30 dias). */
+  waiting_since?: string;
+  /** Adoção: quem adotou (nome + cargo) e quando; move p/ Desenvolvimento. */
+  adopter_name?: string; adopter_role?: RicRole; adopted_at?: string;
+  created_at: string; updated_at?: string;
+}
+
+export interface IdeaVote {
+  id: string; idea_id: string; user_id: string; created_at: string;
+}
+
+/** Lembrete com data e responsável; ligação opcional a tarefa/competição. */
+export interface Reminder {
+  id: string; title: string; notes?: string; due_at: string;
+  assignee_id?: string; created_by?: string;
+  task_id?: string; competition_id?: string;
+  is_done: boolean; done_at?: string; created_at: string;
+}
+
+export interface Announcement {
+  id: string; title: string; body: string; category: string;
+  audience: string; is_pinned: boolean; author_id?: string; created_at: string;
+}
+
+export interface CalendarEvent {
+  id: string; title: string; description?: string; category: string;
+  starts_at: string; ends_at?: string; location?: string;
+  subsystem_id?: string; created_by?: string; created_at: string;
+}
+
+export const INVENTORY_CATEGORIES = [
+  'Fixadores', 'Rolamentos', 'Transmissão', 'Freios', 'Suspensão', 'Direção',
+  'Motor e powertrain', 'Eletrônica', 'Elétrica', 'Pneus e rodas', 'Estrutura',
+  'Ergonomia', 'Consumíveis', 'Ferramentas de medição', 'Segurança', 'Outros',
+] as const;
+
+export interface InventoryItem {
+  id: string; name: string; sku?: string; category: string; unit: string;
+  quantity: number; min_quantity: number; location: string;
+  subsystem_id?: string; notes?: string; is_active: boolean; created_at: string;
+}
+
+export type InventoryMoveType = 'entrada' | 'retirada' | 'devolucao' | 'reserva' | 'ajuste';
+export interface InventoryTransaction {
+  id: string; item_id: string; type: InventoryMoveType; quantity: number;
+  balance_after: number; reason?: string; performed_by?: string; created_at: string;
+}
+
+export interface Tool {
+  id: string; name: string; category: string; location: string;
+  status: 'disponivel' | 'em_uso' | 'manutencao' | 'indisponivel';
+  responsible_id?: string; notes?: string; created_at: string;
+}
+
+export interface PurchaseRequest {
+  id: string; title: string; description?: string; subsystem_id?: string;
+  /** Projeto ligado (migration 0009): alimenta a página do projeto. */
+  project_id?: string | null;
+  estimated_value: number; supplier_name?: string;
+  status: 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada' | 'comprada' | 'recebida';
+  requested_by?: string; created_at: string;
+}
+
+export interface FinancialTransaction {
+  id: string; description: string; category: string;
+  type: 'receita' | 'despesa'; amount: number; status: 'previsto' | 'realizado' | 'cancelado';
+  due_at?: string; paid_at?: string; subsystem_id?: string; created_at: string;
+}
+
+export interface Sponsor {
+  id: string; name: string; segment?: string; contact_name?: string;
+  stage: 'prospecto' | 'contato' | 'proposta' | 'negociacao' | 'fechado' | 'encerrado';
+  estimated_value?: number; notes?: string; created_at: string;
+}
+
+export interface Competition {
+  id: string; name: string; location?: string; starts_at?: string; ends_at?: string;
+  status: string; notes?: string; created_at: string;
+}
+
+export interface DriverRecord {
+  id: string; member_id?: string; name: string; license_category?: string;
+  license_expires_at?: string; medical_clearance_at?: string;
+  training_hours: number; notes?: string; created_at: string;
+}
+
+export interface RecruitmentProcess {
+  id: string; name: string; status: string; opens_at?: string; closes_at?: string;
+  description?: string; created_at: string;
+}
+
+export interface Candidate {
+  id: string; process_id?: string; name: string; email?: string; course?: string;
+  subsystem_interest?: string;
+  stage: 'inscrito' | 'triagem' | 'entrevista' | 'dinamica' | 'aprovado' | 'reprovado';
+  notes?: string; created_at: string;
+}
+
+export interface KnowledgeArticle {
+  id: string; title: string; body: string; category: string;
+  subsystem_id?: string; author_id?: string; is_published: boolean;
+  created_at: string; updated_at: string;
+}
+
+export interface EngDocument {
+  id: string; title: string; doc_type: string; subsystem_id?: string;
+  prototype_id?: string;
+  /** Projeto ligado (migration 0009): alimenta a página do projeto. */
+  project_id?: string | null;
+  version: string; status: string; notes?: string; created_at: string;
+}
+
+export interface ValidationRecord {
+  id: string; title: string; subsystem_id?: string; prototype_id?: string;
+  result: 'pendente' | 'aprovado' | 'reprovado' | 'parcial';
+  scheduled_at?: string; notes?: string; created_at: string;
+}
+
+export interface Nonconformity {
+  id: string; title: string; subsystem_id?: string; severity: 'baixa' | 'media' | 'alta' | 'critica';
+  status: 'aberta' | 'em_tratamento' | 'fechada'; description?: string; created_at: string;
+}
+
+export interface Notification {
+  id: string; title: string; body?: string; href?: string;
+  /** Destinatário (null = aviso geral). Título/corpo NUNCA carregam dado
+   *  sensível (CPF/RG/saúde/emergência). */
+  user_id?: string;
+  is_read: boolean; created_at: string;
+}
+
+// ---------------------------------------------------------------------------
+// Mapa de Dependências (migration 0010, lib/graph.ts)
+// ---------------------------------------------------------------------------
+
+/** Tipos de entidade que viram nó no mapa. Financeiro/pilotos/patrocínios
+ *  NÃO são nós (restrito não vaza pelo grafo); requisitos não têm coleção
+ *  na interface hoje, então também não viram nó inventado. */
+export type GraphEntityType =
+  | 'prototipo' | 'subsistema' | 'projeto' | 'tarefa' | 'marco'
+  | 'item_estoque' | 'documento' | 'compra' | 'membro' | 'competicao'
+  | 'validacao';
+
+export type RelationType =
+  | 'PERTENCE_A' | 'CONTEM' | 'DEPENDE_DE' | 'BLOQUEIA' | 'RELACIONADO_A'
+  | 'UTILIZA' | 'REQUER' | 'DOCUMENTADO_POR' | 'VALIDADO_POR'
+  | 'RESPONSAVEL_POR' | 'FORNECIDO_POR' | 'FINANCIADO_POR' | 'SUBSTITUI'
+  | 'REVISA' | 'ASSOCIADO_A' | 'AFETADO_POR';
+
+/** Relação manual entre entidades (tabela entity_relationships). Relações
+ *  derivadas de FK/depends_on_ids NÃO são recadastradas aqui. Exclusão é
+ *  lógica (deleted_at/deleted_by) e auditada — nunca some sem registro. */
+export interface EntityRelationship {
+  id: string;
+  source_type: GraphEntityType; source_id: string;
+  target_type: GraphEntityType; target_id: string;
+  relation_type: RelationType;
+  notes?: string | null;
+  created_by?: string | null; created_at: string;
+  updated_at?: string;
+  deleted_at?: string | null; deleted_by?: string | null;
+}
+
+export type TemporalDependencyType = 'FS' | 'SS' | 'FF' | 'SF';
+
+/**
+ * Metadados da dependência temporal entre tarefas (task_dependencies).
+ * Fonte da verdade da MEMBRESIA continua sendo tasks.depends_on_ids (0006):
+ * esta tabela guarda tipo FS/SS/FF/SF, lag, justificativa e criticidade do
+ * par predecessora→sucessora, e o trigger da 0010 sincroniza depends_on_ids
+ * (inserir aqui adiciona o id; excluir aqui remove). Par presente só em
+ * depends_on_ids aparece no mapa como FS sem metadados, sem duplicar aresta.
+ */
+export interface TaskDependency {
+  id: string;
+  predecessor_id: string; successor_id: string;
+  dependency_type: TemporalDependencyType;
+  lag_days: number;
+  justification?: string | null;
+  criticality: 'baixa' | 'media' | 'alta' | 'critica';
+  created_by?: string | null; created_at: string; updated_at?: string;
+}
+
+/** Visualização salva do mapa (graph_views): filtros, visão, viewport e
+ *  posições/fixados. Escopo pessoal = só o dono; equipe = engineering.view
+ *  lê, dono edita/exclui, criar de equipe exige engineering.manage
+ *  (migration 0011, RLS). */
+export interface GraphView {
+  id: string;
+  owner_id?: string | null;
+  scope?: 'pessoal' | 'equipe' | null;
+  name: string;
+  /** JSON serializado: { filters, viewMode, viewport, positions, pinned } */
+  config: string;
+  created_at: string; updated_at?: string;
+}
+
+/** Posição manual de um nó numa visão salva (graph_node_positions). */
+export interface GraphNodePosition {
+  id: string;
+  view_id: string;
+  entity_type: GraphEntityType; entity_id: string;
+  x: number; y: number; pinned: boolean;
+  created_at: string;
+}
+
+/** Simulação What If? salva (impact_simulations) — registro isolado,
+ *  nunca aplicado ao dado oficial sem confirmação explícita e permissão. */
+export interface ImpactSimulation {
+  id: string;
+  owner_id?: string | null;
+  name: string;
+  /** JSON serializado do cenário + resultado resumido. */
+  scenario: string;
+  created_at: string;
+}
+
+// ---------------------------------------------------------------------------
+// CalangoGPT (migration 0013, lib/cali.ts) — assistente interno da CalangoTec.
+// "A inteligência por trás de cada conquista."
+//
+// REGRAS QUE ESTES TIPOS CARREGAM:
+// * O CalangoGPT nunca acessa mais do que quem pergunta: ferramenta verifica a
+//   permissão do módulo dono antes de ler, e o resultado só contém o que a
+//   pessoa já poderia abrir na tela do módulo.
+// * Dado sensível de membro (CPF/RG/telefone/e-mail pessoal/sangue/alergias/
+//   emergência) NUNCA entra em conversa, contexto, ferramenta, embedding,
+//   memória, log ou provedor. Membro, para o CalangoGPT, é só diretório:
+//   exibição, cargo, subsistema, competências e responsabilidades.
+// * Sem provedor configurado no servidor, o CalangoGPT roda em MODO LOCAL
+//   identificado: respostas determinísticas das ferramentas internas sobre
+//   os dados cadastrados, custo zero declarado, nunca fingindo ser um LLM.
+// * Escrita só com prévia → confirmação vinculada à ação exata →
+//   idempotência → auditoria → resultado real (AiActionRun).
+// ---------------------------------------------------------------------------
+
+export type AiSpecialty =
+  | 'geral' | 'engenharia' | 'gestao' | 'financeiro' | 'competicao'
+  | 'academy' | 'dados' | 'inovacao' | 'automatico';
+
+/** Origem de cada afirmação/fonte exibida — nunca misturar sem rótulo. */
+export type AiSourceKind =
+  | 'interno' | 'documento' | 'conhecimento_geral' | 'externo' | 'inferencia';
+
+export interface AiCitation {
+  kind: AiSourceKind;
+  label: string;
+  /** Rota interna do registro citado (citação clicável). */
+  href?: string;
+  detail?: string;
+}
+
+/** Card estruturado seguro (nunca HTML do modelo). */
+export interface AiCard {
+  kind: 'tarefa' | 'projeto' | 'estoque' | 'financeiro' | 'compra'
+    | 'documento' | 'competicao' | 'membro' | 'tabela' | 'grafico'
+    | 'indicadores' | 'referencias' | 'previa' | 'impacto' | 'aviso';
+  title: string;
+  lines?: string[];
+  href?: string;
+  table?: { headers: string[]; rows: string[][] };
+  /** Barras simples derivadas de contagens explícitas (sem percentual inventado). */
+  bars?: { label: string; value: number; max: number }[];
+  indicators?: { label: string; value: string }[];
+}
+
+export interface AiConversation {
+  id: string;
+  owner_id?: string | null;
+  title: string;
+  specialty: AiSpecialty;
+  /** JSON serializado do contexto selecionado (referências autorizadas). */
+  context: string;
+  is_archived: boolean;
+  is_favorite: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface AiMessage {
+  id: string;
+  conversation_id: string;
+  owner_id?: string | null;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  specialty?: AiSpecialty;
+  /** 'local' = ferramenta interna determinística; 'provedor' = LLM real. */
+  mode?: 'local' | 'provedor';
+  provider?: string;
+  model?: string;
+  /** JSON serializado: AiCitation[] (só registros que a pessoa pode abrir). */
+  citations?: string;
+  /** JSON serializado: AiCard[]. */
+  cards?: string;
+  /** JSON serializado: nomes das ferramentas executadas nesta resposta. */
+  tools_used?: string;
+  feedback?: 'util' | 'nao_util' | null;
+  created_at: string;
+}
+
+export type AiMemoryScope =
+  | 'conversa' | 'individual' | 'subsistema' | 'projeto' | 'prototipo'
+  | 'institucional';
+
+export interface AiMemory {
+  id: string;
+  scope: AiMemoryScope;
+  scope_id?: string | null;
+  content: string;
+  /** Nada vira memória permanente sozinho: sugestão → aprovação humana. */
+  status: 'pendente' | 'aprovada' | 'rejeitada' | 'arquivada';
+  origin: string;
+  owner_id?: string | null;
+  proposed_by?: string | null;
+  approved_by?: string | null;
+  valid_until?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export type AiActionStatus =
+  | 'previa' | 'confirmada' | 'executada' | 'recusada' | 'expirada' | 'falhou';
+
+/** Prévia de escrita + confirmação vinculada + idempotência + auditoria. */
+export interface AiActionRun {
+  id: string;
+  owner_id?: string | null;
+  conversation_id?: string | null;
+  tool: string;
+  /** JSON serializado dos parâmetros validados (sem dado sensível). */
+  payload: string;
+  /** Hash da ação exata (ferramenta + payload + dono): confirmação só vale
+   *  para esta prévia; mudar qualquer campo invalida a confirmação. */
+  confirmation_hash: string;
+  idempotency_key: string;
+  status: AiActionStatus;
+  /** JSON serializado do resultado real (id/rota do registro criado). */
+  result?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+/** Auditoria do CalangoGPT: ação/ferramenta/resultado — nunca conteúdo sensível,
+ *  nunca o texto integral da conversa de outra pessoa. */
+export interface AiAuditLog {
+  id: string;
+  actor_id?: string | null;
+  action: string;
+  tool?: string | null;
+  detail?: string;
+  created_at: string;
+}
+
+/** Uso de provedor. Modo local grava tokens 0 e custo 0 declarados —
+ *  token/custo nunca são inventados; estimativa só com preço configurado. */
+export interface AiUsageRecord {
+  id: string;
+  actor_id?: string | null;
+  mode: 'local' | 'provedor';
+  provider?: string | null;
+  model?: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  /** Estimativa rotulada; null = sem preço configurado (não inventar). */
+  estimated_cost_usd?: number | null;
+  created_at: string;
+}
+
+/** Trecho indexado para RAG. Permissão exigida gravada no trecho e
+ *  verificada ANTES de recuperar/enviar; restrito não indexa sem autorização. */
+export interface AiKnowledgeChunk {
+  id: string;
+  source_type: string;
+  source_id: string;
+  title: string;
+  section?: string;
+  version?: string;
+  content: string;
+  required_permission?: Permission | null;
+  subsystem_id?: string | null;
+  /** Vetor serializado (JSON) quando há provedor de embeddings; no banco,
+   *  coluna pgvector (migration 0013). */
+  embedding?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+/** Rascunho gerado pela CalangoGPT (relatório/ata/briefing/plano/proposta/resumo).
+ *  Nasce rascunho, exige revisão humana e nunca é "aprovado oficial". */
+export interface AiDraft {
+  id: string;
+  owner_id?: string | null;
+  kind: string;
+  title: string;
+  content: string;
+  status: 'rascunho' | 'em_revisao' | 'descartado';
+  created_at: string;
+  updated_at?: string;
+}
+
+/** Configuração operacional do CalangoGPT (linha única; provedor/modelo/chave são
+ *  SÓ do servidor via variáveis de ambiente — nunca nesta tabela). */
+export interface AiSettings {
+  id: string;
+  external_search_enabled: boolean;
+  daily_message_limit: number;
+  monthly_budget_usd?: number | null;
+  retention_days: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+/** Estado completo da aplicação (demo: localStorage; Supabase: tabelas). */
+export interface HubData {
+  seasons: Season[];
+  members: Member[];
+  prototypes: Prototype[];
+  subsystems: Subsystem[];
+  projects: Project[];
+  tasks: Task[];
+  task_comments: TaskComment[];
+  task_checklist_items: TaskChecklistItem[];
+  task_links: TaskLink[];
+  task_history: TaskHistoryEvent[];
+  announcements: Announcement[];
+  events: CalendarEvent[];
+  inventory_items: InventoryItem[];
+  inventory_transactions: InventoryTransaction[];
+  tools: Tool[];
+  purchase_requests: PurchaseRequest[];
+  financial_transactions: FinancialTransaction[];
+  sponsors: Sponsor[];
+  competitions: Competition[];
+  driver_records: DriverRecord[];
+  recruitment_processes: RecruitmentProcess[];
+  candidates: Candidate[];
+  knowledge_articles: KnowledgeArticle[];
+  documents: EngDocument[];
+  validation_records: ValidationRecord[];
+  nonconformities: Nonconformity[];
+  notifications: Notification[];
+  ideas: Idea[];
+  idea_votes: IdeaVote[];
+  reminders: Reminder[];
+  entity_relationships: EntityRelationship[];
+  task_dependencies: TaskDependency[];
+  graph_views: GraphView[];
+  graph_node_positions: GraphNodePosition[];
+  impact_simulations: ImpactSimulation[];
+  member_personal_data: MemberPersonalData[];
+  member_health_data: MemberHealthData[];
+  member_emergency_contacts: MemberEmergencyContact[];
+  member_history: MemberHistoryEvent[];
+  sensitive_access_logs: SensitiveAccessLog[];
+  member_data_requests: MemberDataRequest[];
+  member_completeness: MemberCompleteness[];
+  // CalangoGPT (0013)
+  ai_conversations: AiConversation[];
+  ai_messages: AiMessage[];
+  ai_memories: AiMemory[];
+  ai_action_runs: AiActionRun[];
+  ai_audit_logs: AiAuditLog[];
+  ai_usage_records: AiUsageRecord[];
+  ai_knowledge_chunks: AiKnowledgeChunk[];
+  ai_drafts: AiDraft[];
+  ai_settings: AiSettings[];
+}
+
+export type Collection = keyof HubData;

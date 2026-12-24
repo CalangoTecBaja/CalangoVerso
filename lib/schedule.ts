@@ -1,0 +1,272 @@
+import type { CalendarEvent, Competition, PurchaseRequest, Subsystem, Task } from './types';
+
+// Lógica derivada do cronograma (ideias incorporadas em 2026-12-23 do
+// Cronograma Pré-Teste Baja, sem importar tarefas nem nomes reais dele).
+// Tudo aqui é função pura sobre os registros: atraso, bloqueio por
+// dependência, progresso e totais NUNCA são status digitado à mão.
+
+// Cor fixa por subsistema. As 5 primeiras vêm do cronograma observado
+// (Powertrain laranja, Suspensão azul, Freio rosa/vermelho, Eletrônica
+// ciano, Estrutura verde; "Geral" amarelo). Ergonomia (roxo) e Gestão
+// (amarelo, a cor da equipe/geral) são os 2 extras dos 7 subsistemas do
+// Calangoverso — decisão documentada no README. A cor cadastrada no
+// subsistema (campo `color`, editável) vence o padrão do slug.
+export const SUBSYSTEM_COLORS: Record<string, string> = {
+  powertrain: '#F97316',
+  'suspensao-direcao': '#3B82F6',
+  freios: '#EC4899',
+  eletronica: '#06B6D4',
+  estrutura: '#22C55E',
+  ergonomia: '#A855F7',
+  gestao: '#FFCC00',
+};
+
+/** Cor de itens sem subsistema ("Geral"), como no cronograma. */
+export const GENERAL_COLOR = '#FFCC00';
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+export function subsystemColor(subsystem?: Pick<Subsystem, 'slug' | 'color'> | null): string {
+  if (!subsystem) return GENERAL_COLOR;
+  if (subsystem.color && HEX.test(subsystem.color)) return subsystem.color;
+  return SUBSYSTEM_COLORS[subsystem.slug] ?? GENERAL_COLOR;
+}
+
+export function colorForSubsystemId(subsystems: Subsystem[], id?: string | null): string {
+  return subsystemColor(subsystems.find((s) => s.id === id) ?? null);
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Atraso derivado da data: tarefa aberta com prazo passado = "Em atraso".
+ *  Não existe status manual de atraso; concluir tira do atraso. */
+export function isTaskOverdue(task: Pick<Task, 'status' | 'due_at'>, now = Date.now()): boolean {
+  if (task.status === 'concluido' || !task.due_at) return false;
+  const due = new Date(task.due_at).getTime();
+  return !Number.isNaN(due) && due < now;
+}
+
+export interface DependencyState {
+  /** true quando alguma dependência ainda não está concluída. */
+  blocked: boolean;
+  /** Dependências pendentes (ainda não concluídas ou removidas). */
+  pending: Task[];
+  /** Ids de dependências que não existem mais. */
+  missingIds: string[];
+  total: number;
+}
+
+/** Estado liberado/bloqueado derivado das dependências. Marco concluído
+ *  libera os dependentes porque a dependência passa a estar concluída. */
+export function dependencyState(task: Task, allTasks: Task[]): DependencyState {
+  const ids = task.depends_on_ids ?? [];
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  const pending: Task[] = [];
+  const missingIds: string[] = [];
+  for (const id of ids) {
+    const dep = byId.get(id);
+    if (!dep) missingIds.push(id);
+    else if (dep.status !== 'concluido') pending.push(dep);
+  }
+  return {
+    blocked: pending.length > 0 || missingIds.length > 0,
+    pending,
+    missingIds,
+    total: ids.length,
+  };
+}
+
+/** Regra de conclusão: tarefa bloqueada por dependência NÃO pode ser
+ *  concluída (UI impede e a migration 0006 repete a regra no banco). */
+export function canCompleteTask(task: Task, allTasks: Task[]): boolean {
+  return !dependencyState(task, allTasks).blocked;
+}
+
+/** Impede ciclo ao editar dependências: `candidateId` já depende (direta ou
+ *  indiretamente) de `taskId`? */
+export function wouldCreateCycle(taskId: string, candidateId: string, allTasks: Task[]): boolean {
+  if (taskId === candidateId) return true;
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  const seen = new Set<string>();
+  const stack = [candidateId];
+  while (stack.length) {
+    const id = stack.pop() as string;
+    if (id === taskId) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const dep of byId.get(id)?.depends_on_ids ?? []) stack.push(dep);
+  }
+  return false;
+}
+
+export interface SubsystemProgress {
+  subsystem: Subsystem;
+  total: number;
+  done: number;
+  overdue: number;
+  blocked: number;
+  /** done/total (0 quando não há tarefas). */
+  ratio: number;
+}
+
+export function subsystemProgress(
+  subsystems: Subsystem[], tasks: Task[], now = Date.now(),
+): SubsystemProgress[] {
+  return [...subsystems]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((subsystem) => {
+      const own = tasks.filter((t) => t.subsystem_id === subsystem.id);
+      const done = own.filter((t) => t.status === 'concluido').length;
+      return {
+        subsystem,
+        total: own.length,
+        done,
+        overdue: own.filter((t) => isTaskOverdue(t, now)).length,
+        blocked: own.filter((t) => t.status !== 'concluido' && dependencyState(t, tasks).blocked).length,
+        ratio: own.length ? done / own.length : 0,
+      };
+    });
+}
+
+export interface NextDeadline {
+  kind: 'marco' | 'competicao';
+  title: string;
+  at: string;
+  /** Dias inteiros até a data (0 = hoje, negativo = passou). */
+  days: number;
+  task?: Task;
+  competition?: Competition;
+}
+
+/** Próximo marco/competição derivado dos registros (marco = tarefa com
+ *  is_milestone aberta e prazo futuro; competição com starts_at futuro).
+ *  Vence o que estiver mais perto. Nada de data fixa no código. */
+export function nextDeadline(
+  tasks: Task[], competitions: Competition[], now = Date.now(),
+): NextDeadline | null {
+  const candidates: NextDeadline[] = [];
+  for (const task of tasks) {
+    if (!task.is_milestone || task.status === 'concluido' || !task.due_at) continue;
+    const at = new Date(task.due_at).getTime();
+    if (Number.isNaN(at) || at < now - DAY) continue;
+    candidates.push({
+      kind: 'marco', title: task.title, at: task.due_at,
+      days: Math.ceil((at - now) / DAY), task,
+    });
+  }
+  for (const competition of competitions) {
+    if (!competition.starts_at) continue;
+    const at = new Date(competition.starts_at).getTime();
+    if (Number.isNaN(at) || at < now - DAY) continue;
+    candidates.push({
+      kind: 'competicao', title: competition.name, at: competition.starts_at,
+      days: Math.ceil((at - now) / DAY), competition,
+    });
+  }
+  candidates.sort((a, b) => a.at.localeCompare(b.at));
+  return candidates[0] ?? null;
+}
+
+export interface PurchaseGroup {
+  subsystem: Subsystem | null;
+  color: string;
+  items: PurchaseRequest[];
+  /** Soma estimada do grupo, excluindo rejeitadas. */
+  total: number;
+}
+
+/** Compras agrupadas por subsistema com total estimado derivado.
+ *  Rejeitadas ficam visíveis no grupo, mas fora do total. */
+export function purchaseGroups(
+  purchases: PurchaseRequest[], subsystems: Subsystem[],
+): { groups: PurchaseGroup[]; grandTotal: number } {
+  const byKey = new Map<string, PurchaseGroup>();
+  const ordered = [...subsystems].sort((a, b) => a.sort_order - b.sort_order);
+  for (const subsystem of ordered) {
+    byKey.set(subsystem.id, { subsystem, color: subsystemColor(subsystem), items: [], total: 0 });
+  }
+  byKey.set('', { subsystem: null, color: GENERAL_COLOR, items: [], total: 0 });
+  for (const purchase of purchases) {
+    const group = byKey.get(purchase.subsystem_id ?? '') ?? byKey.get('') as PurchaseGroup;
+    group.items.push(purchase);
+    if (purchase.status !== 'rejeitada') group.total += Number(purchase.estimated_value ?? 0);
+  }
+  const groups = [...byKey.values()].filter((g) => g.items.length > 0);
+  return { groups, grandTotal: groups.reduce((sum, g) => sum + g.total, 0) };
+}
+
+/** Fração concluída/total das tarefas com prazo num dia (calendário). */
+export function dayTaskStats(tasks: Task[], year: number, month: number, dayNum: number) {
+  const ofDay = tasks.filter((t) => {
+    if (!t.due_at) return false;
+    const d = new Date(t.due_at);
+    return d.getFullYear() === year && d.getMonth() === month && d.getDate() === dayNum;
+  });
+  const done = ofDay.filter((t) => t.status === 'concluido').length;
+  return { tasks: ofDay, done, total: ofDay.length, ratio: ofDay.length ? done / ofDay.length : 0 };
+}
+
+export type CalendarItemKind = 'evento' | 'tarefa' | 'marco';
+
+export interface CalendarItem {
+  kind: CalendarItemKind;
+  id: string;
+  title: string;
+  /** Instante do item (starts_at do evento / due_at da tarefa ou marco). */
+  at: string;
+  subsystem_id?: string | null;
+  /** Categoria do evento ou status da tarefa, para o rótulo na tela. */
+  detail?: string;
+  location?: string;
+  description?: string;
+  /** Destino ao clicar: tarefa/marco abrem o detalhe em Projetos. */
+  href: string;
+}
+
+/**
+ * Calendário único (R1, Início › Calendário): eventos + tarefas com prazo
+ * + marcos, derivados dos registros existentes — nenhuma fonte de dados
+ * nova nem duplicada. Marco é a tarefa com is_milestone e aparece UMA vez,
+ * como marco (não também como tarefa). Tarefa sem prazo ou com data
+ * inválida fica fora (prazo não é inventado). `includeTasks=false` esconde
+ * tarefas/marcos de quem não tem projects.view, sem vazar título.
+ * A visão calendário de Projetos continua sendo a visão de tarefas.
+ */
+export function calendarItems(
+  events: CalendarEvent[],
+  tasks: Task[],
+  options: { includeTasks?: boolean } = {},
+): CalendarItem[] {
+  const items: CalendarItem[] = [];
+  for (const event of events) {
+    if (Number.isNaN(new Date(event.starts_at).getTime())) continue;
+    items.push({
+      kind: 'evento',
+      id: event.id,
+      title: event.title,
+      at: event.starts_at,
+      subsystem_id: event.subsystem_id,
+      detail: event.category,
+      location: event.location,
+      description: event.description,
+      href: '/inicio?aba=calendario',
+    });
+  }
+  if (options.includeTasks !== false) {
+    for (const task of tasks) {
+      if (!task.due_at || Number.isNaN(new Date(task.due_at).getTime())) continue;
+      items.push({
+        kind: task.is_milestone ? 'marco' : 'tarefa',
+        id: task.id,
+        title: task.title,
+        at: task.due_at,
+        subsystem_id: task.subsystem_id,
+        detail: task.status,
+        href: `/projetos?tarefa=${task.id}`,
+      });
+    }
+  }
+  const kindOrder: Record<CalendarItemKind, number> = { marco: 0, evento: 1, tarefa: 2 };
+  items.sort((a, b) => a.at.localeCompare(b.at) || kindOrder[a.kind] - kindOrder[b.kind]);
+  return items;
+}
