@@ -1,0 +1,97 @@
+# Calangoverso — CI (item 41). Roda em PRs e em push na main.
+# Sem segredos: o build usa apenas variáveis dummy DECLARADAS abaixo
+# (URL/anon key falsas, só para o Next compilar as rotas que leem env);
+# nenhum passo acessa Supabase, Vercel ou provedor de IA de verdade,
+# e nada aqui faz deploy.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Menor privilégio: o CI só lê o repositório.
+permissions:
+  contents: read
+
+# PR/push novo cancela o CI anterior da mesma ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Typecheck, lint, testes, migrations e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      # Dummy declarado (não é segredo nem projeto real): sem URL pública
+      # o build de produção recusaria o modo demo; com estes valores o app
+      # compila como compilaria na Vercel, sem falar com servidor nenhum.
+      NEXT_PUBLIC_SUPABASE_URL: https://ci-dummy.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key-sem-acesso
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js 20 com cache do npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependências (lockfile exato)
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Todos os scripts test:* existentes + segurança. Cada um é um passo
+      # próprio para a falha apontar a frente certa no log.
+      - name: Testes — RIC
+        run: npm run test:ric
+      - name: Testes — Modelo CAD
+        run: npm run test:cad
+      - name: Testes — Navegação
+        run: npm run test:nav
+      - name: Testes — Projetos
+        run: npm run test:projects
+      - name: Testes — Mapa de dependências
+        run: npm run test:graph
+      - name: Testes — Membros
+        run: npm run test:members
+      - name: Testes — CalangoGPT
+        run: npm run test:cali
+      - name: Testes — Remoção de demo
+        run: npm run test:remove-demo
+      - name: Testes — Segurança
+        run: npm run test:seguranca
+
+      # Validação de migrations possível sem banco: inventário mecânico
+      # baseline × migrations (objetos declarados idênticos dos dois lados).
+      # Aplicar em Postgres descartável continua sendo homologação manual.
+      - name: Validação de migrations (baseline × migrations)
+        run: npm run audit:baseline
+
+      - name: Build de produção (env dummy declarada acima)
+        run: npm run build
+
+      # Auditoria de dependências REPORT-ONLY de propósito: advisories
+      # conhecidos sem correção disponível (transitivos do ecossistema
+      # Next) não devem travar PR de feature. O relatório fica no log e no
+      # resumo do job para triagem; quando a triagem zerar o que tem
+      # correção, subir para bloqueante com --audit-level=high e remover
+      # o continue-on-error (decisão registrada aqui, não esquecimento).
+      - name: Auditoria de dependências (report-only, ver comentário)
+        continue-on-error: true
+        run: |
+          npm audit --audit-level=moderate || true
+          {
+            echo '### npm audit (report-only)'
+            echo 'Advisories acima são para triagem; não bloqueiam o CI enquanto'
+            echo 'houver itens sem correção disponível. Ver comentário no ci.yml.'
+          } >> "$GITHUB_STEP_SUMMARY"
