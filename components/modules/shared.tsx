@@ -40,6 +40,166 @@ export function StatCard({ label, value, hint, href }: {
   return href ? <a href={href} className={cls}>{inner}</a> : <div className={cls}>{inner}</div>;
 }
 
+// ---------------------------------------------------------------------------
+// Padrão visual das abas (reorganização pós-dashboard, 2026-12-24): o mesmo
+// desenho do Dashboard do Início (inicio-dashboard.tsx) para todas as abas —
+// faixa de indicadores compactos clicáveis derivados de registros reais,
+// blocos/seções com título display + ação à direita e estado vazio compacto
+// em linha (nunca cartão gigante). Componentes compartilhados para a
+// consistência não depender de cada aba reinventar o seu.
+// ---------------------------------------------------------------------------
+
+export interface IndicatorItem {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+  /** Destino ao clicar (registro de origem). Sem href/onClick = só leitura. */
+  href?: string;
+  onClick?: () => void;
+  tone?: 'neutral' | 'red' | 'yellow' | 'green';
+}
+
+/** Faixa de indicadores compactos no topo da aba (padrão do dashboard). */
+export function IndicatorStrip({ items, label }: {
+  items: IndicatorItem[]; label?: string;
+}) {
+  if (!items.length) return null;
+  const toneCls = {
+    neutral: 'text-neutral-900 dark:text-neutral-50',
+    red: 'text-red-600 dark:text-red-400',
+    yellow: 'text-yellow-700 dark:text-calango',
+    green: 'text-emerald-700 dark:text-emerald-300',
+  } as const;
+  const cols = items.length <= 2
+    ? 'grid-cols-2'
+    : items.length === 3
+      ? 'grid-cols-2 sm:grid-cols-3'
+      : items.length === 4
+        ? 'grid-cols-2 lg:grid-cols-4'
+        : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-6';
+  return (
+    <section aria-label={label ?? 'Indicadores'} className="mb-4">
+      {label && (
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-calango">
+          {label}
+        </p>
+      )}
+      <div className={`grid gap-2 ${cols}`}>
+        {items.map((item) => {
+          const inner = (
+            <>
+              <span title={item.label} className="block break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
+                {item.label}
+              </span>
+              <span className={`mt-0.5 block break-words font-display text-3xl font-bold leading-none ${toneCls[item.tone ?? 'neutral']}`}>
+                {item.value}
+              </span>
+              {item.hint && (
+                <span className="mt-1 line-clamp-2 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                  {item.hint}
+                </span>
+              )}
+            </>
+          );
+          const cls = 'block min-w-0 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-left shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
+          const interactive = 'transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:border-calango dark:focus-visible:ring-calango/50';
+          const aria = `${item.label}: ${typeof item.value === 'string' || typeof item.value === 'number' ? item.value : ''}${item.hint ? `. ${item.hint}` : ''}`;
+          if (item.href) {
+            return (
+              <Link key={item.label} href={item.href} aria-label={aria} className={`${cls} ${interactive}`}>
+                {inner}
+              </Link>
+            );
+          }
+          if (item.onClick) {
+            return (
+              <button key={item.label} type="button" onClick={item.onClick} aria-label={aria} className={`${cls} ${interactive}`}>
+                {inner}
+              </button>
+            );
+          }
+          return <div key={item.label} className={cls}>{inner}</div>;
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Bloco/seção padrão: cartão com título display, subtítulo e ação à direita. */
+export function SectionBlock({
+  title, subtitle, action, children, className = '', id,
+}: {
+  title: string; subtitle?: string; action?: ReactNode;
+  children: ReactNode; className?: string; id?: string;
+}) {
+  return (
+    <section id={id} aria-label={title} className={`${cardCls} min-w-0 p-4 ${className}`}>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 title={title} className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">{subtitle}</p>
+          )}
+        </div>
+        {action && <div className="flex min-w-0 flex-wrap items-center gap-2">{action}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Estado vazio compacto em linha, com ação opcional (sem cartão gigante). */
+export function CompactEmpty({ title, hint, action }: {
+  title: string; hint?: string; action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-neutral-300 px-3 py-2.5 dark:border-carbon-700">
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="break-words text-sm font-semibold text-neutral-800 dark:text-neutral-100">{title}</p>
+        {hint && <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * Barra de filtros padrão: busca à esquerda, filtros no meio, contagem e
+ * ação primária à direita — mesma ordem em todas as abas.
+ */
+export function FilterBar({
+  query, onQuery, placeholder = 'Buscar…', searchLabel = 'Buscar registros',
+  count, children, action,
+}: {
+  query?: string; onQuery?: (value: string) => void;
+  placeholder?: string; searchLabel?: string;
+  count?: ReactNode; children?: ReactNode; action?: ReactNode;
+}) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      {onQuery && (
+        <div className="relative min-w-52 flex-1 sm:max-w-xs">
+          <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <input
+            value={query ?? ''}
+            onChange={(e) => onQuery(e.target.value)}
+            placeholder={placeholder}
+            aria-label={searchLabel}
+            className={`${inputCls} pl-9`}
+          />
+        </div>
+      )}
+      {children}
+      {count !== undefined && (
+        <span className="text-sm text-neutral-600 dark:text-neutral-400" aria-live="polite">{count}</span>
+      )}
+      {action && <div className="ml-auto flex flex-wrap items-center gap-2">{action}</div>}
+    </div>
+  );
+}
+
 export type Rec = Record<string, unknown> & { id: string };
 
 export interface CrudField {
@@ -124,26 +284,16 @@ export function SimpleCrud({
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-52 flex-1 sm:max-w-xs">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar…"
-            aria-label="Buscar registros"
-            className={`${inputCls} pl-9`}
-          />
-        </div>
-        <span className="text-sm text-neutral-600 dark:text-neutral-400" aria-live="polite">
-          {filtered.length} registro(s)
-        </span>
-        {canManage && (
-          <button type="button" className={`${btnPrimary} ml-auto`} onClick={() => openForm('new')}>
+      <FilterBar
+        query={query}
+        onQuery={setQuery}
+        count={`${filtered.length} registro(s)`}
+        action={canManage ? (
+          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> {newLabel}
           </button>
-        )}
-      </div>
+        ) : undefined}
+      />
 
       {filtered.length === 0 ? (
         <EmptyState title={emptyTitle} hint={emptyHint} />

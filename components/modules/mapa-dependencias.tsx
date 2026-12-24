@@ -41,10 +41,10 @@ import type {
   GraphEntityType, RelationType, TaskDependency, TemporalDependencyType,
 } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal, PageHeader,
+  btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader,
 } from '../ui';
 import { AskCaliButton } from '../cali/cali-shared';
-import { Pill } from './shared';
+import { CompactEmpty, IndicatorStrip, Pill } from './shared';
 
 // ---------------------------------------------------------------------------
 // Mapa de Dependências (Engenharia › Mapa de Dependências).
@@ -1623,7 +1623,7 @@ export function MapaDependenciasModule() {
     <div ref={wrapRef} className="bg-transparent">
       <PageHeader
         title="Mapa de Dependências" status="parcial"
-        description="Grafo das entidades reais cadastradas (demo = [DEMO]). Toolbar flutuante sobre o canvas; entrada leve com clusters por subsistema; Ctrl+K busca agrupada. Temporal: predecessora → sucessora. Financeiro/pilotos não viram nós, para não vazar pelo mapa."
+        description="Grafo das entidades reais cadastradas (demo = [DEMO]). Clique num indicador para filtrar; Ctrl+K busca agrupada. Financeiro/pilotos não viram nós, para não vazar pelo mapa."
         actions={<AskCaliButton contextKind="geral" contextLabel="Mapa de Dependências"
           question="Quais são os gargalos e o caminho crítico do mapa?" specialty="dados" />}
       />
@@ -1636,28 +1636,34 @@ export function MapaDependenciasModule() {
         </p>
       )}
 
-      {/* Indicadores clicáveis */}
-      <div className="mb-3 flex gap-2 overflow-x-auto pb-1" aria-label="Indicadores do mapa">
-        {indicators.map((indicator) => (
-          <button key={indicator.key} type="button"
-            className={`${cardCls} min-w-32 shrink-0 p-3 text-left transition hover:border-calango-dark`}
-            title={`${indicator.hint} — clique para filtrar`}
-            onClick={() => {
-              if (indicator.key === 'nos' || indicator.key === 'relacoes') {
-                setFilters(EMPTY_GRAPH_FILTERS);
-                setSearchInput('');
-              } else {
-                applyFiltersPatch(indicator.filter);
-              }
-            }}>
-            <span className="block text-[10px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
-              {indicator.label}
-            </span>
-            <span className="block font-display text-3xl font-bold leading-none">{indicator.value}</span>
-            <span className="mt-1 block text-[11px] text-neutral-400">{indicator.hint}</span>
-          </button>
-        ))}
-      </div>
+      {/* Indicadores clicáveis derivados do grafo visível (graphIndicators),
+          no padrão do dashboard: clicar filtra o recorte; Entidades/Relações
+          limpam os filtros. Mesma lógica de antes, só a apresentação muda. */}
+      <IndicatorStrip
+        label="Indicadores do mapa"
+        items={indicators.map((indicator) => ({
+          label: indicator.label,
+          value: indicator.value,
+          hint: `${indicator.hint} — clique para filtrar`,
+          tone: indicator.value === 0
+            ? 'neutral' as const
+            : indicator.key === 'bloqueadas' || indicator.key === 'atrasadas'
+              || indicator.key === 'criticas'
+              ? 'red' as const
+              : indicator.key === 'sem-responsavel' || indicator.key === 'sem-conexoes'
+                || indicator.key === 'compras-pendentes' || indicator.key === 'estoque-baixo'
+                ? 'yellow' as const
+                : 'neutral' as const,
+          onClick: () => {
+            if (indicator.key === 'nos' || indicator.key === 'relacoes') {
+              setFilters(EMPTY_GRAPH_FILTERS);
+              setSearchInput('');
+            } else {
+              applyFiltersPatch(indicator.filter);
+            }
+          },
+        }))}
+      />
 
       {mascot && !mascotOff && (
         <div className={`${cardCls} mb-3 flex items-start gap-3 p-3`} role="status">
@@ -1725,8 +1731,16 @@ export function MapaDependenciasModule() {
                 </section>
               ))}
               {limitedGraph.nodes.length === 0 && (
-                <EmptyState title="Nada neste recorte"
-                  hint="Ajuste filtros/visão ou cadastre entidades nos módulos." />
+                <CompactEmpty
+                  title="Nada neste recorte"
+                  hint="Ajuste filtros/visão ou cadastre entidades nos módulos."
+                  action={(
+                    <button type="button" className={btnGhost}
+                      onClick={() => { setFilters(EMPTY_GRAPH_FILTERS); setSearchInput(''); }}>
+                      Limpar filtros e busca
+                    </button>
+                  )}
+                />
               )}
             </div>
             </div>
@@ -1981,10 +1995,20 @@ export function MapaDependenciasModule() {
 
               {limitedGraph.nodes.length === 0 && (
                 <div className="absolute inset-0 flex items-center justify-center p-6">
-                  <EmptyState title="Nada neste recorte"
-                    hint={viewMode === 'caminho-critico'
-                      ? 'Sem caminho crítico calculável neste recorte — confira datas e dependências FS na aba CPM.'
-                      : 'Ajuste filtros/visão ou cadastre entidades nos módulos. O mapa não inventa entidade nem relação.'} />
+                  <div className="w-full max-w-md">
+                    <CompactEmpty
+                      title="Nada neste recorte"
+                      hint={viewMode === 'caminho-critico'
+                        ? 'Sem caminho crítico calculável neste recorte — confira datas e dependências FS na aba CPM.'
+                        : 'Ajuste filtros/visão ou cadastre entidades nos módulos. O mapa não inventa entidade nem relação.'}
+                      action={(
+                        <button type="button" className={btnGhost}
+                          onClick={() => { setFilters(EMPTY_GRAPH_FILTERS); setSearchInput(''); }}>
+                          Limpar filtros e busca
+                        </button>
+                      )}
+                    />
+                  </div>
                 </div>
               )}
 

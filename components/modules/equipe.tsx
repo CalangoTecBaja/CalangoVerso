@@ -1,14 +1,16 @@
 'use client';
 
-import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { daysUntil, fmtDate } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 
 import { AskCaliButton } from '../cali/cali-shared';
-import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
-import { dateCell, Pill, SimpleCrud, useNames, ViewInMapLink, type Rec } from './shared';
+import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
+import {
+  CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
+  SimpleCrud, SubsystemChip, useNames, ViewInMapLink, type Rec,
+} from './shared';
 
 // Membros ("Nossa equipe") vive em membros.tsx + membro-perfil.tsx
 // (redesign 2026-12-23); reexportado aqui para preservar os imports do hub.
@@ -28,6 +30,32 @@ export function PilotosModule() {
     <div>
       <PageHeader title="Pilotos" status="parcial"
         description="Habilitação, aptidão médica e horas de treino (acesso restrito). Dados sensíveis: trate conforme a LGPD." />
+      <IndicatorStrip label="Pilotos em números" items={[
+        { label: 'Pilotos registrados', value: data.driver_records.length },
+        {
+          label: 'CNH vencida/vencendo',
+          value: data.driver_records.filter((d) => {
+            const days = daysUntil(d.license_expires_at);
+            return days !== null && days < 90;
+          }).length,
+          hint: 'Vencida ou a menos de 90 dias do vencimento',
+          tone: data.driver_records.some((d) => {
+            const days = daysUntil(d.license_expires_at);
+            return days !== null && days < 90;
+          }) ? 'red' : 'green',
+        },
+        {
+          label: 'Aptidão médica registrada',
+          value: data.driver_records.filter((d) => d.medical_clearance_at).length,
+          hint: `De ${data.driver_records.length} piloto(s)`,
+        },
+        {
+          label: 'Horas de treino (soma)',
+          value: `${data.driver_records.reduce((sum, d) => sum + (d.training_hours ?? 0), 0)}h`,
+          hint: 'Soma das horas registradas',
+        },
+      ]} />
+      <SectionBlock title="Registros de pilotos" subtitle="CNH, validade, aptidão médica e horas de treino — acesso restrito por permissão.">
       <SimpleCrud
         collection="driver_records"
         rows={data.driver_records as unknown as Rec[]}
@@ -43,7 +71,7 @@ export function PilotosModule() {
             render: (r) => {
               const days = daysUntil(r.license_expires_at as string);
               return (
-                <span>
+                <span className="inline-flex flex-wrap items-center gap-1.5">
                   {dateCell(r.license_expires_at)}
                   {days !== null && days < 90 && <Pill tone={days < 0 ? 'red' : 'yellow'}>{days < 0 ? 'vencida' : `${days}d`}</Pill>}
                 </span>
@@ -64,6 +92,7 @@ export function PilotosModule() {
         ]}
         defaults={{ training_hours: 0 }}
       />
+      </SectionBlock>
     </div>
   );
 }
@@ -92,7 +121,27 @@ export function SeletivosModule() {
     <div>
       <PageHeader title="Processos seletivos" status="parcial"
         description="Seletivos internos e candidatos por etapa. O banco de talentos do site institucional continua independente; formulário público é evolução planejada." />
-      <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">Processos</h2>
+      <IndicatorStrip label="Seletivos em números" items={[
+        {
+          label: 'Processos abertos',
+          value: data.recruitment_processes.filter((pr) => pr.status === 'Aberto').length,
+          hint: `${data.recruitment_processes.length} processo(s) no total`,
+          tone: data.recruitment_processes.some((pr) => pr.status === 'Aberto') ? 'green' : 'neutral',
+        },
+        { label: 'Candidatos', value: data.candidates.length },
+        {
+          label: 'Em avaliação',
+          value: data.candidates.filter((c) => ['triagem', 'entrevista', 'dinamica'].includes(c.stage)).length,
+          hint: 'Triagem, entrevista ou dinâmica',
+          tone: 'yellow',
+        },
+        {
+          label: 'Aprovados',
+          value: data.candidates.filter((c) => c.stage === 'aprovado').length,
+          tone: 'green',
+        },
+      ]} />
+      <SectionBlock title="Processos" subtitle="Seletivos com abertura, encerramento e candidatos por processo." className="mb-4">
       <SimpleCrud
         collection="recruitment_processes"
         rows={data.recruitment_processes as unknown as Rec[]}
@@ -116,17 +165,14 @@ export function SeletivosModule() {
         ]}
         defaults={{ status: 'Planejado' }}
       />
-      <h2 className="mb-3 mt-8 font-display text-2xl font-bold uppercase tracking-wide">Candidatos</h2>
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-        {CANDIDATE_STAGES.map((stage) => (
-          <div key={stage.value} className={`${cardCls} min-w-32 flex-1 p-3 text-center`}>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-400">{stage.label}</p>
-            <p className="font-display text-3xl font-bold">
-              {data.candidates.filter((c) => c.stage === stage.value).length}
-            </p>
-          </div>
-        ))}
-      </div>
+      </SectionBlock>
+      <SectionBlock title="Candidatos" subtitle="Etapa de cada candidato no funil; avance pelo botão da linha.">
+      <IndicatorStrip label="Candidatos por etapa" items={CANDIDATE_STAGES.map((stage) => ({
+        label: stage.label,
+        value: data.candidates.filter((c) => c.stage === stage.value).length,
+        tone: stage.value === 'aprovado' ? 'green' as const
+          : stage.value === 'reprovado' ? 'red' as const : 'neutral' as const,
+      }))} />
       <SimpleCrud
         collection="candidates"
         rows={data.candidates as unknown as Rec[]}
@@ -155,7 +201,7 @@ export function SeletivosModule() {
           const next = CANDIDATE_STAGES[idx + 1];
           if (!next || row.stage === 'aprovado' || row.stage === 'reprovado') return null;
           return (
-            <button type="button" className="rounded-lg bg-calango px-2.5 py-1.5 text-xs font-bold text-black"
+            <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-calango px-2.5 py-1.5 text-xs font-bold text-black"
               onClick={async () => {
                 if (await updateRecord('candidates', row.id, { stage: next.value })) toast(`Candidato movido para ${next.label}.`);
               }}>
@@ -164,6 +210,7 @@ export function SeletivosModule() {
           );
         } : undefined}
       />
+      </SectionBlock>
     </div>
   );
 }
@@ -180,17 +227,36 @@ export function CompeticoesModule() {
         description="Etapas Baja SAE e prazos. A contagem regressiva é derivada da data cadastrada — cadastre a data oficial quando confirmada."
         actions={<AskCaliButton contextKind="geral" contextLabel="Competições"
           question="Quando é a próxima competição cadastrada?" specialty="competicao" />} />
+      <IndicatorStrip label="Competições em números" items={[
+        { label: 'Competições cadastradas', value: data.competitions.length },
+        {
+          label: 'Próxima em',
+          value: days !== null ? `${days}d` : '—',
+          hint: next ? `${next.name} · ${fmtDate(next.starts_at)}` : 'Nenhuma data futura cadastrada',
+          tone: days !== null ? 'yellow' : 'neutral',
+        },
+        {
+          label: 'Futuras',
+          value: data.competitions.filter((c) => c.starts_at && new Date(c.starts_at).getTime() > Date.now()).length,
+          hint: 'Com início ainda por vir',
+        },
+        {
+          label: 'Encerradas',
+          value: data.competitions.filter((c) => c.status === 'Encerrada').length,
+        },
+      ]} />
       {next && days !== null && (
-        <div className={`${cardCls} mb-5 flex flex-wrap items-center gap-4 border-calango/60 p-5`}>
-          <p className="font-display text-6xl font-bold leading-none text-yellow-800 dark:text-calango">{days}</p>
-          <div>
-            <p className="font-display text-2xl font-bold uppercase tracking-wide">dia(s) para {next.name}</p>
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+        <div className={`${cardCls} mb-4 flex flex-wrap items-center gap-3 border-calango/60 p-4`}>
+          <p className="font-display text-5xl font-bold leading-none text-yellow-800 dark:text-calango">{days}</p>
+          <div className="min-w-0">
+            <p className="break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">dia(s) para {next.name}</p>
+            <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
               {fmtDate(next.starts_at)}{next.location ? ` · ${next.location}` : ''}
             </p>
           </div>
         </div>
       )}
+      <SectionBlock title="Etapas e prazos" subtitle="Competições cadastradas com local, datas e status.">
       <SimpleCrud
         collection="competitions"
         rows={data.competitions as unknown as Rec[]}
@@ -216,6 +282,7 @@ export function CompeticoesModule() {
         ]}
         defaults={{ status: 'Planejada' }}
       />
+      </SectionBlock>
     </div>
   );
 }
@@ -224,15 +291,19 @@ export function ConhecimentoModule() {
   const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
   const names = useNames();
   const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
   const [reading, setReading] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [form, setForm] = useState({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const canManage = can(currentUser, 'knowledge.manage');
   const articles = data.knowledge_articles.filter((a) => {
+    if (category && a.category !== category) return false;
     const q = query.trim().toLowerCase();
     return !q || [a.title, a.category, a.body].join(' ').toLowerCase().includes(q);
   });
+  const latestUpdate = data.knowledge_articles
+    .map((a) => a.updated_at).filter(Boolean).sort().at(-1);
   const current = data.knowledge_articles.find((a) => a.id === reading);
 
   const submit = async () => {
@@ -259,24 +330,70 @@ export function ConhecimentoModule() {
             Novo artigo
           </button>
         )} />
-      <div className="relative mb-4 max-w-md">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar na base…"
-          aria-label="Buscar artigos" className={`${inputCls} pl-9`} />
-      </div>
+      <IndicatorStrip label="Base em números" items={[
+        {
+          label: 'Artigos', value: data.knowledge_articles.length,
+          hint: 'Toque para limpar busca e categoria',
+          onClick: () => { setQuery(''); setCategory(''); },
+        },
+        {
+          label: 'Categorias em uso',
+          value: new Set(data.knowledge_articles.map((a) => a.category)).size,
+        },
+        {
+          label: 'Subsistemas com artigos',
+          value: new Set(data.knowledge_articles.map((a) => a.subsystem_id).filter(Boolean)).size,
+          hint: 'Artigos sem subsistema são gerais',
+        },
+        {
+          label: 'Última atualização',
+          value: latestUpdate ? fmtDate(latestUpdate) : '—',
+          hint: latestUpdate ? 'Artigo mais recente da base' : 'Nenhum artigo ainda',
+        },
+      ]} />
+      <SectionBlock title="Artigos" subtitle="Procedimentos, guias e lições aprendidas; filtre por categoria ou busque no conteúdo.">
+      <FilterBar
+        query={query} onQuery={setQuery}
+        placeholder="Buscar na base…" searchLabel="Buscar artigos"
+        count={`${articles.length} artigo(s)`}
+      >
+        <select aria-label="Filtrar categoria do artigo" value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          <option value="">Todas as categorias</option>
+          {['Procedimentos', 'Segurança', 'Engenharia', 'Gestão', 'Competição', 'Onboarding'].map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      </FilterBar>
       {articles.length === 0 ? (
-        <EmptyState title="Nenhum artigo encontrado" hint="Escreva o primeiro procedimento da equipe." />
+        <CompactEmpty title="Nenhum artigo encontrado"
+          hint="Ajuste a busca/categoria ou escreva o primeiro procedimento da equipe."
+          action={(
+            <>
+              <button type="button" className={btnGhost}
+                onClick={() => { setQuery(''); setCategory(''); }}>
+                Limpar filtros
+              </button>
+              {canManage && (
+                <button type="button" className={btnPrimary}
+                  onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' }); setEditing('new'); }}>
+                  Novo artigo
+                </button>
+              )}
+            </>
+          )} />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {articles.map((a) => (
-            <article key={a.id} className={`${cardCls} flex flex-col p-4`}>
-              <div className="flex gap-1.5">
+            <article key={a.id} className="flex min-w-0 flex-col rounded-lg border border-neutral-200 p-4 dark:border-carbon-700">
+              <div className="flex flex-wrap gap-1.5">
                 <Pill tone="yellow">{a.category}</Pill>
-                {a.subsystem_id && <Pill>{names.subsystem(a.subsystem_id)}</Pill>}
+                {a.subsystem_id && <SubsystemChip subsystemId={a.subsystem_id} />}
               </div>
-              <h2 className="mt-2 font-display text-2xl font-bold uppercase leading-tight tracking-wide">{a.title}</h2>
-              <p className="mt-1 line-clamp-3 flex-1 text-sm text-neutral-500 dark:text-neutral-400">{a.body}</p>
-              <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+              <h3 className="mt-2 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">{a.title}</h3>
+              <p className="mt-1 line-clamp-3 flex-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{a.body}</p>
+              <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
                 {names.member(a.author_id)} · atualizado em {fmtDate(a.updated_at)}
               </p>
               <button type="button" className={`${btnPrimary} mt-3 justify-center`} onClick={() => setReading(a.id)}>
@@ -286,14 +403,15 @@ export function ConhecimentoModule() {
           ))}
         </div>
       )}
+      </SectionBlock>
       <Modal open={current !== undefined} onClose={() => { setReading(null); setConfirmDelete(false); }} title={current?.title ?? ''} wide>
         {current && (
           <div>
-            <div className="mb-3 flex gap-1.5">
+            <div className="mb-3 flex flex-wrap gap-1.5">
               <Pill tone="yellow">{current.category}</Pill>
-              {current.subsystem_id && <Pill>{names.subsystem(current.subsystem_id)}</Pill>}
+              {current.subsystem_id && <SubsystemChip subsystemId={current.subsystem_id} />}
             </div>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-700 dark:text-neutral-200">{current.body}</p>
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-neutral-700 dark:text-neutral-200">{current.body}</p>
             <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-400">
               {names.member(current.author_id)} · atualizado em {fmtDate(current.updated_at)}
             </p>

@@ -34,13 +34,20 @@ import {
   SelfAssignButton, TaskBadges, TaskCalendarView, TaskCounts, TaskGanttView,
   TaskTreeView,
 } from './projetos-views';
-import { Pill, StatCard, SubsystemChip, SubsystemDot, useNames, ViewInMapLink } from './shared';
+import {
+  CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock,
+  SubsystemChip, SubsystemDot, useNames, ViewInMapLink,
+} from './shared';
 
 // Aba Projetos (P1+P2, 2026-12-23): Kanban/lista/calendário/Gantt com busca
 // e filtros combináveis na URL, detalhe da tarefa (comentários, checklist,
 // links de evidência, histórico) e página própria do projeto
 // (/projetos/[id]). Lógica pura em lib/projects.ts; permissões espelham a
 // RLS (tasks.manage ou responsável edita; membro ativo comenta).
+// Reorganização 2026-12-24 (padrão do Dashboard do Início): faixa de
+// indicadores derivados clicáveis (aplicam os filtros existentes da URL),
+// barra de ferramentas agrupada (busca/contagem/visão/ações) e blocos
+// SectionBlock — só layout, sem mudar lógica, permissões nem parâmetros.
 
 const PRIORITY_CLS: Record<Task['priority'], string> = {
   baixa: 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-300',
@@ -1259,10 +1266,48 @@ export function ProjetosModule() {
     [data.tasks, data.projects, filters, selectedPrototypeId],
   );
 
-  const visibleProjects = data.projects.filter((p) =>
-    (!selectedPrototypeId || p.prototype_id === selectedPrototypeId)
-    && (filters.showArchivedProjects || p.status !== 'Arquivado'));
-  const archivedCount = data.projects.filter((p) => p.status === 'Arquivado').length;
+  // Escopo dos indicadores: protótipo do topo (mesma regra estrita da lista
+  // filtrada), sem os filtros de tarefa — clicar num indicador reaplica o
+  // filtro dele sobre esse escopo, então o número bate com o que a tela
+  // mostra depois do clique.
+  const scopedProjects = data.projects.filter((p) =>
+    !selectedPrototypeId || p.prototype_id === selectedPrototypeId);
+  const scopedTasks = filterTasks(
+    data.tasks, EMPTY_TASK_FILTERS,
+    { projects: data.projects, selectedPrototypeId },
+  );
+  const visibleProjects = scopedProjects.filter((p) =>
+    filters.showArchivedProjects || p.status !== 'Arquivado');
+  const archivedCount = scopedProjects.filter((p) => p.status === 'Arquivado').length;
+
+  const activeProjects = scopedProjects.filter((p) =>
+    ['Em andamento', 'Planejado', 'Sem tarefas']
+      .includes(derivedProjectStatus(p, data.tasks).status));
+  const openTasks = scopedTasks.filter((t) => t.status !== 'concluido');
+  const overdueTasks = scopedTasks.filter((t) => isTaskOverdue(t));
+  const blockedTasks = scopedTasks.filter((t) =>
+    t.status !== 'concluido' && dependencyState(t, data.tasks).blocked);
+  const doneLast30d = scopedTasks.filter((t) => {
+    if (t.status !== 'concluido' || !t.completed_at) return false;
+    const at = new Date(t.completed_at).getTime();
+    return !Number.isNaN(at) && at >= Date.now() - 30 * 24 * 60 * 60 * 1000;
+  });
+  const doneTotal = scopedTasks.filter((t) => t.status === 'concluido').length;
+
+  const scrollToBlock = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Indicador clicável: limpa os filtros de tarefa (preserva visão,
+  // ordenação e arquivados) e aplica só o filtro do indicador — os mesmos
+  // parâmetros de URL de sempre.
+  const applyIndicator = (patch: Partial<TaskFilters>) => {
+    setFilters((prev) => ({
+      ...EMPTY_TASK_FILTERS,
+      view: prev.view, sort: prev.sort,
+      showArchivedProjects: prev.showArchivedProjects,
+      ...patch,
+    }));
+    scrollToBlock('projetos-tarefas');
+  };
   const prototypeName = selectedPrototypeId ? names.prototype(selectedPrototypeId) : null;
   const backQuery = serializeTaskFilters(filters);
   const projectHref = (id: string) =>
@@ -1272,7 +1317,7 @@ export function ProjetosModule() {
     setFilters((prev) => ({ ...prev, [key]: value }));
 
   const filterSelectCls =
-    'rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
+    'min-h-10 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
 
   const viewProps = {
     tasks: filtered,
@@ -1292,11 +1337,89 @@ export function ProjetosModule() {
     <div>
       <PageHeader
         title="Projetos e atividades" status="completo"
-        description="Kanban, lista por subsistema, calendário e linha do tempo. Clique numa tarefa para o detalhe (comentários, checklist, evidências, histórico) e num projeto para a página dele. Cor fixa por subsistema; atraso, bloqueio, progresso e status do projeto são derivados — tarefa bloqueada não conclui até a dependência (ou o marco) ser concluída."
+        description="Kanban, lista, calendário e linha do tempo — cor fixa por subsistema; atraso, bloqueio e status do projeto são derivados. Tarefa bloqueada não conclui até a dependência (ou o marco) ser concluída."
         actions={(
+          <AskCaliButton contextKind="geral" contextLabel="Projetos"
+            question="Como está o progresso dos projetos e o que está bloqueado?" specialty="gestao" />
+        )}
+      />
+
+      {/* Indicadores derivados dos registros (escopo do protótipo do topo);
+          clicar aplica o filtro existente correspondente. */}
+      <IndicatorStrip
+        label="Indicadores — clique para filtrar"
+        items={[
+          {
+            label: 'Projetos ativos',
+            value: activeProjects.length,
+            hint: `de ${scopedProjects.length} projeto(s) no escopo · clique vê a lista`,
+            onClick: () => scrollToBlock('projetos-lista'),
+          },
+          {
+            label: 'Tarefas abertas',
+            value: openTasks.length,
+            hint: 'clique abre o Kanban com Concluído recolhido',
+            tone: openTasks.length ? 'yellow' : 'neutral',
+            onClick: () => {
+              setCollapsedColumns((prev) => ({ ...prev, concluido: true }));
+              applyIndicator({ view: 'kanban' });
+            },
+          },
+          {
+            label: 'Em andamento',
+            value: scopedTasks.filter((t) => t.status === 'em_andamento').length,
+            hint: 'clique filtra por status',
+            onClick: () => applyIndicator({ status: 'em_andamento' }),
+          },
+          {
+            label: 'Em atraso',
+            value: overdueTasks.length,
+            hint: 'prazo vencido e não concluída · clique filtra',
+            tone: overdueTasks.length ? 'red' : 'green',
+            onClick: () => applyIndicator({ onlyOverdue: true }),
+          },
+          {
+            label: 'Bloqueadas',
+            value: blockedTasks.length,
+            hint: 'dependência aberta · clique filtra',
+            tone: blockedTasks.length ? 'yellow' : 'neutral',
+            onClick: () => applyIndicator({ onlyBlocked: true }),
+          },
+          {
+            label: 'Concluídas (30 dias)',
+            value: doneLast30d.length,
+            hint: `${doneTotal} concluída(s) no total · clique vê todas`,
+            tone: 'green',
+            onClick: () => applyIndicator({ status: 'concluido' }),
+          },
+        ]}
+      />
+
+      {prototypeName && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
+          <span>
+            Protótipo do topo: <strong>{prototypeName}</strong> — mostrando só
+            tarefas de projetos desse protótipo (tarefas sem projeto ficam fora).
+          </span>
+          <button type="button"
+            className="rounded-full border border-calango-dark px-2.5 py-0.5 text-xs font-bold text-yellow-800 dark:border-calango dark:text-calango"
+            onClick={() => setSelectedPrototypeId(null)}>
+            Limpar protótipo
+          </button>
+        </div>
+      )}
+
+      {/* Barra de ferramentas agrupada: busca + contagem à esquerda, visão e
+          ações à direita; filtros combináveis logo abaixo (valem nas 4
+          visões e continuam na URL). */}
+      <FilterBar
+        query={filters.q}
+        onQuery={(value) => setFilter('q', value)}
+        placeholder="Buscar no título ou descrição…"
+        searchLabel="Buscar tarefa"
+        count={`${filtered.length} de ${scopedTasks.length} tarefa(s)`}
+        action={(
           <>
-            <AskCaliButton contextKind="geral" contextLabel="Projetos"
-              question="Como está o progresso dos projetos e o que está bloqueado?" specialty="gestao" />
             <div className="flex flex-wrap overflow-hidden rounded-lg border border-neutral-300 dark:border-carbon-700" role="group" aria-label="Visão">
               {([
                 ['kanban', 'Kanban', LayoutGrid],
@@ -1306,7 +1429,7 @@ export function ProjetosModule() {
               ] as [TaskViewMode, string, typeof LayoutGrid][]).map(([key, label, Icon]) => (
                 <button key={key} type="button" onClick={() => setFilter('view', key)}
                   aria-pressed={filters.view === key}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-semibold ${filters.view === key ? 'bg-calango text-black' : ''}`}>
+                  className={`flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-semibold ${filters.view === key ? 'bg-calango text-black' : ''}`}>
                   <Icon size={15} /> {label}
                 </button>
               ))}
@@ -1325,49 +1448,19 @@ export function ProjetosModule() {
             )}
           </>
         )}
-      />
-
-      {prototypeName && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
-          <span>
-            Protótipo do topo: <strong>{prototypeName}</strong> — mostrando só
-            tarefas de projetos desse protótipo (tarefas sem projeto ficam fora).
-          </span>
-          <button type="button"
-            className="rounded-full border border-calango-dark px-2.5 py-0.5 text-xs font-bold text-yellow-800 dark:border-calango dark:text-calango"
-            onClick={() => setSelectedPrototypeId(null)}>
-            Limpar protótipo
+      >
+        {hasActiveTaskFilters(filters) && (
+          <button type="button" className={btnGhost}
+            onClick={() => setFilters((prev) => ({
+              ...EMPTY_TASK_FILTERS, view: prev.view, sort: prev.sort,
+              showArchivedProjects: prev.showArchivedProjects,
+            }))}>
+            <X size={14} /> Limpar filtros
           </button>
-        </div>
-      )}
-
-      {/* Busca + filtros combináveis (valem nas 4 visões) */}
-      <div className="mb-4 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-52 flex-1 sm:max-w-xs">
-            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-            <input
-              value={filters.q}
-              onChange={(e) => setFilter('q', e.target.value)}
-              placeholder="Buscar no título ou descrição…"
-              aria-label="Buscar tarefa"
-              className={`${inputCls} pl-9`}
-            />
-          </div>
-          <span className="text-sm text-neutral-500 dark:text-neutral-400">
-            {filtered.length} de {data.tasks.length} tarefa(s) · {visibleProjects.length} projeto(s)
-          </span>
-          {hasActiveTaskFilters(filters) && (
-            <button type="button" className={btnGhost}
-              onClick={() => setFilters((prev) => ({
-                ...EMPTY_TASK_FILTERS, view: prev.view, sort: prev.sort,
-                showArchivedProjects: prev.showArchivedProjects,
-              }))}>
-              <X size={14} /> Limpar filtros
-            </button>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        )}
+      </FilterBar>
+      <div className="mb-4">
+        <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Filtros de tarefas">
           <label className="flex items-center gap-1.5">
             Subsistema
             <select aria-label="Filtrar por subsistema" className={filterSelectCls}
@@ -1434,7 +1527,7 @@ export function ProjetosModule() {
             ['onlyUnassigned', 'Sem responsável'],
           ] as [keyof TaskFilters, string][]).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={Boolean(filters[key])}
-              className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
+              className={`inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-bold ${
                 filters[key]
                   ? 'border-calango bg-calango text-black'
                   : 'border-neutral-300 dark:border-carbon-700'}`}
@@ -1442,18 +1535,39 @@ export function ProjetosModule() {
               {label}
             </button>
           ))}
-          {archivedCount > 0 && (
-            <label className="flex items-center gap-1.5 text-xs">
-              <input type="checkbox" checked={filters.showArchivedProjects}
-                onChange={(e) => setFilter('showArchivedProjects', e.target.checked)} />
-              Mostrar projetos arquivados ({archivedCount})
-            </label>
-          )}
         </div>
       </div>
 
-      {visibleProjects.length > 0 && (
-        <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
+      <SectionBlock
+        id="projetos-lista"
+        title="Projetos"
+        subtitle={`${visibleProjects.length} projeto(s) visível(is)${prototypeName ? ` do protótipo ${prototypeName}` : ''} — status e progresso derivados das tarefas.`}
+        className="mb-5 scroll-mt-4"
+        action={archivedCount > 0 ? (
+          <label className="flex min-h-10 items-center gap-1.5 text-xs">
+            <input type="checkbox" checked={filters.showArchivedProjects}
+              onChange={(e) => setFilter('showArchivedProjects', e.target.checked)} />
+            Mostrar arquivados ({archivedCount})
+          </label>
+        ) : undefined}
+      >
+        {visibleProjects.length === 0 ? (
+          <CompactEmpty
+            title="Nenhum projeto visível"
+            hint={prototypeName
+              ? 'Nenhum projeto deste protótipo (ou todos arquivados). Limpe o protótipo do topo ou mostre os arquivados.'
+              : archivedCount > 0 && !filters.showArchivedProjects
+                ? 'Só há projetos arquivados — mostre os arquivados acima ou crie um novo.'
+                : 'Crie o primeiro projeto para agrupar tarefas, marcos, compras e documentos.'}
+            action={canManageProjects ? (
+              <button type="button" className={btnPrimary}
+                onClick={() => setProjectForm({ editing: null, nonce: Date.now() })}>
+                <Plus size={16} /> Novo projeto
+              </button>
+            ) : undefined}
+          />
+        ) : (
+        <div className="flex gap-2 overflow-x-auto pb-1">
           {visibleProjects.map((p) => {
             const progress = projectProgress(p.id, data.tasks);
             const derived = derivedProjectStatus(p, data.tasks);
@@ -1486,25 +1600,43 @@ export function ProjetosModule() {
                   </p>
                 )}
                 <p className="mt-2 flex gap-2">
-                  <Link href={projectHref(p.id)}
-                    className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
-                    Abrir projeto
-                  </Link>
                   <ViewInMapLink type="projeto" id={p.id} compact />
                 </p>
               </div>
             );
           })}
         </div>
-      )}
+        )}
+      </SectionBlock>
 
-      {filtered.length === 0 && hasActiveTaskFilters(filters) && (
+      {filtered.length === 0 && filters.view === 'kanban' && (
         <div className="mb-4">
-          <EmptyState title="Nenhuma tarefa com esses filtros"
-            hint="Ajuste a busca ou limpe os filtros para ver tudo de novo." />
+          <CompactEmpty
+            title={hasActiveTaskFilters(filters)
+              ? 'Nenhuma tarefa com esses filtros'
+              : 'Nenhuma tarefa cadastrada'}
+            hint={hasActiveTaskFilters(filters)
+              ? 'Ajuste a busca ou limpe os filtros para ver tudo de novo.'
+              : 'Crie a primeira tarefa — ela nasce na coluna que você escolher.'}
+            action={hasActiveTaskFilters(filters) ? (
+              <button type="button" className={btnGhost}
+                onClick={() => setFilters((prev) => ({
+                  ...EMPTY_TASK_FILTERS, view: prev.view, sort: prev.sort,
+                  showArchivedProjects: prev.showArchivedProjects,
+                }))}>
+                <X size={14} /> Limpar filtros
+              </button>
+            ) : actions.canManageTasks ? (
+              <button type="button" className={btnPrimary}
+                onClick={() => actions.openNewTask()}>
+                <Plus size={16} /> Nova tarefa
+              </button>
+            ) : undefined}
+          />
         </div>
       )}
 
+      <div id="projetos-tarefas" className="scroll-mt-4">
       {filters.view === 'kanban' ? (
         <div className="flex gap-3 overflow-x-auto pb-3">
           {TASK_COLUMNS.map((status) => {
@@ -1539,6 +1671,11 @@ export function ProjetosModule() {
                     <h2 className={`font-display text-lg font-bold uppercase tracking-wide ${collapsed ? 'text-base [writing-mode:vertical-rl]' : ''}`}>
                       {TASK_STATUS_LABELS[status]}
                     </h2>
+                    {collapsed && (
+                      <Pill tone={overdueInColumn > 0 ? 'red' : 'yellow'}>
+                        {columnTasks.length}
+                      </Pill>
+                    )}
                   </button>
                   {!collapsed && (
                     <span className="flex items-center gap-1">
@@ -1554,9 +1691,7 @@ export function ProjetosModule() {
                         <TaskCard key={task.id} task={task} actions={actions} />
                       ))}
                       {columnTasks.length === 0 && (
-                        <p className="px-1 py-4 text-center text-xs text-neutral-400">
-                          Nenhuma tarefa aqui.
-                        </p>
+                        <CompactEmpty title="Nenhuma tarefa aqui" />
                       )}
                     </div>
                     {actions.canManageTasks && (
@@ -1580,6 +1715,7 @@ export function ProjetosModule() {
         <TaskGanttView {...viewProps}
           deadline={nextDeadline(data.tasks, data.competitions)} />
       )}
+      </div>
 
       <TaskActionModals actions={actions} />
       {projectForm && (
@@ -1627,6 +1763,10 @@ export function ProjetoDetalheModule({ id, voltar }: {
   const [projectForm, setProjectForm] = useState<{ editing: Project; nonce: number } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Project | null>(null);
   const [taskQuery, setTaskQuery] = useState('');
+  // Recorte local da lista de tarefas, aplicado pelos indicadores do
+  // Resumo (só apresentação: não muda registro nem permissão).
+  const [taskScope, setTaskScope] = useState<
+    'todas' | 'abertas' | 'atrasadas' | 'bloqueadas'>('todas');
 
   // Voltar preserva os filtros da aba (query guardada no link); valor
   // estranho cai para a aba limpa — nunca vira redirect externo.
@@ -1648,15 +1788,29 @@ export function ProjetoDetalheModule({ id, voltar }: {
   }
 
   const tasks = sortTasks(projectTasks(project.id, data.tasks), 'prazo');
+  const scopedProjectTasks = taskScope === 'abertas'
+    ? tasks.filter((t) => t.status !== 'concluido')
+    : taskScope === 'atrasadas'
+      ? tasks.filter((t) => isTaskOverdue(t))
+      : taskScope === 'bloqueadas'
+        ? tasks.filter((t) => t.status !== 'concluido'
+          && dependencyState(t, data.tasks).blocked)
+        : tasks;
   const visibleTasks = taskQuery.trim()
-    ? filterTasks(tasks, { ...EMPTY_TASK_FILTERS, q: taskQuery }, { projects: data.projects })
-    : tasks;
+    ? filterTasks(scopedProjectTasks, { ...EMPTY_TASK_FILTERS, q: taskQuery }, { projects: data.projects })
+    : scopedProjectTasks;
   const progress = projectProgress(project.id, data.tasks);
   const derived = derivedProjectStatus(project, data.tasks);
   const deadline = nextProjectDeadline(project, data.tasks);
+  const milestones = tasks.filter((t) => t.is_milestone);
   const purchases = projectPurchases(project.id, data.purchase_requests);
   const documents = projectDocuments(project.id, data.documents);
   const archived = project.status === 'Arquivado';
+  const applyScope = (scope: typeof taskScope) => {
+    setTaskScope(scope);
+    document.getElementById('projeto-tarefas')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const setArchived = async (archive: boolean) => {
     const ok = await hub.updateRecord('projects', project.id, {
@@ -1701,63 +1855,134 @@ export function ProjetoDetalheModule({ id, voltar }: {
         )}
       />
 
-      <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
-        <Pill tone={derived.status === 'Concluído' ? 'green'
-          : derived.manual ? 'neutral' : 'yellow'}>
-          {derived.status}{derived.manual ? ' (decisão manual)' : ' (derivado das tarefas)'}
-        </Pill>
-        <SubsystemChip subsystemId={project.subsystem_id} />
-        <span className="text-neutral-500 dark:text-neutral-400">
-          {project.prototype_id
+      <SectionBlock
+        title="Resumo"
+        subtitle={[
+          project.prototype_id
             ? `Protótipo: ${names.prototype(project.prototype_id)}`
-            : 'Sem protótipo'}
-          {' · '}Responsável: {names.member(project.owner_id)}
-          {project.starts_at ? ` · início ${fmtDate(project.starts_at)}` : ''}
-          {project.ends_at ? ` · prazo ${fmtDate(project.ends_at)}` : ''}
-          {archived && project.archived_at
-            ? ` · arquivado em ${fmtDate(project.archived_at)}` : ''}
-        </span>
-      </div>
-
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Progresso derivado"
-          value={`${progress.done}/${progress.total}`}
-          hint={`${Math.round(progress.ratio * 100)}% das tarefas concluídas`} />
-        <StatCard label="Abertas" value={progress.open}
-          hint={`${progress.blocked} bloqueada(s) por dependência`} />
-        <StatCard label="Em atraso" value={progress.overdue}
-          hint="Derivado do prazo, sem status manual" />
-        <StatCard
-          label={deadline?.kind === 'marco' ? 'Próximo marco' : 'Próximo prazo'}
-          value={deadline ? fmtDate(deadline.at) : '—'}
-          hint={deadline?.title ?? 'Sem marco nem prazo cadastrado'} />
-      </div>
-      <div className="mb-6 h-3 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
-        role="img" aria-label={`${progress.done} de ${progress.total} tarefas concluídas`}>
-        <div className="h-full bg-calango transition-all"
-          style={{ width: `${progress.ratio * 100}%` }} />
-      </div>
+            : 'Sem protótipo',
+          `Responsável: ${names.member(project.owner_id)}`,
+          project.starts_at ? `início ${fmtDate(project.starts_at)}` : null,
+          project.ends_at ? `prazo ${fmtDate(project.ends_at)}` : null,
+          archived && project.archived_at
+            ? `arquivado em ${fmtDate(project.archived_at)}` : null,
+        ].filter(Boolean).join(' · ')}
+        className="mb-5"
+        action={(
+          <>
+            <Pill tone={derived.status === 'Concluído' ? 'green'
+              : derived.manual ? 'neutral' : 'yellow'}>
+              {derived.status}{derived.manual ? ' (decisão manual)' : ' (derivado das tarefas)'}
+            </Pill>
+            <SubsystemChip subsystemId={project.subsystem_id} />
+          </>
+        )}
+      >
+        <IndicatorStrip
+          label="Indicadores do projeto — clique para recortar a lista"
+          items={[
+            {
+              label: 'Progresso derivado',
+              value: `${progress.done}/${progress.total}`,
+              hint: `${Math.round(progress.ratio * 100)}% das tarefas concluídas · clique vê todas`,
+              onClick: () => applyScope('todas'),
+            },
+            {
+              label: 'Abertas',
+              value: progress.open,
+              hint: 'clique recorta a lista para as abertas',
+              tone: progress.open ? 'yellow' : 'neutral',
+              onClick: () => applyScope('abertas'),
+            },
+            {
+              label: 'Bloqueadas',
+              value: progress.blocked,
+              hint: 'dependência aberta · clique recorta a lista',
+              tone: progress.blocked ? 'yellow' : 'neutral',
+              onClick: () => applyScope('bloqueadas'),
+            },
+            {
+              label: 'Em atraso',
+              value: progress.overdue,
+              hint: 'derivado do prazo · clique recorta a lista',
+              tone: progress.overdue ? 'red' : 'green',
+              onClick: () => applyScope('atrasadas'),
+            },
+            {
+              label: 'Marcos',
+              value: milestones.length,
+              hint: `${milestones.filter((t) => t.status === 'concluido').length} concluído(s) · clique vê a lista`,
+              onClick: () => document.getElementById('projeto-marcos')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+            },
+            {
+              label: deadline?.kind === 'marco' ? 'Próximo marco' : 'Próximo prazo',
+              value: deadline ? fmtDate(deadline.at) : '—',
+              hint: deadline?.title ?? 'Sem marco nem prazo cadastrado',
+              onClick: deadline?.kind === 'marco'
+                ? () => document.getElementById('projeto-marcos')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                : undefined,
+            },
+          ]}
+        />
+        <div className="h-3 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
+          role="img" aria-label={`${progress.done} de ${progress.total} tarefas concluídas`}>
+          <div className="h-full bg-calango transition-all"
+            style={{ width: `${progress.ratio * 100}%` }} />
+        </div>
+      </SectionBlock>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        <section className={`${cardCls} p-4`}>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-xl font-bold uppercase tracking-wide">
-              Tarefas do projeto ({tasks.length})
-            </h2>
-            <div className="relative ml-auto min-w-44">
-              <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-              <input value={taskQuery} onChange={(e) => setTaskQuery(e.target.value)}
-                placeholder="Buscar tarefa…"
-                aria-label="Buscar tarefa do projeto"
-                className={`${inputCls} py-1.5 pl-8`} />
-            </div>
-          </div>
+        <SectionBlock
+          id="projeto-tarefas"
+          title={`Tarefas do projeto (${tasks.length})`}
+          subtitle={taskScope === 'todas'
+            ? 'Clique numa tarefa para o detalhe.'
+            : `Mostrando só as ${taskScope} (${visibleTasks.length}).`}
+          className="scroll-mt-4"
+          action={(
+            <>
+              {taskScope !== 'todas' && (
+                <button type="button" className={btnGhost}
+                  onClick={() => setTaskScope('todas')}>
+                  <X size={14} /> Ver todas
+                </button>
+              )}
+              <div className="relative min-w-44">
+                <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                <input value={taskQuery} onChange={(e) => setTaskQuery(e.target.value)}
+                  placeholder="Buscar tarefa…"
+                  aria-label="Buscar tarefa do projeto"
+                  className={`${inputCls} py-1.5 pl-8`} />
+              </div>
+            </>
+          )}
+        >
           {visibleTasks.length === 0
-            ? <p className="text-sm text-neutral-500">
-                {tasks.length === 0
-                  ? 'Nenhuma tarefa neste projeto ainda.'
-                  : 'Nenhuma tarefa para essa busca.'}
-              </p>
+            ? (
+              <CompactEmpty
+                title={tasks.length === 0
+                  ? 'Nenhuma tarefa neste projeto ainda'
+                  : 'Nenhuma tarefa neste recorte'}
+                hint={tasks.length === 0
+                  ? 'Crie a primeira tarefa deste projeto.'
+                  : 'Limpe a busca ou volte para todas as tarefas.'}
+                action={tasks.length === 0
+                  ? (actions.canManageTasks && !archived ? (
+                    <button type="button" className={btnPrimary}
+                      onClick={() => actions.openNewTask('a_fazer', project.id)}>
+                      <Plus size={16} /> Nova tarefa
+                    </button>
+                  ) : undefined)
+                  : (
+                    <button type="button" className={btnGhost}
+                      onClick={() => { setTaskQuery(''); setTaskScope('todas'); }}>
+                      <X size={14} /> Limpar recorte
+                    </button>
+                  )}
+              />
+            )
             : (
               <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
                 {visibleTasks.map((task) => (
@@ -1784,7 +2009,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                       onSelfAssign={(t) => void actions.selfAssign(t)} />
                     {actions.canEdit(task) ? (
                       <select aria-label={`Status de ${task.title}`}
-                        className="rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
+                        className="min-h-10 rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
                         value={task.status}
                         onChange={(e) => void actions.moveTask(task, e.target.value as TaskStatus)}>
                         {TASK_COLUMNS.map((s) => (
@@ -1796,24 +2021,61 @@ export function ProjetoDetalheModule({ id, voltar }: {
                 ))}
               </ul>
             )}
-        </section>
+        </SectionBlock>
 
         <div className="space-y-5">
-          <section className={`${cardCls} p-4`}>
-            <h2 className="mb-1 font-display text-xl font-bold uppercase tracking-wide">
-              Compras ligadas
-            </h2>
-            <p className="mb-3 text-sm text-neutral-500 dark:text-neutral-400">
-              Total estimado <strong>{fmtMoney(purchases.total)}</strong>{' '}
-              (rejeitadas fora do total) ·{' '}
-              <Link href="/financeiro?aba=compras" className="font-semibold text-yellow-800 hover:underline dark:text-calango">
-                abrir Compras
+          <SectionBlock
+            id="projeto-marcos"
+            title={`Marcos (${milestones.length})`}
+            subtitle="Tarefas marcadas como marco: concluir libera quem depende delas."
+            className="scroll-mt-4"
+          >
+            {milestones.length === 0
+              ? (
+                <CompactEmpty
+                  title="Nenhum marco neste projeto"
+                  hint="Crie ou edite uma tarefa marcando “É um marco” com a data dele."
+                />
+              )
+              : (
+                <ul className="space-y-2 text-sm">
+                  {milestones.map((task) => (
+                    <li key={task.id} className="flex flex-wrap items-center gap-2">
+                      <Flag size={14} className="shrink-0 text-yellow-800 dark:text-calango" aria-hidden />
+                      <button type="button"
+                        className="min-w-0 flex-1 text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
+                        onClick={() => actions.setDetailId(task.id)}>
+                        {task.title}
+                        <span className="block text-xs font-normal text-neutral-400">
+                          {task.due_at ? fmtDate(task.due_at) : 'Sem data'}
+                        </span>
+                      </button>
+                      <TaskBadges task={task} allTasks={data.tasks} />
+                      <Pill tone={task.status === 'concluido' ? 'green' : 'yellow'}>
+                        {TASK_STATUS_LABELS[task.status]}
+                      </Pill>
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </SectionBlock>
+
+          <SectionBlock
+            title="Compras ligadas"
+            subtitle={`Total estimado ${fmtMoney(purchases.total)} (rejeitadas fora do total). Sem orçamento do projeto cadastrado — o total é só das compras ligadas.`}
+            action={(
+              <Link href="/financeiro?aba=compras" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
+                Abrir Compras
               </Link>
-            </p>
+            )}
+          >
             {purchases.items.length === 0
-              ? <p className="text-sm text-neutral-500">
-                  Nenhuma compra ligada — ligue pelo formulário em Compras (campo Projeto).
-                </p>
+              ? (
+                <CompactEmpty
+                  title="Nenhuma compra ligada"
+                  hint="Ligue pelo formulário em Compras (campo Projeto)."
+                />
+              )
               : (
                 <ul className="space-y-2 text-sm">
                   {purchases.items.map((p) => (
@@ -1827,16 +2089,23 @@ export function ProjetoDetalheModule({ id, voltar }: {
                   ))}
                 </ul>
               )}
-          </section>
+          </SectionBlock>
 
-          <section className={`${cardCls} p-4`}>
-            <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">
-              Documentos ligados
-            </h2>
+          <SectionBlock
+            title="Documentos ligados"
+            action={(
+              <Link href="/engenharia?aba=documentacao" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
+                Abrir Documentação
+              </Link>
+            )}
+          >
             {documents.length === 0
-              ? <p className="text-sm text-neutral-500">
-                  Nenhum documento ligado — ligue em Engenharia → Documentação (campo Projeto).
-                </p>
+              ? (
+                <CompactEmpty
+                  title="Nenhum documento ligado"
+                  hint="Ligue em Engenharia → Documentação (campo Projeto)."
+                />
+              )
               : (
                 <ul className="space-y-2 text-sm">
                   {documents.map((d) => (
@@ -1849,11 +2118,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                   ))}
                 </ul>
               )}
-            <Link href="/engenharia?aba=documentacao"
-              className="mt-3 inline-block text-sm font-semibold text-yellow-800 hover:underline dark:text-calango">
-              Abrir Documentação
-            </Link>
-          </section>
+          </SectionBlock>
         </div>
       </div>
 

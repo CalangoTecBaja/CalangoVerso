@@ -1,0 +1,65 @@
+// Reorganização das abas no padrão do dashboard (2026-12-24): conferência
+// estática de que toda aba usa os componentes compartilhados
+// (IndicatorStrip/SectionBlock/CompactEmpty/FilterBar de shared.tsx) e de
+// que o estado vazio gigante não voltou. Não substitui o smoke visual.
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+let checks = 0;
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const has = (file, needle) => {
+  checks += 1;
+  assert.ok(read(file).includes(needle), `${file} deveria conter ${needle}`);
+};
+const lacks = (file, needle) => {
+  checks += 1;
+  assert.ok(!read(file).includes(needle), `${file} não deveria conter ${needle}`);
+};
+
+// Componentes compartilhados existem e são exportados.
+for (const name of ['IndicatorStrip', 'SectionBlock', 'CompactEmpty', 'FilterBar']) {
+  has('components/modules/shared.tsx', `export function ${name}`);
+}
+
+// Cada arquivo de aba usa faixa de indicadores + bloco + vazio compacto.
+const tabFiles = [
+  'components/modules/central.tsx',
+  'components/modules/colaboracao.tsx',
+  'components/modules/projetos.tsx',
+  'components/modules/engenharia.tsx',
+  'components/modules/modelo-cad.tsx',
+  'components/modules/recursos.tsx',
+  'components/modules/equipe.tsx',
+  'components/modules/membro-perfil.tsx',
+  'components/modules/sistema.tsx',
+  'components/cali/cali-panels.tsx',
+];
+for (const file of tabFiles) {
+  has(file, 'IndicatorStrip');
+  has(file, 'SectionBlock');
+  has(file, 'CompactEmpty');
+}
+// Visões de projetos e conversa do CalangoGPT: bloco/vazio compacto
+// (indicadores vivem no módulo pai).
+has('components/modules/projetos-views.tsx', 'SectionBlock');
+has('components/modules/projetos-views.tsx', 'CompactEmpty');
+has('components/cali/cali-chat.tsx', 'CompactEmpty');
+// Mapa: toque leve de propósito (canvas intocado) — indicadores + vazio.
+has('components/modules/mapa-dependencias.tsx', 'IndicatorStrip');
+has('components/modules/mapa-dependencias.tsx', 'CompactEmpty');
+// Membros: diretório em cartões/tabela/organograma próprios — indicadores,
+// filtros e vazio no padrão, sem forçar SectionBlock em volta das visões.
+has('components/modules/membros.tsx', 'IndicatorStrip');
+has('components/modules/membros.tsx', 'FilterBar');
+has('components/modules/membros.tsx', 'CompactEmpty');
+
+// Estado vazio compacto: sem o cartão gigante antigo (py-10 + mascote h-28).
+lacks('components/ui.tsx', 'py-10');
+lacks('components/ui.tsx', 'h-28');
+
+// Selo COMPLETO/PARCIAL só em Administração › Status da Plataforma.
+for (const file of tabFiles.filter((f) => !f.endsWith('sistema.tsx'))) {
+  lacks(file, 'StatusBadge');
+}
+
+console.log(`test-abas: ${checks} verificações OK`);

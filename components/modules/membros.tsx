@@ -10,7 +10,7 @@
 import {
   Archive, ArchiveRestore, ChevronDown, ChevronRight, CreditCard, Download,
   LayoutGrid, List, MoreVertical, Network, Pencil, Plus, Printer,
-  RefreshCw, Search, ShieldCheck, Siren, SlidersHorizontal, Upload, X,
+  RefreshCw, ShieldCheck, Siren, SlidersHorizontal, Upload, X,
 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -38,10 +38,10 @@ import {
   type SensitiveCategory,
 } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal,
+  btnGhost, btnPrimary, cardCls, Field, inputCls, Modal,
   RestrictedNotice,
 } from '../ui';
-import { Pill, StatCard, SubsystemChip } from './shared';
+import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SubsystemChip } from './shared';
 
 // ---------------------------------------------------------------------------
 // Derivados compartilhados com o perfil individual (membro-perfil.tsx).
@@ -405,13 +405,13 @@ export function MembrosModule() {
   return (
     <div>
       {/* Cabeçalho */}
-      <div className="relative mb-5 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
+      <div className="relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
         <div className="hazard-stripe h-2" aria-hidden />
-        <div className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
           <Image src="/mascote-calangotec.png" alt="" width={72} height={108}
             className="hidden h-24 w-auto rounded-lg object-cover sm:block" />
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">
+            <h1 className="break-words font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">
               Nossa <span className="text-calango">equipe</span>
             </h1>
             <p className="mt-1.5 text-sm text-neutral-300">
@@ -451,21 +451,45 @@ export function MembrosModule() {
         </p>
       )}
 
-      {/* Indicadores derivados dos registros */}
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
-        <StatCard label="Total" value={stats.total} />
-        <StatCard label="Ativos" value={stats.ativos} />
-        <StatCard label="Inativos" value={stats.inativos} />
-        <StatCard label="Trainees" value={stats.trainees} />
-        <StatCard label="Lideranças" value={stats.liderancas} />
-        <StatCard label="Subsistemas" value={stats.subsistemas} />
-        <StatCard label="Cadastros pendentes" value={pendentesCount}
-          hint={pendentesCount ? 'Aguardando aprovação na Administração' : undefined} />
-      </div>
+      {/* Indicadores derivados dos registros; clique aplica o filtro
+          correspondente do diretório (pendentes não filtra: no modo real
+          são cadastros sem perfil, na fila da Administração). */}
+      <IndicatorStrip label="Equipe em números" items={[
+        {
+          label: 'Total', value: stats.total,
+          hint: `${stats.subsistemas} subsistema(s) · toque para limpar situação/cargo`,
+          onClick: () => setFilters({ ...filters, situation: '', leadership: '', trainee: '' }),
+        },
+        {
+          label: 'Ativos', value: stats.ativos, tone: 'green',
+          hint: 'Toque para filtrar',
+          onClick: () => setFilters({ ...filters, situation: filters.situation === 'ativo' ? '' : 'ativo' }),
+        },
+        {
+          label: 'Inativos', value: stats.inativos,
+          hint: 'Arquivados, histórico preservado · toque para filtrar',
+          onClick: () => setFilters({ ...filters, situation: filters.situation === 'arquivado' ? '' : 'arquivado' }),
+        },
+        {
+          label: 'Trainees', value: stats.trainees, tone: 'yellow',
+          hint: 'Toque para filtrar',
+          onClick: () => setFilters({ ...filters, trainee: filters.trainee === 'trainees' ? '' : 'trainees' }),
+        },
+        {
+          label: 'Lideranças', value: stats.liderancas,
+          hint: 'Toque para filtrar',
+          onClick: () => setFilters({ ...filters, leadership: filters.leadership === 'liderancas' ? '' : 'liderancas' }),
+        },
+        {
+          label: 'Cadastros pendentes', value: pendentesCount,
+          hint: pendentesCount ? 'Aguardando aprovação na Administração' : 'Nenhum aguardando aprovação',
+          tone: pendentesCount ? 'yellow' : 'neutral',
+        },
+      ]} />
 
       {/* Autocadastro: campos pendentes da própria pessoa */}
       {currentUser && ownDetail && ownDetail.status !== 'completo' && (
-        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3">
           <Image src="/mascote-calangotec.png" alt="" width={36} height={54}
             className="h-12 w-auto rounded object-cover" />
           <div className="min-w-0 flex-1 text-sm">
@@ -487,15 +511,13 @@ export function MembrosModule() {
       )}
 
       {/* Busca + visões + filtros */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-52 flex-1 sm:max-w-sm">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-          <input value={filters.query}
-            onChange={(e) => setFilters({ ...filters, query: e.target.value })}
-            placeholder="Buscar nome, cargo, subsistema…"
-            aria-label="Buscar membros por nome, cargo ou subsistema"
-            className={`${inputCls} pl-9`} />
-        </div>
+      <FilterBar
+        query={filters.query}
+        onQuery={(query) => setFilters({ ...filters, query })}
+        placeholder="Buscar nome, cargo, subsistema…"
+        searchLabel="Buscar membros por nome, cargo ou subsistema"
+        count={`${filtered.length} pessoa(s)`}
+      >
         <div className="flex rounded-lg border border-neutral-300 p-0.5 dark:border-carbon-700"
           role="tablist" aria-label="Visão do diretório">
           {([
@@ -514,12 +536,9 @@ export function MembrosModule() {
           onClick={() => setShowFilters(true)}>
           <SlidersHorizontal size={15} /> Filtros
         </button>
-        <span className="text-sm text-neutral-500">
-          {filtered.length} pessoa(s)
-        </span>
-      </div>
+      </FilterBar>
 
-      <div className="grid gap-5 lg:grid-cols-[220px_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
         <aside className="hidden lg:block" aria-label="Filtros do diretório">
           <div className={`${cardCls} sticky top-4 p-4`}>{filterControls}</div>
         </aside>
@@ -544,8 +563,22 @@ export function MembrosModule() {
               <OrgTree node={org} profileHref={profileHref} />
             </div>
           ) : filtered.length === 0 ? (
-            <EmptyState title="Ninguém por aqui ainda"
-              hint="O mascote procurou e não achou: ajuste a busca/filtros ou cadastre o primeiro membro da equipe." />
+            <CompactEmpty title="Ninguém por aqui ainda"
+              hint="O mascote procurou e não achou: ajuste a busca/filtros ou cadastre o primeiro membro da equipe."
+              action={(
+                <>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setFilters(EMPTY_FILTERS)}>
+                    Limpar filtros
+                  </button>
+                  {canManage && (
+                    <button type="button" className={btnPrimary}
+                      onClick={() => setFormMember('new')}>
+                      <Plus size={16} /> Novo membro
+                    </button>
+                  )}
+                </>
+              )} />
           ) : view === 'cards' ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {filtered.map((m) => {
@@ -557,11 +590,11 @@ export function MembrosModule() {
                       <MemberAvatar member={m} />
                       <div className="min-w-0 flex-1">
                         <Link href={profileHref(m)}
-                          className="block truncate font-display text-xl font-bold uppercase leading-tight tracking-wide hover:text-yellow-800 dark:hover:text-calango">
+                          className="block break-words font-display text-xl font-bold uppercase leading-tight tracking-wide hover:text-yellow-800 dark:hover:text-calango">
                           {displayName(m)}
                         </Link>
                         {displayName(m) !== m.full_name && (
-                          <p className="truncate text-xs text-neutral-500">{m.full_name}</p>
+                          <p className="break-words text-xs text-neutral-500 dark:text-neutral-400">{m.full_name}</p>
                         )}
                         <p className="text-sm font-semibold">
                           {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}

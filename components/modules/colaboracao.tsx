@@ -2,7 +2,7 @@
 
 import {
   BellRing, Check, ChevronDown, ExternalLink, HandHeart, Lightbulb, Pencil,
-  Plus, Search, ThumbsUp, Trash2,
+  Plus, ThumbsUp, Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
@@ -14,8 +14,10 @@ import {
 } from '@/lib/ric';
 import { useHub } from '@/lib/store';
 import type { Idea, IdeaStatus, Member, Reminder, RicRole } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal, PageHeader } from '../ui';
-import { Pill, StatCard, SubsystemChip, useNames } from './shared';
+import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader } from '../ui';
+import {
+  CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock, SubsystemChip, useNames,
+} from './shared';
 
 // Hub do Repositório de Ideias (RIC) da CalangoTec em /ideias (2026-12-23):
 // réplica das funções/redirecionamentos do site atual do RIC (selo 2026.2,
@@ -154,17 +156,16 @@ export function IdeiasModule() {
   return (
     <div>
       {/* Cabeçalho do RIC: selo da temporada + título (grafia CalangoTec). */}
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64">
           <span className="inline-flex rounded-full bg-calango px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-black">
             {RIC_SEASON_LABEL}
           </span>
-          <h1 className="mt-2 font-display text-3xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
+          <h1 className="mt-2 break-words font-display text-3xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
             Repositório de Ideias
           </h1>
-          <p className="mt-1 max-w-2xl text-sm text-neutral-500 dark:text-neutral-400">
-            RIC da CalangoTec: submeta ou adote uma ideia de processo, ferramenta ou
-            dispositivo, acompanhe o status e leve a ideia até a implementação.
+          <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            RIC da CalangoTec: submeta, adote e acompanhe ideias até a implementação.
           </p>
         </div>
         {currentUser && (
@@ -253,58 +254,109 @@ export function IdeiasModule() {
         ))}
       </div>
 
-      {/* Lista interna do RIC. */}
-      <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
-        Lista interna do RIC
-      </h2>
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="Em espera" value={countByStatus('em_espera')} />
-        <StatCard label="Desenvolvimento" value={countByStatus('desenvolvimento')} />
-        <StatCard label="Execução" value={countByStatus('execucao')} />
-        <StatCard label="Velhas" value={countByStatus('velha')} hint="30 dias em espera" />
-        <StatCard label="Implementadas" value={implemented.length} />
-      </div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex gap-1.5" role="group" aria-label="Lista do RIC">
+      {/* Lista interna do RIC: indicadores por status (clique filtra a
+          lista) no padrão do Dashboard; botões/formulários/fluxo acima
+          intactos. */}
+      <IndicatorStrip
+        label="Ideias por status — clique para filtrar a lista interna"
+        items={[
+          {
+            label: 'Ativas', value: active.length,
+            hint: 'Na lista ativa do RIC',
+            onClick: () => { setTab('ativas'); setStatusFilter(''); },
+          },
+          {
+            label: 'Em espera', value: countByStatus('em_espera'),
+            tone: countByStatus('em_espera') ? 'yellow' : 'neutral',
+            hint: 'Aguardando adoção ou evolução',
+            onClick: () => { setTab('ativas'); setStatusFilter('em_espera'); },
+          },
+          {
+            label: 'Desenvolvimento', value: countByStatus('desenvolvimento'),
+            hint: 'Adotadas, em desenvolvimento',
+            onClick: () => { setTab('ativas'); setStatusFilter('desenvolvimento'); },
+          },
+          {
+            label: 'Execução', value: countByStatus('execucao'),
+            tone: countByStatus('execucao') ? 'green' : 'neutral',
+            hint: 'Em execução pela equipe',
+            onClick: () => { setTab('ativas'); setStatusFilter('execucao'); },
+          },
+          {
+            label: 'Velhas', value: countByStatus('velha'),
+            tone: countByStatus('velha') ? 'red' : 'neutral',
+            hint: '30 dias em espera sem evoluir',
+            onClick: () => { setTab('ativas'); setStatusFilter('velha'); },
+          },
+          {
+            label: 'Implementadas', value: implemented.length,
+            tone: implemented.length ? 'green' : 'neutral',
+            hint: 'Concluídas, fora da lista ativa',
+            onClick: () => { setTab('implementadas'); setStatusFilter(''); },
+          },
+        ]}
+      />
+      <SectionBlock
+        title="Lista interna do RIC"
+        subtitle="Nº sequencial, autor, status e adoção de cada ideia registrada aqui."
+      >
+      <FilterBar
+        query={query}
+        onQuery={setQuery}
+        placeholder="Buscar por Nº, título, autor…"
+        searchLabel="Buscar ideias do RIC"
+        count={`${rows.length} ideia(s)`}
+        action={currentUser ? (
+          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
+            <Plus size={16} aria-hidden /> Nova ideia
+          </button>
+        ) : undefined}
+      >
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lista do RIC">
           {([['ativas', `Ativas (${active.length})`],
             ['implementadas', `Implementadas (${implemented.length})`]] as const).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={tab === key}
               onClick={() => setTab(key)}
-              className={`rounded-lg border px-3 py-1.5 text-sm font-bold ${
+              className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
                 tab === key
                   ? 'border-calango bg-calango text-black'
-                  : 'border-neutral-300 dark:border-carbon-700'
+                  : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
               }`}>
               {label}
             </button>
           ))}
         </div>
-        <div className="relative min-w-52 flex-1 sm:max-w-xs">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por Nº, título, autor…"
-            aria-label="Buscar ideias do RIC" className={`${inputCls} pl-9`} />
-        </div>
         <select aria-label="Filtrar por status do RIC" value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          className="min-h-10 rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100 dark:focus-visible:ring-calango/50">
           <option value="">Todos os status</option>
           {Object.entries(RIC_STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
         <select aria-label="Filtrar por subsistema" value={subsystemFilter}
           onChange={(e) => setSubsystemFilter(e.target.value)}
-          className="rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          className="min-h-10 rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100 dark:focus-visible:ring-calango/50">
           <option value="">Todos os subsistemas</option>
           {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
-        <span className="text-sm text-neutral-500">{rows.length} ideia(s)</span>
-      </div>
+      </FilterBar>
       {rows.length === 0 ? (
-        <EmptyState
+        <CompactEmpty
           title={tab === 'implementadas' ? 'Nenhuma ideia implementada ainda' : 'Nenhuma ideia encontrada'}
           hint={tab === 'implementadas'
             ? 'Ideia concluída sai da lista ativa e vem para cá, como no fluxo do RIC.'
             : 'Submeta pelo formulário acima, registre uma nova ideia ou ajuste os filtros.'}
+          action={query || statusFilter || subsystemFilter ? (
+            <button
+              type="button" className={btnGhost}
+              onClick={() => { setQuery(''); setStatusFilter(''); setSubsystemFilter(''); }}
+            >
+              Limpar filtros
+            </button>
+          ) : (currentUser ? (
+            <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
+              <Plus size={16} aria-hidden /> Nova ideia
+            </button>
+          ) : undefined)}
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -314,41 +366,41 @@ export function IdeiasModule() {
             const status = effectiveRicStatus(idea, now);
             const waitingDays = ricWaitingDays(idea, now);
             return (
-              <article key={idea.id} className={`${cardCls} flex flex-col p-4`}
+              <article key={idea.id} className={`${cardCls} flex min-w-0 flex-col p-3.5`}
                 style={{ borderTop: `4px solid ${names.subsystemColor(idea.subsystem_id)}` }}>
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <span className="inline-flex shrink-0 rounded-md bg-calango px-2 py-0.5 text-xs font-bold text-black">
                     Nº do RIC {idea.ric_number ?? '—'}
                   </span>
                   <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                 </div>
-                <h3 className="mt-2 flex items-start gap-2 font-display text-xl font-bold uppercase leading-tight tracking-wide">
-                  <Lightbulb size={18} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
-                  {idea.title}
+                <h3 title={idea.title} className="mt-2 flex items-start gap-2 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+                  <Lightbulb size={18} aria-hidden className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
+                  <span className="min-w-0 break-words">{idea.title}</span>
                 </h3>
                 {idea.description && (
-                  <p className="mt-2 flex-1 text-sm text-neutral-500 dark:text-neutral-400">{idea.description}</p>
+                  <p className="mt-1.5 flex-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{idea.description}</p>
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   <SubsystemChip subsystemId={idea.subsystem_id} />
-                  <span className="text-xs text-neutral-400">
+                  <span className="break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                     {idea.author_name ?? names.member(idea.author_id)}
                     {idea.author_role ? ` · ${RIC_ROLE_LABELS[idea.author_role]}` : ''}
                     {' · '}{fmtDate(idea.created_at)}
                   </span>
                 </div>
                 {status === 'em_espera' && (
-                  <p className="mt-1.5 text-xs text-neutral-400">
+                  <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                     Em espera há {waitingDays} dia(s) — vira Velha aos 30 dias sem evoluir.
                   </p>
                 )}
                 {status === 'velha' && idea.status === 'em_espera' && (
-                  <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
+                  <p className="mt-1.5 break-words text-xs leading-relaxed text-red-600 dark:text-red-400">
                     Velha derivada: {waitingDays} dias em espera sem evoluir. Ainda pode ser adotada.
                   </p>
                 )}
                 {idea.adopter_name && (
-                  <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                     Adotada por {idea.adopter_name}
                     {idea.adopter_role ? ` · ${RIC_ROLE_LABELS[idea.adopter_role]}` : ''}
                     {idea.adopted_at ? ` · ${fmtDate(idea.adopted_at)}` : ''}
@@ -359,28 +411,28 @@ export function IdeiasModule() {
                     type="button"
                     aria-pressed={mine}
                     onClick={() => void toggleVote(idea)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
                       mine
                         ? 'bg-calango text-black'
-                        : 'border border-neutral-300 dark:border-carbon-700'
+                        : 'border border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
                     }`}
                   >
-                    <ThumbsUp size={15} /> Apoiar ({votes.length})
+                    <ThumbsUp size={15} aria-hidden /> Apoiar ({votes.length})
                   </button>
                   {currentUser && canAdoptRicIdea(idea, now) && (
                     <button
                       type="button"
                       onClick={() => openAdopt(idea)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-calango hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:text-calango dark:hover:text-black dark:focus-visible:ring-calango/50"
                     >
-                      <HandHeart size={15} /> Adotar ideia
+                      <HandHeart size={15} aria-hidden /> Adotar ideia
                     </button>
                   )}
                   {canEditIdea(idea) && (
                     <>
                       <select
                         aria-label={`Status do RIC ${idea.ric_number ?? ''}: ${idea.title}`}
-                        className="rounded-md border border-neutral-300 bg-white px-1.5 py-1.5 text-xs dark:border-carbon-700 dark:bg-carbon-850"
+                        className="min-h-10 rounded-md border border-neutral-300 bg-white px-1.5 py-1.5 text-xs text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100 dark:focus-visible:ring-calango/50"
                         value={status}
                         onChange={async (e) => {
                           const next = e.target.value as IdeaStatus;
@@ -394,14 +446,14 @@ export function IdeiasModule() {
                         ))}
                       </select>
                       <button type="button" aria-label={`Editar ${idea.title}`}
-                        className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+                        className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-neutral-700 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-300 dark:focus-visible:ring-calango/50"
                         onClick={() => openForm(idea)}>
-                        <Pencil size={15} />
+                        <Pencil size={15} aria-hidden />
                       </button>
                       <button type="button" aria-label={`Excluir ${idea.title}`}
-                        className="rounded-lg border border-neutral-300 p-1.5 text-red-600 dark:border-carbon-700 dark:text-red-400"
+                        className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50 dark:border-carbon-700 dark:text-red-400"
                         onClick={() => setConfirmDelete(idea)}>
-                        <Trash2 size={15} />
+                        <Trash2 size={15} aria-hidden />
                       </button>
                     </>
                   )}
@@ -411,6 +463,7 @@ export function IdeiasModule() {
           })}
         </div>
       )}
+      </SectionBlock>
 
       <Modal open={editing !== null} onClose={() => setEditing(null)}
         title={editing === 'new' ? 'Nova ideia no RIC' : `Editar ideia Nº do RIC ${(editing as Idea)?.ric_number ?? '—'}`}>
@@ -502,7 +555,7 @@ export function IdeiasModule() {
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"
-            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
             onClick={async () => {
               if (confirmDelete && await removeRecord('ideas', confirmDelete.id)) toast('Ideia excluída.');
               setConfirmDelete(null);
@@ -519,6 +572,8 @@ export function LembretesModule() {
   const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
   const names = useNames();
   const [filter, setFilter] = useState<'pendentes' | 'feitos' | 'todos'>('pendentes');
+  const [focus, setFocus] = useState<'' | 'atraso' | 'meus' | 'semana'>('');
+  const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Reminder | 'new' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Reminder | null>(null);
   const [form, setForm] = useState({
@@ -527,13 +582,38 @@ export function LembretesModule() {
   });
   const canModerate = can(currentUser, 'calendar.manage');
 
-  const rows = useMemo(() => [...data.reminders]
-    .filter((r) => filter === 'todos' || (filter === 'feitos' ? r.is_done : !r.is_done))
-    .sort((a, b) => a.due_at.localeCompare(b.due_at)),
-  [data.reminders, filter]);
   const pending = data.reminders.filter((r) => !r.is_done);
   const overdue = pending.filter((r) => new Date(r.due_at).getTime() < Date.now());
   const mine = pending.filter((r) => r.assignee_id === currentUser?.id);
+  const doneCount = data.reminders.filter((r) => r.is_done).length;
+  const dueSoon = pending.filter((r) => {
+    const due = new Date(r.due_at).getTime();
+    return due >= Date.now() && due <= Date.now() + 7 * 86400000;
+  });
+  const rows = useMemo(() => [...data.reminders]
+    .filter((r) => filter === 'todos' || (filter === 'feitos' ? r.is_done : !r.is_done))
+    .filter((r) => {
+      if (focus === 'atraso') return !r.is_done && new Date(r.due_at).getTime() < Date.now();
+      if (focus === 'meus') return !r.is_done && r.assignee_id === currentUser?.id;
+      if (focus === 'semana') {
+        const due = new Date(r.due_at).getTime();
+        return !r.is_done && due >= Date.now() && due <= Date.now() + 7 * 86400000;
+      }
+      return true;
+    })
+    .filter((r) => {
+      const q = query.trim().toLowerCase();
+      if (!q) return true;
+      const linkedTask = data.tasks.find((t) => t.id === r.task_id)?.title ?? '';
+      const linkedCompetition = data.competitions.find((c) => c.id === r.competition_id)?.name ?? '';
+      return `${r.title} ${r.notes ?? ''} ${names.member(r.assignee_id)} ${linkedTask} ${linkedCompetition}`
+        .toLowerCase().includes(q);
+    })
+    .sort((a, b) => a.due_at.localeCompare(b.due_at)),
+  // names é derivado de data; as dependências reais são estas.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [data, filter, focus, query, currentUser?.id]);
+  const focusLabel = { atraso: 'Em atraso', meus: 'Para mim', semana: 'Vencem em 7 dias' } as const;
 
   const openForm = (reminder: Reminder | 'new') => {
     if (reminder === 'new') {
@@ -581,67 +661,138 @@ export function LembretesModule() {
 
   return (
     <div>
-      <PageHeader
-        title="Lembretes" status="completo"
-        description="Lembretes com data e responsável, ligados opcionalmente a uma tarefa ou competição. Os próximos aparecem no dashboard; vencido sem fazer é “Em atraso” derivado da data."
-        actions={currentUser && (
-          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
-            <Plus size={16} /> Novo lembrete
-          </button>
-        )}
+      <PageHeader title="Lembretes" status="completo" />
+      <IndicatorStrip
+        label="Lembretes — clique para filtrar"
+        items={[
+          {
+            label: 'Pendentes', value: pending.length,
+            hint: 'Abertos, por data',
+            onClick: () => { setFilter('pendentes'); setFocus(''); },
+          },
+          {
+            label: 'Em atraso', value: overdue.length,
+            tone: overdue.length ? 'red' : 'neutral',
+            hint: 'Vencidos sem fazer, derivado da data',
+            onClick: () => { setFilter('pendentes'); setFocus('atraso'); },
+          },
+          {
+            label: 'Para mim', value: mine.length,
+            tone: mine.length ? 'yellow' : 'neutral',
+            hint: 'Pendentes com você como responsável',
+            onClick: () => { setFilter('pendentes'); setFocus('meus'); },
+          },
+          {
+            label: 'Vencem em 7 dias', value: dueSoon.length,
+            tone: dueSoon.length ? 'yellow' : 'neutral',
+            hint: 'Pendentes a partir de agora',
+            onClick: () => { setFilter('pendentes'); setFocus('semana'); },
+          },
+          {
+            label: 'Feitos', value: doneCount,
+            tone: doneCount ? 'green' : 'neutral',
+            hint: 'Já marcados como feitos',
+            onClick: () => { setFilter('feitos'); setFocus(''); },
+          },
+        ]}
       />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Pendentes" value={pending.length} />
-        <StatCard label="Em atraso" value={overdue.length} hint="Derivado da data" />
-        <StatCard label="Para mim" value={mine.length} />
-        <StatCard label="Feitos" value={data.reminders.filter((r) => r.is_done).length} />
-      </div>
-      <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filtro de lembretes">
-        {([['pendentes', 'Pendentes'], ['feitos', 'Feitos'], ['todos', 'Todos']] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={filter === key}
-            onClick={() => setFilter(key)}
-            className={`rounded-lg border px-3 py-1.5 text-sm font-bold ${
-              filter === key ? 'border-calango bg-calango text-black' : 'border-neutral-300 dark:border-carbon-700'
-            }`}>
-            {label}
+      <FilterBar
+        query={query}
+        onQuery={setQuery}
+        placeholder="Buscar lembrete, responsável…"
+        searchLabel="Buscar lembretes"
+        count={`${rows.length} lembrete(s)`}
+        action={currentUser ? (
+          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
+            <Plus size={16} aria-hidden /> Novo lembrete
           </button>
-        ))}
-      </div>
+        ) : undefined}
+      >
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtro de lembretes">
+          {([['pendentes', 'Pendentes'], ['feitos', 'Feitos'], ['todos', 'Todos']] as const).map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={filter === key && !focus}
+              onClick={() => { setFilter(key); setFocus(''); }}
+              className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
+                filter === key && !focus
+                  ? 'border-calango bg-calango text-black'
+                  : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
+              }`}>
+              {label}
+            </button>
+          ))}
+          {focus && (
+            <button
+              type="button" aria-pressed
+              onClick={() => setFocus('')}
+              title="Limpar este recorte"
+              className="min-h-10 rounded-lg border border-calango bg-calango px-3 py-1.5 text-sm font-bold text-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50"
+            >
+              {focusLabel[focus]} ×
+            </button>
+          )}
+        </div>
+      </FilterBar>
+
+      <SectionBlock
+        title={focus ? focusLabel[focus] : filter === 'feitos' ? 'Feitos' : filter === 'todos' ? 'Todos os lembretes' : 'Pendentes'}
+        subtitle="Com data e responsável; os próximos aparecem no dashboard."
+      >
       {rows.length === 0 ? (
-        <EmptyState title="Nenhum lembrete aqui"
-          hint="Crie um lembrete com data e responsável para ele aparecer no dashboard." />
+        <CompactEmpty
+          title="Nenhum lembrete aqui"
+          hint={query || focus || filter !== 'pendentes'
+            ? 'Zero honesto neste recorte — ajuste a busca ou o filtro.'
+            : 'Crie um lembrete com data e responsável para ele aparecer no dashboard.'}
+          action={query || focus || filter !== 'pendentes' ? (
+            <button
+              type="button" className={btnGhost}
+              onClick={() => { setQuery(''); setFocus(''); setFilter('pendentes'); }}
+            >
+              Ver pendentes
+            </button>
+          ) : (currentUser ? (
+            <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
+              <Plus size={16} aria-hidden /> Novo lembrete
+            </button>
+          ) : undefined)}
+        />
       ) : (
-        <div className={`${cardCls} divide-y divide-neutral-100 dark:divide-carbon-800`}>
+        <div className="divide-y divide-neutral-100 dark:divide-carbon-800">
           {rows.map((reminder) => {
             const late = !reminder.is_done && new Date(reminder.due_at).getTime() < Date.now();
             const linkedTask = data.tasks.find((t) => t.id === reminder.task_id);
             const linkedCompetition = data.competitions.find((c) => c.id === reminder.competition_id);
             return (
-              <div key={reminder.id} className="flex flex-wrap items-center gap-3 p-4">
+              <div key={reminder.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
                 <button
                   type="button"
                   aria-label={reminder.is_done ? `Reabrir ${reminder.title}` : `Marcar como feito: ${reminder.title}`}
                   aria-pressed={reminder.is_done}
                   onClick={() => void toggleDone(reminder)}
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition ${
-                    reminder.is_done
-                      ? 'border-emerald-500 bg-emerald-500 text-white'
-                      : 'border-neutral-300 hover:border-calango dark:border-carbon-600'
-                  }`}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50"
                 >
-                  {reminder.is_done && <Check size={15} />}
+                  <span
+                    aria-hidden
+                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition ${
+                      reminder.is_done
+                        ? 'border-emerald-500 bg-emerald-500 text-white'
+                        : 'border-neutral-300 hover:border-calango dark:border-carbon-600'
+                    }`}
+                  >
+                    {reminder.is_done && <Check size={15} />}
+                  </span>
                 </button>
                 <div className="min-w-52 flex-1">
-                  <p className={`font-semibold ${reminder.is_done ? 'text-neutral-400 line-through' : ''}`}>
+                  <p title={reminder.title} className={`break-words font-semibold leading-snug ${reminder.is_done ? 'text-neutral-400 line-through' : 'text-neutral-900 dark:text-neutral-50'}`}>
                     {reminder.title}
                   </p>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                     {fmtDateTime(reminder.due_at)} · responsável: {names.member(reminder.assignee_id)}
                     {reminder.created_by && reminder.created_by !== reminder.assignee_id
                       ? ` · criado por ${names.member(reminder.created_by)}` : ''}
                   </p>
                   {(linkedTask || linkedCompetition || reminder.notes) && (
-                    <p className="mt-0.5 text-xs text-neutral-400">
+                    <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                       {linkedTask ? `Tarefa: ${linkedTask.title}` : ''}
                       {linkedTask && linkedCompetition ? ' · ' : ''}
                       {linkedCompetition ? `Competição: ${linkedCompetition.name}` : ''}
@@ -657,14 +808,14 @@ export function LembretesModule() {
                 {canEditReminder(reminder) && (
                   <>
                     <button type="button" aria-label={`Editar ${reminder.title}`}
-                      className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+                      className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-neutral-700 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-300 dark:focus-visible:ring-calango/50"
                       onClick={() => openForm(reminder)}>
-                      <Pencil size={15} />
+                      <Pencil size={15} aria-hidden />
                     </button>
                     <button type="button" aria-label={`Excluir ${reminder.title}`}
-                      className="rounded-lg border border-neutral-300 p-1.5 text-red-600 dark:border-carbon-700 dark:text-red-400"
+                      className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50 dark:border-carbon-700 dark:text-red-400"
                       onClick={() => setConfirmDelete(reminder)}>
-                      <Trash2 size={15} />
+                      <Trash2 size={15} aria-hidden />
                     </button>
                   </>
                 )}
@@ -673,6 +824,7 @@ export function LembretesModule() {
           })}
         </div>
       )}
+      </SectionBlock>
       <Modal open={editing !== null} onClose={() => setEditing(null)}
         title={editing === 'new' ? 'Novo lembrete' : 'Editar lembrete'}>
         <div className="space-y-3">
@@ -730,7 +882,7 @@ export function LembretesModule() {
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"
-            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
             onClick={async () => {
               if (confirmDelete && await removeRecord('reminders', confirmDelete.id)) {
                 toast('Lembrete excluído.');

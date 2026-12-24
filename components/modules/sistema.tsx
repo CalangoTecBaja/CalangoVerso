@@ -12,10 +12,10 @@ import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader,
+  btnGhost, btnPrimary, Field, inputCls, PageHeader,
   RestrictedNotice, StatusBadge,
 } from '../ui';
-import { Pill, StatCard } from './shared';
+import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 
 function downloadCsv(filename: string, header: string, lines: string[]) {
   const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -39,9 +39,18 @@ export function RelatoriosModule() {
   }
   const realized = data.financial_transactions.filter((t) => t.status === 'realizado');
   const canSeeFinance = can(currentUser, 'finance.view');
-  const exports: { label: string; run: () => void }[] = [
+  const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
+  const doneTasks = data.tasks.filter((t) => t.status === 'concluido').length;
+  const lowStock = data.inventory_items
+    .filter((i) => i.is_active && i.quantity <= i.min_quantity).length;
+  const realizedBalance = realized.filter((t) => t.type === 'receita')
+    .reduce((sum, t) => sum + t.amount, 0)
+    - realized.filter((t) => t.type === 'despesa')
+      .reduce((sum, t) => sum + t.amount, 0);
+  const exports: { label: string; count: number; run: () => void }[] = [
     {
       label: 'Tarefas (CSV)',
+      count: data.tasks.length,
       run: () => downloadCsv('calangoverso-tarefas.csv', 'titulo;status;prioridade;prazo',
         data.tasks.map((t) => `"${t.title.replaceAll('"', '""')}";${t.status};${t.priority};${t.due_at ?? ''}`)),
     },
@@ -49,11 +58,13 @@ export function RelatoriosModule() {
       // Sem e-mail/documento: exportação de membros com campos e auditoria
       // vive em Equipe › Membros › Exportar (0012).
       label: 'Membros — institucional (CSV)',
+      count: data.members.length,
       run: () => downloadCsv('calangoverso-membros.csv', 'nome;status;cargos',
         data.members.map((m) => `"${(m.display_name ?? m.full_name).replaceAll('"', '""')}";${m.status};"${m.roles.join(', ')}"`)),
     },
     {
       label: 'Movimentações de estoque (CSV)',
+      count: data.inventory_transactions.length,
       run: () => downloadCsv('calangoverso-movimentacoes.csv', 'item;tipo;quantidade;saldo_apos;data',
         data.inventory_transactions.map((tx) => {
           const item = data.inventory_items.find((i) => i.id === tx.item_id)?.name ?? tx.item_id;
@@ -64,6 +75,7 @@ export function RelatoriosModule() {
   if (canSeeFinance) {
     exports.push({
       label: 'Financeiro (CSV)',
+      count: data.financial_transactions.length,
       run: () => downloadCsv('calangoverso-financeiro.csv', 'descricao;categoria;tipo;valor;status',
         data.financial_transactions.map((t) => `"${t.description.replaceAll('"', '""')}";${t.category};${t.type};${t.amount};${t.status}`)),
     });
@@ -73,23 +85,59 @@ export function RelatoriosModule() {
     <div>
       <PageHeader title="Relatórios"
         description={`Resumos derivados dos registros${mode === 'demo' ? ' de demonstração [DEMO]' : ''} e exportações CSV. Relatórios por período com gráficos são evolução planejada.`} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Membros ativos" value={data.members.filter((m) => m.status === 'ativo').length} />
-        <StatCard label="Tarefas concluídas / total"
-          value={`${data.tasks.filter((t) => t.status === 'concluido').length}/${data.tasks.length}`} />
-        <StatCard label="Projetos" value={data.projects.length} />
-        <StatCard label="Itens abaixo do mínimo"
-          value={data.inventory_items.filter((i) => i.is_active && i.quantity <= i.min_quantity).length} />
-      </div>
-      <section className={`${cardCls} mt-5 p-4`}>
-        <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">Por subsistema</h2>
+      <IndicatorStrip
+        label="Totais por área (clique para abrir a origem)"
+        items={[
+          {
+            label: 'Membros ativos', value: activeMembers,
+            hint: `${data.members.length} membro(s) cadastrado(s) no total`,
+            href: can(currentUser, 'members.view_directory')
+              ? '/equipe?aba=membros' : undefined,
+          },
+          {
+            label: 'Tarefas concluídas / total',
+            value: `${doneTasks}/${data.tasks.length}`,
+            hint: `${data.tasks.length - doneTasks} tarefa(s) ainda aberta(s)`,
+            href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
+          },
+          {
+            label: 'Projetos', value: data.projects.length,
+            hint: 'Projetos cadastrados em Projetos',
+            href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
+          },
+          {
+            label: 'Itens abaixo do mínimo', value: lowStock,
+            hint: 'Itens ativos com quantidade até o mínimo',
+            tone: lowStock > 0 ? 'red' : 'green',
+            href: can(currentUser, 'inventory.view')
+              ? '/oficina-e-estoque?aba=estoque' : undefined,
+          },
+          ...(canSeeFinance ? [{
+            label: 'Saldo realizado', value: fmtMoney(realizedBalance),
+            hint: 'Só lançamentos realizados; previstos fora do saldo',
+            href: '/financeiro?aba=financeiro',
+          }] : []),
+        ]}
+      />
+      <SectionBlock
+        title="Por subsistema"
+        subtitle="Membros ativos, projetos e tarefas de cada subsistema, derivados dos registros cadastrados."
+      >
+        {data.subsystems.length === 0 ? (
+          <CompactEmpty
+            title="Nenhum subsistema cadastrado"
+            hint="Sem subsistema registrado, não há linha para resumir aqui."
+          />
+        ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-left text-sm">
+          <table className="w-full min-w-[520px] text-left text-sm">
             <thead>
-              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
-                <th className="py-2 pr-4">Subsistema</th><th className="py-2 pr-4">Membros</th>
-                <th className="py-2 pr-4">Projetos</th><th className="py-2 pr-4">Tarefas abertas</th>
-                <th className="py-2">Concluídas</th>
+              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+                <th scope="col" className="min-w-36 break-words py-2 pr-4 leading-snug">Subsistema</th>
+                <th scope="col" className="break-words py-2 pr-4 leading-snug">Membros</th>
+                <th scope="col" className="break-words py-2 pr-4 leading-snug">Projetos</th>
+                <th scope="col" className="break-words py-2 pr-4 leading-snug">Tarefas abertas</th>
+                <th scope="col" className="break-words py-2 leading-snug">Concluídas</th>
               </tr>
             </thead>
             <tbody>
@@ -105,26 +153,22 @@ export function RelatoriosModule() {
             </tbody>
           </table>
         </div>
-        {canSeeFinance && (
-          <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
-            Saldo financeiro realizado: <strong>{fmtMoney(
-              realized.filter((t) => t.type === 'receita').reduce((s, t) => s + t.amount, 0)
-              - realized.filter((t) => t.type === 'despesa').reduce((s, t) => s + t.amount, 0),
-            )}</strong>
-          </p>
         )}
-      </section>
-      <section className={`${cardCls} mt-5 p-4`}>
-        <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">Exportar</h2>
+      </SectionBlock>
+      <SectionBlock
+        title="Exportar"
+        subtitle="CSV gerado na hora, dos registros atuais. O número ao lado é a quantidade de linhas de dados exportadas."
+        className="mt-4"
+      >
         <div className="flex flex-wrap gap-2">
           {exports.map((e) => (
             <button key={e.label} type="button" className={btnGhost}
               onClick={() => { e.run(); toast('Exportação gerada.'); }}>
-              <Download size={15} /> {e.label}
+              <Download size={15} aria-hidden /> {e.label} · {e.count} linha(s)
             </button>
           ))}
         </div>
-      </section>
+      </SectionBlock>
     </div>
   );
 }
@@ -165,9 +209,11 @@ export function ConfiguracoesModule() {
     <div>
       <PageHeader title="Configurações"
         description="Seu perfil, senha, tema e preferências. Configurações da equipe (temporadas, subsistemas) ficam em Administração." />
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className={`${cardCls} p-5`}>
-          <h2 className="mb-4 font-display text-2xl font-bold uppercase tracking-wide">Perfil</h2>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <SectionBlock
+          title="Perfil"
+          subtitle="Nome e curso que aparecem para a equipe. Cargos e subsistemas são alterados pela capitania/administrador em Membros."
+        >
           <div className="space-y-3">
             <Field label="Nome completo">
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
@@ -184,21 +230,21 @@ export function ConfiguracoesModule() {
                 <Pill key={sid}>{data.subsystems.find((s) => s.id === sid)?.name ?? sid}</Pill>
               ))}
             </div>
-            <p className="text-xs text-neutral-400">Cargos e subsistemas são alterados pela capitania/administrador em Membros.</p>
             <button type="button" className={btnPrimary} onClick={saveProfile}>Salvar perfil</button>
           </div>
-        </section>
-        <div className="space-y-5">
-          <section className={`${cardCls} p-5`}>
-            <h2 className="mb-4 font-display text-2xl font-bold uppercase tracking-wide">Aparência</h2>
+        </SectionBlock>
+        <div className="space-y-4">
+          <SectionBlock
+            title="Tema e preferências"
+            subtitle="Aparência deste navegador; não altera nada para o restante da equipe."
+          >
             <button type="button" className={btnGhost} onClick={toggle}>
               Tema atual: {dark ? 'escuro (padrão)' : 'claro'} — trocar
             </button>
-          </section>
-          <section className={`${cardCls} p-5`}>
-            <h2 className="mb-4 font-display text-2xl font-bold uppercase tracking-wide">Senha</h2>
+          </SectionBlock>
+          <SectionBlock title="Senha">
             {mode === 'demo' ? (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                 Modo demonstração: não há senha. Com Supabase, a troca de senha funciona aqui e a
                 recuperação por e-mail fica na tela de entrada.
               </p>
@@ -211,35 +257,33 @@ export function ConfiguracoesModule() {
                 <button type="button" className={btnPrimary} onClick={changePassword}>Trocar senha</button>
               </div>
             )}
-          </section>
-          <section className={`${cardCls} border-red-500/40 p-5`}>
-            <h2 className="mb-2 font-display text-2xl font-bold uppercase tracking-wide">Desativar conta</h2>
-            <p className="mb-3 text-sm text-neutral-500 dark:text-neutral-400">
+          </SectionBlock>
+          <SectionBlock title="Desativar conta" className="border-red-500/40">
+            <p className="mb-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
               Arquiva seu perfil e encerra o acesso, preservando o histórico (tarefas, movimentações).
               Um administrador pode reativar.
             </p>
             {!confirmDeactivate ? (
-              <button type="button" className="rounded-lg border border-red-500 px-4 py-2 text-sm font-bold text-red-600 dark:text-red-400"
+              <button type="button" className="inline-flex min-h-10 max-w-full items-center justify-center rounded-lg border border-red-500 px-4 py-2 text-center text-sm font-bold leading-snug text-red-600 dark:text-red-400"
                 onClick={() => setConfirmDeactivate(true)}>
                 Desativar minha conta
               </button>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white" onClick={deactivate}>
+                <button type="button" className="inline-flex min-h-10 max-w-full items-center justify-center rounded-lg bg-red-600 px-4 py-2 text-center text-sm font-bold leading-snug text-white" onClick={deactivate}>
                   Confirmar desativação
                 </button>
                 <button type="button" className={btnGhost} onClick={() => setConfirmDeactivate(false)}>Cancelar</button>
               </div>
             )}
-          </section>
+          </SectionBlock>
           {mode === 'demo' && (
-            <section className={`${cardCls} p-5`}>
-              <h2 className="mb-2 font-display text-2xl font-bold uppercase tracking-wide">Demonstração</h2>
-              <p className="mb-3 text-sm text-neutral-500 dark:text-neutral-400">
+            <SectionBlock title="Demonstração">
+              <p className="mb-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                 Restaura os dados fictícios [DEMO] originais neste navegador.
               </p>
               <button type="button" className={btnGhost} onClick={resetDemo}>Restaurar dados demo</button>
-            </section>
+            </SectionBlock>
           )}
         </div>
       </div>
@@ -282,26 +326,67 @@ export function AdministracaoModule() {
     if (result.ok) setInvite({ email: '', name: '' });
   };
 
+  const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
+  const currentSeason = data.seasons.find((season) => season.is_current);
+  const scrollToBlock = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div>
       <PageHeader title="Administração"
         description="Aprovações, convites, temporadas e matriz de permissões. Auditoria detalhada (audit_logs) é registrada no banco; a tela de consulta é evolução planejada." />
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className={`${cardCls} p-5`}>
-          <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
-            Cadastros pendentes ({pending.length})
-          </h2>
+      <IndicatorStrip
+        label="Administração em números (registros reais)"
+        items={[
+          {
+            label: 'Cadastros pendentes', value: pending.length,
+            hint: pending.length
+              ? 'Aguardando aprovação — perfil só nasce ao aprovar'
+              : 'Ninguém aguardando aprovação',
+            tone: pending.length ? 'yellow' : 'green',
+            onClick: () => scrollToBlock('cadastros-pendentes'),
+          },
+          {
+            label: 'Membros ativos', value: activeMembers,
+            hint: `${data.members.length} membro(s) cadastrado(s) no total`,
+            href: can(currentUser, 'members.view_directory')
+              ? '/equipe?aba=membros' : undefined,
+          },
+          {
+            label: 'Temporadas', value: data.seasons.length,
+            hint: currentSeason
+              ? `Atual: ${currentSeason.name} (${currentSeason.year})`
+              : 'Nenhuma temporada marcada como atual',
+            onClick: () => scrollToBlock('temporadas'),
+          },
+          {
+            label: 'Cargos', value: Object.keys(ROLE_LABELS).length,
+            hint: 'Matriz de cargos × permissões abaixo',
+            onClick: () => scrollToBlock('matriz-cargos'),
+          },
+        ]}
+      />
+      <SectionBlock
+        id="cadastros-pendentes"
+        title={`Cadastros pendentes (${pending.length})`}
+        subtitle="Fila de aprovação: quem se cadastrou ainda não tem perfil — o perfil de membro só é criado na aprovação, já com cargo e subsistema."
+        className={pending.length ? 'border-calango/60' : ''}
+      >
           {pending.length === 0 ? (
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">Ninguém aguardando aprovação.</p>
+            <CompactEmpty
+              title="Ninguém aguardando aprovação"
+              hint="Novos cadastros e convites aceitos aparecem nesta fila antes de qualquer perfil existir."
+            />
           ) : (
-            <ul className="space-y-3 text-sm">
+            <ul className="grid items-start gap-3 text-sm xl:grid-cols-2">
               {pending.map((m) => {
                 const choice = approval[m.id] ?? { role: 'trainee' as RoleSlug, subsystemId: '' };
                 return (
-                  <li key={m.id} className="rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
-                    <p><strong>{m.full_name || 'Sem nome'}</strong>{' '}
-                      <span className="text-neutral-400">{m.email}</span></p>
-                    <p className="mt-1 text-xs text-neutral-400">
+                  <li key={m.id} className="min-w-0 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
+                    <p className="break-words leading-snug"><strong>{m.full_name || 'Sem nome'}</strong>{' '}
+                      <span className="break-all text-neutral-600 dark:text-neutral-400">{m.email}</span></p>
+                    <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                       Sem perfil ainda: o perfil de membro é criado na aprovação, já com cargo.
                     </p>
                     <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -323,7 +408,7 @@ export function AdministracaoModule() {
                         </select>
                       </Field>
                     </div>
-                    <div className="mt-2 flex gap-2">
+                    <div className="mt-2 flex flex-wrap gap-2">
                       <button type="button" className={btnPrimary} disabled={deciding === m.id}
                         onClick={async () => {
                           setDeciding(m.id);
@@ -347,7 +432,12 @@ export function AdministracaoModule() {
               })}
             </ul>
           )}
-          <h2 className="mb-3 mt-6 font-display text-2xl font-bold uppercase tracking-wide">Convidar membro</h2>
+      </SectionBlock>
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+        <SectionBlock
+          title="Convidar membro"
+          subtitle="Convite por e-mail via Supabase Auth. Não há registro de convites enviados para contar aqui — quem aceita entra na fila de cadastros pendentes."
+        >
           <div className="space-y-3">
             <Field label="Nome">
               <input className={inputCls} value={invite.name} onChange={(e) => setInvite({ ...invite, name: e.target.value })} />
@@ -356,25 +446,31 @@ export function AdministracaoModule() {
               <input type="email" className={inputCls} value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} />
             </Field>
             <button type="button" className={btnPrimary} disabled={inviting || !invite.email} onClick={sendInvite}>
-              <Mail size={16} /> {inviting ? 'Enviando…' : 'Enviar convite'}
+              <Mail size={16} aria-hidden /> {inviting ? 'Enviando…' : 'Enviar convite'}
             </button>
-            <p className="text-xs text-neutral-400">
+            <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
               O convite usa o Supabase Auth (server action com permissão conferida no servidor).
               Quem aceita entra na fila de cadastros pendentes acima; o perfil
               de membro só é criado após a aprovação, já com cargo.
             </p>
           </div>
-        </section>
-        <section className={`${cardCls} p-5`}>
-          <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">Temporadas</h2>
+        </SectionBlock>
+        <div className="space-y-4">
+        <SectionBlock id="temporadas" title="Temporadas">
+          {data.seasons.length === 0 ? (
+            <CompactEmpty
+              title="Nenhuma temporada cadastrada"
+              hint="Crie a primeira temporada no campo abaixo."
+            />
+          ) : (
           <ul className="space-y-2 text-sm">
             {data.seasons.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-2">
-                <span className="font-medium">{s.name} <span className="text-neutral-400">({s.year})</span></span>
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-words font-medium leading-snug">{s.name} <span className="text-neutral-600 dark:text-neutral-400">({s.year})</span></span>
                 {s.is_current
                   ? <Pill tone="green">atual</Pill>
                   : (
-                    <button type="button" className="font-bold text-yellow-800 hover:underline dark:text-calango"
+                    <button type="button" className="inline-flex min-h-10 items-center px-2 font-bold text-yellow-800 hover:underline dark:text-calango"
                       onClick={async () => {
                         for (const other of data.seasons.filter((x) => x.is_current)) {
                           await updateRecord('seasons', other.id, { is_current: false });
@@ -387,8 +483,9 @@ export function AdministracaoModule() {
               </li>
             ))}
           </ul>
-          <div className="mt-4 flex gap-2">
-            <input className={inputCls} placeholder="Nova temporada (ex.: 2027)" value={seasonName}
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <input className={`${inputCls} min-w-52 flex-1`} placeholder="Nova temporada (ex.: 2027)" value={seasonName}
               onChange={(e) => setSeasonName(e.target.value)} aria-label="Nome da nova temporada" />
             <button type="button" className={btnPrimary} disabled={!seasonName.trim()}
               onClick={async () => {
@@ -401,22 +498,30 @@ export function AdministracaoModule() {
               Criar
             </button>
           </div>
-          <h2 className="mb-3 mt-6 font-display text-2xl font-bold uppercase tracking-wide">Ambiente</h2>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+        </SectionBlock>
+        <SectionBlock title="Ambiente">
+          <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
             Modo atual: <strong>{mode === 'demo' ? 'demonstração (sem Supabase)' : 'Supabase conectado'}</strong>.
             {mode === 'demo'
               ? ' Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY para login real e dados compartilhados (passo a passo no README).'
               : ' Permissões são aplicadas por RLS e server actions, não só pela interface.'}
           </p>
-        </section>
+        </SectionBlock>
+        </div>
       </div>
-      <section className={`${cardCls} mt-5 p-5`}>
-        <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">Matriz de cargos × permissões</h2>
+      <SectionBlock
+        id="matriz-cargos"
+        title="Matriz de cargos × permissões"
+        subtitle="A mesma matriz semeada no banco (roles/permissions/role_permissions) e aplicada por RLS."
+        className="mt-4"
+      >
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-sm">
             <thead>
-              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
-                <th className="py-2 pr-4">Cargo</th><th className="py-2 pr-4">Permissões</th><th className="py-2">Destaques</th>
+              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+                <th scope="col" className="min-w-32 break-words py-2 pr-4 leading-snug">Cargo</th>
+                <th scope="col" className="break-words py-2 pr-4 leading-snug">Permissões</th>
+                <th scope="col" className="min-w-40 break-words py-2 leading-snug">Destaques</th>
               </tr>
             </thead>
             <tbody>
@@ -440,10 +545,7 @@ export function AdministracaoModule() {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-neutral-400">
-          A mesma matriz é semeada no banco (roles/permissions/role_permissions) e aplicada por RLS.
-        </p>
-      </section>
+      </SectionBlock>
     </div>
   );
 }
@@ -495,18 +597,11 @@ function StatusSection({
 }: {
   title: string; hint?: string; children: React.ReactNode;
 }) {
+  // Mesmo bloco padrão das demais abas (SectionBlock do shared).
   return (
-    <section className={`${cardCls} p-4 sm:p-5`}>
-      <h2 className="break-words font-display text-2xl font-bold uppercase leading-tight tracking-wide">
-        {title}
-      </h2>
-      {hint && (
-        <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-          {hint}
-        </p>
-      )}
-      <div className="mt-3">{children}</div>
-    </section>
+    <SectionBlock title={title} subtitle={hint}>
+      {children}
+    </SectionBlock>
   );
 }
 
@@ -627,7 +722,12 @@ export function StatusPlataformaModule() {
     unavailable.push(`Carga de dados com erro relatado: ${loadError}`);
   }
 
-  const tabList = (rows: typeof tabs) => (
+  const tabList = (rows: typeof tabs) => rows.length === 0 ? (
+    <CompactEmpty
+      title="Nenhuma aba nesta categoria"
+      hint="A contagem deriva do status declarado na fonte de navegação (lib/nav.ts)."
+    />
+  ) : (
     <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
       {rows.map(({ hub, tab }) => (
         <li key={`${hub.slug}:${tab.slug}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2.5">
@@ -656,18 +756,33 @@ export function StatusPlataformaModule() {
         description="Estado real das funcionalidades, dependências de configuração e serviços — derivado da navegação, do ambiente e do servidor, sem selo repetido no uso cotidiano."
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Versão da aplicação" value={packageJson.version}
-          hint="Versão do pacote (package.json)" />
-        <StatCard label="Ambiente" value={mode === 'demo' ? 'Demo [DEMO]' : 'Supabase'}
-          hint={mode === 'demo' ? 'Dados fictícios neste navegador' : 'Login e dados reais'} />
-        <StatCard label="Funcionalidades disponíveis" value={available.length}
-          hint={`de ${tabs.length} abas em ${HUBS.length} hubs`} />
-        <StatCard label="Em evolução / experimentais" value={evolving.length + planned.length}
-          hint="Parciais e planejadas, listadas abaixo" />
-      </div>
+      <IndicatorStrip
+        label="Plataforma em números"
+        items={[
+          {
+            label: 'Versão da aplicação', value: packageJson.version,
+            hint: 'Versão do pacote (package.json)',
+          },
+          {
+            label: 'Ambiente', value: mode === 'demo' ? 'Demo [DEMO]' : 'Supabase',
+            hint: mode === 'demo' ? 'Dados fictícios neste navegador' : 'Login e dados reais',
+            tone: mode === 'demo' ? 'yellow' : 'green',
+          },
+          {
+            label: 'Funcionalidades disponíveis', value: available.length,
+            hint: `de ${tabs.length} abas em ${HUBS.length} hubs — lista abaixo`,
+            tone: 'green',
+          },
+          {
+            label: 'Em evolução / experimentais',
+            value: evolving.length + planned.length,
+            hint: `${evolving.length} parcial(is) e ${planned.length} planejada(s), listadas abaixo`,
+            tone: 'yellow',
+          },
+        ]}
+      />
 
-      <div className="mt-5 grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <StatusSection
           title="Disponíveis"
           hint="Abas marcadas como completas na fonte de navegação: fluxo fechado de ponta a ponta no pacote atual."
@@ -675,7 +790,7 @@ export function StatusPlataformaModule() {
           {tabList(available)}
         </StatusSection>
 
-        <div className="space-y-5">
+        <div className="space-y-4">
           <StatusSection
             title="Experimentais / em evolução"
             hint="Abas parciais: funcionam, mas com limite declarado na descrição (ex.: modo local sem provedor, modelo CAD demo até o upload real). Avisos DEMO/erro/experimental continuam aparecendo na própria tela quando importam."
@@ -714,10 +829,10 @@ export function StatusPlataformaModule() {
 
           <StatusSection title="Serviços indisponíveis agora">
             {unavailable.length === 0 ? (
-              <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Nenhuma indisponibilidade detectada neste ambiente: Supabase conectado,
-                provedor do CalangoGPT respondendo ao status e sem erro de carga relatado.
-              </p>
+              <CompactEmpty
+                title="Nenhuma indisponibilidade detectada"
+                hint="Neste ambiente: Supabase conectado, provedor do CalangoGPT respondendo ao status e sem erro de carga relatado."
+              />
             ) : (
               <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                 {unavailable.map((item) => (

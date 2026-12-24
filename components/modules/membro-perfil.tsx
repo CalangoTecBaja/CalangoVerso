@@ -22,14 +22,14 @@ import { can, memberPermissions } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type Member } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal,
+  btnGhost, btnPrimary, cardCls, Field, inputCls, Modal,
   RestrictedNotice,
 } from '../ui';
 import {
   CarteirinhaModal, EmergencyModal, ExportMembersModal, MemberAvatar,
   MemberFormModal, useMemberDerived,
 } from './membros';
-import { Pill, SubsystemChip, useNames } from './shared';
+import { CompactEmpty, IndicatorStrip, Pill, SectionBlock, SubsystemChip, useNames } from './shared';
 
 type ProfileTab =
   | 'visao-geral' | 'dados-pessoais' | 'saude' | 'emergencia' | 'historico'
@@ -146,8 +146,13 @@ export function MembroPerfilModule({ id, voltar }: {
   }
   if (!member) {
     return (
-      <EmptyState title="Membro não encontrado"
-        hint="O mascote não achou esse cadastro. Volte ao diretório e tente pela busca." />
+      <CompactEmpty title="Membro não encontrado"
+        hint="O mascote não achou esse cadastro. Volte ao diretório e tente pela busca."
+        action={(
+          <Link href="/equipe?aba=membros" className={btnPrimary}>
+            Voltar para Nossa equipe
+          </Link>
+        )} />
     );
   }
 
@@ -198,30 +203,30 @@ export function MembroPerfilModule({ id, voltar }: {
   };
 
   const infoRow = (label: string, value: React.ReactNode) => (
-    <div className="flex flex-wrap justify-between gap-2 border-b border-neutral-100 py-2.5 last:border-0 dark:border-carbon-800">
+    <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b border-neutral-100 py-2.5 last:border-0 dark:border-carbon-800">
       <dt className="text-sm font-bold text-neutral-500 dark:text-neutral-400">{label}</dt>
-      <dd className="text-sm font-medium">{value}</dd>
+      <dd className="min-w-0 break-words text-right text-sm font-medium">{value}</dd>
     </div>
   );
 
   return (
     <div>
       <Link href={backHref}
-        className="mb-4 inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-yellow-800 hover:underline dark:text-calango">
+        className="mb-3 inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-yellow-800 hover:underline dark:text-calango">
         <ArrowLeft size={15} /> Voltar para Nossa equipe
       </Link>
 
       {/* Banner do perfil */}
-      <div className="relative mb-5 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
+      <div className="relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
         <div className="hazard-stripe h-2" aria-hidden />
-        <div className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
           <MemberAvatar member={member} size={88} />
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">
+            <h1 className="break-words font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">
               {displayName(member)}
             </h1>
             {displayName(member) !== member.full_name && (
-              <p className="mt-1 text-sm text-neutral-400">{member.full_name}</p>
+              <p className="mt-1 break-words text-sm text-neutral-400">{member.full_name}</p>
             )}
             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
               <span className="font-bold text-calango">
@@ -275,7 +280,7 @@ export function MembroPerfilModule({ id, voltar }: {
       </div>
 
       {isSelf && detail && detail.status !== 'completo' && (
-        <div className="mb-5 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm">
+        <div className="mb-4 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm">
           <p className="font-bold">
             Seu cadastro está {COMPLETENESS_LABELS[detail.status].toLowerCase()} ({detail.percent}%)
           </p>
@@ -288,7 +293,7 @@ export function MembroPerfilModule({ id, voltar }: {
       )}
 
       {/* Abas */}
-      <div className="mb-5 flex gap-1 overflow-x-auto border-b border-neutral-200 dark:border-carbon-700"
+      <div className="mb-4 flex gap-1 overflow-x-auto border-b border-neutral-200 dark:border-carbon-700"
         role="tablist" aria-label="Seções do perfil">
         {TABS.map((t) => (
           <button key={t.slug} type="button" role="tab" aria-selected={tab === t.slug}
@@ -302,58 +307,76 @@ export function MembroPerfilModule({ id, voltar }: {
       </div>
 
       {tab === 'visao-geral' && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className={`${cardCls} p-5`} aria-label="Dados institucionais">
-            <h2 className="mb-2 font-display text-2xl font-bold uppercase tracking-wide">Na equipe</h2>
-            <dl>
-              {infoRow('Cargos', member.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo')}
-              {infoRow('Subsistema principal',
-                primary ? names.subsystem(primary) : '—')}
-              {infoRow('Subsistemas',
-                member.subsystem_ids.map((sid) => names.subsystem(sid)).join(', ') || '—')}
-              {infoRow('Situação', SITUATION_LABELS[member.status])}
-              {infoRow('Ingresso', entryLabel(member, data.seasons))}
-              {infoRow('Temporada de ingresso',
-                data.seasons.find((s) => s.id === member.entry_season_id)?.name ?? '—')}
-              {infoRow('Curso', member.course ?? '—')}
-              {infoRow('Competências', (member.skills ?? []).join(', ') || '—')}
-              {(canManage || isSelf) && detail && infoRow('Completude do cadastro',
-                `${COMPLETENESS_LABELS[detail.status]} · ${detail.percent}%`)}
-            </dl>
-          </section>
-          <section className={`${cardCls} p-5`} aria-label="Projetos e tarefas">
-            <h2 className="mb-2 font-display text-2xl font-bold uppercase tracking-wide">
-              Projetos e tarefas
-            </h2>
-            {projects.length === 0 && memberTasks.length === 0 ? (
-              <p className="text-sm text-neutral-500">
-                Nenhum projeto ou tarefa ligado a esta pessoa ainda.
-              </p>
-            ) : (
-              <>
-                {projects.map((p) => (
-                  <p key={p.id} className="border-b border-neutral-100 py-2 text-sm last:border-0 dark:border-carbon-800">
-                    <Link href={`/projetos/${p.id}`}
-                      className="font-semibold hover:text-yellow-800 dark:hover:text-calango">
-                      {p.name}
-                    </Link>
-                    {p.owner_id === member.id && <Pill tone="yellow">responsável</Pill>}
+        <div>
+          <IndicatorStrip label="Resumo na equipe" items={[
+            {
+              label: 'Projetos ligados', value: projects.length,
+              hint: 'Como responsável ou com tarefa atribuída',
+            },
+            {
+              label: 'Tarefas concluídas',
+              value: memberTasks.filter((t) => t.status === 'concluido').length,
+              hint: `De ${memberTasks.length} atribuída(s) · toque para ver o histórico`,
+              onClick: () => setTab('historico'),
+            },
+            {
+              label: 'Subsistemas', value: member.subsystem_ids.length,
+              hint: primary ? `Principal: ${names.subsystem(primary)}` : 'Sem subsistema principal',
+            },
+            ...((canManage || isSelf) && detail ? [{
+              label: 'Completude do cadastro', value: `${detail.percent}%`,
+              hint: COMPLETENESS_LABELS[detail.status],
+              tone: detail.status === 'completo' ? 'green' as const : 'yellow' as const,
+            }] : []),
+          ]} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SectionBlock title="Na equipe" subtitle="Dados institucionais do cadastro.">
+              <dl>
+                {infoRow('Cargos', member.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo')}
+                {infoRow('Subsistema principal',
+                  primary ? names.subsystem(primary) : '—')}
+                {infoRow('Subsistemas',
+                  member.subsystem_ids.map((sid) => names.subsystem(sid)).join(', ') || '—')}
+                {infoRow('Situação', SITUATION_LABELS[member.status])}
+                {infoRow('Ingresso', entryLabel(member, data.seasons))}
+                {infoRow('Temporada de ingresso',
+                  data.seasons.find((season) => season.id === member.entry_season_id)?.name ?? '—')}
+                {infoRow('Curso', member.course ?? '—')}
+                {infoRow('Competências', (member.skills ?? []).join(', ') || '—')}
+                {(canManage || isSelf) && detail && infoRow('Completude do cadastro',
+                  `${COMPLETENESS_LABELS[detail.status]} · ${detail.percent}%`)}
+              </dl>
+            </SectionBlock>
+            <SectionBlock title="Projetos e tarefas" subtitle="Vínculos derivados de projetos e tarefas atribuídas.">
+              {projects.length === 0 && memberTasks.length === 0 ? (
+                <CompactEmpty title="Nenhum projeto ou tarefa ligado"
+                  hint="Projetos e tarefas atribuídos a esta pessoa aparecem aqui automaticamente." />
+              ) : (
+                <>
+                  {projects.map((project) => (
+                    <p key={project.id} className="flex flex-wrap items-center gap-2 border-b border-neutral-100 py-2 text-sm last:border-0 dark:border-carbon-800">
+                      <Link href={`/projetos/${project.id}`}
+                        className="min-w-0 break-words font-semibold hover:text-yellow-800 dark:hover:text-calango">
+                        {project.name}
+                      </Link>
+                      {project.owner_id === member.id && <Pill tone="yellow">responsável</Pill>}
+                    </p>
+                  ))}
+                  <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+                    {memberTasks.filter((t) => t.status === 'concluido').length} tarefa(s)
+                    concluída(s) de {memberTasks.length} atribuída(s).
                   </p>
-                ))}
-                <p className="mt-3 text-sm text-neutral-500">
-                  {memberTasks.filter((t) => t.status === 'concluido').length} tarefa(s)
-                  concluída(s) de {memberTasks.length} atribuída(s).
-                </p>
-              </>
-            )}
-          </section>
+                </>
+              )}
+            </SectionBlock>
+          </div>
         </div>
       )}
 
       {tab === 'dados-pessoais' && (
         canView('dados_pessoais') ? (
-          <section className={`${cardCls} max-w-2xl p-5`} aria-label="Dados pessoais">
-            <h2 className="mb-1 font-display text-2xl font-bold uppercase tracking-wide">
+          <section className={`${cardCls} max-w-2xl p-4`} aria-label="Dados pessoais">
+            <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Dados pessoais
             </h2>
             <p className="mb-3 flex items-start gap-1.5 text-xs text-neutral-500">
@@ -404,8 +427,8 @@ export function MembroPerfilModule({ id, voltar }: {
 
       {tab === 'saude' && (
         canView('saude') ? (
-          <section className={`${cardCls} max-w-2xl p-5`} aria-label="Saúde">
-            <h2 className="mb-1 font-display text-2xl font-bold uppercase tracking-wide">
+          <section className={`${cardCls} max-w-2xl p-4`} aria-label="Saúde">
+            <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Saúde (autodeclarada)
             </h2>
             <p className="mb-3 text-xs text-neutral-500">
@@ -432,14 +455,12 @@ export function MembroPerfilModule({ id, voltar }: {
 
       {tab === 'emergencia' && (
         canView('emergencia') ? (
-          <section className={`${cardCls} max-w-2xl p-5`} aria-label="Contatos de emergência">
-            <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
+          <section className={`${cardCls} max-w-2xl p-4`} aria-label="Contatos de emergência">
+            <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Contatos de emergência
             </h2>
             {emergencyContacts.length === 0 ? (
-              <p className="text-sm text-neutral-500">
-                Nenhum contato de emergência cadastrado.
-              </p>
+              <CompactEmpty title="Nenhum contato de emergência cadastrado" />
             ) : (
               [...emergencyContacts]
                 .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
@@ -468,8 +489,8 @@ export function MembroPerfilModule({ id, voltar }: {
       )}
 
       {tab === 'historico' && (
-        <section className={`${cardCls} max-w-3xl p-5`} aria-label="Histórico">
-          <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
+        <section className={`${cardCls} max-w-3xl p-4`} aria-label="Histórico">
+          <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
             Histórico na equipe
           </h2>
           <ol className="space-y-0">
@@ -518,8 +539,8 @@ export function MembroPerfilModule({ id, voltar }: {
 
       {tab === 'configuracoes' && (
         <div className="grid max-w-3xl gap-4">
-          <section className={`${cardCls} p-5`} aria-label="Configurações do cadastro">
-            <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
+          <section className={`${cardCls} p-4`} aria-label="Configurações do cadastro">
+            <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Configurações
             </h2>
             <dl>
@@ -566,14 +587,13 @@ export function MembroPerfilModule({ id, voltar }: {
           </section>
 
           {(isSelf || can(currentUser, 'members.view_access_logs')) && (
-            <section className={`${cardCls} p-5`} aria-label="Acessos aos dados sensíveis">
-              <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
+            <section className={`${cardCls} p-4`} aria-label="Acessos aos dados sensíveis">
+              <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
                 Acessos aos dados sensíveis
               </h2>
               {accessLogs.length === 0 ? (
-                <p className="text-sm text-neutral-500">
-                  Nenhum acesso registrado a dados sensíveis desta pessoa.
-                </p>
+                <CompactEmpty title="Nenhum acesso registrado"
+                  hint="Acessos a dados sensíveis desta pessoa aparecem aqui, sem o valor acessado." />
               ) : (
                 <ul className="space-y-2 text-sm">
                   {accessLogs.slice(0, 20).map((log) => (
@@ -599,8 +619,8 @@ export function MembroPerfilModule({ id, voltar }: {
 
           {canManage && data.member_data_requests
             .filter((r) => r.member_id === member.id && r.status === 'aberta').length > 0 && (
-            <section className={`${cardCls} p-5`} aria-label="Solicitações abertas">
-              <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
+            <section className={`${cardCls} p-4`} aria-label="Solicitações abertas">
+              <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
                 Solicitações abertas
               </h2>
               {data.member_data_requests

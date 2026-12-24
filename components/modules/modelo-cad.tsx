@@ -39,9 +39,9 @@ import { can } from '@/lib/permissions';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import {
-  btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice,
+  btnGhost, btnPrimary, Field, inputCls, PageHeader, RestrictedNotice,
 } from '../ui';
-import { Pill } from './shared';
+import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 
 const CadViewer = dynamic(() => import('@/components/cad/cad-viewer'), {
   ssr: false,
@@ -598,7 +598,7 @@ export function ModeloCadModule() {
       <PageHeader
         title="Modelo CAD"
         status="parcial"
-        description="Download do modelo atual do projeto e pré-visualização 3D/2D, normal e explodida, completa ou por subsistema. Sem CAD oficial cadastrado, o que aparece é o modelo demo procedural [DEMO] — o real entra por upload da equipe."
+        description="Download do modelo atual e pré-visualização 3D/2D, normal e explodida, completa ou por subsistema. Sem CAD oficial cadastrado, a cena é o modelo demo procedural [DEMO]."
         actions={(
           <button type="button" className={btnPrimary}
             onClick={() => void downloadVersion(currentVersion)}>
@@ -607,6 +607,62 @@ export function ModeloCadModule() {
             {currentVersion.kind === 'demo' ? ' [DEMO] (STL)' : ` (.${currentVersion.format})`}
           </button>
         )}
+      />
+
+      {/* Indicadores derivados da cena/versões reais (padrão do dashboard).
+          Dimensão só vira medida física com unidade declarada; desconhecida
+          aparece como coordenada do arquivo, sem conversão fingida. */}
+      <IndicatorStrip
+        label="Modelo em pré-visualização"
+        items={[
+          {
+            label: 'Versão atual',
+            value: currentVersion.kind === 'demo'
+              ? '[DEMO]' : `.${currentVersion.format.toUpperCase()}`,
+            hint: currentVersion.name,
+            tone: currentVersion.kind === 'demo' ? 'yellow' : 'green',
+          },
+          {
+            label: 'Peças na cena',
+            value: modelInfo ? modelInfo.partCount : '—',
+            hint: !modelInfo
+              ? 'carregando o visualizador'
+              : grouped
+                ? `${Object.values(counts).filter((c) => c > 0).length} grupo(s) com peças`
+                : 'sem agrupamento por subsistema neste arquivo',
+          },
+          {
+            label: 'Comprimento (caixa envolvente)',
+            value: readings
+              ? (readings.unitUnknown
+                ? String(readings.original.length)
+                : formatCadMeasure(readings.original.length, readings.original.unit))
+              : '—',
+            hint: readings
+              ? (readings.unitUnknown
+                ? 'coordenada do arquivo — unidade desconhecida, sem medida física confiável'
+                : `Largura ${formatCadMeasure(readings.original.width, readings.original.unit)} × Altura ${formatCadMeasure(readings.original.height, readings.original.unit)}`)
+              : 'dimensões aparecem quando a cena carrega',
+            tone: readings?.unitUnknown ? 'yellow' : 'neutral',
+          },
+          {
+            label: 'Unidade declarada',
+            value: cadUnitLabel(previewVersion.unit),
+            hint: previewVersion.unit === 'desconhecida'
+              ? (previewVersion.kind === 'demo'
+                ? 'o demo é esquemático e não declara unidade'
+                : 'declare na lista de versões para ler em mm/cm/m')
+              : 'unidade original do arquivo em prévia',
+            tone: previewVersion.unit === 'desconhecida' ? 'yellow' : 'neutral',
+          },
+          {
+            label: 'Versões na lista',
+            value: versions.length,
+            hint: currentVersion.kind === 'demo'
+              ? 'nenhuma versão real enviada ainda'
+              : `${versions.filter((v) => v.kind === 'upload').length} envio(s) no histórico`,
+          },
+        ]}
       />
 
       {versionsError && (
@@ -657,9 +713,16 @@ export function ModeloCadModule() {
         </div>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section className={`${cardCls} min-w-0 p-4`}>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <SectionBlock
+          title="Pré-visualização"
+          subtitle={showingDemoScene
+            ? 'Cena do modelo demo procedural [DEMO] — não é o carro oficial.'
+            : `Pré-visualizando ${previewVersion.name}.`}
+          action={showingDemoScene ? <Pill tone="yellow">[DEMO] não é o carro oficial</Pill> : undefined}
+        >
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Vista</span>
             <div className="flex flex-wrap gap-1" role="group" aria-label="Vista">
               {VIEW_LABELS.map(({ view: option, label }) => (
                 <button key={option} type="button"
@@ -670,6 +733,7 @@ export function ModeloCadModule() {
                 </button>
               ))}
             </div>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Modo</span>
             <div className="flex flex-wrap gap-1" role="group" aria-label="Normal ou explodida">
               <button type="button" aria-pressed={explode === 0}
                 className={explode === 0 ? btnPrimary : btnGhost}
@@ -697,7 +761,6 @@ export function ModeloCadModule() {
                 ))}
               </select>
             </label>
-            {showingDemoScene && <Pill tone="yellow">[DEMO] não é o carro oficial</Pill>}
           </div>
 
           <label className="mb-3 flex flex-wrap items-center gap-3 text-sm">
@@ -819,16 +882,18 @@ export function ModeloCadModule() {
               <span className="text-xs text-neutral-400">Clique no fundo para limpar.</span>
             </div>
           )}
-        </section>
+        </SectionBlock>
 
-        <div className="min-w-0 space-y-5">
-          <section className={`${cardCls} p-4`}>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-bold uppercase tracking-wide">Subsistemas</h2>
+        <div className="min-w-0 space-y-4">
+          <SectionBlock
+            title="Subsistemas"
+            subtitle="Mostrar, ocultar ou isolar cada grupo do modelo."
+            action={(
               <button type="button" className={btnGhost} onClick={resetVisibility}>
                 Modelo completo
               </button>
-            </div>
+            )}
+          >
             <ul className="space-y-2">
               {CAD_SUBSYSTEMS.map((subsystem) => {
                 const count = counts[subsystem.slug] ?? 0;
@@ -900,12 +965,9 @@ export function ModeloCadModule() {
                 Voltar ao modelo completo
               </button>
             )}
-          </section>
+          </SectionBlock>
 
-          <section className={`${cardCls} p-4`}>
-            <h2 className="mb-3 font-display text-xl font-bold uppercase tracking-wide">
-              Modelo atual
-            </h2>
+          <SectionBlock title="Modelo atual" subtitle="Arquivo vigente, unidade declarada e download.">
             <dl className="space-y-1.5 text-sm">
               <div className="flex justify-between gap-3">
                 <dt className="text-neutral-400">Arquivo</dt>
@@ -985,15 +1047,15 @@ export function ModeloCadModule() {
                 e some ao recarregar. Com Supabase, ele fica no Storage privado da equipe.
               </p>
             )}
-          </section>
+          </SectionBlock>
         </div>
       </div>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-2">
-        <section className={`${cardCls} p-5`}>
-          <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
-            Enviar novo modelo
-          </h2>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <SectionBlock
+          title="Enviar novo modelo"
+          subtitle="O envio vira o modelo atual; GLB/GLTF é otimizado para a prévia."
+        >
           {canManage ? (
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1105,18 +1167,17 @@ export function ModeloCadModule() {
               GLB/STL/OBJ ao lado.
             </li>
           </ol>
-        </section>
+        </SectionBlock>
 
-        <section className={`${cardCls} p-5`}>
-          <h2 className="mb-3 font-display text-2xl font-bold uppercase tracking-wide">
-            Versões
-          </h2>
+        <SectionBlock
+          title="Versões"
+          subtitle="Histórico de envios, com download e unidade declarada de cada um."
+        >
           {versions.length === 0 ? (
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              Nenhuma versão enviada ainda. A pré-visualização é o modelo demo
-              procedural [DEMO]; a primeira versão real enviada vira o modelo atual e
-              as seguintes entram aqui como histórico, com download de cada uma.
-            </p>
+            <CompactEmpty
+              title="Nenhuma versão enviada ainda"
+              hint="A pré-visualização é o modelo demo procedural [DEMO]; a primeira versão real enviada vira o modelo atual e as seguintes entram aqui como histórico."
+            />
           ) : (
             <ul className="space-y-2">
               {versions.map((version) => {
@@ -1193,7 +1254,7 @@ export function ModeloCadModule() {
               ? ' e é transacional no banco (RPC da migration 0008): nunca ficam dois “atuais”.'
               : ' (no demo local, vale só nesta sessão).'}
           </p>
-        </section>
+        </SectionBlock>
       </div>
     </div>
   );

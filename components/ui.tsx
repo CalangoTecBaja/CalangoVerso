@@ -63,17 +63,21 @@ export function PageHeader({
 }
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+  // Compacto no padrão do dashboard (2026-12-24): linha com mascote pequeno
+  // inteiro (object-contain, sem corte), nunca cartão gigante ocupando a aba.
   return (
-    <div className={`${cardCls} flex flex-col items-center px-6 py-10 text-center`}>
+    <div className={`${cardCls} flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-4 py-4 text-center sm:text-left`}>
       <Image
         src="/mascote-calangotec.png"
         alt="Mascote da CalangoTec"
         width={96}
         height={144}
-        className="mb-4 h-28 w-auto rounded-lg object-cover"
+        className="h-16 w-auto shrink-0 object-contain"
       />
-      <p title={title} className="max-w-full break-words font-display text-xl font-bold uppercase leading-tight tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
-      {hint && <p className="mt-1 max-w-md break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
+      <div className="min-w-0 max-w-md">
+        <p title={title} className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
+        {hint && <p className="mt-0.5 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
+      </div>
     </div>
   );
 }

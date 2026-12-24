@@ -8,12 +8,15 @@ import {
   subsystemColor, type NextDeadline,
 } from '@/lib/schedule';
 import { TASK_STATUS_LABELS, type Subsystem, type Task, type TaskStatus } from '@/lib/types';
-import { btnGhost, cardCls, EmptyState } from '../ui';
-import { Pill, SubsystemChip, SubsystemDot, useNames } from './shared';
+import { btnGhost, cardCls } from '../ui';
+import {
+  CompactEmpty, Pill, SectionBlock, SubsystemChip, SubsystemDot, useNames,
+} from './shared';
 
 // Visões do cronograma em Projetos/Atividades (além do Kanban): calendário
 // mensal, linha do tempo/Gantt e lista em árvore por subsistema. Cor fixa
 // por subsistema em tudo; atraso e bloqueio derivados (lib/schedule.ts).
+// Blocos e vazios no padrão do Dashboard do Início (2026-12-24).
 
 export interface TaskViewProps {
   /** Já filtradas e ordenadas (lib/projects.ts) — a visão não reordena. */
@@ -126,7 +129,7 @@ function StatusSelect({ task, canManage, onMove }: {
   return (
     <select
       aria-label={`Status de ${task.title}`}
-      className="rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
+      className="min-h-10 rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
       value={task.status}
       onChange={(e) => onMove(task, e.target.value as TaskStatus)}
     >
@@ -153,13 +156,21 @@ export function TaskTreeView(props: TaskViewProps) {
   }, [props.tasks, props.subsystems]);
 
   if (props.tasks.length === 0) {
-    return <EmptyState title="Nenhuma tarefa" hint="Crie a primeira tarefa do subsistema." />;
+    return (
+      <CompactEmpty
+        title="Nenhuma tarefa nesta visão"
+        hint="Nada com os filtros atuais — ajuste a busca/filtros ou crie uma tarefa."
+      />
+    );
   }
   return (
     <div className="space-y-3">
       {groups.map(({ subsystem, tasks }) => {
         const key = subsystem?.id ?? 'geral';
         const done = tasks.filter((t) => t.status === 'concluido').length;
+        const overdue = tasks.filter((t) => isTaskOverdue(t)).length;
+        const blocked = tasks.filter((t) => t.status !== 'concluido'
+          && dependencyState(t, props.allTasks).blocked).length;
         const isCollapsed = collapsed[key];
         return (
           <section key={key} className={`${cardCls} overflow-hidden`}>
@@ -167,7 +178,7 @@ export function TaskTreeView(props: TaskViewProps) {
               type="button"
               aria-expanded={!isCollapsed}
               onClick={() => setCollapsed({ ...collapsed, [key]: !isCollapsed })}
-              className="flex w-full items-center gap-2 px-4 py-3 text-left"
+              className="flex min-h-12 w-full flex-wrap items-center gap-2 px-4 py-3 text-left"
               style={{ borderLeft: `6px solid ${subsystemColor(subsystem)}` }}
             >
               {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
@@ -175,6 +186,8 @@ export function TaskTreeView(props: TaskViewProps) {
               <span className="font-display text-xl font-bold uppercase tracking-wide">
                 {subsystem?.name ?? 'Geral'}
               </span>
+              {overdue > 0 && <Pill tone="red">{overdue} em atraso</Pill>}
+              {blocked > 0 && <Pill tone="yellow">{blocked} bloqueada(s)</Pill>}
               <span className="ml-auto text-xs text-neutral-500 dark:text-neutral-400">
                 {done}/{tasks.length} concluída(s)
               </span>
@@ -271,18 +284,20 @@ export function TaskCalendarView(props: TaskViewProps) {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-      <section className={`${cardCls} p-4`}>
-        <div className="mb-3 flex items-center justify-between">
-          <button type="button" className={btnGhost} onClick={() => { setMonthOffset((m) => m - 1); setSelectedDay(null); }}>
-            ← Anterior
-          </button>
-          <h2 className="font-display text-2xl font-bold uppercase tracking-wide">
-            {base.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
-          </h2>
-          <button type="button" className={btnGhost} onClick={() => { setMonthOffset((m) => m + 1); setSelectedDay(null); }}>
-            Próximo →
-          </button>
-        </div>
+      <SectionBlock
+        title={base.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
+        subtitle="Fração concluída/total por dia do prazo; ponto na cor do subsistema, bandeira é marco."
+        action={(
+          <>
+            <button type="button" className={btnGhost} onClick={() => { setMonthOffset((m) => m - 1); setSelectedDay(null); }}>
+              ← Anterior
+            </button>
+            <button type="button" className={btnGhost} onClick={() => { setMonthOffset((m) => m + 1); setSelectedDay(null); }}>
+              Próximo →
+            </button>
+          </>
+        )}
+      >
         <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-widest text-neutral-400">
           {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => <span key={d} className="py-1">{d}</span>)}
         </div>
@@ -336,18 +351,16 @@ export function TaskCalendarView(props: TaskViewProps) {
               {fmtDate(new Date(year, month, selectedDay).toISOString())} — {selectedStats.done}/{selectedStats.total} concluída(s)
             </h3>
             {selectedStats.tasks.length === 0
-              ? <p className="text-sm text-neutral-500">Nenhuma tarefa com prazo neste dia.</p>
+              ? <CompactEmpty title="Nenhuma tarefa com prazo neste dia" />
               : <ul className="space-y-2">{selectedStats.tasks.map(taskLine)}</ul>}
           </div>
         )}
-      </section>
+      </SectionBlock>
 
-      <section className={`${cardCls} p-4`}>
-        <h2 className="mb-1 font-display text-xl font-bold uppercase tracking-wide">Hoje</h2>
-        <p className="mb-3 text-sm text-neutral-500 dark:text-neutral-400">
-          {todayStats.done}/{todayStats.total} tarefa(s) com prazo hoje concluída(s) ·{' '}
-          {overdue.length} em atraso no total.
-        </p>
+      <SectionBlock
+        title="Hoje"
+        subtitle={`${todayStats.done}/${todayStats.total} tarefa(s) com prazo hoje concluída(s) · ${overdue.length} em atraso no total.`}
+      >
         <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Atalho de tarefas">
           {([['hoje', 'Hoje'], ['pendentes', `Pendentes (${pending.length})`], ['atrasadas', `Em atraso (${overdue.length})`]] as const).map(([key, label]) => (
             <button
@@ -355,7 +368,7 @@ export function TaskCalendarView(props: TaskViewProps) {
               type="button"
               aria-pressed={shortcut === key}
               onClick={() => setShortcut(key)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+              className={`inline-flex min-h-10 items-center rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
                 shortcut === key
                   ? 'border-calango bg-calango text-black'
                   : 'border-neutral-300 dark:border-carbon-700'
@@ -366,13 +379,13 @@ export function TaskCalendarView(props: TaskViewProps) {
           ))}
         </div>
         {panelTasks.length === 0
-          ? <p className="text-sm text-neutral-500">Nada aqui. Pista livre.</p>
+          ? <CompactEmpty title="Nada aqui. Pista livre." />
           : (
             <ul className="max-h-[480px] space-y-2 overflow-y-auto pr-1">
               {panelTasks.map(taskLine)}
             </ul>
           )}
-      </section>
+      </SectionBlock>
     </div>
   );
 }
@@ -434,31 +447,33 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
   }
 
   if (dated.length === 0) {
-    return <EmptyState title="Nenhuma tarefa com prazo" hint="Defina prazos nas tarefas para vê-las na linha do tempo." />;
+    return (
+      <CompactEmpty
+        title="Nenhuma tarefa com prazo"
+        hint="Defina prazos nas tarefas para vê-las na linha do tempo."
+      />
+    );
   }
   return (
-    <section className={`${cardCls} p-4`}>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="font-display text-xl font-bold uppercase tracking-wide">Linha do tempo</h2>
-        <div className="ml-auto flex overflow-hidden rounded-lg border border-neutral-300 dark:border-carbon-700" role="group" aria-label="Zoom da linha do tempo">
+    <SectionBlock
+      title="Linha do tempo"
+      subtitle={`Barra = início (ou criação) até o prazo, na cor do subsistema. Marco é o losango amarelo. Linha amarela = hoje${props.deadline ? `; linha vermelha = próximo prazo (${props.deadline.title}, ${fmtDate(props.deadline.at)})` : ''}.${undated > 0 ? ` ${undated} tarefa(s) sem prazo fora da linha do tempo.` : ''}`}
+      action={(
+        <div className="flex overflow-hidden rounded-lg border border-neutral-300 dark:border-carbon-700" role="group" aria-label="Zoom da linha do tempo">
           {([['semana', 'Semana'], ['mes', 'Mês'], ['trimestre', 'Trimestre']] as [GanttScale, string][]).map(([key, label]) => (
             <button
               key={key}
               type="button"
               aria-pressed={scale === key}
               onClick={() => setScale(key)}
-              className={`px-3 py-1.5 text-xs font-bold ${scale === key ? 'bg-calango text-black' : ''}`}
+              className={`min-h-10 px-3 py-1.5 text-xs font-bold ${scale === key ? 'bg-calango text-black' : ''}`}
             >
               {label}
             </button>
           ))}
         </div>
-      </div>
-      <p className="mb-3 text-xs text-neutral-400">
-        Barra = início (ou criação) até o prazo, na cor do subsistema. Marco é o losango amarelo.
-        Linha amarela = hoje{props.deadline ? `; linha vermelha = próximo prazo (${props.deadline.title}, ${fmtDate(props.deadline.at)})` : ''}.
-        {undated > 0 ? ` ${undated} tarefa(s) sem prazo fora da linha do tempo.` : ''}
-      </p>
+      )}
+    >
       <div className="overflow-x-auto pb-2">
         <div className="relative" style={{ width }}>
           <div className="relative mb-1 h-5 border-b border-neutral-200 dark:border-carbon-800">
@@ -537,6 +552,6 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
       <div className="mt-2 flex flex-wrap gap-1.5">
         {props.subsystems.map((s) => <SubsystemChip key={s.id} subsystemId={s.id} />)}
       </div>
-    </section>
+    </SectionBlock>
   );
 }

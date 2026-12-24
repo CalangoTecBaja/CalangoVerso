@@ -53,7 +53,8 @@
     "audit:baseline": "node scripts/audit-baseline.mjs",
     "audit:permissions": "node scripts/audit-permissions.mjs",
     "test:seguranca": "node scripts/test-seguranca.mjs",
-    "test:a11y": "node scripts/test-a11y.mjs"
+    "test:a11y": "node scripts/test-a11y.mjs",
+    "test:abas": "node scripts/test-abas.mjs"
   },
   "version": "0.1.0"
 }

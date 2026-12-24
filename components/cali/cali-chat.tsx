@@ -31,6 +31,7 @@ import type {
   AiCard, AiCitation, AiConversation, AiMessage, AiSpecialty,
 } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, inputCls, labelCls, Modal } from '../ui';
+import { CompactEmpty } from '../modules/shared';
 import {
   CaliCards, CaliCitations, CaliMascot, CaliModeBadge, useCaliStatus,
   type MascotState,
@@ -511,7 +512,7 @@ export function CaliChat({
               c.id === conversationId
                 ? 'border-calango bg-calango/10'
                 : 'border-transparent hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}>
-              <button type="button" className="block w-full truncate text-left text-sm font-medium"
+              <button type="button" title={c.title} className="block w-full break-words text-left text-sm font-medium leading-snug"
                 onClick={() => {
                   setConversationId(c.id);
                   setSpecialty(c.specialty);
@@ -522,22 +523,22 @@ export function CaliChat({
               </button>
               <span className="mt-1 flex gap-1">
                 <button type="button" aria-label="Favoritar" title="Favoritar"
-                  className="rounded border border-neutral-300 p-1 dark:border-carbon-600"
+                  className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-600"
                   onClick={() => void updateRecord('ai_conversations', c.id, { is_favorite: !c.is_favorite })}>
                   <Star size={13} />
                 </button>
                 <button type="button" aria-label="Renomear" title="Renomear"
-                  className="rounded border border-neutral-300 p-1 dark:border-carbon-600"
+                  className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-600"
                   onClick={() => { setRenameTarget(c); setRenameTitle(c.title); }}>
                   <Pencil size={13} />
                 </button>
                 <button type="button" aria-label="Arquivar" title="Arquivar/desarquivar"
-                  className="rounded border border-neutral-300 p-1 dark:border-carbon-600"
+                  className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-600"
                   onClick={() => void updateRecord('ai_conversations', c.id, { is_archived: !c.is_archived })}>
                   <Archive size={13} />
                 </button>
                 <button type="button" aria-label="Excluir conversa" title="Excluir (LGPD)"
-                  className="rounded border border-red-400/50 p-1 text-red-600 dark:text-red-300"
+                  className="grid h-10 w-10 place-items-center rounded-lg border border-red-400/50 text-red-600 dark:text-red-300"
                   onClick={async () => {
                     if (await removeRecord('ai_conversations', c.id)) {
                       if (conversationId === c.id) setConversationId(null);
@@ -550,35 +551,40 @@ export function CaliChat({
             </li>
           ))}
           {!myConversations.length && (
-            <li className="px-1 py-3 text-sm text-neutral-500">
-              Nenhuma conversa ainda. Pergunte algo à CalangoGPT.
+            <li>
+              <CompactEmpty
+                title={historyQuery ? 'Nenhuma conversa nesta busca' : 'Nenhuma conversa ainda'}
+                hint={historyQuery
+                  ? 'Limpe a busca ou mostre as arquivadas.'
+                  : 'Pergunte algo ao CalangoGPT para começar.'}
+              />
             </li>
           )}
         </ul>
         <div className="mt-3 space-y-1.5 border-t border-neutral-200 pt-3 text-sm dark:border-carbon-700">
           <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-500">Atalhos</p>
-          <Link className="block hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=rascunhos">Briefings e rascunhos</Link>
-          <Link className="block hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=memoria">Memória aprovada</Link>
-          <Link className="block hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=base-indexada">Base indexada (RAG)</Link>
+          <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=rascunhos">Briefings e rascunhos</Link>
+          <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=memoria">Memória aprovada</Link>
+          <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=base-indexada">Base indexada (RAG)</Link>
           {(can(currentUser, 'ai.manage_settings') || can(currentUser, 'ai.view_usage')) && (
-            <Link className="block hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=controle">Control Center</Link>
+            <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=controle">Control Center</Link>
           )}
         </div>
       </aside>
 
       {/* Conversa */}
       <section className="order-1 lg:order-2">
-        <div className={`${cardCls} p-4 sm:p-5`}>
-          <div className="flex flex-wrap items-center gap-4">
-            <CaliMascot state={mascot} size={92} reducedMotion={reducedMotion} />
-            <div className="min-w-0 flex-1">
-              <h1 className="font-display text-3xl font-bold uppercase tracking-wide">
+        <div className={`${cardCls} p-4`}>
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <CaliMascot state={mascot} size={72} reducedMotion={reducedMotion} />
+            <div className="min-w-0 flex-1 basis-56">
+              <h1 className="break-words font-display text-2xl font-bold uppercase leading-tight tracking-wide sm:text-3xl">
                 CalangoGPT
               </h1>
-              <p className="text-sm font-semibold text-yellow-800 dark:text-calango">
+              <p className="break-words text-sm font-semibold leading-snug text-yellow-800 dark:text-calango">
                 {CALI_SLOGAN}
               </p>
-              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+              <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                 Olá{currentUser ? `, ${displayName(currentUser)}` : ''}. Pergunte sobre
                 projetos, estoque, prazos, documentos e o mapa — respondo só com o que
                 você já pode abrir{mode === 'demo' ? ', sobre os dados [DEMO]' : ''}.
@@ -608,19 +614,28 @@ export function CaliChat({
 
           {!conversationId && (
             <div className="mt-4">
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-500">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                 Sugestões para o seu cargo
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              {suggestions.length === 0 ? (
+                <CompactEmpty
+                  title="Sem sugestões para o seu cargo"
+                  hint="Pergunte livremente no campo abaixo — respondo só com o que você já pode abrir."
+                />
+              ) : (
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {suggestions.map((s) => (
-                  <button key={s} type="button" className={btnGhost}
+                  <button key={s} type="button"
+                    className="flex min-h-10 min-w-0 items-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 text-left text-sm font-medium leading-snug text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
                     onClick={() => void ask(s)}>
-                    <Sparkles size={14} /> {s}
+                    <Sparkles size={14} aria-hidden className="shrink-0" />
+                    <span className="min-w-0 break-words">{s}</span>
                   </button>
                 ))}
               </div>
+              )}
               {recent.length > 0 && (
-                <p className="mt-3 text-xs text-neutral-500">
+                <p className="mt-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                   Recentes: {recent.map((c) => c.title).join(' · ')}
                 </p>
               )}
@@ -638,22 +653,22 @@ export function CaliChat({
                   <option key={s.slug} value={s.slug}>{s.label} — {s.description}</option>
                 ))}
               </select>
-              <span className="mt-1 block text-xs text-neutral-500">
+              <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                 Fontes: {SPECIALTIES.find((s) => s.slug === specialty)?.sources.join(', ')}.
                 Especialidade não amplia seu acesso.
               </span>
             </label>
             <div>
               <span className={labelCls}>Contexto (referências autorizadas)</span>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <select value={contextKind} aria-label="Tipo de contexto"
                   onChange={(e) => { setContextKind(e.target.value as CaliContextKind); setContextEntity(''); }}
-                  className={inputCls}>
+                  className={`${inputCls} min-w-40 flex-1`}>
                   {CONTEXT_KINDS.map((k) => <option key={k.slug} value={k.slug}>{k.label}</option>)}
                 </select>
                 {contextOptions(contextKind).length > 0 && (
                   <select value={contextEntity} aria-label="Registro do contexto"
-                    onChange={(e) => setContextEntity(e.target.value)} className={inputCls}>
+                    onChange={(e) => setContextEntity(e.target.value)} className={`${inputCls} min-w-40 flex-1`}>
                     <option value="">Escolher…</option>
                     {contextOptions(contextKind).map((o) => (
                       <option key={o.id} value={o.id}>{o.label}</option>
@@ -665,11 +680,12 @@ export function CaliChat({
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {contextRefs.map((ref, i) => (
                   <span key={`${ref.kind}-${ref.id ?? i}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-calango/50 bg-calango/10 px-2 py-0.5 text-xs">
-                    {ref.label}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-calango/50 bg-calango/10 px-2 py-0.5 text-xs leading-snug">
+                    <span className="min-w-0 break-words">{ref.label}</span>
                     <button type="button" aria-label={`Remover contexto ${ref.label}`}
+                      className="grid h-6 w-6 shrink-0 place-items-center"
                       onClick={() => setContextRefs((refs) => refs.filter((_, j) => j !== i))}>
-                      <X size={12} />
+                      <X size={12} aria-hidden />
                     </button>
                   </span>
                 ))}
@@ -686,14 +702,14 @@ export function CaliChat({
           ))}
           {busy && streamText && (
             <div className={`${cardCls} p-4`}>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-widest text-neutral-500">
+              <p className="mb-1 break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
                 CalangoGPT escrevendo (streaming do provedor)…
               </p>
               <CaliMarkdown text={streamText} />
             </div>
           )}
           {busy && !streamText && (
-            <p className="text-sm text-neutral-500">CalangoGPT consultando as ferramentas permitidas…</p>
+            <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">CalangoGPT consultando as ferramentas permitidas…</p>
           )}
           <div ref={bottomRef} />
         </div>
@@ -701,13 +717,13 @@ export function CaliChat({
         {/* Prévia de escrita */}
         {preview && (
           <section className="mt-4 rounded-xl border-2 border-calango bg-calango/10 p-4" role="alertdialog" aria-label="Prévia da ação">
-            <h3 className="font-display text-xl font-bold uppercase tracking-wide">
+            <h3 className="break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">
               Prévia — {preview.label}
             </h3>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-              {preview.summaryLines.map((line) => <li key={line}>{line}</li>)}
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
+              {preview.summaryLines.map((line) => <li key={line} className="break-words">{line}</li>)}
             </ul>
-            <p className="mt-2 text-xs text-neutral-500">
+            <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
               Confirmação vinculada a esta ação exata (hash {preview.hash}),
               válida por {CALI_LIMITS.previewTtlMinutes} min, com idempotência e auditoria.
             </p>
@@ -890,10 +906,11 @@ export function CaliChat({
         {/* Campo de pergunta */}
         <div className={`${cardCls} sticky bottom-20 mt-4 p-3 lg:bottom-4`}>
           {attachment && (
-            <p className="mb-2 flex items-center gap-2 text-xs">
-              <Paperclip size={14} /> {attachment.name} ({attachment.text.length} caracteres, tratado como dado)
-              <button type="button" aria-label="Remover anexo" onClick={() => setAttachment(null)}>
-                <X size={14} />
+            <p className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+              <Paperclip size={14} aria-hidden className="shrink-0" />
+              <span className="min-w-0 break-all">{attachment.name} ({attachment.text.length} caracteres, tratado como dado)</span>
+              <button type="button" aria-label="Remover anexo" className="grid h-8 w-8 shrink-0 place-items-center" onClick={() => setAttachment(null)}>
+                <X size={14} aria-hidden />
               </button>
             </p>
           )}
@@ -961,7 +978,7 @@ export function CaliChat({
                 <Download size={13} /> Exportar conversa (Markdown)
               </button>
             )}
-            <span>Limite diário: {dailyLimit} mensagens · anexo até {CALI_LIMITS.maxAttachmentChars} caracteres</span>
+            <span className="break-words">Limite diário: {dailyLimit} mensagens · anexo até {CALI_LIMITS.maxAttachmentChars} caracteres</span>
           </div>
         </div>
       </section>
@@ -1005,8 +1022,8 @@ function MessageBubble({
   const cards = parseJson<AiCard[]>(message.cards, []);
   const tools = parseJson<string[]>(message.tools_used, []);
   return (
-    <article className={`${cardCls} p-4 ${isUser ? 'border-calango/40 bg-calango/5' : ''}`}>
-      <header className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-neutral-500">
+    <article className={`${cardCls} min-w-0 p-4 ${isUser ? 'border-calango/40 bg-calango/5' : ''}`}>
+      <header className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
         <span>{isUser ? 'Você' : 'CalangoGPT'}</span>
         {!isUser && (
           <span className={message.mode === 'provedor'
@@ -1016,13 +1033,13 @@ function MessageBubble({
               : 'modo local'}
           </span>
         )}
-        {tools.length > 0 && <span>ferramentas: {tools.join(', ')}</span>}
+        {tools.length > 0 && <span className="min-w-0 break-all">ferramentas: {tools.join(', ')}</span>}
       </header>
       <CaliMarkdown text={message.content} />
       {!isUser && <CaliCards cards={cards} />}
       {!isUser && <CaliCitations citations={citations} />}
       {!isUser && (
-        <footer className="mt-3 flex gap-1.5">
+        <footer className="mt-3 flex flex-wrap gap-1.5">
           <button type="button" className={btnGhost} aria-label="Copiar resposta"
             onClick={() => void navigator.clipboard?.writeText(message.content)}>
             <Copy size={14} /> Copiar

@@ -102,21 +102,21 @@ export function useCaliStatus(): CaliProviderStatus | null {
 export function CaliModeBadge({ status }: { status: CaliProviderStatus | null }) {
   if (!status) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-400 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-500">
+      <span className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-neutral-400 px-2.5 py-1 text-left text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
         Verificando modo…
       </span>
     );
   }
   if (status.mode === 'local') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-calango/60 bg-calango/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-yellow-800 dark:text-calango"
+      <span className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-calango/60 bg-calango/15 px-2.5 py-1 text-left text-[11px] font-bold uppercase leading-snug tracking-wide text-yellow-800 dark:text-calango"
         title="Sem provedor configurado no servidor: respostas determinísticas das ferramentas internas, custo zero.">
         Modo local · sem provedor · custo zero
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300"
+    <span className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-left text-[11px] font-bold uppercase leading-snug tracking-wide text-emerald-700 dark:text-emerald-300"
       title={status.externalProcessingNotice}>
       Provedor: {status.provider} · {status.model}
     </span>
@@ -135,7 +135,7 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
   if (!citations.length) return null;
   return (
     <div className="mt-3 border-t border-neutral-200 pt-2 dark:border-carbon-700">
-      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-500">
+      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
         Fontes
       </p>
       <ul className="flex flex-wrap gap-1.5">
@@ -143,23 +143,23 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
           const inner = (
             <>
               <span className="font-bold">{SOURCE_LABELS[c.kind]}:</span> {c.label}
-              {c.detail ? <span className="text-neutral-500"> · {c.detail}</span> : null}
+              {c.detail ? <span className="text-neutral-600 dark:text-neutral-400"> · {c.detail}</span> : null}
             </>
           );
-          const cls = 'inline-flex max-w-full items-center gap-1 rounded-full border border-neutral-300 px-2.5 py-1 text-xs dark:border-carbon-600';
+          const cls = 'inline-flex max-w-full items-center gap-1 rounded-full border border-neutral-300 px-2.5 py-1 text-left text-xs leading-snug dark:border-carbon-600';
           return (
-            <li key={`${c.label}-${i}`}>
+            <li key={`${c.label}-${i}`} className="min-w-0 max-w-full">
               {c.href?.startsWith('/') ? (
                 <Link href={c.href} className={`${cls} hover:border-calango-dark hover:text-yellow-800 dark:hover:text-calango`}>
-                  <span className="truncate">{inner}</span>
+                  <span className="min-w-0 break-words">{inner}</span>
                 </Link>
               ) : c.href ? (
                 <a href={c.href} target="_blank" rel="noreferrer noopener" className={`${cls} hover:border-calango-dark`}>
-                  <span className="truncate">{inner}</span>
-                  <ExternalLink size={12} className="shrink-0" />
+                  <span className="min-w-0 break-words">{inner}</span>
+                  <ExternalLink size={12} aria-hidden className="shrink-0" />
                 </a>
               ) : (
-                <span className={cls}><span className="truncate">{inner}</span></span>
+                <span className={cls}><span className="min-w-0 break-words">{inner}</span></span>
               )}
             </li>
           );
@@ -174,9 +174,9 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
   return (
     <div className="mt-3 grid gap-2 sm:grid-cols-2">
       {cards.map((card, i) => (
-        <section key={`${card.title}-${i}`} className={`${cardCls} p-3`}>
-          <div className="flex items-start justify-between gap-2">
-            <h4 className="text-sm font-bold">{card.title}</h4>
+        <section key={`${card.title}-${i}`} className={`${cardCls} min-w-0 p-3`}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h4 className="min-w-0 flex-1 basis-40 break-words text-sm font-bold leading-snug">{card.title}</h4>
             {card.href && (
               <Link href={card.href} className="shrink-0 text-xs font-semibold text-yellow-800 underline dark:text-calango">
                 Abrir
@@ -186,25 +186,25 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
           {card.indicators && (
             <dl className="mt-2 grid grid-cols-2 gap-2">
               {card.indicators.map((ind) => (
-                <div key={ind.label}>
-                  <dt className="text-[11px] uppercase tracking-wide text-neutral-500">{ind.label}</dt>
-                  <dd className="font-display text-xl font-bold">{ind.value}</dd>
+                <div key={ind.label} className="min-w-0">
+                  <dt className="break-words text-[11px] uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">{ind.label}</dt>
+                  <dd className="break-words font-display text-xl font-bold leading-tight">{ind.value}</dd>
                 </div>
               ))}
             </dl>
           )}
           {card.lines && (
             <ul className="mt-1.5 space-y-1 text-sm text-neutral-600 dark:text-neutral-300">
-              {card.lines.map((line, j) => <li key={j}>{line}</li>)}
+              {card.lines.map((line, j) => <li key={j} className="break-words leading-relaxed">{line}</li>)}
             </ul>
           )}
           {card.bars && (
             <ul className="mt-2 space-y-1.5">
               {card.bars.map((bar) => (
                 <li key={bar.label} className="text-xs">
-                  <span className="mb-0.5 flex justify-between gap-2">
-                    <span className="truncate">{bar.label}</span>
-                    <span className="font-bold">{bar.value}/{bar.max}</span>
+                  <span className="mb-0.5 flex flex-wrap justify-between gap-2">
+                    <span className="min-w-0 break-words">{bar.label}</span>
+                    <span className="shrink-0 font-bold">{bar.value}/{bar.max}</span>
                   </span>
                   <span className="block h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700">
                     <span
@@ -221,13 +221,13 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
               <table className="w-full min-w-[360px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-neutral-300 text-[10px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
-                    {card.table.headers.map((h) => <th key={h} className="py-1 pr-2">{h}</th>)}
+                    {card.table.headers.map((h) => <th key={h} scope="col" className="min-w-24 break-words py-1 pr-2 leading-snug">{h}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {card.table.rows.map((row, r) => (
                     <tr key={r} className="border-b border-neutral-200 dark:border-carbon-800">
-                      {row.map((cell, c) => <td key={c} className="py-1 pr-2">{cell}</td>)}
+                      {row.map((cell, c) => <td key={c} className="min-w-24 break-words py-1 pr-2 leading-snug">{cell}</td>)}
                     </tr>
                   ))}
                 </tbody>
@@ -261,10 +261,10 @@ export function AskCaliButton({
   return (
     <Link
       href={`/cali?${params.toString()}`}
-      className="inline-flex items-center gap-2 rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-sm font-bold text-yellow-800 transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black"
+      className="inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-center text-sm font-bold leading-snug text-yellow-800 transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black"
       title={`Perguntar ao CalangoGPT sobre ${contextLabel}`}
     >
-      <Bot size={16} /> Perguntar ao CalangoGPT
+      <Bot size={16} aria-hidden className="shrink-0" /> Perguntar ao CalangoGPT
     </Link>
   );
 }

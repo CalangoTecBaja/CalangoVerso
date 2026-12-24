@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, History, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Download, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { fmtDateTime, fmtMoney } from '@/lib/format';
 import { can } from '@/lib/permissions';
@@ -10,10 +10,10 @@ import {
   INVENTORY_CATEGORIES, type InventoryItem, type InventoryMoveType, type PurchaseRequest,
 } from '@/lib/types';
 import { AskCaliButton } from '../cali/cali-shared';
-import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
+import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
-  dateCell, Pill, SimpleCrud, StatCard, SubsystemChip, SubsystemDot, useNames,
-  ViewInMapLink, type Rec,
+  CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
+  SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
 
 const MOVE_LABELS: Record<InventoryMoveType, string> = {
@@ -26,7 +26,9 @@ export function EstoqueModule() {
   const names = useNames();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [onlyLow, setOnlyLow] = useState(false);
+  const [subsystemId, setSubsystemId] = useState('');
+  const [status, setStatus] = useState<'' | 'low' | 'ok' | 'zero'>('');
+  const [onlyMineOpen, setOnlyMineOpen] = useState(false);
   const [itemOpen, setItemOpen] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
   const [moveItem, setMoveItem] = useState<InventoryItem | null>(null);
@@ -40,15 +42,43 @@ export function EstoqueModule() {
   const canManage = can(currentUser, 'inventory.manage');
   const canAdjust = can(currentUser, 'inventory.adjust');
 
+  // Retiradas em aberto derivadas do histórico: por pessoa+item,
+  // retiradas − devoluções da própria pessoa (nunca abaixo de zero).
+  // Só leitura para indicador/filtro — regra de movimentação intacta.
+  const openByUserItem = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const tx of data.inventory_transactions) {
+      if (!tx.performed_by || (tx.type !== 'retirada' && tx.type !== 'devolucao')) continue;
+      const key = `${tx.performed_by}:${tx.item_id}`;
+      const delta = tx.type === 'retirada' ? tx.quantity : -tx.quantity;
+      map.set(key, (map.get(key) ?? 0) + delta);
+    }
+    return map;
+  }, [data]);
+  const myOpenItemIds = useMemo(() => new Set(
+    [...openByUserItem.entries()]
+      .filter(([key, qty]) => qty > 0 && key.startsWith(`${currentUser?.id}:`))
+      .map(([key]) => key.split(':').slice(1).join(':')),
+  ), [openByUserItem, currentUser]);
+  const openWithdrawals = [...openByUserItem.values()].filter((qty) => qty > 0).length;
+
   const items = useMemo(() => data.inventory_items.filter((i) => {
     if (!i.is_active) return false;
     if (category && i.category !== category) return false;
-    if (onlyLow && i.quantity > i.min_quantity) return false;
+    if (subsystemId && (i.subsystem_id ?? '') !== subsystemId) return false;
+    if (status === 'low' && i.quantity > i.min_quantity) return false;
+    if (status === 'ok' && i.quantity <= i.min_quantity) return false;
+    if (status === 'zero' && i.quantity !== 0) return false;
+    if (onlyMineOpen && !myOpenItemIds.has(i.id)) return false;
     const q = query.trim().toLowerCase();
     return !q || [i.name, i.sku ?? '', i.location, i.category].join(' ').toLowerCase().includes(q);
-  }), [data, query, category, onlyLow]);
+  }), [data, query, category, subsystemId, status, onlyMineOpen, myOpenItemIds]);
 
-  const lowCount = data.inventory_items.filter((i) => i.is_active && i.quantity <= i.min_quantity).length;
+  const activeItems = data.inventory_items.filter((i) => i.is_active);
+  const lowCount = activeItems.filter((i) => i.quantity <= i.min_quantity).length;
+  const clearFilters = () => {
+    setQuery(''); setCategory(''); setSubsystemId(''); setStatus(''); setOnlyMineOpen(false);
+  };
 
   const exportCsv = () => {
     const header = 'nome;sku;categoria;quantidade;unidade;minimo;localizacao;subsistema';
@@ -140,37 +170,131 @@ export function EstoqueModule() {
           </>
         )}
       />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Itens ativos" value={data.inventory_items.filter((i) => i.is_active).length} />
-        <StatCard label="No/abaixo do mínimo" value={lowCount} hint="Alerta de reposição" />
-        <StatCard label="Movimentações" value={data.inventory_transactions.length} />
-        <StatCard label="Categorias em uso" value={new Set(data.inventory_items.map((i) => i.category)).size} />
-      </div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-52 flex-1 sm:max-w-xs">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar nome, SKU, localização…"
-            aria-label="Buscar no estoque" className={`${inputCls} pl-9`} />
-        </div>
+      <IndicatorStrip label="Estoque em números" items={[
+        {
+          label: 'Itens ativos', value: activeItems.length,
+          hint: `${new Set(activeItems.map((i) => i.category)).size} categoria(s) em uso · toque para limpar filtros`,
+          onClick: clearFilters,
+        },
+        {
+          label: 'No/abaixo do mínimo', value: lowCount,
+          hint: 'Alerta de reposição · toque para filtrar',
+          tone: lowCount ? 'red' : 'green',
+          onClick: () => { setStatus(status === 'low' ? '' : 'low'); setOnlyMineOpen(false); },
+        },
+        {
+          label: 'Minhas retiradas em aberto', value: myOpenItemIds.size,
+          hint: 'Itens com retirada sua ainda não devolvida · toque para filtrar',
+          tone: myOpenItemIds.size ? 'yellow' : 'neutral',
+          onClick: () => { setOnlyMineOpen(!onlyMineOpen); setStatus(''); },
+        },
+        {
+          label: 'Retiradas em aberto (equipe)', value: openWithdrawals,
+          hint: `${data.inventory_transactions.length} movimentação(ões) no histórico`,
+        },
+      ]} />
+      <SectionBlock title="Itens" subtitle="Busque, confira a localização física e movimente — no celular, retirar fica a poucos toques.">
+      <FilterBar
+        query={query} onQuery={setQuery}
+        placeholder="Buscar nome, SKU, localização…"
+        searchLabel="Buscar no estoque"
+        count={`${items.length} item(ns)`}
+      >
         <select aria-label="Filtrar categoria" value={category} onChange={(e) => setCategory(e.target.value)}
-          className="rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
           <option value="">Todas as categorias</option>
           {INVENTORY_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} />
-          Só abaixo do mínimo
-        </label>
-        <span className="text-sm text-neutral-500">{items.length} item(ns)</span>
-      </div>
+        <select aria-label="Filtrar subsistema" value={subsystemId} onChange={(e) => setSubsystemId(e.target.value)}
+          className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          <option value="">Todos os subsistemas</option>
+          {data.subsystems.map((sub) => <option key={sub.id} value={sub.id}>{sub.name}</option>)}
+        </select>
+        <select aria-label="Filtrar situação do saldo" value={status}
+          onChange={(e) => { setStatus(e.target.value as typeof status); setOnlyMineOpen(false); }}
+          className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          <option value="">Qualquer saldo</option>
+          <option value="low">No/abaixo do mínimo</option>
+          <option value="zero">Saldo zero</option>
+          <option value="ok">Acima do mínimo</option>
+        </select>
+        {onlyMineOpen && (
+          <button type="button" className={btnGhost} onClick={() => setOnlyMineOpen(false)}>
+            Minhas retiradas em aberto ×
+          </button>
+        )}
+      </FilterBar>
 
       {items.length === 0 ? (
-        <EmptyState title="Nenhum item encontrado" hint="Ajuste a busca ou cadastre o primeiro item com sua localização física." />
+        <CompactEmpty title="Nenhum item encontrado"
+          hint="Ajuste a busca/filtros ou cadastre o primeiro item com sua localização física."
+          action={(
+            <>
+              <button type="button" className={btnGhost} onClick={clearFilters}>Limpar filtros</button>
+              {canManage && (
+                <button type="button" className={btnPrimary} onClick={openNewItem}>
+                  <Plus size={16} /> Novo item
+                </button>
+              )}
+            </>
+          )} />
       ) : (
-        <div className={`${cardCls} overflow-x-auto`}>
+        <>
+        {/* Celular: cartão por item, localização e Movimentar sempre alcançáveis. */}
+        <ul className="grid gap-2 md:hidden">
+          {items.map((item) => {
+            const low = item.quantity <= item.min_quantity;
+            return (
+              <li key={item.id} className="min-w-0 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="break-words font-semibold leading-snug">{item.name}</p>
+                    <p className="break-words text-xs text-neutral-500 dark:text-neutral-400">
+                      {item.category}{item.sku ? ` · ${item.sku}` : ''}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-right">
+                    <span className={`font-display text-3xl font-bold leading-none ${low ? 'text-red-600 dark:text-red-400' : ''}`}>
+                      {item.quantity}
+                    </span>{' '}
+                    <span className="text-sm">{item.unit}</span>
+                    <span className="block text-xs text-neutral-500 dark:text-neutral-400">mínimo {item.min_quantity}</span>
+                  </p>
+                </div>
+                <p className="mt-2 break-words text-sm">
+                  <span className="font-bold">Localização:</span> {item.location}
+                  {low && <> <Pill tone="red">repor</Pill></>}
+                </p>
+                <div className="mt-2"><SubsystemChip subsystemId={item.subsystem_id} /></div>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {canMove && (
+                    <button type="button"
+                      className="inline-flex min-h-10 flex-1 items-center justify-center rounded-lg bg-calango px-3 py-2 text-sm font-bold text-black hover:bg-calango-light"
+                      onClick={() => { setMoveItem(item); setMoveForm({ type: 'retirada', quantity: '1', reason: '' }); }}>
+                      Movimentar
+                    </button>
+                  )}
+                  <button type="button" aria-label={`Histórico de ${item.name}`}
+                    className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
+                    onClick={() => setHistoryItem(item)}>
+                    <History size={15} />
+                  </button>
+                  {canManage && (
+                    <button type="button" className="inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm dark:border-carbon-700"
+                      onClick={() => openEditItem(item)}>
+                      Editar
+                    </button>
+                  )}
+                  <ViewInMapLink type="item_estoque" id={item.id} compact />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="hidden overflow-x-auto rounded-lg border border-neutral-200 dark:border-carbon-700 md:block">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
+              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
                 <th className="px-4 py-3">Item</th><th className="px-4 py-3">Categoria</th>
                 <th className="px-4 py-3">Saldo</th><th className="px-4 py-3">Localização física</th>
                 <th className="px-4 py-3">Subsistema</th><th className="px-4 py-3 text-right">Ações</th>
@@ -181,37 +305,37 @@ export function EstoqueModule() {
                 const low = item.quantity <= item.min_quantity;
                 return (
                   <tr key={item.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
-                    <td className="px-4 py-3">
+                    <td className="min-w-36 break-words px-4 py-3">
                       <span className="font-semibold">{item.name}</span>
-                      {item.sku && <span className="block text-xs text-neutral-400">{item.sku}</span>}
+                      {item.sku && <span className="block break-words text-xs text-neutral-500 dark:text-neutral-400">{item.sku}</span>}
                     </td>
-                    <td className="px-4 py-3">{item.category}</td>
+                    <td className="break-words px-4 py-3">{item.category}</td>
                     <td className="px-4 py-3">
                       <span className={`font-display text-2xl font-bold ${low ? 'text-red-600 dark:text-red-400' : ''}`}>
                         {item.quantity}
                       </span>{' '}
                       {item.unit}
-                      <span className="block text-xs text-neutral-400">mínimo {item.min_quantity}</span>
+                      <span className="block text-xs text-neutral-500 dark:text-neutral-400">mínimo {item.min_quantity}</span>
                       {low && <Pill tone="red">repor</Pill>}
                     </td>
-                    <td className="px-4 py-3 font-medium">{item.location}</td>
+                    <td className="min-w-32 break-words px-4 py-3 font-medium">{item.location}</td>
                     <td className="px-4 py-3"><SubsystemChip subsystemId={item.subsystem_id} /></td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <ViewInMapLink type="item_estoque" id={item.id} compact />
                         {canMove && (
-                          <button type="button" className="rounded-lg bg-calango px-3 py-1.5 text-sm font-bold text-black hover:bg-calango-light"
+                          <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-calango px-3 py-1.5 text-sm font-bold text-black hover:bg-calango-light"
                             onClick={() => { setMoveItem(item); setMoveForm({ type: 'retirada', quantity: '1', reason: '' }); }}>
                             Movimentar
                           </button>
                         )}
                         <button type="button" aria-label={`Histórico de ${item.name}`}
-                          className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+                          className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
                           onClick={() => setHistoryItem(item)}>
                           <History size={15} />
                         </button>
                         {canManage && (
-                          <button type="button" className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm dark:border-carbon-700"
+                          <button type="button" className="inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm dark:border-carbon-700"
                             onClick={() => openEditItem(item)}>
                             Editar
                           </button>
@@ -224,7 +348,9 @@ export function EstoqueModule() {
             </tbody>
           </table>
         </div>
+        </>
       )}
+      </SectionBlock>
 
       <Modal open={moveItem !== null} onClose={() => setMoveItem(null)} title={`Movimentar: ${moveItem?.name ?? ''}`}>
         {moveItem && (
@@ -304,7 +430,7 @@ export function EstoqueModule() {
 
       <Modal open={historyItem !== null} onClose={() => setHistoryItem(null)} title={`Histórico: ${historyItem?.name ?? ''}`} wide>
         {history.length === 0 ? (
-          <p className="text-sm text-neutral-500">Nenhuma movimentação registrada para este item.</p>
+          <CompactEmpty title="Nenhuma movimentação registrada" hint="Entradas, retiradas e devoluções deste item aparecem aqui com responsável e data/hora." />
         ) : (
           <ul className="space-y-2.5 text-sm">
             {history.map((tx) => (
@@ -333,6 +459,18 @@ export function FerramentasModule() {
     <div>
       <PageHeader title="Ferramentas" status="parcial"
         description="Ferramental da oficina, localização e situação. A rotina de uso fica em Oficina." />
+      <IndicatorStrip label="Ferramental em números" items={[
+        { label: 'Ferramentas', value: data.tools.length, hint: `${new Set(data.tools.map((t) => t.category)).size} categoria(s) cadastrada(s)` },
+        { label: 'Disponíveis', value: data.tools.filter((t) => t.status === 'disponivel').length, tone: 'green' },
+        { label: 'Em uso', value: data.tools.filter((t) => t.status === 'em_uso').length, tone: 'yellow' },
+        {
+          label: 'Manutenção/indisponíveis',
+          value: data.tools.filter((t) => t.status === 'manutencao' || t.status === 'indisponivel').length,
+          hint: 'Fora de uso no momento',
+          tone: data.tools.some((t) => t.status === 'manutencao' || t.status === 'indisponivel') ? 'red' : 'neutral',
+        },
+      ]} />
+      <SectionBlock title="Ferramental" subtitle="Localização e situação de cada ferramenta; busque por nome, categoria ou localização.">
       <SimpleCrud
         collection="tools"
         rows={data.tools as unknown as Rec[]}
@@ -356,6 +494,7 @@ export function FerramentasModule() {
         ]}
         defaults={{ status: 'disponivel' }}
       />
+      </SectionBlock>
     </div>
   );
 }
@@ -372,6 +511,7 @@ export function ComprasModule() {
   const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
   const names = useNames();
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'aguardando' | 'aprovada' | 'compradas' | 'rejeitada'>('');
   const [editing, setEditing] = useState<PurchaseRequest | 'new' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<PurchaseRequest | null>(null);
   const [form, setForm] = useState({
@@ -388,8 +528,13 @@ export function ComprasModule() {
       </div>
     );
   }
-  const visible = data.purchase_requests.filter((r) =>
-    !query.trim() || r.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = data.purchase_requests.filter((r) => {
+    if (statusFilter === 'aguardando' && r.status !== 'solicitada' && r.status !== 'em_cotacao') return false;
+    if (statusFilter === 'aprovada' && r.status !== 'aprovada') return false;
+    if (statusFilter === 'compradas' && r.status !== 'comprada' && r.status !== 'recebida') return false;
+    if (statusFilter === 'rejeitada' && r.status !== 'rejeitada') return false;
+    return !query.trim() || r.title.toLowerCase().includes(query.trim().toLowerCase());
+  });
   const { groups, grandTotal } = purchaseGroups(visible, data.subsystems);
   const openCount = data.purchase_requests.filter(
     (r) => r.status === 'solicitada' || r.status === 'em_cotacao').length;
@@ -442,22 +587,62 @@ export function ComprasModule() {
             <Plus size={16} /> Nova solicitação
           </button>
         )} />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Total estimado" value={fmtMoney(grandTotal)}
-          hint="Soma das solicitações visíveis, exceto rejeitadas" />
-        <StatCard label="Aguardando decisão" value={openCount} hint="Solicitadas ou em cotação" />
-        <StatCard label="Compradas/recebidas"
-          value={data.purchase_requests.filter((r) => r.status === 'comprada' || r.status === 'recebida').length} />
-        <StatCard label="Subsistemas com compras" value={groups.length} />
-      </div>
-      <div className="relative mb-4 min-w-52 sm:max-w-xs">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar solicitação…"
-          aria-label="Buscar compras" className={`${inputCls} pl-9`} />
-      </div>
+      <IndicatorStrip label="Compras em números" items={[
+        {
+          label: 'Total estimado', value: fmtMoney(grandTotal),
+          hint: 'Soma das solicitações visíveis, exceto rejeitadas',
+        },
+        {
+          label: 'Aguardando aprovação', value: openCount,
+          hint: 'Solicitadas ou em cotação · toque para filtrar',
+          tone: openCount ? 'yellow' : 'neutral',
+          onClick: () => setStatusFilter(statusFilter === 'aguardando' ? '' : 'aguardando'),
+        },
+        {
+          label: 'Aprovadas',
+          value: data.purchase_requests.filter((r) => r.status === 'aprovada').length,
+          hint: 'Liberadas, ainda não compradas · toque para filtrar',
+          onClick: () => setStatusFilter(statusFilter === 'aprovada' ? '' : 'aprovada'),
+        },
+        {
+          label: 'Compradas/recebidas',
+          value: data.purchase_requests.filter((r) => r.status === 'comprada' || r.status === 'recebida').length,
+          hint: `${groups.length} subsistema(s) com compras visíveis · toque para filtrar`,
+          tone: 'green',
+          onClick: () => setStatusFilter(statusFilter === 'compradas' ? '' : 'compradas'),
+        },
+      ]} />
+      <FilterBar
+        query={query} onQuery={setQuery}
+        placeholder="Buscar solicitação…" searchLabel="Buscar compras"
+        count={`${visible.length} solicitação(ões)`}
+      >
+        <select aria-label="Filtrar situação da compra" value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+          className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
+          <option value="">Todas as situações</option>
+          <option value="aguardando">Aguardando aprovação</option>
+          <option value="aprovada">Aprovadas</option>
+          <option value="compradas">Compradas/recebidas</option>
+          <option value="rejeitada">Rejeitadas</option>
+        </select>
+      </FilterBar>
       {groups.length === 0 ? (
-        <EmptyState title="Nenhuma solicitação de compra"
-          hint="Solicite a primeira compra indicando o subsistema e o valor estimado." />
+        <CompactEmpty title="Nenhuma solicitação de compra"
+          hint="Ajuste a busca/filtro ou solicite a primeira compra indicando o subsistema e o valor estimado."
+          action={(
+            <>
+              <button type="button" className={btnGhost}
+                onClick={() => { setQuery(''); setStatusFilter(''); }}>
+                Limpar filtros
+              </button>
+              {canRequest && (
+                <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
+                  <Plus size={16} /> Nova solicitação
+                </button>
+              )}
+            </>
+          )} />
       ) : (
         <div className="space-y-4">
           {groups.map((group) => (
@@ -465,7 +650,7 @@ export function ComprasModule() {
               <header className="flex flex-wrap items-center gap-2 px-4 py-3"
                 style={{ borderLeft: `6px solid ${group.color}` }}>
                 <SubsystemDot subsystemId={group.subsystem?.id} size={12} />
-                <h2 className="font-display text-xl font-bold uppercase tracking-wide">
+                <h2 className="min-w-0 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">
                   {group.subsystem?.name ?? 'Geral'}
                 </h2>
                 <span className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -478,9 +663,9 @@ export function ComprasModule() {
               <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
                 {group.items.map((row) => (
                   <li key={row.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
-                    <div className="min-w-52 flex-1">
-                      <p className="font-semibold">{row.title}</p>
-                      <p className="text-xs text-neutral-400">
+                    <div className="min-w-0 flex-1 basis-52">
+                      <p className="break-words font-semibold leading-snug">{row.title}</p>
+                      <p className="break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                         {names.member(row.requested_by)}
                         {row.supplier_name ? ` · ${row.supplier_name}` : ''}
                         {row.project_id ? ` · projeto: ${names.project(row.project_id)}` : ''}
@@ -491,7 +676,7 @@ export function ComprasModule() {
                     {canApprove ? (
                       <select
                         aria-label={`Status de ${row.title}`}
-                        className="rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
+                        className="min-h-10 max-w-full rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
                         value={row.status}
                         onChange={(e) => void setStatus(row, e.target.value as PurchaseRequest['status'])}
                       >
@@ -506,11 +691,11 @@ export function ComprasModule() {
                     )}
                     {canApprove && (row.status === 'solicitada' || row.status === 'em_cotacao') && (
                       <>
-                        <button type="button" className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                        <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
                           onClick={() => void setStatus(row, 'aprovada')}>
                           Aprovar
                         </button>
-                        <button type="button" className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                        <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white"
                           onClick={() => void setStatus(row, 'rejeitada')}>
                           Rejeitar
                         </button>
@@ -520,12 +705,12 @@ export function ComprasModule() {
                     {(canApprove || row.requested_by === currentUser?.id) && (
                       <>
                         <button type="button" aria-label={`Editar ${row.title}`}
-                          className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+                          className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
                           onClick={() => openForm(row)}>
                           <Pencil size={15} />
                         </button>
                         <button type="button" aria-label={`Excluir ${row.title}`}
-                          className="rounded-lg border border-neutral-300 p-1.5 text-red-600 dark:border-carbon-700 dark:text-red-400"
+                          className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
                           onClick={() => setConfirmDelete(row)}>
                           <Trash2 size={15} />
                         </button>
@@ -630,12 +815,21 @@ export function FinanceiroModule() {
         description="Lançamentos de receita e despesa (acesso restrito). Saldo = receitas realizadas − despesas realizadas; previstos não entram no saldo."
         actions={<AskCaliButton contextKind="geral" contextLabel="Financeiro"
           question="Como está o financeiro realizado × previsto?" specialty="financeiro" />} />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Receitas realizadas" value={fmtMoney(receitas)} />
-        <StatCard label="Despesas realizadas" value={fmtMoney(despesas)} />
-        <StatCard label="Saldo realizado" value={fmtMoney(receitas - despesas)} />
-        <StatCard label="Lançamentos previstos" value={previsto.length} hint={fmtMoney(previsto.reduce((s, t) => s + (t.type === 'receita' ? t.amount : -t.amount), 0))} />
-      </div>
+      <IndicatorStrip label="Financeiro em números" items={[
+        { label: 'Receitas realizadas', value: fmtMoney(receitas), tone: 'green' },
+        { label: 'Despesas realizadas', value: fmtMoney(despesas), tone: despesas ? 'red' : 'neutral' },
+        {
+          label: 'Saldo realizado', value: fmtMoney(receitas - despesas),
+          hint: 'Receitas − despesas realizadas',
+          tone: receitas - despesas < 0 ? 'red' : 'green',
+        },
+        {
+          label: 'Lançamentos previstos', value: previsto.length,
+          hint: `Saldo previsto ${fmtMoney(previsto.reduce((sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0))} · não entra no saldo`,
+          tone: previsto.length ? 'yellow' : 'neutral',
+        },
+      ]} />
+      <SectionBlock title="Lançamentos" subtitle="Receitas e despesas com categoria, subsistema e vencimento; previstos ficam fora do saldo realizado.">
       <SimpleCrud
         collection="financial_transactions"
         rows={data.financial_transactions as unknown as Rec[]}
@@ -663,6 +857,7 @@ export function FinanceiroModule() {
         ]}
         defaults={{ type: 'despesa', status: 'previsto' }}
       />
+      </SectionBlock>
     </div>
   );
 }
@@ -691,18 +886,15 @@ export function PatrociniosModule() {
     <div>
       <PageHeader title="Patrocínios" status="parcial"
         description="Funil de patrocinadores. Interações detalhadas e contrapartidas são evolução planejada." />
-      <div className="mb-5 flex gap-2 overflow-x-auto pb-1">
-        {SPONSOR_STAGES.map((stage) => {
-          const rows = data.sponsors.filter((s) => s.stage === stage.value);
-          return (
-            <div key={stage.value} className={`${cardCls} min-w-40 flex-1 p-3 text-center`}>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-400">{stage.label}</p>
-              <p className="font-display text-3xl font-bold">{rows.length}</p>
-              <p className="text-xs text-neutral-500">{fmtMoney(rows.reduce((s, r) => s + (r.estimated_value ?? 0), 0))}</p>
-            </div>
-          );
-        })}
-      </div>
+      <IndicatorStrip label="Funil por etapa" items={SPONSOR_STAGES.map((stage) => {
+        const rows = data.sponsors.filter((sp) => sp.stage === stage.value);
+        return {
+          label: stage.label, value: rows.length,
+          hint: fmtMoney(rows.reduce((sum, r) => sum + (r.estimated_value ?? 0), 0)),
+          tone: stage.value === 'fechado' && rows.length ? 'green' as const : 'neutral' as const,
+        };
+      })} />
+      <SectionBlock title="Patrocinadores" subtitle="Empresa, segmento, etapa e valor estimado; avance a etapa pelo botão da linha.">
       <SimpleCrud
         collection="sponsors"
         rows={data.sponsors as unknown as Rec[]}
@@ -730,7 +922,7 @@ export function PatrociniosModule() {
           const next = SPONSOR_STAGES[idx + 1];
           if (!next || row.stage === 'fechado' || row.stage === 'encerrado') return null;
           return (
-            <button type="button" className="rounded-lg bg-calango px-2.5 py-1.5 text-xs font-bold text-black"
+            <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-calango px-2.5 py-1.5 text-xs font-bold text-black"
               onClick={async () => {
                 if (await updateRecord('sponsors', row.id, { stage: next.value })) toast(`Movido para ${next.label}.`);
               }}>
@@ -739,6 +931,7 @@ export function PatrociniosModule() {
           );
         } : undefined}
       />
+      </SectionBlock>
     </div>
   );
 }
