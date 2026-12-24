@@ -79,7 +79,7 @@ function Breadcrumb({ currentUser }: { currentUser: Parameters<typeof can>[0] })
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
-  const { mode, data, loading, loadError, currentUser, signOut, updateRecord,
+  const { mode, data, loading, loadError, currentUser, authUserId, signOut, updateRecord,
     selectedSeasonId, selectedPrototypeId, setSelectedSeasonId, setSelectedPrototypeId } = useHub();
   const pathname = usePathname();
   const router = useRouter();
@@ -95,8 +95,10 @@ export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => { setMobileOpen(false); setShowResults(false); }, [pathname]);
 
   useEffect(() => {
-    if (!loading && !currentUser) router.replace('/login');
-  }, [loading, currentUser, router]);
+    // Sem sessão: login. Com sessão mas sem perfil: cadastro aguardando
+    // aprovação (perfil só surge após aprovação na Administração).
+    if (!loading && !currentUser && !authUserId) router.replace('/login');
+  }, [loading, currentUser, authUserId, router]);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -166,7 +168,22 @@ export default function Shell({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (!currentUser) return null;
+  if (!currentUser) {
+    if (!authUserId) return null;
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-neutral-100 px-4 dark:bg-carbon-950">
+        <EmptyState
+          title="Acesso aguardando aprovação"
+          hint="Seu cadastro foi recebido e está na fila da Administração. O perfil de membro só é criado após a aprovação, já com cargo e subsistema — cadastro público não concede acesso. Peça a um administrador ou à capitania para aprovar em Administração."
+        />
+        <button type="button"
+          className="inline-flex items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
+          onClick={async () => { await signOut(); router.replace('/login'); }}>
+          <LogOut size={16} /> Sair
+        </button>
+      </div>
+    );
+  }
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -403,7 +420,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           {currentUser.status === 'pendente' || currentUser.roles.length === 0 ? (
             <EmptyState
               title="Acesso aguardando aprovação"
-              hint="Seu cadastro existe, mas ainda não tem cargo na equipe — cadastro público não concede acesso. Peça a um administrador ou à capitania para aprovar e atribuir seu cargo e subsistema em Administração."
+              hint="Seu perfil ainda não tem cargo na equipe — cadastro público não concede acesso. Peça a um administrador ou à capitania para atribuir seu cargo e subsistema em Administração."
             />
           ) : currentUser.status === 'arquivado' ? (
             <EmptyState

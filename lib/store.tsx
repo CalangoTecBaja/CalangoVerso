@@ -118,12 +118,25 @@ export function uid(prefix = 'id'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export interface PendingRegistration {
+  id: string;
+  full_name: string;
+  email: string;
+  created_at: string;
+}
+
 interface HubContextValue {
   mode: 'demo' | 'supabase';
   data: HubData;
   loading: boolean;
   loadError: string | null;
   currentUser: Member | null;
+  /** Id autenticado no Supabase, mesmo sem perfil (cadastro aguardando
+   *  aprovação: perfil só surge depois de aprovado na Administração). */
+  authUserId: string | null;
+  pendingRegistrations: PendingRegistration[];
+  approveRegistration: (userId: string, roleSlug: RoleSlug, subsystemId?: string | null) => Promise<boolean>;
+  rejectRegistration: (userId: string) => Promise<boolean>;
   selectedSeasonId: string | null;
   selectedPrototypeId: string | null;
   setSelectedSeasonId: (id: string | null) => void;
@@ -377,6 +390,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [pendingRegistrations, setPendingRegistrations] = useState<PendingRegistration[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
   const [selectedPrototypeId, setSelectedPrototypeId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<{ id: number; message: string; kind: 'ok' | 'erro' }[]>([]);
@@ -411,7 +425,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const { data: auth } = await supabase.auth.getUser();
       const uidAuth = auth.user?.id ?? null;
       setCurrentUserId(uidAuth);
-      if (!uidAuth) { setData(EMPTY); setLoading(false); return; }
+      if (!uidAuth) { setData(EMPTY); setPendingRegistrations([]); setLoading(false); return; }
+
+      const { data: pendingRows } = await supabase
+        .from('pending_registrations')
+        .select('id, full_name, email, created_at')
+        .order('created_at');
+      setPendingRegistrations((pendingRows ?? []) as PendingRegistration[]);
 
       const next: HubData = { ...EMPTY };
       // Membros: profiles + cargos (user_roles) + subsistemas (subsystem_members)
@@ -632,7 +652,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     if (collection === 'members') {
       if (mode === 'supabase') {
-        toast('No Supabase, novo membro entra por convite (e-mail de autenticação) e nasce pendente até aprovação.', 'erro');
+        toast('No Supabase, novo membro entra por convite (e-mail de autenticação) e aguarda aprovação na Administração; o perfil só surge ao aprovar.', 'erro');
         return null;
       }
       if (!can(actorMember(), 'members.manage')) {
@@ -1084,6 +1104,38 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (mode === 'demo') persistDemo(dataRef.current, memberId);
   }, [mode, persistDemo]);
 
+  const approveRegistration = useCallback(async (
+    userId: string, roleSlug: RoleSlug, subsystemId?: string | null,
+  ): Promise<boolean> => {
+    if (mode !== 'supabase') {
+      toast('Demo: aprovação de cadastro exige Supabase conectado.', 'erro');
+      return false;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return false;
+    const { error } = await supabase.rpc('approve_registration', {
+      p_user_id: userId, p_role_slug: roleSlug, p_subsystem_id: subsystemId ?? null,
+    });
+    if (error) { toast(`Não foi possível aprovar: ${error.message}`, 'erro'); return false; }
+    toast('Cadastro aprovado: perfil criado com o cargo escolhido.');
+    await loadSupabase();
+    return true;
+  }, [mode, toast, loadSupabase]);
+
+  const rejectRegistration = useCallback(async (userId: string): Promise<boolean> => {
+    if (mode !== 'supabase') {
+      toast('Demo: recusa de cadastro exige Supabase conectado.', 'erro');
+      return false;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return false;
+    const { error } = await supabase.rpc('reject_registration', { p_user_id: userId });
+    if (error) { toast(`Não foi possível recusar: ${error.message}`, 'erro'); return false; }
+    toast('Cadastro recusado e removido da fila.');
+    await loadSupabase();
+    return true;
+  }, [mode, toast, loadSupabase]);
+
   const signOut = useCallback(async () => {
     if (mode === 'supabase') {
       await getSupabaseBrowserClient()?.auth.signOut();
@@ -1102,6 +1154,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const value: HubContextValue = {
     mode, data, loading, loadError, currentUser,
+    authUserId: mode === 'supabase' ? currentUserId : null,
+    pendingRegistrations, approveRegistration, rejectRegistration,
     selectedSeasonId, selectedPrototypeId,
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,

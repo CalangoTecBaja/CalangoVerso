@@ -243,8 +243,11 @@ export function ConfiguracoesModule() {
 }
 
 export function AdministracaoModule() {
-  const { data, currentUser, mode, addRecord, updateRecord, toast } = useHub();
+  const { data, currentUser, mode, addRecord, updateRecord, toast,
+    pendingRegistrations, approveRegistration, rejectRegistration } = useHub();
   const [invite, setInvite] = useState({ email: '', name: '' });
+  const [approval, setApproval] = useState<Record<string, { role: RoleSlug; subsystemId: string }>>({});
+  const [deciding, setDeciding] = useState<string | null>(null);
   const [seasonName, setSeasonName] = useState('');
   const [inviting, setInviting] = useState(false);
   if (!can(currentUser, 'admin.access')) {
@@ -255,7 +258,12 @@ export function AdministracaoModule() {
       </div>
     );
   }
-  const pending = data.members.filter((m) => m.status === 'pendente');
+  // Modo real: fila de cadastros sem perfil (pending_registrations).
+  // Demo: mantém a contagem antiga de membros pendentes do seed.
+  const pending = mode === 'supabase'
+    ? pendingRegistrations
+    : data.members.filter((m) => m.status === 'pendente')
+        .map((m) => ({ id: m.id, full_name: m.full_name, email: m.email, created_at: '' }));
 
   const sendInvite = async () => {
     if (mode === 'demo') {
@@ -281,15 +289,57 @@ export function AdministracaoModule() {
           {pending.length === 0 ? (
             <p className="text-sm text-neutral-500 dark:text-neutral-400">Ninguém aguardando aprovação.</p>
           ) : (
-            <ul className="space-y-2 text-sm">
-              {pending.map((m) => (
-                <li key={m.id} className="flex items-center justify-between gap-2">
-                  <span><strong>{m.full_name}</strong> <span className="text-neutral-400">{m.email}</span></span>
-                  <a href="/equipe?aba=membros" className="font-bold text-calango-dark hover:underline dark:text-calango">
-                    Aprovar em Membros
-                  </a>
-                </li>
-              ))}
+            <ul className="space-y-3 text-sm">
+              {pending.map((m) => {
+                const choice = approval[m.id] ?? { role: 'trainee' as RoleSlug, subsystemId: '' };
+                return (
+                  <li key={m.id} className="rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
+                    <p><strong>{m.full_name || 'Sem nome'}</strong>{' '}
+                      <span className="text-neutral-400">{m.email}</span></p>
+                    <p className="mt-1 text-xs text-neutral-400">
+                      Sem perfil ainda: o perfil de membro é criado na aprovação, já com cargo.
+                    </p>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      <Field label="Cargo">
+                        <select className={inputCls} value={choice.role}
+                          onChange={(e) => setApproval({ ...approval, [m.id]: { ...choice, role: e.target.value as RoleSlug } })}>
+                          {(Object.keys(ROLE_LABELS) as RoleSlug[]).map((slug) => (
+                            <option key={slug} value={slug}>{ROLE_LABELS[slug]}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Subsistema (opcional)">
+                        <select className={inputCls} value={choice.subsystemId}
+                          onChange={(e) => setApproval({ ...approval, [m.id]: { ...choice, subsystemId: e.target.value } })}>
+                          <option value="">Sem subsistema</option>
+                          {data.subsystems.map((sub) => (
+                            <option key={sub.id} value={sub.id}>{sub.name}</option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" className={btnPrimary} disabled={deciding === m.id}
+                        onClick={async () => {
+                          setDeciding(m.id);
+                          await approveRegistration(m.id, choice.role, choice.subsystemId || null);
+                          setDeciding(null);
+                        }}>
+                        Aprovar e criar perfil
+                      </button>
+                      <button type="button" className={btnGhost} disabled={deciding === m.id}
+                        onClick={async () => {
+                          if (!window.confirm(`Recusar o cadastro de ${m.full_name || m.email}? Nenhum perfil será criado.`)) return;
+                          setDeciding(m.id);
+                          await rejectRegistration(m.id);
+                          setDeciding(null);
+                        }}>
+                        Recusar
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
           <h2 className="mb-3 mt-6 font-display text-2xl font-bold uppercase tracking-wide">Convidar membro</h2>
@@ -305,7 +355,8 @@ export function AdministracaoModule() {
             </button>
             <p className="text-xs text-neutral-400">
               O convite usa o Supabase Auth (server action com permissão conferida no servidor).
-              Quem aceita nasce pendente/sem cargo até aprovação.
+              Quem aceita entra na fila de cadastros pendentes acima; o perfil
+              de membro só é criado após a aprovação, já com cargo.
             </p>
           </div>
         </section>

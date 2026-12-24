@@ -141,7 +141,7 @@ const TABLE_COLUMNS = [
 export function MembrosModule() {
   const {
     data, mode, loading, loadError, currentUser, updateRecord, addRecord,
-    toast,
+    toast, pendingRegistrations,
   } = useHub();
   const derived = useMemberDerived();
   const searchParams = useSearchParams();
@@ -203,6 +203,8 @@ export function MembrosModule() {
 
   const stats = useMemo(
     () => memberStats(data.members, data.subsystems), [data]);
+  // Modo real: pendentes são cadastros sem perfil (fila da Administração).
+  const pendentesCount = mode === 'supabase' ? pendingRegistrations.length : stats.pendentes;
   const canSeeCompleteness = (m: Member) => canManage || currentUser?.id === m.id;
   const filtered = useMemo(() => filterMembers(data.members, filters, {
     subsystems: data.subsystems,
@@ -448,8 +450,8 @@ export function MembrosModule() {
         <StatCard label="Trainees" value={stats.trainees} />
         <StatCard label="Lideranças" value={stats.liderancas} />
         <StatCard label="Subsistemas" value={stats.subsistemas} />
-        <StatCard label="Cadastros pendentes" value={stats.pendentes}
-          hint={stats.pendentes ? 'Aguardando aprovação' : undefined} />
+        <StatCard label="Cadastros pendentes" value={pendentesCount}
+          hint={pendentesCount ? 'Aguardando aprovação na Administração' : undefined} />
       </div>
 
       {/* Autocadastro: campos pendentes da própria pessoa */}

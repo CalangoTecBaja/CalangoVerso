@@ -117,7 +117,7 @@ export default function LoginPage() {
         <Link href="/cadastro" className="font-semibold text-calango hover:underline">Solicitar cadastro</Link>
       </div>
       <p className="mt-4 text-xs text-neutral-400">
-        Acesso restrito à equipe. Cadastro novo nasce pendente, sem cargo, até aprovação da
+        Acesso restrito à equipe. Cadastro novo entra na fila de aprovação; o perfil de membro só é criado após aprovação da
         capitania ou de um administrador.
       </p>
     </AuthFrame>

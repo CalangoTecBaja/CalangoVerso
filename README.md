@@ -145,24 +145,37 @@ actions. Segredos só em variáveis de ambiente — nunca no código.
    (local: `http://localhost:3000`; produção: URL da Vercel) e Redirect URLs
    incluindo `http://localhost:3000/auth/callback`,
    `http://localhost:3000/recuperar-senha` e os equivalentes de produção.
-5. Cadastre-se pelo app (`/cadastro`). O perfil nasce **pendente e sem cargo**
-   (cadastro público não concede acesso).
-6. Promova o **primeiro administrador** no SQL Editor (troque o e-mail):
+5. Cadastre-se pelo app (`/cadastro`). O cadastro entra na **fila de
+   aprovação** (`pending_registrations`), sem perfil e sem acesso — o perfil
+   de membro só surge após a aprovação na aba **Administração**, já com
+   cargo e subsistema (cadastro público não concede acesso).
+6. Promova o **primeiro administrador** no SQL Editor (troque o e-mail).
+   Como ainda não há perfil, o SQL cria o perfil a partir da fila:
 
    ```sql
-   update public.profiles set status = 'ativo'
-   where email = 'seu-email@exemplo.com';
+   insert into public.profiles (id, full_name, email, status)
+   select id, full_name, email, 'ativo'
+   from public.pending_registrations
+   where email = 'seu-email@exemplo.com'
+   on conflict (id) do update set status = 'ativo';
 
    insert into public.user_roles (user_id, role_id)
    select p.id, r.id
    from public.profiles p, public.roles r
-   where p.email = 'seu-email@exemplo.com' and r.slug = 'administrador'
+   where p.email = 'seu-email@exemplo.com'
+     and r.slug in ('administrador', 'capitania')
    on conflict do nothing;
+
+   delete from public.pending_registrations
+   where email = 'seu-email@exemplo.com';
    ```
 
-7. A partir daí, aprove os demais em **Membros** (cargos + subsistemas) e
-   convide por **Administração** (exige `SUPABASE_SERVICE_ROLE_KEY` no
-   servidor; sem ela, convide por Authentication → Users → Invite no painel).
+7. A partir daí, aprove ou recuse os demais em **Administração →
+   Cadastros pendentes** (cargo + subsistema opcional; aprovar cria o
+   perfil, recusar tira da fila sem criar perfil) e convide por
+   **Administração** (exige `SUPABASE_SERVICE_ROLE_KEY` no servidor; sem
+   ela, convide por Authentication → Users → Invite no painel). Quem
+   aceita o convite também entra na fila de aprovação.
 
 ## Deploy na Vercel (passo a passo — não executado nesta entrega)
 
@@ -202,7 +215,9 @@ Regras que valem destaque:
 - Estoque: saldo só muda pela RPC transacional `inventory_move` (lock de
   linha, impede saldo negativo, grava responsável/data/hora); update direto
   de `quantity` é bloqueado por trigger. Ajuste exige `inventory.adjust`.
-- Cadastro público nasce pendente/sem cargo; aprovação atribui cargo e ativa.
+- Cadastro público entra na fila `pending_registrations`, sem perfil;
+  o perfil de membro só é criado na aprovação em Administração, já com
+  cargo (e subsistema). Recusar remove da fila sem criar perfil.
   Arquivar membro preserva o histórico.
 - **Membros: administrador geral NÃO acessa saúde/emergência** (seção
   própria abaixo) — permissão granular por categoria, Capitania como

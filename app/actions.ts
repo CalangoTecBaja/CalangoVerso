@@ -42,11 +42,11 @@ export async function inviteMember(email: string, fullName: string) {
   });
   if (error) return { ok: false as const, message: error.message };
   // userId permite ao cadastro/importação gravar cargos e categorias do novo
-  // membro (RLS continua decidindo cada escrita). Perfil nasce pendente.
+  // membro (RLS continua decidindo cada escrita). Sem perfil até aprovação.
   return {
     ok: true as const,
     userId: data.user?.id ?? '',
-    message: `Convite enviado para ${email}. O perfil nasce pendente até aprovação.`,
+    message: `Convite enviado para ${email}. Quem aceitar entra na fila de aprovação; o perfil só é criado ao aprovar na Administração.`,
   };
 }
 

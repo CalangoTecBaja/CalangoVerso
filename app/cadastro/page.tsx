@@ -29,8 +29,8 @@ export default function CadastroPage() {
       <AuthFrame title="Cadastro">
         <p className="text-sm text-neutral-300">
           No modo demonstração não há cadastro real: use um dos perfis fictícios da tela de
-          entrada. Com o Supabase configurado, o cadastro cria a conta e o perfil nasce{' '}
-          <strong>pendente e sem cargo</strong> até a aprovação da capitania/administrador.
+          entrada. Com o Supabase configurado, o cadastro cria a conta e entra{' '}
+          <strong>na fila de aprovação</strong>: o perfil de membro só é criado após a aprovação da capitania/administrador, já com cargo.
         </p>
         <Link href="/login" className={`${btnPrimary} mt-5`}>Ir para a entrada demo</Link>
       </AuthFrame>
@@ -57,7 +57,7 @@ export default function CadastroPage() {
     }
     setMessage(
       'Cadastro recebido. Confirme o e-mail (se a confirmação estiver ativa no Supabase) e ' +
-      'aguarde a aprovação: seu perfil nasce pendente e sem cargo, sem acesso aos módulos.',
+      'aguarde a aprovação na Administração: seu perfil de membro só é criado depois de aprovado, sem acesso aos módulos até lá.',
     );
     form.reset();
   };
