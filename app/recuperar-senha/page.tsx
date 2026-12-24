@@ -11,6 +11,7 @@ export default function RecuperarSenhaPage() {
   const { mode } = useHub();
   const [email, setEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,6 +41,11 @@ export default function RecuperarSenhaPage() {
   };
 
   const updatePassword = async () => {
+    if (newPassword !== confirmPassword) {
+      setMessage(null);
+      setError('As senhas não conferem. Digite a mesma senha nos dois campos.');
+      return;
+    }
     setBusy(true); setError(null); setMessage(null);
     const supabase = getSupabaseBrowserClient()!;
     const { error: err } = await supabase.auth.updateUser({ password: newPassword });
@@ -61,7 +67,13 @@ export default function RecuperarSenhaPage() {
         <Field label="Nova senha (após abrir o link do e-mail)">
           <input type="password" autoComplete="new-password" className={inputCls} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
         </Field>
-        <button type="button" disabled={busy || newPassword.length < 8} onClick={updatePassword} className={`${btnPrimary} w-full justify-center`}>
+        <Field label="Confirmar nova senha">
+          <input type="password" autoComplete="new-password" className={inputCls} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+          {confirmPassword && newPassword !== confirmPassword && (
+            <span className="mt-1 block text-xs text-red-400" role="alert">As senhas não conferem. Digite a mesma senha nos dois campos.</span>
+          )}
+        </Field>
+        <button type="button" disabled={busy || newPassword.length < 8 || !confirmPassword} onClick={updatePassword} className={`${btnPrimary} w-full justify-center`}>
           Definir nova senha
         </button>
         {error && <p className="rounded-lg border border-red-500/50 bg-red-950 px-3 py-2 text-sm text-red-100" role="alert">{error}</p>}

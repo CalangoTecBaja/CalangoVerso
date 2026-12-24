@@ -14,6 +14,10 @@ const schema = z.object({
   full_name: z.string().min(3, 'Informe seu nome completo.'),
   email: z.string().email('Informe um e-mail válido.'),
   password: z.string().min(8, 'Use ao menos 8 caracteres.'),
+  confirm_password: z.string().min(1, 'Digite a senha novamente.'),
+}).refine((values) => values.password === values.confirm_password, {
+  message: 'As senhas não conferem. Digite a mesma senha nos dois campos.',
+  path: ['confirm_password'],
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -81,6 +85,12 @@ export default function CadastroPage() {
           <input type="password" autoComplete="new-password" className={inputCls} {...form.register('password')} />
           {form.formState.errors.password && (
             <span className="mt-1 block text-xs text-red-400">{form.formState.errors.password.message}</span>
+          )}
+        </Field>
+        <Field label="Confirmar senha">
+          <input type="password" autoComplete="new-password" className={inputCls} {...form.register('confirm_password')} />
+          {form.formState.errors.confirm_password && (
+            <span className="mt-1 block text-xs text-red-400" role="alert">{form.formState.errors.confirm_password.message}</span>
           )}
         </Field>
         {error && <p className="rounded-lg border border-red-500/50 bg-red-950 px-3 py-2 text-sm text-red-100" role="alert">{error}</p>}

@@ -179,6 +179,7 @@ export function ConfiguracoesModule() {
   const [name, setName] = useState(currentUser?.full_name ?? '');
   const [course, setCourse] = useState(currentUser?.course ?? '');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
   if (!currentUser) return null;
 
@@ -191,9 +192,10 @@ export function ConfiguracoesModule() {
   const changePassword = async () => {
     if (mode === 'demo') { toast('Demo não tem senha: a entrada é por perfil fictício.', 'erro'); return; }
     if (password.length < 8) { toast('Use ao menos 8 caracteres.', 'erro'); return; }
+    if (password !== confirmPassword) { toast('As senhas não conferem. Digite a mesma senha nos dois campos.', 'erro'); return; }
     const { error } = await getSupabaseBrowserClient()!.auth.updateUser({ password });
     if (error) toast(error.message, 'erro');
-    else { toast('Senha atualizada.'); setPassword(''); }
+    else { toast('Senha atualizada.'); setPassword(''); setConfirmPassword(''); }
   };
 
   const deactivate = async () => {
@@ -253,6 +255,13 @@ export function ConfiguracoesModule() {
                 <Field label="Nova senha">
                   <input type="password" autoComplete="new-password" className={inputCls}
                     value={password} onChange={(e) => setPassword(e.target.value)} />
+                </Field>
+                <Field label="Confirmar nova senha">
+                  <input type="password" autoComplete="new-password" className={inputCls}
+                    value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                  {confirmPassword && password !== confirmPassword && (
+                    <span className="mt-1 block text-xs text-red-400" role="alert">As senhas não conferem. Digite a mesma senha nos dois campos.</span>
+                  )}
                 </Field>
                 <button type="button" className={btnPrimary} onClick={changePassword}>Trocar senha</button>
               </div>
