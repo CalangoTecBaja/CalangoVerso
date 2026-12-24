@@ -70,6 +70,12 @@ jobs:
         run: npm run test:remove-demo
       - name: Testes — Segurança
         run: npm run test:seguranca
+      - name: Testes dashboard
+        run: npm run test:dashboard
+      - name: Testes acessibilidade
+        run: npm run test:a11y
+      - name: Testes abas (padrão visual)
+        run: npm run test:abas
 
       # Validação de migrations possível sem banco: inventário mecânico
       # baseline × migrations (objetos declarados idênticos dos dois lados).
