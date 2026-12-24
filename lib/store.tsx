@@ -72,7 +72,7 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   member_health_data: 'member_health_data',
   member_emergency_contacts: 'member_emergency_contacts',
   member_history: 'member_history',
-  sensitive_access_logs: 'sensitive_access_logs',
+  sensitive_access_logs: 'sensitive_data_access_logs',
   member_data_requests: 'member_data_requests',
   // View derivada (só percentual/status/categorias genéricas).
   member_completeness: 'member_directory_completeness',
