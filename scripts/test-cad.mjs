@@ -160,3 +160,86 @@ check('tamanho de arquivo legível', () => {
 });
 
 console.log(`\n${passed} verificações do Modelo CAD passaram.`);
+
+// --- link do Drive + otimização automática de GLB ---------------------------
+check('link do arquivo completo só aceita https do Drive/Docs', () => {
+  assert.equal(cad.isValidCadExternalUrl('https://drive.google.com/file/d/abc/view'), true);
+  assert.equal(cad.isValidCadExternalUrl('https://docs.google.com/spreadsheets/d/abc'), true);
+  assert.equal(cad.isValidCadExternalUrl('http://drive.google.com/file/d/abc'), false);
+  assert.equal(cad.isValidCadExternalUrl('https://drive.google.com.evil.com/x'), false);
+  assert.equal(cad.isValidCadExternalUrl('https://example.com/modelo.glb'), false);
+  assert.equal(cad.isValidCadExternalUrl(''), false);
+  assert.ok(cad.CAD_OPTIMIZE_TARGET_BYTES < cad.CAD_STORAGE_MAX_BYTES);
+});
+
+// GLB sintético denso (>45 MB, malha não-indexada) exercita o pipeline real
+// de lib/cad-optimize.ts: simplifica, fica abaixo da meta e o resultado
+// abre de volta (parse) com as peças nomeadas preservadas.
+{
+  const { Document, NodeIO } = await import('@gltf-transform/core');
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const scene = doc.createScene('carro-sintetico');
+  const N = 220; // grade 220x220 por peça, 8 peças
+  for (let part = 0; part < 8; part += 1) {
+    const positions = [];
+    const normals = [];
+    for (let i = 0; i < N; i += 1) {
+      for (let j = 0; j < N; j += 1) {
+        const quad = [[i, j], [i + 1, j], [i, j + 1], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+        for (const [x, y] of quad) {
+          positions.push((x / N) * (1 + part * 0.01), Math.sin(x / 9) * Math.cos(y / 9) * 0.1, y / N);
+          normals.push(0, 1, 0);
+        }
+      }
+    }
+    const prim = doc.createPrimitive()
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3')
+        .setArray(new Float32Array(positions)).setBuffer(buffer))
+      .setAttribute('NORMAL', doc.createAccessor().setType('VEC3')
+        .setArray(new Float32Array(normals)).setBuffer(buffer));
+    const mesh = doc.createMesh(`Estrutura - peca sintetica ${part}`).addPrimitive(prim);
+    scene.addChild(doc.createNode(`Estrutura - peca sintetica ${part}`)
+      .setMesh(mesh).setTranslation([part * 1.2, 0, 0]));
+  }
+  const { EXTMeshoptCompression, KHRMeshQuantization } =
+    await import('@gltf-transform/extensions');
+  const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]);
+  const original = await io.writeBinary(doc);
+  assert.ok(original.byteLength > cad.CAD_OPTIMIZE_TARGET_BYTES,
+    `sintético deveria passar da meta: ${original.byteLength}`);
+
+  // Transpila o otimizador dentro da raiz para resolver os pacotes.
+  const { mkdtempSync: mkdtemp2, rmSync } = await import('node:fs');
+  const localTmp = mkdtemp2(join(root, '.cad-optimize-test-'));
+  try {
+    writeFileSync(join(localTmp, 'cad.mjs'),
+      readFileSync(join(tmp, 'cad.mjs'), 'utf8'));
+    const source = readFileSync(join(root, 'lib/cad-optimize.ts'), 'utf8')
+      .replace("from './cad'", "from './cad.mjs'");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    writeFileSync(join(localTmp, 'cad-optimize.mjs'), outputText);
+    const { optimizeCadGlb } = await import(
+      pathToFileURL(join(localTmp, 'cad-optimize.mjs')).href);
+    const file = new File([original], 'carro-sintetico.glb', { type: 'model/gltf-binary' });
+    const stages = [];
+    const result = await optimizeCadGlb(file, (stage) => stages.push(stage));
+    console.log(`otimização sintética: ${(original.byteLength / 1048576).toFixed(1)} MB`
+      + ` -> ${(result.optimizedBytes / 1048576).toFixed(1)} MB`
+      + ` (passadas=${result.passes}, ratio=${result.simplifyRatio.toFixed(2)})`);
+    assert.ok(result.optimizedBytes < original.byteLength, 'reduziu');
+    assert.ok(result.optimizedBytes <= cad.CAD_STORAGE_MAX_BYTES, 'cabe no Storage');
+    assert.ok(stages.some((s) => s.includes('Otimizando')), 'progresso reportado');
+
+    const reopened = await io.readBinary(new Uint8Array(await result.blob.arrayBuffer()));
+    const names = reopened.getRoot().listMeshes().map((m) => m.getName());
+    assert.equal(names.length, 8, 'peças preservadas');
+    assert.ok(names.every((n) => n.includes('Estrutura')), 'nomes por subsistema preservados');
+    passed += 1;
+    console.log('ok - GLB sintético grande otimiza, cabe no teto e reabre com peças nomeadas');
+  } finally {
+    rmSync(localTmp, { recursive: true, force: true });
+  }
+}

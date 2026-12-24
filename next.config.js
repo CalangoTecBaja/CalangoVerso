@@ -2,6 +2,24 @@
 const nextConfig = {
   images: { remotePatterns: [{ hostname: '**.supabase.co', protocol: 'https' }] },
   reactStrictMode: true,
+  // Otimização de GLB no navegador (@gltf-transform, lib/cad-optimize.ts):
+  // o pacote traz NodeIO com node:fs/node:path, que nunca roda no cliente
+  // (usamos WebIO). Fallback vazio só no bundle do navegador.
+  webpack: (config, { isServer, webpack }) => {
+    if (!isServer) {
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        path: false,
+      };
+      config.plugins.push(
+        new webpack.NormalModuleReplacementPlugin(/^node:/, (resource) => {
+          resource.request = resource.request.replace(/^node:/, '');
+        }),
+      );
+    }
+    return config;
+  },
   // R1 (2026-12-23): 15 hubs viraram 12 (Calendário -> aba do Início,
   // Compras -> aba do Financeiro, Oficina+Ferramentas+Estoque -> hub
   // Oficina e estoque) e as prévias superadas do Em breve saíram. Toda

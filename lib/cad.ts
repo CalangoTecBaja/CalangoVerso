@@ -337,3 +337,20 @@ export function formatCadBytes(bytes: number): string {
 /** Nome do STL gerado a partir da cena demo (nunca se passa por oficial). */
 export const CAD_DEMO_STL_FILENAME = 'calangoverso-modelo-cad-DEMO.stl';
 export const CAD_DEMO_LABEL = 'Modelo demo procedural [DEMO]';
+
+/** Teto do Storage no Supabase Free: arquivo acima disso é recusado pelo
+ *  servidor ("The object exceeded the maximum allowed size"). */
+export const CAD_STORAGE_MAX_BYTES = 50 * 1024 * 1024; // 50 MB
+/** Meta da otimização automática de GLB no navegador (folga sob o teto). */
+export const CAD_OPTIMIZE_TARGET_BYTES = 45 * 1024 * 1024; // 45 MB
+
+/** Link do arquivo completo: só https do Google Drive/Docs. */
+export function isValidCadExternalUrl(value: string): boolean {
+  try {
+    const url = new URL((value ?? '').trim());
+    return url.protocol === 'https:'
+      && (url.hostname === 'drive.google.com' || url.hostname === 'docs.google.com');
+  } catch {
+    return false;
+  }
+}

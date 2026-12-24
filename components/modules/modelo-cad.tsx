@@ -27,7 +27,7 @@ import {
   CAD_ACCEPTED_FORMATS, CAD_DEMO_LABEL, CAD_DEMO_STL_FILENAME,
   CAD_MAX_UPLOAD_BYTES, CAD_SUBSYSTEMS, CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED,
   CAD_UNGROUPED_COLOR, CAD_UNGROUPED_LABEL, cadFileFormat, cadFormatKind,
-  cadViewDimensions, formatCadBytes, formatCadDimension,
+  cadViewDimensions, formatCadBytes, formatCadDimension, isValidCadExternalUrl,
   type CadGroupKey, type CadSubsystemSlug, type CadView,
 } from '@/lib/cad';
 import { fmtDateTime } from '@/lib/format';
@@ -64,6 +64,10 @@ interface CadVersion {
   /** Demo local: object URL da sessão (não persiste sem backend). */
   objectUrl: string | null;
   isCurrent: boolean;
+  /** Link do arquivo completo no Google Drive (download baixa dele). */
+  externalUrl: string | null;
+  /** Tamanho original antes da otimização automática (GLB/GLTF). */
+  originalSizeBytes: number | null;
 }
 
 const DEMO_VERSION: CadVersion = {
@@ -81,6 +85,8 @@ const DEMO_VERSION: CadVersion = {
   bucket: 'documentos',
   objectUrl: null,
   isCurrent: true,
+  externalUrl: null,
+  originalSizeBytes: null,
 };
 
 const VIEW_LABELS: { view: CadView; label: string }[] = [
@@ -127,6 +133,8 @@ export function ModeloCadModule() {
   const [uploadSubsystem, setUploadSubsystem] = useState<string>('');
   const [uploadPrototype, setUploadPrototype] = useState<string>('');
   const [uploading, setUploading] = useState(false);
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
+  const [uploadExternalUrl, setUploadExternalUrl] = useState('');
   const viewerRef = useRef<CadViewerHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
@@ -173,6 +181,9 @@ export function ModeloCadModule() {
         bucket: (row.bucket as string) || 'documentos',
         objectUrl: null,
         isCurrent: Boolean(row.is_current),
+        externalUrl: (row.external_url as string) ?? null,
+        originalSizeBytes: typeof row.original_size_bytes === 'number'
+          ? row.original_size_bytes : null,
       };
     }));
     // data.subsystems entra só para mapear o slug; recarregar quando mudar.
@@ -262,6 +273,12 @@ export function ModeloCadModule() {
       toast('STL do modelo demo [DEMO] gerado da cena. Não é o CAD oficial.');
       return;
     }
+    if (version.externalUrl) {
+      // Arquivo completo mora no Drive; o Storage guarda a prévia otimizada.
+      window.open(version.externalUrl, '_blank', 'noopener,noreferrer');
+      toast('Abrindo o arquivo completo no Google Drive (a prévia do site é a versão otimizada).');
+      return;
+    }
     if (version.objectUrl) {
       downloadUrl(version.objectUrl, version.name);
       return;
@@ -324,18 +341,44 @@ export function ModeloCadModule() {
       toast(`Arquivo maior que o limite de ${formatCadBytes(CAD_MAX_UPLOAD_BYTES)}.`, 'erro');
       return;
     }
+    const externalUrl = uploadExternalUrl.trim();
+    if (externalUrl && !isValidCadExternalUrl(externalUrl)) {
+      toast('Link do arquivo completo inválido: use um link https do Google Drive (drive.google.com).', 'erro');
+      return;
+    }
     const subsystemSlug = (uploadSubsystem || null) as CadSubsystemSlug | null;
     setUploading(true);
     try {
+      // GLB/GLTF: simplifica/otimiza no navegador antes de subir (o Storage
+      // Free recusa >50 MB; a prévia é a versão leve, o completo fica no
+      // Drive). STL/OBJ e só-download seguem como estão.
+      let uploadFile: Blob = file;
+      let uploadFormat = format;
+      let originalSizeBytes: number | null = null;
+      if (format === 'glb' || format === 'gltf') {
+        setUploadStage('Otimizando modelo…');
+        const { optimizeCadGlb } = await import('@/lib/cad-optimize');
+        const optimized = await optimizeCadGlb(file, setUploadStage);
+        uploadFile = optimized.blob;
+        uploadFormat = 'glb';
+        originalSizeBytes = optimized.originalBytes;
+        toast(
+          `Modelo otimizado para a prévia: ${formatCadBytes(optimized.originalBytes)}`
+          + ` → ${formatCadBytes(optimized.optimizedBytes)}`
+          + (optimized.passes === 2 ? ' (simplificação agressiva)' : '')
+          + '. O arquivo completo continua sendo o do Drive/CAD.',
+        );
+      }
+      setUploadStage('Enviando…');
       if (mode === 'demo') {
-        const objectUrl = URL.createObjectURL(file);
+        const objectUrl = URL.createObjectURL(uploadFile);
         objectUrlsRef.current.push(objectUrl);
         const version: CadVersion = {
           id: `sessao-${Date.now().toString(36)}`,
           kind: 'upload',
           name: file.name,
-          format,
-          sizeBytes: file.size,
+          format: uploadFormat,
+          sizeBytes: uploadFile.size,
           createdAt: new Date().toISOString(),
           uploadedById: currentUser?.id ?? null,
           uploadedByName: currentUser?.full_name ?? '—',
@@ -345,6 +388,8 @@ export function ModeloCadModule() {
           bucket: 'documentos',
           objectUrl,
           isCurrent: true,
+          externalUrl: externalUrl || null,
+          originalSizeBytes,
         };
         setVersions((prev) => [
           version,
@@ -364,33 +409,60 @@ export function ModeloCadModule() {
       const safeName = file.name
         .normalize('NFD').replace(/[̀-ͯ]/g, '')
         .replace(/[^a-zA-Z0-9._-]+/g, '-');
-      const storagePath = `modelo-cad/${crypto.randomUUID()}-${safeName}`;
+      const storageName = uploadFormat !== format
+        ? safeName.replace(/\.[^.]+$/, `.${uploadFormat}`)
+        : safeName;
+      const storagePath = `modelo-cad/${crypto.randomUUID()}-${storageName}`;
       const { error: uploadError } = await supabase.storage
         .from('documentos')
-        .upload(storagePath, file, {
-          contentType: file.type || 'application/octet-stream',
+        .upload(storagePath, uploadFile, {
+          contentType: uploadFormat === 'glb'
+            ? 'model/gltf-binary'
+            : file.type || 'application/octet-stream',
           upsert: false,
         });
       if (uploadError) throw new Error(uploadError.message);
       const subsystemId = subsystemSlug
         ? data.subsystems.find((s) => s.slug === subsystemSlug)?.id ?? null
         : null;
-      const { data: inserted, error: insertError } = await supabase
+      const baseRow = {
+        name: file.name.replace(/\.[^.]+$/, ''),
+        original_filename: file.name,
+        format: uploadFormat,
+        size_bytes: uploadFile.size,
+        storage_path: storagePath,
+        bucket: 'documentos',
+        subsystem_id: subsystemId,
+        prototype_id: uploadPrototype || null,
+        uploaded_by: currentUser.id,
+        is_current: false,
+      };
+      let { data: inserted, error: insertError } = await supabase
         .from('cad_models')
         .insert({
-          name: file.name.replace(/\.[^.]+$/, ''),
-          original_filename: file.name,
-          format,
-          size_bytes: file.size,
-          storage_path: storagePath,
-          bucket: 'documentos',
-          subsystem_id: subsystemId,
-          prototype_id: uploadPrototype || null,
-          uploaded_by: currentUser.id,
-          is_current: false,
+          ...baseRow,
+          external_url: externalUrl || null,
+          original_size_bytes: originalSizeBytes,
         })
         .select()
         .single();
+      if (insertError && /external_url|original_size_bytes/.test(insertError.message)) {
+        // Migration 0017 ainda não rodou: registra sem os campos novos e
+        // avisa — o link do Drive só grava depois do SQL.
+        ({ data: inserted, error: insertError } = await supabase
+          .from('cad_models')
+          .insert(baseRow)
+          .select()
+          .single());
+        if (!insertError) {
+          toast(
+            'Versão registrada, mas o link do Drive e o tamanho original não '
+            + 'gravaram: rode a migration 0017_cad_link_drive.sql no Supabase '
+            + 'e envie de novo para guardar o link.',
+            'erro',
+          );
+        }
+      }
       if (insertError || !inserted) {
         await supabase.storage.from('documentos').remove([storagePath]);
         throw new Error(insertError?.message ?? 'Falha ao registrar a versão.');
@@ -420,6 +492,7 @@ export function ModeloCadModule() {
       );
     } finally {
       setUploading(false);
+      setUploadStage(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -708,6 +781,10 @@ export function ModeloCadModule() {
                 <dt className="text-neutral-400">Tamanho</dt>
                 <dd>{currentVersion.sizeBytes != null
                   ? formatCadBytes(currentVersion.sizeBytes)
+                    + (currentVersion.originalSizeBytes
+                      && currentVersion.originalSizeBytes !== currentVersion.sizeBytes
+                      ? ` (prévia otimizada de ${formatCadBytes(currentVersion.originalSizeBytes)})`
+                      : '')
                   : 'gerado na hora'}</dd>
               </div>
               <div className="flex justify-between gap-3">
@@ -735,7 +812,10 @@ export function ModeloCadModule() {
             </dl>
             <button type="button" className={`${btnPrimary} mt-4 w-full justify-center`}
               onClick={() => void downloadVersion(currentVersion)}>
-              <Download size={16} /> Baixar modelo atual
+              <Download size={16} />
+              {currentVersion.externalUrl
+                ? 'Baixar arquivo completo (Drive)'
+                : 'Baixar modelo atual'}
             </button>
             {mode === 'demo' && currentVersion.kind === 'upload' && (
               <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
@@ -778,6 +858,12 @@ export function ModeloCadModule() {
                   </select>
                 </Field>
               </div>
+              <Field label="Link do arquivo completo no Google Drive (opcional)">
+                <input className={inputCls} type="url" inputMode="url"
+                  placeholder="https://drive.google.com/…"
+                  value={uploadExternalUrl}
+                  onChange={(event) => setUploadExternalUrl(event.target.value)} />
+              </Field>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -792,13 +878,17 @@ export function ModeloCadModule() {
               <button type="button" className={btnPrimary} disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}>
                 <Upload size={16} />
-                {uploading ? 'Enviando…' : 'Escolher arquivo e tornar atual'}
+                {uploading ? (uploadStage ?? 'Enviando…') : 'Escolher arquivo e tornar atual'}
               </button>
               <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                <strong>GLB/GLTF, STL e OBJ</strong> têm pré-visualização imediata.{' '}
+                <strong>GLB/GLTF</strong> são <strong>otimizados/simplificados
+                automaticamente no navegador</strong> antes de subir (meta abaixo de
+                45 MB, teto de 50 MB do Storage): a prévia é a versão leve e o arquivo
+                completo fica no Google Drive, pelo link acima — o botão de download
+                baixa dele. <strong>STL e OBJ</strong> têm pré-visualização imediata.{' '}
                 <strong>STEP/STP</strong> e outros CAD nativos são aceitos para guardar e
                 baixar, <strong>sem pré-visualização</strong> no navegador. Limite de{' '}
-                {formatCadBytes(CAD_MAX_UPLOAD_BYTES)} por arquivo.
+                {formatCadBytes(CAD_MAX_UPLOAD_BYTES)} por arquivo enviado.
                 {mode === 'demo'
                   ? ' No demo local, o upload fica só nesta sessão (não persiste sem Supabase).'
                   : ' O arquivo vai para o bucket privado do Supabase e o download usa URL assinada.'}
@@ -873,6 +963,11 @@ export function ModeloCadModule() {
                       {` · ${uploaderName(version)}`}
                       {version.subsystemSlug
                         && ` · só ${CAD_SUBSYSTEM_BY_SLUG[version.subsystemSlug].name}`}
+                      {version.originalSizeBytes
+                        && version.sizeBytes != null
+                        && version.originalSizeBytes !== version.sizeBytes
+                        && ` · otimizado de ${formatCadBytes(version.originalSizeBytes)}`}
+                      {version.externalUrl && ' · completo no Drive'}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       <button type="button" className={btnGhost}

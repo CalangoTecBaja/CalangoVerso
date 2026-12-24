@@ -653,7 +653,22 @@ ver e baixar.
   (IGES, SLDPRT/SLDASM, IPT/IAM, CATPart, PRT, X_T etc.) são aceitos para
   **armazenar e baixar, sem pré-visualização** — aviso honesto na tela:
   para ver no navegador, exportar GLB/STL/OBJ do software CAD. Limite de
-  100 MB por arquivo, declarado na tela.
+  150 MB por arquivo enviado, declarado na tela.
+- **Otimização automática de GLB/GLTF no navegador** (2026-12-24, o GLB
+  real passa de 100 MB e o Storage Free recusa >50 MB): antes do upload,
+  `lib/cad-optimize.ts` (@gltf-transform + meshoptimizer, dynamic import)
+  roda dedup/prune/weld, simplify na medida da meta de 45 MB, resize de
+  texturas (2048px) e quantização; se não bastar, segunda passada agressiva
+  (simplify forte, textura 1024px, compressão meshopt — decoder embutido
+  do three.js no viewer, sem CDN). Acima de 50 MB mesmo otimizado, o upload
+  nem é tentado e a tela explica. A prévia é a versão leve (com perda de
+  triângulos, declarado); campo opcional **link do arquivo completo no
+  Google Drive** (validado https drive/docs.google.com) fica guardado na
+  versão e o download baixa dele. `cad_models.size_bytes` = tamanho no
+  Storage (otimizado); `original_size_bytes` e `external_url` vêm da
+  **migration 0017** — sem ela, o upload registra sem esses campos e avisa
+  (rode o SQL e envie de novo para guardar o link). STL/OBJ e formatos
+  só-download não passam pelo otimizador.
 - **Agrupamento automático por nome**: peça/grupo cujo nome contém o
   subsistema (normalizando acento, caixa, separadores e camelCase; vence
   o termo mais longo — "steering wheel" é Ergonomia, "pedal de freio" é
@@ -688,9 +703,11 @@ ver e baixar.
   hora. Se a equipe preferir arquivar o STEP, envie o STEP (download) e,
   para a pré-visualização, uma exportação GLB/STL/OBJ ao lado.
 - **Teste**: `npm run test:cad` exercita a lógica pura de `lib/cad.ts`
-  (agrupamento por nome, explosão, cotas/vistas 2D, formatos). Cliques no
-  viewer em navegador **não foram exercitados** nesta entrega (ver
-  Limitações).
+  (agrupamento por nome, explosão, cotas/vistas 2D, formatos, validação do
+  link do Drive) e o pipeline de otimização com GLB sintético denso
+  (53,2 MB → 8,8 MB, reabre com peças nomeadas preservadas). Cliques no
+  viewer em navegador e a otimização do GLB real de 100+ MB **não foram
+  exercitados** nesta entrega (ver Limitações).
 
 ## Mapa de Dependências (2026-12-23)
 

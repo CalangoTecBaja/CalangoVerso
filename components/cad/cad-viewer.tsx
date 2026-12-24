@@ -24,6 +24,7 @@ import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED, CAD_UNGROUPED_COLOR, cadDimensions,
   explodeOffset, resolveCadSubsystem,
@@ -291,7 +292,12 @@ async function loadUploadedModel(source: Extract<CadViewerSource, { kind: 'file'
   const buffer = await response.arrayBuffer();
   let loaded: THREE.Object3D;
   if (source.format === 'glb' || source.format === 'gltf') {
-    const gltf = await new GLTFLoader().parseAsync(buffer, '');
+    const loader = new GLTFLoader();
+    // GLB otimizado pelo site pode vir com EXT_meshopt_compression
+    // (passada agressiva da otimização): decoder embutido do three.js,
+    // sem CDN externo.
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await loader.parseAsync(buffer, '');
     loaded = gltf.scene;
   } else if (source.format === 'stl') {
     const geometry = new STLLoader().parse(buffer);
