@@ -1506,7 +1506,7 @@ export function ProjetosModule() {
                   const task = data.tasks.find((t) => t.id === e.dataTransfer.getData('text/plain'));
                   if (task) void actions.moveTask(task, status);
                 }}
-                className={`${collapsed ? 'w-14' : 'w-72'} shrink-0 rounded-2xl border p-2.5 transition ${
+                className={`${collapsed ? 'w-16' : 'w-72'} shrink-0 rounded-2xl border p-2.5 transition ${
                   dragOver === status
                     ? 'border-calango bg-calango/10'
                     : 'border-neutral-200 bg-neutral-50 dark:border-carbon-800 dark:bg-carbon-900/60'
@@ -1516,10 +1516,10 @@ export function ProjetosModule() {
                   <button type="button"
                     aria-expanded={!collapsed}
                     aria-label={`${collapsed ? 'Expandir' : 'Recolher'} coluna ${TASK_STATUS_LABELS[status]}`}
-                    className="flex min-w-0 items-center gap-1 text-left"
+                    className={`flex min-w-0 items-center gap-1 text-left ${collapsed ? 'min-h-40 w-full flex-col justify-start py-1' : ''}`}
                     onClick={() => setCollapsedColumns((prev) => ({ ...prev, [status]: !collapsed }))}>
                     {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-                    <h2 className={`font-display text-lg font-bold uppercase tracking-wide ${collapsed ? '[writing-mode:vertical-rl]' : ''}`}>
+                    <h2 className={`font-display text-lg font-bold uppercase tracking-wide ${collapsed ? 'text-base [writing-mode:vertical-rl]' : ''}`}>
                       {TASK_STATUS_LABELS[status]}
                     </h2>
                   </button>
