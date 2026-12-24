@@ -182,16 +182,16 @@ begin
     );
   end if;
 
-  if old.title is distinct from new.title then v_changed := v_changed || 'título'; end if;
-  if old.description is distinct from new.description then v_changed := v_changed || 'descrição'; end if;
-  if old.priority is distinct from new.priority then v_changed := v_changed || 'prioridade'; end if;
-  if old.due_at is distinct from new.due_at then v_changed := v_changed || 'prazo'; end if;
-  if old.starts_at is distinct from new.starts_at then v_changed := v_changed || 'início'; end if;
-  if old.project_id is distinct from new.project_id then v_changed := v_changed || 'projeto'; end if;
-  if old.subsystem_id is distinct from new.subsystem_id then v_changed := v_changed || 'subsistema'; end if;
-  if old.assignee_ids is distinct from new.assignee_ids then v_changed := v_changed || 'responsáveis'; end if;
-  if old.depends_on_ids is distinct from new.depends_on_ids then v_changed := v_changed || 'dependências'; end if;
-  if old.is_milestone is distinct from new.is_milestone then v_changed := v_changed || 'marco'; end if;
+  if old.title is distinct from new.title then v_changed := array_append(v_changed, 'título'); end if;
+  if old.description is distinct from new.description then v_changed := array_append(v_changed, 'descrição'); end if;
+  if old.priority is distinct from new.priority then v_changed := array_append(v_changed, 'prioridade'); end if;
+  if old.due_at is distinct from new.due_at then v_changed := array_append(v_changed, 'prazo'); end if;
+  if old.starts_at is distinct from new.starts_at then v_changed := array_append(v_changed, 'início'); end if;
+  if old.project_id is distinct from new.project_id then v_changed := array_append(v_changed, 'projeto'); end if;
+  if old.subsystem_id is distinct from new.subsystem_id then v_changed := array_append(v_changed, 'subsistema'); end if;
+  if old.assignee_ids is distinct from new.assignee_ids then v_changed := array_append(v_changed, 'responsáveis'); end if;
+  if old.depends_on_ids is distinct from new.depends_on_ids then v_changed := array_append(v_changed, 'dependências'); end if;
+  if old.is_milestone is distinct from new.is_milestone then v_changed := array_append(v_changed, 'marco'); end if;
 
   if array_length(v_changed, 1) is not null then
     insert into public.task_history (task_id, actor_id, event_type, detail)
