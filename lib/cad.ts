@@ -303,7 +303,7 @@ export const CAD_ACCEPTED_FORMATS: string[] = [
 ];
 
 /** Limite de tamanho do upload (declarado na UI e no README). */
-export const CAD_MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
+export const CAD_MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB
 
 export function cadFileFormat(filename: string): string {
   const match = /\.([a-z0-9_]+)$/i.exec((filename ?? '').trim());
