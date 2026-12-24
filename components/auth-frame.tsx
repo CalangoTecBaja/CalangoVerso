@@ -25,7 +25,7 @@ export default function AuthFrame({ title, children }: { title: string; children
             className="mx-auto h-32 w-auto lg:mx-0"
           />
           <h1 className="mt-4 font-display text-5xl font-bold uppercase leading-none tracking-wide">
-            Calango<span className="text-calango">Hub</span>
+            Calango<span className="text-calango">verso</span>
           </h1>
           <p className="mt-2 font-display text-xl font-semibold uppercase tracking-widest text-calango">
             Sete times. Um carro. Uma plataforma.
