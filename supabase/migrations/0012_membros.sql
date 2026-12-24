@@ -452,7 +452,9 @@ security definer
 set search_path = public
 as $$
 begin
-  if not public.has_permission('members.manage') then
+  -- auth.uid() nulo = acesso direto ao banco (SQL Editor/service role),
+  -- que já é o dono do banco; a trava vale para sessões de usuário.
+  if auth.uid() is not null and not public.has_permission('members.manage') then
     if new.email is distinct from old.email
        or new.id is distinct from old.id
        or new.entry_date is distinct from old.entry_date
