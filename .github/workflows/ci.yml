@@ -89,6 +89,9 @@ jobs:
       - name: Textos da interface sem travessão
         run: npm run test:textos
 
+      - name: Competições futuras e passadas
+        run: npm run test:competicoes
+
       # Validação de migrations possível sem banco: inventário mecânico
       # baseline × migrations (objetos declarados idênticos dos dois lados).
       # Aplicar em Postgres descartável continua sendo homologação manual.
