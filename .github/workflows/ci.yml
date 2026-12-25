@@ -80,6 +80,12 @@ jobs:
       - name: Testes de exclusão de item do estoque
         run: npm run test:estoque-excluir
 
+      - name: Testes de personalização (visões/densidade/contraste)
+        run: npm run test:personalizacao
+
+      - name: Testes do mascote companheiro
+        run: npm run test:mascote
+
       # Validação de migrations possível sem banco: inventário mecânico
       # baseline × migrations (objetos declarados idênticos dos dois lados).
       # Aplicar em Postgres descartável continua sendo homologação manual.
