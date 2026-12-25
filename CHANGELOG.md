@@ -4,6 +4,23 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (madrugada) — Assistente único: Dicas dentro do CalangoGPT
+
+- Um launcher só na tela, com o mascote oficial e selo de dica
+  acionável. Painel único com dois modos, Dicas e Perguntar, abrindo
+  no último modo usado. Componentes antigos do companheiro e do
+  widget removidos.
+- Perguntar no painel: modo local no servidor com sessão, provedor em
+  streaming quando configurado, selo de modo e fontes citadas.
+  Pergunta avulsa fora do histórico. Escrita não executa no painel: a
+  prévia exata e a confirmação seguem na conversa completa.
+- Briefing "Resumo do dia" nascendo das dicas acionáveis da tela.
+  Ctrl+K ganha ação explícita de perguntar e de ver as dicas.
+- Preferências migradas sem ressuscitar modo ocultado: quem ocultou
+  Dicas ou Perguntar mantém o modo oculto dentro do painel; quem
+  ocultou os dois não tem launcher. Em /cali o launcher some para não
+  cobrir o compositor. Sem migration.
+
 ## 2026-12-24 (noite, ajuste) — Cálculo Estrutural no lugar de Ergonomia
 
 - Correção de Marcelo: a equipe não tem Ergonomia; tem **Cálculo

@@ -148,11 +148,22 @@ export function announcePreferenceChange(): void {
  *  antigo (MascotFrequency em lib/mascote-prefs.ts), de propósito. */
 export type DicasFrequency = 'sempre' | 'importantes' | 'desligado';
 
+export type AssistenteModo = 'dicas' | 'perguntar';
+
 export interface AssistentePrefs {
-  /** Botão flutuante de dicas do mascote companheiro. */
+  /**
+   * Modo Dicas do launcher único (onda C). O campo mantém o nome
+   * histórico para a migração: quem ocultou as dicas não ganha o modo
+   * de volta sem escolher em Configurações.
+   */
   mascoteVisivel: boolean;
-  /** Botão flutuante do CalangoGPT (a conversa em /cali não depende disto). */
+  /**
+   * Modo Perguntar do launcher único (onda C), nome histórico idem.
+   * A conversa em /cali não depende disto.
+   */
   calangoGptVisivel: boolean;
+  /** Último modo usado no painel único: abrir lembra a escolha. */
+  ultimoModo: AssistenteModo;
   /** Dicas do mascote dentro do Mapa de Dependências. */
   dicasMapaVisiveis: boolean;
   /** Quais dicas mostrar, quando não está em silêncio. */
@@ -168,6 +179,7 @@ export interface AssistentePrefs {
 export const DEFAULT_ASSISTENTE_PREFS: AssistentePrefs = {
   mascoteVisivel: true,
   calangoGptVisivel: true,
+  ultimoModo: 'dicas',
   dicasMapaVisiveis: true,
   quaisDicas: 'sempre',
   silencio: false,
@@ -226,9 +238,38 @@ function parseDicasFrequency(value: unknown): DicasFrequency {
 }
 
 const ASSISTENTE_KEYS: (keyof AssistentePrefs)[] = [
-  'mascoteVisivel', 'calangoGptVisivel', 'dicasMapaVisiveis',
+  'mascoteVisivel', 'calangoGptVisivel', 'ultimoModo', 'dicasMapaVisiveis',
   'quaisDicas', 'silencio', 'movimentoReduzido',
 ];
+
+export function parseAssistenteModo(value: unknown): AssistenteModo {
+  return value === 'perguntar' ? 'perguntar' : 'dicas';
+}
+
+/**
+ * Estado do launcher único a partir das preferências (onda C, função
+ * pura). Um botão só: ele aparece se pelo menos um modo não foi
+ * ocultado. Modo ocultado continua ocultado dentro do painel (aba
+ * desabilitada com caminho para Configurações): migrar não ressuscita
+ * presença. Quem ocultou os dois não tem launcher. O modo inicial é o
+ * último usado, caindo para o modo visível quando o último foi
+ * ocultado depois.
+ */
+export interface LauncherState {
+  visible: boolean;
+  dicas: boolean;
+  perguntar: boolean;
+  initialMode: AssistenteModo;
+}
+
+export function launcherState(prefs: AssistentePrefs): LauncherState {
+  const dicas = prefs.mascoteVisivel;
+  const perguntar = prefs.calangoGptVisivel;
+  const initialMode = prefs.ultimoModo === 'perguntar' && perguntar
+    ? 'perguntar'
+    : dicas ? 'dicas' : 'perguntar';
+  return { visible: dicas || perguntar, dicas, perguntar, initialMode };
+}
 
 /** Normaliza um objeto qualquer para AssistentePrefs. Campo ausente ou
  *  inválido cai no padrão; false explícito nunca vira true. */
@@ -237,6 +278,7 @@ export function parseAssistentePrefs(raw: string | null | undefined): Assistente
   return {
     mascoteVisivel: obj.mascoteVisivel !== false,
     calangoGptVisivel: obj.calangoGptVisivel !== false,
+    ultimoModo: parseAssistenteModo(obj.ultimoModo),
     dicasMapaVisiveis: obj.dicasMapaVisiveis !== false,
     quaisDicas: parseDicasFrequency(obj.quaisDicas),
     silencio: obj.silencio === true,
@@ -272,6 +314,7 @@ export function resolveAssistentePrefs(raw: AssistenteLegacyRaw): AssistentePref
   return {
     mascoteVisivel: mascote?.visible !== false,
     calangoGptVisivel: widget?.hidden !== true,
+    ultimoModo: 'dicas',
     dicasMapaVisiveis: raw.mapaOff !== '1',
     quaisDicas: parseDicasFrequency(mascote?.frequency),
     silencio: false,

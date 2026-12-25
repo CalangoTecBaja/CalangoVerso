@@ -222,7 +222,7 @@ check('módulos pesados dinâmicos com fallback acessível', () => {
     ['app/(app)/cali/page.tsx', 'cali-panels'],
     ['app/(app)/inicio/page.tsx', 'inicio-dashboard'],
     ['app/(app)/equipe/page.tsx', 'modules/membros'],
-    ['components/shell.tsx', 'cali-widget'],
+    ['components/shell.tsx', 'assistente-launcher'],
   ];
   for (const [file, needle] of cases) {
     const src = read(file);
@@ -241,11 +241,11 @@ check('módulos pesados dinâmicos com fallback acessível', () => {
   // CAD/three continua dinâmico dentro da aba Modelo CAD.
   assert.ok(read('components/modules/modelo-cad.tsx')
     .includes("dynamic(() => import('@/components/cad/cad-viewer')"));
-  // Widget só monta para quem pode usar e fora do hub /cali.
+  // Launcher único dinâmico; em /cali ele mesmo some.
   const shell = read('components/shell.tsx');
-  assert.ok(shell.includes("can(currentUser, 'ai.use')"));
-  assert.ok(!shell.includes("from './cali/cali-widget'"),
-    'widget fora do import estático do shell');
+  assert.ok(!shell.includes("from './assistente-launcher'"),
+    'launcher fora do import estático do shell');
+  assert.ok(!shell.includes('CaliWidget'), 'sem segundo launcher');
 });
 
 check('SW versionado por deploy, aviso sem recarregar sozinho', () => {

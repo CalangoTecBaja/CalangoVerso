@@ -114,6 +114,36 @@ check('parse: false explícito nunca vira true e valor inválido cai no padrão'
   assert.equal(parsed.movimentoReduzido, true);
 });
 
+// --- Launcher único (onda C) ------------------------------------------------
+
+check('launcher: modo oculto não ressuscita e último modo é lembrado', () => {
+  const base = prefs.DEFAULT_ASSISTENTE_PREFS;
+  assert.deepEqual(prefs.launcherState(base), {
+    visible: true, dicas: true, perguntar: true, initialMode: 'dicas',
+  });
+  assert.equal(
+    prefs.launcherState({ ...base, ultimoModo: 'perguntar' }).initialMode,
+    'perguntar', 'abre lembrando o último modo');
+  const semDicas = prefs.launcherState({ ...base, mascoteVisivel: false });
+  assert.equal(semDicas.visible, true, 'launcher segue pelo outro modo');
+  assert.equal(semDicas.dicas, false, 'dicas ocultas continuam ocultas');
+  assert.equal(semDicas.initialMode, 'perguntar');
+  const semPerguntar = prefs.launcherState({
+    ...base, calangoGptVisivel: false, ultimoModo: 'perguntar',
+  });
+  assert.equal(semPerguntar.perguntar, false);
+  assert.equal(semPerguntar.initialMode, 'dicas',
+    'último modo ocultado cai para o visível');
+  const nenhum = prefs.launcherState({
+    ...base, mascoteVisivel: false, calangoGptVisivel: false,
+  });
+  assert.equal(nenhum.visible, false, 'ocultou os dois: sem launcher');
+  assert.equal(prefs.parseAssistentePrefs('{"ultimoModo":"perguntar"}').ultimoModo,
+    'perguntar');
+  assert.equal(prefs.parseAssistentePrefs('{"ultimoModo":"x"}').ultimoModo,
+    'dicas');
+});
+
 // --- Silêncio ---------------------------------------------------------------
 
 check('silêncio desliga as dicas sem apagar a escolha guardada', () => {
@@ -162,7 +192,7 @@ check('sem usuário atual, só aviso geral passa', () => {
 
 check('Configurações tem a seção unificada lendo da fonte única', () => {
   const sistema = read('components/modules/sistema.tsx');
-  assert.match(sistema, /title="Mascote e CalangoGPT"/);
+  assert.match(sistema, /title="Assistente: Dicas e CalangoGPT"/);
   assert.match(sistema, /readAssistentePrefs\(userId\)/);
   assert.match(sistema, /writeAssistentePrefs\(userId, next\)/);
   assert.match(sistema, /Silêncio para os dois/);

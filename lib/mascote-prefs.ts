@@ -13,10 +13,14 @@
 export type MascotFrequency = 'sempre' | 'importantes' | 'desligado';
 
 export interface MascotPrefs {
-  /** Botão flutuante de Dicas (companheiro). */
+  /** Launcher único visível: pelo menos um modo não foi ocultado. */
   visible: boolean;
-  /** Botão flutuante do CalangoGPT. */
-  widgetVisible: boolean;
+  /** Modo Dicas disponível no painel único. */
+  dicasVisible: boolean;
+  /** Modo Perguntar disponível no painel único. */
+  perguntarVisible: boolean;
+  /** Último modo usado: abrir o painel lembra a escolha. */
+  ultimoModo: 'dicas' | 'perguntar';
   /**
    * Quais dicas mostrar, já com o silêncio aplicado (frequenciaEfetiva
    * de lib/preferences.ts): 'desligado' cala dicas e selo.
@@ -33,7 +37,9 @@ export interface MascotPrefs {
 
 export const DEFAULT_MASCOT_PREFS: MascotPrefs = {
   visible: true,
-  widgetVisible: true,
+  dicasVisible: true,
+  perguntarVisible: true,
+  ultimoModo: 'dicas',
   frequency: 'sempre',
   silenced: false,
   reducedMotion: false,
@@ -71,7 +77,9 @@ export function parseMascotPrefs(json: string | null): MascotPrefs {
     const raw = JSON.parse(json ?? '{}') as Partial<MascotPrefs>;
     return {
       visible: raw.visible !== false,
-      widgetVisible: raw.widgetVisible !== false,
+      dicasVisible: raw.dicasVisible !== false,
+      perguntarVisible: raw.perguntarVisible !== false,
+      ultimoModo: raw.ultimoModo === 'perguntar' ? 'perguntar' : 'dicas',
       frequency: parseFrequency(raw.frequency),
       silenced: raw.silenced === true,
       reducedMotion: raw.reducedMotion === true,
@@ -87,13 +95,21 @@ export function parseMascotPrefs(json: string | null): MascotPrefs {
 // compartilharem sem importar a lógica de dicas um no outro.
 // ---------------------------------------------------------------------------
 
-export type FloatingPanel = 'dicas' | 'calangogpt';
+export type AssistenteModo = 'dicas' | 'perguntar';
 
-/** Um painel abriu: o outro fecha. Detail: { panel: FloatingPanel }. */
-export const PAINEL_FLUTUANTE_EVENT = 'calangoverso:painel-flutuante';
+/**
+ * Abrir o launcher único num modo, por ato explícito de outra
+ * superfície (Ctrl+K). Detail: { mode, question? }. A pergunta, quando
+ * vem, é texto digitado pela pessoa na busca e só é enviada porque ela
+ * escolheu a ação "Perguntar ao CalangoGPT" na lista. Se o modo foi
+ * ocultado nas preferências, o launcher não ressuscita: quem chama
+ * deve cair para a conversa completa em /cali.
+ */
+export const ABRIR_ASSISTENTE_EVENT = 'calangoverso:abrir-assistente';
 
-export interface PainelFlutuanteDetail {
-  panel: FloatingPanel;
+export interface AbrirAssistenteDetail {
+  mode: AssistenteModo;
+  question?: string;
 }
 
 /**
@@ -102,12 +118,11 @@ export interface PainelFlutuanteDetail {
  * Contrato de integração para a conversa completa (/cali):
  * - sessionStorage[PERGUNTA_DICA_STORAGE_KEY] = JSON
  *   { question: string, tipId: string, createdAt: number }
- * - evento PERGUNTAR_DICA_EVENT na janela, mesmo detail, para quem já
- *   estiver montado (o widget responde na hora, no modo local).
  * Quem consome em /cali deve ler, apagar a chave e preencher o campo
  * de pergunta; enviar continua sendo ato da pessoa na conversa completa.
+ * Dentro do painel único (onda C), "Perguntar sobre esta dica" troca de
+ * modo e responde ali, sem passar por esta chave.
  */
-export const PERGUNTAR_DICA_EVENT = 'calangoverso:perguntar-dica';
 export const PERGUNTA_DICA_STORAGE_KEY = 'calango:pergunta-pronta';
 
 export interface PerguntaDicaDetail {

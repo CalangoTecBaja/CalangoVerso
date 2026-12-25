@@ -17,11 +17,16 @@ import { useRouter } from 'next/navigation';
 import {
   useEffect, useMemo, useRef, useState, type KeyboardEvent,
 } from 'react';
+import {
+  ABRIR_ASSISTENTE_EVENT, PERGUNTA_DICA_STORAGE_KEY,
+  type AbrirAssistenteDetail,
+} from '@/lib/mascote-prefs';
 import { hubEntryHref, searchableTabs, visibleHubs } from '@/lib/nav';
 import { can } from '@/lib/permissions';
 import { effectiveRicStatus, RIC_STATUS_LABELS } from '@/lib/ric';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, TASK_STATUS_LABELS } from '@/lib/types';
+import { useMascotePrefs } from './mascote-prefs';
 
 interface SearchHit {
   id: string;
@@ -30,6 +35,9 @@ interface SearchHit {
   subtitle?: string;
   href: string;
   score: number;
+  /** Ação do assistente (onda C): ato explícito de quem escolhe na
+   *  lista. Texto digitado só vira pergunta por esta escolha. */
+  action?: 'perguntar' | 'dicas';
 }
 
 function normalize(text: string): string {
@@ -51,13 +59,15 @@ function scoreHit(query: string, label: string, extra = ''): number | null {
 }
 
 const CATEGORY_ORDER = [
-  'Módulos', 'Projetos', 'Atividades', 'Protótipos', 'Subsistemas',
+  'Assistente', 'Módulos', 'Projetos', 'Atividades', 'Protótipos', 'Subsistemas',
   'Peças (estoque)', 'Documentos', 'Membros', 'Ideias (RIC)',
   'Competições', 'Eventos',
 ] as const;
 
 export function GlobalSearch() {
   const { data, currentUser } = useHub();
+  const { prefs: assistentePrefs, prefsLoaded: assistenteLoaded } =
+    useMascotePrefs(currentUser?.id);
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -102,6 +112,33 @@ export function GlobalSearch() {
       const score = scoreHit(q, label, `${subtitle ?? ''} ${extra}`);
       if (score !== null) hits.push({ id: `${category}:${id}`, category, label, subtitle, href, score });
     };
+
+    // Assistente (onda C): porta adicional pelo Ctrl+K. Só aparece o
+    // modo que a pessoa não ocultou; Perguntar sem o modo visível cai
+    // para a conversa completa com a pergunta preenchida, sem enviar.
+    if (assistenteLoaded && assistentePrefs.visible) {
+      if (assistentePrefs.dicasVisible && !q) {
+        hits.push({
+          id: 'Assistente:dicas', category: 'Assistente',
+          label: 'Ver dicas desta tela', href: '', score: 0,
+          action: 'dicas',
+          subtitle: 'Dicas do assistente para a tela atual',
+        });
+      }
+      if (has('ai.use')) {
+        hits.push({
+          id: 'Assistente:perguntar', category: 'Assistente',
+          label: q
+            ? `Perguntar ao CalangoGPT: “${q}”`
+            : 'Perguntar ao CalangoGPT',
+          href: '', score: 0,
+          action: 'perguntar',
+          subtitle: assistentePrefs.perguntarVisible
+            ? 'Abre o assistente e envia esta pergunta'
+            : 'Abre a conversa completa com a pergunta preenchida, sem enviar',
+        });
+      }
+    }
 
     if (!q) {
       // Sem texto: atalhos de módulo permitidos (o Ctrl+K vira lançador).
@@ -238,7 +275,7 @@ export function GlobalSearch() {
           .slice(0, category === 'Módulos' && !q ? 12 : 5),
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, data, currentUser]);
+  }, [query, data, currentUser, assistenteLoaded, assistentePrefs]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
 
@@ -252,8 +289,36 @@ export function GlobalSearch() {
 
   const go = (hit: SearchHit | undefined) => {
     if (!hit) return;
+    const text = query.trim();
     setOpen(false);
     setQuery('');
+    if (hit.action === 'dicas') {
+      window.dispatchEvent(new CustomEvent<AbrirAssistenteDetail>(
+        ABRIR_ASSISTENTE_EVENT, { detail: { mode: 'dicas' } },
+      ));
+      return;
+    }
+    if (hit.action === 'perguntar') {
+      if (assistentePrefs.perguntarVisible) {
+        window.dispatchEvent(new CustomEvent<AbrirAssistenteDetail>(
+          ABRIR_ASSISTENTE_EVENT,
+          { detail: { mode: 'perguntar', question: text || undefined } },
+        ));
+      } else {
+        // Modo oculto não ressuscita: conversa completa com a pergunta
+        // preenchida, envio continua sendo ato da pessoa.
+        if (text) {
+          try {
+            sessionStorage.setItem(
+              PERGUNTA_DICA_STORAGE_KEY,
+              JSON.stringify({ question: text, tipId: '', createdAt: Date.now() }),
+            );
+          } catch { /* sem sessionStorage: abre sem pergunta */ }
+        }
+        router.push('/cali');
+      }
+      return;
+    }
     router.push(hit.href);
   };
 

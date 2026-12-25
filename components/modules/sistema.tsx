@@ -9,7 +9,8 @@ import { fmtMoney } from '@/lib/format';
 import { HUBS, tabHref, type ModuleStatus } from '@/lib/nav';
 import {
   ASSISTENTE_PREFS_EVENT, DICAS_FREQUENCY_HINTS, DICAS_FREQUENCY_LABELS,
-  assistenteStorageKey, parseAssistentePrefs, readAssistentePrefs,
+  assistenteStorageKey, launcherState, parseAssistentePrefs,
+  readAssistentePrefs,
   writeAssistentePrefs, type AssistentePrefs,
   type AssistentePrefsEventDetail, type DicasFrequency,
 } from '@/lib/preferences';
@@ -174,10 +175,10 @@ export function RelatoriosModule() {
 }
 
 /**
- * Mascote e CalangoGPT num lugar só (ondas A+B): presenças, quais dicas
- * mostrar, silêncio para os dois e movimento reduzido, por usuário
- * neste navegador. A fonte é lib/preferences.ts (chave unificada com
- * migração das antigas); mascote, widget e mapa leem de lá.
+ * Assistente num lugar só (onda C): launcher único com Dicas e
+ * CalangoGPT, quais dicas mostrar, silêncio e movimento reduzido, por
+ * usuário neste navegador. A fonte é lib/preferences.ts (chave
+ * unificada com migração das antigas); launcher e mapa leem de lá.
  */
 function AssistentePrefsControls({ userId }: { userId: string }) {
   const [prefs, setPrefs] = useState<AssistentePrefs | null>(null);
@@ -216,8 +217,7 @@ function AssistentePrefsControls({ userId }: { userId: string }) {
   };
 
   const toggle = (
-    key: 'mascoteVisivel' | 'calangoGptVisivel' | 'dicasMapaVisiveis'
-      | 'silencio' | 'movimentoReduzido',
+    key: 'dicasMapaVisiveis' | 'silencio' | 'movimentoReduzido',
     label: string,
     hint?: string,
   ) => (
@@ -242,13 +242,34 @@ function AssistentePrefsControls({ userId }: { userId: string }) {
   return (
     <div className="space-y-3">
       <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-        O mascote mostra dicas dos registros que você pode abrir, sem
-        conversa e sem provedor. O CalangoGPT responde o que você
-        perguntar. Ocultar um botão não desliga a função: a conversa
-        completa continua no hub CalangoGPT.
+        Um botão só com dois modos: Dicas dos registros que você pode
+        abrir e Perguntar, com o CalangoGPT. Ocultar o assistente não
+        desliga a função: a conversa completa continua no hub
+        CalangoGPT.
       </p>
-      {toggle('mascoteVisivel', 'Mostrar o botão de dicas do mascote')}
-      {toggle('calangoGptVisivel', 'Mostrar o botão do CalangoGPT')}
+      <div>
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            className="h-5 w-5 shrink-0 accent-yellow-500"
+            checked={launcherState(prefs).visible}
+            onChange={(e) => update({
+              mascoteVisivel: e.target.checked,
+              calangoGptVisivel: e.target.checked,
+            })}
+          />
+          Mostrar o assistente (Dicas e CalangoGPT)
+        </label>
+        {launcherState(prefs).visible
+          && (!prefs.mascoteVisivel || !prefs.calangoGptVisivel) && (
+          <p className="ml-7 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {!prefs.mascoteVisivel
+              ? 'O modo Dicas está oculto desde antes da integração.'
+              : 'O modo Perguntar está oculto desde antes da integração.'}
+            {' '}Desligar e religar traz os dois modos de volta.
+          </p>
+        )}
+      </div>
       {toggle('dicasMapaVisiveis', 'Mostrar dicas do mascote no Mapa de Dependências')}
       <div>
         <label htmlFor="assistente-quais-dicas" className={labelCls}>
@@ -366,7 +387,7 @@ export function ConfiguracoesModule() {
             </div>
           </SectionBlock>
           <SectionBlock
-            title="Mascote e CalangoGPT"
+            title="Assistente: Dicas e CalangoGPT"
             subtitle="Presenças, dicas e silêncio, só para você neste navegador."
           >
             <AssistentePrefsControls userId={currentUser.id} />

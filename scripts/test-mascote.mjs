@@ -7,7 +7,7 @@
 // toque, montagem dinâmica no shell e seção em Configurações).
 // Sem navegador e sem Supabase. Uso: npm run test:mascote
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -130,7 +130,7 @@ const richData = emptyData({
 
 check('preferências unificadas: padrão, parse tolerante e chave por usuário', () => {
   const padrao = {
-    visible: true, widgetVisible: true, frequency: 'sempre',
+    visible: true, dicasVisible: true, perguntarVisible: true, ultimoModo: 'dicas', frequency: 'sempre',
     silenced: false, reducedMotion: false,
   };
   assert.deepEqual(prefsLib.parseMascotPrefs(null), padrao);
@@ -349,46 +349,63 @@ check('sensível nunca é lido pela lógica de dicas', () => {
   }
 });
 
-check('painel: posição oposta ao CalangoGPT, z menor, a11y e toque', () => {
+check('launcher único: um botão, dois modos, a11y e toque', () => {
   const panel = readFileSync(
-    join(root, 'components/mascote-companheiro.tsx'), 'utf8');
-  const cali = readFileSync(
-    join(root, 'components/cali/cali-widget.tsx'), 'utf8');
-  assert.match(cali, /right-3 z-40/, 'CalangoGPT segue à direita, z-40');
-  assert.match(panel, /left-3 z-30/, 'companheiro à esquerda, z-30');
+    join(root, 'components/assistente-launcher.tsx'), 'utf8');
+  assert.ok(!existsSync(join(root, 'components/mascote-companheiro.tsx')),
+    'companheiro antigo removido');
+  assert.ok(!existsSync(join(root, 'components/cali/cali-widget.tsx')),
+    'widget antigo removido');
+  assert.match(panel, /right-3 z-40/, 'launcher único à direita, z-40');
+  assert.doesNotMatch(panel, /left-3 z-30/, 'sem segundo launcher');
   assert.match(panel, /bottom-\[calc\(5rem\+env\(safe-area-inset-bottom\)\)\]/,
     'acima da barra mobile com safe-area');
-  assert.match(panel, /lg:left-\[17rem\]/, 'ao lado da sidebar expandida');
-  assert.match(panel, /lg:left-20/, 'ao lado da sidebar recolhida');
   assert.match(panel, /\/mascote-calangotec\.png/, 'mascote oficial');
   assert.match(panel, /aria-expanded=\{open\}/);
-  assert.match(panel, /aria-controls="mascote-companheiro-painel"/);
+  assert.match(panel, /aria-controls="assistente-painel"/);
   assert.match(panel, /role="dialog"/);
+  assert.match(panel, /role="tablist"/, 'modos Dicas e Perguntar');
+  assert.match(panel, /aria-selected=\{effectiveMode === 'dicas'\}/);
+  assert.match(panel, /aria-selected=\{effectiveMode === 'perguntar'\}/);
   assert.match(panel, /e\.key !== 'Escape'/, 'Esc fecha');
   assert.match(panel, /aria-modal="true"/,
-    'Esc de modal aberto não fecha o companheiro');
+    'Esc de modal aberto não fecha o assistente');
   assert.match(panel, /closeRef\.current\?\.focus\(\)/, 'foco entra no painel');
   assert.match(panel, /toggleRef\.current\?\.focus\(\)/, 'foco volta ao botão');
   assert.match(panel, /h-14 w-14/, 'alvo de toque de 56px');
   assert.match(panel, /motion-reduce:transition-none/);
   assert.match(panel, /motion-reduce:hover:scale-100/);
-  assert.doesNotMatch(panel, /animate-|cali-bob|cali-pulse/,
-    'sem animação própria');
-  assert.match(panel, /w-\[min\(calc\(100vw-1\.5rem\),340px\)\]/,
+  assert.match(panel, /w-\[min\(calc\(100vw-1\.5rem\),380px\)\]/,
     'painel cabe no celular');
-  assert.match(panel, /max-h-\[min\(560px,calc\(100dvh-10rem/,
+  assert.match(panel, /max-h-\[min\(600px,calc\(100dvh-10rem/,
     'altura limitada pela área segura');
   assert.match(panel, /overflow-y-auto/);
+  assert.match(panel, /print:hidden/, 'fora da impressão');
+  assert.match(panel, /inCali/, 'launcher some em /cali');
+  assert.match(panel, /ultimoModo/, 'abre lembrando o último modo');
+  assert.match(panel, /briefingFromTips/, 'briefing nasce das dicas');
+  assert.match(panel, /Resumo do dia/);
+  assert.match(panel, /Perguntar sobre esta dica/);
+  assert.match(panel, /questionForTip\(tip\.id\)/,
+    'pergunta só do catálogo');
+  assert.doesNotMatch(panel, /question: tip\.(title|detail)/,
+    'título/detalhe nunca viram pergunta');
+  assert.match(panel, /detectWriteIntent/,
+    'escrita não executa no painel');
+  assert.match(panel, /prévia exata/,
+    'escrita leva para a conversa completa declarando');
+  assert.doesNotMatch(panel, /system:/, 'cliente nunca fornece system');
 });
 
 check('montagem dinâmica no shell e seção em Configurações', () => {
   const shell = readFileSync(join(root, 'components/shell.tsx'), 'utf8');
-  assert.match(shell, /dynamic\(\s*\(\) => import\('\.\/mascote-companheiro'\)/);
-  assert.match(shell, /<MascoteCompanheiro sidebarCollapsed=\{collapsed\} \/>/);
-  assert.match(shell, /<CaliWidget \/>/, 'CalangoGPT continua montado');
+  assert.match(shell, /dynamic\(\s*\(\) => import\('\.\/assistente-launcher'\)/);
+  assert.match(shell, /<AssistenteLauncher \/>/, 'um launcher só montado');
+  assert.doesNotMatch(shell, /CaliWidget|MascoteCompanheiro/,
+    'launchers antigos fora do shell');
   const sistema = readFileSync(
     join(root, 'components/modules/sistema.tsx'), 'utf8');
-  assert.match(sistema, /title="Mascote e CalangoGPT"/);
+  assert.match(sistema, /title="Assistente: Dicas e CalangoGPT"/);
   assert.match(sistema, /<AssistentePrefsControls userId=\{currentUser\.id\} \/>/);
   const prefsUi = readFileSync(
     join(root, 'components/mascote-prefs.tsx'), 'utf8');
@@ -679,36 +696,51 @@ check('contexto de tela: permissão manda e especialidade é sugestão', () => {
   assert.equal(fora.screenLabel, 'Calangoverso');
 });
 
-check('convivência: exclusão mútua, rótulos, print e /cali', () => {
+check('convivência: painel único, Ctrl+K e briefing das dicas', () => {
   const panel = readFileSync(
-    join(root, 'components/mascote-companheiro.tsx'), 'utf8');
-  const widget = readFileSync(
-    join(root, 'components/cali/cali-widget.tsx'), 'utf8');
-  for (const source of [panel, widget]) {
-    assert.match(source, /PAINEL_FLUTUANTE_EVENT/, 'exclusão mútua');
-    assert.match(source, /print:hidden/, 'fora da impressão');
-    assert.match(source, /e\.key !== 'Escape'/, 'Esc fecha');
-    assert.match(source, /focusInside/, 'clique fora preserva foco');
-    assert.match(source, /focusMain/, 'ocultar preserva foco');
-    assert.match(source, /density-card/, 'densidade confortável');
-    assert.match(source, /safe-area-inset-bottom/, 'área segura');
-  }
-  assert.match(panel, />\s*Dicas\s*</, 'micro-rótulo Dicas');
-  assert.match(widget, />\s*CalangoGPT\s*</, 'micro-rótulo CalangoGPT');
-  assert.match(panel, /inCali/, 'companheiro some em /cali');
+    join(root, 'components/assistente-launcher.tsx'), 'utf8');
+  assert.match(panel, /ABRIR_ASSISTENTE_EVENT/, 'Ctrl+K abre o painel');
+  assert.match(panel, /focusInside/, 'clique fora preserva foco');
+  assert.match(panel, /focusMain/, 'ocultar preserva foco');
+  assert.match(panel, /density-card/, 'densidade confortável');
+  assert.match(panel, /safe-area-inset-bottom/, 'área segura');
+  assert.match(panel, />\s*Assistente\s*</, 'rótulo único do launcher');
   assert.match(panel, /frequency !== 'desligado'/,
     'sem cálculo desligado');
-  assert.match(panel, /Perguntar sobre esta dica/);
-  assert.match(panel, /questionForTip\(tip\.id\)/,
-    'pergunta só do catálogo');
-  assert.doesNotMatch(panel, /question: tip\.(title|detail)/,
-    'título/detalhe nunca viram pergunta');
-  assert.match(widget, /PERGUNTAR_DICA_EVENT/);
-  assert.match(widget, /setAnswer\(null\)/, 'limpa ao trocar de tela');
-  assert.match(widget, /widgetVisible/, 'preferência unificada');
-  assert.doesNotMatch(widget, /calangoverso-cali-widget-v1/,
-    'chave global antiga fora do widget');
-  assert.match(widget, /silenced/, 'silêncio vale para sugestões');
+  assert.match(panel, /setAnswer\(null\)/, 'limpa ao trocar de tela');
+  assert.match(panel, /perguntarVisible/, 'modo oculto não ressuscita');
+  assert.match(panel, /silenced/, 'silêncio vale para sugestões');
+  const search = readFileSync(
+    join(root, 'components/global-search.tsx'), 'utf8');
+  assert.match(search, /Perguntar ao CalangoGPT/,
+    'ação explícita no Ctrl+K');
+  assert.match(search, /ABRIR_ASSISTENTE_EVENT/);
+  assert.match(search, /Ver dicas desta tela/);
+});
+
+check('briefing: só acionáveis, sem inventar, parcial declarado', () => {
+  const briefing = mascote.briefingFromTips([
+    {
+      id: 'a', importance: 'importante', actionable: true, count: 2,
+      title: 'Tarefa atrasada', detail: 'Venceu ontem.',
+      href: '/projetos', actionLabel: 'Abrir projetos',
+    },
+    {
+      id: 'b', importance: 'normal', actionable: false, count: 1,
+      title: 'Informativa', detail: 'Só existência.',
+      href: '/', actionLabel: 'Abrir início',
+    },
+  ], { screenLabel: 'Projetos', dataState: 'pronto' });
+  assert.equal(briefing.actionableCount, 1);
+  assert.equal(briefing.importantCount, 1);
+  assert.match(briefing.markdown, /Tarefa atrasada/);
+  assert.doesNotMatch(briefing.markdown, /Informativa/,
+    'informativa fora do briefing');
+  const vazio = mascote.briefingFromTips([], {
+    screenLabel: 'Projetos', dataState: 'parcial',
+  });
+  assert.match(vazio.headline, /incompleto/,
+    'parcial nunca vira nada pendente');
 });
 
 

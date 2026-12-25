@@ -63,10 +63,10 @@ Total: **62 permissões × 9 cargos**
 | reports.view | 6/9 | administrador, capitania, gerente, lider_subsistema, orientador, conselheiro | 3 | 8 |
 | settings.manage | 2/9 | administrador, capitania | 0 | 4 |
 | admin.access | 1/9 | administrador | 10 | 15 |
-| ai.use | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 19 | 32 |
+| ai.use | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 17 | 32 |
 | ai.use_internal_tools | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 6 | 2 |
 | ai.use_external_search | 4/9 | administrador, capitania, gerente, lider_subsistema | 4 | 2 |
-| ai.execute_actions | 6/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto | 5 | 6 |
+| ai.execute_actions | 6/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto | 6 | 6 |
 | ai.manage_knowledge | 4/9 | administrador, capitania, gerente, lider_subsistema | 3 | 7 |
 | ai.approve_memories | 4/9 | administrador, capitania, gerente, lider_subsistema | 5 | 26 |
 | ai.manage_models | 2/9 | administrador, capitania | 2 | 2 |

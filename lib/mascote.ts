@@ -1275,6 +1275,68 @@ export function mascoteTips(input: MascotInput): MascotScreenTips {
 }
 
 // ---------------------------------------------------------------------------
+// Briefing nascendo das dicas (onda C): resumo do dia montado só das
+// dicas acionáveis já filtradas por permissão, frequência e dispensas.
+// Nenhum fato novo entra: contagem e títulos são os das próprias dicas,
+// e estado de leitura parcial é declarado em vez de virar "tudo certo".
+// ---------------------------------------------------------------------------
+
+export interface TipsBriefing {
+  /** Dicas acionáveis consideradas (informativas ficam fora). */
+  actionableCount: number;
+  importantCount: number;
+  /** Frase curta para o topo do modo Dicas. */
+  headline: string;
+  /** Markdown para a resposta local "Resumo do dia" no Perguntar. */
+  markdown: string;
+}
+
+export function briefingFromTips(
+  tips: readonly MascotTip[],
+  options: { screenLabel: string; dataState?: MascotDataState },
+): TipsBriefing {
+  const actionable = tips.filter((tip) => tip.actionable);
+  const important = actionable.filter((tip) => tip.importance === 'importante');
+  const partial = options.dataState && options.dataState !== 'pronto';
+  if (actionable.length === 0) {
+    const headline = partial
+      ? 'Resumo do dia incompleto: parte dos registros ainda não foi lida.'
+      : `Resumo do dia: nada acionável em ${options.screenLabel} para o seu acesso.`;
+    return {
+      actionableCount: 0,
+      importantCount: 0,
+      headline,
+      markdown: `### Resumo do dia\n\n${headline}`,
+    };
+  }
+  const headline = `Resumo do dia: ${actionable.length} ${actionable.length === 1 ? 'dica acionável' : 'dicas acionáveis'}`
+    + (important.length > 0
+      ? `, ${important.length} ${important.length === 1 ? 'importante' : 'importantes'}`
+      : '')
+    + ` em ${options.screenLabel}.`;
+  const lines = actionable.map((tip) =>
+    `- **${tip.title}** ${tip.detail}`);
+  const markdown = [
+    '### Resumo do dia',
+    '',
+    headline,
+    '',
+    ...lines,
+    ...(partial
+      ? ['', '> Parte dos registros ainda não foi lida nesta sessão: o resumo pode estar incompleto.']
+      : []),
+    '',
+    '_Montado das dicas acionáveis desta tela, só dos registros que você pode abrir._',
+  ].join('\n');
+  return {
+    actionableCount: actionable.length,
+    importantCount: important.length,
+    headline,
+    markdown,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // "Perguntar sobre esta dica": catálogo fixo por id de dica. A pergunta
 // NUNCA usa título ou detalhe da dica, porque eles carregam nome de
 // tarefa, item e pessoa e iriam para histórico, log e provedor.

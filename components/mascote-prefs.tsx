@@ -17,16 +17,20 @@ import {
 } from '@/lib/mascote-prefs';
 import {
   ASSISTENTE_PREFS_EVENT, assistenteStorageKey, frequenciaEfetiva,
-  parseAssistentePrefs, readAssistentePrefs, writeAssistentePrefs,
+  launcherState, parseAssistentePrefs, readAssistentePrefs,
+  writeAssistentePrefs,
   type AssistentePrefs, type AssistentePrefsEventDetail,
 } from '@/lib/preferences';
 import { inputCls, labelCls } from './ui';
 
 /** AssistentePrefs (fonte única) na visão dos painéis flutuantes. */
 function toMascotPrefs(prefs: AssistentePrefs): MascotPrefs {
+  const launcher = launcherState(prefs);
   return {
-    visible: prefs.mascoteVisivel,
-    widgetVisible: prefs.calangoGptVisivel,
+    visible: launcher.visible,
+    dicasVisible: launcher.dicas,
+    perguntarVisible: launcher.perguntar,
+    ultimoModo: launcher.initialMode,
     frequency: frequenciaEfetiva(prefs),
     silenced: prefs.silencio,
     reducedMotion: prefs.movimentoReduzido,
@@ -78,10 +82,19 @@ export function useMascotePrefs(userId: string | null | undefined) {
     if (!userId) return;
     const current = assistenteRef.current ?? readAssistentePrefs(userId);
     const next: AssistentePrefs = { ...current };
-    if (patch.visible !== undefined) next.mascoteVisivel = patch.visible;
-    if (patch.widgetVisible !== undefined) {
-      next.calangoGptVisivel = patch.widgetVisible;
+    if (patch.visible !== undefined) {
+      // Launcher único: mostrar ou ocultar vale para os dois modos.
+      // Reativar é escolha explícita e traz Dicas e Perguntar.
+      next.mascoteVisivel = patch.visible;
+      next.calangoGptVisivel = patch.visible;
     }
+    if (patch.dicasVisible !== undefined) {
+      next.mascoteVisivel = patch.dicasVisible;
+    }
+    if (patch.perguntarVisible !== undefined) {
+      next.calangoGptVisivel = patch.perguntarVisible;
+    }
+    if (patch.ultimoModo !== undefined) next.ultimoModo = patch.ultimoModo;
     if (patch.reducedMotion !== undefined) {
       next.movimentoReduzido = patch.reducedMotion;
     }
@@ -172,17 +185,16 @@ export function useTipDismissals(userId: string | null | undefined) {
  * Configurações.
  */
 export function MascotePrefsFields({
-  prefs, onChange, compact = false, compactHideLabel = 'Ocultar botão de Dicas',
+  prefs, onChange, compact = false, compactHideLabel = 'Ocultar assistente',
 }: {
   prefs: MascotPrefs;
   onChange: (patch: Partial<MascotPrefs>) => void;
   compact?: boolean;
-  /** Rótulo do ocultar no compacto: cada painel oculta a si mesmo. */
+  /** Rótulo do ocultar no compacto: oculta o launcher único. */
   compactHideLabel?: string;
 }) {
   const frequencyId = useId();
   const visibleId = useId();
-  const widgetId = useId();
   const motionId = useId();
   const silenceId = useId();
   return (
@@ -197,18 +209,16 @@ export function MascotePrefsFields({
               checked={prefs.visible}
               onChange={(e) => onChange({ visible: e.target.checked })}
             />
-            Mostrar o botão de Dicas do mascote
+            Mostrar o assistente (Dicas e CalangoGPT num botão só)
           </label>
-          <label htmlFor={widgetId} className="density-target flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
-            <input
-              id={widgetId}
-              type="checkbox"
-              className="h-5 w-5 shrink-0 accent-yellow-500"
-              checked={prefs.widgetVisible}
-              onChange={(e) => onChange({ widgetVisible: e.target.checked })}
-            />
-            Mostrar o botão do CalangoGPT
-          </label>
+          {prefs.visible && (!prefs.dicasVisible || !prefs.perguntarVisible) && (
+            <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              {!prefs.dicasVisible
+                ? 'O modo Dicas está oculto desde antes da integração. '
+                : 'O modo Perguntar está oculto desde antes da integração. '}
+              Desligar e religar o assistente traz os dois modos de volta.
+            </p>
+          )}
           <label htmlFor={silenceId} className="density-target flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
             <input
               id={silenceId}
@@ -227,7 +237,7 @@ export function MascotePrefsFields({
               checked={prefs.reducedMotion}
               onChange={(e) => onChange({ reducedMotion: e.target.checked })}
             />
-            Movimento reduzido do mascote e do CalangoGPT
+            Movimento reduzido do assistente
           </label>
         </>
       )}
@@ -282,9 +292,9 @@ export function MascotePrefsControls({ userId }: { userId: string }) {
     <div className="space-y-3">
       <MascotePrefsFields prefs={prefs} onChange={updatePrefs} />
       <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        Dicas da tela, só dos registros que você pode abrir. O silêncio
-        vale para o mascote e para as sugestões do CalangoGPT.
-        Preferência só deste navegador e da sua conta.
+        Um botão só, com Dicas da tela e o CalangoGPT. O silêncio vale
+        para as dicas e para as sugestões. Preferência só deste
+        navegador e da sua conta.
       </p>
     </div>
   );

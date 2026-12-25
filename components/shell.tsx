@@ -41,41 +41,17 @@ import { GlobalSearch } from './global-search';
 import { useTheme } from './preferences';
 import { EmptyState } from './ui';
 
-// Fase 10: o painel flutuante do CalangoGPT (motor local lib/cali.ts +
-// grafo + markdown) é chunk próprio, fora do First Load de toda tela
-// autenticada. Só é montado para quem tem ai.use e fora do hub /cali
-// (a mesma regra que o widget já aplicava por dentro) — quem não pode
-// usar nem baixa o chunk. Fallback acessível enquanto baixa.
-const CaliWidget = dynamic(
-  () => import('./cali/cali-widget').then((m) => m.CaliWidget),
-  {
-    ssr: false,
-    loading: () => (
-      <button
-        type="button"
-        disabled
-        aria-busy="true"
-        aria-label="Carregando CalangoGPT"
-        className="fixed bottom-20 right-3 z-40 rounded-full border border-calango/60 bg-carbon-900 px-3 py-1.5 text-xs font-bold text-calango opacity-70 shadow-lg lg:bottom-4"
-      >
-        CalangoGPT…
-      </button>
-    ),
-  },
+// Onda C: launcher único do assistente (Dicas + Perguntar num painel
+// só, components/assistente-launcher.tsx), chunk próprio fora do First
+// Load. Sem fallback visual: botão provisório piscando a cada tela
+// seria ruído. Em /cali o próprio launcher some para não cobrir o
+// compositor; modo ocultado nas preferências não ressuscita.
+const AssistenteLauncher = dynamic(
+  () => import('./assistente-launcher').then((m) => m.AssistenteLauncher),
+  { ssr: false },
 );
 
 export { useTheme } from './preferences';
-
-// P3 (Fase 9): mascote companheiro — dicas contextuais da tela atual
-// (lib/mascote.ts) no canto inferior esquerdo, sem conflitar com o
-// CalangoGPT flutuante (direito, z-40). Chunk próprio como o widget:
-// quem ocultou o companheiro nas preferências nem vê o botão, e o
-// código das dicas fica fora do First Load. Sem fallback visual: um
-// botão provisório piscando a cada tela seria ruído, não ajuda.
-const MascoteCompanheiro = dynamic(
-  () => import('./mascote-companheiro').then((m) => m.MascoteCompanheiro),
-  { ssr: false },
-);
 
 interface ShellPrefs {
   collapsed: boolean;
@@ -837,14 +813,10 @@ export default function Shell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {can(currentUser, 'ai.use') && !pathname.startsWith('/cali') && (
-        <CaliWidget />
-      )}
-
-      {/* Mascote companheiro (esquerda; CalangoGPT segue à direita).
-          Suspense: o painel lê ?aba= p/ saber a tela atual. */}
+      {/* Assistente: um launcher só, Dicas e Perguntar. Suspense: o
+          painel lê ?aba= para saber a tela atual. */}
       <Suspense fallback={null}>
-        <MascoteCompanheiro sidebarCollapsed={collapsed} />
+        <AssistenteLauncher />
       </Suspense>
 
       {/* Barra mobile: hubs principais + acesso aos demais (drawer) */}
