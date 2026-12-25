@@ -77,6 +77,9 @@ jobs:
       - name: Testes abas (padrão visual)
         run: npm run test:abas
 
+      - name: Testes de exclusão de item do estoque
+        run: npm run test:estoque-excluir
+
       # Validação de migrations possível sem banco: inventário mecânico
       # baseline × migrations (objetos declarados idênticos dos dois lados).
       # Aplicar em Postgres descartável continua sendo homologação manual.
