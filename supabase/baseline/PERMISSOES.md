@@ -42,7 +42,7 @@ Total: **62 permissões × 9 cargos**
 | sponsors.view | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 3 | 9 |
 | sponsors.manage | 3/9 | administrador, capitania, gerente | 1 | 7 |
 | members.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 1 | 48 |
-| members.manage | 3/9 | administrador, capitania, gerente | 16 | 30 |
+| members.manage | 3/9 | administrador, capitania, gerente | 17 | 30 |
 | members.view_directory | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 20 | 8 |
 | members.view_personal_data | 2/9 | capitania, gerente | 2 | 7 |
 | members.edit_personal_data | 2/9 | capitania, gerente | 3 | 8 |

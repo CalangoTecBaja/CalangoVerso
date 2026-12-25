@@ -4,6 +4,14 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (madrugada, correção) — Salvar a própria ficha não quebra cargos
+
+- Cargos e subsistemas gravam por diferença: salvar sem mexer não toca
+  `user_roles`; antes o delete+insert removia a permissão de quem salvava
+  a própria ficha e a RLS recusava o insert. Remover o próprio último
+  cargo de gestão é recusado com mensagem clara. Erro de RLS neste fluxo
+  vira português compreensível. Sem migration.
+
 ## 2026-12-25 (madrugada, ajuste) — Aba Status revisada contra a realidade
 
 - Seletor de temporada extenso com criação na hora no formulário de protótipo e de membro (anos passados e futuros sugeridos, duplicada recusada); header, filtro de membros e Administração ordenados da mais recente para a mais antiga.

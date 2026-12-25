@@ -68,7 +68,8 @@
     "test:aniversarios": "node scripts/test-aniversarios.mjs",
     "test:assistente-prefs": "node scripts/test-assistente-prefs.mjs",
     "test:status": "node scripts/test-status.mjs",
-    "test:temporadas": "node scripts/test-temporadas.mjs"
+    "test:temporadas": "node scripts/test-temporadas.mjs",
+    "test:ficha-cargos": "node scripts/test-ficha-cargos.mjs"
   },
   "version": "0.1.0"
 }

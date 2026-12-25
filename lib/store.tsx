@@ -5,7 +5,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  canAccessCategory, computeCompleteness, sanitizeSelfMemberPatch,
+  canAccessCategory, computeCompleteness, diffAssignment,
+  friendlyMemberSaveError, sanitizeSelfMemberPatch, validateRoleAssignment,
 } from './members';
 // Fase 10: nada de lib/cali.ts nem lib/demo-data.ts estáticos aqui — o
 // provider roda em toda rota (inclusive login) e arrastava o motor do
@@ -16,7 +17,7 @@ import { birthdayFromBirthDate } from './birthdays';
 import { canApproveAiMemory } from './cali-guard';
 import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
-import { can, memberPermissions } from './permissions';
+import { can, memberPermissions, ROLE_PERMISSIONS } from './permissions';
 import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
 import {
   getSupabaseBrowserClient, IS_DEMO_MODE, SUPABASE_CONFIG_ERROR,
@@ -974,7 +975,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       // UUID e created_at vêm do banco (default), não do cliente.
       const { id: _id, created_at: _created, ric_number: _ric, ...dbRec } = rec;
       const { data: inserted, error } = await supabase.from(table).insert(dbRec).select().single();
-      if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return null; }
+      if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return null; }
       let next = { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
       next = withMemberSideEffects(next, collection, 'criacao', inserted as Rec);
       applyData(next);
@@ -1032,12 +1033,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
         // Cargos/subsistemas vão por assignRoles; aqui só campos do perfil.
         const { roles: _r, subsystem_ids: _s, ...profilePatch } = clean;
         const { error } = await supabase.from('profiles').update(profilePatch).eq('id', id);
-        if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return false; }
+        if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return false; }
       } else {
         const table = TABLE_OF[collection];
         if (!table) return false;
         const { error } = await supabase.from(table).update(clean).eq('id', id);
-        if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return false; }
+        if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return false; }
       }
     }
     const before = existing;
@@ -1328,32 +1329,75 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const primary = primarySubsystemId === undefined
       ? (subsystemIds[0] ?? null)
       : primarySubsystemId;
+    const current = dataRef.current.members.find((m) => m.id === memberId);
+    const managerRoles = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
+      .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
+    const roleError = validateRoleAssignment({
+      actorId: userRef.current, memberId,
+      currentRoles: current?.roles ?? [], nextRoles: roles, managerRoles,
+    });
+    if (roleError) { toast(roleError, 'erro'); return false; }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
-      const { data: roleRows, error: roleErr } = await supabase.from('roles').select('id, slug');
-      if (roleErr) { toast(roleErr.message, 'erro'); return false; }
-      const idBySlug = new Map((roleRows ?? []).map((r: { id: string; slug: string }) => [r.slug, r.id]));
-      const del1 = await supabase.from('user_roles').delete().eq('user_id', memberId);
-      if (del1.error) { toast(del1.error.message, 'erro'); return false; }
-      if (roles.length) {
-        const ins = await supabase.from('user_roles').insert(
-          roles.map((slug) => ({ user_id: memberId, role_id: idBySlug.get(slug) })),
-        );
-        if (ins.error) { toast(ins.error.message, 'erro'); return false; }
+      const fail = (message: string) => {
+        toast(friendlyMemberSaveError(message), 'erro');
+        return false;
+      };
+      // Por diferença, nunca delete+insert de tudo: reescrever removia os
+      // cargos de quem salva a própria ficha e a RLS recusava o insert
+      // seguinte por falta de members.manage (2026-12-25). Insere o que
+      // entrou antes de remover o que saiu, para a permissão nunca sumir
+      // no meio do caminho. Sem mudança, user_roles nem é tocada.
+      const roleDiff = diffAssignment(current?.roles ?? [], roles);
+      if (!roleDiff.unchanged) {
+        const { data: roleRows, error: roleErr } = await supabase.from('roles').select('id, slug');
+        if (roleErr) return fail(roleErr.message);
+        const idBySlug = new Map((roleRows ?? []).map((r: { id: string; slug: string }) => [r.slug, r.id]));
+        if (roleDiff.added.length) {
+          const ins = await supabase.from('user_roles').insert(
+            roleDiff.added.map((slug) => ({ user_id: memberId, role_id: idBySlug.get(slug) })),
+          );
+          if (ins.error) return fail(ins.error.message);
+        }
+        if (roleDiff.removed.length) {
+          const del = await supabase.from('user_roles').delete()
+            .eq('user_id', memberId)
+            .in('role_id', roleDiff.removed.map((slug) => idBySlug.get(slug)));
+          if (del.error) return fail(del.error.message);
+        }
       }
-      const del2 = await supabase.from('subsystem_members').delete().eq('user_id', memberId);
-      if (del2.error) { toast(del2.error.message, 'erro'); return false; }
-      if (subsystemIds.length) {
+      const subDiff = diffAssignment(current?.subsystem_ids ?? [], subsystemIds);
+      if (subDiff.added.length) {
         const ins2 = await supabase.from('subsystem_members').insert(
-          subsystemIds.map((sid) => ({
+          subDiff.added.map((sid) => ({
             user_id: memberId, subsystem_id: sid, is_primary: sid === primary,
           })),
         );
-        if (ins2.error) { toast(ins2.error.message, 'erro'); return false; }
+        if (ins2.error) return fail(ins2.error.message);
       }
-      const upd = await supabase.from('profiles')
-        .update({ primary_subsystem_id: primary }).eq('id', memberId);
-      if (upd.error) { toast(upd.error.message, 'erro'); return false; }
+      if (subDiff.removed.length) {
+        const del2 = await supabase.from('subsystem_members').delete()
+          .eq('user_id', memberId).in('subsystem_id', subDiff.removed);
+        if (del2.error) return fail(del2.error.message);
+      }
+      const previousPrimary = current?.primary_subsystem_id ?? null;
+      if (primary !== previousPrimary) {
+        if (primary && subDiff.kept.includes(primary)) {
+          const updPrimary = await supabase.from('subsystem_members')
+            .update({ is_primary: true })
+            .eq('user_id', memberId).eq('subsystem_id', primary);
+          if (updPrimary.error) return fail(updPrimary.error.message);
+        }
+        if (previousPrimary && subDiff.kept.includes(previousPrimary)) {
+          const updOld = await supabase.from('subsystem_members')
+            .update({ is_primary: false })
+            .eq('user_id', memberId).eq('subsystem_id', previousPrimary);
+          if (updOld.error) return fail(updOld.error.message);
+        }
+        const upd = await supabase.from('profiles')
+          .update({ primary_subsystem_id: primary }).eq('id', memberId);
+        if (upd.error) return fail(upd.error.message);
+      }
     }
     const before = dataRef.current.members.find((m) => m.id === memberId);
     const history: MemberHistoryEvent[] = [];

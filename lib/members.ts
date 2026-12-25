@@ -1098,3 +1098,61 @@ export const EMERGENCY_PURPOSE_SUGGESTIONS = [
   'Acidente ou lesão',
   'Contato urgente com a família',
 ] as const;
+
+// ---------------------------------------------------------------------------
+// Atribuição de cargos/subsistemas por diferença (correção 2026-12-25).
+// Salvar a ficha NÃO reescreve cargos: só insere o que entrou e remove o
+// que saiu. Reescrever com delete+insert quebrava ao editar a própria
+// ficha: o delete removia os cargos de quem salva, a permissão
+// members.manage sumia no meio do caminho e a RLS recusava o insert
+// seguinte, deixando a pessoa sem cargo. Sem mudança, nada é tocado.
+// ---------------------------------------------------------------------------
+
+export interface AssignmentDiff<T> {
+  added: T[];
+  removed: T[];
+  kept: T[];
+  unchanged: boolean;
+}
+
+export function diffAssignment<T>(current: T[], next: T[]): AssignmentDiff<T> {
+  const currentSet = new Set(current);
+  const nextSet = new Set(next);
+  const added = [...nextSet].filter((x) => !currentSet.has(x));
+  const removed = [...currentSet].filter((x) => !nextSet.has(x));
+  const kept = [...nextSet].filter((x) => currentSet.has(x));
+  return { added, removed, kept, unchanged: added.length === 0 && removed.length === 0 };
+}
+
+/** Ninguém remove o próprio último cargo de gestão: além de travar o
+ *  salvamento no meio (a permissão some antes de concluir), a equipe
+ *  ficaria sem quem gerencia membros. Outra pessoa com members.manage
+ *  faz a troca. Devolve a mensagem de recusa ou null. */
+export function validateRoleAssignment(input: {
+  actorId: string | null;
+  memberId: string;
+  currentRoles: RoleSlug[];
+  nextRoles: RoleSlug[];
+  managerRoles: RoleSlug[];
+}): string | null {
+  if (!input.actorId || input.actorId !== input.memberId) return null;
+  const managers = new Set(input.managerRoles);
+  const hadManager = input.currentRoles.some((r) => managers.has(r));
+  const keepsManager = input.nextRoles.some((r) => managers.has(r));
+  if (hadManager && !keepsManager) {
+    return 'Você não pode remover seu próprio último cargo de gestão. Peça a outra pessoa com permissão de gerenciar membros para fazer essa troca.';
+  }
+  return null;
+}
+
+/** Erro cru do banco nunca vai para a tela neste fluxo: RLS vira recusa
+ *  compreensível em português, sem expor nome de tabela nem política. */
+export function friendlyMemberSaveError(message: string): string {
+  if (/row-level security|violates.*policy|permission denied/i.test(message ?? '')) {
+    return 'Sem permissão para salvar esta parte do cadastro. Confira seus cargos ou peça a quem gerencia membros.';
+  }
+  if (/duplicate key|already exists/i.test(message ?? '')) {
+    return 'Este registro já existe. Recarregue a página e confira o cadastro.';
+  }
+  return message;
+}
