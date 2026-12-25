@@ -92,6 +92,9 @@ jobs:
       - name: Competições futuras e passadas
         run: npm run test:competicoes
 
+      - name: Aniversários e privacidade do ano
+        run: npm run test:aniversarios
+
       # Validação de migrations possível sem banco: inventário mecânico
       # baseline × migrations (objetos declarados idênticos dos dois lados).
       # Aplicar em Postgres descartável continua sendo homologação manual.
