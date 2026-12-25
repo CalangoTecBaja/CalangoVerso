@@ -120,3 +120,4 @@ jobs:
             echo 'houver itens sem correção disponível. Ver comentário no ci.yml.'
           } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run test:assistente-prefs
+      - run: npm run test:status
