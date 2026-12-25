@@ -50,7 +50,7 @@ import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 const CadViewer = dynamic(() => import('@/components/cad/cad-viewer'), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[400px] items-center justify-center rounded-xl border border-carbon-700 bg-carbon-950 text-sm text-neutral-300 sm:h-[520px]">
+    <div className="flex h-[400px] items-center justify-center rounded-xl border dark border-carbon-700 bg-carbon-950 text-sm text-neutral-300 sm:h-[520px]">
       Carregando visualizador 3D…
     </div>
   ),
@@ -791,7 +791,7 @@ export function ModeloCadModule() {
             <span className="w-12 text-right font-bold">{explode}%</span>
           </label>
           {!grouped && (
-            <p className="mb-3 text-sm text-neutral-500 dark:text-neutral-400">
+            <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
               Separação por subsistema indisponível neste arquivo: nenhuma peça ou grupo
               traz o nome de um subsistema reconhecível, então o modelo é tratado como
               completo (sem agrupamento inventado) e a explosão não se aplica. Nomeie
@@ -862,7 +862,7 @@ export function ModeloCadModule() {
                     </span>
                   </p>
                 )}
-                <p className="text-xs text-neutral-400">
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">
                   Medição aproximada da caixa envolvente da malha
                   (simplificação da prévia pode deslocar milímetros) — não é
                   certificação técnica nem substitui a cota do desenho CAD.
@@ -871,7 +871,7 @@ export function ModeloCadModule() {
             )}
             <p className="flex flex-wrap gap-x-4">
               {modelInfo && <span>{modelInfo.partCount} peças na cena</span>}
-              <span className="text-neutral-400">
+              <span className="text-neutral-600 dark:text-neutral-400">
                 {view === '3d'
                   ? 'Arraste para girar, role/aperte para zoom, botão direito ou dois dedos para mover. Clique numa peça para identificar e medir (aprox.).'
                   : 'Vista ortográfica: role/aperte para zoom e arraste para mover. Clique numa peça para identificar e medir (aprox.).'}
@@ -884,7 +884,7 @@ export function ModeloCadModule() {
               <span className="inline-block h-3 w-3 rounded-sm"
                 style={{ backgroundColor: groupColor(selected.groupKey) }} />
               <strong className="min-w-0 break-words">{selected.name}</strong>
-              <span className="text-neutral-500 dark:text-neutral-400">
+              <span className="text-neutral-600 dark:text-neutral-400">
                 Subsistema: {groupLabel(selected.groupKey)}
               </span>
               {selected.dimensions && (
@@ -897,7 +897,7 @@ export function ModeloCadModule() {
                   </strong>
                 </span>
               )}
-              <span className="text-xs text-neutral-400">Clique no fundo para limpar.</span>
+              <span className="text-xs text-neutral-600 dark:text-neutral-400">Clique no fundo para limpar.</span>
             </div>
           )}
         </SectionBlock>
@@ -924,7 +924,7 @@ export function ModeloCadModule() {
                       style={{ backgroundColor: subsystem.color }} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">{subsystem.name}</span>
-                      <span className="block text-xs text-neutral-400">
+                      <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                         {count > 0
                           ? `${count} peça${count > 1 ? 's' : ''}`
                           : subsystem.slug === 'gestao'
@@ -962,7 +962,7 @@ export function ModeloCadModule() {
                     <span className="block truncate text-sm font-semibold">
                       Sem subsistema reconhecido
                     </span>
-                    <span className="block text-xs text-neutral-400">
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                       {counts[CAD_UNGROUPED]} peça{(counts[CAD_UNGROUPED] ?? 0) > 1 ? 's' : ''} fora dos grupos
                     </span>
                   </span>
@@ -988,18 +988,18 @@ export function ModeloCadModule() {
           <SectionBlock title="Modelo atual" subtitle="Arquivo vigente, unidade declarada e download.">
             <dl className="space-y-1.5 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-400">Arquivo</dt>
+                <dt className="text-neutral-600 dark:text-neutral-400">Arquivo</dt>
                 <dd className="min-w-0 break-words text-right font-semibold">
                   {currentVersion.name}
                   {currentVersion.kind === 'demo' && ' [DEMO]'}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-400">Formato</dt>
+                <dt className="text-neutral-600 dark:text-neutral-400">Formato</dt>
                 <dd className="font-semibold uppercase">{currentVersion.format}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-400">Tamanho</dt>
+                <dt className="text-neutral-600 dark:text-neutral-400">Tamanho</dt>
                 <dd>{currentVersion.sizeBytes != null
                   ? formatCadBytes(currentVersion.sizeBytes)
                     + (currentVersion.originalSizeBytes
@@ -1009,15 +1009,15 @@ export function ModeloCadModule() {
                   : 'gerado na hora'}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-400">Enviado em</dt>
+                <dt className="text-neutral-600 dark:text-neutral-400">Enviado em</dt>
                 <dd>{currentVersion.createdAt ? fmtDateTime(currentVersion.createdAt) : '—'}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-neutral-400">Enviado por</dt>
+                <dt className="text-neutral-600 dark:text-neutral-400">Enviado por</dt>
                 <dd className="text-right">{uploaderName(currentVersion)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-neutral-400">Unidade original</dt>
+                <dt className="text-neutral-600 dark:text-neutral-400">Unidade original</dt>
                 <dd>
                   {canManage && currentVersion.kind === 'upload' ? (
                     <select className={inputCls} value={currentVersion.unit}
@@ -1031,7 +1031,7 @@ export function ModeloCadModule() {
                     </select>
                   ) : (
                     <span className={currentVersion.unit === 'desconhecida'
-                      ? 'font-semibold text-amber-600 dark:text-amber-400' : ''}>
+                      ? 'font-semibold text-amber-700 dark:text-amber-400' : ''}>
                       {cadUnitLabel(currentVersion.unit)}
                     </span>
                   )}
@@ -1039,13 +1039,13 @@ export function ModeloCadModule() {
               </div>
               {currentVersion.subsystemSlug && (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-neutral-400">Subsistema</dt>
+                  <dt className="text-neutral-600 dark:text-neutral-400">Subsistema</dt>
                   <dd>{CAD_SUBSYSTEM_BY_SLUG[currentVersion.subsystemSlug].name}</dd>
                 </div>
               )}
               {currentVersion.prototypeId && (
                 <div className="flex justify-between gap-3">
-                  <dt className="text-neutral-400">Protótipo</dt>
+                  <dt className="text-neutral-600 dark:text-neutral-400">Protótipo</dt>
                   <dd className="text-right">
                     {data.prototypes.find((p) => p.id === currentVersion.prototypeId)?.name ?? '—'}
                   </dd>
@@ -1060,7 +1060,7 @@ export function ModeloCadModule() {
                 : 'Baixar modelo atual'}
             </button>
             {mode === 'demo' && currentVersion.kind === 'upload' && (
-              <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
                 Demo local sem Supabase: este arquivo vive só nesta sessão do navegador
                 e some ao recarregar. Com Supabase, ele fica no Storage privado da equipe.
               </p>
@@ -1124,7 +1124,7 @@ export function ModeloCadModule() {
                   ))}
                 </select>
               </Field>
-              <p className="-mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+              <p className="-mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                 Declare a unidade em que o modelo foi exportado: é ela que
                 torna as medidas da tela legíveis em mm/cm/m. STL/OBJ não
                 declaram unidade; GLB segue a especificação em metros, mas
@@ -1154,7 +1154,7 @@ export function ModeloCadModule() {
                 <Upload size={16} />
                 {uploading ? (uploadStage ?? 'Enviando…') : 'Escolher arquivo e tornar atual'}
               </button>
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 <strong>GLB/GLTF</strong> são <strong>otimizados/simplificados
                 automaticamente no navegador</strong> antes de subir (meta abaixo de
                 45 MB, teto de 50 MB do Storage): a prévia é a versão leve e o arquivo
@@ -1169,7 +1169,7 @@ export function ModeloCadModule() {
               </p>
             </div>
           ) : (
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
               Seu cargo pode ver e baixar o modelo, mas enviar ou trocar o atual exige a
               permissão de <strong>gerenciar engenharia</strong> (gerente, líder de
               subsistema, capitania ou administrador). Peça a quem tem a permissão para
@@ -1229,7 +1229,7 @@ export function ModeloCadModule() {
                       {version.kind === 'demo' && <Pill tone="yellow">[DEMO]</Pill>}
                       {kind === 'storage-only' && <Pill>sem preview</Pill>}
                     </div>
-                    <p className="mt-1 text-xs text-neutral-400">
+                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                       {version.format.toUpperCase()}
                       {version.sizeBytes != null && ` · ${formatCadBytes(version.sizeBytes)}`}
                       {version.createdAt && ` · ${fmtDateTime(version.createdAt)}`}
@@ -1282,7 +1282,7 @@ export function ModeloCadModule() {
               })}
             </ul>
           )}
-          <p className="mt-3 text-xs text-neutral-400">
+          <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
             Trocar o modelo atual exige a permissão de gerenciar engenharia
             {mode === 'supabase'
               ? ' e é transacional no banco (RPC da migration 0008): nunca ficam dois “atuais”.'

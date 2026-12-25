@@ -1,0 +1,92 @@
+# Arquitetura
+
+## O que é (e o que não é)
+
+- Gestão interna da equipe: membros/cargos, subsistemas, protótipos,
+  projetos/tarefas, estoque, oficina, engenharia (documentos, Modelo CAD,
+  Mapa de Dependências), qualidade, compras, financeiro, patrocínios,
+  competições, pilotos, seletivos, conhecimento, comunicação, calendário,
+  RIC e CalangoGPT.
+- **Não** é loja, e-commerce, ERP comercial nem site público. Estoque é
+  controle interno de peças/materiais, sem vendas.
+- O site institucional da equipe é independente: esta plataforma não o
+  altera nem publica nada nele sem autorização.
+
+## Stack
+
+| Peça | Versão |
+|---|---|
+| Next.js (App Router) | 15.5.31 |
+| React / React DOM | 18.3.1 |
+| TypeScript | 5.5.4 |
+| Tailwind CSS | 3.4.6 |
+| Supabase (Postgres + Auth + Storage + RLS) | `@supabase/supabase-js` ^2.44.4, `@supabase/ssr` ^0.5.2 |
+| three.js (só na aba Modelo CAD, dynamic import) | ^0.188.0 |
+| glTF Transform + meshoptimizer (otimização CAD no navegador) | ^4.5.1 / ^1.3.0 |
+| React Hook Form + Zod (login/cadastro) | ^7.52.2 / ^3.23.8 |
+| Lucide (`lucide-react`) | ^0.408.0 |
+| Fontes | Barlow Condensed (títulos) + Inter (UI), via `next/font` |
+
+Identidade: fundo `#0A0A0A`/`#111111`, cards `#171717`, bordas `#303030`,
+amarelo `#FFCC00`, texto `#F5F5F5`/`#A3A3A3`; tema escuro padrão, claro
+opcional. Componentes próprios em `components/ui.tsx` (sem shadcn/ui);
+Kanban com drag-and-drop nativo HTML5 + seletor acessível; sem biblioteca
+de gráficos (barras derivadas de contagens explícitas).
+
+## Estrutura do código
+
+```
+app/            Rotas (App Router): (app)/ hubs autenticados, login,
+                cadastro, recuperar-senha, auth/, api/cali (CalangoGPT)
+components/     Shell/sidebar, busca global (Ctrl+K), ui, modules/ (abas),
+                cad/ e cali/
+lib/            Lógica pura e acesso a dados: nav.ts (12 hubs/abas),
+                permissions.ts (matriz RBAC), store.tsx (estado/demo ×
+                Supabase), ric.ts, cad.ts/cad-optimize.ts/cad-tree.ts,
+                cali*.ts (CalangoGPT), members.ts, graph.ts (mapa),
+                integracao-operacional.ts, dashboard.ts, demo-data.ts
+supabase/       migrations/ (0001–0025, sem 0022), baseline/ consolidada,
+                seed.sql ([DEMO], opcional, fora da sequência)
+scripts/        Testes de lógica pura e auditorias (npm run test:*,
+                audit:baseline, audit:permissions)
+middleware.ts   Sessão Supabase e proteção de rotas
+next.config.js  Headers de segurança (CSP etc.)
+```
+
+Navegação: 12 hubs por frequência de uso (Início, Projetos, CalangoGPT,
+RIC, Protótipos, Subsistemas, Engenharia, Oficina e estoque, Financeiro,
+Equipe, Competições, Administração), definidos em `lib/nav.ts` com a
+permissão de cada aba. A UI esconde o que a pessoa não pode ver, mas quem
+decide é o banco (RLS) + server actions — esconder botão não é segurança.
+
+## Demo isolado × produção
+
+| | Demonstração | Produção |
+|---|---|---|
+| Quando | Sem `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` | Com as duas variáveis (Vercel) |
+| Entrada | Seleção de perfil demo, declarada na tela como **não é login real** | Supabase Auth real (login/cadastro com aprovação) |
+| Dados | `[DEMO]` fictícios, em memória + `localStorage` do navegador | Postgres do Supabase (São Paulo, `sa-east-1`) |
+| Uso | Testar telas/permissões; nada sai do navegador | Uso real da equipe |
+
+Regras que valem sempre:
+
+- Dado `[DEMO]` é fictício, marcado, removível e **nunca** é dado oficial
+  nem vai para produção como se fosse real.
+- Nunca cadastrar dado real sensível (CPF/RG, saúde, emergência) em
+  ambiente demo.
+- Em produção, build sem as variáveis públicas falha de forma explícita
+  (fail-fast) em vez de cair silenciosamente em demo.
+- Erro de leitura nunca é mascarado como "zero": a tela mostra o erro.
+
+## Fronteiras
+
+- **Autorização no servidor/banco**: RLS em todas as tabelas de dados,
+  RPCs transacionais para operações críticas (estoque, aprovação de
+  cadastro, integração operacional, exclusão de item).
+- **Segredos só em variáveis de ambiente** (ver [deploy.md](deploy.md));
+  `.env.example` documenta os nomes, sem valores.
+- **CalangoGPT enxerga no máximo o acesso de quem pergunta** e dado
+  sensível de membro nunca entra em contexto, ferramenta, memória, log ou
+  provedor externo (ver [calangogpt.md](calangogpt.md)).
+- **Estoque nunca fica negativo** e saldo só muda via RPC com responsável
+  e data registrados.

@@ -1349,7 +1349,7 @@ export function MapaDependenciasModule() {
     <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex flex-col items-stretch gap-1.5 sm:inset-x-3 sm:top-3">
       <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-neutral-200 bg-white/95 p-1.5 shadow-lg backdrop-blur dark:border-carbon-700 dark:bg-carbon-850/95">
         <div className="relative min-w-0 flex-1 basis-40 sm:max-w-60">
-          <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
           <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Buscar… (Ctrl+K)"
             aria-label="Buscar entidade no mapa"
@@ -1358,7 +1358,7 @@ export function MapaDependenciasModule() {
             <div className="absolute left-0 top-full z-40 mt-1 max-h-72 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
               {searchGroups.map((group) => (
                 <div key={group.type}>
-                  <p className="px-3 pb-0.5 pt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                  <p className="px-3 pb-0.5 pt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                     {group.label}
                   </p>
                   {group.nodes.map((node) => (
@@ -1423,13 +1423,13 @@ export function MapaDependenciasModule() {
           {menuOpen && (
             <div className="absolute right-0 top-full z-40 mt-1 max-h-[70dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
               role="menu" aria-label="Ações do mapa">
-              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-400">Exportar recorte visível</p>
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Exportar recorte visível</p>
               {menuItem('Exportar PNG', exportPng)}
               {menuItem('Exportar SVG', exportSvg)}
               {menuItem('Exportar CSV', exportCsv)}
               {menuItem('Exportar JSON', exportJson)}
               {menuItem('Exportar PDF (impressão do navegador)', exportPdfPrint)}
-              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-400">Estado e visualizações</p>
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Estado e visualizações</p>
               {menuItem('Copiar link deste estado', () => void copyMapLink())}
               {menuItem('Salvar visualização…', () => setSaveViewName(''))}
               {menuItem(listMode ? 'Ver canvas' : 'Lista/árvore', () => setListMode((v) => !v))}
@@ -1438,7 +1438,7 @@ export function MapaDependenciasModule() {
               {menuItem(membersGrouped ? 'Expandir membros' : 'Agrupar membros', () => setMembersGrouped((v) => !v))}
               {menuItem('Expandir todos os clusters', () => setExpandedClusters(new Set(clustered.clusters.map((c) => c.key))))}
               {menuItem('Recolher todos os clusters', () => setExpandedClusters(new Set()))}
-              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-400">Layout</p>
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Layout</p>
               {menuItem('Layout automático', autoLayout)}
               {menuItem('Desfazer layout (Ctrl+Z)', undoLayout, !historyRef.current.canUndo)}
               {menuItem('Refazer layout (Ctrl+Y)', redoLayout, !historyRef.current.canRedo)}
@@ -1471,7 +1471,7 @@ export function MapaDependenciasModule() {
           onClick={() => setShortcutsOpen(true)}>
           <HelpCircle size={15} />
         </button>
-        <span className="hidden w-full px-1 text-[11px] text-neutral-500 dark:text-neutral-400 sm:block sm:w-auto" aria-live="polite">
+        <span className="hidden w-full px-1 text-[11px] text-neutral-600 dark:text-neutral-400 sm:block sm:w-auto" aria-live="polite">
           {limitedGraph.nodes.length} nó(s) no canvas · {visibleGraph.nodes.length} no recorte
           {' · '}{limitedGraph.edges.length} relação(ões)
           {hiddenCount > 0 && ` · ${hiddenCount} recolhido(s) em clusters/membros (contagem no nó)`}
@@ -1549,7 +1549,7 @@ export function MapaDependenciasModule() {
               </label>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold uppercase tracking-wide text-neutral-400">Entidades</span>
+              <span className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">Entidades</span>
               {ENTITY_TYPES.map((type) => {
                 const active = filters.entityTypes.includes(type);
                 return (
@@ -1565,7 +1565,7 @@ export function MapaDependenciasModule() {
               })}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold uppercase tracking-wide text-neutral-400">Relações</span>
+              <span className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">Relações</span>
               {RELATION_TYPES.map((type) => {
                 const active = filters.relationTypes.includes(type);
                 return (
@@ -1644,7 +1644,7 @@ export function MapaDependenciasModule() {
               </button>
             </>
           ) : (
-            <span className="text-neutral-500 dark:text-neutral-400">
+            <span className="text-neutral-600 dark:text-neutral-400">
               Selecione um nó e use “Focar” (ou o menu de contexto / atalho “Ver no mapa”).
               {selectedNode && (
                 <button type="button" className={`${chipCls(false)} ml-2`}
@@ -1736,11 +1736,11 @@ export function MapaDependenciasModule() {
           <Image src="/mascote-calangotec.png" alt="Mascote da CalangoTec"
             width={54} height={80} className="h-16 w-auto shrink-0 object-contain" />
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
               Dica do mascote · {mascot.event}
             </p>
             <p className="text-sm">{mascot.text}</p>
-            <button type="button" className="mt-1 text-xs font-semibold text-neutral-400 hover:underline"
+            <button type="button" className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400 hover:underline"
               onClick={() => {
                 setMascotOff(true);
                 setMascot(null);
@@ -1763,7 +1763,7 @@ export function MapaDependenciasModule() {
               {floatingToolbar}
             <div className={`${cardCls} max-h-[82dvh] overflow-y-auto p-3 pt-48 sm:pt-36`}
               aria-label="Lista/árvore de entidades do mapa">
-              <p className="mb-2 text-xs text-neutral-400">
+              <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
                 Alternativa em lista/árvore (celular e teclado): agrupado por
                 subsistema, mesmos filtros do canvas.
               </p>
@@ -1782,10 +1782,10 @@ export function MapaDependenciasModule() {
                                 ? 'border-calango bg-calango/10'
                                 : 'border-neutral-200 dark:border-carbon-700'}`}
                             onClick={() => selectNode(node)}>
-                            <Icon size={15} style={{ color: node.color }} />
+                            <Icon size={15} aria-hidden className="shrink-0 text-neutral-600 dark:text-neutral-300" />
                             <span className="min-w-0 flex-1">
                               <span className="block truncate font-semibold">{node.label}</span>
-                              <span className="block text-xs text-neutral-400">{node.subtitle}</span>
+                              <span className="block text-xs text-neutral-600 dark:text-neutral-400">{node.subtitle}</span>
                             </span>
                             {node.blocked && <Pill tone="red">bloqueado</Pill>}
                             {node.overdue && <Pill tone="red">atraso</Pill>}
@@ -1851,7 +1851,7 @@ export function MapaDependenciasModule() {
                   </button>
                   {selectionHistoryRef.current.breadcrumb.slice(-5).map((id, i, arr) => (
                     <span key={`${id}-${i}`} className="flex items-center gap-1">
-                      {i > 0 && <ChevronRight size={12} className="text-neutral-400" />}
+                      {i > 0 && <ChevronRight size={12} className="text-neutral-600 dark:text-neutral-400" />}
                       <button type="button"
                         className={`min-h-10 max-w-36 truncate rounded-lg px-2 py-1 text-xs font-semibold ${
                           id === selectionHistoryRef.current.current
@@ -2009,8 +2009,8 @@ export function MapaDependenciasModule() {
                       }}
                     >
                       <div className="flex items-start gap-2 p-2">
-                        <span className="mt-0.5 shrink-0 rounded-lg p-1.5"
-                          style={{ backgroundColor: `${node.color}26`, color: node.color }}>
+                        <span className="mt-0.5 shrink-0 rounded-lg p-1.5 text-neutral-700 dark:text-neutral-100"
+                          style={{ backgroundColor: `${node.color}26` }}>
                           <Icon size={hierarchy.tier === 'destaque' ? 19 : 16} />
                         </span>
                         <span className="min-w-0 flex-1">
@@ -2018,7 +2018,7 @@ export function MapaDependenciasModule() {
                             {node.label}
                           </span>
                           {lod !== 'icone' && (
-                            <span className="block truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                            <span className="block truncate text-[11px] text-neutral-600 dark:text-neutral-400">
                               {node.subtitle}
                             </span>
                           )}
@@ -2170,7 +2170,7 @@ export function MapaDependenciasModule() {
                     <p>— estrutural · ╌ temporal (FS/SS/FF/SF) · ┈ informativa</p>
                     <p><span className="font-bold text-red-600 dark:text-red-400">— ⚠</span> bloqueio ativo · <span className="font-bold text-yellow-800 dark:text-calango">anel amarelo</span> selecionado</p>
                     <p>Tracejado no cartão = cluster/membros recolhidos (contagem no nó).</p>
-                    <p className="text-neutral-400">
+                    <p className="text-neutral-600 dark:text-neutral-400">
                       Arraste o fundo · roda/pinça = zoom · Shift+clique = vários ·
                       + do nó = conectar · botão direito = menu · duplo clique = foco.
                     </p>
@@ -2218,20 +2218,20 @@ export function MapaDependenciasModule() {
                       top: Math.max(8, hover.y + 14),
                     }} role="status">
                     <p className="truncate text-sm font-bold">{card.title}</p>
-                    <p className="text-[11px] uppercase tracking-wide text-neutral-400">
+                    <p className="text-[11px] uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                       {card.typeLabel} · {card.status}
                     </p>
                     <dl className="mt-1 space-y-0.5 text-xs">
                       <div className="flex justify-between gap-2">
-                        <dt className="text-neutral-400">Prazo</dt>
+                        <dt className="text-neutral-600 dark:text-neutral-400">Prazo</dt>
                         <dd className="font-semibold">{card.dueLabel ?? 'sem prazo'}</dd>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <dt className="text-neutral-400">Responsáveis</dt>
+                        <dt className="text-neutral-600 dark:text-neutral-400">Responsáveis</dt>
                         <dd className="truncate text-right font-semibold">{card.assigneesLabel}</dd>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <dt className="text-neutral-400">Conexões</dt>
+                        <dt className="text-neutral-600 dark:text-neutral-400">Conexões</dt>
                         <dd className="font-semibold">{card.connections}</dd>
                       </div>
                     </dl>
@@ -2250,7 +2250,7 @@ export function MapaDependenciasModule() {
                 <div className="absolute z-40 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
                   style={{ left: `min(${connectMenu.x}px, calc(100% - 16.5rem))`, top: Math.min(connectMenu.y, 420) }}
                   role="menu" aria-label="Tipo da nova conexão">
-                  <p className="truncate px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-neutral-400">
+                  <p className="truncate px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                     {fullById.get(connectMenu.sourceId)?.label} → {fullById.get(connectMenu.targetId)?.label}
                   </p>
                   {(['DEPENDE_DE', 'BLOQUEIA', 'RELACIONADO_A', 'UTILIZA', 'REQUER',
@@ -2272,7 +2272,7 @@ export function MapaDependenciasModule() {
                     Outro tipo / com observações…
                   </button>
                   <button type="button"
-                    className="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-neutral-400 hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                    className="block w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-carbon-800"
                     onClick={() => setConnectMenu(null)}>
                     Cancelar
                   </button>
@@ -2294,7 +2294,7 @@ export function MapaDependenciasModule() {
                     );
                     return (
                       <>
-                        <p className="truncate px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-neutral-400">
+                        <p className="truncate px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                           {node.label}
                         </p>
                         {item('Focar neste nó', () => {
@@ -2358,7 +2358,7 @@ export function MapaDependenciasModule() {
           </div>
 
           {(sideTab === 'relacoes' || sideTab === 'historico') && !selectedNode && !selectedEdge && (
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
               Selecione um nó no canvas (ou com Ctrl+K) para ver{' '}
               {sideTab === 'relacoes' ? 'as relações dele' : 'o histórico dele'}.
             </p>
@@ -2375,22 +2375,22 @@ export function MapaDependenciasModule() {
                     <strong>{fullById.get(selectedEdge.target)?.label}</strong>
                   </p>
                   <dl className="mt-2 space-y-1 text-sm">
-                    <div className="flex justify-between gap-2"><dt className="text-neutral-400">Tipo</dt><dd className="font-semibold">{selectedEdge.type} · {RELATION_LABELS[selectedEdge.type]}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-neutral-400">Categoria</dt><dd>{selectedEdge.category}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-neutral-400">Origem</dt><dd>{selectedEdge.origin === 'derivada' ? 'derivada do cadastro (FK)' : selectedEdge.origin === 'temporal' ? 'dependência temporal' : 'manual'}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Tipo</dt><dd className="font-semibold">{selectedEdge.type} · {RELATION_LABELS[selectedEdge.type]}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Categoria</dt><dd>{selectedEdge.category}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Origem</dt><dd>{selectedEdge.origin === 'derivada' ? 'derivada do cadastro (FK)' : selectedEdge.origin === 'temporal' ? 'dependência temporal' : 'manual'}</dd></div>
                     {selectedEdge.temporalType && (
-                      <div className="flex justify-between gap-2"><dt className="text-neutral-400">Temporal</dt><dd>{TEMPORAL_LABELS[selectedEdge.temporalType]} · lag {selectedEdge.lagDays ?? 0}d</dd></div>
+                      <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Temporal</dt><dd>{TEMPORAL_LABELS[selectedEdge.temporalType]} · lag {selectedEdge.lagDays ?? 0}d</dd></div>
                     )}
                     {selectedEdge.justification && (
-                      <div><dt className="text-neutral-400">Justificativa</dt><dd>{selectedEdge.justification}</dd></div>
+                      <div><dt className="text-neutral-600 dark:text-neutral-400">Justificativa</dt><dd>{selectedEdge.justification}</dd></div>
                     )}
                     {selectedEdge.notes && (
-                      <div><dt className="text-neutral-400">Observações</dt><dd>{selectedEdge.notes}</dd></div>
+                      <div><dt className="text-neutral-600 dark:text-neutral-400">Observações</dt><dd>{selectedEdge.notes}</dd></div>
                     )}
-                    <div className="flex justify-between gap-2"><dt className="text-neutral-400">Bloqueio ativo</dt><dd>{selectedEdge.activeBlock ? 'sim' : 'não'}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Bloqueio ativo</dt><dd>{selectedEdge.activeBlock ? 'sim' : 'não'}</dd></div>
                   </dl>
                   {selectedEdge.origin === 'derivada' && (
-                    <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                    <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                       Relação derivada não é editável aqui: ela nasce do cadastro
                       (FK). Para mudar, edite o registro original.
                     </p>
@@ -2409,7 +2409,7 @@ export function MapaDependenciasModule() {
                       </>
                     )}
                     {!canEditEdge(selectedEdge) && selectedEdge.origin !== 'derivada' && (
-                      <p className="text-xs text-neutral-400">
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400">
                         Sem permissão de gestão da área para editar/excluir esta relação.
                       </p>
                     )}
@@ -2418,7 +2418,7 @@ export function MapaDependenciasModule() {
               )}
 
               {sideTab === 'detalhes' && !selectedNode && !selectedEdge && (
-                <div className="text-sm text-neutral-500 dark:text-neutral-400">
+                <div className="text-sm text-neutral-600 dark:text-neutral-400">
                   <p className="font-semibold text-neutral-700 dark:text-neutral-200">
                     Selecione um nó ou uma relação.
                   </p>
@@ -2463,12 +2463,12 @@ export function MapaDependenciasModule() {
                 return (
                   <section>
                     <div className="flex items-start gap-2">
-                      <span className="rounded-lg p-2" style={{ backgroundColor: `${node.color}26`, color: node.color }}>
+                      <span className="rounded-lg p-2 text-neutral-700 dark:text-neutral-100" style={{ backgroundColor: `${node.color}26` }}>
                         {(() => { const Icon = NODE_ICONS[node.type]; return <Icon size={20} />; })()}
                       </span>
                       <div className="min-w-0">
                         <h3 className="font-bold leading-tight">{node.label}</h3>
-                        <p className="text-xs text-neutral-400">{node.subtitle}</p>
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400">{node.subtitle}</p>
                         <p className="mt-1 flex flex-wrap gap-1">
                           {node.demo && <Pill tone="yellow">[DEMO]</Pill>}
                           {node.blocked && <Pill tone="red">bloqueado</Pill>}
@@ -2481,7 +2481,7 @@ export function MapaDependenciasModule() {
                     <dl className="mt-3 space-y-1.5 text-sm">
                       {node.details.map((detail) => (
                         <div key={detail.label} className="flex justify-between gap-3">
-                          <dt className="shrink-0 text-neutral-400">{detail.label}</dt>
+                          <dt className="shrink-0 text-neutral-600 dark:text-neutral-400">{detail.label}</dt>
                           <dd className="text-right font-medium">{detail.value}</dd>
                         </div>
                       ))}
@@ -2524,7 +2524,7 @@ export function MapaDependenciasModule() {
                       Dependências diretas ({directDeps.length})
                     </h4>
                     {directDeps.length === 0
-                      ? <p className="text-sm text-neutral-400">Nenhuma predecessora temporal.</p>
+                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhuma predecessora temporal.</p>
                       : (
                         <ul className="space-y-1 text-sm">
                           {directDeps.map((dep) => (
@@ -2543,7 +2543,7 @@ export function MapaDependenciasModule() {
                       Dependentes diretos ({directDependents.length})
                     </h4>
                     {directDependents.length === 0
-                      ? <p className="text-sm text-neutral-400">Ninguém espera temporalmente por este nó.</p>
+                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Ninguém espera temporalmente por este nó.</p>
                       : (
                         <ul className="space-y-1 text-sm">
                           {directDependents.map((dep) => (
@@ -2558,7 +2558,7 @@ export function MapaDependenciasModule() {
                         </ul>
                       )}
 
-                    <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
+                    <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
                       Impacto indireto a jusante: {indirect.indirect.length} item(ns)
                       {' '}({indirect.entries.filter((e) => e.classification === 'confirmado').length} confirmado(s),{' '}
                       {indirect.entries.filter((e) => e.classification === 'potencial').length} potencial(is),{' '}
@@ -2569,7 +2569,7 @@ export function MapaDependenciasModule() {
                       Documentos ligados ({documents.length})
                     </h4>
                     {documents.length === 0
-                      ? <p className="text-sm text-neutral-400">Nenhum documento ligado no cadastro.</p>
+                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum documento ligado no cadastro.</p>
                       : (
                         <ul className="space-y-1 text-sm">
                           {documents.map((doc) => (
@@ -2578,7 +2578,7 @@ export function MapaDependenciasModule() {
                                 onClick={() => selectNode(doc)}>
                                 {doc.label}
                               </button>{' '}
-                              <span className="text-xs text-neutral-400">{doc.status}</span>
+                              <span className="text-xs text-neutral-600 dark:text-neutral-400">{doc.status}</span>
                             </li>
                           ))}
                         </ul>
@@ -2592,7 +2592,7 @@ export function MapaDependenciasModule() {
                     <ul className="space-y-1 text-sm">
                       {nodeNeighbors.slice(0, 14).map(({ node: other, edge, direction }) => (
                         <li key={edge.id} className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-neutral-400">{direction === 'saida' ? '→' : '←'}</span>
+                          <span className="text-neutral-600 dark:text-neutral-400">{direction === 'saida' ? '→' : '←'}</span>
                           <button type="button" className="inline-flex min-h-10 items-center text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                             onClick={() => {
                               setSelectedEdgeId(edge.id);
@@ -2606,13 +2606,13 @@ export function MapaDependenciasModule() {
                         </li>
                       ))}
                       {nodeNeighbors.length > 14 && (
-                        <li className="text-xs text-neutral-400">
+                        <li className="text-xs text-neutral-600 dark:text-neutral-400">
                           + {nodeNeighbors.length - 14} relação(ões) — use filtros/foco para recortar.
                         </li>
                       )}
                     </ul>
                     {manualRelations.length > 0 && (
-                      <p className="mt-1 text-xs text-neutral-400">
+                      <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                         {manualRelations.length} relação(ões) manual(is) — clique no tipo para editar/excluir se tiver gestão da área.
                       </p>
                     )}
@@ -2625,14 +2625,14 @@ export function MapaDependenciasModule() {
                         {history.map((event) => (
                           <li key={event.id} className="border-b border-neutral-100 pb-1.5 dark:border-carbon-800">
                             {event.detail}
-                            <span className="block text-xs text-neutral-400">
+                            <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                               {new Date(event.created_at).toLocaleString('pt-BR')}
                             </span>
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-sm text-neutral-400">
+                      <p className="text-sm text-neutral-600 dark:text-neutral-400">
                         {node.createdAt
                           ? `Cadastrado em ${new Date(node.createdAt).toLocaleDateString('pt-BR')}. Histórico detalhado existe para tarefas (task_history); relações manuais ficam auditadas no banco.`
                           : 'Sem histórico cadastrado para esta entidade.'}
@@ -2651,7 +2651,7 @@ export function MapaDependenciasModule() {
       {/* Painel inferior em abas + presets de pergunta (M3.12/M3.13) */}
       <section className={`${cardCls} mt-3 p-3`} aria-label="Análises do Mapa de Dependências">
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+          <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
             Perguntas prontas
           </span>
           {GRAPH_PRESETS.map((preset) => (
@@ -2668,7 +2668,7 @@ export function MapaDependenciasModule() {
             <ul className="space-y-1 text-sm">
               {presetAnswer.map((line, i) => <li key={`${i}-${line}`}>• {line}</li>)}
             </ul>
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
               Resposta derivada só do cadastro visível para você.
             </p>
           </div>
@@ -2678,7 +2678,7 @@ export function MapaDependenciasModule() {
             <h3 className="font-display text-lg font-bold uppercase tracking-wide">
               Carga derivada por membro
             </h3>
-            <p className="mb-2 text-xs text-neutral-500 dark:text-neutral-400">
+            <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
               Derivada do cadastro: tarefas abertas sob responsabilidade
               (+ peso para bloqueadas/atrasadas). Não é avaliação de desempenho.
             </p>
@@ -2689,7 +2689,7 @@ export function MapaDependenciasModule() {
                     onClick={() => { selectNode(item.node); centerOn(item.node.id, 1); }}>
                     {item.node.label}
                   </button>{' '}
-                  <span className="text-xs text-neutral-400">
+                  <span className="text-xs text-neutral-600 dark:text-neutral-400">
                     {item.openTasks} aberta(s) · {item.blockedTasks} bloqueada(s) · {item.overdueTasks} atrasada(s) · carga {item.score}
                   </span>
                 </li>
@@ -2714,13 +2714,13 @@ export function MapaDependenciasModule() {
               <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
                 <Gauge size={18} /> Radar de Gargalos
               </h3>
-              <p className="mb-3 text-xs text-neutral-400">
+              <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                 Heurístico (não é previsão nem IA): pontua dependentes travados,
                 atraso, estoque no mínimo, compra pendente, sobrecarga e marco
                 liberador, a partir do cadastro atual. Clique para centrar.
               </p>
               {bottlenecks.length === 0
-                ? <p className="text-sm text-neutral-400">Nenhum gargalo acima do limiar neste cadastro.</p>
+                ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum gargalo acima do limiar neste cadastro.</p>
                 : (
                   <ul className="space-y-2">
                     {bottlenecks.map((item) => (
@@ -2739,10 +2739,10 @@ export function MapaDependenciasModule() {
                             </Pill>
                             <span className="font-semibold">{item.node.label}</span>
                           </span>
-                          <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">
+                          <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                             {item.reasons.join(' · ')}
                           </span>
-                          <span className="mt-1 block text-xs text-neutral-400">
+                          <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                             {item.affectedCount} afetado(s) a jusante
                             {item.dueAt ? ` · prazo ${new Date(item.dueAt).toLocaleDateString('pt-BR')}` : ''}
                             {item.assigneeIds.length
@@ -2762,7 +2762,7 @@ export function MapaDependenciasModule() {
               <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
                 <Route size={18} /> Análise de Impacto
               </h3>
-              <p className="mb-3 text-xs text-neutral-400">
+              <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                 BFS/DFS respeitando direção e significado das relações.
                 Confirmado = existe caminho estrutural/temporal; potencial =
                 só por relação informativa; desconhecido = afetado sem prazo
@@ -2814,19 +2814,19 @@ export function MapaDependenciasModule() {
                   </p>
                   <dl className="space-y-1">
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-400">Subsistemas afetados</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Subsistemas afetados</dt>
                       <dd className="min-w-0 break-words text-right">{impact.subsystemIds.map((id) => entityLabel('subsistema', id)).join(', ') || '—'}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-400">Projetos afetados</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Projetos afetados</dt>
                       <dd className="min-w-0 break-words text-right">{impact.projectIds.map((id) => entityLabel('projeto', id)).join(', ') || '—'}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-400">Marcos afetados</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Marcos afetados</dt>
                       <dd>{impact.milestoneIds.length}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-400">Responsáveis envolvidos</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Responsáveis envolvidos</dt>
                       <dd className="min-w-0 break-words text-right">{impact.assigneeIds.map(memberLabel).join(', ') || '—'}</dd>
                     </div>
                   </dl>
@@ -2846,16 +2846,16 @@ export function MapaDependenciasModule() {
                             <Pill tone={entry.classification === 'confirmado' ? 'green' : entry.classification === 'potencial' ? 'yellow' : 'red'}>
                               {entry.classification}
                             </Pill>
-                            <span className="text-xs text-neutral-400">
+                            <span className="text-xs text-neutral-600 dark:text-neutral-400">
                               {ENTITY_LABELS[entry.node.type]} · profundidade {entry.depth}
                             </span>
                           </li>
                         ))}
                         {impact[group].length > 30 && (
-                          <li className="text-xs text-neutral-400">+ {impact[group].length - 30} item(ns)…</li>
+                          <li className="text-xs text-neutral-600 dark:text-neutral-400">+ {impact[group].length - 30} item(ns)…</li>
                         )}
                         {impact[group].length === 0 && (
-                          <li className="text-neutral-400">Nenhum.</li>
+                          <li className="text-neutral-600 dark:text-neutral-400">Nenhum.</li>
                         )}
                       </ul>
                     </div>
@@ -2871,7 +2871,7 @@ export function MapaDependenciasModule() {
           {bottomTab === 'whatif' && (
             <div>
               <h3 className="font-display text-xl font-bold uppercase tracking-wide">What If?</h3>
-              <p className="mb-3 text-xs text-neutral-400">
+              <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                 Simulação isolada: atraso, compra atrasada, remoção de tarefa ou
                 dependência nova — atual × simulado, sem tocar o dado oficial.
                 Nada é aplicado sem confirmação explícita e permissão (aplicar
@@ -2958,15 +2958,15 @@ export function MapaDependenciasModule() {
                   )}
                   <dl className="space-y-1">
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-400">Duração CPM atual</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Duração CPM atual</dt>
                       <dd className="font-bold">{simulation.durationBefore === null ? 'não calculável' : `${simulation.durationBefore} dia(s)`}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-400">Duração simulada</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Duração simulada</dt>
                       <dd className="font-bold">{simulation.durationAfter === null ? 'estimativa sem CPM' : `${simulation.durationAfter} dia(s)`}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-400">Diferença</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Diferença</dt>
                       <dd className="font-bold">{simulation.deltaDays === null ? '—' : `${simulation.deltaDays > 0 ? '+' : ''}${simulation.deltaDays} dia(s)`}</dd>
                     </div>
                   </dl>
@@ -2983,7 +2983,7 @@ export function MapaDependenciasModule() {
                         <Pill tone={item.classification === 'confirmado' ? 'green' : item.classification === 'potencial' ? 'yellow' : 'red'}>
                           {item.classification}
                         </Pill>
-                        <span className="text-xs text-neutral-400">
+                        <span className="text-xs text-neutral-600 dark:text-neutral-400">
                           {item.shiftDays === null
                             ? 'deslocamento não estimável'
                             : `desloca +${item.shiftDays} dia(s)`}
@@ -2991,10 +2991,10 @@ export function MapaDependenciasModule() {
                       </li>
                     ))}
                     {simulation.affected.length === 0 && (
-                      <li className="text-neutral-400">Nenhum afetado a jusante neste cadastro.</li>
+                      <li className="text-neutral-600 dark:text-neutral-400">Nenhum afetado a jusante neste cadastro.</li>
                     )}
                   </ul>
-                  <ul className="space-y-1 text-xs text-neutral-400">
+                  <ul className="space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
                     {simulation.notes.map((note) => <li key={note}>• {note}</li>)}
                   </ul>
                   <button type="button" className={btnGhost} onClick={saveSimulation}>
@@ -3034,7 +3034,7 @@ export function MapaDependenciasModule() {
               <h3 className="font-display text-xl font-bold uppercase tracking-wide">
                 Caminho crítico (CPM)
               </h3>
-              <ul className="mb-3 space-y-1 text-xs text-neutral-400">
+              <ul className="mb-3 space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
                 {cpm.notes.map((note) => <li key={note}>• {note}</li>)}
               </ul>
               {!cpm.ok ? (
@@ -3061,7 +3061,7 @@ export function MapaDependenciasModule() {
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full min-w-[520px] text-left text-xs">
                       <thead>
-                        <tr className="border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-400 dark:border-carbon-700">
+                        <tr className="border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                           <th className="py-2 pr-2">Tarefa</th>
                           <th className="py-2 pr-2">Dur.</th>
                           <th className="py-2 pr-2">Cedo</th>
@@ -3246,7 +3246,7 @@ export function MapaDependenciasModule() {
             Cancelar
           </button>
           <button type="button"
-            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500"
+            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
             onClick={() => confirmDeleteRelation && void deleteRelation(confirmDeleteRelation)}>
             Excluir relação
           </button>
@@ -3256,7 +3256,7 @@ export function MapaDependenciasModule() {
       <Modal open={saveViewName !== null} onClose={() => setSaveViewName(null)}
         title="Salvar visualização">
         <div className="space-y-3">
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
             Salva filtros, visão, viewport, posições, fixados, clusters
             expandidos e agrupamento de membros (graph_views, migration 0011).
             Pessoal: só você vê. Equipe: quem tem engineering.view lê, só você
@@ -3282,7 +3282,7 @@ export function MapaDependenciasModule() {
           </Field>
           {(myViews.length > 0 || teamViews.length > 0) && (
             <div>
-              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-400">
+              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Salvas (pessoais e da equipe)
               </p>
               <ul className="space-y-1 text-sm">
@@ -3348,18 +3348,18 @@ export function MapaDependenciasModule() {
                 }
               }
             }} />
-          <p className="text-xs text-neutral-400">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
             ↑↓ navega · Enter seleciona e centra · Esc fecha. Agrupado por tipo.
           </p>
           <div className="max-h-[50dvh] overflow-y-auto">
             {paletteQuery.trim() && paletteGroups.length === 0 && (
-              <p className="text-sm text-neutral-400">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 Nada encontrado neste cadastro/permissão.
               </p>
             )}
             {paletteGroups.map((group) => (
               <div key={group.type}>
-                <p className="pb-0.5 pt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-400">
+                <p className="pb-0.5 pt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                   {group.label}
                 </p>
                 {group.nodes.map((node) => {
@@ -3379,7 +3379,7 @@ export function MapaDependenciasModule() {
                       }}>
                       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: node.color }} />
                       <span className="min-w-0 flex-1 truncate">{node.label}</span>
-                      <span className="text-xs text-neutral-400">{node.status}</span>
+                      <span className="text-xs text-neutral-600 dark:text-neutral-400">{node.status}</span>
                       {node.blocked && <Pill tone="red">bloqueado</Pill>}
                     </button>
                   );
@@ -3409,7 +3409,7 @@ export function MapaDependenciasModule() {
           ] as [string, string][]).map(([key, action]) => (
             <div key={key} className="flex justify-between gap-3 border-b border-neutral-100 pb-1 dark:border-carbon-800">
               <dt className="font-mono font-bold">{key}</dt>
-              <dd className="text-right text-neutral-500 dark:text-neutral-400">{action}</dd>
+              <dd className="text-right text-neutral-600 dark:text-neutral-400">{action}</dd>
             </div>
           ))}
         </dl>

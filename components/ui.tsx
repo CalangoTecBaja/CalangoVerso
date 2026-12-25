@@ -10,12 +10,12 @@ import type { ModuleStatus } from '@/lib/nav';
 // (4,35:1 sobre o fundo #F5F5F5) e amarelo escuro legível no foco —
 // #FFCC00 sobre branco é 1,51:1 e não serve como texto/anel no claro.
 export const inputCls =
-  'min-h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none focus:border-yellow-700 focus:ring-2 focus:ring-yellow-600/40 dark:border-carbon-700 dark:bg-carbon-900 dark:text-neutral-100 dark:focus:border-calango dark:focus:ring-calango/40';
+  'density-target min-h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none placeholder:text-neutral-600 focus:border-yellow-700 focus:ring-2 focus:ring-yellow-600/40 dark:border-carbon-700 dark:bg-carbon-900 dark:text-neutral-100 dark:placeholder:text-neutral-400 dark:focus:border-calango dark:focus:ring-calango/40';
 export const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400';
 export const btnPrimary =
-  'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg bg-calango px-4 py-2 text-center text-sm font-bold leading-snug text-black transition hover:bg-calango-light disabled:cursor-not-allowed disabled:opacity-50';
+  'density-target inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg bg-calango px-4 py-2 text-center text-sm font-bold leading-snug text-black transition hover:bg-calango-light disabled:cursor-not-allowed disabled:opacity-50';
 export const btnGhost =
-  'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 text-center text-sm font-medium leading-snug text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white';
+  'density-target inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 text-center text-sm font-medium leading-snug text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white';
 export const cardCls =
   'min-w-0 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
 

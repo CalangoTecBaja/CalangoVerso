@@ -141,3 +141,40 @@ img, svg, video, canvas { max-width: 100%; }
 
 /* Select/input nunca estouram o cabeçalho/célula em tela estreita. */
 select, input, textarea { min-width: 0; max-width: 100%; }
+
+/* ---------------------------------------------------------------------------
+   P3: densidade configurável (compacta × confortável), preferência do
+   dispositivo aplicada no <html> antes da pintura (app/layout.tsx).
+   Compacta preserva o espaçamento vigente e alvos de 40px — nunca abaixo
+   disso, que é o piso acessível adotado nas ações principais; confortável
+   amplia respiro e alvos para 44px. As classes abaixo são o ponto único
+   consumido por dashboard, componentes compartilhados (shared.tsx),
+   botões/campos (ui.tsx) e itens da sidebar — sem depender de cada tela
+   repetir padding. Ficam fora de @layer para vencer as utilidades do
+   Tailwind no mesmo elemento (ex.: min-h-10 + .density-target).
+   --------------------------------------------------------------------------- */
+:root {
+  --density-target: 2.5rem;        /* 40px */
+  --density-card-pad: 1rem;        /* p-4 */
+  --density-gap: 1rem;             /* gap-4 */
+  --density-list-gap: 0.5rem;      /* space-y-2 */
+  --density-row-pad-y: 0.5rem;     /* py-2 */
+  --density-cell-pad-y: 0.75rem;   /* py-3 */
+  --density-indicator-pad-y: 0.625rem; /* py-2.5 */
+}
+html.density-confortavel {
+  --density-target: 2.75rem;       /* 44px */
+  --density-card-pad: 1.25rem;
+  --density-gap: 1.25rem;
+  --density-list-gap: 0.75rem;
+  --density-row-pad-y: 0.75rem;
+  --density-cell-pad-y: 1rem;
+  --density-indicator-pad-y: 0.875rem;
+}
+.density-target { min-height: var(--density-target); }
+.density-card { padding: var(--density-card-pad); }
+.density-gap { gap: var(--density-gap); }
+.density-list > * + * { margin-top: var(--density-list-gap); }
+.density-row { padding-top: var(--density-row-pad-y); padding-bottom: var(--density-row-pad-y); }
+.density-cell { padding-top: var(--density-cell-pad-y); padding-bottom: var(--density-cell-pad-y); }
+.density-indicator { padding-top: var(--density-indicator-pad-y); padding-bottom: var(--density-indicator-pad-y); }

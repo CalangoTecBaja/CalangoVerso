@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { fmtDate } from '@/lib/format';
 import {
   colorForSubsystemId, dayTaskStats, dependencyState, isTaskOverdue,
+  readableTextOn,
   subsystemColor, type NextDeadline,
 } from '@/lib/schedule';
 import { TASK_STATUS_LABELS, type Subsystem, type Task, type TaskStatus } from '@/lib/types';
@@ -188,7 +189,7 @@ export function TaskTreeView(props: TaskViewProps) {
               </span>
               {overdue > 0 && <Pill tone="red">{overdue} em atraso</Pill>}
               {blocked > 0 && <Pill tone="yellow">{blocked} bloqueada(s)</Pill>}
-              <span className="ml-auto text-xs text-neutral-500 dark:text-neutral-400">
+              <span className="ml-auto text-xs text-neutral-600 dark:text-neutral-400">
                 {done}/{tasks.length} concluída(s)
               </span>
             </button>
@@ -209,7 +210,7 @@ export function TaskTreeView(props: TaskViewProps) {
                         >
                           {task.title}
                         </button>
-                        <span className="block text-xs text-neutral-400">
+                        <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                           {task.assignee_ids.map((id) => names.member(id)).join(', ') || 'Sem responsável'}
                           {task.due_at ? ` · prazo ${fmtDate(task.due_at)}` : ''}
                         </span>
@@ -269,7 +270,7 @@ export function TaskCalendarView(props: TaskViewProps) {
           onClick={() => props.onOpen(task)}>
           {task.title}
         </button>
-        <span className="block text-xs text-neutral-400">
+        <span className="block text-xs text-neutral-600 dark:text-neutral-400">
           {names.subsystem(task.subsystem_id)} · {fmtDate(task.due_at)}
           {task.assignee_ids.length ? ` · ${task.assignee_ids.map((id) => names.member(id)).join(', ')}` : ''}
         </span>
@@ -298,7 +299,7 @@ export function TaskCalendarView(props: TaskViewProps) {
           </>
         )}
       >
-        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-widest text-neutral-400">
+        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
           {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => <span key={d} className="py-1">{d}</span>)}
         </div>
         <div className="grid grid-cols-7 gap-1">
@@ -328,7 +329,7 @@ export function TaskCalendarView(props: TaskViewProps) {
                 </span>
                 {stats.total > 0 && (
                   <>
-                    <span className="mt-0.5 block text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                    <span className="mt-0.5 block text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
                       {stats.done}/{stats.total}
                     </span>
                     <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800">
@@ -478,7 +479,7 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
         <div className="relative" style={{ width }}>
           <div className="relative mb-1 h-5 border-b border-neutral-200 dark:border-carbon-800">
             {ticks.map((tick) => (
-              <span key={tick.left} className="absolute top-0 text-[10px] font-semibold text-neutral-400" style={{ left: tick.left }}>
+              <span key={tick.left} className="absolute top-0 text-[10px] font-semibold text-neutral-600 dark:text-neutral-400" style={{ left: tick.left }}>
                 {tick.label}
               </span>
             ))}
@@ -526,16 +527,16 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
                             type="button"
                             title={`${task.title} — ${names.subsystem(task.subsystem_id)} · até ${fmtDate(task.due_at)}${overdueTask ? ' · EM ATRASO' : ''}`}
                             onClick={() => props.onOpen(task)}
-                            className={`absolute top-1/2 flex h-5 -translate-y-1/2 items-center overflow-hidden rounded px-1.5 text-left text-[10px] font-bold text-black ${
+                            className={`absolute top-1/2 flex h-5 -translate-y-1/2 items-center overflow-hidden rounded px-1.5 text-left text-[10px] font-bold ${
                               task.status === 'concluido' ? 'opacity-45' : ''
                             } ${overdueTask ? 'ring-2 ring-red-500' : ''}`}
-                            style={{ left, width: barWidth, backgroundColor: color }}
+                            style={{ left, width: barWidth, backgroundColor: color, color: readableTextOn(color) }}
                           >
                             <span className="truncate">{task.title}</span>
                           </button>
                         )}
                         <span
-                          className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[11px] text-neutral-500 dark:text-neutral-400"
+                          className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-[11px] text-neutral-600 dark:text-neutral-400"
                           style={{ left: (task.is_milestone ? x(task.due_at as string) + 12 : left + barWidth + 6) }}
                         >
                           {task.is_milestone ? `${task.title} · ` : ''}{fmtDate(task.due_at)}

@@ -36,6 +36,21 @@ export function colorForSubsystemId(subsystems: Subsystem[], id?: string | null)
   return subsystemColor(subsystems.find((s) => s.id === id) ?? null);
 }
 
+/** Texto legível (preto ou branco, o de maior contraste WCAG) sobre uma
+ *  cor de fundo qualquer — a cor do subsistema é editável, então texto
+ *  preto fixo sobre cor escura cadastrada ficaria ilegível (chip do
+ *  calendário, barra do Gantt). Cor inválida cai no preto. */
+export function readableTextOn(background: string): '#000000' | '#FFFFFF' {
+  if (!HEX.test(background)) return '#000000';
+  const luminance = [1, 3, 5]
+    .map((i) => parseInt(background.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const withBlack = (luminance + 0.05) / 0.05;
+  const withWhite = 1.05 / (luminance + 0.05);
+  return withWhite > withBlack ? '#FFFFFF' : '#000000';
+}
+
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Atraso derivado da data: tarefa aberta com prazo passado = "Em atraso".

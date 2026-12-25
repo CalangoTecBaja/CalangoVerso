@@ -6,8 +6,10 @@
  * de pendência; cabeçalho com busca global Ctrl+K, temporada/protótipo
  * com efeito consistente, tema, notificações e perfil; drawer mobile.
  * Preferências (recolhido, grupos fechados, favoritos, recentes) ficam
- * em localStorage — nenhum dado sensível, nenhuma alteração da
- * organização institucional (grupos/ordem continuam os de lib/nav.ts).
+ * em localStorage POR USUÁRIO (lib/preferences.ts) — nenhum dado
+ * sensível, nenhuma alteração da organização institucional (grupos/ordem
+ * continuam os de lib/nav.ts). A chave global pré-P3 é adotada uma vez
+ * pelo primeiro usuário e removida.
  */
 
 import dynamic from 'next/dynamic';
@@ -31,7 +33,11 @@ import { can } from '@/lib/permissions';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS } from '@/lib/types';
+import {
+  legacyShellStorageKey, readPref, removePref, shellStorageKey, writePref,
+} from '@/lib/preferences';
 import { GlobalSearch } from './global-search';
+import { useTheme } from './preferences';
 import { EmptyState } from './ui';
 
 // Fase 10: o painel flutuante do CalangoGPT (motor local lib/cali.ts +
@@ -57,19 +63,18 @@ const CaliWidget = dynamic(
   },
 );
 
-export function useTheme() {
-  const [dark, setDark] = useState(true);
-  useEffect(() => {
-    setDark(document.documentElement.classList.contains('dark'));
-  }, []);
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle('dark', next);
-    try { localStorage.setItem('calangoverso-theme', next ? 'dark' : 'light'); } catch { /* ignora */ }
-  };
-  return { dark, toggle };
-}
+export { useTheme } from './preferences';
+
+// P3 (Fase 9): mascote companheiro — dicas contextuais da tela atual
+// (lib/mascote.ts) no canto inferior esquerdo, sem conflitar com o
+// CalangoGPT flutuante (direito, z-40). Chunk próprio como o widget:
+// quem ocultou o companheiro nas preferências nem vê o botão, e o
+// código das dicas fica fora do First Load. Sem fallback visual: um
+// botão provisório piscando a cada tela seria ruído, não ajuda.
+const MascoteCompanheiro = dynamic(
+  () => import('./mascote-companheiro').then((m) => m.MascoteCompanheiro),
+  { ssr: false },
+);
 
 function BreadcrumbTrail({
   hubLabel, hubHref, tabLabel,
@@ -123,14 +128,25 @@ interface ShellPrefs {
   closedGroups: NavGroup[];
 }
 
-const PREFS_KEY = 'calangoverso-shell-v1';
 const EMPTY_PREFS: ShellPrefs = {
   collapsed: false, favorites: [], recents: [], closedGroups: [],
 };
 
-function loadPrefs(): ShellPrefs {
+function loadPrefs(userId: string): ShellPrefs {
   try {
-    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<ShellPrefs>;
+    let saved = readPref(shellStorageKey(userId));
+    if (saved === null) {
+      // Migração P3: a preferência global antiga vira a deste usuário
+      // (primeiro a entrar) e a chave global some — ninguém herda a
+      // sidebar de outra pessoa ao trocar de perfil no mesmo navegador.
+      const legacy = readPref(legacyShellStorageKey());
+      if (legacy !== null) {
+        writePref(shellStorageKey(userId), legacy);
+        removePref(legacyShellStorageKey());
+        saved = legacy;
+      }
+    }
+    const raw = JSON.parse(saved ?? '{}') as Partial<ShellPrefs>;
     return {
       collapsed: raw.collapsed === true,
       favorites: Array.isArray(raw.favorites)
@@ -161,7 +177,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { dark, toggle } = useTheme();
   const [prefs, setPrefs] = useState<ShellPrefs>(EMPTY_PREFS);
-  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [prefsLoadedFor, setPrefsLoadedFor] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
@@ -174,15 +190,19 @@ export default function Shell({ children }: { children: ReactNode }) {
   const patchPrefs = (patch: Partial<ShellPrefs>) =>
     setPrefs((prev) => ({ ...prev, ...patch }));
 
+  const currentUserId = currentUser?.id ?? null;
   useEffect(() => {
-    setPrefs(loadPrefs());
-    setPrefsLoaded(true);
-  }, []);
+    if (!currentUserId) return;
+    setPrefs(loadPrefs(currentUserId));
+    setPrefsLoadedFor(currentUserId);
+  }, [currentUserId]);
 
   useEffect(() => {
-    if (!prefsLoaded) return;
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignora */ }
-  }, [prefs, prefsLoaded]);
+    // Só grava na chave de quem carregou: trocar de perfil nunca despeja
+    // a sidebar de um usuário na chave de outro.
+    if (!currentUserId || prefsLoadedFor !== currentUserId) return;
+    writePref(shellStorageKey(currentUserId), JSON.stringify(prefs));
+  }, [prefs, prefsLoadedFor, currentUserId]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -243,7 +263,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   // Recentes: registra hub+aba visitados (só o que a pessoa pode abrir).
   useEffect(() => {
-    if (!prefsLoaded || !currentUser) return;
+    if (!currentUser || prefsLoadedFor !== currentUser.id) return;
     const search = window.location.search;
     const aba = new URLSearchParams(search).get('aba');
     const found = findHubTab(pathname, aba, has);
@@ -261,7 +281,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     });
     // children muda a cada navegação (inclusive só ?aba=): é o gatilho.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, children, prefsLoaded, currentUser?.id]);
+  }, [pathname, children, prefsLoadedFor, currentUser?.id]);
 
   // Temporada × protótipo: seleção guardada de outra temporada é limpa
   // (o filtro que Projetos/Dashboard consomem nunca fica incoerente).
@@ -372,7 +392,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           onMouseLeave={compact ? () => setTooltip(null) : undefined}
           onFocus={compact ? showTooltip(ariaLabel) : undefined}
           onBlur={compact ? () => setTooltip(null) : undefined}
-          className={`relative flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition ${
+          className={`density-target relative flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition ${
             compact ? 'justify-center px-0' : ''
           } ${
             active
@@ -411,7 +431,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             aria-label={isFavorite
               ? `Desfavoritar ${hub.label}` : `Favoritar ${hub.label}`}
             title={isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-            className={`grid h-10 w-8 shrink-0 place-items-center rounded-lg transition ${
+            className={`density-target grid min-w-10 shrink-0 place-items-center rounded-lg transition ${
               isFavorite
                 ? 'text-calango'
                 : 'text-neutral-500 opacity-60 hover:text-calango hover:opacity-100 focus:opacity-100'
@@ -489,7 +509,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                     href={recent.href}
                     onClick={() => setMobileOpen(false)}
                     title={recent.label}
-                    className="flex min-h-10 items-center rounded-lg px-2.5 py-1.5 text-[13px] text-neutral-400 transition hover:bg-carbon-800 hover:text-white"
+                    className="density-target flex min-h-10 items-center rounded-lg px-2.5 py-1.5 text-[13px] text-neutral-400 transition hover:bg-carbon-800 hover:text-white"
                   >
                     <span className="min-w-0 break-words leading-tight">{recent.label}</span>
                   </Link>
@@ -519,7 +539,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   onClick={() => toggleGroup(group)}
                   aria-expanded={open}
                   aria-label={`${open ? 'Recolher' : 'Expandir'} grupo ${group}`}
-                  className="flex min-h-10 w-full items-center gap-1.5 rounded-lg px-2.5 pb-1 pt-2 text-left text-[10px] font-bold uppercase tracking-widest text-neutral-500 transition hover:text-neutral-200"
+                  className="density-target flex min-h-10 w-full items-center gap-1.5 rounded-lg px-2.5 pb-1 pt-2 text-left text-[10px] font-bold uppercase tracking-widest text-neutral-500 transition hover:text-neutral-200"
                 >
                   <span className="min-w-0 flex-1 break-words">{group}</span>
                   {!open && groupBadge > 0 && (
@@ -546,7 +566,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => patchPrefs({ collapsed: !collapsed })}
-          className={`hidden min-h-10 items-center gap-2 border-t border-carbon-700 px-4 py-3 text-sm text-neutral-400 transition hover:text-white lg:flex ${
+          className={`density-target hidden min-h-10 items-center gap-2 border-t border-carbon-700 px-4 py-3 text-sm text-neutral-400 transition hover:text-white lg:flex ${
             compact ? 'justify-center px-2' : ''
           }`}
           aria-label={compact ? 'Expandir menu' : 'Recolher menu'}
@@ -578,7 +598,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     if (valid !== selectedPrototypeId) setSelectedPrototypeId(valid);
   };
 
-  const selectCls = 'min-h-10 w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
+  const selectCls = 'density-target min-h-10 w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
 
   return (
     <div className="min-h-dvh bg-neutral-100 text-neutral-900 dark:bg-carbon-950 dark:text-neutral-100">
@@ -618,7 +638,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               type="button"
               aria-label="Fechar menu"
               onClick={() => setMobileOpen(false)}
-              className="absolute right-3 top-3 z-10 grid h-10 w-10 place-items-center rounded-lg border border-carbon-700 text-neutral-300"
+              className="density-target absolute right-3 top-3 z-10 grid min-w-10 place-items-center rounded-lg border border-carbon-700 text-neutral-300"
             >
               <X size={18} aria-hidden />
             </button>
@@ -637,7 +657,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-5">
             <button
               type="button"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700 lg:hidden"
+              className="density-target grid min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700 lg:hidden"
               aria-label="Abrir menu"
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
@@ -696,7 +716,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   aria-label="Limpar temporada e protótipo selecionados"
                   title="Limpar temporada e protótipo"
                   onClick={() => { setSelectedSeasonId(null); setSelectedPrototypeId(null); }}
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-300"
+                  className="density-target grid min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-300"
                 >
                   <X size={16} aria-hidden />
                 </button>
@@ -709,7 +729,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 onClick={toggle}
                 aria-label={dark ? 'Tema claro' : 'Tema escuro'}
                 title={dark ? 'Tema claro' : 'Tema escuro'}
-                className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
+                className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
               >
                 {dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
               </button>
@@ -721,7 +741,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   aria-haspopup="true"
                   aria-expanded={showNotifications}
                   onClick={() => { setShowNotifications((s) => !s); setShowProfile(false); }}
-                  className="relative grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
+                  className="density-target relative grid min-w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
                 >
                   <Bell size={18} aria-hidden />
                   {unread > 0 && (
@@ -788,7 +808,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   aria-haspopup="true"
                   aria-expanded={showProfile}
                   title={currentUser.full_name}
-                  className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 px-2 py-1.5 dark:border-carbon-700"
+                  className="density-target flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 px-2 py-1.5 dark:border-carbon-700"
                 >
                   <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-calango font-display text-sm font-bold text-black">
                     {currentUser.full_name.slice(0, 1).toUpperCase()}
@@ -868,6 +888,12 @@ export default function Shell({ children }: { children: ReactNode }) {
       {can(currentUser, 'ai.use') && !pathname.startsWith('/cali') && (
         <CaliWidget />
       )}
+
+      {/* Mascote companheiro (esquerda; CalangoGPT segue à direita).
+          Suspense: o painel lê ?aba= p/ saber a tela atual. */}
+      <Suspense fallback={null}>
+        <MascoteCompanheiro sidebarCollapsed={collapsed} />
+      </Suspense>
 
       {/* Barra mobile: hubs principais + acesso aos demais (drawer) */}
       <nav

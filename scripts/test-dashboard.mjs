@@ -19,7 +19,8 @@ const tmp = mkdtempSync(join(tmpdir(), 'dashboard-test-'));
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './schedule'", "from './schedule.mjs'")
-    .replaceAll("from './types'", "from './types.mjs'");
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replaceAll("from './preferences'", "from './preferences.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -29,6 +30,7 @@ async function loadTs(relPath, outName) {
 }
 
 await loadTs('lib/types.ts', 'types.mjs');
+await loadTs('lib/preferences.ts', 'preferences.mjs');
 await loadTs('lib/schedule.ts', 'schedule.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
 const dash = await loadTs('lib/dashboard.ts', 'dashboard.mjs');
@@ -507,7 +509,7 @@ check('UI: mascote inteiro (object-contain, proporção real) e sem cartão giga
   assert.ok(!ui.includes('text-6xl'), 'sem número gigante de ausência');
   assert.match(ui, /prefsStorageKey\(currentUser\.id\)/);
   assert.match(ui, /Mover \$\{WIDGET_LABELS\[id\]\} para cima/);
-  assert.match(ui, /Restaurar padrão/);
+  assert.match(ui, /Restaurar preset/);
   const central = readFileSync(join(root, 'components/modules/central.tsx'), 'utf8');
   assert.match(central, /export \{ DashboardModule \} from '\.\/inicio-dashboard';/);
   assert.ok(!central.includes('object-cover'));

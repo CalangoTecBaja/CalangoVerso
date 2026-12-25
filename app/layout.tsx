@@ -29,10 +29,12 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: '#0A0A0A', width: 'device-width', initialScale: 1 };
 
-// Tema escuro é o padrão; aplica a preferência salva antes da pintura.
+// Tema escuro e densidade compacta são os padrões; aplica as preferências
+// salvas antes da pintura (chaves de lib/preferences.ts; o tema lê também
+// a chave antiga sem versão, de antes da padronização P3).
 // O service worker é registrado por components/pwa-update.tsx (Fase 10:
 // aviso de versão nova, sem recarregar sozinho).
-const themeScript = `try{var t=localStorage.getItem('calangoverso-theme');if(t!=='light'){document.documentElement.classList.add('dark')}}catch(e){document.documentElement.classList.add('dark')}`;
+const themeScript = `try{var t=localStorage.getItem('calangoverso-theme-v1')||localStorage.getItem('calangoverso-theme');if(t!=='light'){document.documentElement.classList.add('dark')}var d=localStorage.getItem('calangoverso-density-v1');document.documentElement.classList.add(d==='confortavel'?'density-confortavel':'density-compacta')}catch(e){document.documentElement.classList.add('dark','density-compacta')}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -704,7 +704,7 @@ export function IntegracaoOperacionalPanel() {
         </div>
       )}
       {loadState === 'loading' && (
-        <p role="status" className="text-sm text-neutral-500">Carregando fluxo operacional…</p>
+        <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Carregando fluxo operacional…</p>
       )}
 
       {ready && (
@@ -741,7 +741,7 @@ export function IntegracaoOperacionalPanel() {
             <div className="mb-4 overflow-x-auto rounded-lg border border-neutral-200 dark:border-carbon-700">
               <table className="w-full min-w-[560px] text-left text-sm">
                 <thead>
-                  <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
+                  <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
                     <th className="px-3 py-2">Item com reserva</th>
                     <th className="px-3 py-2">Físico</th>
                     <th className="px-3 py-2">Reservado</th>
@@ -839,7 +839,7 @@ export function IntegracaoOperacionalPanel() {
                           </Pill>{' '}
                           <Pill>{FLOW_STAGE_LABELS[stage]}</Pill>
                         </p>
-                        <p className="break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                        <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                           Atividade: {task?.title ?? '—'}
                           {task ? ` (${task.status.replace('_', ' ')})` : ''}
                           {' · '}registrada por {names.member(need.created_by)}
@@ -853,7 +853,7 @@ export function IntegracaoOperacionalPanel() {
                           {progress.fulfilled + progress.reservedActive}
                         </span>
                         /{need.quantity_needed} {need.unit}
-                        <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                        <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                           atendido {progress.fulfilled} · reservado {progress.reservedActive}
                           {' · '}em compra {progress.onOrder} · falta {progress.shortage}
                         </span>
@@ -865,7 +865,7 @@ export function IntegracaoOperacionalPanel() {
                       <div className="h-full bg-calango" style={{ width: `${pct}%` }} />
                     </div>
                     {item && balances && (
-                      <p className="mt-2 break-words text-xs text-neutral-500 dark:text-neutral-400">
+                      <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
                         {item.name} ({item.location}): físico {balances.physical}
                         {' · '}reservado {balances.reserved}
                         {' · '}<strong>disponível {balances.available}</strong> {item.unit}
@@ -881,7 +881,7 @@ export function IntegracaoOperacionalPanel() {
                           && (canManageTasks
                             || (currentUser && task.assignee_ids.includes(currentUser.id))) && (
                           <button type="button"
-                            className="ml-2 inline-flex min-h-10 items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
+                            className="ml-2 inline-flex min-h-10 items-center rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white"
                             disabled={busy !== null}
                             onClick={() => void releaseTask(need)}>
                             Revisar e liberar atividade
@@ -947,7 +947,7 @@ export function IntegracaoOperacionalPanel() {
                                 {' · '}{purchase.quantity_requested ?? '—'} {purchase.unit ?? need.unit}
                                 {' · '}{fmtMoney(purchase.estimated_value)}
                                 {purchase.supplier_name ? ` · ${purchase.supplier_name}` : ''}
-                                <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                                <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                                   Recebido {pProgress.received}
                                   {pProgress.remaining !== null
                                     ? ` · falta ${pProgress.remaining}` : ''}
@@ -969,7 +969,7 @@ export function IntegracaoOperacionalPanel() {
                                   || purchase.status === 'em_cotacao') && (
                                 <>
                                   <button type="button"
-                                    className="inline-flex min-h-10 items-center rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                                    className="inline-flex min-h-10 items-center rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white"
                                     disabled={busy !== null}
                                     onClick={() => void decidePurchase(purchase, 'aprovada')}>
                                     Aprovar
@@ -1011,7 +1011,7 @@ export function IntegracaoOperacionalPanel() {
                     )}
 
                     {receipts.length > 0 && (
-                      <p className="mt-2 break-words text-xs text-neutral-500 dark:text-neutral-400">
+                      <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
                         Recebimentos: {receipts.map((receipt) => {
                           const recItem = data.inventory_items.find(
                             (i) => i.id === receipt.item_id);
@@ -1058,14 +1058,14 @@ export function IntegracaoOperacionalPanel() {
 
                     {events.length > 0 && (
                       <details className="mt-2 text-sm">
-                        <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                        <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                           Histórico do fluxo ({events.length})
                         </summary>
                         <ul className="mt-1.5 space-y-1">
                           {events.map((event) => (
                             <li key={event.id} className="break-words text-xs leading-relaxed">
                               {event.detail}{' '}
-                              <span className="text-neutral-400">
+                              <span className="text-neutral-600 dark:text-neutral-400">
                                 — {names.member(event.actor_id)}, {fmtDateTime(event.created_at)}
                               </span>
                             </li>
@@ -1165,7 +1165,7 @@ export function IntegracaoOperacionalPanel() {
                   value={form.quantity}
                   onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
               </Field>
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
                 Reserva não baixa o físico: ela separa do disponível para esta
                 atividade até a retirada ou a liberação.
               </p>
@@ -1194,7 +1194,7 @@ export function IntegracaoOperacionalPanel() {
                 <input className={inputCls} value={form.supplier_name}
                   onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />
               </Field>
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
                 Ao aprovar, o valor estimado vira despesa prevista no financeiro
                 automaticamente (um lançamento por compra).
               </p>
@@ -1208,7 +1208,7 @@ export function IntegracaoOperacionalPanel() {
                   value={form.actual_value}
                   onChange={(e) => setForm({ ...form, actual_value: e.target.value })} />
               </Field>
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
                 O lançamento previsto vira realizado por este valor
                 (estimado: {fmtMoney(modalPurchase.estimated_value)}).
                 Depois é o recebimento, que pode ser parcial.
@@ -1252,7 +1252,7 @@ export function IntegracaoOperacionalPanel() {
                 <input className={inputCls} value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })} />
               </Field>
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
                 Recebimento parcial mantém a compra aberta. O que entra é
                 reservado automaticamente para a necessidade, até a falta dela.
               </p>
@@ -1266,7 +1266,7 @@ export function IntegracaoOperacionalPanel() {
                   value={form.quantity}
                   onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
               </Field>
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
                 Restam {modalReservation.quantity - modalReservation.consumed_quantity} nesta
                 reserva. A retirada baixa o saldo físico e atende a necessidade.
               </p>

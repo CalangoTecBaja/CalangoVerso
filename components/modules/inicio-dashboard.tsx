@@ -3,18 +3,22 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  ArrowDown, ArrowUp, BellRing, CalendarDays, Eye, EyeOff, Flag, History,
-  LayoutDashboard, Megaphone, Pin, Radar, RotateCcw, SlidersHorizontal,
-  Trophy, Wallet,
+  ArrowDown, ArrowUp, BellRing, Bookmark, CalendarDays, Check, Eye, EyeOff,
+  Flag, History, LayoutDashboard, Megaphone, Pencil, Pin, Plus, Radar,
+  RotateCcw, SlidersHorizontal, Star, Trash2, Trophy, Wallet, X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  agenda, availableWidgets, defaultPrefs, financeSummary, greetingContext,
-  indicators, moveWidget, nextMilestone, parsePrefs, prefsStorageKey,
-  presetForRoles, radar, recentActivity, toggleWidget, visibleWidgets,
-  WIDGET_DESCRIPTIONS, WIDGET_LABELS,
-  type DashboardInput, type DashboardPrefs, type DashboardWidgetId, type Indicator,
+  agenda, applyView, availableWidgets, createView, deleteView,
+  emptyDashboardState, financeSummary, greetingContext, indicators,
+  isActiveViewModified, MAX_DASHBOARD_VIEWS, moveWidget, nextMilestone,
+  parseDashboardState, prefsStorageKey, presetForRoles, radar, recentActivity,
+  renameView, resolveInitialState, restorePreset, setDefaultView, toggleWidget,
+  viewSummary, visibleWidgets, WIDGET_DESCRIPTIONS, WIDGET_LABELS,
+  type DashboardInput, type DashboardPrefs, type DashboardState,
+  type DashboardWidgetId, type Indicator,
 } from '@/lib/dashboard';
+import { readPref, writePref } from '@/lib/preferences';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { resolveLegacyHref } from '@/lib/nav';
 import { can } from '@/lib/permissions';
@@ -22,14 +26,16 @@ import { subsystemColor } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Permission } from '@/lib/types';
 import { AskCaliButton } from '../cali/cali-shared';
-import { btnGhost, btnPrimary, cardCls, PageHeader } from '../ui';
+import { DensityControl } from '../preferences';
+import { btnGhost, btnPrimary, cardCls, inputCls, PageHeader } from '../ui';
 import { Pill, SubsystemDot } from './shared';
 
-// Dashboard inteligente do Início (spec §§13–14). Toda a derivação vive em
-// lib/dashboard.ts (funções puras testadas em scripts/test-dashboard.mjs);
-// aqui só apresentação + personalização. Widget sem permissão não existe
-// na tela nem no painel de personalização — personalizar nunca concede
-// acesso, só reordena/oculta o que a pessoa já pode ver.
+// Dashboard inteligente do Início (spec §§13–14 + P3 visões/densidade).
+// Toda a derivação vive em lib/dashboard.ts (funções puras testadas em
+// scripts/test-dashboard.mjs e scripts/test-personalizacao.mjs); aqui só
+// apresentação + personalização. Widget sem permissão não existe na tela
+// nem no painel — personalizar nunca concede acesso, só reordena/oculta o
+// que a pessoa já pode ver, inclusive ao aplicar uma visão salva antiga.
 
 const WIDGET_ICONS: Record<DashboardWidgetId, ReactNode> = {
   indicadores: <LayoutDashboard size={17} aria-hidden />,
@@ -55,7 +61,7 @@ function WidgetShell({
   return (
     <section
       aria-label={WIDGET_LABELS[id]}
-      className={`${cardCls} p-4 ${wide ? 'lg:col-span-2' : ''}`}
+      className={`${cardCls} density-card ${wide ? 'lg:col-span-2' : ''}`}
     >
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -64,7 +70,7 @@ function WidgetShell({
             {WIDGET_LABELS[id]}
           </h2>
           {subtitle && (
-            <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">{subtitle}</p>
+            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">{subtitle}</p>
           )}
         </div>
         {href && (
@@ -79,7 +85,7 @@ function WidgetShell({
 }
 
 function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-neutral-500 dark:text-neutral-400">{children}</p>;
+  return <p className="text-sm text-neutral-600 dark:text-neutral-400">{children}</p>;
 }
 
 function IndicatorCard({ indicator }: { indicator: Indicator }) {
@@ -92,16 +98,16 @@ function IndicatorCard({ indicator }: { indicator: Indicator }) {
   return (
     <Link
       href={resolveLegacyHref(indicator.href)}
-      className="block rounded-lg border border-neutral-200 px-3 py-2.5 transition hover:border-calango-dark dark:border-carbon-700 dark:hover:border-calango"
+      className="density-indicator block rounded-lg border border-neutral-200 px-3 transition hover:border-calango-dark dark:border-carbon-700 dark:hover:border-calango"
       aria-label={`${indicator.label}: ${indicator.value}. ${indicator.hint}`}
     >
-      <span className="block text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+      <span className="block text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
         {indicator.label}
       </span>
       <span className={`mt-0.5 block font-display text-3xl font-bold leading-none ${toneCls}`}>
         {indicator.value}
       </span>
-      <span className="mt-1 line-clamp-2 block text-xs text-neutral-500 dark:text-neutral-400">
+      <span className="mt-1 line-clamp-2 block text-xs text-neutral-600 dark:text-neutral-400">
         {indicator.hint}
       </span>
     </Link>
@@ -115,7 +121,12 @@ export function DashboardModule() {
   } = useHub();
   const [now] = useState(() => Date.now());
   const [customizing, setCustomizing] = useState(false);
-  const [prefs, setPrefs] = useState<DashboardPrefs | null>(null);
+  const [dashState, setDashState] = useState<DashboardState | null>(null);
+  const [newViewName, setNewViewName] = useState('');
+  const [viewError, setViewError] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const preset = useMemo(
     () => presetForRoles(currentUser?.roles ?? []),
@@ -127,24 +138,30 @@ export function DashboardModule() {
   );
   const availableKey = available.join(',');
 
-  // Preferências individuais (ordem/ocultos) por usuário neste navegador.
-  // Sem dado da equipe: só ids de widget. Falha de localStorage (modo
-  // privado) mantém a personalização só nesta sessão.
+  // Personalização por usuário neste navegador (ordem/ocultos + visões
+  // nomeadas; lib/preferences.ts). Sem dado da equipe: só ids de widget e
+  // nomes de visão. Falha de localStorage (modo privado) mantém tudo só
+  // nesta sessão. Ao abrir, a visão padrão (se houver) é aplicada já
+  // normalizada contra as permissões atuais.
   useEffect(() => {
     if (!currentUser) return;
-    let saved: string | null = null;
-    try {
-      saved = window.localStorage.getItem(prefsStorageKey(currentUser.id));
-    } catch { /* sem localStorage: usa o preset */ }
-    setPrefs(parsePrefs(saved, availableKey.split(',').filter(Boolean) as DashboardWidgetId[]));
+    const availableNow = availableKey.split(',').filter(Boolean) as DashboardWidgetId[];
+    const resolved = resolveInitialState(
+      parseDashboardState(readPref(prefsStorageKey(currentUser.id)), availableNow),
+      availableNow,
+    );
+    setDashState(resolved);
+    writePref(prefsStorageKey(currentUser.id), JSON.stringify(resolved));
   }, [currentUser?.id, availableKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const saveState = (next: DashboardState) => {
+    setDashState(next);
+    if (currentUser) {
+      writePref(prefsStorageKey(currentUser.id), JSON.stringify(next));
+    }
+  };
   const savePrefs = (next: DashboardPrefs) => {
-    setPrefs(next);
-    if (!currentUser) return;
-    try {
-      window.localStorage.setItem(prefsStorageKey(currentUser.id), JSON.stringify(next));
-    } catch { /* personalização vale só nesta sessão */ }
+    if (dashState) saveState({ ...dashState, current: next });
   };
 
   const input: DashboardInput | null = currentUser ? {
@@ -175,7 +192,12 @@ export function DashboardModule() {
   }, [data, currentUser, mode, pendingRegistrations, selectedSeasonId, selectedPrototypeId, now]);
 
   if (!currentUser || !input || !derived) return null;
-  const effectivePrefs = prefs ?? defaultPrefs(available);
+  const effectiveState = dashState ?? emptyDashboardState(available);
+  const effectivePrefs = effectiveState.current;
+  const activeView = effectiveState.views.find(
+    (view) => view.id === effectiveState.activeViewId,
+  ) ?? null;
+  const activeViewModified = isActiveViewModified(effectiveState, available);
   const visible = visibleWidgets(effectivePrefs)
     .filter((id) => available.includes(id));
   const { greeting } = derived;
@@ -198,7 +220,7 @@ export function DashboardModule() {
             </div>
             {institutional.length > 0 && (
               <>
-                <p className="mb-2 mt-4 text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+                <p className="mb-2 mt-4 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                   Equipe (institucional)
                 </p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -217,7 +239,7 @@ export function DashboardModule() {
           return (
             <WidgetShell id={id}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <Flag size={18} className="text-neutral-400" aria-hidden />
+                <Flag size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden />
                 <p className="text-sm text-neutral-600 dark:text-neutral-300">
                   Nenhum marco ou competição cadastrado — sem registro, sem contagem inventada.
                 </p>
@@ -254,7 +276,7 @@ export function DashboardModule() {
                       : <><Trophy size={11} aria-hidden /> Próxima competição</>}
                   </Pill>
                   {mode === 'demo' && <Pill>[DEMO]</Pill>}
-                  <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                  <span className="text-xs text-neutral-600 dark:text-neutral-400">
                     {fmtDate(milestone.at)}{milestone.detail ? ` · ${milestone.detail}` : ''}
                   </span>
                 </p>
@@ -279,12 +301,12 @@ export function DashboardModule() {
                         }}
                       />
                     </div>
-                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                       {milestone.progress.done}/{milestone.progress.total} {milestone.progress.label}
                     </p>
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                     Sem progresso relacionado calculável: nenhum projeto, checklist ou
                     vínculo cadastrado liga registros a este {milestone.kind === 'marco' ? 'marco' : 'competição'}.
                   </p>
@@ -316,7 +338,7 @@ export function DashboardModule() {
                         <span className="truncate">{sub.name}</span>
                         {sub.mine && <Pill tone="yellow">seu</Pill>}
                       </Link>
-                      <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">
+                      <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">
                         {canSeeDirectory && `${sub.members} membro(s)`}
                         {canSeeTasks && `${canSeeDirectory ? ' · ' : ''}${sub.done}/${sub.total} concluída(s)`}
                         {canSeeTasks && sub.overdue > 0 && ` · ${sub.overdue} em atraso`}
@@ -350,7 +372,7 @@ export function DashboardModule() {
               <div className={`grid gap-4 md:grid-cols-2 ${subsystems.length ? 'mt-4 border-t border-neutral-100 pt-4 dark:border-carbon-800' : ''}`}>
                 {sections.map((section) => (
                   <div key={section.id}>
-                    <h3 className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+                    <h3 className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                       {section.label}
                       <Link href={section.href} className="font-bold normal-case tracking-normal text-yellow-800 hover:underline dark:text-calango">
                         Abrir
@@ -359,7 +381,7 @@ export function DashboardModule() {
                     {section.items.length === 0 ? (
                       <EmptyLine>{section.emptyText}</EmptyLine>
                     ) : (
-                      <ul className="space-y-1.5">
+                      <ul className="density-list">
                         {section.items.map((item) => (
                           <li key={item.id} className="flex items-start gap-2 text-sm">
                             {item.subsystemId !== undefined && (
@@ -370,7 +392,7 @@ export function DashboardModule() {
                                 {item.title}
                               </Link>
                               {item.detail && (
-                                <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400" title={item.detail}>
+                                <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400" title={item.detail}>
                                   {item.detail}
                                 </span>
                               )}
@@ -403,7 +425,7 @@ export function DashboardModule() {
             {upcoming.length === 0 ? (
               <EmptyLine>Nenhum evento, prazo, lembrete ou competição próximo registrado.</EmptyLine>
             ) : (
-              <ul className="space-y-2">
+              <ul className="density-list">
                 {upcoming.map((item) => (
                   <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
                     <span className="flex min-w-0 items-start gap-2">
@@ -416,13 +438,13 @@ export function DashboardModule() {
                           {item.title}
                         </Link>
                         {item.detail && (
-                          <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400">
+                          <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400">
                             {item.detail}{item.overdue ? ' · vencido' : ''}
                           </span>
                         )}
                       </span>
                     </span>
-                    <span className="shrink-0 text-xs font-semibold text-neutral-500 dark:text-neutral-400">
+                    <span className="shrink-0 text-xs font-semibold text-neutral-600 dark:text-neutral-400">
                       {fmtDateTime(item.at)}
                     </span>
                   </li>
@@ -431,10 +453,10 @@ export function DashboardModule() {
             )}
             {announcements.length > 0 && (
               <div className="mt-4 border-t border-neutral-100 pt-3 dark:border-carbon-800">
-                <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+                <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                   <Megaphone size={13} aria-hidden /> Comunicados fixados e recentes
                 </h3>
-                <ul className="space-y-1.5">
+                <ul className="density-list">
                   {announcements.map((announcement) => (
                     <li key={announcement.id} className="flex items-start justify-between gap-3 text-sm">
                       <span className="flex min-w-0 items-start gap-1.5">
@@ -446,13 +468,13 @@ export function DashboardModule() {
                             {announcement.title}
                           </Link>
                           {announcement.detail && (
-                            <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400">
+                            <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400">
                               {announcement.detail}
                             </span>
                           )}
                         </span>
                       </span>
-                      <span className="shrink-0 text-xs text-neutral-400">{fmtDate(announcement.at)}</span>
+                      <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">{fmtDate(announcement.at)}</span>
                     </li>
                   ))}
                 </ul>
@@ -470,7 +492,7 @@ export function DashboardModule() {
             {derived.activity.length === 0 ? (
               <EmptyLine>Nenhuma atividade registrada ainda nos módulos que você pode ver.</EmptyLine>
             ) : (
-              <ul className="space-y-2">
+              <ul className="density-list">
                 {derived.activity.map((item) => (
                   <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
                     <span className="min-w-0">
@@ -479,12 +501,12 @@ export function DashboardModule() {
                         {item.title}
                       </Link>
                       {item.detail && (
-                        <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400" title={item.detail}>
+                        <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400" title={item.detail}>
                           {item.detail}
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 text-xs text-neutral-400">{fmtDateTime(item.at)}</span>
+                    <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">{fmtDateTime(item.at)}</span>
                   </li>
                 ))}
               </ul>
@@ -511,8 +533,8 @@ export function DashboardModule() {
                       fmtMoney(finance.previstosNet),
                     ],
                   ].map(([label, value]) => (
-                    <div key={label} className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
-                      <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+                    <div key={label} className="density-indicator rounded-lg border border-neutral-200 px-3 dark:border-carbon-700">
+                      <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                         {label}
                       </dt>
                       <dd className="mt-0.5 font-display text-2xl font-bold leading-none text-neutral-900 dark:text-neutral-50">
@@ -521,7 +543,7 @@ export function DashboardModule() {
                     </div>
                   ))}
                 </dl>
-                <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                   Saldo só de lançamentos realizados; previstos não entram no saldo.
                   {finance.nextDue && (
                     <> Próxima despesa prevista: {finance.nextDue.description} —{' '}
@@ -551,6 +573,12 @@ export function DashboardModule() {
               contextLabel="Dashboard"
               question="O que está atrasado ou bloqueado na equipe?"
             />
+            {activeView && (
+              <Pill tone={activeViewModified ? 'yellow' : 'neutral'}>
+                <Bookmark size={11} aria-hidden /> Visão: {activeView.name}
+                {activeViewModified ? ' (alterada)' : ''}
+              </Pill>
+            )}
             <button
               type="button"
               className={customizing ? btnPrimary : btnGhost}
@@ -566,7 +594,7 @@ export function DashboardModule() {
       {/* Bloco A — saudação compacta. Mascote oficial inteiro: proporção
           real do arquivo (714×1321) com object-contain, sem corte de
           cabeça/corpo e sem ocupar a tela. */}
-      <div className={`${cardCls} mb-4 flex items-center gap-3 px-4 py-3 sm:gap-4`}>
+      <div className={`${cardCls} density-card mb-4 flex items-center gap-3 sm:gap-4`}>
         <Image
           src="/mascote-calangotec.png"
           alt="Mascote da CalangoTec"
@@ -579,7 +607,7 @@ export function DashboardModule() {
           <p className="font-display text-xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50 sm:text-2xl">
             {greeting.greeting}, {greeting.firstName}. Bora acelerar?
           </p>
-          <p className="mt-0.5 text-sm text-neutral-500 dark:text-neutral-400">
+          <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
             {greeting.roleLabels.join(' · ')}
             {greeting.season && <> · {greeting.season.name} ({greeting.season.year})</>}
             {greeting.prototype && (
@@ -604,8 +632,8 @@ export function DashboardModule() {
                 key={shortcut.href}
                 href={shortcut.href}
                 className={index === 0
-                  ? 'inline-flex items-center rounded-lg bg-calango px-3 py-1.5 text-xs font-bold text-black transition hover:bg-calango-light'
-                  : 'inline-flex items-center rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'}
+                  ? 'density-target inline-flex items-center rounded-lg bg-calango px-3 py-1.5 text-xs font-bold text-black transition hover:bg-calango-light'
+                  : 'density-target inline-flex items-center rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'}
               >
                 {shortcut.label}
               </Link>
@@ -617,46 +645,293 @@ export function DashboardModule() {
       {customizing && (
         <section
           aria-label="Personalizar dashboard"
-          className={`${cardCls} mb-4 border-calango/50 p-4`}
+          className={`${cardCls} density-card mb-4 border-calango/50`}
         >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
               <h2 className="font-display text-lg font-bold uppercase tracking-wide">
-                Personalizar widgets
+                Personalizar dashboard
               </h2>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Preset {preset.label} · ordem e visibilidade salvas só para você,
-                neste navegador. Ocultar não muda permissão nenhuma.
+              <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Preset {preset.label} · visões, ordem e visibilidade salvas só
+                para você, neste navegador. Personalizar nunca muda permissão:
+                widget sem acesso não aparece, nem ao aplicar visão antiga.
               </p>
             </div>
             <button
               type="button"
               className={btnGhost}
               onClick={() => {
-                savePrefs(defaultPrefs(available));
-                toast(`Layout padrão do preset ${preset.label} restaurado.`);
+                saveState(restorePreset(effectiveState, available));
+                toast(`Preset ${preset.label} restaurado. Suas visões salvas continuam aí.`);
               }}
             >
-              <RotateCcw size={15} aria-hidden /> Restaurar padrão
+              <RotateCcw size={15} aria-hidden /> Restaurar preset {preset.label}
             </button>
           </div>
+
+          {/* Visões nomeadas */}
+          <h3 className="mb-2 mt-5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+            <Bookmark size={13} aria-hidden /> Minhas visões
+            {effectiveState.views.length > 0 && (
+              <span className="font-semibold normal-case tracking-normal">
+                ({effectiveState.views.length}/{MAX_DASHBOARD_VIEWS})
+              </span>
+            )}
+          </h3>
+          {effectiveState.views.length === 0 ? (
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              Nenhuma visão salva ainda. Ajuste os widgets abaixo e salve a
+              configuração atual com um nome — ex.: “Dia de competição”.
+            </p>
+          ) : (
+            <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
+              {effectiveState.views.map((view) => {
+                const summary = viewSummary(view, available);
+                const isActive = view.id === effectiveState.activeViewId;
+                const isDefault = view.id === effectiveState.defaultViewId;
+                return (
+                  <li key={view.id} className="density-row flex flex-wrap items-center gap-2">
+                    <span className="min-w-48 flex-1">
+                      {renamingId === view.id ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            className={`${inputCls} max-w-56`}
+                            value={renameDraft}
+                            maxLength={40}
+                            aria-label={`Novo nome da visão ${view.name}`}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                const result = renameView(effectiveState, view.id, renameDraft);
+                                if (result.ok) {
+                                  saveState(result.state);
+                                  setRenamingId(null);
+                                  setViewError(null);
+                                  toast('Visão renomeada.');
+                                } else setViewError(result.error);
+                              }
+                              if (e.key === 'Escape') setRenamingId(null);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className={btnPrimary}
+                            onClick={() => {
+                              const result = renameView(effectiveState, view.id, renameDraft);
+                              if (result.ok) {
+                                saveState(result.state);
+                                setRenamingId(null);
+                                setViewError(null);
+                                toast('Visão renomeada.');
+                              } else setViewError(result.error);
+                            }}
+                          >
+                            <Check size={15} aria-hidden /> Salvar nome
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            onClick={() => setRenamingId(null)}
+                          >
+                            <X size={15} aria-hidden /> Cancelar
+                          </button>
+                        </span>
+                      ) : (
+                        <>
+                          <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                            {view.name}
+                            {isDefault && (
+                              <Pill tone="yellow">
+                                <Star size={11} aria-hidden /> padrão ao abrir
+                              </Pill>
+                            )}
+                            {isActive && (
+                              <Pill tone={activeViewModified ? 'yellow' : 'green'}>
+                                {activeViewModified ? 'em uso, alterada' : 'em uso'}
+                              </Pill>
+                            )}
+                          </span>
+                          <span className="block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            {summary.visible} widget(s) visível(is)
+                            {summary.hidden > 0 && ` · ${summary.hidden} oculto(s)`}
+                            {summary.unavailable > 0
+                              && ` · ${summary.unavailable} sem permissão agora (não aparece ao aplicar)`}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    {renamingId !== view.id && (
+                      confirmDeleteId === view.id ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-red-700 dark:text-red-300">
+                            Excluir “{view.name}”?
+                          </span>
+                          <button
+                            type="button"
+                            className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+                            onClick={() => {
+                              saveState(deleteView(effectiveState, view.id));
+                              setConfirmDeleteId(null);
+                              toast(`Visão “${view.name}” excluída.`);
+                            }}
+                          >
+                            <Trash2 size={14} aria-hidden /> Excluir
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancelar
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            className={isActive && !activeViewModified ? btnGhost : btnPrimary}
+                            aria-label={`Aplicar visão ${view.name}`}
+                            onClick={() => {
+                              saveState(applyView(effectiveState, view.id, available));
+                              setViewError(null);
+                              toast(`Visão “${view.name}” aplicada.`);
+                            }}
+                          >
+                            <Check size={15} aria-hidden /> Aplicar
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            aria-pressed={isDefault}
+                            aria-label={isDefault
+                              ? `Deixar de abrir na visão ${view.name}`
+                              : `Abrir sempre na visão ${view.name}`}
+                            onClick={() => {
+                              saveState(setDefaultView(
+                                effectiveState, isDefault ? null : view.id,
+                              ));
+                              toast(isDefault
+                                ? 'Visão padrão removida: o dashboard abre na última configuração usada.'
+                                : `O dashboard vai abrir na visão “${view.name}”.`);
+                            }}
+                          >
+                            <Star
+                              size={15}
+                              aria-hidden
+                              fill={isDefault ? 'currentColor' : 'none'}
+                            />
+                            {isDefault ? 'Padrão' : 'Tornar padrão'}
+                          </button>
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            aria-label={`Renomear visão ${view.name}`}
+                            onClick={() => {
+                              setRenamingId(view.id);
+                              setRenameDraft(view.name);
+                              setConfirmDeleteId(null);
+                              setViewError(null);
+                            }}
+                          >
+                            <Pencil size={15} aria-hidden /> Renomear
+                          </button>
+                          <button
+                            type="button"
+                            className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-red-600 transition hover:border-red-500 dark:border-carbon-700 dark:text-red-400"
+                            aria-label={`Excluir visão ${view.name}`}
+                            onClick={() => {
+                              setConfirmDeleteId(view.id);
+                              setRenamingId(null);
+                            }}
+                          >
+                            <Trash2 size={15} aria-hidden /> Excluir
+                          </button>
+                        </span>
+                      )
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor="nova-visao-nome">
+              Nome da nova visão
+            </label>
+            <input
+              id="nova-visao-nome"
+              className={`${inputCls} max-w-64`}
+              value={newViewName}
+              maxLength={40}
+              placeholder="Nome da visão (ex.: Dia de competição)"
+              onChange={(e) => { setNewViewName(e.target.value); setViewError(null); }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') document.getElementById('salvar-visao')?.click();
+              }}
+            />
+            <button
+              id="salvar-visao"
+              type="button"
+              className={btnPrimary}
+              disabled={!newViewName.trim()}
+              onClick={() => {
+                const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+                  ? crypto.randomUUID()
+                  : `visao-${Date.now().toString(36)}`;
+                const result = createView(effectiveState, newViewName, id);
+                if (result.ok) {
+                  saveState(result.state);
+                  setNewViewName('');
+                  setViewError(null);
+                  toast('Visão salva com a configuração atual.');
+                } else setViewError(result.error);
+              }}
+            >
+              <Plus size={15} aria-hidden /> Salvar configuração atual como visão
+            </button>
+            {activeView && activeViewModified && (
+              <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                Você alterou a visão “{activeView.name}” — salve como nova visão
+                para guardar esta configuração, ou aplique a visão de novo para
+                descartar as alterações.
+              </span>
+            )}
+          </div>
+          {viewError && (
+            <p role="alert" className="mt-2 text-sm font-semibold text-red-700 dark:text-red-300">
+              {viewError}
+            </p>
+          )}
+
+          {/* Densidade global */}
+          <h3 className="mb-2 mt-5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+            Densidade
+          </h3>
+          <DensityControl idPrefix="dashboard-densidade" />
+
+          {/* Widgets */}
+          <h3 className="mb-1 mt-5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+            Widgets (ordem e visibilidade)
+          </h3>
           <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
             {effectivePrefs.order.filter((id) => available.includes(id)).map((id) => {
               const hidden = effectivePrefs.hidden.includes(id);
               const visibleIndex = visible.indexOf(id);
               return (
-                <li key={id} className="flex flex-wrap items-center gap-2 py-2">
+                <li key={id} className="density-row flex flex-wrap items-center gap-2">
                   <span className="min-w-48 flex-1">
-                    <span className={`block text-sm font-semibold ${hidden ? 'text-neutral-400 line-through' : ''}`}>
+                    <span className={`block text-sm font-semibold ${hidden ? 'text-neutral-600 line-through dark:text-neutral-400' : ''}`}>
                       {WIDGET_LABELS[id]}
                     </span>
-                    <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                       {WIDGET_DESCRIPTIONS[id]}
                     </span>
                   </span>
                   <button
                     type="button"
-                    className="rounded-lg border border-neutral-300 p-1.5 disabled:opacity-40 dark:border-carbon-700"
+                    className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 disabled:opacity-40 dark:border-carbon-700"
                     aria-label={`Mover ${WIDGET_LABELS[id]} para cima`}
                     disabled={hidden || visibleIndex <= 0}
                     onClick={() => savePrefs(moveWidget(effectivePrefs, id, -1))}
@@ -665,7 +940,7 @@ export function DashboardModule() {
                   </button>
                   <button
                     type="button"
-                    className="rounded-lg border border-neutral-300 p-1.5 disabled:opacity-40 dark:border-carbon-700"
+                    className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 disabled:opacity-40 dark:border-carbon-700"
                     aria-label={`Mover ${WIDGET_LABELS[id]} para baixo`}
                     disabled={hidden || visibleIndex < 0 || visibleIndex >= visible.length - 1}
                     onClick={() => savePrefs(moveWidget(effectivePrefs, id, 1))}
@@ -674,7 +949,7 @@ export function DashboardModule() {
                   </button>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-bold dark:border-carbon-700"
+                    className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-bold dark:border-carbon-700"
                     aria-pressed={!hidden}
                     aria-label={`${hidden ? 'Mostrar' : 'Ocultar'} ${WIDGET_LABELS[id]}`}
                     onClick={() => savePrefs(toggleWidget(effectivePrefs, id))}
@@ -691,20 +966,20 @@ export function DashboardModule() {
       )}
 
       {visible.length === 0 ? (
-        <div className={`${cardCls} flex flex-wrap items-center gap-3 p-4`}>
+        <div className={`${cardCls} density-card flex flex-wrap items-center gap-3`}>
           <p className="text-sm text-neutral-600 dark:text-neutral-300">
             Todos os widgets estão ocultos na sua personalização.
           </p>
           <button
             type="button"
             className={btnPrimary}
-            onClick={() => savePrefs(defaultPrefs(available))}
+            onClick={() => saveState(restorePreset(effectiveState, available))}
           >
-            <RotateCcw size={15} aria-hidden /> Restaurar padrão {preset.label}
+            <RotateCcw size={15} aria-hidden /> Restaurar preset {preset.label}
           </button>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="density-gap grid lg:grid-cols-2">
           {visible.map((id) => <div key={id} className="contents">{renderWidget(id)}</div>)}
         </div>
       )}

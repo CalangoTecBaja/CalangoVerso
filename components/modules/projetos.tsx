@@ -75,7 +75,7 @@ function ConfirmModal({ open, title, body, confirmLabel, onCancel, onConfirm }: 
         <button type="button" className={btnGhost} onClick={onCancel}>Cancelar</button>
         <button
           type="button"
-          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500"
+          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
           onClick={onConfirm}
         >
           <Trash2 size={15} /> {confirmLabel}
@@ -371,7 +371,7 @@ function TaskDetailModal({ task, actions, onClose }: {
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
           {meta.map(([label, value]) => (
             <div key={label}>
-              <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-400">{label}</dt>
+              <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">{label}</dt>
               <dd className="mt-0.5">{value}</dd>
             </div>
           ))}
@@ -412,7 +412,7 @@ function TaskDetailModal({ task, actions, onClose }: {
               )}
               {task.status !== 'concluido' ? (
                 <button type="button"
-                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500"
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800"
                   onClick={() => void actions.moveTask(task, 'concluido')}>
                   <CheckCircle2 size={15} /> Concluir
                 </button>
@@ -436,7 +436,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             </button>
           )}
           {!editable && (
-            <p className="text-xs text-neutral-400">
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
               Você pode ver e comentar; editar/mover é de quem gerencia tarefas
               ou é responsável por esta.
             </p>
@@ -451,7 +451,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             </h4>
             {deps.total > 0 && (
               <>
-                <p className="mb-2 text-sm text-neutral-500 dark:text-neutral-400">
+                <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">
                   {deps.blocked
                     ? 'Bloqueada: só conclui quando todas as dependências estiverem concluídas.'
                     : 'Liberada: todas as dependências concluídas.'}
@@ -514,7 +514,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             </div>
           )}
           {checklist.length === 0
-            ? <p className="text-sm text-neutral-500">Nenhum item ainda.</p>
+            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum item ainda.</p>
             : (
               <ul className="space-y-1.5">
                 {checklist.map((item) => (
@@ -530,10 +530,10 @@ function TaskDetailModal({ task, actions, onClose }: {
                         checklistTogglePatch(item, currentUser?.id),
                       )}
                     />
-                    <span className={`min-w-0 flex-1 ${item.is_done ? 'text-neutral-400 line-through' : ''}`}>
+                    <span className={`min-w-0 flex-1 ${item.is_done ? 'text-neutral-600 dark:text-neutral-400 line-through' : ''}`}>
                       {item.title}
                       {item.is_done && item.done_by && (
-                        <span className="block text-xs text-neutral-400 no-underline">
+                        <span className="block text-xs text-neutral-600 dark:text-neutral-400 no-underline">
                           {names.member(item.done_by)} · {fmtDateTime(item.done_at)}
                         </span>
                       )}
@@ -565,7 +565,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             Evidências (links)
           </h4>
           {links.length === 0
-            ? <p className="text-sm text-neutral-500">Nenhum link ainda — foto, vídeo, planilha ou documento do teste.</p>
+            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum link ainda — foto, vídeo, planilha ou documento do teste.</p>
             : (
               <ul className="space-y-1.5 text-sm">
                 {links.map((link) => (
@@ -575,7 +575,7 @@ function TaskDetailModal({ task, actions, onClose }: {
                       <ExternalLink size={14} className="shrink-0" />
                       <span className="truncate">{link.label}</span>
                     </a>
-                    <span className="hidden shrink-0 text-xs text-neutral-400 sm:block">
+                    <span className="hidden shrink-0 text-xs text-neutral-600 dark:text-neutral-400 sm:block">
                       {names.member(link.created_by)} · {fmtDate(link.created_at)}
                     </span>
                     {editable && removeButton('task_links', link.id, `Remover link "${link.label}"`)}
@@ -604,12 +604,12 @@ function TaskDetailModal({ task, actions, onClose }: {
             Comentários ({comments.length})
           </h4>
           {comments.length === 0
-            ? <p className="text-sm text-neutral-500">Nenhum comentário ainda.</p>
+            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum comentário ainda.</p>
             : (
               <ul className="space-y-3">
                 {comments.map((comment) => (
                   <li key={comment.id} className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
-                    <p className="flex items-center justify-between gap-2 text-xs text-neutral-400">
+                    <p className="flex items-center justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                       <span>
                         <strong className="text-neutral-600 dark:text-neutral-300">
                           {names.member(comment.author_id)}
@@ -640,7 +640,7 @@ function TaskDetailModal({ task, actions, onClose }: {
               </div>
             </div>
           ) : (
-            <p className="mt-2 text-xs text-neutral-400">
+            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
               Comentar exige membro ativo com cargo.
             </p>
           )}
@@ -653,7 +653,7 @@ function TaskDetailModal({ task, actions, onClose }: {
           </h4>
           {history.length === 0
             ? (
-              <p className="text-sm text-neutral-500">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 Sem eventos registrados ainda. O histórico passa a registrar
                 mudanças a partir de agora (migration 0009) — criação e
                 conclusão acima vêm dos campos da tarefa, sem passado inventado.
@@ -663,7 +663,7 @@ function TaskDetailModal({ task, actions, onClose }: {
               <ul className="space-y-1.5 text-sm">
                 {history.map((event) => (
                   <li key={event.id} className="flex flex-wrap gap-x-2 text-neutral-600 dark:text-neutral-300">
-                    <span className="text-xs text-neutral-400">{fmtDateTime(event.created_at)}</span>
+                    <span className="text-xs text-neutral-600 dark:text-neutral-400">{fmtDateTime(event.created_at)}</span>
                     <span className="font-medium">{names.member(event.actor_id)}</span>
                     <span>{event.detail}</span>
                   </li>
@@ -843,7 +843,7 @@ function TaskFormModal({ request, actions, onClose }: {
             onChange={(e) => setForm({ ...form, is_milestone: e.target.checked })} />
           <span>
             <strong className="flex items-center gap-1"><Flag size={14} /> É um marco</strong>
-            <span className="text-neutral-500 dark:text-neutral-400">
+            <span className="text-neutral-600 dark:text-neutral-400">
               Marco tem data e, ao ser concluído, libera as tarefas que dependem dele.
               Entra na contagem regressiva do dashboard.
             </span>
@@ -851,10 +851,10 @@ function TaskFormModal({ request, actions, onClose }: {
         </label>
 
         <fieldset>
-          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
             Depende de (inclusive outro subsistema)
           </legend>
-          <p className="mb-2 text-xs text-neutral-400">
+          <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
             Abertas do mesmo projeto/subsistema primeiro. Enquanto a dependência
             não estiver concluída, esta tarefa fica <strong>bloqueada</strong>.
           </p>
@@ -888,7 +888,7 @@ function TaskFormModal({ request, actions, onClose }: {
               );
             })}
             {candidates.length === 0 && (
-              <span className="text-sm text-neutral-400">
+              <span className="text-sm text-neutral-600 dark:text-neutral-400">
                 Nenhuma tarefa encontrada{depQuery ? ' para essa busca' : ''}.
               </span>
             )}
@@ -896,7 +896,7 @@ function TaskFormModal({ request, actions, onClose }: {
         </fieldset>
 
         <fieldset>
-          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
             Responsáveis
           </legend>
           {currentUser && !form.assignee_ids.includes(currentUser.id) && (
@@ -933,7 +933,7 @@ function TaskFormModal({ request, actions, onClose }: {
               );
             })}
             {memberOptions.length === 0 && (
-              <span className="text-sm text-neutral-400">Nenhum membro encontrado.</span>
+              <span className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum membro encontrado.</span>
             )}
           </div>
         </fieldset>
@@ -1067,7 +1067,7 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
               onChange={(e) => setForm({ ...form, ends_at: e.target.value })} />
           </Field>
         </div>
-        <p className="text-xs text-neutral-400">
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">
           Progresso e status (Planejado/Em andamento/Concluído) são derivados
           das tarefas do projeto. Só <strong>Pausado</strong> e{' '}
           <strong>Arquivado</strong> são decisões manuais.
@@ -1142,7 +1142,7 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
             </button>
             {menuOpen && (
               <div className="absolute right-0 z-30 mt-1 w-52 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
-                <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-widest text-neutral-400">
+                <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                   Mover para
                 </p>
                 {TASK_COLUMNS.filter((s) => s !== task.status).map((s) => (
@@ -1180,7 +1180,7 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
           canManage={actions.canManageTasks}
           onSelfAssign={(t) => void actions.selfAssign(t)} />
       </div>
-      <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+      <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
         {task.assignee_ids.map((id) => names.member(id)).join(', ') || 'Sem responsável'}
         {task.due_at ? ` · ${fmtDate(task.due_at)}` : ''}
         {task.project_id ? ` · ${names.project(task.project_id)}` : ''}
@@ -1582,7 +1582,7 @@ export function ProjetosModule() {
                     {p.name}
                   </Link>
                 </p>
-                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
                   <Pill tone={derived.status === 'Concluído' ? 'green'
                     : derived.manual ? 'neutral' : 'yellow'}>
                     {derived.status}{derived.manual ? ' (manual)' : ''}
@@ -1595,7 +1595,7 @@ export function ProjetosModule() {
                   <div className="h-full bg-calango" style={{ width: `${progress.ratio * 100}%` }} />
                 </div>
                 {deadline && (
-                  <p className="mt-1.5 text-xs text-neutral-400">
+                  <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
                     {deadline.kind === 'marco' ? 'Próximo marco' : 'Prazo'}: {deadline.title} · {fmtDate(deadline.at)}
                   </p>
                 )}
@@ -1696,7 +1696,7 @@ export function ProjetosModule() {
                     </div>
                     {actions.canManageTasks && (
                       <button type="button"
-                        className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-neutral-300 px-3 py-2 text-sm font-bold text-neutral-500 transition hover:border-calango-dark hover:text-neutral-800 dark:border-carbon-700 dark:text-neutral-400 dark:hover:text-white"
+                        className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-neutral-300 px-3 py-2 text-sm font-bold text-neutral-600 transition hover:border-calango-dark hover:text-neutral-800 dark:border-carbon-700 dark:text-neutral-400 dark:hover:text-white"
                         onClick={() => actions.openNewTask(status)}>
                         <Plus size={15} /> Nova
                       </button>
@@ -1950,7 +1950,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                 </button>
               )}
               <div className="relative min-w-44">
-                <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
                 <input value={taskQuery} onChange={(e) => setTaskQuery(e.target.value)}
                   placeholder="Buscar tarefa…"
                   aria-label="Buscar tarefa do projeto"
@@ -1995,7 +1995,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                         onClick={() => actions.setDetailId(task.id)}>
                         {task.title}
                       </button>
-                      <span className="block text-xs text-neutral-400">
+                      <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                         {task.assignee_ids.map((a) => names.member(a)).join(', ') || 'Sem responsável'}
                         {task.due_at ? ` · prazo ${fmtDate(task.due_at)}` : ''}
                       </span>
@@ -2046,7 +2046,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                         className="min-w-0 flex-1 text-left font-medium hover:text-yellow-800 dark:hover:text-calango"
                         onClick={() => actions.setDetailId(task.id)}>
                         {task.title}
-                        <span className="block text-xs font-normal text-neutral-400">
+                        <span className="block text-xs font-normal text-neutral-600 dark:text-neutral-400">
                           {task.due_at ? fmtDate(task.due_at) : 'Sem data'}
                         </span>
                       </button>
@@ -2082,7 +2082,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                     <li key={p.id} className="flex items-center justify-between gap-2">
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{p.title}</span>
-                        <span className="text-xs text-neutral-400">{p.status.replace('_', ' ')}</span>
+                        <span className="text-xs text-neutral-600 dark:text-neutral-400">{p.status.replace('_', ' ')}</span>
                       </span>
                       <span className="shrink-0 font-semibold">{fmtMoney(Number(p.estimated_value ?? 0))}</span>
                     </li>
@@ -2111,7 +2111,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
                   {documents.map((d) => (
                     <li key={d.id}>
                       <span className="font-medium">{d.title}</span>
-                      <span className="block text-xs text-neutral-400">
+                      <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                         {d.doc_type} · {d.version} · {d.status}
                       </span>
                     </li>

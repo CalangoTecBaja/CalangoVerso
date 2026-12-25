@@ -1,0 +1,61 @@
+# Migrations e ordem de aplicação
+
+Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
+em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
+Editor do Supabase. São 24 arquivos: 0001–0025, **sem 0022** (número
+pulada na sequência do spec; não é arquivo faltando).
+
+| # | Arquivo | Propósito |
+|---|---|---|
+| 0001 | `0001_core.sql` | Núcleo: perfis, RBAC, temporadas, protótipos, subsistemas, projetos/tarefas, comunicação, notificações, auditoria |
+| 0002 | `0002_rbac_seed.sql` | 9 cargos, 44 permissões originais, matriz cargo→permissão, 7 subsistemas configuráveis, temporada corrente |
+| 0003 | `0003_operations.sql` | Operação: estoque, oficina, engenharia, qualidade, financeiro, compras, patrocínios, competições, pilotos, seletivos, wiki |
+| 0004 | `0004_functions_rls.sql` | Funções de permissão, RPC de estoque (`inventory_move`, impede saldo negativo), triggers e RLS |
+| 0005 | `0005_storage.sql` | Buckets privados do Storage (`documentos`, `avatars`, `competicoes`) com políticas; nenhum bucket público |
+| 0006 | `0006_cronograma_ideias.sql` | Ideias do Cronograma Pré-Teste: cor fixa por subsistema, marco/dependências de tarefas, `ideas`, `idea_votes`, `reminders` (sem importar as tarefas reais) |
+| 0007 | `0007_ric_repositorio_ideias.sql` | RIC: nº sequencial imutável, status/processo reais do repositório de ideias |
+| 0008 | `0008_modelo_cad.sql` | Modelo CAD: `cad_models`, RPC de troca do modelo atual, RLS com permissões de engenharia |
+| 0009 | `0009_projetos_p1_p2.sql` | Projetos: `tasks.completed_by`, checklist/links/histórico de tarefa, `project_id` em compras/documentos, arquivamento |
+| 0010 | `0010_mapa_dependencias.sql` | Mapa de Dependências: `entity_relationships`, `task_dependencies`, `graph_views`, posições, simulações de impacto |
+| 0011 | `0011_mapa_views_equipe.sql` | Visualização salva do mapa com escopo pessoal × equipe |
+| 0012 | `0012_membros.sql` | Membros ("Nossa equipe"): categorias sensíveis em tabelas separadas + 9 permissões granulares (total 53) |
+| 0013 | `0013_cali.sql` | CalangoGPT: conversas/memórias/ferramentas/auditoria + 9 permissões `ai.*` (total 62) |
+| 0014 | `0014_grants.sql` | Grants da API (PostgREST) — sem eles, `authenticated` recebe 403 mesmo com RLS correta |
+| 0015 | `0015_cadastros_pendentes.sql` | Perfil só após aprovação: `pending_registrations` + RPC `approve_registration` |
+| 0016 | `0016_historico_tarefa_array.sql` | Correção do histórico de tarefa (`array_append`); tarefa bloqueada não conclui |
+| 0017 | `0017_cad_link_drive.sql` | CAD: link do arquivo completo no Drive + tamanho original (prévia otimizada no Storage) |
+| 0018 | `0018_seguranca_rls.sql` | P0 segurança: fronteira de confiança do CalangoGPT, endurecimento de RLS/memória/auditoria, limites persistentes |
+| 0019 | `0019_cad_unidade.sql` | Unidade original declarada do Modelo CAD (mm/cm/m/polegadas/desconhecida) |
+| 0020 | `0020_integracao_operacional.sql` | Integração operacional: necessidade → reserva/compra → aprovação → financeiro → recebimento parcial → estoque → desbloqueio humano |
+| 0021 | `0021_cad_associacoes.sql` | Associações de componente CAD a tarefa/compra/documento/estoque/subsistema |
+| 0023 | `0023_membros_lgpd.sql` | LGPD: solicitações do titular com decisão registrada e transições impostas no banco |
+| 0024 | `0024_calangogpt_base_conhecimento.sql` | Base de conhecimento do CalangoGPT: invalidação de trechos ao despublicar/editar documento |
+| 0025 | `0025_excluir_item_estoque.sql` | Excluir item do estoque: RPC transacional auditada (exige `inventory.manage`) |
+
+`supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
+dado oficial, nunca em produção como se fosse real.
+
+## Baseline consolidada
+
+`supabase/baseline/0000_baseline.sql` consolida as migrations em um único
+arquivo para subir um projeto novo do zero (foi assim que produção nasceu:
+baseline aplicada com sucesso em 24/12/2026). Acompanha:
+
+- `supabase/baseline/INVENTARIO.md` — conferência mecânica baseline ×
+  migrations (`npm run audit:baseline`); divergências devem ser 0.
+- `supabase/baseline/PERMISSOES.md` — matriz auditada
+  (`npm run audit:permissions`).
+- `supabase/baseline/verificacao.sql` — checagens somente leitura
+  pós-aplicação.
+- `supabase/baseline/remover-demo.sql` — prévia + remoção do seed `[DEMO]`.
+
+Ao criar migration nova, regenere/atualize a baseline e rode as duas
+auditorias antes de declarar equivalência.
+
+## Regra de ordem SQL × deploy
+
+**Quando o código novo depende de objeto novo no banco (tabela, coluna,
+RPC, policy), rode o SQL antes do deploy** — código no ar chamando RPC
+inexistente quebra a tela. Na dúvida, SQL primeiro: as migrations são
+aditivas/idempotentes quando possível e não quebram o código anterior.
+Depois do deploy, rode o smoke de [homologacao.md](homologacao.md).

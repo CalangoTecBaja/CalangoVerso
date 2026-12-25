@@ -316,7 +316,7 @@ export function EstoqueModule() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="break-words font-semibold leading-snug">{item.name}</p>
-                    <p className="break-words text-xs text-neutral-500 dark:text-neutral-400">
+                    <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
                       {item.category}{item.sku ? ` · ${item.sku}` : ''}
                     </p>
                   </div>
@@ -325,7 +325,7 @@ export function EstoqueModule() {
                       {item.quantity}
                     </span>{' '}
                     <span className="text-sm">{item.unit}</span>
-                    <span className="block text-xs text-neutral-500 dark:text-neutral-400">mínimo {item.min_quantity}</span>
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">mínimo {item.min_quantity}</span>
                   </p>
                 </div>
                 <p className="mt-2 break-words text-sm">
@@ -368,7 +368,7 @@ export function EstoqueModule() {
         <div className="hidden overflow-x-auto rounded-lg border border-neutral-200 dark:border-carbon-700 md:block">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
+              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
                 <th className="px-4 py-3">Item</th><th className="px-4 py-3">Categoria</th>
                 <th className="px-4 py-3">Saldo</th><th className="px-4 py-3">Localização física</th>
                 <th className="px-4 py-3">Subsistema</th><th className="px-4 py-3 text-right">Ações</th>
@@ -381,7 +381,7 @@ export function EstoqueModule() {
                   <tr key={item.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
                     <td className="min-w-36 break-words px-4 py-3">
                       <span className="font-semibold">{item.name}</span>
-                      {item.sku && <span className="block break-words text-xs text-neutral-500 dark:text-neutral-400">{item.sku}</span>}
+                      {item.sku && <span className="block break-words text-xs text-neutral-600 dark:text-neutral-400">{item.sku}</span>}
                     </td>
                     <td className="break-words px-4 py-3">{item.category}</td>
                     <td className="px-4 py-3">
@@ -389,7 +389,7 @@ export function EstoqueModule() {
                         {item.quantity}
                       </span>{' '}
                       {item.unit}
-                      <span className="block text-xs text-neutral-500 dark:text-neutral-400">mínimo {item.min_quantity}</span>
+                      <span className="block text-xs text-neutral-600 dark:text-neutral-400">mínimo {item.min_quantity}</span>
                       {low && <Pill tone="red">repor</Pill>}
                     </td>
                     <td className="min-w-32 break-words px-4 py-3 font-medium">{item.location}</td>
@@ -442,7 +442,7 @@ export function EstoqueModule() {
       <Modal open={moveItem !== null} onClose={() => setMoveItem(null)} title={`Movimentar: ${moveItem?.name ?? ''}`}>
         {moveItem && (
           <div className="space-y-3">
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
               Saldo atual: <strong>{moveItem.quantity} {moveItem.unit}</strong> · {moveItem.location}
             </p>
             <Field label="Tipo de movimentação">
@@ -461,7 +461,7 @@ export function EstoqueModule() {
               <input className={inputCls} value={moveForm.reason} placeholder="Ex.: montagem do chassi"
                 onChange={(e) => setMoveForm({ ...moveForm, reason: e.target.value })} />
             </Field>
-            <p className="text-xs text-neutral-400">
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
               Retirada maior que o saldo é bloqueada. Reserva registra a intenção sem baixar o saldo físico.
             </p>
             <div className="flex justify-end gap-2 pt-1">
@@ -507,7 +507,7 @@ export function EstoqueModule() {
           <Field label="Observações">
             <textarea rows={2} className={inputCls} value={itemForm.notes} onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })} />
           </Field>
-          {!editing && <p className="text-xs text-neutral-400">O item nasce com saldo zero; dê entrada pela movimentação para ficar o histórico.</p>}
+          {!editing && <p className="text-xs text-neutral-600 dark:text-neutral-400">O item nasce com saldo zero; dê entrada pela movimentação para ficar o histórico.</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setItemOpen(false)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submitItem}>Salvar</button>
@@ -525,9 +525,9 @@ export function EstoqueModule() {
                 <span>
                   <Pill tone="yellow">{MOVE_LABELS[tx.type]}</Pill>{' '}
                   <strong>{tx.quantity}</strong> → saldo {tx.balance_after}
-                  {tx.reason ? <span className="block text-xs text-neutral-500">{tx.reason}</span> : null}
+                  {tx.reason ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{tx.reason}</span> : null}
                 </span>
-                <span className="text-right text-xs text-neutral-400">
+                <span className="text-right text-xs text-neutral-600 dark:text-neutral-400">
                   {names.member(tx.performed_by)}<br />{fmtDateTime(tx.created_at)}
                 </span>
               </li>
@@ -554,7 +554,7 @@ export function EstoqueModule() {
                 : ['contando movimentações, reservas e recebimentos ligados…']
               ).map((line) => <li key={line}>{line}</li>)}
             </ul>
-            <p className="text-xs text-neutral-400">
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
               Necessidades e compras ligadas sobrevivem desvinculadas; a exclusão
               fica registrada na auditoria com quem excluiu.
             </p>
@@ -564,7 +564,7 @@ export function EstoqueModule() {
                 Cancelar
               </button>
               <button type="button" disabled={deleting}
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-60"
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
                 onClick={() => void submitDelete()}>
                 <Trash2 size={15} /> {deleting ? 'Excluindo…' : 'Excluir item'}
               </button>
@@ -777,7 +777,7 @@ export function ComprasModule() {
                 <h2 className="min-w-0 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">
                   {group.subsystem?.name ?? 'Geral'}
                 </h2>
-                <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                <span className="text-xs text-neutral-600 dark:text-neutral-400">
                   {group.items.length} item(ns)
                 </span>
                 <span className="ml-auto font-display text-2xl font-bold" style={{ color: group.color }}>
@@ -789,7 +789,7 @@ export function ComprasModule() {
                   <li key={row.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
                     <div className="min-w-0 flex-1 basis-52">
                       <p className="break-words font-semibold leading-snug">{row.title}</p>
-                      <p className="break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                         {names.member(row.requested_by)}
                         {row.supplier_name ? ` · ${row.supplier_name}` : ''}
                         {row.project_id ? ` · projeto: ${names.project(row.project_id)}` : ''}
@@ -814,13 +814,13 @@ export function ComprasModule() {
                       </Pill>
                     )}
                     {row.material_need_id && (
-                      <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                      <span className="text-xs text-neutral-600 dark:text-neutral-400">
                         ligada a necessidade · decida em Oficina e estoque › Estoque › Integração operacional
                       </span>
                     )}
                     {canApprove && !row.material_need_id && (row.status === 'solicitada' || row.status === 'em_cotacao') && (
                       <>
-                        <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                        <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white"
                           onClick={() => void setStatus(row, 'aprovada')}>
                           Aprovar
                         </button>
@@ -910,7 +910,7 @@ export function ComprasModule() {
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"
-            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500"
+            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
             onClick={async () => {
               if (confirmDelete && await removeRecord('purchase_requests', confirmDelete.id)) {
                 toast('Solicitação excluída.');

@@ -36,7 +36,7 @@ export function StatCard({ label, value, hint, href }: {
       {hint && <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
     </>
   );
-  const cls = `${cardCls} block min-w-0 p-4 ${href ? 'transition hover:border-calango-dark' : ''}`;
+  const cls = `${cardCls} density-card block min-w-0 ${href ? 'transition hover:border-calango-dark' : ''}`;
   return href ? <a href={href} className={cls}>{inner}</a> : <div className={cls}>{inner}</div>;
 }
 
@@ -101,7 +101,7 @@ export function IndicatorStrip({ items, label }: {
               )}
             </>
           );
-          const cls = 'block min-w-0 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-left shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
+          const cls = 'density-indicator block min-w-0 rounded-lg border border-neutral-200 bg-white px-3 text-left shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
           const interactive = 'transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:border-calango dark:focus-visible:ring-calango/50';
           const aria = `${item.label}: ${typeof item.value === 'string' || typeof item.value === 'number' ? item.value : ''}${item.hint ? `. ${item.hint}` : ''}`;
           if (item.href) {
@@ -133,7 +133,7 @@ export function SectionBlock({
   children: ReactNode; className?: string; id?: string;
 }) {
   return (
-    <section id={id} aria-label={title} className={`${cardCls} min-w-0 p-4 ${className}`}>
+    <section id={id} aria-label={title} className={`${cardCls} density-card min-w-0 ${className}`}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 title={title} className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
@@ -155,7 +155,7 @@ export function CompactEmpty({ title, hint, action }: {
   title: string; hint?: string; action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-neutral-300 px-3 py-2.5 dark:border-carbon-700">
+    <div className="density-indicator flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-neutral-300 px-3 dark:border-carbon-700">
       <div className="min-w-0 flex-1 basis-56">
         <p className="break-words text-sm font-semibold text-neutral-800 dark:text-neutral-100">{title}</p>
         {hint && <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
@@ -181,7 +181,7 @@ export function FilterBar({
     <div className="mb-4 flex flex-wrap items-center gap-2">
       {onQuery && (
         <div className="relative min-w-52 flex-1 sm:max-w-xs">
-          <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
           <input
             value={query ?? ''}
             onChange={(e) => onQuery(e.target.value)}
@@ -301,28 +301,28 @@ export function SimpleCrud({
         <div className={`${cardCls} overflow-x-auto`}>
           <table className="w-full min-w-[480px] text-left text-sm">
             <thead>
-              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
-                {columns.map((c) => <th key={c.key} scope="col" className="min-w-28 break-words px-4 py-3 font-bold leading-snug">{c.label}</th>)}
-                <th className="px-4 py-3 text-right font-bold">Ações</th>
+              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+                {columns.map((c) => <th key={c.key} scope="col" className="density-cell min-w-28 break-words px-4 font-bold leading-snug">{c.label}</th>)}
+                <th className="density-cell px-4 text-right font-bold">Ações</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((row) => (
                 <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
                   {columns.map((c) => (
-                    <td key={c.key} className="min-w-28 break-words px-4 py-3 align-top leading-snug">
+                    <td key={c.key} className="density-cell min-w-28 break-words px-4 align-top leading-snug">
                       {c.render ? c.render(row) : String(row[c.key] ?? '—')}
                     </td>
                   ))}
-                  <td className="px-4 py-3">
+                  <td className="density-cell px-4">
                     <div className="flex flex-wrap justify-end gap-1.5">
                       {extraActions?.(row)}
                       {canManage && (
                         <>
-                          <button type="button" aria-label={`Editar ${String(row[columns[0]?.key] ?? 'registro')}`} className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700" onClick={() => openForm(row)}>
+                          <button type="button" aria-label={`Editar ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 dark:border-carbon-700" onClick={() => openForm(row)}>
                             <Pencil size={15} />
                           </button>
-                          <button type="button" aria-label={`Excluir ${String(row[columns[0]?.key] ?? 'registro')}`} className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
+                          <button type="button" aria-label={`Excluir ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
                             <Trash2 size={15} />
                           </button>
                         </>
@@ -465,7 +465,7 @@ export function ViewInMapLink({ type, id, compact }: {
       title="Ver no Mapa de Dependências"
       aria-label="Ver no mapa de dependências"
       className={compact
-        ? 'inline-flex min-h-10 items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white'
+        ? 'density-target inline-flex min-h-10 items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white'
         : btnGhost}
     >
       <Network size={compact ? 13 : 15} /> Ver no mapa

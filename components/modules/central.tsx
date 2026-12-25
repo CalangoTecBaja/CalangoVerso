@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
   calendarItems, canCompleteTask, dependencyState, isTaskOverdue,
+  readableTextOn,
   type CalendarItem, type CalendarItemKind,
 } from '@/lib/schedule';
 import { can } from '@/lib/permissions';
@@ -168,7 +169,7 @@ export function ComunicadosModule() {
                   </div>
                 </div>
                 <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">{a.body}</p>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
                   <span className="break-words">{names.member(a.author_id)} · {fmtDateTime(a.created_at)}</span>
                   {canManage && (
                     <span className="flex flex-wrap gap-1">
@@ -327,8 +328,8 @@ export function CalendarioModule() {
     if (item.kind === 'evento') {
       return (
         <span key={`${item.kind}-${item.id}`} title={title}
-          className="mt-1 block truncate rounded px-1 py-0.5 text-[10px] font-bold text-black"
-          style={{ backgroundColor: color }}>
+          className="mt-1 block truncate rounded px-1 py-0.5 text-[10px] font-bold"
+          style={{ backgroundColor: color, color: readableTextOn(color) }}>
           {item.title}
         </span>
       );
@@ -415,7 +416,7 @@ export function CalendarioModule() {
             </button>
           ))}
           {!canSeeTasks && (
-            <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            <span className="text-xs text-neutral-600 dark:text-neutral-400">
               Tarefas e marcos exigem permissão de Projetos.
             </span>
           )}
@@ -436,7 +437,7 @@ export function CalendarioModule() {
             </>
           )}
         >
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
             {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => <span key={d} className="py-1">{d}</span>)}
           </div>
           <div className="grid grid-cols-7 gap-1">
@@ -514,7 +515,7 @@ export function CalendarioModule() {
                       </Link>
                     )}
                   </p>
-                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                     {fmtDateTime(item.at)}
                     {item.detail ? ` · ${item.kind === 'evento' ? item.detail : (TASK_STATUS_LABELS[item.detail as keyof typeof TASK_STATUS_LABELS] ?? item.detail)}` : ''}
                     {item.location ? ` · ${item.location}` : ''}
@@ -746,14 +747,14 @@ export function MinhasAtividadesModule() {
                     </Link>
                     {t.is_milestone && <Pill tone="yellow">Marco</Pill>}
                   </p>
-                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                     {names.subsystem(t.subsystem_id)} · {TASK_STATUS_LABELS[t.status]} · prioridade {t.priority}
                     {t.due_at ? ` · prazo ${fmtDate(t.due_at)}` : ''}
                   </p>
                 </div>
                 {isTaskOverdue(t) && <Pill tone="red">Em atraso</Pill>}
                 {dependencyState(t, data.tasks).blocked && <Pill tone="red">Bloqueada</Pill>}
-                <label className="text-xs text-neutral-500 dark:text-neutral-400">
+                <label className="text-xs text-neutral-600 dark:text-neutral-400">
                   Status{' '}
                   <select
                     aria-label={`Status de ${t.title}`}
@@ -804,7 +805,7 @@ export function MinhasAtividadesModule() {
                     {itemName(tx.item_id)} — {tx.quantity}
                   </span>
                 </span>
-                <span className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">{fmtDateTime(tx.created_at)}</span>
+                <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">{fmtDateTime(tx.created_at)}</span>
               </li>
             ))}
           </ul>

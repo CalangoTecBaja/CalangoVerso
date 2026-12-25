@@ -215,7 +215,7 @@ export function IdeiasModule() {
                 </span>
                 <div>
                   <p className="font-semibold">{step.title}</p>
-                  <p className="text-sm text-neutral-500 dark:text-neutral-400">{step.body}</p>
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">{step.body}</p>
                 </div>
               </li>
             ))}
@@ -241,7 +241,7 @@ export function IdeiasModule() {
                 abrir em nova janela <ExternalLink size={14} aria-hidden />
               </a>
             </div>
-            <p className="px-4 pb-3 pt-1 text-sm text-neutral-500 dark:text-neutral-400">
+            <p className="px-4 pb-3 pt-1 text-sm text-neutral-600 dark:text-neutral-400">
               {googleForm.hint}
             </p>
             <iframe
@@ -383,14 +383,14 @@ export function IdeiasModule() {
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   <SubsystemChip subsystemId={idea.subsystem_id} />
-                  <span className="break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  <span className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                     {idea.author_name ?? names.member(idea.author_id)}
                     {idea.author_role ? ` · ${RIC_ROLE_LABELS[idea.author_role]}` : ''}
                     {' · '}{fmtDate(idea.created_at)}
                   </span>
                 </div>
                 {status === 'em_espera' && (
-                  <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                     Em espera há {waitingDays} dia(s) — vira Velha aos 30 dias sem evoluir.
                   </p>
                 )}
@@ -400,7 +400,7 @@ export function IdeiasModule() {
                   </p>
                 )}
                 {idea.adopter_name && (
-                  <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                     Adotada por {idea.adopter_name}
                     {idea.adopter_role ? ` · ${RIC_ROLE_LABELS[idea.adopter_role]}` : ''}
                     {idea.adopted_at ? ` · ${fmtDate(idea.adopted_at)}` : ''}
@@ -505,7 +505,7 @@ export function IdeiasModule() {
               </select>
             </Field>
           </div>
-          <p className="text-xs text-neutral-400">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
             Anexos vão para a pasta “Materiais RIC”. O Nº do RIC é sequencial e
             atribuído automaticamente ao registrar.
           </p>
@@ -555,7 +555,7 @@ export function IdeiasModule() {
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
             onClick={async () => {
               if (confirmDelete && await removeRecord('ideas', confirmDelete.id)) toast('Ideia excluída.');
               setConfirmDelete(null);
@@ -775,7 +775,7 @@ export function LembretesModule() {
                     aria-hidden
                     className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition ${
                       reminder.is_done
-                        ? 'border-emerald-500 bg-emerald-500 text-white'
+                        ? 'border-emerald-500 bg-emerald-700 text-white'
                         : 'border-neutral-300 hover:border-calango dark:border-carbon-600'
                     }`}
                   >
@@ -783,16 +783,16 @@ export function LembretesModule() {
                   </span>
                 </button>
                 <div className="min-w-52 flex-1">
-                  <p title={reminder.title} className={`break-words font-semibold leading-snug ${reminder.is_done ? 'text-neutral-400 line-through' : 'text-neutral-900 dark:text-neutral-50'}`}>
+                  <p title={reminder.title} className={`break-words font-semibold leading-snug ${reminder.is_done ? 'text-neutral-600 dark:text-neutral-400 line-through' : 'text-neutral-900 dark:text-neutral-50'}`}>
                     {reminder.title}
                   </p>
-                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                     {fmtDateTime(reminder.due_at)} · responsável: {names.member(reminder.assignee_id)}
                     {reminder.created_by && reminder.created_by !== reminder.assignee_id
                       ? ` · criado por ${names.member(reminder.created_by)}` : ''}
                   </p>
                   {(linkedTask || linkedCompetition || reminder.notes) && (
-                    <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                    <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                       {linkedTask ? `Tarefa: ${linkedTask.title}` : ''}
                       {linkedTask && linkedCompetition ? ' · ' : ''}
                       {linkedCompetition ? `Competição: ${linkedCompetition.name}` : ''}
@@ -882,7 +882,7 @@ export function LembretesModule() {
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50"
             onClick={async () => {
               if (confirmDelete && await removeRecord('reminders', confirmDelete.id)) {
                 toast('Lembrete excluído.');

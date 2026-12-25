@@ -4,7 +4,8 @@ import { Download, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import packageJson from '@/package.json';
 import { inviteMember } from '@/app/actions';
-import { useTheme } from '@/components/shell';
+import { MascotePrefsControls } from '@/components/mascote-prefs';
+import { DensityControl, useTheme } from '@/components/preferences';
 import { fmtMoney } from '@/lib/format';
 import { HUBS, tabHref, type ModuleStatus } from '@/lib/nav';
 import { can, ROLE_PERMISSIONS } from '@/lib/permissions';
@@ -243,6 +244,23 @@ export function ConfiguracoesModule() {
             <button type="button" className={btnGhost} onClick={toggle}>
               Tema atual: {dark ? 'escuro (padrão)' : 'claro'} — trocar
             </button>
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                Densidade
+              </p>
+              <DensityControl idPrefix="configuracoes-densidade" />
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Tema e densidade são deste navegador. As visões do dashboard e a
+              sidebar (favoritos, recentes, recolhido) são salvas por usuário,
+              também só neste navegador — nada disso vai para o servidor.
+            </p>
+          </SectionBlock>
+          <SectionBlock
+            title="Mascote companheiro"
+            subtitle="Dicas contextuais da tela atual, derivadas dos registros que você pode abrir."
+          >
+            <MascotePrefsControls userId={currentUser.id} />
           </SectionBlock>
           <SectionBlock title="Senha">
             {mode === 'demo' ? (
@@ -260,7 +278,7 @@ export function ConfiguracoesModule() {
                   <input type="password" autoComplete="new-password" className={inputCls}
                     value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
                   {confirmPassword && password !== confirmPassword && (
-                    <span className="mt-1 block text-xs text-red-400" role="alert">As senhas não conferem. Digite a mesma senha nos dois campos.</span>
+                    <span className="mt-1 block text-xs font-semibold text-red-700 dark:text-red-300" role="alert">As senhas não conferem. Digite a mesma senha nos dois campos.</span>
                   )}
                 </Field>
                 <button type="button" className={btnPrimary} onClick={changePassword}>Trocar senha</button>

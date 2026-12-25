@@ -205,7 +205,7 @@ export function MembroPerfilModule({ id, voltar }: {
 
   const infoRow = (label: string, value: React.ReactNode) => (
     <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b border-neutral-100 py-2.5 last:border-0 dark:border-carbon-800">
-      <dt className="text-sm font-bold text-neutral-500 dark:text-neutral-400">{label}</dt>
+      <dt className="text-sm font-bold text-neutral-600 dark:text-neutral-400">{label}</dt>
       <dd className="min-w-0 break-words text-right text-sm font-medium">{value}</dd>
     </div>
   );
@@ -218,7 +218,7 @@ export function MembroPerfilModule({ id, voltar }: {
       </Link>
 
       {/* Banner do perfil */}
-      <div className="relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
+      <div className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
         <div className="hazard-stripe h-2" aria-hidden />
         <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
           <MemberAvatar member={member} size={88} />
@@ -301,7 +301,7 @@ export function MembroPerfilModule({ id, voltar }: {
             onClick={() => setTab(t.slug)}
             className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm font-bold ${tab === t.slug
               ? 'border-calango text-neutral-900 dark:text-neutral-50'
-              : 'border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'}`}>
+              : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}>
             {t.label}
           </button>
         ))}
@@ -380,7 +380,7 @@ export function MembroPerfilModule({ id, voltar }: {
             <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Dados pessoais
             </h2>
-            <p className="mb-3 flex items-start gap-1.5 text-xs text-neutral-500">
+            <p className="mb-3 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
               <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
               Documentos mascarados por padrão. Revelar exige finalidade e
               fica no log de auditoria (sem gravar o valor).
@@ -432,7 +432,7 @@ export function MembroPerfilModule({ id, voltar }: {
             <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Saúde (autodeclarada)
             </h2>
-            <p className="mb-3 text-xs text-neutral-500">
+            <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
               Informação autodeclarada, não validada clinicamente e sem
               diagnóstico. Acesso restrito à Capitania, ao Orientador
               (consulta) e à própria pessoa — auditado.
@@ -443,7 +443,7 @@ export function MembroPerfilModule({ id, voltar }: {
               {infoRow('Última atualização', fmtDate(health?.updated_at))}
             </dl>
             {!health?.blood_type && !health?.allergy_status && (
-              <p className="mt-3 text-sm text-neutral-500">
+              <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
                 Nada informado ainda — saúde é opcional e “prefiro não
                 informar” é resposta válida.
               </p>
@@ -474,7 +474,7 @@ export function MembroPerfilModule({ id, voltar }: {
                         {contact.name}
                         {contact.is_primary && <Pill tone="yellow">principal</Pill>}
                       </p>
-                      <p className="text-sm text-neutral-500">{contact.relationship}</p>
+                      <p className="text-sm text-neutral-600 dark:text-neutral-400">{contact.relationship}</p>
                     </div>
                     <a href={`tel:${contact.phone}`}
                       className="font-display text-2xl font-bold text-yellow-800 underline dark:text-calango">
@@ -501,7 +501,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-calango" aria-hidden />
                 <div className="text-sm">
                   <p>{event.detail}</p>
-                  <p className="text-xs text-neutral-500">
+                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
                     {fmtDateTime(event.created_at)}
                     {event.actor_id && event.actor_id !== member.id
                       ? ` · por ${names.member(event.actor_id)}` : ''}
@@ -514,7 +514,7 @@ export function MembroPerfilModule({ id, voltar }: {
               <div className="text-sm">
                 <p>Cadastro criado{member.entry_date
                   ? ` · ingresso em ${fmtDate(member.entry_date)}` : ''}.</p>
-                <p className="text-xs text-neutral-500">{fmtDateTime(member.created_at)}</p>
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">{fmtDateTime(member.created_at)}</p>
               </div>
             </li>
           </ol>
@@ -530,7 +530,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 : 'Competições/treinamentos aparecem aqui quando registrados.'}
             </p>
           </div>
-          <p className="mt-3 text-xs text-neutral-500">
+          <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
             Mudanças de cargo/subsistema/situação são registradas
             automaticamente a partir desta versão; passado anterior não é
             inventado.
@@ -577,7 +577,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 </>
               )}
             </div>
-            <p className="mt-4 flex items-start gap-1.5 text-xs text-neutral-500">
+            <p className="mt-4 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
               <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
               Correção/exclusão são tratadas com decisão registrada
               (justificativa, autor e data) — nada é apagado automaticamente
@@ -607,7 +607,7 @@ export function MembroPerfilModule({ id, voltar }: {
                       {' · '}{names.member(log.actor_id)}
                       {' · '}{fmtDateTime(log.created_at)}
                       {log.purpose && (
-                        <span className="block text-xs text-neutral-500">
+                        <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                           Finalidade: {log.purpose}
                         </span>
                       )}
@@ -615,7 +615,7 @@ export function MembroPerfilModule({ id, voltar }: {
                   ))}
                 </ul>
               )}
-              <p className="mt-2 text-xs text-neutral-500">
+              <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                 O log guarda categoria, ação e finalidade — nunca o valor acessado.
               </p>
             </section>

@@ -60,7 +60,9 @@
     "test:integracao": "node scripts/test-integracao.mjs",
     "test:cali-transparencia": "node scripts/test-cali-transparencia.mjs",
     "test:performance": "node scripts/test-performance.mjs",
-    "test:estoque-excluir": "node scripts/test-estoque-excluir.mjs"
+    "test:estoque-excluir": "node scripts/test-estoque-excluir.mjs",
+    "test:mascote": "node scripts/test-mascote.mjs",
+    "test:personalizacao": "node scripts/test-personalizacao.mjs"
   },
   "version": "0.1.0"
 }

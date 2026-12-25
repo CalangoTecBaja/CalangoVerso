@@ -244,14 +244,14 @@ export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
           <dl className={`grid gap-3 ${compact ? '' : 'md:grid-cols-3'}`}>
             {rows.map(([label, value]) => (
               <div key={label}>
-                <dt className="text-xs font-bold uppercase tracking-wide text-neutral-500">
+                <dt className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                   {label}
                 </dt>
                 <dd className="mt-0.5 text-sm">{value}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
+          <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
             Dado sensível fica em categoria separada, com permissão própria,
             mascaramento e auditoria sem gravar o valor — nem o administrador
             geral acessa saúde por ser administrador. Para corrigir ou excluir
@@ -275,7 +275,7 @@ export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
                 onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
             </Field>
           ))}
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
             Só a Capitania edita; o texto fica visível para toda a equipe.
             Não invente prazo/base legal: enquanto não houver decisão da
             equipe, declare “ainda não definido”.
@@ -385,7 +385,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
           </label>
         )}
       </div>
-      <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
+      <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
         Correção/exclusão pedidas pelo titular são tratadas aqui com decisão
         registrada (justificativa, autor e data). Atender uma exclusão
         registra a decisão — a remoção do dado é ato separado da Capitania,
@@ -422,7 +422,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
                       {nameOf(req.member_id)}
                     </Link>
                   )}
-                  <span className="text-xs text-neutral-500">
+                  <span className="text-xs text-neutral-600 dark:text-neutral-400">
                     {fmtDateTime(req.created_at)}
                     {req.requested_by && req.requested_by !== req.member_id
                       ? ` · pedida por ${nameOf(req.requested_by)}` : ''}
@@ -535,13 +535,13 @@ export function ExportAuditPanel() {
           <RefreshCw size={14} /> {loading ? 'Carregando…' : loaded ? 'Atualizar' : 'Carregar auditoria'}
         </button>
       </div>
-      <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
+      <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
         Quem exportou, quais campos/escopo e quando — o log nunca guarda o
         valor exportado. Visível só para quem tem a permissão de logs de
         acesso (Capitania e Administrador, sem acesso ao conteúdo sensível).
       </p>
       {!loaded ? (
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
           A auditoria é carregada sob demanda pelo botão acima.
         </p>
       ) : entries.length === 0 ? (
@@ -556,7 +556,7 @@ export function ExportAuditPanel() {
                 ? `ficha de ${nameOf(log.target_member_id)}` : 'escopo geral'}
               {' · '}{fmtDateTime(log.created_at)}
               {log.purpose && (
-                <span className="block text-xs text-neutral-500">
+                <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                   Finalidade/campos: {log.purpose}
                 </span>
               )}
@@ -565,7 +565,7 @@ export function ExportAuditPanel() {
         </ul>
       )}
       {loaded && entries.length > 30 && (
-        <p className="mt-2 text-xs text-neutral-500">
+        <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
           Mostrando as 30 exportações mais recentes de {entries.length}.
         </p>
       )}
@@ -858,7 +858,7 @@ export function MembrosModule() {
   return (
     <div>
       {/* Cabeçalho */}
-      <div className="relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
+      <div className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
         <div className="hazard-stripe h-2" aria-hidden />
         <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
           <Image src="/mascote-calangotec.png" alt="" width={72} height={108}
@@ -1009,7 +1009,7 @@ export function MembrosModule() {
             </div>
           ) : view === 'organograma' ? (
             <div className={`${cardCls} p-4`}>
-              <p className="mb-3 text-sm text-neutral-500 dark:text-neutral-400">
+              <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
                 Estrutura real derivada de cargos e subsistemas. Expanda os ramos
                 e clique numa pessoa para abrir o perfil.
               </p>
@@ -1047,7 +1047,7 @@ export function MembrosModule() {
                           {displayName(m)}
                         </Link>
                         {displayName(m) !== m.full_name && (
-                          <p className="break-words text-xs text-neutral-500 dark:text-neutral-400">{m.full_name}</p>
+                          <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">{m.full_name}</p>
                         )}
                         <p className="text-sm font-semibold">
                           {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
@@ -1079,7 +1079,7 @@ export function MembrosModule() {
                         <Pill key={r} tone="yellow">{ROLE_LABELS[r]}</Pill>
                       ))}
                     </div>
-                    <p className="mt-2.5 text-xs text-neutral-500 dark:text-neutral-400">
+                    <p className="mt-2.5 text-xs text-neutral-600 dark:text-neutral-400">
                       Ingresso: {entryLabel(m, data.seasons)}
                       {m.course ? ` · ${m.course}` : ''}
                     </p>
@@ -1099,7 +1099,7 @@ export function MembrosModule() {
           ) : (
             <div className={`${cardCls} overflow-hidden`}>
               <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-4 py-3 dark:border-carbon-700">
-                <span className="text-sm text-neutral-500">
+                <span className="text-sm text-neutral-600 dark:text-neutral-400">
                   {selected.size} selecionado(s)
                 </span>
                 {canManage && selected.size > 0 && (
@@ -1137,7 +1137,7 @@ export function MembrosModule() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead>
-                    <tr className="border-b border-neutral-200 text-xs uppercase tracking-wide text-neutral-500 dark:border-carbon-700">
+                    <tr className="border-b border-neutral-200 text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                       <th className="px-4 py-2.5">
                         <input type="checkbox" aria-label="Selecionar página"
                           checked={pageRows.length > 0
@@ -1244,7 +1244,7 @@ export function MembrosModule() {
                     {[10, 20, 50].map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </label>
-                <span className="text-neutral-500">
+                <span className="text-neutral-600 dark:text-neutral-400">
                   Página {page} de {pageCount} · {sorted.length} pessoa(s)
                 </span>
                 <div className="ml-auto flex gap-2">
@@ -1341,7 +1341,7 @@ function OrgTree({ node, profileHref, depth = 0 }: {
             className="font-semibold hover:text-yellow-800 dark:hover:text-calango">
             {node.label}
             {node.roleLabel && (
-              <span className="ml-2 text-xs font-normal text-neutral-500">{node.roleLabel}</span>
+              <span className="ml-2 text-xs font-normal text-neutral-600 dark:text-neutral-400">{node.roleLabel}</span>
             )}
           </Link>
         ) : (
@@ -1352,7 +1352,7 @@ function OrgTree({ node, profileHref, depth = 0 }: {
             )}
             {node.label}
             {typeof node.count === 'number' && (
-              <span className="ml-2 text-sm font-normal normal-case text-neutral-500">
+              <span className="ml-2 text-sm font-normal normal-case text-neutral-600 dark:text-neutral-400">
                 {node.count} pessoa(s)
               </span>
             )}
@@ -1679,7 +1679,7 @@ export function MemberFormModal({ member, onClose }: {
                 ? 'border-calango bg-calango text-black'
                 : i < step
                   ? 'border-calango/60 text-yellow-800 dark:text-calango'
-                  : 'border-neutral-300 text-neutral-500 dark:border-carbon-700'}`}>
+                  : 'border-neutral-300 text-neutral-600 dark:text-neutral-400 dark:border-carbon-700'}`}>
               {i + 1}. {label}
             </button>
           </li>
@@ -1750,7 +1750,7 @@ export function MemberFormModal({ member, onClose }: {
               onChange={(e) => set('auth_email', e.target.value)} />
             {fieldError('auth_email')}
             {member && (
-              <span className="mt-1 block text-xs text-neutral-500">
+              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                 E-mail de login não muda por aqui (é a credencial de acesso).
               </span>
             )}
@@ -1762,7 +1762,7 @@ export function MemberFormModal({ member, onClose }: {
                   placeholder="000.000.000-00"
                   onChange={(e) => set('cpf', cpfInputMask(e.target.value))} />
                 {fieldError('cpf')}
-                <span className="mt-1 block text-xs text-neutral-500">
+                <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                   Guardado só com dígitos; exibido mascarado ({maskCpf(values.cpf)}).
                 </span>
               </Field>
@@ -1795,7 +1795,7 @@ export function MemberFormModal({ member, onClose }: {
                 value={values.phone} placeholder="(71) 90000-0000" autoComplete="tel"
                 onChange={(e) => set('phone', phoneInputMask(e.target.value))} />
               {fieldError('phone')}
-              <span className="mt-1 block text-xs text-neutral-500">
+              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                 Normalizado com +55 ao salvar. Não aparece no diretório.
               </span>
             </Field>
@@ -1852,7 +1852,7 @@ export function MemberFormModal({ member, onClose }: {
                   </label>
                 ))}
               </div>
-              <span className="mt-1 block text-xs text-neutral-500">
+              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                 “Não sabe” nunca é tratado como “não possui”.
               </span>
             </Field>
@@ -1872,7 +1872,7 @@ export function MemberFormModal({ member, onClose }: {
       {step === 3 && (
         canEditCategory('emergencia') ? (
           <div className="space-y-3">
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
               Contato principal para emergências em oficina, viagem e
               competição. Contatos adicionais podem ser cadastrados depois no
               perfil. Só Capitania, Orientador (consulta) e a própria pessoa
@@ -1904,7 +1904,7 @@ export function MemberFormModal({ member, onClose }: {
         canManage ? (
           <div className="space-y-4">
             <fieldset>
-              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Cargos (pode ter vários)
               </legend>
               <div className="flex flex-wrap gap-2">
@@ -1922,7 +1922,7 @@ export function MemberFormModal({ member, onClose }: {
               </div>
             </fieldset>
             <fieldset>
-              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Subsistemas (principal + adicionais)
               </legend>
               <div className="flex flex-wrap gap-2">
@@ -2018,7 +2018,7 @@ export function MemberFormModal({ member, onClose }: {
               <p className="font-display text-2xl font-bold uppercase leading-none">
                 {values.display_name || values.full_name || 'Sem nome'}
               </p>
-              <p className="text-neutral-500">
+              <p className="text-neutral-600 dark:text-neutral-400">
                 {values.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo'}
                 {' · '}
                 {data.subsystems.find((s) => s.id === values.primary_subsystem_id)?.name
@@ -2268,7 +2268,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={onClose} wide title="Importar membros (CSV)">
       <div className="space-y-4 text-sm">
-        <p className="text-neutral-500 dark:text-neutral-400">
+        <p className="text-neutral-600 dark:text-neutral-400">
           Modelo com os campos do cadastro (sensível só entra se você tiver a
           permissão da categoria). Duplicidade por e-mail/CPF é pulada e
           reportada — nada é sobrescrito em silêncio. O arquivo é lido em
@@ -2295,7 +2295,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
                 e.target.value = '';
               }} />
           </label>
-          {fileName && <span className="self-center text-neutral-500">{fileName}</span>}
+          {fileName && <span className="self-center text-neutral-600 dark:text-neutral-400">{fileName}</span>}
         </div>
 
         {result && (
@@ -2307,7 +2307,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
         {headers.length > 0 && (
           <>
             <fieldset>
-              <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Mapeamento de colunas
               </legend>
               <div className="grid max-h-52 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -2363,7 +2363,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
                             ? <span className="font-bold text-yellow-700 dark:text-calango">Duplicada: {r.duplicate} (será pulada)</span>
                             : r.errors.length
                               ? <span className="font-semibold text-red-600 dark:text-red-400">{r.errors.join(' ')}</span>
-                              : <span className="font-semibold text-emerald-600 dark:text-emerald-400">Pronta</span>}
+                              : <span className="font-semibold text-emerald-700 dark:text-emerald-300">Pronta</span>}
                         </td>
                       </tr>
                     ))}
@@ -2371,7 +2371,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
                 </table>
               </div>
               {validation.length > 50 && (
-                <p className="mt-1 text-xs text-neutral-500">
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                   Mostrando 50 de {validation.length} linhas na prévia; a
                   validação cobre todas.
                 </p>
@@ -2552,7 +2552,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
-              <span className="mt-1 block text-xs text-neutral-500">
+              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                 Ainda não há lista de participantes por competição: o escopo
                 exporta os membros ativos (elegíveis).
               </span>
@@ -2560,7 +2560,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
           )}
         </div>
         <fieldset>
-          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
             Campos ({members.length} registro(s) no escopo)
           </legend>
           <div className="grid max-h-56 gap-1 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -2587,7 +2587,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
               );
             })}
           </div>
-          <p className="mt-2 text-xs text-neutral-500">
+          <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
             Por padrão nenhum campo sensível é exportado. XLSX é pendente
             declarado (biblioteca pesada) — CSV abre em qualquer planilha;
             PDF sai pela impressão do navegador.
@@ -2597,7 +2597,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
           <input className={inputCls} value={purpose}
             placeholder="Ex.: lista para inscrição na competição"
             onChange={(e) => setPurpose(e.target.value)} />
-          <span className="mt-1 block text-xs text-neutral-500">
+          <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
             A finalidade entra no log de auditoria (sem nenhum valor exportado).
           </span>
         </Field>
@@ -2729,7 +2729,7 @@ export function CarteirinhaModal({ member, onClose }: {
 
   return (
     <Modal open onClose={onClose} title="Carteirinha digital">
-      <div className="overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50 shadow-xl">
+      <div className="dark overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50 shadow-xl">
         <div className="hazard-stripe h-2.5" aria-hidden />
         <div className="flex items-center gap-4 p-5">
           <Image src="/logo-calangotec-baja.png" alt="Logo CalangoTec Baja"
@@ -2749,7 +2749,7 @@ export function CarteirinhaModal({ member, onClose }: {
             </p>
             <p className="mt-1 font-bold text-calango">{role}</p>
             <p className="text-sm text-neutral-300">{subsystemName}</p>
-            <p className="mt-2 text-xs text-neutral-400">
+            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
               ID interno {internalId(member.id)} ·{' '}
               {(season?.name ?? 'Temporada atual').replace(/\s*\[DEMO\]/g, '')} ·{' '}
               Verificação <span className="font-mono font-bold text-neutral-100">{code}</span>
@@ -2758,7 +2758,7 @@ export function CarteirinhaModal({ member, onClose }: {
         </div>
         <div className="hazard-stripe h-2.5" aria-hidden />
       </div>
-      <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
+      <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
         Documento interno da equipe, <strong>não oficial</strong>. Sem QR por
         enquanto (não há biblioteca leve de QR no projeto; código de
         verificação no lugar) e sem nenhum dado sensível.
@@ -2845,7 +2845,7 @@ export function EmergencyModal({ member: initial, onClose }: {
                         <MemberAvatar member={m} size={36} />
                         <span className="min-w-0">
                           <span className="block truncate font-bold">{displayName(m)}</span>
-                          <span className="block text-xs text-neutral-500">
+                          <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                             {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
                             {' · '}
                             {data.subsystems.find((s) => s.id
@@ -2858,7 +2858,7 @@ export function EmergencyModal({ member: initial, onClose }: {
                   ))}
               </ul>
               {emergencyQuickList(data.members, query, data.subsystems).length === 0 && (
-                <p className="mt-2 text-sm text-neutral-500">
+                <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
                   Nenhuma pessoa ativa encontrada para “{query}”.
                 </p>
               )}
@@ -2909,32 +2909,32 @@ export function EmergencyModal({ member: initial, onClose }: {
                   <p className="font-display text-3xl font-bold uppercase leading-none">
                     {card.name}
                   </p>
-                  <p className="text-xs text-neutral-500">
+                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
                     Última atualização: {fmtDate(card.last_updated_at)}
                   </p>
                 </div>
               </div>
               <dl className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-xl bg-neutral-100 p-3 dark:bg-carbon-800">
-                  <dt className="text-xs font-bold uppercase tracking-wide text-neutral-500">
+                  <dt className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                     Tipo sanguíneo
                   </dt>
                   <dd className="font-display text-4xl font-bold">{card.blood_type}</dd>
-                  <dd className="text-xs text-neutral-500">{card.blood_note}</dd>
+                  <dd className="text-xs text-neutral-600 dark:text-neutral-400">{card.blood_note}</dd>
                 </div>
                 <div className="rounded-xl bg-neutral-100 p-3 dark:bg-carbon-800">
-                  <dt className="text-xs font-bold uppercase tracking-wide text-neutral-500">
+                  <dt className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                     Alergias
                   </dt>
                   <dd className="font-semibold">{card.allergies}</dd>
-                  <dd className="text-xs text-neutral-500">
+                  <dd className="text-xs text-neutral-600 dark:text-neutral-400">
                     “Não sabe” não significa ausência de alergia.
                   </dd>
                 </div>
               </dl>
               {card.emergency_contact ? (
                 <div className="rounded-xl bg-red-50 p-3 dark:bg-red-950">
-                  <p className="text-xs font-bold uppercase tracking-wide text-neutral-500">
+                  <p className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                     Contato de emergência
                   </p>
                   <p className="font-bold">
@@ -2950,7 +2950,7 @@ export function EmergencyModal({ member: initial, onClose }: {
                   Nenhum contato de emergência cadastrado.
                 </p>
               )}
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
                 Acesso registrado no log de auditoria com a finalidade
                 informada (sem gravar os valores exibidos).
               </p>

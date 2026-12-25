@@ -325,7 +325,7 @@ export function CadTreePanel({
         <div
           className={`flex items-center gap-1 rounded-lg px-1.5 py-1 ${
             isSelected
-              ? 'bg-calango/15 outline outline-1 outline-calango/60'
+              ? 'bg-calango/15 outline outline-1 outline-yellow-700 dark:outline-calango'
               : 'hover:bg-neutral-500/10'
           }`}
           style={{ marginLeft: depth * 16 }}
@@ -333,7 +333,7 @@ export function CadTreePanel({
           {node.kind !== 'peca' ? (
             <button
               type="button"
-              className="shrink-0 rounded p-0.5"
+              className="density-target grid min-w-10 shrink-0 place-items-center rounded"
               aria-expanded={isExpanded}
               aria-label={`${isExpanded ? 'Recolher' : 'Expandir'} ${node.label}`}
               onClick={() => toggleExpanded(node.id)}
@@ -341,7 +341,7 @@ export function CadTreePanel({
               {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
           ) : (
-            <span className="w-[19px] shrink-0" />
+            <span className="w-10 shrink-0" aria-hidden />
           )}
           <span
             className="h-2.5 w-2.5 shrink-0 rounded-sm"
@@ -355,7 +355,7 @@ export function CadTreePanel({
                 else rowRefs.current.delete(node.id);
               }
               : undefined}
-            className={`min-w-0 flex-1 break-words text-left text-sm ${
+            className={`density-target flex min-w-0 flex-1 items-center break-words text-left text-sm ${
               node.kind === 'subsistema' ? 'font-bold' : ''
             } ${isSelected ? 'font-bold' : ''}`}
             aria-pressed={node.kind === 'peca' ? isSelected : undefined}
@@ -381,7 +381,7 @@ export function CadTreePanel({
             </Pill>
           )}
           {node.kind !== 'peca' && (
-            <span className="shrink-0 text-xs text-neutral-400">
+            <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">
               {node.partCount} peça{node.partCount > 1 ? 's' : ''}
             </span>
           )}
@@ -428,7 +428,7 @@ export function CadTreePanel({
           <div className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <label className="flex min-w-[220px] flex-1 items-center gap-2">
-                <Search size={15} className="shrink-0 text-neutral-400" />
+                <Search size={15} className="shrink-0 text-neutral-600 dark:text-neutral-400" />
                 <input
                   className={inputCls}
                   type="search"
@@ -454,7 +454,7 @@ export function CadTreePanel({
               </button>
             </div>
             {searching && (
-              <p className="mb-2 text-sm text-neutral-500 dark:text-neutral-400"
+              <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400"
                 role="status">
                 {search.matchIds.length} componente
                 {search.matchIds.length === 1 ? '' : 's'} encontrado
@@ -493,7 +493,7 @@ export function CadTreePanel({
                     <p className="break-words text-sm font-bold">
                       {selectedComponent.name}
                     </p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
                       {groupLabel(selectedComponent)}
                       {' › '}
                       {componentAssemblyPath(selectedComponent).join(' › ')}
@@ -507,13 +507,13 @@ export function CadTreePanel({
                 </div>
                 <dl className="mt-2 space-y-1 text-sm">
                   <div className="flex justify-between gap-3">
-                    <dt className="text-neutral-500 dark:text-neutral-400">Subsistema</dt>
+                    <dt className="text-neutral-600 dark:text-neutral-400">Subsistema</dt>
                     <dd className="text-right font-semibold">
                       {groupLabel(selectedComponent)}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <dt className="text-neutral-500 dark:text-neutral-400">
+                    <dt className="text-neutral-600 dark:text-neutral-400">
                       Dimensões (caixa da peça, aprox.)
                     </dt>
                     <dd className="text-right font-semibold">
@@ -547,7 +547,7 @@ export function CadTreePanel({
                   {linksBlockedReason}
                 </p>
               ) : !selectedComponent ? (
-                <p className="text-sm text-neutral-500 dark:text-neutral-400">
+                <p className="text-sm text-neutral-600 dark:text-neutral-400">
                   Selecione um componente para ver e criar associações com
                   tarefa, compra, documento, item de estoque ou subsistema.
                   {links.length > 0
@@ -556,7 +556,7 @@ export function CadTreePanel({
               ) : (
                 <>
                   {selectedLinks.length === 0 ? (
-                    <p className="text-sm text-neutral-500 dark:text-neutral-400">
+                    <p className="text-sm text-neutral-600 dark:text-neutral-400">
                       Nenhuma associação ainda para este componente.
                     </p>
                   ) : (
@@ -627,14 +627,14 @@ export function CadTreePanel({
                         {savingLink ? 'Associando…' : 'Associar ao componente'}
                       </button>
                       {availableTargets.length === 0 && (
-                        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400">
                           Não há registro deste tipo disponível para associar
                           (ou todos já estão associados a este componente).
                         </p>
                       )}
                     </div>
                   ) : (
-                    <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                    <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                       Criar/remover associação exige a permissão de gerenciar
                       engenharia; a lista acima é só leitura para você.
                     </p>

@@ -1,3 +1,4 @@
+import { dashboardStorageKey } from './preferences';
 import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
 import type {
   HubData, Member, Permission, Prototype, RoleSlug, Season, Task,
@@ -246,7 +247,7 @@ export function parsePrefs(json: string | null, available: DashboardWidgetId[]):
 }
 
 export function prefsStorageKey(userId: string): string {
-  return `calangoverso-dashboard-v1:${userId}`;
+  return dashboardStorageKey(userId);
 }
 
 export function visibleWidgets(prefs: DashboardPrefs): DashboardWidgetId[] {
@@ -274,6 +275,282 @@ export function toggleWidget(prefs: DashboardPrefs, id: DashboardWidgetId): Dash
     ? prefs.hidden.filter((h) => h !== id)
     : [...prefs.hidden, id];
   return { ...prefs, hidden };
+}
+
+export function prefsEqual(a: DashboardPrefs, b: DashboardPrefs): boolean {
+  return a.order.length === b.order.length
+    && a.order.every((id, index) => id === b.order[index])
+    && a.hidden.length === b.hidden.length
+    && a.hidden.every((id) => b.hidden.includes(id));
+}
+
+// ---------------------------------------------------------------------------
+// Visões nomeadas (P3): configurações salvas pela própria pessoa, no mesmo
+// registro localStorage por usuário (lib/preferences.ts). Só ids de widget
+// e o nome que a pessoa deu à visão — nenhum dado da equipe.
+//
+// A visão guarda a configuração normalizada contra TODOS os widgets
+// conhecidos; ao APLICAR (e ao abrir o dashboard com visão padrão), ela é
+// normalizada contra as permissões de HOJE: widget sem permissão nunca
+// aparece, mesmo numa visão salva quando a pessoa ainda tinha acesso. Se a
+// permissão voltar, a visão volta a mostrá-lo — aplicar não apaga a visão.
+// ---------------------------------------------------------------------------
+
+export interface DashboardView {
+  id: string;
+  name: string;
+  prefs: DashboardPrefs;
+}
+
+export interface DashboardState {
+  /** Configuração em uso agora (já normalizada contra as permissões). */
+  current: DashboardPrefs;
+  views: DashboardView[];
+  /** Visão aplicada automaticamente ao abrir o dashboard, se houver. */
+  defaultViewId: string | null;
+  /** Visão da qual a configuração atual partiu (pode estar "alterada"). */
+  activeViewId: string | null;
+}
+
+export const MAX_DASHBOARD_VIEWS = 12;
+export const MAX_VIEW_NAME_LENGTH = 40;
+
+export function emptyDashboardState(available: DashboardWidgetId[]): DashboardState {
+  return {
+    current: defaultPrefs(available), views: [],
+    defaultViewId: null, activeViewId: null,
+  };
+}
+
+/** Nome válido: 1–40 caracteres, espaços colapsados. Null = inválido. */
+export function normalizeViewName(raw: string): string | null {
+  const name = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_VIEW_NAME_LENGTH).trim();
+  return name ? name : null;
+}
+
+function nameTaken(views: DashboardView[], name: string, exceptId?: string): boolean {
+  const folded = name.toLocaleLowerCase('pt-BR');
+  return views.some(
+    (view) => view.id !== exceptId && view.name.toLocaleLowerCase('pt-BR') === folded,
+  );
+}
+
+/** Saneia a configuração de uma visão contra o universo de widgets SEM
+ *  completar os que faltam: widget que a pessoa não tinha ao salvar não
+ *  entra na visão se a permissão aparecer depois. */
+function normalizeViewPrefs(raw: unknown): DashboardPrefs {
+  const clean = (value: unknown): DashboardWidgetId[] => {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set<DashboardWidgetId>();
+    const out: DashboardWidgetId[] = [];
+    for (const item of value) {
+      if (typeof item !== 'string') continue;
+      const id = item as DashboardWidgetId;
+      if (!DASHBOARD_WIDGETS.includes(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+    return out;
+  };
+  if (!raw || typeof raw !== 'object') return { order: [], hidden: [] };
+  const record = raw as Record<string, unknown>;
+  return { order: clean(record.order), hidden: clean(record.hidden) };
+}
+
+/** Visões vindas do armazenamento: ids/nomes saneados, duplicados fora,
+ *  configuração saneada contra o universo de widgets (não contra as
+ *  permissões do momento — ver comentário da seção). */
+export function normalizeViews(raw: unknown): DashboardView[] {
+  if (!Array.isArray(raw)) return [];
+  const views: DashboardView[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const id = typeof record.id === 'string' && record.id ? record.id : null;
+    const name = typeof record.name === 'string' ? normalizeViewName(record.name) : null;
+    if (!id || !name) continue;
+    if (views.some((view) => view.id === id) || nameTaken(views, name)) continue;
+    views.push({ id, name, prefs: normalizeViewPrefs(record.prefs) });
+    if (views.length >= MAX_DASHBOARD_VIEWS) break;
+  }
+  return views;
+}
+
+/** Lê o registro salvo. Aceita o formato pré-P3 ({order, hidden}) e o
+ *  atual ({current, views, defaultViewId, activeViewId}); qualquer coisa
+ *  ilegível cai no preset, sem quebrar a tela. */
+export function parseDashboardState(
+  json: string | null, available: DashboardWidgetId[],
+): DashboardState {
+  const fallback = emptyDashboardState(available);
+  if (!json) return fallback;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return fallback;
+  }
+  if (!raw || typeof raw !== 'object') return fallback;
+  const record = raw as Record<string, unknown>;
+  const views = normalizeViews(record.views);
+  const knownId = (value: unknown): string | null =>
+    typeof value === 'string' && views.some((view) => view.id === value) ? value : null;
+  return {
+    current: normalizePrefs(record.current ?? record, available),
+    views,
+    defaultViewId: knownId(record.defaultViewId),
+    activeViewId: knownId(record.activeViewId),
+  };
+}
+
+/** Estado ao abrir o dashboard: havendo visão padrão, ela é aplicada
+ *  (normalizada contra as permissões atuais) — é o sentido de "padrão".
+ *  Sem padrão, vale a última configuração usada. */
+export function resolveInitialState(
+  state: DashboardState, available: DashboardWidgetId[],
+): DashboardState {
+  const fallback = state.defaultViewId
+    ? applyView(state, state.defaultViewId, available)
+    : state;
+  return {
+    ...fallback,
+    current: normalizePrefs(fallback.current, available),
+    activeViewId: fallback.activeViewId
+      && fallback.views.some((view) => view.id === fallback.activeViewId)
+      ? fallback.activeViewId
+      : null,
+  };
+}
+
+export type ViewResult =
+  | { ok: true; state: DashboardState }
+  | { ok: false; error: string };
+
+/** Salva a configuração atual como visão nomeada e a marca como ativa. */
+export function createView(
+  state: DashboardState, rawName: string, id: string,
+): ViewResult {
+  const name = normalizeViewName(rawName);
+  if (!name) return { ok: false, error: 'Dê um nome à visão.' };
+  if (nameTaken(state.views, name)) {
+    return { ok: false, error: `Já existe uma visão chamada “${name}”.` };
+  }
+  if (state.views.length >= MAX_DASHBOARD_VIEWS) {
+    return {
+      ok: false,
+      error: `Limite de ${MAX_DASHBOARD_VIEWS} visões atingido — exclua uma para salvar outra.`,
+    };
+  }
+  if (state.views.some((view) => view.id === id)) {
+    return { ok: false, error: 'Não foi possível salvar a visão. Tente de novo.' };
+  }
+  const view: DashboardView = {
+    id,
+    name,
+    prefs: normalizeViewPrefs(state.current),
+  };
+  return {
+    ok: true,
+    state: { ...state, views: [...state.views, view], activeViewId: id },
+  };
+}
+
+/** Configuração resultante de aplicar uma visão com as permissões de hoje:
+ *  widget sem permissão sai; widget disponível que a visão não conhecia
+ *  (permissão nova ou widget novo) entra OCULTO no fim — a visão não muda
+ *  de cara, mas ele continua alcançável em Personalizar para mostrar. */
+export function appliedPrefs(
+  view: DashboardView, available: DashboardWidgetId[],
+): DashboardPrefs {
+  const applied = normalizePrefs(view.prefs, available);
+  const absent = available.filter((id) => !view.prefs.order.includes(id));
+  return {
+    order: applied.order,
+    hidden: [...applied.hidden, ...absent.filter((id) => !applied.hidden.includes(id))],
+  };
+}
+
+/** Aplica uma visão normalizando contra as permissões atuais: widget sem
+ *  permissão nunca aparece (a visão salva não é alterada). */
+export function applyView(
+  state: DashboardState, viewId: string, available: DashboardWidgetId[],
+): DashboardState {
+  const view = state.views.find((item) => item.id === viewId);
+  if (!view) return state;
+  return {
+    ...state,
+    current: appliedPrefs(view, available),
+    activeViewId: view.id,
+  };
+}
+
+export function renameView(
+  state: DashboardState, viewId: string, rawName: string,
+): ViewResult {
+  const name = normalizeViewName(rawName);
+  if (!name) return { ok: false, error: 'Dê um nome à visão.' };
+  if (!state.views.some((view) => view.id === viewId)) {
+    return { ok: false, error: 'Visão não encontrada.' };
+  }
+  if (nameTaken(state.views, name, viewId)) {
+    return { ok: false, error: `Já existe uma visão chamada “${name}”.` };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      views: state.views.map((view) => (view.id === viewId ? { ...view, name } : view)),
+    },
+  };
+}
+
+export function deleteView(state: DashboardState, viewId: string): DashboardState {
+  return {
+    ...state,
+    views: state.views.filter((view) => view.id !== viewId),
+    defaultViewId: state.defaultViewId === viewId ? null : state.defaultViewId,
+    activeViewId: state.activeViewId === viewId ? null : state.activeViewId,
+  };
+}
+
+/** Define (ou limpa, com null) a visão padrão de abertura. */
+export function setDefaultView(
+  state: DashboardState, viewId: string | null,
+): DashboardState {
+  if (viewId !== null && !state.views.some((view) => view.id === viewId)) return state;
+  return { ...state, defaultViewId: viewId };
+}
+
+/** Volta ao preset do cargo (ordem do preset, nada oculto), mantendo as
+ *  visões salvas e a visão padrão escolhida. */
+export function restorePreset(
+  state: DashboardState, available: DashboardWidgetId[],
+): DashboardState {
+  return { ...state, current: defaultPrefs(available), activeViewId: null };
+}
+
+/** Resumo derivado de uma visão para a lista: quantos widgets aparecem com
+ *  as permissões de hoje, quantos estão ocultos nela e quantos ela guarda
+ *  mas a pessoa não pode ver agora (não aparecem ao aplicar). */
+export function viewSummary(
+  view: DashboardView, available: DashboardWidgetId[],
+): { visible: number; hidden: number; unavailable: number } {
+  const applied = appliedPrefs(view, available);
+  const unavailable = view.prefs.order.filter((id) => !available.includes(id)).length;
+  return {
+    visible: visibleWidgets(applied).length,
+    hidden: applied.hidden.length,
+    unavailable,
+  };
+}
+
+/** A configuração em uso ainda é exatamente a da visão ativa? */
+export function isActiveViewModified(
+  state: DashboardState, available: DashboardWidgetId[],
+): boolean {
+  const view = state.views.find((item) => item.id === state.activeViewId);
+  if (!view) return false;
+  return !prefsEqual(state.current, appliedPrefs(view, available));
 }
 
 // ---------------------------------------------------------------------------
