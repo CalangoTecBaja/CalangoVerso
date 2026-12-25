@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DensityControl, useTheme } from '@/components/preferences';
 import { sortSeasons } from '@/lib/seasons';
-import { fmtDate, fmtMoney } from '@/lib/format';
+import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { HUBS, tabHref } from '@/lib/nav';
 import {
   PENDING_DECISIONS, SCHEMA_MIGRATION, hubStatusSummary, partialTabs,
@@ -21,6 +21,9 @@ import {
   canHierarquia as can, canOpenAdministracao, isSystemAdmin,
   memberRoleSummary,
 } from '@/lib/hierarquia';
+import {
+  roleChangeRequestStatusLabel, roleChangeSummary,
+} from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
@@ -378,7 +381,7 @@ export function ConfiguracoesModule() {
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Perfil"
-          subtitle="Cargos e subsistemas: só Capitania ou Vice-capitania, em Membros. Selo e função aparecem separados do cargo."
+          subtitle="Cargo: administrador edita direto, autoridade direta concede na hora e o resto solicita na ficha aguardando um administrador. Selo e função separados do cargo."
         >
           <div className="space-y-3">
             <Field label="Nome completo">
@@ -484,11 +487,143 @@ export function ConfiguracoesModule() {
   );
 }
 
+// Fila de solicitações de cargo (0037): só administrador autoriza ou
+// recusa, nunca a própria solicitação nem solicitação sobre si mesmo.
+// Quem tem autoridade direta H2 continua concedendo na ficha; esta
+// fila é o caminho de quem não tem.
+function RoleChangeRequestsPanel() {
+  const {
+    data, currentUser, roleChangeRequests, roleChangeRequestsAvailable,
+    roleChangeRequestsNotice, decideRoleChangeRequest,
+  } = useHub();
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const pending = roleChangeRequests.filter((r) => r.status === 'pendente');
+  const decided = roleChangeRequests
+    .filter((r) => r.status !== 'pendente').slice(0, 10);
+  const nameOf = (id: string) => data.members.find((m) => m.id === id)
+    ?.full_name ?? 'Pessoa não encontrada';
+  const subsystemNames = (ids: string[] | null) => ids === null
+    ? 'mantém os subsistemas atuais'
+    : ids.map((id) => data.subsystems.find((s) => s.id === id)?.name ?? id)
+      .join(', ') || 'sem subsistema';
+  const decide = async (id: string, approve: boolean) => {
+    setDeciding(id);
+    try {
+      await decideRoleChangeRequest(id, approve, notes[id] ?? '');
+    } finally {
+      setDeciding(null);
+    }
+  };
+  return (
+    <SectionBlock
+      id="solicitacoes-cargo"
+      title={`Solicitações de cargo (${pending.length})`}
+      subtitle="Quem não tem autoridade direta solicita e aguarda um administrador autorizar. Recusa exige nota."
+      className={pending.length ? 'border-calango/60' : ''}
+    >
+      {!roleChangeRequestsAvailable && roleChangeRequestsNotice ? (
+        <p role="status" className="text-sm leading-relaxed">
+          {roleChangeRequestsNotice}
+        </p>
+      ) : pending.length === 0 ? (
+        <CompactEmpty title="Nenhuma solicitação de cargo pendente" />
+      ) : (
+        <ul className="grid items-start gap-3 text-sm xl:grid-cols-2">
+          {pending.map((request) => {
+            const own = request.requested_by === currentUser?.id
+              || request.member_id === currentUser?.id;
+            return (
+              <li key={request.id}
+                className="min-w-0 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
+                <p className="break-words leading-snug">
+                  <strong>{nameOf(request.member_id)}</strong>
+                  {' · '}
+                  {roleChangeSummary(
+                    request.current_role_slugs,
+                    request.requested_role_slugs).text}
+                </p>
+                <p className="mt-1 break-words leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  Pedido de {nameOf(request.requested_by)} em{' '}
+                  {fmtDateTime(request.created_at)}. Subsistemas:{' '}
+                  {subsystemNames(request.requested_subsystem_ids)}.
+                </p>
+                <p className="mt-1 break-words leading-relaxed">
+                  Justificativa: {request.justification}
+                </p>
+                {own ? (
+                  <p className="mt-2 break-words leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Você não decide a própria solicitação nem solicitação
+                    sobre você. Edite o cargo diretamente na ficha ou outro
+                    administrador decide.
+                  </p>
+                ) : (
+                  <>
+                    <div className="mt-2">
+                      <Field label="Nota da decisão">
+                        <textarea className={inputCls} rows={2}
+                          value={notes[request.id] ?? ''}
+                          placeholder="Obrigatória na recusa, opcional na aprovação."
+                          onChange={(e) => setNotes({
+                            ...notes, [request.id]: e.target.value,
+                          })} />
+                      </Field>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" className={btnPrimary}
+                        disabled={deciding === request.id}
+                        onClick={() => void decide(request.id, true)}>
+                        Autorizar e aplicar
+                      </button>
+                      <button type="button" className={btnGhost}
+                        disabled={deciding === request.id
+                          || !(notes[request.id] ?? '').trim()}
+                        onClick={() => void decide(request.id, false)}>
+                        Recusar com nota
+                      </button>
+                    </div>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {decided.length > 0 && (
+        <div className="mt-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+            Decisões recentes
+          </h3>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {decided.map((request) => (
+              <li key={request.id} className="break-words leading-relaxed">
+                <strong>{nameOf(request.member_id)}</strong>
+                {' · '}
+                {roleChangeRequestStatusLabel(request.status)}
+                {' · '}
+                {roleChangeSummary(
+                  request.current_role_slugs,
+                  request.requested_role_slugs).text}
+                {request.decided_by
+                  ? ` Decisão de ${nameOf(request.decided_by)}.`
+                  : ''}
+                {request.decision_note
+                  ? ` Nota: ${request.decision_note}`
+                  : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </SectionBlock>
+  );
+}
+
 export function AdministracaoModule() {
   const {
     data, currentUser, mode, addRecord, setCurrentSeason, toast,
     pendingRegistrations, approveRegistration, rejectRegistration,
-    gestaoNucleos, systemAdminIds, scopeFence,
+    gestaoNucleos, systemAdminIds, scopeFence, roleChangeRequests,
   } = useHub();
   const approvalRoles = grantableRoles(
     currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
@@ -507,9 +642,9 @@ export function AdministracaoModule() {
         <PageHeader title="Administração" />
         <RestrictedNotice what="acessar a administração" />
         <p className="mt-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Aprovação de cadastro e concessão de cargo são da Capitania e
-          da Vice-capitania. Status, configuração e logs são do selo
-          técnico de Administrador.
+          Aprovação de cadastro é da Capitania e da Vice-capitania.
+          Solicitação de cargo é autorizada por um administrador.
+          Status, configuração e logs são do selo técnico.
         </p>
       </div>
     );
@@ -538,7 +673,7 @@ export function AdministracaoModule() {
           ? 'Você tem comando e selo técnico: as seções de cada poder ficam separadas abaixo.'
           : isCommandUser
             ? 'Comando da equipe: aprovação, cargos, temporadas e núcleos.'
-            : 'Selo técnico: status, configuração e logs, sem comando da equipe.'}
+            : 'Selo técnico: autorizar solicitação de cargo, status, configuração e logs.'}
       />
       <HierarchyNoticeBanner />
       <IndicatorStrip
@@ -548,6 +683,14 @@ export function AdministracaoModule() {
             label: 'Cadastros pendentes', value: pending.length,
             tone: pending.length ? 'yellow' as const : 'green' as const,
             onClick: () => scrollToBlock('cadastros-pendentes'),
+          }] : []),
+          ...(isSeloUser ? [{
+            label: 'Solicitações de cargo',
+            value: roleChangeRequests.filter(
+              (r) => r.status === 'pendente').length,
+            tone: roleChangeRequests.some((r) => r.status === 'pendente')
+              ? 'yellow' as const : 'green' as const,
+            onClick: () => scrollToBlock('solicitacoes-cargo'),
           }] : []),
           {
             label: 'Membros ativos', value: activeMembers,
@@ -676,6 +819,12 @@ export function AdministracaoModule() {
             </ul>
           )}
         </SectionBlock>
+      )}
+
+      {isSeloUser && (
+        <div className="mt-4">
+          <RoleChangeRequestsPanel />
+        </div>
       )}
 
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
@@ -830,7 +979,7 @@ export function AdministracaoModule() {
                 <td className="min-w-32 break-words py-2.5 pr-4 font-semibold leading-snug">Administrador · selo técnico</td>
                 <td className="py-2.5 pr-4">selo</td>
                 <td className="min-w-40 break-words py-2.5 leading-snug text-neutral-600 dark:text-neutral-400">
-                  configuração, status e logs; sem comando e sem dado sensível
+                  edita cargo direto, autoriza solicitação de cargo, status e logs; sem dado sensível
                 </td>
               </tr>
               <tr className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">

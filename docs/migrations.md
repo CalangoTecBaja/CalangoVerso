@@ -40,6 +40,9 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0032 | `0032_ficha_obrigatoria.sql` | Ficha obrigatória: `identity_model` (novo/antigo, nullable) em dados pessoais; completude com 8 itens (essencial + curso dos 8 do CIMATEC + documentos + saúde respondida) só com booleanos agregados e categorias genéricas, sem valor sensível |
 | 0033 | `0033_hierarquia_matriz_transicao.sql` | Hierarquia H1+H2 (matriz e transição): Vice-capitania nasce, Líder (rótulo), selo técnico `system_admins` como única fonte de `admin.access`/`settings.manage`, função Piloto `profiles.is_pilot`, núcleos de Gestão (`gestao_nucleos`/`nucleo_members`, 6 semeados), `members.approve` só Capitania/Vice, matriz reescrita (63 permissões × 7 cargos), transição de administrador/piloto/conselheiro sem ninguém perder acesso e remoção dos três cargos antigos |
 | 0034 | `0034_hierarquia_governanca.sql` | Governança H1+H2: quem concede cada cargo (Capitania concede Capitania/Vice/Orientador; Vice até Gerente; Gerente só Líder do próprio subsistema), últimos protegidos (Capitania, Vice ocupada, aprovador/gestor, selo, gerente de subsistema, líder de núcleo), selo caindo ao virar trainee/arquivar, aprovação/recusa com `members.approve` e RPCs auditadas de selo, função Piloto e vínculo/liderança de núcleo |
+| 0035 | `0035_cerca_escopo_base.sql` | Cerca de escrita H3: base, modo aviso ou trava, avisos e políticas de núcleo |
+| 0036 | `0036_cerca_escopo_gatilhos.sql` | Cerca de escrita H3: gatilhos por área, leitura livre e exceções declaradas |
+| 0037 | `0037_solicitacoes_cargo.sql` | Solicitações de mudança de cargo: administrador edita o próprio cargo e outros direto; quem não tem autoridade direta solicita e aguarda um administrador autorizar, com fila, notificações, auditoria e últimos protegidos |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -59,11 +62,11 @@ baseline aplicada com sucesso em 24/12/2026). Acompanha:
 - `supabase/baseline/remover-demo.sql` — prévia + remoção do seed `[DEMO]`.
 
 Ao criar migration nova, regenere/atualize a baseline e rode as duas
-auditorias antes de declarar equivalência. As 0033/0034 já estão
-anexadas à baseline; em banco existente, rode só as duas, nesta ordem,
-antes do deploy do código da hierarquia. `SCHEMA_MIGRATION` em
-`lib/platform-status.ts` continua `0032` até Marcelo aplicar as duas
-em produção e confirmar.
+auditorias antes de declarar equivalência. Em banco existente, rode
+só as migrations novas, nesta ordem, antes do deploy do código que
+depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
+`0036`; a 0037 entra na declaração depois que Marcelo aplicar em
+produção e confirmar.
 
 ## Regra de ordem SQL × deploy
 

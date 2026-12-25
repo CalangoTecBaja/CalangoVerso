@@ -170,7 +170,7 @@ export const HUBS: Hub[] = [
       // Aprovação e cargos são do comando (members.approve: Capitania e
       // Vice-capitania); status, configuração e logs são do selo técnico
       // (admin.access). A aba abre para os dois, com seções separadas.
-      { slug: 'administracao', label: 'Administração', icon: 'ShieldCheck', status: 'completo', permission: ['members.approve' as Permission, 'admin.access'], description: 'Aprovações e cargos do comando; selo técnico, núcleos e auditoria.' },
+      { slug: 'administracao', label: 'Administração', icon: 'ShieldCheck', status: 'completo', permission: ['members.approve' as Permission, 'admin.access'], description: 'Aprovações do comando; solicitação de cargo autorizada por administrador.' },
       // P1 (seções 9–11): os selos COMPLETO/PARCIAL saíram das abas e dos
       // títulos cotidianos; o estado de cada funcionalidade vive aqui,
       // derivado de `status` desta fonte + modo demo/Supabase + status do

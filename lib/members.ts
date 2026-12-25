@@ -1684,16 +1684,21 @@ export function validateRoleGovernance(input: {
   actorSubsystemIds?: string[];
   memberSubsystemIds?: string[];
   nextSubsystemIds?: string[];
+  /** Administrador do sistema (selo técnico, 0037): edita o próprio
+   *  cargo e outros diretamente, sem autoridade por cargo e sem trava
+   *  de autoelevação. Últimos protegidos e ativo com cargo continuam. */
+  actorIsSystemAdmin?: boolean;
 }): string | null {
   const diff = diffAssignment(input.currentRoles, input.nextRoles);
-  if (input.actorId && input.actorId === input.memberId && diff.added.length) {
+  if (!input.actorIsSystemAdmin
+    && input.actorId && input.actorId === input.memberId && diff.added.length) {
     return 'Você não pode adicionar cargos a si mesmo. Peça a Capitania ou à Vice-capitania.';
   }
   const changed = [...diff.added, ...diff.removed];
   const actorIsCommand = input.actorRoles.includes('capitania')
     || input.actorRoles.includes('vice-capitania');
   // Gerente sem comando só mexe em Líder, de outra pessoa, do subsistema dele.
-  if (changed.length && !actorIsCommand) {
+  if (changed.length && !actorIsCommand && !input.actorIsSystemAdmin) {
     if (!input.actorRoles.includes('gerente')
       || changed.some((r) => r !== 'lider_subsistema')) {
       const first = changed.find((r) => !canGrantRole(input.actorRoles, r))
@@ -1711,7 +1716,7 @@ export function validateRoleGovernance(input: {
     }
   }
   for (const role of changed) {
-    if (!canGrantRole(input.actorRoles, role)) {
+    if (!input.actorIsSystemAdmin && !canGrantRole(input.actorRoles, role)) {
       return GRANT_REFUSALS[role]
         ?? 'Sem permissão para conceder ou remover este cargo.';
     }
@@ -1824,11 +1829,18 @@ export function isMissingGovernanceRpc(
     || message.includes('revoke_system_admin')
     || message.includes('set_member_pilot')
     || message.includes('set_nucleo_member')
+    || message.includes('request_role_change')
+    || message.includes('decide_role_change_request')
+    || message.includes('cancel_role_change_request')
+    || message.includes('role_change_requests')
     || message.includes('schema cache');
 }
 
 export const MISSING_HIERARQUIA_MESSAGE =
   'Alteração indisponível: faltam aplicar as migrations 0033 e 0034 (hierarquia H1+H2) no Supabase. Nada foi gravado.';
+
+export const MISSING_0037_MESSAGE =
+  'Solicitação de cargo indisponível: falta aplicar a migration 0037_solicitacoes_cargo.sql no Supabase. Nada foi gravado.';
 
 export const MISSING_0029_MESSAGE =
   'Alteração indisponível: falta aplicar a migration 0029_cargos_ultimo_gestor.sql no Supabase. Nada foi gravado.';

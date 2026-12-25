@@ -56,6 +56,10 @@ import {
   effectiveMemberPermissions as memberPermissions, grantRefusalMessage,
   isPilot, isSystemAdmin, memberRoleSummary, nucleosOfMember,
 } from '@/lib/hierarquia';
+import {
+  canRequestRoleChange, hasDirectRoleAuthority, isActiveSystemAdmin,
+  roleChangeRequestStatusLabel, roleChangeSummary,
+} from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import {
   PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_MAX_INPUT_LABEL,
@@ -1444,7 +1448,8 @@ function OrgTree({ node, profileHref, depth = 0 }: {
 // Curso, documentos e saúde são obrigatórios (frente B); emergência e
 // competências seguem opcionais. Obrigatoriedade só cobra etapa e
 // categoria que a pessoa pode editar.
-// Edição de membro existente salva por etapa no servidor ao avançar
+// Navegação livre por chips entre as etapas; edição de membro
+// existente salva por etapa no servidor ao sair da etapa editada
 // (nunca rascunho local com sensível); cadastro novo no demo só grava
 // ao concluir e, depois de criado, passa a salvar por etapa também.
 // Categoria sensível só é gravada se campo dela mudou nesta sessão:
@@ -1454,6 +1459,19 @@ function OrgTree({ node, profileHref, depth = 0 }: {
 // ---------------------------------------------------------------------------
 
 export const FORM_STEPS = MEMBER_FORM_STEPS;
+
+/** Campos de cada etapa editável (a Revisão, índice 5, não tem
+ *  campo). Serve para saber se a etapa atual foi editada nesta
+ *  sessão: alteração pendente em relação ao que já está gravado
+ *  (persistedRef). Editar e voltar exatamente ao valor gravado
+ *  conta como sem edição pendente. */
+const FORM_STEP_FIELDS: Record<number, MemberFormField[]> = {
+  0: [...INSTITUTIONAL_FORM_FIELDS, 'phone', 'auth_email'],
+  1: PERSONAL_FORM_FIELDS.filter((f) => f !== 'phone'),
+  2: HEALTH_FORM_FIELDS,
+  3: EMERGENCY_FORM_FIELDS,
+  4: TEAM_FORM_FIELDS,
+};
 
 // Frente B (2026-12-25): layout e textos do formulário. Regras puras
 // (cursos, modelo de identidade, obrigatoriedade) vivem em
@@ -1623,6 +1641,9 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     data, mode, currentUser, addRecord, updateRecord, removeRecord,
     assignRoles, loadSensitiveCollections, toast,
     gestaoNucleos, nucleoMembers, systemAdminIds,
+    roleChangeRequests, roleChangeRequestsAvailable,
+    roleChangeRequestsNotice, requestRoleChange,
+    cancelRoleChangeRequest,
   } = useHub();
   const derived = useMemberDerived();
   const isSelf = member !== null && currentUser?.id === member.id;
@@ -1633,13 +1654,25 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const gerenteDoSubsistema = Boolean(member && !isSelf
     && currentUser?.roles.includes('gerente')
     && member.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
-  const canTeamStep = canManage || gerenteDoSubsistema;
+  // Administrador ativo (selo, 0037) edita o próprio cargo e outros
+  // diretamente. Quem não é administrador e não tem autoridade direta
+  // H2 solicita na etapa Equipe e aguarda um administrador autorizar.
+  const actorIsAdmin = isActiveSystemAdmin(currentUser);
+  const canRequestCargo = Boolean(member && currentUser
+    && canRequestRoleChange(currentUser, member));
+  const canTeamStep = canManage || gerenteDoSubsistema || actorIsAdmin
+    || canRequestCargo;
+  // Situação e ingresso não fazem parte da solicitação: só comando ou
+  // administrador mexem neles nesta etapa.
+  const canEditTeamPatch = canManage || actorIsAdmin;
   const canEditInstitutional = isSelf || canManage || gerenteDoSubsistema
     || member === null;
   const managerRoles = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
     .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
-  const grantable = grantableRoles(
-    currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
+  const grantable = actorIsAdmin || canRequestCargo
+    ? Object.keys(ROLE_LABELS) as RoleSlug[]
+    : grantableRoles(
+      currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
   const perms = memberPermissions(currentUser);
   const canEditCategory = (category: 'dados_pessoais' | 'saude' | 'emergencia') =>
     canAccessCategory(perms, category, isSelf, 'edit');
@@ -1750,6 +1783,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const [photoBackgroundFailed, setPhotoBackgroundFailed] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [roleJustification, setRoleJustification] = useState('');
   const identityModel: IdentityModel = values.identity_model === 'novo'
     ? 'novo' : 'antigo';
   // RG do modelo antigo guardado ao marcar o novo, para desmarcar na
@@ -1901,6 +1935,11 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       }
       if (values.situation === 'ativo' && values.roles.length === 0) {
         e.roles = 'Membro ativo precisa de ao menos um cargo.';
+      }
+      if (roleChangeMode() === 'solicitacao'
+        && !roleJustification.trim()) {
+        e.role_justification =
+          'Justificativa obrigatória para solicitar a mudança de cargo.';
       }
     }
     return e;
@@ -2090,6 +2129,38 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     return done(label, ok);
   };
 
+  // Caminho da mudança de cargo (0037): administrador direto; quem
+  // tem autoridade direta H2 sobre outra pessoa, direto; o resto,
+  // inclusive o próprio cargo de quem não é administrador, vira
+  // solicitação aguardando um administrador autorizar.
+  const roleChangeMode = (): 'direto' | 'solicitacao' | null => {
+    if (!member || !currentUser) return null;
+    const effectivePrimary = values.subsystem_ids.length === 1
+      ? values.subsystem_ids[0] : values.primary_subsystem_id;
+    const changed = !diffAssignment(
+      persistedRef.current.roles, values.roles).unchanged
+      || !diffAssignment(
+        persistedRef.current.subsystem_ids, values.subsystem_ids).unchanged
+      || (effectivePrimary || null)
+        !== (persistedRef.current.primary_subsystem_id || null);
+    if (!changed) return null;
+    if (actorIsAdmin) return 'direto';
+    if (!isSelf && hasDirectRoleAuthority(
+      currentUser, member, persistedRef.current.roles, values.roles, {
+        currentSubsystemIds: persistedRef.current.subsystem_ids,
+        nextSubsystemIds: values.subsystem_ids,
+        currentPrimarySubsystemId:
+          persistedRef.current.primary_subsystem_id || null,
+        nextPrimarySubsystemId: effectivePrimary || null,
+      })) return 'direto';
+    return canRequestCargo ? 'solicitacao' : null;
+  };
+
+  const pendingRoleRequest = member
+    ? roleChangeRequests.find(
+      (r) => r.member_id === member.id && r.status === 'pendente')
+    : undefined;
+
   // Governança de cargos e situação antes de qualquer escrita da
   // etapa Equipe: hierarquia, autoelevação, ativo sem cargo e últimos
   // protegidos recusam sem gravar cargo nenhum.
@@ -2103,13 +2174,24 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       && persistedRef.current.situation !== 'pendente') {
       return 'Situação Pendente é só para cadastro aguardando aprovação, sem perfil. Para tirar o acesso, arquive.';
     }
+    const modeCargo = roleChangeMode();
+    if (modeCargo === 'solicitacao'
+      && changedFormFields(persistedRef.current, values,
+        ['entry_date', 'entry_season_id', 'situation']).length > 0
+      && !canEditTeamPatch) {
+      return 'Situação e ingresso não fazem parte da solicitação de cargo. Desfaça essa parte ou peça ao comando ou a um administrador.';
+    }
     return validateRoleGovernance({
       actorId: currentUser?.id ?? null,
       actorRoles: currentUser?.roles ?? [],
       memberId: id,
       currentRoles: persistedRef.current.roles,
       nextRoles: values.roles,
-      nextStatus: values.situation as Member['status'],
+      // Solicitação não muda situação: a viabilidade é conferida com
+      // a situação atual e as proteções de últimos, como na aprovação.
+      nextStatus: (modeCargo === 'solicitacao'
+        ? persistedRef.current.situation
+        : values.situation) as Member['status'],
       members: data.members.map((m) => ({
         ...m,
         is_system_admin: systemAdminIds.includes(m.id) || isSystemAdmin(m),
@@ -2121,6 +2203,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       actorSubsystemIds: currentUser?.subsystem_ids ?? [],
       memberSubsystemIds: member?.subsystem_ids ?? values.subsystem_ids,
       nextSubsystemIds: values.subsystem_ids,
+      actorIsSystemAdmin: actorIsAdmin || modeCargo === 'solicitacao',
     });
   };
 
@@ -2145,6 +2228,31 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         !== (persistedRef.current.primary_subsystem_id || null);
     const teamPatchChanged = changed.some((field) =>
       ['entry_date', 'entry_season_id', 'situation'].includes(field));
+    if (roleChangeMode() === 'solicitacao') {
+      // Sem autoridade direta: nada de cargo é aplicado agora. A
+      // solicitação aguarda um administrador autorizar; situação e
+      // ingresso, quando quem edita pode, gravam direto e separados.
+      if (teamPatchChanged && canEditTeamPatch) {
+        const patchOk = await updateRecord('members', id,
+          buildTeamMemberPatch(values) as Partial<Member>);
+        if (!patchOk) return done(label, false);
+        markPersisted(['entry_date', 'entry_season_id', 'situation']);
+      }
+      const requested = await requestRoleChange(
+        id, values.roles, values.subsystem_ids,
+        effectivePrimary || null, roleJustification);
+      if (!requested) return done('solicitação de cargo', false);
+      // A tela volta ao cargo atual: o pedido está pendente, não
+      // aplicado. A pendência aparece no aviso da etapa Equipe.
+      setValues((v) => ({
+        ...v,
+        roles: [...persistedRef.current.roles],
+        subsystem_ids: [...persistedRef.current.subsystem_ids],
+        primary_subsystem_id: persistedRef.current.primary_subsystem_id,
+      }));
+      setRoleJustification('');
+      return done('solicitação de cargo enviada', true);
+    }
     const writeRoles = async () => !rolesChanged || assignRoles(
       id, values.roles, values.subsystem_ids,
       effectivePrimary || null);
@@ -2181,7 +2289,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     + `Falta: ${failed}. O formulário continua aberto com os valores `
     + 'para tentar de novo.';
 
-  // Salvar por etapa no servidor ao avançar (membro existente ou já
+  // Salvar por etapa no servidor ao sair dela (membro existente ou já
   // criado nesta sessão). Cadastro novo ainda não criado não grava
   // nada por etapa: criar pela metade deixaria membro incompleto se a
   // pessoa abandonasse o formulário.
@@ -2210,10 +2318,42 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     return true;
   };
 
-  const advanceTo = async (target: number) => {
+  // Navegação livre entre etapas (2026-12-25): qualquer chip é
+  // clicável sempre, sem depender de etapa já visitada; visited é
+  // só indicador visual no chip. Regra de saída da etapa atual:
+  // - Etapa editada nesta sessão (alteração pendente em relação ao
+  //   gravado) e inválida: bloqueia qualquer saída, declara o erro
+  //   nos campos e mantém o digitado. Editada e válida: salva a
+  //   etapa (saveStep) antes de navegar, em qualquer direção,
+  //   inclusive Voltar. Se salvar falhar, também não navega.
+  // - Etapa intocada e inválida por dado antigo faltante: só
+  //   bloqueia ao avançar (Continuar ou chip para etapa editável
+  //   posterior). Voltar, chip para etapa anterior e chip para a
+  //   Revisão navegam direto, e a pendência aparece listada na
+  //   Revisão, com botão para voltar à etapa. Assim dá para pular
+  //   etapa obrigatória ainda não preenchida e ver tudo o que falta
+  //   de uma vez, sem ficar preso numa etapa que nem foi tocada.
+  // - Sair da Revisão nunca valida nem salva: ela não tem campos.
+  //   O salvamento final continua validando todas as etapas.
+  const stepEdited = (index: number) => changedFormFields(
+    persistedRef.current, values, FORM_STEP_FIELDS[index] ?? [],
+  ).length > 0;
+
+  const navigateTo = async (target: number, via: 'continuar' | 'livre') => {
+    if (target === step || saving) return;
+    if (step === FORM_STEPS.length - 1) { goTo(target); return; }
     const stepErrors = validateStep(step);
-    setErrors(stepErrors);
-    if (Object.keys(stepErrors).length) return;
+    const hasErrors = Object.keys(stepErrors).length > 0;
+    const advancing = via === 'continuar'
+      || (target > step && target < FORM_STEPS.length - 1);
+    if (hasErrors && (advancing || stepEdited(step))) {
+      setErrors(stepErrors);
+      return;
+    }
+    // Intocada inválida saindo para trás ou para a Revisão: o erro
+    // fica declarado para quando a pessoa voltar à etapa, e a
+    // pendência é listada na Revisão.
+    setErrors(hasErrors ? stepErrors : {});
     setSaving(true);
     try {
       if (await saveStep(step)) goTo(target);
@@ -2222,13 +2362,12 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     }
   };
 
-  const next = () => void advanceTo(Math.min(step + 1, FORM_STEPS.length - 1));
+  const next = () => void navigateTo(
+    Math.min(step + 1, FORM_STEPS.length - 1), 'continuar');
 
-  const chipClick = (index: number) => {
-    if (index === step || !visited.has(index)) return;
-    if (index > step) void advanceTo(index);
-    else goTo(index);
-  };
+  const back = () => void navigateTo(step - 1, 'livre');
+
+  const chipClick = (index: number) => void navigateTo(index, 'livre');
 
   const requestClose = () => {
     const unsaved = changedFormFields(persistedRef.current, values).length > 0;
@@ -2457,6 +2596,16 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     },
   ].filter((block) => block.rows.length > 0);
 
+  // Pendências da Revisão: validação de cada etapa editável, para
+  // quem pulou etapa obrigatória ver tudo o que falta de uma vez.
+  // validateStep só cobra categoria que a pessoa pode editar, e as
+  // mensagens são genéricas, sem valor de campo sensível.
+  const reviewPendencies = FORM_STEPS.slice(0, -1)
+    .map((title, i) => ({
+      step: i, title, errors: Object.values(validateStep(i)),
+    }))
+    .filter((block) => block.errors.length > 0);
+
   return (
     <Modal open onClose={requestClose} wide
       title={member
@@ -2464,11 +2613,11 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         : 'Novo membro'}>
       <ol className="mb-3 flex flex-wrap gap-1.5" aria-label="Etapas do cadastro">
         {FORM_STEPS.map((label, i) => (
-          <li key={label}>
+          <li key={label} className="max-w-full">
             <button type="button" onClick={() => chipClick(i)}
-              disabled={i !== step && !visited.has(i)}
+              disabled={saving}
               aria-current={i === step ? 'step' : undefined}
-              className={`rounded-full border px-3 py-1.5 text-xs font-bold ${i === step
+              className={`inline-flex min-h-10 max-w-full items-center rounded-full border px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/60 dark:focus-visible:ring-calango disabled:opacity-60 ${i === step
                 ? 'border-calango bg-calango text-black'
                 : visited.has(i)
                   ? 'border-calango/60 text-yellow-800 dark:text-calango'
@@ -2487,10 +2636,12 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       <div className="mb-4 flex min-h-5 flex-wrap items-center gap-x-3 text-xs">
         {memberId
           ? <span className="text-neutral-600 dark:text-neutral-400">
-              Cada etapa salva ao avançar. Campos com * são obrigatórios.
+              Clique em qualquer etapa para navegar. Ao sair de uma etapa
+              editada, ela valida e salva. Campos com * são obrigatórios.
             </span>
           : <span className="text-neutral-600 dark:text-neutral-400">
-              Cadastro novo grava ao concluir. Campos com * são obrigatórios.
+              Clique em qualquer etapa para navegar. Cadastro novo grava
+              ao concluir. Campos com * são obrigatórios.
             </span>}
         {savedNote && (
           <span role="status" className="font-bold text-green-700 dark:text-green-400">
@@ -2927,6 +3078,36 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       {step === 4 && (
         canTeamStep ? (
           <div className="space-y-4">
+            {member && !roleChangeRequestsAvailable
+              && roleChangeRequestsNotice && (
+              <p role="status" className="rounded-lg border border-amber-500/60 px-3 py-2 text-sm leading-relaxed">
+                {roleChangeRequestsNotice}
+              </p>
+            )}
+            {pendingRoleRequest && (
+              <div className="rounded-lg border border-calango/60 px-3 py-2 text-sm leading-relaxed">
+                <p>
+                  <strong>Solicitação de cargo {roleChangeRequestStatusLabel(pendingRoleRequest.status).toLowerCase()}</strong>
+                  {' · '}
+                  {roleChangeSummary(
+                    pendingRoleRequest.current_role_slugs,
+                    pendingRoleRequest.requested_role_slugs).text}
+                  {' '}Aguardando um administrador autorizar. O cargo
+                  atual continua valendo até a decisão.
+                </p>
+                <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                  Justificativa: {pendingRoleRequest.justification}
+                </p>
+                {pendingRoleRequest.requested_by === currentUser?.id && (
+                  <button type="button"
+                    className="mt-2 inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-bold dark:border-carbon-700"
+                    onClick={() => void cancelRoleChangeRequest(
+                      pendingRoleRequest.id)}>
+                    Cancelar solicitação
+                  </button>
+                )}
+              </div>
+            )}
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Cargos *
@@ -2937,8 +3118,9 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                     || values.roles.includes(role))
                   .map((role) => {
                     const checked = values.roles.includes(role);
-                    const locked = !canGrantRole(currentUser?.roles ?? [], role)
-                      || (isSelf && !initialValues.roles.includes(role));
+                    const locked = !actorIsAdmin && !canRequestCargo
+                      && (!canGrantRole(currentUser?.roles ?? [], role)
+                        || (isSelf && !initialValues.roles.includes(role)));
                     return (
                       <label key={role}
                         title={locked
@@ -2956,7 +3138,26 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                   })}
               </div>
               {fieldError('roles')}
-              {hint('Pode ter vários. Capitania, Vice-capitania e Orientador só a Capitania concede; Gerente, Membro e Trainee, Capitania ou Vice; Líder também pelo Gerente do subsistema. Ninguém adiciona cargo a si mesmo. Administrador é selo técnico e Piloto é função, fora desta lista.')}
+              {hint(actorIsAdmin
+                ? 'Você é administrador: a mudança de cargo, inclusive a sua, é aplicada direto e fica registrada. As proteções de último Capitania, Vice, aprovador, gestor e selo continuam valendo.'
+                : 'Pode ter vários. Quem tem autoridade direta concede na hora: Capitania concede todos, Vice até Gerente, Gerente só Líder do subsistema dele. Sem autoridade direta, inclusive no próprio cargo, a mudança vira solicitação e aguarda um administrador autorizar.')}
+              {roleChangeMode() === 'solicitacao' && (
+                <div className="mt-3">
+                  <Field label="Justificativa da solicitação *">
+                    <textarea className={inputCls} rows={3}
+                      value={roleJustification}
+                      placeholder="Explique o motivo da mudança de cargo."
+                      onChange={(e) => {
+                        setRoleJustification(e.target.value);
+                        setErrors((err) => ({
+                          ...err, role_justification: '',
+                        }));
+                      }} />
+                  </Field>
+                  {fieldError('role_justification')}
+                  {hint('Ao salvar esta etapa, o pedido vai para a fila dos administradores. O cargo só muda depois da autorização.')}
+                </div>
+              )}
             </fieldset>
             {member && (
               <div className="space-y-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
@@ -2988,7 +3189,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                 </p>
               </div>
             )}
-            <fieldset disabled={!canManage}>
+            <fieldset disabled={!canEditTeamPatch && !canRequestCargo}>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Subsistemas
               </legend>
@@ -3032,7 +3233,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <Field label="Situação">
-                  <select className={inputCls} value={values.situation} disabled={!canManage}
+                  <select className={inputCls} value={values.situation} disabled={!canEditTeamPatch}
                     onChange={(e) => set('situation', e.target.value)}>
                     <option value="ativo">Ativo</option>
                     {(!member || member.status === 'pendente') && (
@@ -3050,6 +3251,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
               <div>
                 <Field label="Data de ingresso">
                   <input type="date" className={inputCls} value={values.entry_date}
+                    disabled={!canEditTeamPatch}
                     onChange={(e) => {
                       set('entry_date', e.target.value);
                       const suggested = suggestedSeasonId(
@@ -3073,10 +3275,10 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         ) : (
           <div className="space-y-2 text-sm">
             <p className="rounded-lg border border-neutral-300 px-3 py-2 dark:border-carbon-700">
-              Cargo, subsistema, situação e ingresso são dados institucionais:
-              aprovação e concessão de cargo são da Capitania e da
-              Vice-capitania, e o Gerente só concede Líder do subsistema
-              dele. Autocadastro não eleva privilégio.
+              Cargo, subsistema, situação e ingresso são dados institucionais.
+              Administrador edita cargo direto; quem tem autoridade direta
+              concede na hora; sem autoridade direta, a mudança é
+              solicitada e aguarda um administrador autorizar.
             </p>
             {member && (
               <p>
@@ -3118,6 +3320,42 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
               ? 'Só o que mudou em relação ao cadastro atual.'
               : 'Confira o que será cadastrado.'}
           </p>
+          {reviewPendencies.length > 0 ? (
+            <section aria-label="Pendências para concluir"
+              className="rounded-lg border border-red-500/50 bg-red-50 px-3 py-2 dark:bg-red-950">
+              <h3 className="font-bold">Pendências para concluir</h3>
+              <p className="mt-0.5 text-xs">
+                Estas etapas ainda têm campos obrigatórios ou inválidos.
+                O salvamento final só conclui quando tudo estiver válido.
+              </p>
+              <ul className="mt-2 space-y-2">
+                {reviewPendencies.map((block) => (
+                  <li key={block.step}
+                    className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold">
+                        {block.step + 1}. {block.title}
+                      </p>
+                      <ul className="list-inside list-disc text-xs">
+                        {block.errors.map((error, idx) => (
+                          <li key={`${idx}-${error}`}>{error}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <button type="button" disabled={saving}
+                      className="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-bold text-yellow-800 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/60 dark:text-calango dark:focus-visible:ring-calango disabled:opacity-60"
+                      onClick={() => goTo(block.step)}>
+                      Ir para {block.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : (
+            <p className="rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-green-700 dark:border-carbon-700 dark:text-green-400">
+              Sem pendências: todas as etapas editáveis estão válidas.
+            </p>
+          )}
           {reviewBlocks.length === 0 ? (
             <p className="rounded-lg border border-neutral-300 px-3 py-2 dark:border-carbon-700">
               Nenhuma alteração nesta sessão.
@@ -3127,8 +3365,8 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
               className="rounded-lg border border-neutral-300 px-3 py-2 dark:border-carbon-700">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <h3 className="font-bold">{block.title}</h3>
-                <button type="button"
-                  className="text-xs font-bold text-yellow-800 underline dark:text-calango"
+                <button type="button" disabled={saving}
+                  className="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-bold text-yellow-800 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/60 dark:text-calango dark:focus-visible:ring-calango disabled:opacity-60"
                   onClick={() => goTo(block.step)}>
                   Editar
                 </button>
@@ -3160,7 +3398,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         <div className="flex gap-2">
           {step > 0 && (
             <button type="button" className={btnGhost} disabled={saving}
-              onClick={() => goTo(step - 1)}>Voltar</button>
+              onClick={back}>Voltar</button>
           )}
           {step < FORM_STEPS.length - 1 ? (
             <button type="button" className={btnPrimary} disabled={saving}

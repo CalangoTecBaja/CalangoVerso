@@ -4,6 +4,24 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (ficha e cargo) - Navegação livre nas etapas e solicitação de cargo
+
+- Ficha de membro: qualquer etapa clicável direto, sem passar por
+  Continuar. Etapa editada e inválida declara o erro e não perde o
+  digitado; etapa editada e válida salva ao sair em qualquer direção;
+  Revisão acessível a qualquer momento com as pendências de cada
+  etapa editável e caminho para corrigir.
+- Migration 0037 (ainda não aplicada em produção;
+  `SCHEMA_MIGRATION` segue 0036): administrador ativo edita o
+  próprio cargo e outros diretamente, com auditoria. Quem não é
+  administrador e não tem autoridade direta H2 solicita a mudança
+  na ficha, com justificativa, e aguarda um administrador autorizar
+  na Administração. Fila com aprovação, recusa com nota,
+  cancelamento pelo solicitante, notificações e proteções de último
+  Capitania, Vice, aprovador, gestor e selo valendo também para o
+  administrador. A concessão direta de Capitania, Vice e Gerente
+  continua como na H2.
+
 ## 2026-12-25 (H3 banco) - Cerca de escrita por subsistema e núcleo, em modo aviso
 
 - Migrations 0035/0036 (ainda não aplicadas em produção;

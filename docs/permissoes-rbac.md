@@ -6,7 +6,7 @@ Matriz única em `lib/permissions.ts`, semeada no banco pelas migrations
 decisão final é do servidor/banco. Se mudar a matriz, mude código e
 banco juntos.
 
-## Hierarquia (ondas H1+H2, migrations 0033/0034)
+## Hierarquia (ondas H1 a H3 e solicitações de cargo, migrations 0033 a 0037)
 
 Cargos de hierarquia são sete, múltiplos por pessoa e múltiplos
 subsistemas por pessoa: **Capitania, Vice-capitania, Gerente, Líder**
@@ -69,6 +69,14 @@ Resumo por cargo (detalhe exato em `lib/permissions.ts` e em
 - **Trainee** (12): leitura do andamento, base de conhecimento e RIC.
   Sem escrita operacional, sem mover tarefa, sem financeiro e sem
   dado sensível de terceiros. Negação vale também por URL direta.
+
+Solicitação de cargo (0037): administrador ativo edita o próprio
+cargo e outros diretamente, com auditoria e últimos protegidos.
+Quem não é administrador e não tem autoridade direta H2 solicita na
+ficha e aguarda um administrador autorizar na Administração. A
+concessão direta de Capitania, Vice e Gerente continua; solicitação
+é o caminho de quem não tem autoridade direta, inclusive no próprio
+cargo de quem não é administrador.
 
 Governança no servidor (0034): ninguém adiciona cargo a si mesmo nem
 se autoaprova; últimos protegidos são Capitania, Vice depois de

@@ -8,6 +8,7 @@ import {
   canAccessCategory, canGrantRole, computeCompleteness, diffAssignment,
   friendlyMemberSaveError, isMissingGovernanceRpc,
   isMissingIdentityModelColumn, MISSING_0029_MESSAGE, MISSING_0032_MESSAGE,
+  MISSING_0037_MESSAGE,
   sanitizeSelfMemberPatch, validateMemberArchive, validateRoleGovernance,
   withoutIdentityModel,
 } from './members';
@@ -34,6 +35,10 @@ import {
   validatePilotChange, validateSystemAdminChange,
   type GestaoNucleo, type NucleoMember,
 } from './hierarquia';
+import {
+  isActiveSystemAdmin, roleChangeSummary,
+  validateRoleChangeRequestInput, type RoleChangeRequest,
+} from './cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from './permissions';
 import {
   EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence,
@@ -196,6 +201,19 @@ interface HierarchyState {
   notice: string | null;
 }
 
+interface RoleChangeRequestsState {
+  requests: RoleChangeRequest[];
+  available: boolean;
+  notice: string | null;
+}
+
+const EMPTY_ROLE_CHANGE_REQUESTS: RoleChangeRequestsState = {
+  requests: [], available: false, notice: null,
+};
+
+export const ROLE_CHANGE_REQUESTS_MISSING_NOTICE =
+  'Solicitações de cargo ainda não ativas neste ambiente: falta aplicar a migration 0037_solicitacoes_cargo.sql. Nada foi fingido.';
+
 const EMPTY_HIERARCHY: HierarchyState = {
   gestaoNucleos: [], nucleoMembers: [], systemAdminIds: [],
   available: false, notice: null,
@@ -295,6 +313,25 @@ interface HubContextValue {
   /** Troca o modo da cerca. Só Capitania com selo técnico, com a
    *  consequência confirmada na tela antes de chamar. */
   setScopeFenceMode: (mode: ScopeFenceMode) => Promise<boolean>;
+  /** Solicitações de mudança de cargo (0037) visíveis para esta pessoa:
+   *  as próprias, as sobre si e, para administrador, todas. */
+  roleChangeRequests: RoleChangeRequest[];
+  /** false sem a migration 0037 neste ambiente: a fila aparece como
+   *  indisponível, com aviso, sem fingir lista vazia conferida. */
+  roleChangeRequestsAvailable: boolean;
+  roleChangeRequestsNotice: string | null;
+  /** Não administrador sem autoridade direta solicita e aguarda um
+   *  administrador autorizar. Não aplica cargo nenhum. */
+  requestRoleChange: (
+    memberId: string, roles: RoleSlug[], subsystemIds: string[] | null,
+    primarySubsystemId: string | null, justification: string,
+  ) => Promise<boolean>;
+  /** Só administrador ativo autoriza ou recusa, nunca a própria
+   *  solicitação nem solicitação sobre si mesmo. */
+  decideRoleChangeRequest: (
+    requestId: string, approve: boolean, decisionNote?: string,
+  ) => Promise<boolean>;
+  cancelRoleChangeRequest: (requestId: string) => Promise<boolean>;
   /** Concede ou remove o selo técnico. Só quem já é administrador,
    *  nunca para si mesmo nem para trainee, último selo protegido. */
   setSystemAdmin: (memberId: string, grant: boolean) => Promise<boolean>;
@@ -671,6 +708,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [scopeFence, setScopeFence] = useState<ScopeFenceState>(EMPTY_SCOPE_FENCE);
   const scopeFenceRef = useRef(scopeFence);
   scopeFenceRef.current = scopeFence;
+  const [roleChangeRequestsState, setRoleChangeRequestsState] =
+    useState<RoleChangeRequestsState>(EMPTY_ROLE_CHANGE_REQUESTS);
+  const roleChangeRequestsRef = useRef(roleChangeRequestsState);
+  roleChangeRequestsRef.current = roleChangeRequestsState;
   const dataRef = useRef(data);
   dataRef.current = data;
   const userRef = useRef(currentUserId);
@@ -729,12 +770,15 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const persistDemo = useCallback((
     next: HubData, userId: string | null, nextHierarchy?: HierarchyState,
     nextFence?: ScopeFenceState,
+    nextRoleChangeRequests?: RoleChangeRequestsState,
   ) => {
     try {
       localStorage.setItem(DEMO_KEY, JSON.stringify({
         data: next, userId,
         hierarchy: nextHierarchy ?? hierarchyRef.current,
         scopeFence: nextFence ?? scopeFenceRef.current,
+        roleChangeRequests:
+          nextRoleChangeRequests ?? roleChangeRequestsRef.current,
       }));
     } catch { /* armazenamento cheio/indisponível: segue em memória */ }
   }, []);
@@ -744,6 +788,17 @@ export function HubProvider({ children }: { children: ReactNode }) {
     setScopeFence(next);
     if (mode === 'demo') {
       persistDemo(dataRef.current, userRef.current, undefined, next);
+    }
+  }, [mode, persistDemo]);
+
+  const applyRoleChangeRequests = useCallback((
+    next: RoleChangeRequestsState,
+  ) => {
+    roleChangeRequestsRef.current = next;
+    setRoleChangeRequestsState(next);
+    if (mode === 'demo') {
+      persistDemo(
+        dataRef.current, userRef.current, undefined, undefined, next);
     }
   }, [mode, persistDemo]);
 
@@ -896,6 +951,25 @@ export function HubProvider({ children }: { children: ReactNode }) {
           updatedAt: fenceSettings.updatedAt,
         });
       }
+      // Solicitações de cargo (0037): RLS entrega só as próprias, as
+      // sobre si e, para administrador, todas. Sem a tabela, degrada
+      // declarando a falta, nunca lista vazia como conferida.
+      const { data: roleRequestRows, error: roleRequestError } = await supabase
+        .from('role_change_requests')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (roleRequestError) {
+        applyRoleChangeRequests({
+          requests: [], available: false,
+          notice: ROLE_CHANGE_REQUESTS_MISSING_NOTICE,
+        });
+      } else {
+        applyRoleChangeRequests({
+          requests: (roleRequestRows ?? []) as RoleChangeRequest[],
+          available: true, notice: null,
+        });
+      }
       const nucleoLinks = ((nucleoMemberRows ?? []) as Record<string, unknown>[])
         .map(normalizeNucleoMemberRow)
         .filter((link) => link.user_id && link.nucleo_id);
@@ -980,7 +1054,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [clearLazyLoaded, markCollectionState, applyHierarchy, applyScopeFence]);
+  }, [clearLazyLoaded, markCollectionState, applyHierarchy, applyScopeFence, applyRoleChangeRequests]);
 
   // ---- carga sob demanda por módulo (Fase 10) ------------------------------
   // A casca do hub pede as coleções da aba antes de renderizar o módulo.
@@ -1051,11 +1125,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
             const parsed = JSON.parse(raw) as {
               data: HubData; userId: string | null; hierarchy?: HierarchyState;
               scopeFence?: ScopeFenceState;
+              roleChangeRequests?: RoleChangeRequestsState;
             };
             setData(normalizeData(parsed.data));
             setCurrentUserId(parsed.userId ?? null);
             applyHierarchy(parsed.hierarchy ?? demoHierarchy());
             applyScopeFence(parsed.scopeFence ?? demoScopeFence());
+            applyRoleChangeRequests(parsed.roleChangeRequests
+              ?? { requests: [], available: true, notice: null });
           } else {
             const { buildDemoData } = await import('./demo-data');
             const seed = buildDemoData();
@@ -1064,13 +1141,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
             setData(seed);
             applyHierarchy(seedHierarchy);
             applyScopeFence(seedFence);
-            persistDemo(seed, null, seedHierarchy, seedFence);
+            const seedRequests: RoleChangeRequestsState = {
+              requests: [], available: true, notice: null,
+            };
+            applyRoleChangeRequests(seedRequests);
+            persistDemo(seed, null, seedHierarchy, seedFence, seedRequests);
           }
         } catch {
           const { buildDemoData } = await import('./demo-data');
           setData(buildDemoData());
           applyHierarchy(demoHierarchy());
           applyScopeFence(demoScopeFence());
+          applyRoleChangeRequests(
+            { requests: [], available: true, notice: null });
         } finally {
           setLoading(false);
         }
@@ -2047,8 +2130,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
         'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
         'membro', 'trainee', 'orientador',
       ].includes(role)) as RoleSlug[];
-    if (!isCommand(actor) && !(actor?.roles ?? []).includes('gerente')) {
-      toast('Sem permissão para alterar cargos e subsistemas. Cargo é decisão da Capitania e da Vice-capitania; Gerente só concede Líder do subsistema dele.', 'erro');
+    // Administrador ativo (selo, 0037) edita o próprio cargo e outros
+    // diretamente. Sem selo, vale a autoridade H2: comando conforme o
+    // cargo, Gerente só Líder do subsistema dele. Quem não tem
+    // autoridade direta solicita e aguarda um administrador autorizar.
+    const actorIsAdmin = isActiveSystemAdmin(actor);
+    if (!actorIsAdmin && !isCommand(actor)
+      && !(actor?.roles ?? []).includes('gerente')) {
+      toast('Sem autoridade direta para alterar cargos. Solicite a mudança na etapa Equipe da ficha e aguarde um administrador autorizar.', 'erro');
       return false;
     }
     const current = dataRef.current.members.find((m) => m.id === memberId);
@@ -2080,6 +2169,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       actorSubsystemIds: actor?.subsystem_ids ?? [],
       memberSubsystemIds: current.subsystem_ids,
       nextSubsystemIds: subsystemIds,
+      actorIsSystemAdmin: actorIsAdmin,
     });
     if (governanceError) { toast(governanceError, 'erro'); return false; }
     // Sem mudança de cargo, subsistema ou principal, nada é tocado:
@@ -2099,7 +2189,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         });
       if (error) {
         toast(isMissingGovernanceRpc(error)
-          ? MISSING_0029_MESSAGE
+          ? (actorIsAdmin ? MISSING_0037_MESSAGE : MISSING_0029_MESSAGE)
           : friendlyMemberSaveError(error.message), 'erro');
         return false;
       }
@@ -2146,6 +2236,277 @@ export function HubProvider({ children }: { children: ReactNode }) {
     });
     return true;
   }, [mode, applyData, toast, actorMember]);
+
+  // ---- solicitações de mudança de cargo (0037) ----------------------------
+  // Não administrador sem autoridade direta solicita e aguarda um
+  // administrador autorizar. A concessão direta H2 continua em
+  // assignRoles. No Supabase quem decide é a RPC; no demo, o espelho
+  // local aplica as mesmas recusas e notificações.
+  const demoNotify = useCallback((
+    userIds: string[], title: string, body: string, href: string,
+  ) => {
+    const at = new Date().toISOString();
+    const rows = [...new Set(userIds)].filter(Boolean).map((userId) => ({
+      id: uid('notif'), title, body, href, user_id: userId,
+      is_read: false, created_at: at,
+    }));
+    if (rows.length) {
+      applyData({
+        ...dataRef.current,
+        notifications: [...rows, ...dataRef.current.notifications],
+      });
+    }
+  }, [applyData]);
+
+  const requestRoleChange = useCallback(async (
+    memberId: string, rolesInput: RoleSlug[],
+    subsystemIds: string[] | null, primarySubsystemId: string | null,
+    justification: string,
+  ): Promise<boolean> => {
+    const actor = actorMember();
+    const target = dataRef.current.members.find((m) => m.id === memberId);
+    if (!actor || !target) {
+      toast('Pessoa não encontrada. Recarregue a página.', 'erro');
+      return false;
+    }
+    const roles = [...new Set(rolesInput.map(normalizeRoleSlug))]
+      .filter((role) => [
+        'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
+        'membro', 'trainee', 'orientador',
+      ].includes(role)) as RoleSlug[];
+    const refusal = validateRoleChangeRequestInput({
+      actor, target,
+      currentRoles: target.roles, requestedRoles: roles,
+      requestedSubsystemIds: subsystemIds,
+      requestedPrimarySubsystemId: primarySubsystemId,
+      currentSubsystemIds: target.subsystem_ids,
+      currentPrimarySubsystemId: target.primary_subsystem_id ?? null,
+      justification,
+    });
+    if (refusal) { toast(refusal, 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('request_role_change', {
+        p_member_id: memberId,
+        p_role_slugs: roles,
+        p_subsystem_ids: subsystemIds,
+        p_primary_subsystem_id: primarySubsystemId,
+        p_justification: justification.trim(),
+      });
+      if (error) {
+        toast(isMissingGovernanceRpc(error)
+          ? MISSING_0037_MESSAGE
+          : friendlyMemberSaveError(error.message), 'erro');
+        return false;
+      }
+      await loadSupabase();
+    } else {
+      const state = roleChangeRequestsRef.current;
+      if (state.requests.some(
+        (r) => r.member_id === memberId && r.status === 'pendente')) {
+        toast('Já existe uma solicitação de cargo pendente para esta pessoa. Aguarde a decisão de um administrador ou cancele a anterior.', 'erro');
+        return false;
+      }
+      const request: RoleChangeRequest = {
+        id: uid('cargo-req'),
+        member_id: memberId,
+        requested_by: actor.id,
+        current_role_slugs: [...target.roles],
+        requested_role_slugs: roles,
+        requested_subsystem_ids: subsystemIds,
+        requested_primary_subsystem_id: primarySubsystemId,
+        justification: justification.trim(),
+        status: 'pendente',
+        decided_by: null, decision_note: null,
+        created_at: new Date().toISOString(), decided_at: null,
+      };
+      applyRoleChangeRequests({
+        ...state, available: true, notice: null,
+        requests: [request, ...state.requests],
+      });
+      const adminIds = hierarchyRef.current.systemAdminIds.filter((id) => {
+        const m = dataRef.current.members.find((x) => x.id === id);
+        return m && m.status === 'ativo' && !m.roles.includes('trainee')
+          && id !== actor.id;
+      });
+      demoNotify(adminIds,
+        'Solicitação de mudança de cargo aguardando autorização',
+        `${actor.full_name} solicitou mudança de cargo de ${target.full_name}. ${roleChangeSummary(target.roles, roles).text}`,
+        '/administracao?aba=administracao');
+    }
+    toast('Solicitação enviada. Um administrador precisa autorizar para o cargo mudar.');
+    return true;
+  }, [mode, actorMember, toast, loadSupabase, applyRoleChangeRequests, demoNotify]);
+
+  const decideRoleChangeRequest = useCallback(async (
+    requestId: string, approve: boolean, decisionNote = '',
+  ): Promise<boolean> => {
+    const actor = actorMember();
+    if (!isActiveSystemAdmin(actor)) {
+      toast('Só um administrador ativo autoriza ou recusa solicitação de cargo.', 'erro');
+      return false;
+    }
+    if (!approve && !decisionNote.trim()) {
+      toast('Recusa exige uma nota explicando o motivo.', 'erro');
+      return false;
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('decide_role_change_request', {
+        p_request_id: requestId,
+        p_approve: approve,
+        p_decision_note: decisionNote.trim() || null,
+      });
+      if (error) {
+        toast(isMissingGovernanceRpc(error)
+          ? MISSING_0037_MESSAGE
+          : friendlyMemberSaveError(error.message), 'erro');
+        return false;
+      }
+      await loadSupabase();
+    } else {
+      const state = roleChangeRequestsRef.current;
+      const request = state.requests.find((r) => r.id === requestId);
+      if (!request || request.status !== 'pendente') {
+        toast('Solicitação não encontrada ou já decidida. Recarregue a página.', 'erro');
+        return false;
+      }
+      if (request.requested_by === actor!.id || request.member_id === actor!.id) {
+        toast('Você não decide a própria solicitação nem solicitação sobre você. Edite o cargo diretamente ou outro administrador decide.', 'erro');
+        return false;
+      }
+      const target = dataRef.current.members
+        .find((m) => m.id === request.member_id);
+      if (!target) { toast('Pessoa da solicitação não encontrada.', 'erro'); return false; }
+      if (approve) {
+        const sameSnapshot = [...target.roles].sort().join(',')
+          === [...request.current_role_slugs].sort().join(',');
+        if (!sameSnapshot) {
+          toast('Os cargos atuais mudaram desde a solicitação. Nada foi sobrescrito: recuse com nota ou peça uma nova solicitação.', 'erro');
+          return false;
+        }
+        const nextRoles = request.requested_role_slugs as RoleSlug[];
+        const nextSubsystems = request.requested_subsystem_ids
+          ?? target.subsystem_ids;
+        const nextPrimary = request.requested_subsystem_ids === null
+          ? (target.primary_subsystem_id ?? null)
+          : request.requested_primary_subsystem_id;
+        const governanceError = validateRoleGovernance({
+          actorId: actor!.id,
+          actorRoles: actor!.roles,
+          memberId: target.id,
+          currentRoles: target.roles,
+          nextRoles,
+          nextStatus: target.status,
+          members: dataRef.current.members.map((m) => ({
+            ...m,
+            is_system_admin: hierarchyRef.current.systemAdminIds.includes(m.id)
+              || isSystemAdmin(m),
+            nucleo_leader_ids: hierarchyRef.current.nucleoMembers
+              .filter((link) => link.user_id === m.id && link.is_leader)
+              .map((link) => link.nucleo_id),
+          })),
+          managerRoles: MANAGER_ROLES,
+          actorSubsystemIds: actor!.subsystem_ids,
+          memberSubsystemIds: target.subsystem_ids,
+          nextSubsystemIds: nextSubsystems,
+          actorIsSystemAdmin: true,
+        });
+        if (governanceError) { toast(governanceError, 'erro'); return false; }
+        const history: MemberHistoryEvent[] = [];
+        for (const role of nextRoles.filter((r) => !target.roles.includes(r))) {
+          history.push(memberHistoryRecord(
+            target.id, 'cargo', `Cargo atribuído: ${roleLabel(role)}.`, actor!.id));
+        }
+        for (const role of target.roles.filter((r) => !nextRoles.includes(r))) {
+          history.push(memberHistoryRecord(
+            target.id, 'cargo', `Cargo removido: ${roleLabel(role)}.`, actor!.id));
+        }
+        applyData({
+          ...dataRef.current,
+          members: dataRef.current.members.map((m) => (m.id === target.id
+            ? {
+              ...m, roles: nextRoles, subsystem_ids: nextSubsystems,
+              primary_subsystem_id: nextPrimary ?? undefined,
+              updated_at: new Date().toISOString(),
+            }
+            : m)),
+          member_history: [...history, ...dataRef.current.member_history],
+        });
+        if (nextRoles.includes('trainee')
+          && hierarchyRef.current.systemAdminIds.includes(target.id)) {
+          applyHierarchy({
+            ...hierarchyRef.current,
+            systemAdminIds: hierarchyRef.current.systemAdminIds
+              .filter((id) => id !== target.id),
+          });
+        }
+      }
+      applyRoleChangeRequests({
+        ...state,
+        requests: state.requests.map((r) => (r.id === requestId
+          ? {
+            ...r,
+            status: approve ? 'aprovada' as const : 'recusada' as const,
+            decided_by: actor!.id,
+            decision_note: decisionNote.trim() || null,
+            decided_at: new Date().toISOString(),
+          }
+          : r)),
+      });
+      demoNotify([request.requested_by, request.member_id],
+        approve
+          ? 'Solicitação de cargo aprovada'
+          : 'Solicitação de cargo recusada',
+        approve
+          ? `A mudança de cargo de ${target.full_name} foi autorizada e aplicada.`
+          : `A mudança de cargo de ${target.full_name} foi recusada. Motivo: ${decisionNote.trim()}`,
+        `/equipe/membros/${target.id}`);
+    }
+    toast(approve
+      ? 'Solicitação aprovada e cargo aplicado.'
+      : 'Solicitação recusada com nota registrada.');
+    return true;
+  }, [mode, actorMember, toast, loadSupabase, applyData, applyHierarchy,
+    applyRoleChangeRequests, demoNotify]);
+
+  const cancelRoleChangeRequest = useCallback(async (
+    requestId: string,
+  ): Promise<boolean> => {
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('cancel_role_change_request', {
+        p_request_id: requestId,
+      });
+      if (error) {
+        toast(isMissingGovernanceRpc(error)
+          ? MISSING_0037_MESSAGE
+          : friendlyMemberSaveError(error.message), 'erro');
+        return false;
+      }
+      await loadSupabase();
+    } else {
+      const state = roleChangeRequestsRef.current;
+      const request = state.requests.find((r) => r.id === requestId);
+      if (!request || request.status !== 'pendente'
+        || request.requested_by !== userRef.current) {
+        toast('Só quem solicitou cancela uma solicitação pendente.', 'erro');
+        return false;
+      }
+      applyRoleChangeRequests({
+        ...state,
+        requests: state.requests.map((r) => (r.id === requestId
+          ? {
+            ...r, status: 'cancelada' as const,
+            decided_by: userRef.current,
+            decided_at: new Date().toISOString(),
+          }
+          : r)),
+      });
+    }
+    toast('Solicitação de cargo cancelada.');
+    return true;
+  }, [mode, toast, loadSupabase, applyRoleChangeRequests]);
 
   // ---- auditoria de acesso sensível -----------------------------------------
   const logSensitiveAccess = useCallback<HubContextValue['logSensitiveAccess']>(
@@ -2649,6 +3010,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
     hierarchyAvailable: hierarchy.available,
     hierarchyNotice: hierarchy.notice,
     scopeFence, setScopeFenceMode,
+    roleChangeRequests: roleChangeRequestsState.requests,
+    roleChangeRequestsAvailable: roleChangeRequestsState.available,
+    roleChangeRequestsNotice: roleChangeRequestsState.notice,
+    requestRoleChange, decideRoleChangeRequest, cancelRoleChangeRequest,
     setSystemAdmin, setPilotFunction, setNucleoMembership, setNucleoLeader,
     authUserId: mode === 'supabase' ? currentUserId : null,
     pendingRegistrations, approveRegistration, rejectRegistration,
