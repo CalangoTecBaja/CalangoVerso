@@ -63,7 +63,8 @@
     "test:estoque-excluir": "node scripts/test-estoque-excluir.mjs",
     "test:mascote": "node scripts/test-mascote.mjs",
     "test:personalizacao": "node scripts/test-personalizacao.mjs",
-    "test:textos": "node scripts/test-textos.mjs"
+    "test:textos": "node scripts/test-textos.mjs",
+    "test:competicoes": "node scripts/test-competicoes.mjs"
   },
   "version": "0.1.0"
 }

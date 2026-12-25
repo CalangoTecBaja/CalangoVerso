@@ -217,11 +217,24 @@ export interface CrudColumn {
   render?: (row: Rec) => ReactNode;
 }
 
+/** Grupo de registros dentro do SimpleCrud (ex.: competições futuras e
+ *  passadas): uma busca e um CRUD só, seções separadas na tela. */
+export interface CrudGroup {
+  key: string;
+  title: string;
+  subtitle?: string;
+  rows: Rec[];
+  /** destaque: cartões maiores; discreto: tabela com texto mais leve. */
+  variant?: 'destaque' | 'padrao' | 'discreto';
+  emptyTitle: string;
+  emptyHint?: string;
+}
+
 /** CRUD simples e real (demo: localStorage; Supabase: tabela) para os módulos
  *  parciais: listar, buscar, criar, editar e excluir com confirmação. */
 export function SimpleCrud({
   collection, rows, columns, fields, canManage, newLabel, emptyTitle, emptyHint,
-  searchKeys, defaults, extraActions,
+  searchKeys, defaults, extraActions, groups,
 }: {
   collection: Collection;
   rows: Rec[];
@@ -234,6 +247,8 @@ export function SimpleCrud({
   searchKeys: string[];
   defaults?: Record<string, unknown>;
   extraActions?: (row: Rec) => ReactNode;
+  /** Quando presente, lista em seções (busca filtra todas). */
+  groups?: CrudGroup[];
 }) {
   const { addRecord, updateRecord, removeRecord, toast } = useHub();
   const [query, setQuery] = useState('');
@@ -242,12 +257,22 @@ export function SimpleCrud({
   const [confirmDelete, setConfirmDelete] = useState<Rec | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const matches = (r: Rec, q: string) =>
+    !q || searchKeys.some((k) => String(r[k] ?? '').toLowerCase().includes(q));
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      searchKeys.some((k) => String(r[k] ?? '').toLowerCase().includes(q)));
+    return rows.filter((r) => matches(r, q));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, query, searchKeys]);
+  const filteredGroups = useMemo(() => {
+    if (!groups) return null;
+    const q = query.trim().toLowerCase();
+    return groups.map((g) => ({ ...g, rows: g.rows.filter((r) => matches(r, q)) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups, query, searchKeys]);
+  const filteredTotal = filteredGroups
+    ? filteredGroups.reduce((sum, g) => sum + g.rows.length, 0)
+    : filtered.length;
 
   const openForm = (row: Rec | 'new') => {
     const initial: Record<string, string> = {};
@@ -282,12 +307,77 @@ export function SimpleCrud({
     }
   };
 
+  const rowActions = (row: Rec) => (
+    <div className="flex flex-wrap justify-end gap-1.5">
+      {extraActions?.(row)}
+      {canManage && (
+        <>
+          <button type="button" aria-label={`Editar ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 dark:border-carbon-700" onClick={() => openForm(row)}>
+            <Pencil size={15} />
+          </button>
+          <button type="button" aria-label={`Excluir ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
+            <Trash2 size={15} />
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  const renderTable = (list: Rec[], discreet = false) => (
+    <div className={`${cardCls} overflow-x-auto`}>
+      <table className={`w-full min-w-[480px] text-left text-sm ${discreet ? 'text-neutral-600 dark:text-neutral-400' : ''}`}>
+        <thead>
+          <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+            {columns.map((c) => <th key={c.key} scope="col" className="density-cell min-w-28 break-words px-4 font-bold leading-snug">{c.label}</th>)}
+            <th className="density-cell px-4 text-right font-bold">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((row) => (
+            <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
+              {columns.map((c) => (
+                <td key={c.key} className="density-cell min-w-28 break-words px-4 align-top leading-snug">
+                  {c.render ? c.render(row) : String(row[c.key] ?? 'Não informado')}
+                </td>
+              ))}
+              <td className="density-cell px-4">{rowActions(row)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  const renderCards = (list: Rec[]) => (
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {list.map((row) => (
+        <article key={row.id}
+          className="density-card min-w-0 rounded-xl border-2 border-calango/70 bg-white shadow-sm dark:bg-carbon-850 dark:shadow-none">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="min-w-0 break-words font-display text-2xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+              {columns[0]?.render ? columns[0].render(row) : String(row[columns[0]?.key] ?? '')}
+            </h3>
+            {rowActions(row)}
+          </div>
+          <dl className="mt-2 space-y-1 text-sm">
+            {columns.slice(1).map((c) => (
+              <div key={c.key} className="flex flex-wrap items-baseline gap-x-2">
+                <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">{c.label}</dt>
+                <dd className="min-w-0 break-words">{c.render ? c.render(row) : String(row[c.key] ?? 'Não informado')}</dd>
+              </div>
+            ))}
+          </dl>
+        </article>
+      ))}
+    </div>
+  );
+
   return (
     <div>
       <FilterBar
         query={query}
         onQuery={setQuery}
-        count={`${filtered.length} registro(s)`}
+        count={`${filteredTotal} registro(s)`}
         action={canManage ? (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> {newLabel}
@@ -295,45 +385,31 @@ export function SimpleCrud({
         ) : undefined}
       />
 
-      {filtered.length === 0 ? (
+      {filteredGroups ? (
+        filteredTotal === 0 && query.trim() ? (
+          <CompactEmpty title="Nada encontrado para a busca"
+            hint="Ajuste o termo ou limpe a busca para ver todos os registros."
+            action={<button type="button" className={btnGhost} onClick={() => setQuery('')}>Limpar busca</button>} />
+        ) : (
+          <div className="space-y-4">
+            {filteredGroups.map((group) => (
+              <SectionBlock key={group.key} title={group.title} subtitle={group.subtitle}
+                className={group.variant === 'destaque' ? 'border-calango/60' : ''}>
+                {group.rows.length === 0 ? (
+                  <CompactEmpty title={group.emptyTitle} hint={group.emptyHint} />
+                ) : group.variant === 'destaque' ? (
+                  renderCards(group.rows)
+                ) : (
+                  renderTable(group.rows, group.variant === 'discreto')
+                )}
+              </SectionBlock>
+            ))}
+          </div>
+        )
+      ) : filtered.length === 0 ? (
         <EmptyState title={emptyTitle} hint={emptyHint} />
       ) : (
-        <div className={`${cardCls} overflow-x-auto`}>
-          <table className="w-full min-w-[480px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
-                {columns.map((c) => <th key={c.key} scope="col" className="density-cell min-w-28 break-words px-4 font-bold leading-snug">{c.label}</th>)}
-                <th className="density-cell px-4 text-right font-bold">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row) => (
-                <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
-                  {columns.map((c) => (
-                    <td key={c.key} className="density-cell min-w-28 break-words px-4 align-top leading-snug">
-                      {c.render ? c.render(row) : String(row[c.key] ?? 'Não informado')}
-                    </td>
-                  ))}
-                  <td className="density-cell px-4">
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {extraActions?.(row)}
-                      {canManage && (
-                        <>
-                          <button type="button" aria-label={`Editar ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 dark:border-carbon-700" onClick={() => openForm(row)}>
-                            <Pencil size={15} />
-                          </button>
-                          <button type="button" aria-label={`Excluir ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
-                            <Trash2 size={15} />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        renderTable(filtered)
       )}
 
       <Modal

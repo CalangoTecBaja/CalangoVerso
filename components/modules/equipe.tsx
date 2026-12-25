@@ -1,12 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { competitionTiming, groupCompetitions, nextCompetition } from '@/lib/competitions';
 import { daysUntil, fmtDate } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 
 import { AskCaliButton } from '../cali/cali-shared';
-import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
+import { btnGhost, btnPrimary, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
   CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, useNames, ViewInMapLink, type Rec,
@@ -217,18 +218,18 @@ export function SeletivosModule() {
 
 export function CompeticoesModule() {
   const { data, currentUser } = useHub();
-  const next = [...data.competitions]
-    .filter((c) => c.starts_at && new Date(c.starts_at).getTime() > Date.now())
-    .sort((a, b) => (a.starts_at ?? '').localeCompare(b.starts_at ?? ''))[0];
+  const grouped = groupCompetitions(data.competitions);
+  const next = nextCompetition(data.competitions);
   const days = daysUntil(next?.starts_at);
+  const ongoing = grouped.upcoming.filter((c) => competitionTiming(c) === 'andamento').length;
+  const asRows = (list: typeof grouped.upcoming) => list as unknown as Rec[];
   return (
     <div>
       <PageHeader title="Competições" status="parcial"
-        description="Etapas Baja SAE e prazos. A contagem regressiva é derivada da data cadastrada. Cadastre a data oficial quando confirmada."
+        description="Etapas Baja SAE e prazos. As próximas ficam em destaque no topo, da mais próxima para a mais distante; as passadas vêm abaixo, da mais recente para a mais antiga."
         actions={<AskCaliButton contextKind="geral" contextLabel="Competições"
           question="Quando é a próxima competição cadastrada?" specialty="competicao" />} />
       <IndicatorStrip label="Competições em números" items={[
-        { label: 'Competições cadastradas', value: data.competitions.length },
         {
           label: 'Próxima em',
           value: days !== null ? `${days}d` : 'Sem data',
@@ -236,39 +237,77 @@ export function CompeticoesModule() {
           tone: days !== null ? 'yellow' : 'neutral',
         },
         {
-          label: 'Futuras',
-          value: data.competitions.filter((c) => c.starts_at && new Date(c.starts_at).getTime() > Date.now()).length,
-          hint: 'Com início ainda por vir',
+          label: 'Próximas',
+          value: grouped.upcoming.length,
+          hint: ongoing > 0 ? `${ongoing} em andamento agora` : 'Com data de hoje em diante',
         },
+        { label: 'Passadas', value: grouped.past.length, hint: 'Da mais recente para a mais antiga' },
         {
-          label: 'Encerradas',
-          value: data.competitions.filter((c) => c.status === 'Encerrada').length,
+          label: 'Sem data definida',
+          value: grouped.undated.length,
+          hint: grouped.undated.length > 0 ? 'Cadastre a data oficial quando confirmada' : 'Todas com data cadastrada',
         },
       ]} />
-      {next && days !== null && (
-        <div className={`${cardCls} mb-4 flex flex-wrap items-center gap-3 border-calango/60 p-4`}>
-          <p className="font-display text-5xl font-bold leading-none text-yellow-800 dark:text-calango">{days}</p>
-          <div className="min-w-0">
-            <p className="break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">dia(s) para {next.name}</p>
-            <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-              {fmtDate(next.starts_at)}{next.location ? ` · ${next.location}` : ''}
-            </p>
-          </div>
-        </div>
-      )}
-      <SectionBlock title="Etapas e prazos" subtitle="Competições cadastradas com local, datas e status.">
       <SimpleCrud
         collection="competitions"
-        rows={data.competitions as unknown as Rec[]}
+        rows={asRows(data.competitions)}
+        groups={[
+          {
+            key: 'proximas',
+            title: 'Próximas competições',
+            subtitle: 'Em andamento primeiro; depois da mais próxima para a mais distante, com contagem regressiva derivada da data cadastrada.',
+            rows: asRows(grouped.upcoming),
+            variant: 'destaque',
+            emptyTitle: 'Nenhuma competição futura cadastrada',
+            emptyHint: 'Cadastre a próxima etapa com a data oficial quando confirmada.',
+          },
+          {
+            key: 'passadas',
+            title: 'Competições passadas',
+            subtitle: 'Da mais recente para a mais antiga.',
+            rows: asRows(grouped.past),
+            variant: 'discreto',
+            emptyTitle: 'Nenhuma competição passada cadastrada',
+          },
+          ...(grouped.undated.length > 0 ? [{
+            key: 'sem-data',
+            title: 'Sem data definida',
+            subtitle: 'Competições cadastradas ainda sem data de início ou de fim.',
+            rows: asRows(grouped.undated),
+            variant: 'padrao' as const,
+            emptyTitle: 'Nenhuma competição sem data',
+          }] : []),
+        ]}
         searchKeys={['name', 'location', 'status']}
         canManage={can(currentUser, 'competitions.manage')}
         newLabel="Nova competição"
         emptyTitle="Nenhuma competição cadastrada"
         columns={[
           { key: 'name', label: 'Competição', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
+          {
+            key: 'starts_at', label: 'Quando',
+            render: (r) => {
+              const timing = competitionTiming(r as { starts_at?: string; ends_at?: string });
+              const start = typeof r.starts_at === 'string' ? r.starts_at : undefined;
+              const end = typeof r.ends_at === 'string' ? r.ends_at : undefined;
+              const period = start && end && fmtDate(start) !== fmtDate(end)
+                ? `${fmtDate(start)} a ${fmtDate(end)}`
+                : fmtDate(start ?? end);
+              const countdown = timing === 'futura' ? daysUntil(start ?? end) : null;
+              return (
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <span>{period}</span>
+                  {timing === 'andamento' && <Pill tone="yellow">Em andamento</Pill>}
+                  {countdown !== null && (
+                    <span className="font-display text-lg font-bold leading-none text-yellow-800 dark:text-calango">
+                      {countdown === 0 ? 'é hoje' : `em ${countdown}d`}
+                    </span>
+                  )}
+                </span>
+              );
+            },
+          },
           { key: 'location', label: 'Local' },
-          { key: 'starts_at', label: 'Início', render: (r) => dateCell(r.starts_at) },
-          { key: 'ends_at', label: 'Fim', render: (r) => dateCell(r.ends_at) },
           { key: 'status', label: 'Status', render: (r) => <Pill tone="yellow">{String(r.status)}</Pill> },
         ]}
         extraActions={(r) => <ViewInMapLink type="competicao" id={r.id} compact />}
@@ -282,7 +321,6 @@ export function CompeticoesModule() {
         ]}
         defaults={{ status: 'Planejada' }}
       />
-      </SectionBlock>
     </div>
   );
 }
