@@ -838,7 +838,7 @@ export function ComprasModule() {
               <header className="flex flex-wrap items-center gap-2 px-4 py-3"
                 style={{ borderLeft: `6px solid ${group.color}` }}>
                 <SubsystemDot subsystemId={group.subsystem?.id} size={12} />
-                <h2 className="min-w-0 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">
+                <h2 className="min-w-0 break-words font-title text-2xl leading-tight ">
                   {group.subsystem?.name ?? 'Geral'}
                 </h2>
                 <span className="text-xs text-neutral-600 dark:text-neutral-400">

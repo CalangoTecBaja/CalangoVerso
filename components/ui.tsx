@@ -51,7 +51,7 @@ export function PageHeader({
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
-        <h1 className="break-words font-display text-3xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+        <h1 className="break-words font-title text-4xl leading-tight text-neutral-900 dark:text-neutral-50">
           {title}
         </h1>
         {description && <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{description}</p>}
@@ -74,7 +74,7 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
         className="h-16 w-auto shrink-0 object-contain"
       />
       <div className="min-w-0 max-w-md">
-        <p className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
+        <p className="break-words font-title text-2xl leading-tight text-neutral-800 dark:text-neutral-100">{title}</p>
         {hint && <p className="mt-0.5 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
       </div>
     </div>
@@ -165,7 +165,7 @@ export function Modal({
         className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-neutral-200 bg-white p-5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850 sm:rounded-2xl ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 id={`${id}-title`} className="min-w-0 break-words font-display text-2xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
+          <h2 id={`${id}-title`} className="min-w-0 break-words font-title text-3xl text-neutral-900 dark:text-neutral-50">
             {title}
           </h2>
           <button

@@ -773,7 +773,7 @@ export function CaliChat({
       {/* Histórico */}
       <aside className={`${cardCls} order-2 p-3 lg:order-1`}>
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-bold uppercase tracking-wide">Conversas</h2>
+          <h2 className="font-title text-xl ">Conversas</h2>
           <button type="button" className={btnGhost}
             onClick={() => { setConversationId(null); setMascot('greeting'); }}>
             <Plus size={15} /> Nova
@@ -881,7 +881,7 @@ export function CaliChat({
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <CaliMascot state={mascot} size={72} reducedMotion={reducedMotion} />
             <div className="min-w-0 flex-1 basis-56">
-              <h1 className="break-words font-display text-2xl font-bold uppercase leading-tight tracking-wide sm:text-3xl">
+              <h1 className="break-words font-title text-2xl leading-tight sm:text-4xl">
                 CalangoGPT
               </h1>
               <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -1029,7 +1029,7 @@ export function CaliChat({
         {/* Prévia de escrita */}
         {preview && (
           <section className="mt-4 rounded-xl border-2 border-calango bg-calango/10 p-4" role="alertdialog" aria-label="Prévia da ação">
-            <h3 className="break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">
+            <h3 className="break-words font-title text-2xl leading-tight ">
               Prévia: {preview.label}
             </h3>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">

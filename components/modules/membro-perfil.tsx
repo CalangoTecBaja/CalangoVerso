@@ -459,7 +459,7 @@ export function MembroPerfilModule({ id, voltar }: {
         <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
           <MemberAvatar member={member} size={88} />
           <div className="min-w-0 flex-1">
-            <h1 className="break-words font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">
+            <h1 className="break-words font-title text-4xl leading-none sm:text-5xl">
               {displayName(member)}
             </h1>
             {displayName(member) !== member.full_name && (
@@ -620,7 +620,7 @@ export function MembroPerfilModule({ id, voltar }: {
 
       {effectiveTab === 'dados-pessoais' && (
           <section className={`${cardCls} max-w-2xl p-4`} aria-label="Dados pessoais">
-            <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
+            <h2 className="mb-1 break-words font-title text-xl leading-tight ">
               Dados pessoais
             </h2>
             <p className="mb-3 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
@@ -689,7 +689,7 @@ export function MembroPerfilModule({ id, voltar }: {
 
       {effectiveTab === 'saude' && (
           <section className={`${cardCls} max-w-2xl p-4`} aria-label="Saúde">
-            <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
+            <h2 className="mb-1 break-words font-title text-xl leading-tight ">
               Saúde
             </h2>
             <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
@@ -718,7 +718,7 @@ export function MembroPerfilModule({ id, voltar }: {
       {effectiveTab === 'emergencia' && (
           <section className={`${cardCls} max-w-2xl p-4`} aria-label="Contatos de emergência">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
+              <h2 className="break-words font-title text-xl leading-tight ">
                 Contatos de emergência
               </h2>
               {canEditEmergency && (
@@ -799,7 +799,7 @@ export function MembroPerfilModule({ id, voltar }: {
 
       {effectiveTab === 'historico' && (
         <section className={`${cardCls} max-w-3xl p-4`} aria-label="Histórico">
-          <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
+          <h2 className="mb-3 break-words font-title text-xl leading-tight ">
             Histórico na equipe
           </h2>
           <ol className="space-y-0">
@@ -848,7 +848,7 @@ export function MembroPerfilModule({ id, voltar }: {
       {effectiveTab === 'configuracoes' && (
         <div className="grid max-w-3xl gap-4">
           <section className={`${cardCls} p-4`} aria-label="Configurações do cadastro">
-            <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
+            <h2 className="mb-3 break-words font-title text-xl leading-tight ">
               Configurações
             </h2>
             <dl>
@@ -896,7 +896,7 @@ export function MembroPerfilModule({ id, voltar }: {
 
           {(isSelf || can(currentUser, 'members.view_access_logs')) && (
             <section className={`${cardCls} p-4`} aria-label="Acessos aos dados sensíveis">
-              <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
+              <h2 className="mb-3 break-words font-title text-xl leading-tight ">
                 Acessos aos dados sensíveis
               </h2>
               {accessLogs.length === 0 ? (

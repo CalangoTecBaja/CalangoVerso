@@ -1769,7 +1769,7 @@ export function MapaDependenciasModule() {
               {graphListGroups(limitedGraph, (id) =>
                 subsystemName(id)).map((group) => (
                 <section key={group.title} className="mb-3">
-                  <h3 className="mb-1 font-display text-lg font-bold uppercase tracking-wide">{group.title}</h3>
+                  <h3 className="mb-1 font-title text-xl ">{group.title}</h3>
                   <ul className="space-y-1">
                     {group.nodes.map((node) => {
                       const Icon = NODE_ICONS[node.type];
@@ -2360,7 +2360,7 @@ export function MapaDependenciasModule() {
             <div>
               {selectedEdge && sideTab !== 'historico' && (
                 <section className="mb-4 rounded-xl border border-calango/60 bg-calango/10 p-3">
-                  <h3 className="font-display text-xl font-bold uppercase tracking-wide">Relação selecionada</h3>
+                  <h3 className="font-title text-2xl ">Relação selecionada</h3>
                   <p className="mt-1 text-sm">
                     <strong>{fullById.get(selectedEdge.source)?.label}</strong>
                     {' → '}
@@ -2508,7 +2508,7 @@ export function MapaDependenciasModule() {
                       </button>
                     </div>
 
-                    <h4 className="mb-1 mt-4 font-display text-lg font-bold uppercase tracking-wide">
+                    <h4 className="mb-1 mt-4 font-title text-xl ">
                       Dependências diretas ({directDeps.length})
                     </h4>
                     {directDeps.length === 0
@@ -2527,7 +2527,7 @@ export function MapaDependenciasModule() {
                         </ul>
                       )}
 
-                    <h4 className="mb-1 mt-4 font-display text-lg font-bold uppercase tracking-wide">
+                    <h4 className="mb-1 mt-4 font-title text-xl ">
                       Dependentes diretos ({directDependents.length})
                     </h4>
                     {directDependents.length === 0
@@ -2553,7 +2553,7 @@ export function MapaDependenciasModule() {
                       {indirect.unknown.length} desconhecidos).
                     </p>
 
-                    <h4 className="mb-1 mt-4 font-display text-lg font-bold uppercase tracking-wide">
+                    <h4 className="mb-1 mt-4 font-title text-xl ">
                       Documentos ligados ({documents.length})
                     </h4>
                     {documents.length === 0
@@ -2574,7 +2574,7 @@ export function MapaDependenciasModule() {
 
                     </>)}
                     {sideTab === 'relacoes' && (<>
-                    <h4 className="mb-1 mt-4 font-display text-lg font-bold uppercase tracking-wide">
+                    <h4 className="mb-1 mt-4 font-title text-xl ">
                       Relações ({nodeNeighbors.length})
                     </h4>
                     <ul className="space-y-1 text-sm">
@@ -2607,7 +2607,7 @@ export function MapaDependenciasModule() {
 
                     </>)}
                     {sideTab === 'historico' && (<>
-                    <h4 className="mb-1 mt-4 font-display text-lg font-bold uppercase tracking-wide">Histórico</h4>
+                    <h4 className="mb-1 mt-4 font-title text-xl ">Histórico</h4>
                     {history.length > 0 ? (
                       <ul className="space-y-1.5 text-sm">
                         {history.map((event) => (
@@ -2660,7 +2660,7 @@ export function MapaDependenciasModule() {
         )}
         {filters.entityTypes.includes('membro') && loadRanking.length > 0 && (
           <div className="mb-3 rounded-xl border border-calango/50 bg-calango/10 p-3">
-            <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+            <h3 className="font-title text-xl ">
               Carga por membro
             </h3>
             <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400"
@@ -2696,7 +2696,7 @@ export function MapaDependenciasModule() {
         </div>
           {bottomTab === 'radar' && (
             <div>
-              <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
+              <h3 className="flex items-center gap-2 font-title text-2xl ">
                 <Gauge size={18} /> Radar de Gargalos
               </h3>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -2746,7 +2746,7 @@ export function MapaDependenciasModule() {
 
           {bottomTab === 'impacto' && (
             <div>
-              <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
+              <h3 className="flex items-center gap-2 font-title text-2xl ">
                 <Route size={18} /> Análise de Impacto
               </h3>
               <div className="mb-2 flex flex-wrap gap-1.5">
@@ -2821,7 +2821,7 @@ export function MapaDependenciasModule() {
                   </dl>
                   {(['direct', 'indirect'] as const).map((group) => (
                     <div key={group}>
-                      <h4 className="mb-1 font-display text-lg font-bold uppercase tracking-wide">
+                      <h4 className="mb-1 font-title text-xl ">
                         {group === 'direct' ? 'Diretos' : 'Indiretos'} ({impact[group].length})
                       </h4>
                       <ul className="space-y-1">
@@ -2859,7 +2859,7 @@ export function MapaDependenciasModule() {
 
           {bottomTab === 'whatif' && (
             <div>
-              <h3 className="font-display text-xl font-bold uppercase tracking-wide">What If?</h3>
+              <h3 className="font-title text-2xl ">What If?</h3>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
                 Simulação isolada. Nada é aplicado ao cadastro.
               </p>
@@ -2960,7 +2960,7 @@ export function MapaDependenciasModule() {
                       <dd className="font-bold">{simulation.deltaDays === null ? '–' : `${simulation.deltaDays > 0 ? '+' : ''}${simulation.deltaDays} ${Math.abs(simulation.deltaDays) === 1 ? 'dia' : 'dias'}`}</dd>
                     </div>
                   </dl>
-                  <h4 className="font-display text-lg font-bold uppercase tracking-wide">
+                  <h4 className="font-title text-xl ">
                     Afetados ({simulation.affected.length})
                   </h4>
                   <ul className="space-y-1">
@@ -2995,7 +2995,7 @@ export function MapaDependenciasModule() {
 
               {mySimulations.length > 0 && (
                 <div className="mt-4">
-                  <h4 className="mb-1 font-display text-lg font-bold uppercase tracking-wide">
+                  <h4 className="mb-1 font-title text-xl ">
                     Simulações salvas
                   </h4>
                   <ul className="space-y-1 text-sm">
@@ -3021,7 +3021,7 @@ export function MapaDependenciasModule() {
 
           {bottomTab === 'cpm' && (
             <div>
-              <h3 className="font-display text-xl font-bold uppercase tracking-wide">
+              <h3 className="font-title text-2xl ">
                 Caminho crítico (CPM)
               </h3>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">

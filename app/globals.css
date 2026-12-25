@@ -178,3 +178,10 @@ html.density-confortavel {
 .density-row { padding-top: var(--density-row-pad-y); padding-bottom: var(--density-row-pad-y); }
 .density-cell { padding-top: var(--density-cell-pad-y); padding-bottom: var(--density-cell-pad-y); }
 .density-indicator { padding-top: var(--density-indicator-pad-y); padding-bottom: var(--density-indicator-pad-y); }
+
+/* Edo SZ nos títulos: brush decorativa de peso único. Sem caixa alta
+   forçada nem espaçamento largo, que quebram o desenho da letra. */
+.font-title {
+  letter-spacing: 0.01em;
+  font-weight: 400;
+}

@@ -350,7 +350,7 @@ export function TaskCalendarView(props: TaskViewProps) {
         </div>
         {selectedStats && selectedDay && (
           <div className="mt-4 border-t border-neutral-100 pt-3 dark:border-carbon-800">
-            <h3 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
+            <h3 className="mb-2 font-title text-xl ">
               {fmtDate(new Date(year, month, selectedDay).toISOString())}: {selectedStats.done}/{selectedStats.total} concluídas
             </h3>
             {selectedStats.tasks.length === 0

@@ -66,7 +66,7 @@ function WidgetShell({
     >
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50">
+          <h2 className="flex items-center gap-2 font-title text-xl text-neutral-900 dark:text-neutral-50">
             <span className="text-yellow-800 dark:text-calango">{WIDGET_ICONS[id]}</span>
             {WIDGET_LABELS[id]}
           </h2>
@@ -653,7 +653,7 @@ export function DashboardModule() {
           priority
         />
         <div className="min-w-0 flex-1">
-          <p className="font-display text-xl font-bold uppercase tracking-wide text-neutral-900 dark:text-neutral-50 sm:text-2xl">
+          <p className="font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50 sm:text-4xl">
             {greeting.greeting}, {greeting.firstName}. Bora acelerar?
           </p>
           <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
@@ -698,7 +698,7 @@ export function DashboardModule() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-bold uppercase tracking-wide">
+              <h2 className="font-title text-xl ">
                 Personalizar dashboard
               </h2>
               <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">

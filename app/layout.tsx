@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Barlow_Condensed, Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { PwaUpdate } from '@/components/pwa-update';
 import { HubProvider } from '@/lib/store';
@@ -11,6 +12,16 @@ const display = Barlow_Condensed({
   variable: '--font-display',
 });
 const sans = Inter({ subsets: ['latin'], variable: '--font-sans' });
+// Edo SZ (Vic Fieger, licença gratuita para uso pessoal e comercial,
+// ver public/fonts/EDO-SZ-LICENSE.txt): brush decorativa só para títulos.
+// Números, tabelas, formulários e texto corrido seguem em Barlow/Inter.
+const title = localFont({
+  src: './font/edo-sz.woff2',
+  weight: '400',
+  variable: '--font-title',
+  display: 'swap',
+  fallback: ['var(--font-display)', 'sans-serif'],
+});
 
 export const metadata: Metadata = {
   title: { default: 'Calangoverso · CalangoTec Baja', template: '%s · Calangoverso' },
@@ -38,7 +49,7 @@ const themeScript = `try{var t=localStorage.getItem('calangoverso-theme-v1')||lo
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR" className={`${display.variable} ${sans.variable}`} suppressHydrationWarning>
+    <html lang="pt-BR" className={`${display.variable} ${sans.variable} ${title.variable}`} suppressHydrationWarning>
       <body className="font-sans antialiased">
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <HubProvider>{children}</HubProvider>

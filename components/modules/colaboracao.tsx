@@ -162,7 +162,7 @@ export function IdeiasModule() {
           <span className="inline-flex rounded-full bg-calango px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-black">
             {RIC_SEASON_LABEL}
           </span>
-          <h1 className="mt-2 break-words font-display text-3xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+          <h1 className="mt-2 break-words font-title text-4xl leading-tight text-neutral-900 dark:text-neutral-50">
             Repositório de Ideias
           </h1>
         </div>
@@ -227,7 +227,7 @@ export function IdeiasModule() {
         {RIC_FORMS.map((googleForm) => (
           <section key={googleForm.title} className={`${cardCls} overflow-hidden`}>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-              <h2 className="font-display text-2xl font-bold uppercase tracking-wide">
+              <h2 className="font-title text-3xl ">
                 {googleForm.title}
               </h2>
               <a
@@ -356,7 +356,7 @@ export function IdeiasModule() {
                   </span>
                   <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                 </div>
-                <h3 title={idea.title} className="mt-2 flex items-start gap-2 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+                <h3 title={idea.title} className="mt-2 flex items-start gap-2 break-words font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50">
                   <Lightbulb size={18} aria-hidden className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
                   <span className="min-w-0 break-words">{idea.title}</span>
                 </h3>

@@ -4,6 +4,17 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (fonte) - Títulos em Edo SZ
+
+- Fonte de títulos trocada de Barlow Condensed para Edo SZ (Vic Fieger,
+  brush, licença gratuita para uso pessoal e comercial registrada em
+  `public/fonts/EDO-SZ-LICENSE.txt`), self-hosted em woff2 de 17 KB via
+  `next/font/local`, sem CDN. Entra em títulos de página, seções, modais,
+  marca, login, saudação do dashboard e carteirinha, sem caixa alta
+  forçada. Números, tabelas, formulários, botões e texto corrido seguem
+  em Barlow Condensed e Inter, por leitura rápida. Acentos do português
+  conferidos no arquivo da fonte.
+
 ## 2026-12-25 (foto) - Foto de perfil até 10 MB com otimização
 
 - Entrada de arquivo até 10 MB (antes 600 KB gravados como veio).

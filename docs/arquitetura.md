@@ -25,7 +25,7 @@
 | glTF Transform + meshoptimizer (otimização CAD no navegador) | ^4.5.1 / ^1.3.0 |
 | React Hook Form + Zod (login/cadastro) | ^7.52.2 / ^3.23.8 |
 | Lucide (`lucide-react`) | ^0.408.0 |
-| Fontes | Barlow Condensed (títulos) + Inter (UI), via `next/font` |
+| Fontes | Edo SZ (títulos, self-hosted, licença em public/fonts/EDO-SZ-LICENSE.txt) + Barlow Condensed (números e destaques) + Inter (UI), via `next/font` |
 
 Identidade: fundo `#0A0A0A`/`#111111`, cards `#171717`, bordas `#303030`,
 amarelo `#FFCC00`, texto `#F5F5F5`/`#A3A3A3`; tema escuro padrão, claro

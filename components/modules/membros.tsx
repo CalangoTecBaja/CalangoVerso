@@ -242,7 +242,7 @@ export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
   return (
     <section className={`${cardCls} p-4`} aria-label="Privacidade e retenção">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="flex items-center gap-2 font-display text-lg font-bold uppercase leading-tight tracking-wide">
+        <h2 className="flex items-center gap-2 font-title text-xl leading-tight ">
           <ShieldCheck size={18} className="text-yellow-800 dark:text-calango" />
           Privacidade e retenção
         </h2>
@@ -397,7 +397,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
   return (
     <section className={`${cardCls} p-4`} aria-label="Solicitações de dados">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="font-display text-lg font-bold uppercase leading-tight tracking-wide">
+        <h2 className="font-title text-xl leading-tight ">
           {memberId ? 'Minhas solicitações de dados' : 'Solicitações de dados da equipe'}
         </h2>
         <Pill tone={openCount ? 'yellow' : 'neutral'}>
@@ -541,7 +541,7 @@ export function ExportAuditPanel() {
   return (
     <section className={`${cardCls} p-4`} aria-label="Auditoria de exportações">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="font-display text-lg font-bold uppercase leading-tight tracking-wide">
+        <h2 className="font-title text-xl leading-tight ">
           Auditoria de exportações
         </h2>
         <button type="button" className={`${btnGhost} ml-auto`} disabled={loading}
@@ -737,7 +737,7 @@ export function MembrosModule() {
   if (!can(currentUser, 'members.view_directory')) {
     return (
       <div>
-        <h1 className="font-display text-3xl font-bold uppercase tracking-wide">Nossa equipe</h1>
+        <h1 className="font-title text-4xl ">Nossa equipe</h1>
         <div className="mt-5"><RestrictedNotice what="ver o diretório de membros" /></div>
       </div>
     );
@@ -886,7 +886,7 @@ export function MembrosModule() {
           <Image src="/mascote-calangotec.png" alt="" width={72} height={108}
             className="hidden h-24 w-auto rounded-lg object-cover sm:block" />
           <div className="min-w-0 flex-1">
-            <h1 className="break-words font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">
+            <h1 className="break-words font-title text-4xl leading-none sm:text-5xl">
               Nossa <span className="text-calango">equipe</span>
             </h1>
             {mode === 'demo' && (
@@ -1058,7 +1058,7 @@ export function MembrosModule() {
                       <MemberAvatar member={m} />
                       <div className="min-w-0 flex-1">
                         <Link href={profileHref(m)}
-                          className="block break-words font-display text-xl font-bold uppercase leading-tight tracking-wide hover:text-yellow-800 dark:hover:text-calango">
+                          className="block break-words font-title text-3xl leading-tight hover:text-yellow-800 dark:hover:text-calango">
                           {displayName(m)}
                         </Link>
                         {displayName(m) !== m.full_name && (
@@ -1281,7 +1281,7 @@ export function MembrosModule() {
           <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white p-4 dark:bg-carbon-850"
             role="dialog" aria-label="Filtros do diretório">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-2xl font-bold uppercase">Filtros</h2>
+              <h2 className="font-title text-3xl ">Filtros</h2>
               <button type="button" aria-label="Fechar filtros"
                 className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
                 onClick={() => setShowFilters(false)}>
@@ -1360,7 +1360,7 @@ function OrgTree({ node, profileHref, depth = 0 }: {
             )}
           </Link>
         ) : (
-          <span className={`font-display font-bold uppercase tracking-wide ${depth === 0 ? 'text-2xl' : 'text-lg'}`}>
+          <span className={`font-title ${depth === 0 ? 'text-4xl' : 'text-xl'}`}>
             {node.color && (
               <span aria-hidden className="mr-2 inline-block h-3 w-3 rounded-full"
                 style={{ backgroundColor: node.color }} />
@@ -2862,7 +2862,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
               photo_url: values.photo_url,
             } as Member} />
             <div>
-              <p className="font-display text-2xl font-bold uppercase leading-none">
+              <p className="font-title text-4xl leading-none">
                 {values.display_name || values.full_name || 'Sem nome'}
               </p>
               <p className="text-neutral-600 dark:text-neutral-400">
@@ -3664,7 +3664,7 @@ export function CarteirinhaModal({ member, onClose }: {
           <Image src="/logo-calangotec-baja.png" alt="Logo CalangoTec Baja"
             width={64} height={59} className="h-14 w-auto" />
           <div>
-            <p className="font-display text-2xl font-bold uppercase leading-none tracking-wide">
+            <p className="font-title text-4xl leading-none">
               Calango<span className="text-calango">Tec</span> Baja
             </p>
             <p className="text-xs text-neutral-400">Sete times. Um carro. Uma plataforma.</p>
@@ -3673,7 +3673,7 @@ export function CarteirinhaModal({ member, onClose }: {
         <div className="flex items-center gap-4 px-5 pb-5">
           <MemberAvatar member={member} size={84} />
           <div className="min-w-0">
-            <p className="truncate font-display text-3xl font-bold uppercase leading-none">
+            <p className="truncate font-title text-5xl leading-none">
               {displayName(member)}
             </p>
             <p className="mt-1 font-bold text-calango">{role}</p>

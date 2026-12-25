@@ -1,0 +1,17 @@
+Edo SZ, fonte de títulos do Calangoverso
+Autor: Vic Fieger (vicfieger.com)
+Copyright: 2008 Vic Fieger, conforme a tabela de nomes do arquivo edosz.ttf.
+
+Licença: gratuita para uso pessoal e comercial.
+Fonte consultada em 25/12/2026: página da fonte no Fonts4Free
+(https://www.fonts4free.net/edo-font.html), que declara "License Type: Free"
+e "The font is free for both personel and commercial usages", indicando o
+readme do pacote ou contato com o designer em caso de dúvida. O pacote
+baixado dessa página contém apenas edosz.ttf, sem readme. A mesma
+classificação de uso comercial gratuito consta em outros repositórios da
+fonte (1001 Fonts, DaFont "100% free").
+
+Uso aqui: arquivo convertido de edosz.ttf para woff2 sem alteração de
+glifos, hospedado no próprio site (app/fonts/edo-sz.woff2) e aplicado
+apenas em títulos. Não revender nem redistribuir o arquivo da fonte como
+produto avulso.

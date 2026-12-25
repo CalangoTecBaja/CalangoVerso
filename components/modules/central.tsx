@@ -141,7 +141,7 @@ export function ComunicadosModule() {
                 className={`min-w-0 rounded-lg border border-neutral-200 p-3.5 dark:border-carbon-700 ${a.is_pinned ? 'border-calango/60 dark:border-calango/50' : ''}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="flex min-w-0 flex-1 basis-56 items-start gap-2 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+                  <h3 className="flex min-w-0 flex-1 basis-56 items-start gap-2 break-words font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50">
                     {a.is_pinned && <Pin size={17} aria-label="Fixado" className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />}
                     <span className="min-w-0 break-words">{a.title}</span>
                   </h3>

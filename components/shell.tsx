@@ -401,7 +401,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         />
         {!compact && (
           <span className="min-w-0">
-            <span className="block break-words font-display text-2xl font-bold uppercase leading-none tracking-wide text-neutral-50">
+            <span className="block break-words font-title text-4xl leading-none text-neutral-50">
               Calango<span className="text-calango">verso</span>
             </span>
             <span className="mt-0.5 block break-words text-[11px] leading-tight text-neutral-400">

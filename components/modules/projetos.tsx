@@ -609,7 +609,7 @@ function TaskDetailModal({ task, actions, onClose }: {
         {/* Dependências e dependentes com estado */}
         {(deps.total > 0 || dependents.length > 0) && (
           <section>
-            <h4 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
+            <h4 className="mb-2 font-title text-xl ">
               Dependências
             </h4>
             {deps.total > 0 && (
@@ -668,7 +668,7 @@ function TaskDetailModal({ task, actions, onClose }: {
 
         {/* Checklist estruturado (decisão P2: sem subtarefa por enquanto) */}
         <section>
-          <h4 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
+          <h4 className="mb-2 font-title text-xl ">
             Checklist {checklist.length > 0 && `(${progress.done}/${progress.total})`}
           </h4>
           {checklist.length > 0 && (
@@ -725,7 +725,7 @@ function TaskDetailModal({ task, actions, onClose }: {
 
         {/* Links de evidência (upload de anexo: limite declarado) */}
         <section>
-          <h4 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
+          <h4 className="mb-2 font-title text-xl ">
             Evidências (links)
           </h4>
           {links.length === 0
@@ -764,7 +764,7 @@ function TaskDetailModal({ task, actions, onClose }: {
 
         {/* Comentários (task_comments) */}
         <section>
-          <h4 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
+          <h4 className="mb-2 font-title text-xl ">
             Comentários ({comments.length})
           </h4>
           {comments.length === 0
@@ -812,7 +812,7 @@ function TaskDetailModal({ task, actions, onClose }: {
 
         {/* Histórico auditável (sem passado inventado) */}
         <section>
-          <h4 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
+          <h4 className="mb-2 font-title text-xl ">
             Histórico
           </h4>
           {history.length === 0
@@ -1828,7 +1828,7 @@ export function ProjetosModule() {
                     className={`flex min-w-0 items-center gap-1 text-left ${collapsed ? 'min-h-40 w-full flex-col justify-start py-1' : ''}`}
                     onClick={() => setCollapsedColumns((prev) => ({ ...prev, [status]: !collapsed }))}>
                     {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-                    <h2 className={`font-display text-lg font-bold uppercase tracking-wide ${collapsed ? 'text-base [writing-mode:vertical-rl]' : ''}`}>
+                    <h2 className={`font-title text-lg ${collapsed ? 'text-lg [writing-mode:vertical-rl]' : ''}`}>
                       {TASK_STATUS_LABELS[status]}
                     </h2>
                     {collapsed && (
