@@ -131,3 +131,5 @@ jobs:
       - run: npm run test:integracao-travas
       - run: npm run test:escritas-seguras
       - run: npm run test:foto-perfil
+      - run: npm run test:hierarquia
+      - run: npm run test:hierarquia-interface
