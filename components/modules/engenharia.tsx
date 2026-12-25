@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { dependencyState, isTaskOverdue, subsystemColor } from '@/lib/schedule';
+import { subsystemEditPatch, toolStatusPatch } from '@/lib/escritas-seguras';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
@@ -328,11 +329,10 @@ export function SubsistemasModule() {
             <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={async () => {
               if (!editing || !form.name.trim()) return;
-              const ok = await updateRecord('subsystems', editing, {
-                name: form.name, description: form.description || undefined,
-                leader_id: form.leader_id || undefined,
-                color: /^#[0-9a-fA-F]{6}$/.test(form.color) ? form.color : undefined,
-              });
+              // Descrição/líder limpos mandam null explícito: undefined
+              // seria removido pelo store e o valor antigo ficaria.
+              const ok = await updateRecord(
+                'subsystems', editing, subsystemEditPatch(form));
               if (ok) { toast('Subsistema atualizado.'); setEditing(null); }
             }}>Salvar</button>
           </div>
@@ -369,7 +369,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
 
   return (
     <div>
-      <PageHeader title={s.name} status="completo" description={s.description}
+      <PageHeader title={s.name} status="completo" description={s.description ?? undefined}
         actions={(
           <>
             <SubsystemChip subsystemId={s.id} />
@@ -850,10 +850,8 @@ export function OficinaModule() {
                       value={tool.status}
                       onChange={async (e) => {
                         const status = e.target.value as typeof tool.status;
-                        const ok = await updateRecord('tools', tool.id, {
-                          status,
-                          responsible_id: status === 'em_uso' ? currentUser?.id : undefined,
-                        });
+                        const ok = await updateRecord('tools', tool.id,
+                          toolStatusPatch(status, currentUser?.id));
                         if (ok) toast('Situação atualizada.');
                       }}
                     >

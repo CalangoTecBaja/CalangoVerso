@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ModuleStatus } from '@/lib/nav';
 
 // Alvos de toque >= 40px nas ações/campos principais (min-h-10) e contraste
@@ -180,6 +180,53 @@ export function Modal({
         {children}
       </div>
     </div>
+  );
+}
+
+/** Confirmação de exclusão nomeando o registro e o que apaga junto.
+ *  Exclusão imediata sem confirmação era o padrão em comunicado,
+ *  evento, conversa/memória/rascunho do CalangoGPT, visão salva e
+ *  associação CAD: um toque errado apagava sem volta. Quem chama
+ *  monta o corpo com nome e consequências; onConfirm devolve true
+ *  só quando excluiu de verdade, e o modal só fecha nesse caso. */
+export function ConfirmDeleteModal({
+  open, title, body, confirmLabel = 'Excluir', onClose, onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  body: ReactNode;
+  confirmLabel?: string;
+  onClose: () => void;
+  onConfirm: () => Promise<boolean>;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal open={open} onClose={busy ? () => undefined : onClose} title={title}>
+      <div className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+        {body}
+      </div>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button" className={btnGhost} disabled={busy}
+          onClick={onClose}>
+          Cancelar
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={async () => {
+            setBusy(true);
+            try {
+              if (await onConfirm()) onClose();
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? 'Excluindo…' : confirmLabel}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

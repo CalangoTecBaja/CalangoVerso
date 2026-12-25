@@ -104,8 +104,9 @@ check('completude: "prefiro não informar" e "não sei" não penalizam', () => {
   const d3 = computeCompleteness(membro, personalOf(membro), healthOf(membro), 1);
   assert.ok(!d3.pending_fields.includes('Tipo sanguíneo'));
   assert.ok(!d3.pending_fields.includes('Alergias'));
-  assert.ok(d3.pending_fields.includes('RG'));
-  assert.equal(d3.status, 'parcial');
+  // F1/F2: completude só do essencial; RG nunca é pendência.
+  assert.ok(!d3.pending_fields.includes('RG'));
+  assert.ok(!d3.pending_fields.includes('CPF'));
 });
 check('completude: pendente = aguardando; antigo = atualização necessária', () => {
   const pendente = byId('m-pendente');
@@ -120,8 +121,14 @@ check('completude: pendente = aguardando; antigo = atualização necessária', (
 check('completude: categoria faltante é genérica, sem revelar saúde', () => {
   const trainee = byId('m-trainee');
   const detail = computeCompleteness(trainee, undefined, undefined, 0);
-  assert.ok(detail.missing_categories.includes('dados complementares'));
+  // F1/F2: só essencial conta; saúde/documentos fora da conta.
+  assert.ok(!detail.missing_categories.includes('dados complementares'));
+  assert.ok(!detail.missing_categories.includes('documentos'));
   assert.ok(!detail.missing_categories.join(' ').match(/sangue|alergia|\bcpf\b|\brg\b/i));
+  assert.ok(detail.pending_fields.every((f) => [
+    'Telefone de contato', 'Contato de emergência', 'Cargo',
+    'Subsistema', 'Ingresso na equipe',
+  ].includes(f)));
 });
 check('alergia "não sabe" nunca vira ausência', () => {
   assert.equal(allergyLabel(healthOf(byId('m-membro'))), 'Não sabe');

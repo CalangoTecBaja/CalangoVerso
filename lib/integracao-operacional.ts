@@ -90,10 +90,43 @@ export interface OperationalEvent {
   created_at: string;
 }
 
+export type PurchaseStatus =
+  | 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada'
+  | 'comprada' | 'recebida' | 'cancelada';
+
+/**
+ * Máquina de estados da compra (migration 0030, trigger
+ * guard_linked_purchase). Vale para a compra não ligada no CRUD
+ * genérico e espelha o que as RPCs op_* fazem na ligada: sem salto,
+ * sem reabertura livre, rejeitada/recebida/cancelada são finais.
+ * Cancelar aprovada com financeiro vivo e cancelar comprada só pela
+ * RPC op_cancel_purchase (estorna o financeiro); a tela oferece o
+ * botão de cancelamento com confirmação nesses casos.
+ */
+export const PURCHASE_STATUS_TRANSITIONS: Record<PurchaseStatus, PurchaseStatus[]> = {
+  solicitada: ['em_cotacao', 'aprovada', 'rejeitada', 'cancelada'],
+  em_cotacao: ['aprovada', 'rejeitada', 'cancelada'],
+  aprovada: ['comprada', 'cancelada'],
+  comprada: ['recebida'],
+  rejeitada: [],
+  recebida: [],
+  cancelada: [],
+};
+
+export function nextPurchaseStatuses(from: PurchaseStatus): PurchaseStatus[] {
+  return PURCHASE_STATUS_TRANSITIONS[from] ?? [];
+}
+
+export function canTransitionPurchase(
+  from: PurchaseStatus, to: PurchaseStatus,
+): boolean {
+  return from === to || nextPurchaseStatuses(from).includes(to);
+}
+
 /** Compra ligada (campos da 0020 sobre purchase_requests existente). */
 export interface LinkedPurchase {
   id: string;
-  status: 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada' | 'comprada' | 'recebida';
+  status: PurchaseStatus;
   material_need_id?: string | null;
   task_id?: string | null;
   inventory_item_id?: string | null;
@@ -203,8 +236,9 @@ export function purchaseProgress(
     .reduce((s, r) => s + r.quantity_received, 0));
   const requested = purchase.quantity_requested ?? null;
   if (requested === null) {
-    // Compra legada sem quantidade: só o recibo + "marcar completa"
-    // encerra; aqui o estado é parcial até o status virar recebida.
+    // Compra legada sem quantidade: desde a 0030 ela não aceita
+    // recebimento (sem teto não há recebimento seguro); o estado aqui
+    // é só exibição do que já foi recebido antes da trava.
     return { requested, received, remaining: null, state: received > 0 ? 'parcial' : 'sem_recebimento' };
   }
   const remaining = roundQty(requested - received);
@@ -230,6 +264,14 @@ export function validateReceipt(
   if (purchase.status !== 'comprada') {
     return { ok: false, message: 'Recebimento só depois da compra estar marcada como comprada.' };
   }
+  // 0030: sem quantidade pedida não há teto; o banco recusa o
+  // recebimento e a tela declara o caminho antes de tentar.
+  if (purchase.quantity_requested == null) {
+    return {
+      ok: false,
+      message: 'Compra sem quantidade pedida registrada não aceita recebimento. Cancele a compra pelo fluxo operacional e solicite de novo, com a quantidade.',
+    };
+  }
   const progress = purchaseProgress(purchase, receipts);
   if (progress.remaining !== null && quantity > progress.remaining + EPS) {
     return {
@@ -242,6 +284,71 @@ export function validateReceipt(
     completes: progress.remaining !== null
       && quantity + EPS >= progress.remaining,
   };
+}
+
+/**
+ * Item e unidade da reserva/recebimento (0030, espelho das RPCs):
+ * necessidade que define item só reserva/recebe esse item, e a
+ * unidade do item é a unidade da necessidade. Retorna a mensagem de
+ * recusa ou null quando está tudo certo.
+ */
+export function validateNeedItem(
+  need: Pick<MaterialNeed, 'inventory_item_id' | 'unit'>,
+  item: { id: string; unit: string } | null | undefined,
+  expectedItemId?: string | null,
+): string | null {
+  if (!item) return 'Escolha o item de estoque.';
+  const expected = expectedItemId ?? need.inventory_item_id ?? null;
+  if (expected && item.id !== expected) {
+    return 'A necessidade define o item de estoque dela; use esse item, não outro.';
+  }
+  if (item.unit.trim().toLowerCase() !== need.unit.trim().toLowerCase()) {
+    return `Unidade diferente: a necessidade é em ${need.unit} e o item é em ${item.unit}. Use item na mesma unidade.`;
+  }
+  return null;
+}
+
+/** Erro de RPC inexistente das travas = migration 0030 não aplicada. */
+export function isMissing0030Rpc(
+  error: { code?: string; message?: string },
+): boolean {
+  const message = (error.message ?? '').toLowerCase();
+  return error.code === 'PGRST202'
+    || message.includes('delete_task')
+    || message.includes('op_cancel_purchase')
+    || message.includes('p_idempotency_key')
+    || message.includes('schema cache');
+}
+
+export const MISSING_0030_MESSAGE =
+  'Ação indisponível: falta aplicar a migration 0030_integracao_travas.sql no Supabase. Nada foi gravado.';
+
+/** Contagens que impedem excluir a tarefa (0030, RPC delete_task). */
+export interface TaskDeleteCounts {
+  activeNeeds: number;
+  activeReservations: number;
+  openPurchases: number;
+}
+
+/** Linhas do que está ligado à tarefa, para o modal de exclusão. */
+export function taskDeleteSummary(counts: TaskDeleteCounts): string[] {
+  const line = (n: number, one: string, many: string) =>
+    `${n} ${n === 1 ? one : many}`;
+  return [
+    line(counts.activeNeeds, 'necessidade de material ativa', 'necessidades de material ativas'),
+    line(counts.activeReservations, 'reserva de estoque ativa', 'reservas de estoque ativas'),
+    line(counts.openPurchases, 'compra aberta ligada', 'compras abertas ligadas'),
+  ];
+}
+
+/** Mensagem de recusa quando há vínculo aberto; null quando pode excluir. */
+export function taskDeleteBlocker(counts: TaskDeleteCounts): string | null {
+  const blockers = taskDeleteSummary(counts)
+    .filter((_, i) => [counts.activeNeeds, counts.activeReservations,
+      counts.openPurchases][i] > 0);
+  if (blockers.length === 0) return null;
+  return `Tarefa não pode ser excluída: há ${blockers.join(', ')}. `
+    + 'Cancele a necessidade, libere a reserva ou decida a compra no fluxo operacional antes de excluir.';
 }
 
 /** Valida reserva contra disponível e falta da necessidade (espelho da RPC). */

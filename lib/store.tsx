@@ -5,8 +5,9 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  canAccessCategory, computeCompleteness, diffAssignment,
-  friendlyMemberSaveError, sanitizeSelfMemberPatch, validateRoleAssignment,
+  canAccessCategory, canGrantRole, computeCompleteness, diffAssignment,
+  friendlyMemberSaveError, isMissingGovernanceRpc, MISSING_0029_MESSAGE,
+  sanitizeSelfMemberPatch, validateMemberArchive, validateRoleGovernance,
 } from './members';
 // Fase 10: nada de lib/cali.ts nem lib/demo-data.ts estáticos aqui — o
 // provider roda em toda rota (inclusive login) e arrastava o motor do
@@ -16,7 +17,12 @@ import {
 import { birthdayFromBirthDate } from './birthdays';
 import { canApproveAiMemory } from './cali-guard';
 import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
+import {
+  canTransitionPurchase, isMissing0030Rpc, MISSING_0030_MESSAGE,
+  newIdempotencyKey, type PurchaseStatus,
+} from './integracao-operacional';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
+import { exactlyOneAffected } from './escritas-seguras';
 import { can, memberPermissions, ROLE_PERMISSIONS } from './permissions';
 import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
 import {
@@ -144,6 +150,11 @@ const EMPTY: HubData = {
 // v7: CalangoGPT (2026-12-23) — coleções ai_* no seed; demo antigo descartado.
 // v8: aniversários (2026-12-24) — datas de nascimento [DEMO] no seed para
 // calendário/dashboard; demo antigo descartado e o seed novo entra.
+// Cargos com members.manage na matriz vigente (lib/permissions.ts):
+// base da trava de último gestor no cliente/demo (0029).
+const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
+  .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
+
 const DEMO_KEY = 'calangoverso-demo-v8';
 const PREF_KEY = 'calangoverso-prefs-v1';
 
@@ -197,6 +208,10 @@ interface HubContextValue {
   deleteInventoryItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
   adoptIdea: (ideaId: string, adopterName: string, adopterRole: RicRole) => Promise<boolean>;
   assignRoles: (memberId: string, roles: RoleSlug[], subsystemIds: string[], primarySubsystemId?: string | null) => Promise<boolean>;
+  /** Temporada atual (0029): Supabase pela RPC set_current_season
+   *  (admin.access, transacional); sem a RPC, recusa declarada, nunca
+   *  dois updates soltos. Demo: espelho local com a mesma permissão. */
+  setCurrentSeason: (seasonId: string) => Promise<boolean>;
   /** Auditoria de acesso sensível (consulta/revelação/exportação/emergência):
    *  grava categoria/ação/finalidade, nunca o valor. Supabase: RPC
    *  log_sensitive_access (confere permissão no servidor); demo: log local. */
@@ -471,6 +486,38 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   return out as T;
 }
 
+/** Espelho LOCAL de tasks.depends_on_ids a partir de task_dependencies.
+ *  No Supabase quem grava o array é o trigger
+ *  sync_task_dependency_membership (0010), na mesma transação da
+ *  dependência: o cliente nunca faz a segunda escrita por snapshot
+ *  (snapshot velho apagava dependência criada por outra pessoa entre
+ *  a leitura e a escrita). Aqui só a memória da tela acompanha, para
+ *  bloqueio e mapa refletirem na hora; recarregar traz o array do
+ *  banco. No demo, este espelho é a própria fonte local coerente. */
+function mirrorDependencyMembership(
+  next: HubData,
+  change: {
+    remove?: { predecessorId: string; successorId: string };
+    add?: { predecessorId: string; successorId: string };
+  },
+): HubData {
+  if (!change.remove && !change.add) return next;
+  return {
+    ...next,
+    tasks: next.tasks.map((t) => {
+      let deps = t.depends_on_ids;
+      if (change.remove && t.id === change.remove.successorId) {
+        deps = deps.filter((d) => d !== change.remove!.predecessorId);
+      }
+      if (change.add && t.id === change.add.successorId
+        && !deps.includes(change.add.predecessorId)) {
+        deps = [...deps, change.add.predecessorId];
+      }
+      return deps === t.depends_on_ids ? t : { ...t, depends_on_ids: deps };
+    }),
+  };
+}
+
 export function HubProvider({ children }: { children: ReactNode }) {
   const mode = IS_DEMO_MODE ? 'demo' : 'supabase';
   const [data, setData] = useState<HubData>(EMPTY);
@@ -543,6 +590,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const applyData = useCallback((next: HubData, userId?: string | null) => {
+    // Espelho síncrono: escritas em sequência no mesmo salvamento
+    // (situação + cargos, importação) leem o estado já atualizado,
+    // sem esperar o próximo render.
+    dataRef.current = next;
     setData(next);
     if (mode === 'demo') persistDemo(next, userId === undefined ? userRef.current : userId);
   }, [mode, persistDemo]);
@@ -953,6 +1004,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
       created_at: new Date().toISOString(),
       ...(record as Record<string, unknown>),
     }) as Rec;
+    // Travas da 0030 espelhadas no cliente (o banco repete por trigger):
+    // item nasce com saldo zero, compra avulsa nasce solicitada e
+    // ferramenta fora de uso não guarda responsável.
+    if (collection === 'inventory_items') rec.quantity = 0;
+    if (collection === 'purchase_requests' && !rec.material_need_id) {
+      rec.status = 'solicitada';
+      delete rec.approved_by;
+      delete rec.approved_at;
+      delete rec.purchased_at;
+    }
+    if (collection === 'tools' && rec.status !== 'em_uso') {
+      rec.responsible_id = null;
+    }
     if (collection === 'ideas') {
       // Nº do RIC sequencial: demo atribui max+1 aqui; no Supabase quem
       // atribui é a sequence da migration 0007 (valor do cliente é ignorado).
@@ -977,11 +1041,28 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const { data: inserted, error } = await supabase.from(table).insert(dbRec).select().single();
       if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return null; }
       let next = { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
+      if (collection === 'task_dependencies') {
+        const dep = inserted as Rec;
+        next = mirrorDependencyMembership(next, {
+          add: {
+            predecessorId: String(dep.predecessor_id),
+            successorId: String(dep.successor_id),
+          },
+        });
+      }
       next = withMemberSideEffects(next, collection, 'criacao', inserted as Rec);
       applyData(next);
       return String((inserted as Rec).id);
     }
     let next = { ...dataRef.current, [collection]: [rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
+    if (collection === 'task_dependencies') {
+      next = mirrorDependencyMembership(next, {
+        add: {
+          predecessorId: String(rec.predecessor_id),
+          successorId: String(rec.successor_id),
+        },
+      });
+    }
     next = withMemberSideEffects(next, collection, 'criacao', rec);
     applyData(withDemoHistory(next,
       demoHistoryEvents(collection, 'add', null, rec, userRef.current)));
@@ -1014,6 +1095,35 @@ export function HubProvider({ children }: { children: ReactNode }) {
       collection, 'update', patch as Record<string, unknown>, existing);
     if (aiError) { toast(aiError, 'erro'); return false; }
     let clean = stripUndefined(patch as Record<string, unknown>);
+    // Patch vazio (só undefined) não é sucesso com zero linhas: é
+    // chamador sem campo para gravar, recusado de forma explícita.
+    // Nenhum fluxo legítimo depende de atualizar sem campo algum.
+    if (!Object.keys(clean).length) {
+      toast('Nada para salvar: nenhum campo informado.', 'erro');
+      return false;
+    }
+    if (mode === 'demo' && !existing) {
+      toast('Registro não encontrado. Recarregue a página e tente de novo.', 'erro');
+      return false;
+    }
+    // Ferramenta fora de uso limpa o responsável com null explícito
+    // (0030; o trigger do banco repete).
+    if (collection === 'tools' && typeof clean.status === 'string'
+      && clean.status !== 'em_uso') {
+      clean = { ...clean, responsible_id: null };
+    }
+    // Máquina de estados da compra (0030) no demo: compra ligada muda
+    // pelo painel do fluxo, que já segue as transições; aqui a recusa
+    // é para o CRUD genérico não saltar etapa nem reabrir compra.
+    if (mode === 'demo' && collection === 'purchase_requests' && existing
+      && typeof clean.status === 'string'
+      && clean.status !== existing.status
+      && !canTransitionPurchase(
+        existing.status as PurchaseStatus, clean.status as PurchaseStatus)
+      && !(existing.status === 'comprada' && clean.status === 'cancelada')) {
+      toast(`Transição de compra inválida: ${String(existing.status)} para ${clean.status}. Siga o fluxo solicitada, aprovada, comprada, recebida.`, 'erro');
+      return false;
+    }
     if (collection === 'members' && !can(actorMember(), 'members.manage')) {
       // Autocadastro: só os próprios dados exibíveis, sem elevar privilégio
       // (cargo/subsistema/situação/e-mail de autenticação são removidos).
@@ -1027,18 +1137,57 @@ export function HubProvider({ children }: { children: ReactNode }) {
         return false;
       }
     }
+    if (collection === 'members' && existing && typeof clean.status === 'string'
+      && clean.status !== existing.status) {
+      // Situação com trava de governança (0029), antes de qualquer
+      // escrita: pendente é só cadastro aguardando aprovação (sem
+      // perfil), ativo exige cargo e sair de ativo não zera gestor,
+      // administrador nem capitania. O trigger do banco repete a
+      // última parte; aqui a recusa chega antes e em português.
+      if (clean.status === 'pendente') {
+        toast('Situação Pendente é só para cadastro aguardando aprovação, sem perfil. Para tirar o acesso, arquive.', 'erro');
+        return false;
+      }
+      if (clean.status === 'ativo'
+        && !(existing.roles as RoleSlug[] | undefined)?.length) {
+        toast('Membro ativo precisa de ao menos um cargo. Atribua um cargo antes de reativar.', 'erro');
+        return false;
+      }
+      if (existing.status === 'ativo' && clean.status !== 'ativo') {
+        const archiveError = validateMemberArchive({
+          memberId: id,
+          members: dataRef.current.members,
+          managerRoles: MANAGER_ROLES,
+        });
+        if (archiveError) { toast(archiveError, 'erro'); return false; }
+      }
+    }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
+      // Falso sucesso sob RLS: update sem permissão ou sobre registro
+      // excluído volta sem erro e com zero linhas. Só exatamente 1
+      // linha confirmada (.select('id')) aplica estado local; zero
+      // linhas é erro claro, sem toast de sucesso de quem chamou.
       if (collection === 'members') {
         // Cargos/subsistemas vão por assignRoles; aqui só campos do perfil.
         const { roles: _r, subsystem_ids: _s, ...profilePatch } = clean;
-        const { error } = await supabase.from('profiles').update(profilePatch).eq('id', id);
+        if (!Object.keys(profilePatch).length) {
+          toast('Nada para salvar no perfil: cargo e subsistema mudam pela atribuição de cargos.', 'erro');
+          return false;
+        }
+        const { data: rows, error } = await supabase
+          .from('profiles').update(profilePatch).eq('id', id).select('id');
         if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return false; }
+        const zeroError = exactlyOneAffected(rows, 'salvar');
+        if (zeroError) { toast(zeroError, 'erro'); return false; }
       } else {
         const table = TABLE_OF[collection];
         if (!table) return false;
-        const { error } = await supabase.from(table).update(clean).eq('id', id);
+        const { data: rows, error } = await supabase
+          .from(table).update(clean).eq('id', id).select('id');
         if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return false; }
+        const zeroError = exactlyOneAffected(rows, 'salvar');
+        if (zeroError) { toast(zeroError, 'erro'); return false; }
       }
     }
     const before = existing;
@@ -1049,6 +1198,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const list = (dataRef.current[collection] as unknown as Rec[]).map((r) => (r.id === id ? { ...r, ...stamped } : r));
     const after = list.find((r) => r.id === id) ?? null;
     let next = { ...dataRef.current, [collection]: list } as HubData;
+    if (collection === 'task_dependencies' && before && after) {
+      next = mirrorDependencyMembership(next, {
+        remove: {
+          predecessorId: String(before.predecessor_id),
+          successorId: String(before.successor_id),
+        },
+        add: {
+          predecessorId: String(after.predecessor_id),
+          successorId: String(after.successor_id),
+        },
+      });
+    }
     if (after) next = withMemberSideEffects(next, collection, 'alteracao', after, before);
     // No Supabase o histórico é do trigger da 0009; aqui só o demo registra.
     applyData(mode === 'demo'
@@ -1076,12 +1237,34 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (sensitiveError) { toast(sensitiveError, 'erro'); return false; }
     const aiError = guardAiWrite(collection, 'remove', null, existingRec);
     if (aiError) { toast(aiError, 'erro'); return false; }
+    if (mode === 'demo' && !existingRec) {
+      toast('Registro não encontrado. Recarregue a página e tente de novo.', 'erro');
+      return false;
+    }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
-      const table = TABLE_OF[collection];
-      if (!table) return false;
-      const { error } = await supabase.from(table).delete().eq('id', id);
-      if (error) { toast(`Erro ao excluir: ${error.message}`, 'erro'); return false; }
+      if (collection === 'tasks') {
+        // Excluir tarefa é só pela RPC delete_task (0030), que recusa
+        // com necessidade, reserva ou compra aberta ligada. Sem a
+        // RPC, recusa declarada: nunca delete genérico de reserva.
+        const { error } = await supabase.rpc('delete_task', { p_task_id: id });
+        if (error) {
+          toast(isMissing0030Rpc(error)
+            ? MISSING_0030_MESSAGE
+            : `Erro ao excluir: ${error.message}`, 'erro');
+          return false;
+        }
+      } else {
+        const table = TABLE_OF[collection];
+        if (!table) return false;
+        // Mesmo falso sucesso do update: delete barrado pela RLS ou
+        // sobre registro já excluído volta sem erro e zero linhas.
+        const { data: rows, error } = await supabase
+          .from(table).delete().eq('id', id).select('id');
+        if (error) { toast(`Erro ao excluir: ${error.message}`, 'erro'); return false; }
+        const zeroError = exactlyOneAffected(rows, 'excluir');
+        if (zeroError) { toast(zeroError, 'erro'); return false; }
+      }
     }
     const removed = (dataRef.current[collection] as unknown as Rec[])
       .find((r) => r.id === id) ?? null;
@@ -1166,6 +1349,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
           (pos) => pos.view_id !== id),
       };
     }
+    if (collection === 'task_dependencies' && removed) {
+      next = mirrorDependencyMembership(next, {
+        remove: {
+          predecessorId: String(removed.predecessor_id),
+          successorId: String(removed.successor_id),
+        },
+      });
+    }
     if (removed) next = withMemberSideEffects(next, collection, 'exclusao', removed);
     applyData(next);
     return true;
@@ -1175,17 +1366,32 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const inventoryMove = useCallback(async (
     itemId: string, type: InventoryMoveType, quantity: number, reason?: string,
   ): Promise<{ ok: boolean; message: string }> => {
+    if (type === 'reserva') {
+      return {
+        ok: false,
+        message: 'Reserva de estoque é pelo fluxo operacional (necessidade de material da atividade), não por movimentação avulsa.',
+      };
+    }
     if (!Number.isFinite(quantity) || quantity < 0 || (type !== 'ajuste' && quantity === 0)) {
       return { ok: false, message: 'Informe uma quantidade válida maior que zero.' };
     }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
-      // RPC transacional com lock (migration 0004): impede saldo negativo e
-      // grava a transação com responsável (auth.uid()) e data/hora do servidor.
+      // RPC transacional com lock: impede saldo negativo, grava a
+      // transação com responsável e data do servidor e, desde a
+      // 0030, aceita chave de idempotência. Uma chave nova por envio:
+      // retry de rede da mesma chamada não duplica a movimentação.
       const { error } = await supabase.rpc('inventory_move', {
-        p_item_id: itemId, p_type: type, p_quantity: quantity, p_reason: reason ?? null,
+        p_item_id: itemId, p_type: type, p_quantity: quantity,
+        p_reason: reason ?? null,
+        p_idempotency_key: newIdempotencyKey(),
       });
-      if (error) return { ok: false, message: error.message };
+      if (error) {
+        return {
+          ok: false,
+          message: isMissing0030Rpc(error) ? MISSING_0030_MESSAGE : error.message,
+        };
+      }
       await loadSupabase();
       return { ok: true, message: 'Movimentação registrada.' };
     }
@@ -1195,7 +1401,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (type === 'entrada' || type === 'devolucao') balance += quantity;
     else if (type === 'retirada') balance -= quantity;
     else if (type === 'ajuste') balance = quantity;
-    // 'reserva' registra a intenção sem baixar o saldo físico.
     if (balance < 0) {
       return { ok: false, message: `Saldo insuficiente: há ${item.quantity} ${item.unit} em estoque.` };
     }
@@ -1234,7 +1439,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
       await loadSupabase();
       return { ok: true, message: `Item "${item.name}" excluído com seu histórico.` };
     }
-    // Demo: espelho das FKs — movimentações somem, compras desvinculam,
+    if (mode === 'demo' && item.quantity > 0) {
+      return {
+        ok: false,
+        message: `Item não pode ser excluído: há saldo de ${item.quantity} ${item.unit} em estoque. Zere o saldo por movimentação antes de excluir.`,
+      };
+    }
+    // Demo: espelho das FKs, movimentações somem, compras desvinculam,
     // relações/posições do mapa somem (trigger da 0010 no banco).
     const next: HubData = {
       ...dataRef.current,
@@ -1315,88 +1526,63 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [mode, applyData, toast]);
 
   // ---- cargos/subsistemas de um membro --------------------------------------
-  // Só members.manage (demo e Supabase; a RLS repete a regra). Mudanças de
-  // cargo/subsistema geram histórico institucional automático — no Supabase
-  // quem grava é o trigger da 0012, aqui fica o espelho local imediato.
+  // Só members.manage (demo e Supabase). Hierarquia de cargo e último
+  // gestor (0029) são validados aqui antes de gravar e repetidos no
+  // servidor: no Supabase quem grava é a RPC transacional
+  // assign_member_roles_subsystems, por diferença e com as travas no
+  // banco. Sem a RPC (migration 0029 não aplicada) a alteração é
+  // recusada com declaração, nunca volta a gravar direto nas tabelas.
+  // Demo aplica a mesma validação pura e grava local. Mudanças geram
+  // histórico institucional automático: no Supabase quem grava é o
+  // trigger da 0012, aqui fica o espelho local imediato.
   const assignRoles = useCallback(async (
     memberId: string, roles: RoleSlug[], subsystemIds: string[],
     primarySubsystemId?: string | null,
   ) => {
-    if (!can(actorMember(), 'members.manage')) {
+    const actor = actorMember();
+    if (!can(actor, 'members.manage')) {
       toast('Sem permissão para alterar cargos/subsistemas.', 'erro');
+      return false;
+    }
+    const current = dataRef.current.members.find((m) => m.id === memberId);
+    if (!current) {
+      toast('Perfil do membro não encontrado. Cargo e subsistema só são definidos depois da aprovação do cadastro.', 'erro');
       return false;
     }
     const primary = primarySubsystemId === undefined
       ? (subsystemIds[0] ?? null)
       : primarySubsystemId;
-    const current = dataRef.current.members.find((m) => m.id === memberId);
-    const managerRoles = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
-      .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
-    const roleError = validateRoleAssignment({
-      actorId: userRef.current, memberId,
-      currentRoles: current?.roles ?? [], nextRoles: roles, managerRoles,
+    const governanceError = validateRoleGovernance({
+      actorId: userRef.current,
+      actorRoles: actor?.roles ?? [],
+      memberId,
+      currentRoles: current.roles,
+      nextRoles: roles,
+      nextStatus: current.status,
+      members: dataRef.current.members,
+      managerRoles: MANAGER_ROLES,
     });
-    if (roleError) { toast(roleError, 'erro'); return false; }
+    if (governanceError) { toast(governanceError, 'erro'); return false; }
+    // Sem mudança de cargo, subsistema ou principal, nada é tocado:
+    // salvar a ficha sem mexer nisso não depende da RPC nem da RLS.
+    const unchanged = diffAssignment(current.roles, roles).unchanged
+      && diffAssignment(current.subsystem_ids, subsystemIds).unchanged
+      && primary === (current.primary_subsystem_id ?? null);
+    if (unchanged) return true;
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
-      const fail = (message: string) => {
-        toast(friendlyMemberSaveError(message), 'erro');
+      const { error } = await supabase.rpc(
+        'assign_member_roles_subsystems', {
+          p_member_id: memberId,
+          p_role_slugs: roles,
+          p_subsystem_ids: subsystemIds,
+          p_primary_subsystem_id: primary,
+        });
+      if (error) {
+        toast(isMissingGovernanceRpc(error)
+          ? MISSING_0029_MESSAGE
+          : friendlyMemberSaveError(error.message), 'erro');
         return false;
-      };
-      // Por diferença, nunca delete+insert de tudo: reescrever removia os
-      // cargos de quem salva a própria ficha e a RLS recusava o insert
-      // seguinte por falta de members.manage (2026-12-25). Insere o que
-      // entrou antes de remover o que saiu, para a permissão nunca sumir
-      // no meio do caminho. Sem mudança, user_roles nem é tocada.
-      const roleDiff = diffAssignment(current?.roles ?? [], roles);
-      if (!roleDiff.unchanged) {
-        const { data: roleRows, error: roleErr } = await supabase.from('roles').select('id, slug');
-        if (roleErr) return fail(roleErr.message);
-        const idBySlug = new Map((roleRows ?? []).map((r: { id: string; slug: string }) => [r.slug, r.id]));
-        if (roleDiff.added.length) {
-          const ins = await supabase.from('user_roles').insert(
-            roleDiff.added.map((slug) => ({ user_id: memberId, role_id: idBySlug.get(slug) })),
-          );
-          if (ins.error) return fail(ins.error.message);
-        }
-        if (roleDiff.removed.length) {
-          const del = await supabase.from('user_roles').delete()
-            .eq('user_id', memberId)
-            .in('role_id', roleDiff.removed.map((slug) => idBySlug.get(slug)));
-          if (del.error) return fail(del.error.message);
-        }
-      }
-      const subDiff = diffAssignment(current?.subsystem_ids ?? [], subsystemIds);
-      if (subDiff.added.length) {
-        const ins2 = await supabase.from('subsystem_members').insert(
-          subDiff.added.map((sid) => ({
-            user_id: memberId, subsystem_id: sid, is_primary: sid === primary,
-          })),
-        );
-        if (ins2.error) return fail(ins2.error.message);
-      }
-      if (subDiff.removed.length) {
-        const del2 = await supabase.from('subsystem_members').delete()
-          .eq('user_id', memberId).in('subsystem_id', subDiff.removed);
-        if (del2.error) return fail(del2.error.message);
-      }
-      const previousPrimary = current?.primary_subsystem_id ?? null;
-      if (primary !== previousPrimary) {
-        if (primary && subDiff.kept.includes(primary)) {
-          const updPrimary = await supabase.from('subsystem_members')
-            .update({ is_primary: true })
-            .eq('user_id', memberId).eq('subsystem_id', primary);
-          if (updPrimary.error) return fail(updPrimary.error.message);
-        }
-        if (previousPrimary && subDiff.kept.includes(previousPrimary)) {
-          const updOld = await supabase.from('subsystem_members')
-            .update({ is_primary: false })
-            .eq('user_id', memberId).eq('subsystem_id', previousPrimary);
-          if (updOld.error) return fail(updOld.error.message);
-        }
-        const upd = await supabase.from('profiles')
-          .update({ primary_subsystem_id: primary }).eq('id', memberId);
-        if (upd.error) return fail(upd.error.message);
       }
     }
     const before = dataRef.current.members.find((m) => m.id === memberId);
@@ -1590,11 +1776,52 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (mode === 'demo') persistDemo(dataRef.current, memberId);
   }, [mode, persistDemo]);
 
+  const setCurrentSeason = useCallback(async (
+    seasonId: string,
+  ): Promise<boolean> => {
+    if (!can(actorMember(), 'admin.access')) {
+      toast('Sem permissão para definir a temporada atual.', 'erro');
+      return false;
+    }
+    if (!dataRef.current.seasons.some((s) => s.id === seasonId)) {
+      toast('Temporada não encontrada.', 'erro');
+      return false;
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('set_current_season', {
+        p_season_id: seasonId,
+      });
+      if (error) {
+        toast(isMissingGovernanceRpc(error)
+          ? MISSING_0029_MESSAGE
+          : friendlyMemberSaveError(error.message), 'erro');
+        return false;
+      }
+    }
+    applyData({
+      ...dataRef.current,
+      seasons: dataRef.current.seasons.map((s) => ({
+        ...s, is_current: s.id === seasonId,
+      })),
+    });
+    return true;
+  }, [mode, applyData, toast, actorMember]);
+
   const approveRegistration = useCallback(async (
     userId: string, roleSlug: RoleSlug, subsystemId?: string | null,
   ): Promise<boolean> => {
     if (mode !== 'supabase') {
       toast('Demo: aprovação exige Supabase conectado.', 'erro');
+      return false;
+    }
+    // Hierarquia (0029) também no cliente: a tela só oferece cargo
+    // concedível e o servidor repete a trava na RPC.
+    if (!canGrantRole(actorMember()?.roles ?? [], roleSlug)) {
+      toast(roleSlug === 'administrador'
+        ? 'Cargo Administrador só pode ser concedido por quem já é administrador ativo.'
+        : 'Cargo Capitania só pode ser concedido por quem já é capitania ou administrador ativo.',
+      'erro');
       return false;
     }
     const supabase = getSupabaseBrowserClient();
@@ -1606,7 +1833,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     toast('Cadastro aprovado: perfil criado.');
     await loadSupabase();
     return true;
-  }, [mode, toast, loadSupabase]);
+  }, [mode, toast, loadSupabase, actorMember]);
 
   const rejectRegistration = useCallback(async (userId: string): Promise<boolean> => {
     if (mode !== 'supabase') {
@@ -1650,7 +1877,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     selectedSeasonId, selectedPrototypeId,
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
-    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles,
+    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles, setCurrentSeason,
     logSensitiveAccess, loadSensitiveCollections,
     toast, refresh: loadSupabase,
     loadedCollections, ensureCollections, collectionLoadState,

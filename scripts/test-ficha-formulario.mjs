@@ -1,0 +1,212 @@
+// Exercita a lógica pura da ficha de perfil (F1+F2, 2026-12-25):
+// ordem das etapas, completude só do essencial operacional, patches
+// com null explícito, proteção de categoria não carregada, apagar
+// contato de emergência, validação por campo e erro traduzido.
+// Sem navegador e sem Supabase. Uso: node scripts/test-ficha-formulario.mjs
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = mkdtempSync(join(tmpdir(), 'ficha-formulario-test-'));
+
+async function loadTs(relPath, outName) {
+  const source = readFileSync(join(root, relPath), 'utf8')
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  const out = join(tmp, outName);
+  writeFileSync(out, outputText);
+  return import(pathToFileURL(out).href);
+}
+
+await loadTs('lib/types.ts', 'types.mjs');
+await loadTs('lib/birthdays.ts', 'birthdays.mjs');
+const members = await loadTs('lib/members.ts', 'members.mjs');
+const {
+  MEMBER_FORM_STEPS, PERSONAL_FORM_FIELDS, computeCompleteness,
+  buildInstitutionalMemberPatch, buildTeamMemberPatch, changedFormFields,
+  shouldSaveCategory, categoryPatchFields, emergencySaveAction,
+  validateMemberFormField, friendlyMemberSaveError,
+} = members;
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+const EMPTY = {
+  full_name: '', display_name: '', photo_url: '', auth_email: '',
+  rg: '', rg_issuer: '', rg_uf: '', cpf: '', phone: '', contact_email: '',
+  birth_date: '', blood_type: '', allergy_status: '', allergy_description: '',
+  emergency_name: '', emergency_phone: '', emergency_relationship: '',
+  roles: [], subsystem_ids: [], primary_subsystem_id: '',
+  entry_date: '', entry_season_id: '', situation: 'ativo', course: '', skills: '',
+};
+const form = (patch) => ({ ...EMPTY, ...patch });
+
+// --- Etapas -----------------------------------------------------------------
+check('etapas na ordem nova, índices do contrato', () => {
+  assert.deepEqual([...MEMBER_FORM_STEPS],
+    ['Você', 'Documentos', 'Saúde', 'Emergência', 'Equipe', 'Revisão']);
+});
+
+// --- Completude só do essencial ---------------------------------------------
+const now = Date.now();
+const recent = new Date(now).toISOString();
+const baseMember = {
+  id: 'm-1', full_name: 'Pessoa Teste', email: 'pessoa@exemplo.com',
+  roles: ['membro'], subsystem_ids: ['sub-1'], status: 'ativo',
+  entry_date: '2026-01-10', created_at: recent, updated_at: recent,
+};
+check('completude 100% sem CPF/RG/saúde/e-mail de contato/exibição', () => {
+  const detail = computeCompleteness(
+    baseMember, { member_id: 'm-1', phone: '+5571900000001' }, undefined, 1, now);
+  assert.equal(detail.percent, 100);
+  assert.deepEqual(detail.pending_fields, []);
+  assert.equal(detail.status, 'completo');
+});
+check('pendências só do essencial, sem sensível listado', () => {
+  const detail = computeCompleteness(
+    { ...baseMember, roles: [], subsystem_ids: [], entry_date: undefined },
+    undefined, undefined, 0, now);
+  assert.equal(detail.percent, 0);
+  assert.deepEqual(detail.pending_fields, [
+    'Telefone de contato', 'Contato de emergência', 'Cargo',
+    'Subsistema', 'Ingresso na equipe',
+  ]);
+  assert.ok(!detail.pending_fields.join(' ')
+    .match(/\bcpf\b|\brg\b|saúde|sangue|alergia|exibição|e-mail/i));
+});
+check('telefone e emergência faltando: 60% e só os dois pendentes', () => {
+  const detail = computeCompleteness(baseMember, undefined, undefined, 0, now);
+  assert.equal(detail.percent, 60);
+  assert.deepEqual(detail.pending_fields,
+    ['Telefone de contato', 'Contato de emergência']);
+});
+
+// --- Null explícito ao limpar ------------------------------------------------
+check('limpar institucional grava null e competências []', () => {
+  const patch = buildInstitutionalMemberPatch(form({
+    full_name: '  Pessoa Teste  ', display_name: ' ', photo_url: '',
+    course: '', skills: ' , ',
+  }));
+  assert.deepEqual(patch, {
+    full_name: 'Pessoa Teste', display_name: null, photo_url: null,
+    course: null, skills: [],
+  });
+  assert.ok(!Object.values(patch).includes(undefined));
+});
+check('limpar ingresso grava null na etapa Equipe', () => {
+  assert.deepEqual(buildTeamMemberPatch(form({ situation: 'ativo' })), {
+    entry_date: null, entry_season_id: null, status: 'ativo',
+  });
+});
+
+// --- Mudança normalizada ------------------------------------------------------
+check('máscara e ordem não contam como mudança', () => {
+  const before = form({
+    cpf: '000.000.001-91', phone: '(71) 90000-0001',
+    roles: ['membro', 'piloto'], skills: 'CAD, Soldagem',
+  });
+  const after = form({
+    cpf: '00000000191', phone: '+55 71 90000-0001',
+    roles: ['piloto', 'membro'], skills: 'CAD,Soldagem',
+  });
+  assert.deepEqual(changedFormFields(before, after), []);
+  assert.deepEqual(
+    changedFormFields(before, form({ ...after, course: 'Mecânica' })),
+    ['course']);
+});
+
+// --- Proteção de categoria não carregada --------------------------------------
+check('categoria sem edição na sessão não grava', () => {
+  assert.equal(shouldSaveCategory({ canEdit: true, changedFields: [] }), false);
+  assert.equal(shouldSaveCategory({ canEdit: true, changedFields: ['phone'] }), true);
+  assert.equal(shouldSaveCategory({ canEdit: false, changedFields: ['phone'] }), false);
+});
+check('não carregada grava só campo editado; carregada grava tudo', () => {
+  assert.deepEqual(categoryPatchFields({
+    loaded: false, changedFields: ['phone'], allFields: PERSONAL_FORM_FIELDS,
+  }), ['phone']);
+  assert.deepEqual(categoryPatchFields({
+    loaded: true, changedFields: ['phone'], allFields: PERSONAL_FORM_FIELDS,
+  }), PERSONAL_FORM_FIELDS);
+});
+
+// --- Emergência: apagar de verdade --------------------------------------------
+check('apagar contato carregado remove; não carregado não mexe', () => {
+  assert.equal(emergencySaveAction({
+    canEdit: true, loadedExisting: true, changed: true, allEmpty: true,
+  }), 'remove');
+  assert.equal(emergencySaveAction({
+    canEdit: true, loadedExisting: false, changed: true, allEmpty: true,
+  }), 'skip');
+  assert.equal(emergencySaveAction({
+    canEdit: true, loadedExisting: true, changed: false, allEmpty: true,
+  }), 'skip');
+  assert.equal(emergencySaveAction({
+    canEdit: true, loadedExisting: false, changed: true, allEmpty: false,
+  }), 'upsert');
+  assert.equal(emergencySaveAction({
+    canEdit: false, loadedExisting: true, changed: true, allEmpty: true,
+  }), 'skip');
+});
+
+// --- Validação por campo (onBlur) ----------------------------------------------
+check('validação por campo: CPF, telefone, e-mails, nascimento, UF', () => {
+  assert.ok(validateMemberFormField('cpf', form({ cpf: '111.111.111-11' })));
+  assert.equal(validateMemberFormField('cpf', form({ cpf: '' })), null);
+  assert.ok(validateMemberFormField('phone', form({ phone: '90000-0001' })));
+  assert.equal(validateMemberFormField('phone', form({ phone: '(71) 90000-0001' })), null);
+  assert.ok(validateMemberFormField('contact_email', form({ contact_email: 'x@' })));
+  assert.ok(validateMemberFormField('auth_email', form({ auth_email: '' }),
+    { authEmailRequired: true }));
+  assert.equal(validateMemberFormField('auth_email', form({ auth_email: '' })), null);
+  assert.ok(validateMemberFormField('birth_date', form({ birth_date: '2999-01-01' })));
+  assert.ok(validateMemberFormField('rg_uf', form({ rg_uf: 'BAA' })));
+  assert.ok(validateMemberFormField('emergency_phone',
+    form({ emergency_phone: '123' })));
+  assert.ok(validateMemberFormField('allergy_description',
+    form({ allergy_status: 'possui', allergy_description: ' ' })));
+});
+
+// --- Erro traduzido -------------------------------------------------------------
+check('erro do banco vira português, sem inglês cru nem tabela', () => {
+  assert.match(friendlyMemberSaveError(
+    'new row violates row-level security policy for table "profiles"'),
+  /Sem permissão/);
+  assert.match(friendlyMemberSaveError('email rate limit exceeded'),
+    /Muitas tentativas/);
+  assert.match(friendlyMemberSaveError('Failed to fetch'), /conexão/);
+  const generic = friendlyMemberSaveError(
+    'insert into member_personal_data failed mysteriously');
+  assert.ok(!generic.includes('member_personal_data'));
+  assert.ok(!/failed|insert/i.test(generic));
+  assert.equal(
+    friendlyMemberSaveError('Você não pode adicionar cargos a si mesmo.'),
+    'Você não pode adicionar cargos a si mesmo.');
+});
+
+// --- Contrato na UI (leitura da fonte) ------------------------------------------
+const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+check('UI: FORM_STEPS, initialStep e convite em 2 campos', () => {
+  assert.ok(ui.includes('export const FORM_STEPS = MEMBER_FORM_STEPS'));
+  assert.ok(ui.includes('initialStep?: number'));
+  assert.ok(ui.includes('function InviteMemberModal'));
+  assert.ok(!ui.includes('inviteNote'));
+});
+check('UI: salvar por etapa, parcial declarado e emergência removível', () => {
+  assert.ok(ui.includes('const saveStep'));
+  assert.ok(ui.includes('Salvo ·'));
+  assert.ok(ui.includes('partialMessage'));
+  assert.ok(ui.includes("removeRecord('member_emergency_contacts'"));
+  assert.ok(ui.includes("lockedNote('Telefone')"));
+  assert.ok(ui.includes("sensitiveAutoComplete('bday')"));
+  assert.ok(ui.includes('newMemberIdRef'));
+});
+
+console.log(`\n${passed} verificações da ficha de formulário passaram.`);

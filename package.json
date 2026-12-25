@@ -69,7 +69,13 @@
     "test:assistente-prefs": "node scripts/test-assistente-prefs.mjs",
     "test:status": "node scripts/test-status.mjs",
     "test:temporadas": "node scripts/test-temporadas.mjs",
-    "test:ficha-cargos": "node scripts/test-ficha-cargos.mjs"
+    "test:ficha-cargos": "node scripts/test-ficha-cargos.mjs",
+    "test:cargos-seguranca": "node scripts/test-cargos-seguranca.mjs",
+    "test:integracao-travas": "node scripts/test-integracao-travas.mjs",
+    "test:escritas-seguras": "node scripts/test-escritas-seguras.mjs",
+    "test:ficha-formulario": "node scripts/test-ficha-formulario.mjs",
+    "test:ficha-perfil": "node scripts/test-ficha-perfil.mjs",
+    "test:ficha-entrada": "node scripts/test-ficha-entrada.mjs"
   },
   "version": "0.1.0"
 }

@@ -233,8 +233,9 @@ export interface Prototype {
 }
 
 export interface Subsystem {
-  id: string; name: string; slug: string; description?: string;
-  leader_id?: string; color?: string; sort_order: number; is_active: boolean;
+  id: string; name: string; slug: string;
+  description?: string | null;
+  leader_id?: string | null; color?: string; sort_order: number; is_active: boolean;
 }
 
 export interface Project {
@@ -364,7 +365,7 @@ export interface Reminder {
   id: string; title: string; notes?: string; due_at: string;
   assignee_id?: string; created_by?: string;
   task_id?: string; competition_id?: string;
-  is_done: boolean; done_at?: string; created_at: string;
+  is_done: boolean; done_at?: string | null; created_at: string;
 }
 
 export interface Announcement {
@@ -401,7 +402,7 @@ export interface InventoryTransaction {
 export interface Tool {
   id: string; name: string; category: string; location: string;
   status: 'disponivel' | 'em_uso' | 'manutencao' | 'indisponivel';
-  responsible_id?: string; notes?: string; created_at: string;
+  responsible_id?: string | null; notes?: string; created_at: string;
 }
 
 export interface PurchaseRequest {
@@ -409,7 +410,7 @@ export interface PurchaseRequest {
   /** Projeto ligado (migration 0009): alimenta a página do projeto. */
   project_id?: string | null;
   estimated_value: number; supplier_name?: string;
-  status: 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada' | 'comprada' | 'recebida';
+  status: 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada' | 'comprada' | 'recebida' | 'cancelada';
   requested_by?: string; created_at: string;
   // Integração operacional (migration 0020): ligação atividade/necessidade/
   // item e quantidade pedida (base do recebimento parcial derivado).

@@ -1565,9 +1565,13 @@ export function buildWritePreview(
 export function validateConfirmation(
   run: Pick<AiActionRun, 'tool' | 'payload' | 'confirmation_hash' | 'status' | 'expires_at'>,
   actor: CaliActor, now = Date.now(),
+  opts?: { ignoreExpiry?: boolean },
 ): string | null {
   if (run.status !== 'previa') return 'Esta prévia já foi resolvida.';
-  if (run.expires_at && new Date(run.expires_at).getTime() < now) {
+  // ignoreExpiry só na reconciliação de prévia já confirmada dentro da
+  // validade: o hash continua conferido, nada reexecuta.
+  if (!opts?.ignoreExpiry && run.expires_at
+    && new Date(run.expires_at).getTime() < now) {
     return 'Prévia expirada: gere uma nova para confirmar.';
   }
   let payload: WritePayload;

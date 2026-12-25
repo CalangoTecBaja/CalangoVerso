@@ -16,12 +16,16 @@ import {
   searchChunks, summarizeUsageCost, validateMemoryProposal,
   type BriefingScope, type DraftKind, type KnowledgeIndexStateKind,
 } from '@/lib/cali';
+import {
+  reindexNote, runKnowledgeReindex,
+} from '@/lib/escritas-seguras';
 import { fmtDate } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import type { AiMemory, AiMemoryScope } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, cardCls, inputCls, labelCls, PageHeader,
+  btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls,
+  PageHeader,
 } from '../ui';
 import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock,
@@ -46,6 +50,7 @@ export function CaliMemoryPanel() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'todas' | AiMemory['status']>('todas');
   const [scopeFilter, setScopeFilter] = useState<'todos' | AiMemoryScope>('todos');
+  const [confirmDeleteMemory, setConfirmDeleteMemory] = useState<AiMemory | null>(null);
 
   // Espelho da policy de leitura da migration 0028: a própria, pendente
   // de qualquer escopo para quem aprova e coletiva aprovada do escopo.
@@ -234,13 +239,30 @@ export function CaliMemoryPanel() {
             onStatus={(status) => void updateRecord('ai_memories', m.id, {
               status, approved_by: status === 'aprovada' ? currentUser?.id : undefined,
             })}
-            onDelete={async () => {
-              if (await removeRecord('ai_memories', m.id)) toast('Memória excluída.');
-            }} />
+            onDelete={() => setConfirmDeleteMemory(m)} />
         ))}
       </div>
       )}
       </SectionBlock>
+      <ConfirmDeleteModal
+        open={confirmDeleteMemory !== null}
+        title="Excluir memória?"
+        body={confirmDeleteMemory ? (
+          <p>
+            Exclui a memória de escopo {SCOPE_LABELS[confirmDeleteMemory.scope]}:{' '}
+            <strong>{confirmDeleteMemory.content}</strong>. Ela sai do
+            contexto das respostas e não há desfazer. Conversas e
+            rascunhos não apagam junto.
+          </p>
+        ) : null}
+        onClose={() => setConfirmDeleteMemory(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteMemory) return false;
+          const ok = await removeRecord('ai_memories', confirmDeleteMemory.id);
+          if (ok) toast('Memória excluída.');
+          return ok;
+        }}
+      />
     </div>
   );
 }
@@ -320,6 +342,8 @@ export function CaliDraftsPanel() {
   } | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'todos' | 'rascunho' | 'em_revisao' | 'descartado'>('todos');
+  const [confirmDiscardDraft, setConfirmDiscardDraft] = useState<
+    (typeof data.ai_drafts)[number] | null>(null);
 
   const mine = data.ai_drafts.filter((d) => d.owner_id === currentUser?.id);
   const countByStatus = (status: string) =>
@@ -526,9 +550,7 @@ export function CaliDraftsPanel() {
                 </button>
               )}
               <button type="button" className={btnGhost}
-                onClick={async () => {
-                  if (await removeRecord('ai_drafts', d.id)) toast('Rascunho descartado.');
-                }}>
+                onClick={() => setConfirmDiscardDraft(d)}>
                 <Trash2 size={14} aria-hidden /> Descartar
               </button>
             </div>
@@ -537,6 +559,25 @@ export function CaliDraftsPanel() {
       </div>
       )}
       </SectionBlock>
+      <ConfirmDeleteModal
+        open={confirmDiscardDraft !== null}
+        title="Descartar rascunho?"
+        body={confirmDiscardDraft ? (
+          <p>
+            Descarta o rascunho <strong>{confirmDiscardDraft.title}</strong>{' '}
+            com todo o conteúdo salvo nele. Nada foi publicado a partir
+            dele e não há desfazer.
+          </p>
+        ) : null}
+        confirmLabel="Descartar rascunho"
+        onClose={() => setConfirmDiscardDraft(null)}
+        onConfirm={async () => {
+          if (!confirmDiscardDraft) return false;
+          const ok = await removeRecord('ai_drafts', confirmDiscardDraft.id);
+          if (ok) toast('Rascunho descartado.');
+          return ok;
+        }}
+      />
     </div>
   );
 }
@@ -576,7 +617,11 @@ export function CaliKnowledgePanel() {
 
   // Reindexação por diferença: cria só o que falta, apaga só órfão/
   // desatualizado visível para quem gerencia, preserva trecho de fonte
-  // cuja permissão o ator não tem (nunca apaga no escuro).
+  // cuja permissão o ator não tem (nunca apaga no escuro). Ordem
+  // segura: insere e confirma todos os novos ANTES de apagar qualquer
+  // antigo; falha no meio mantém o retrato anterior utilizável e
+  // declara parcial (runKnowledgeReindex). A automática ao abrir a
+  // aba segue a mesma ordem e não degrada a base se falhar.
   async function reindex(origin: 'manual' | 'automatica') {
     if (!canManageKnowledge) {
       toast('Sem ai.manage_knowledge: retrato não gravado.', 'erro');
@@ -590,26 +635,21 @@ export function CaliKnowledgePanel() {
     }
     setSyncing(true);
     try {
-      let removed = 0;
-      for (const id of plan.toDeleteIds) {
-        if (await removeRecord('ai_knowledge_chunks', id)) removed += 1;
-      }
-      let saved = 0;
-      for (const chunk of plan.toCreate) {
-        const ok = await addRecord('ai_knowledge_chunks', {
+      const outcome = await runKnowledgeReindex({
+        toCreate: plan.toCreate,
+        toDeleteIds: plan.toDeleteIds,
+        insert: (chunk) => addRecord('ai_knowledge_chunks', {
           source_type: chunk.source_type, source_id: chunk.source_id,
           title: chunk.title, section: chunk.section, version: chunk.version,
           content: chunk.content,
           required_permission: chunk.required_permission,
           subsystem_id: chunk.subsystem_id,
-        });
-        if (ok) saved += 1;
-      }
-      const note = `Reindexação ${origin}: ${saved} gravados, `
-        + `${removed} removidos, ${plan.unchanged} já certos`
-        + `${plan.preserved ? `, ${plan.preserved} preservados sem sua permissão` : ''}.`;
+        }),
+        remove: (id) => removeRecord('ai_knowledge_chunks', id),
+      });
+      const note = reindexNote(origin, outcome, plan.unchanged, plan.preserved);
       setSyncNote(note);
-      toast(note);
+      toast(note, outcome.partial ? 'erro' : 'ok');
       void refresh();
     } finally {
       setSyncing(false);

@@ -24,7 +24,11 @@ import {
   canCompleteTask, colorForSubsystemId, dependencyState, isTaskOverdue,
   nextDeadline,
 } from '@/lib/schedule';
+import {
+  taskDeleteBlocker, taskDeleteSummary, type TaskDeleteCounts,
+} from '@/lib/integracao-operacional';
 import { useHub } from '@/lib/store';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
   TASK_STATUS_LABELS, type Project, type Task, type TaskStatus,
 } from '@/lib/types';
@@ -65,12 +69,12 @@ export function PriorityPill({ priority }: { priority: Task['priority'] }) {
 }
 
 function ConfirmModal({ open, title, body, confirmLabel, onCancel, onConfirm }: {
-  open: boolean; title: string; body: string; confirmLabel: string;
+  open: boolean; title: string; body: ReactNode; confirmLabel: string;
   onCancel: () => void; onConfirm: () => void;
 }) {
   return (
     <Modal open={open} onClose={onCancel} title={title}>
-      <p className="text-sm text-neutral-600 dark:text-neutral-300">{body}</p>
+      <div className="text-sm text-neutral-600 dark:text-neutral-300">{body}</div>
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" className={btnGhost} onClick={onCancel}>Cancelar</button>
         <button
@@ -96,13 +100,128 @@ interface TaskFormRequest {
   nonce: number;
 }
 
+interface DemoOps {
+  needs?: Array<{ id: string; task_id: string; status: string }>;
+  reservations?: Array<{ material_need_id: string; status: string }>;
+}
+
+function readDemoOps(): DemoOps {
+  try {
+    const raw = localStorage.getItem('calangoverso-integracao-demo-v1');
+    return raw ? JSON.parse(raw) as DemoOps : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Contagens do fluxo operacional ligadas à tarefa (0030): necessidades
+ * ativas, reservas ativas e compras abertas. Supabase lê as tabelas
+ * do fluxo; demo lê o estado local do painel. Compras vêm do store
+ * nos dois modos. Erro de leitura retorna null: a tela declara a
+ * contagem indisponível e quem decide é a RPC delete_task.
+ */
+async function fetchTaskDeleteCounts(
+  mode: 'demo' | 'supabase',
+  taskId: string,
+  purchases: { id: string; status: string; task_id?: string | null; material_need_id?: string | null }[],
+): Promise<TaskDeleteCounts | null> {
+  const openStatuses = ['solicitada', 'em_cotacao', 'aprovada', 'comprada'];
+  if (mode === 'demo') {
+    const ops = readDemoOps();
+    const needs = (ops.needs ?? []).filter((n) => n.task_id === taskId);
+    const needIds = new Set(needs.map((n) => n.id));
+    return {
+      activeNeeds: needs.filter(
+        (n) => n.status === 'aberta' || n.status === 'aguardando_compra').length,
+      activeReservations: (ops.reservations ?? []).filter(
+        (r) => needIds.has(r.material_need_id) && r.status === 'ativa').length,
+      openPurchases: purchases.filter((purchase) =>
+        openStatuses.includes(purchase.status)
+        && (purchase.task_id === taskId
+          || (purchase.material_need_id != null
+            && needIds.has(purchase.material_need_id)))).length,
+    };
+  }
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return null;
+  const needsResult = await supabase.from('material_needs')
+    .select('id, status').eq('task_id', taskId);
+  if (needsResult.error) return null;
+  const needs = (needsResult.data ?? []) as { id: string; status: string }[];
+  const needIds = needs.map((n) => n.id);
+  let activeReservations = 0;
+  if (needIds.length > 0) {
+    const reservationsResult = await supabase.from('inventory_reservations')
+      .select('id', { count: 'exact', head: true })
+      .in('material_need_id', needIds).eq('status', 'ativa');
+    if (reservationsResult.error) return null;
+    activeReservations = reservationsResult.count ?? 0;
+  }
+  const needIdSet = new Set(needIds);
+  return {
+    activeNeeds: needs.filter(
+      (n) => n.status === 'aberta' || n.status === 'aguardando_compra').length,
+    activeReservations,
+    openPurchases: purchases.filter((purchase) =>
+      openStatuses.includes(purchase.status)
+      && (purchase.task_id === taskId
+        || (purchase.material_need_id != null
+          && needIdSet.has(purchase.material_need_id)))).length,
+  };
+}
+
+/** Necessidades de material pendentes da tarefa (trava de conclusão, 0030). */
+async function pendingMaterialNeeds(
+  mode: 'demo' | 'supabase', taskId: string,
+): Promise<number> {
+  if (mode === 'demo') {
+    return (readDemoOps().needs ?? []).filter(
+      (n) => n.task_id === taskId
+        && n.status !== 'atendida' && n.status !== 'cancelada').length;
+  }
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return 0;
+  const { count, error } = await supabase.from('material_needs')
+    .select('id', { count: 'exact', head: true })
+    .eq('task_id', taskId)
+    .not('status', 'in', '("atendida","cancelada")');
+  // Erro de leitura não bloqueia aqui: o trigger do banco é a trava.
+  return error ? 0 : (count ?? 0);
+}
+
 function useTaskActions(onDetailChange?: (taskId: string | null) => void) {
   const hub = useHub();
-  const { data, currentUser, updateRecord, removeRecord, toast } = hub;
+  const { mode, data, currentUser, updateRecord, removeRecord, toast } = hub;
   const canManageTasks = can(currentUser, 'tasks.manage');
   const [detailId, setDetailIdState] = useState<string | null>(null);
   const [formRequest, setFormRequest] = useState<TaskFormRequest | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Task | null>(null);
+  const [deleteCounts, setDeleteCounts] = useState<TaskDeleteCounts | null>(null);
+  const [deleteCountsLoading, setDeleteCountsLoading] = useState(false);
+
+  // Contagens do fluxo para o modal de exclusão (0030): necessidades,
+  // reservas e compras ligadas aparecem antes de confirmar.
+  useEffect(() => {
+    if (!confirmDelete) {
+      setDeleteCounts(null);
+      setDeleteCountsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setDeleteCountsLoading(true);
+    void fetchTaskDeleteCounts(mode, confirmDelete.id, data.purchase_requests)
+      .then((counts) => {
+        if (!cancelled) {
+          setDeleteCounts(counts);
+          setDeleteCountsLoading(false);
+        }
+      });
+    return () => { cancelled = true; };
+    // data.purchase_requests entra na abertura do modal; recarregar a
+    // cada mudança da coleção reiniciaria a contagem sem necessidade.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmDelete, mode]);
 
   const setDetailId = (id: string | null) => {
     setDetailIdState(id);
@@ -125,7 +244,15 @@ function useTaskActions(onDetailChange?: (taskId: string | null) => void) {
       toast(`Bloqueada: conclua antes ${waiting || 'as dependências'}.`, 'erro');
       return;
     }
-    // Concluir grava quando/quem; reabrir limpa com null explícito.
+    if (status === 'concluido' && task.status !== 'concluido') {
+      const pending = await pendingMaterialNeeds(mode, task.id);
+      if (pending > 0) {
+        toast(`Tarefa com ${pending} ${pending === 1 ? 'necessidade de material pendente' : 'necessidades de material pendentes'} não conclui. Atenda ou cancele a necessidade no fluxo operacional.`, 'erro');
+        return;
+      }
+    }
+    // Concluir grava quando/quem; reabrir limpa com null explícito. No
+    // banco, o carimbo final é sempre auth.uid() e now() (0030).
     const ok = await updateRecord(
       'tasks', task.id, taskStatusPatch(status, currentUser?.id),
     );
@@ -157,6 +284,14 @@ function useTaskActions(onDetailChange?: (taskId: string | null) => void) {
   };
 
   const deleteTask = async (task: Task) => {
+    // Com contagem conhecida e vínculo aberto, a recusa chega antes,
+    // nomeando o que impede. No Supabase a RPC delete_task repete a
+    // trava; no demo, esta é a trava (espelho da 0030).
+    const blocker = deleteCounts ? taskDeleteBlocker(deleteCounts) : null;
+    if (blocker) {
+      toast(blocker, 'erro');
+      return;
+    }
     if (await removeRecord('tasks', task.id)) {
       toast('Tarefa excluída.');
       setConfirmDelete(null);
@@ -191,6 +326,7 @@ function useTaskActions(onDetailChange?: (taskId: string | null) => void) {
     detailId, setDetailId, detailTask,
     formRequest, setFormRequest, openNewTask, openEditTask,
     confirmDelete, setConfirmDelete, deleteTask,
+    deleteCounts, deleteCountsLoading,
     commentCounts, checklistCounts,
   };
 }
@@ -218,9 +354,37 @@ function TaskActionModals({ actions }: { actions: TaskActions }) {
       <ConfirmModal
         open={actions.confirmDelete !== null}
         title="Excluir tarefa?"
-        body={actions.confirmDelete
-          ? `"${actions.confirmDelete.title}" será excluída com comentários, checklist, links e histórico. Quem dependia dela perde essa dependência. Esta ação não tem desfazer.`
-          : ''}
+        body={actions.confirmDelete ? (
+          <div className="space-y-2">
+            <p>
+              &quot;{actions.confirmDelete.title}&quot; será excluída com
+              comentários, checklist, links e histórico. Quem dependia dela
+              perde essa dependência. Esta ação não tem desfazer.
+            </p>
+            <p className="font-semibold">Ligado a esta tarefa no fluxo operacional:</p>
+            {actions.deleteCountsLoading ? (
+              <p>Contando necessidades, reservas e compras ligadas…</p>
+            ) : actions.deleteCounts ? (
+              <ul className="list-disc space-y-1 pl-5">
+                {taskDeleteSummary(actions.deleteCounts).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                Contagem indisponível agora. A exclusão continua protegida:
+                com necessidade ativa, reserva ativa ou compra aberta
+                ligada, ela é recusada nomeando o impedimento.
+              </p>
+            )}
+            {actions.deleteCounts
+              && taskDeleteBlocker(actions.deleteCounts) && (
+              <p className="font-semibold text-red-600 dark:text-red-400">
+                {taskDeleteBlocker(actions.deleteCounts)}
+              </p>
+            )}
+          </div>
+        ) : ''}
         confirmLabel="Excluir tarefa"
         onCancel={() => actions.setConfirmDelete(null)}
         onConfirm={() => {
@@ -683,7 +847,7 @@ function TaskDetailModal({ task, actions, onClose }: {
 function TaskFormModal({ request, actions, onClose }: {
   request: TaskFormRequest; actions: TaskActions; onClose: () => void;
 }) {
-  const { data, currentUser, addRecord, updateRecord, toast } = useHub();
+  const { mode, data, currentUser, addRecord, updateRecord, toast } = useHub();
   const editing = request.editing;
   const initialProject = data.projects.find((p) => p.id === request.initialProjectId);
   const [form, setForm] = useState({
@@ -730,12 +894,24 @@ function TaskFormModal({ request, actions, onClose }: {
       startsAt, dueAt, isMilestone: form.is_milestone,
     });
     if (dateError) { toast(dateError, 'erro'); return; }
-    if (form.status === 'concluido') {
-      const open = form.depends_on_ids.filter((id) =>
+    if (form.status === 'concluido' && editing?.status !== 'concluido') {
+      // União das dependências antigas com as novas (0030): remover a
+      // dependência e concluir no mesmo salvamento não libera.
+      const allDeps = [...new Set([
+        ...(editing?.depends_on_ids ?? []), ...form.depends_on_ids,
+      ])];
+      const open = allDeps.filter((id) =>
         data.tasks.find((t) => t.id === id)?.status !== 'concluido');
       if (open.length > 0) {
-        toast('Tarefa bloqueada: conclua antes as dependências (ou o marco).', 'erro');
+        toast('Tarefa bloqueada: conclua antes as dependências (ou o marco). Remover a dependência no mesmo salvamento não libera a conclusão.', 'erro');
         return;
+      }
+      if (editing) {
+        const pending = await pendingMaterialNeeds(mode, editing.id);
+        if (pending > 0) {
+          toast(`Tarefa com ${pending} ${pending === 1 ? 'necessidade de material pendente' : 'necessidades de material pendentes'} não conclui. Atenda ou cancele a necessidade no fluxo operacional.`, 'erro');
+          return;
+        }
       }
     }
     // null explícito limpa campo no update (demo e Supabase).

@@ -1,11 +1,15 @@
 'use client';
 
 import { Download, History, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDateTime, fmtMoney } from '@/lib/format';
 import {
   inventoryDeleteSummary, type InventoryDeleteCounts,
 } from '@/lib/inventory-delete';
+import {
+  isMissing0030Rpc, MISSING_0030_MESSAGE, newIdempotencyKey,
+  nextPurchaseStatuses,
+} from '@/lib/integracao-operacional';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
@@ -44,6 +48,7 @@ export function EstoqueModule() {
   const [deleteItem, setDeleteItem] = useState<InventoryItem | null>(null);
   const [deleteCounts, setDeleteCounts] = useState<InventoryDeleteCounts | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [moveForm, setMoveForm] = useState({ type: 'retirada' as InventoryMoveType, quantity: '1', reason: '' });
   const [itemForm, setItemForm] = useState({
     name: '', sku: '', category: 'Outros', unit: 'un', quantity: '0',
@@ -149,12 +154,17 @@ export function EstoqueModule() {
   };
 
   const submitMove = async () => {
-    if (!moveItem) return;
-    const result = await inventoryMove(
-      moveItem.id, moveForm.type, Number(moveForm.quantity), moveForm.reason || undefined,
-    );
-    toast(result.message, result.ok ? 'ok' : 'erro');
-    if (result.ok) setMoveItem(null);
+    if (!moveItem || moving) return;
+    setMoving(true);
+    try {
+      const result = await inventoryMove(
+        moveItem.id, moveForm.type, Number(moveForm.quantity), moveForm.reason || undefined,
+      );
+      toast(result.message, result.ok ? 'ok' : 'erro');
+      if (result.ok) setMoveItem(null);
+    } finally {
+      setMoving(false);
+    }
   };
 
   const history = historyItem
@@ -446,7 +456,7 @@ export function EstoqueModule() {
               <select className={inputCls} value={moveForm.type}
                 onChange={(e) => setMoveForm({ ...moveForm, type: e.target.value as InventoryMoveType })}>
                 {(Object.keys(MOVE_LABELS) as InventoryMoveType[])
-                  .filter((t) => t !== 'ajuste' || canAdjust)
+                  .filter((t) => t !== 'reserva' && (t !== 'ajuste' || canAdjust))
                   .map((t) => <option key={t} value={t}>{MOVE_LABELS[t]}</option>)}
               </select>
             </Field>
@@ -459,11 +469,13 @@ export function EstoqueModule() {
                 onChange={(e) => setMoveForm({ ...moveForm, reason: e.target.value })} />
             </Field>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              Retirada acima do saldo é bloqueada. Reserva não baixa o saldo.
+              Retirada acima do saldo é bloqueada. Reserva para atividade é pelo fluxo operacional, na necessidade de material.
             </p>
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" className={btnGhost} onClick={() => setMoveItem(null)}>Cancelar</button>
-              <button type="button" className={btnPrimary} onClick={submitMove}>Registrar</button>
+              <button type="button" className={btnGhost} disabled={moving} onClick={() => setMoveItem(null)}>Cancelar</button>
+              <button type="button" className={btnPrimary} disabled={moving} onClick={() => void submitMove()}>
+                {moving ? 'Registrando…' : 'Registrar'}
+              </button>
             </div>
           </div>
         )}
@@ -552,7 +564,8 @@ export function EstoqueModule() {
               ).map((line) => <li key={line}>{line}</li>)}
             </ul>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              Necessidades e compras ligadas ficam desvinculadas. Exclusão
+              Item com saldo, reserva ativa, recebimento ou compra e
+              necessidade abertas ligadas não é excluído. Exclusão
               registrada em auditoria, com quem excluiu.
             </p>
             <div className="flex justify-end gap-2 pt-1">
@@ -612,6 +625,9 @@ export function FerramentasModule() {
           { key: 'notes', label: 'Observações', type: 'textarea' },
         ]}
         defaults={{ status: 'disponivel' }}
+        transformPayload={(payload) => (payload.status !== 'em_uso'
+          ? { ...payload, responsible_id: null }
+          : payload)}
       />
       </SectionBlock>
     </div>
@@ -621,18 +637,25 @@ export function FerramentasModule() {
 const PURCHASE_STATUS_LABELS: Record<PurchaseRequest['status'], string> = {
   solicitada: 'Solicitada', em_cotacao: 'Em cotação', aprovada: 'Aprovada',
   rejeitada: 'Rejeitada', comprada: 'Comprada', recebida: 'Recebida',
+  cancelada: 'Cancelada',
 };
 
 /** Compras por subsistema (cor fixa), total estimado geral e por grupo
  *  derivados dos registros (rejeitadas fora do total), status inline para
  *  quem aprova, mantendo o fluxo solicitação → aprovação → recebimento. */
 export function ComprasModule() {
-  const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
+  const {
+    mode, data, currentUser, addRecord, updateRecord, removeRecord,
+    toast, refresh,
+  } = useHub();
   const names = useNames();
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'' | 'aguardando' | 'aprovada' | 'compradas' | 'rejeitada'>('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'aguardando' | 'aprovada' | 'compradas' | 'rejeitada' | 'cancelada'>('');
   const [editing, setEditing] = useState<PurchaseRequest | 'new' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<PurchaseRequest | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState<PurchaseRequest | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelKeysRef = useRef(new Map<string, string>());
   const [form, setForm] = useState({
     title: '', description: '', subsystem_id: '', project_id: '',
     estimated_value: '', supplier_name: '',
@@ -652,6 +675,7 @@ export function ComprasModule() {
     if (statusFilter === 'aprovada' && r.status !== 'aprovada') return false;
     if (statusFilter === 'compradas' && r.status !== 'comprada' && r.status !== 'recebida') return false;
     if (statusFilter === 'rejeitada' && r.status !== 'rejeitada') return false;
+    if (statusFilter === 'cancelada' && r.status !== 'cancelada') return false;
     return !query.trim() || r.title.toLowerCase().includes(query.trim().toLowerCase());
   });
   const { groups, grandTotal } = purchaseGroups(visible, data.subsystems);
@@ -697,6 +721,52 @@ export function ComprasModule() {
     }
   };
 
+  const hasLiveFinancial = (row: PurchaseRequest) =>
+    data.financial_transactions.some(
+      (t) => t.purchase_request_id === row.id && t.status !== 'cancelado');
+
+  // Cancelar aprovada ou comprada sem recebimento (0030): no Supabase
+  // só pela RPC op_cancel_purchase, que estorna o financeiro ligado e
+  // recalcula a necessidade na mesma transação. Sem a RPC, recusa
+  // declarando a migration 0030, sem fallback genérico. Demo espelha.
+  const cancelPurchase = async (row: PurchaseRequest) => {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      if (mode === 'supabase') {
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) { toast('Supabase indisponível.', 'erro'); return; }
+        const key = cancelKeysRef.current.get(row.id) ?? newIdempotencyKey();
+        cancelKeysRef.current.set(row.id, key);
+        const { error } = await supabase.rpc('op_cancel_purchase', {
+          p_purchase_id: row.id, p_idempotency_key: key,
+        });
+        if (error) {
+          toast(isMissing0030Rpc(error)
+            ? MISSING_0030_MESSAGE
+            : error.message, 'erro');
+          return;
+        }
+        cancelKeysRef.current.delete(row.id);
+        await refresh();
+      } else {
+        const financial = data.financial_transactions.find(
+          (t) => t.purchase_request_id === row.id && t.status !== 'cancelado');
+        if (financial
+          && !await updateRecord('financial_transactions', financial.id, {
+            status: 'cancelado',
+          })) return;
+        if (!await updateRecord('purchase_requests', row.id, {
+          status: 'cancelada',
+        })) return;
+      }
+      toast(`"${row.title}" cancelada; financeiro ligado estornado.`);
+      setConfirmCancel(null);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader title="Compras" status="parcial"
@@ -708,7 +778,7 @@ export function ComprasModule() {
       <IndicatorStrip label="Compras em números" items={[
         {
           label: 'Total estimado', value: fmtMoney(grandTotal),
-          hint: 'Exceto rejeitadas',
+          hint: 'Exceto rejeitadas e canceladas',
         },
         {
           label: 'Aguardando aprovação', value: openCount,
@@ -743,6 +813,7 @@ export function ComprasModule() {
           <option value="aprovada">Aprovadas</option>
           <option value="compradas">Compradas/recebidas</option>
           <option value="rejeitada">Rejeitadas</option>
+          <option value="cancelada">Canceladas</option>
         </select>
       </FilterBar>
       {groups.length === 0 ? (
@@ -797,12 +868,16 @@ export function ComprasModule() {
                         value={row.status}
                         onChange={(e) => void setStatus(row, e.target.value as PurchaseRequest['status'])}
                       >
-                        {Object.entries(PURCHASE_STATUS_LABELS).map(([v, l]) => (
-                          <option key={v} value={v}>{l}</option>
-                        ))}
+                        {[row.status, ...nextPurchaseStatuses(row.status)
+                          .filter((next) => next !== 'cancelada'
+                            || row.status === 'solicitada'
+                            || row.status === 'em_cotacao')]
+                          .map((v) => (
+                            <option key={v} value={v}>{PURCHASE_STATUS_LABELS[v]}</option>
+                          ))}
                       </select>
                     ) : (
-                      <Pill tone={row.status === 'aprovada' || row.status === 'recebida' ? 'green' : row.status === 'rejeitada' ? 'red' : 'yellow'}>
+                      <Pill tone={row.status === 'aprovada' || row.status === 'recebida' ? 'green' : row.status === 'rejeitada' || row.status === 'cancelada' ? 'red' : 'yellow'}>
                         {PURCHASE_STATUS_LABELS[row.status]}
                       </Pill>
                     )}
@@ -824,15 +899,24 @@ export function ComprasModule() {
                         </button>
                       </>
                     )}
+                    {canApprove
+                      && (row.status === 'aprovada' || row.status === 'comprada') && (
+                      <button type="button" className="inline-flex min-h-10 items-center rounded-lg border border-red-300 px-2.5 py-1.5 text-xs font-bold text-red-600 dark:border-red-900 dark:text-red-400"
+                        onClick={() => setConfirmCancel(row)}>
+                        Cancelar compra
+                      </button>
+                    )}
                     <ViewInMapLink type="compra" id={row.id} compact />
                     {(canApprove || row.requested_by === currentUser?.id) && (
                       <>
+                        {!row.material_need_id && (
                         <button type="button" aria-label={`Editar ${row.title}`}
                           className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
                           onClick={() => openForm(row)}>
                           <Pencil size={15} />
                         </button>
-                        {!row.material_need_id && (
+                        )}
+                        {!row.material_need_id && !hasLiveFinancial(row) && (
                         <button type="button" aria-label={`Excluir ${row.title}`}
                           className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
                           onClick={() => setConfirmDelete(row)}>
@@ -897,6 +981,32 @@ export function ComprasModule() {
           </div>
         </div>
       </Modal>
+      <Modal open={confirmCancel !== null}
+        onClose={() => { if (!cancelling) setConfirmCancel(null); }}
+        title="Cancelar compra?">
+        {confirmCancel && (
+          <div className="space-y-3">
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              Cancelar <strong className="break-words">{confirmCancel.title}</strong>{' '}
+              ({fmtMoney(confirmCancel.estimated_value)}) estorna o lançamento
+              financeiro ligado na mesma transação e devolve a falta para a
+              necessidade de material, quando houver. Compra com recebimento
+              registrado não cancela.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" className={btnGhost} disabled={cancelling}
+                onClick={() => setConfirmCancel(null)}>
+                Voltar
+              </button>
+              <button type="button" disabled={cancelling}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                onClick={() => void cancelPurchase(confirmCancel)}>
+                {cancelling ? 'Cancelando…' : 'Cancelar compra'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
       <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir solicitação?">
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
@@ -950,7 +1060,8 @@ export function FinanceiroModule() {
           tone: previsto.length ? 'yellow' : 'neutral',
         },
       ]} />
-      <SectionBlock title="Lançamentos">
+      <SectionBlock title="Lançamentos"
+        subtitle="Lançamento ligado a compra não edita nem exclui aqui: valor real entra ao marcar a compra como comprada e o estorno entra ao cancelar a compra, no fluxo operacional.">
       <SimpleCrud
         collection="financial_transactions"
         rows={data.financial_transactions as unknown as Rec[]}
@@ -966,7 +1077,16 @@ export function FinanceiroModule() {
           { key: 'status', label: 'Status' },
           { key: 'subsystem_id', label: 'Subsistema', render: (r) => names.subsystem(r.subsystem_id as string) },
           { key: 'due_at', label: 'Vencimento', render: (r) => dateCell(r.due_at) },
+          {
+            key: 'purchase_request_id', label: 'Vínculo',
+            render: (r) => (r.purchase_request_id
+              ? <Pill tone="yellow">compra ligada</Pill>
+              : 'avulso'),
+          },
         ]}
+        rowLocked={(row) => (row.purchase_request_id
+          ? 'Ligado a compra: ajuste pelo fluxo operacional.'
+          : null)}
         fields={[
           { key: 'description', label: 'Descrição', required: true },
           { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },

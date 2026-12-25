@@ -4,6 +4,142 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (madrugada, ficha) - Preenchimento sem medo F1+F2 (migration 0031)
+
+- F1: limpar campo institucional grava null; apagar contato de
+  emergência remove de verdade e contatos adicionais ganham CRUD na aba
+  Emergência do perfil; curso e competências fora da permissão de dados
+  pessoais; erros traduzidos sem inglês cru; abas restritas escondidas;
+  falha parcial declara o que gravou e o que falta sem duplicar membro;
+  Editar terceiro não carrega nem audita categoria sem necessidade e o
+  formulário só grava categoria carregada ou editada na sessão.
+- F2: ordem nova Você, Documentos, Saúde, Emergência, Equipe, Revisão;
+  salvar por etapa no servidor com retomada; validação ao sair do campo;
+  Revisão só com o que mudou e link por bloco; convite em 2 campos num
+  lugar só; completude só do essencial (telefone, emergência, cargo,
+  subsistema, ingresso) com botão para a pendência, sem pressionar
+  CPF/RG; onboarding pós-aprovação com notificação e dica do assistente;
+  autocadastro sem promessa de confirmação de e-mail.
+- Migration 0031: view de completude do diretório espelha a conta só do
+  essencial. Aditiva, só substitui a view.
+
+## 2026-12-25 (madrugada, segurança) - Escritas seguras no cliente, CalangoGPT e mapa
+
+- Falso sucesso sob RLS fechado: `updateRecord`, `removeRecord` e a
+  atualização de perfil no store passam a usar `.select('id')` e exigir
+  exatamente 1 linha afetada no modo Supabase. Zero linhas vira erro
+  claro em português, sem aplicar estado local e sem toast de sucesso
+  de quem chamou. Patch vazio e perfil só com cargo/subsistema são
+  recusas explícitas declaradas, não sucesso com zero linhas; nenhum
+  fluxo legítimo dependia disso. Mesmo padrão nas escritas diretas:
+  unidade do CAD (`saveUnit`), remoção de associação CAD, política de
+  privacidade e server actions (concluir tarefa e apoio do RIC).
+  Lógica pura em `lib/escritas-seguras.ts`.
+- Reindexação do conhecimento do CalangoGPT nunca apaga antes de
+  inserir: os trechos novos entram e são confirmados primeiro, só
+  então os antigos substituídos saem. Falha em inserção não remove
+  nada, mantém o retrato anterior utilizável e declara parcial; falha
+  em remoção declara o duplicado temporário. A reindexação automática
+  ao abrir a aba segue a mesma ordem e não degrada a base se falhar.
+- Mapa de dependências sem segunda escrita de `tasks.depends_on_ids`
+  por snapshot no Supabase: o trigger `sync_task_dependency_membership`
+  (0010) é a fonte, e o store só espelha a membresia na memória da
+  tela (demo inclusive). Excluir dependência só segue se a primeira
+  escrita confirmar, com erro claro e modal aberto se falhar.
+- Prévia do CalangoGPT presa em confirmada tem recuperação segura:
+  confirmar de novo nunca reexecuta. Recente (menos de 2 minutos)
+  responde aguardar; antiga reconcilia pela evidência (targetId do
+  resultado intermediário gravado antes do fechamento, alvo já com os
+  valores da prévia ou criação única depois do claim com os campos
+  exatos) e só fecha como executada com evidência única. Sem
+  evidência, estado indeterminado declarado com caminho manual, sem
+  duplicar. Claim, allowlist, hash e permissão intactos, sem
+  migration nova. A conversa lista as confirmações aguardando
+  fechamento com botão de conferir estado sem reexecutar. Prévia que
+  falhou ao gravar não abre como confirmável: erro claro e sem botão
+  de confirmar morto.
+- Exclusões imediatas ganharam confirmação nomeando o registro e o
+  que apaga junto: comunicado, evento, conversa do CalangoGPT (com
+  todas as mensagens), memória, rascunho, visão salva de equipe e
+  associação CAD (só o vínculo). O modal genérico do SimpleCrud nomeia
+  o registro quando possível e declara as cascatas conhecidas.
+- Limpar campo manda null explícito onde o banco aceita: descrição e
+  líder de subsistema, responsável de ferramenta fora de uso (ou em
+  uso sem responsável informado). Lembrete reaberto limpa `done_at`.
+- Testes: `npm run test:escritas-seguras`
+  (`scripts/test-escritas-seguras.mjs`), registrado no CI. Sem
+  migration nesta frente e sem ampliar permissão.
+
+## 2026-12-25 (madrugada, segurança) - Integração operacional, estoque e tarefas travados no banco
+
+- Migration 0030 (`0030_integracao_travas.sql`, anexada à baseline):
+  compra ligada a necessidade e lançamento financeiro ligado não são
+  excluídos fora das RPCs do fluxo (flag `app.op_rpc`); campos
+  estruturais da compra ligada congelam após a aprovação e o
+  financeiro ligado não muda valor, status nem tipo fora da RPC.
+  Compra avulsa nasce solicitada e segue máquina de estados por
+  trigger, com o status novo cancelada. Recebimento exige quantidade
+  pedida com teto sempre aplicado, item igual ao da compra ou da
+  necessidade e unidade igual à da necessidade; reserva exige o mesmo
+  item e a mesma unidade. `delete_task` (tasks.manage) recusa com
+  necessidade ativa, reserva ativa ou compra aberta ligada, nomeando
+  o impedimento. `delete_inventory_item` recusa com saldo, reserva
+  ativa, recebimento ou compra e necessidade abertas ligadas; item de
+  teste limpo continua excluível. `inventory_move` recusa o tipo
+  reserva e aceita chave de idempotência opcional, em assinatura
+  única de 5 argumentos com defaults (a antiga de 4 sai para o
+  PostgREST não ficar ambíguo; chamadores antigos por nome seguem
+  funcionando). `op_cancel_purchase` cancela compra aprovada ou
+  comprada sem recebimento, estorna o financeiro ligado, recalcula a
+  necessidade e grava histórico. Concluir tarefa com necessidade de
+  material pendente é recusado, dependência é avaliada pela união do
+  array antigo com o novo e o carimbo de conclusão é sempre do
+  servidor. Item de estoque nasce com saldo zero e ferramenta fora
+  de uso limpa o responsável.
+- Cliente sem fallback inseguro: excluir tarefa no Supabase só pela
+  RPC `delete_task`, com contagens de necessidades, reservas e
+  compras ligadas no modal; sem a RPC, recusa declarando a migration
+  0030. Cancelar compra com confirmação no painel operacional e em
+  Compras, pela RPC. Compra ligada sem editar nem excluir genérico e
+  financeiro ligado sem editar nem excluir genérico, com o caminho
+  declarado na tela. Status da compra avulsa só oferece transições
+  válidas. Movimentação de estoque manda chave por envio e o botão
+  fica desabilitado durante o envio. Ferramenta fora de uso manda
+  responsável nulo explícito.
+- Ordem de aplicação: migration 0030 antes do deploy. A constante de
+  esquema da aba Status não muda nesta frente, porque ela declara a
+  última migration aplicada em produção.
+
+## 2026-12-25 (madrugada, segurança) — Cargos, aprovações, arquivamento e temporada
+
+- Migration 0029 (`0029_cargos_ultimo_gestor.sql`, anexada à baseline):
+  RPC transacional `assign_member_roles_subsystems` com hierarquia
+  (administrador só por administrador ativo; capitania só por
+  capitania/administrador ativo), sem autoelevação, sem zerar ativo com
+  `members.manage`, administrador ou capitania, e sem membro ativo sem
+  cargo. Trigger em `profiles` recusa arquivar quem sustenta a
+  governança sozinho, na auto-desativação e por terceiro.
+  `approve_registration` refeita com trava da fila, recusa de perfil já
+  existente e a mesma hierarquia. `set_current_season` troca a temporada
+  atual numa transação (`admin.access`). Matriz de cargos e perfis sem
+  exclusão pela API (membro arquiva, matriz é leitura).
+- Cliente sem fallback inseguro: sem a RPC, alterar cargo ou temporada
+  recusa declarando que falta aplicar a 0029, sem gravar nada. Demo
+  aplica a mesma validação pura (`lib/members.ts`).
+- Formulário de membro só oferece cargo concedível pelo ator, não
+  oferece Pendente para quem já tem perfil, exige cargo para ativo e
+  valida situação + cargos juntos antes de gravar. Aprovação em
+  Administração só lista cargos concedíveis. Desativar conta recusa se
+  for último gestor/administrador/capitania.
+- Novo membro por convite e importação CSV no Supabase só enviam o
+  convite: cargo e subsistema são definidos na aprovação e categorias
+  depois que a pessoa entrar, sem gravar contra perfil inexistente.
+  Importação confere cada escrita, conta só sucesso real, relata por
+  linha e mantém o arquivo carregado havendo falha.
+- Ordem de aplicação: migration 0029 antes do deploy. A constante de
+  esquema da aba Status continua 0028 até a migration ser aplicada em
+  produção, porque ela declara a última aplicada.
+
 ## 2026-12-25 (madrugada, correção) — Salvar a própria ficha não quebra cargos
 
 - Cargos e subsistemas gravam por diferença: salvar sem mexer não toca

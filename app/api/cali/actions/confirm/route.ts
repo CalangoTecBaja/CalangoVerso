@@ -9,6 +9,11 @@ import {
 import {
   buildCaliActor, loadCaliMember, loadCaliToolData, recordCaliAudit,
 } from '@/lib/cali-context-server';
+import {
+  CONFIRMADA_RECENTE_MESSAGE, confirmadaIndeterminadaMessage,
+  confirmadaState, creationCandidates, exactlyOneAffected,
+  recordMatchesExpected, resultTargetId,
+} from '@/lib/escritas-seguras';
 import { dependencyState } from '@/lib/schedule';
 
 // Confirmação de ação de escrita do CalangoGPT, revalidada no SERVIDOR
@@ -27,6 +32,12 @@ import { dependencyState } from '@/lib/schedule';
 // concluir tarefa com predecessora aberta é recusado e reabrir limpa
 // a conclusão anterior. Recusa relevante vira auditoria acao_recusada,
 // sem conteúdo do payload no detalhe.
+// Prévia presa em 'confirmada' (claim sem fechamento): confirmar de
+// novo NUNCA reexecuta. Recente responde aguardar; antiga reconcilia
+// pela evidência (targetId do resultado intermediário, alvo já com os
+// valores da prévia ou criação única depois do claim com os campos
+// exatos) e só fecha como executada com evidência única. Sem
+// evidência, estado indeterminado declarado, com caminho manual.
 export async function POST(request: Request) {
   const guard = await guardCaliRoute(request, {
     route: 'actions-confirm',
@@ -79,21 +90,27 @@ export async function POST(request: Request) {
       message: 'Já executada, sem duplicar.',
     });
   }
-  if (run.status !== 'previa') {
+  const stuckConfirmada = run.status === 'confirmada';
+  if (stuckConfirmada
+    && confirmadaState(run.updated_at ?? run.created_at) === 'recente') {
     return NextResponse.json({
-      error: run.status === 'confirmada'
-        ? 'Esta prévia já está sendo confirmada.'
-        : 'Esta prévia já foi resolvida.',
+      error: CONFIRMADA_RECENTE_MESSAGE, inProgress: true,
     }, { status: 409 });
   }
-  if (!run.expires_at) {
+  if (run.status !== 'previa' && !stuckConfirmada) {
+    return NextResponse.json({
+      error: 'Esta prévia já foi resolvida.',
+    }, { status: 409 });
+  }
+  if (!stuckConfirmada && !run.expires_at) {
     await recordCaliAudit(supabase, userId, 'acao_recusada', run.tool,
       'Prévia sem expiração recusada; nada executado.');
     return NextResponse.json({
       error: 'Prévia sem expiração: gere uma nova para confirmar.',
     }, { status: 409 });
   }
-  if (new Date(run.expires_at).getTime() < Date.now()) {
+  if (!stuckConfirmada && run.expires_at
+    && new Date(run.expires_at).getTime() < Date.now()) {
     await supabase.from('ai_action_runs')
       .update({ status: 'expirada' })
       .eq('id', runId).eq('owner_id', userId).eq('status', 'previa');
@@ -133,10 +150,93 @@ export async function POST(request: Request) {
 
   const member = await loadCaliMember(supabase, userId);
   const actor = await buildCaliActor(supabase, member, guard.hasPermission);
-  const confirmationError = validateConfirmation(run, actor);
+  const confirmationError = validateConfirmation(
+    stuckConfirmada ? { ...run, status: 'previa' } : run,
+    actor, Date.now(), { ignoreExpiry: stuckConfirmada });
   if (confirmationError) {
     return NextResponse.json({ error: confirmationError }, { status: 409 });
   }
+  if (stuckConfirmada) {
+    // Reconciliação sem reexecutar: permissão da ferramenta, allowlist
+    // e hash já foram conferidos acima, como numa confirmação nova.
+    let descriptor: ReturnType<typeof describeWrite> | null = null;
+    try {
+      descriptor = describeWrite(run.tool, payload, actor);
+    } catch { descriptor = null; }
+    const href = descriptor?.href ?? '/cali';
+    const indeterminate = async () => {
+      await recordCaliAudit(supabase, userId, 'acao_recusada', run.tool,
+        'Prévia confirmada sem fechamento: estado indeterminado, '
+        + 'nada reexecutado.');
+      return NextResponse.json({
+        error: confirmadaIndeterminadaMessage(href),
+        indeterminate: true, href,
+      }, { status: 409 });
+    };
+    if (!descriptor || !actor.member) return indeterminate();
+
+    let evidenceId: string | null = null;
+    const recordedTargetId = resultTargetId(run.result);
+    if (recordedTargetId) {
+      const { data: target } = await supabase
+        .from(descriptor.collection).select('id')
+        .eq('id', recordedTargetId).maybeSingle();
+      if (target) evidenceId = recordedTargetId;
+    } else if (descriptor.kind === 'update' && descriptor.id) {
+      const { data: target } = await supabase
+        .from(descriptor.collection).select('*')
+        .eq('id', descriptor.id).maybeSingle();
+      const patch = { ...(descriptor.patch ?? {}) };
+      if (run.tool === 'atualizar_atividade' && payload.status
+        && payload.status !== 'concluido') {
+        patch.completed_at = null;
+        patch.completed_by = null;
+      }
+      if (target && recordMatchesExpected(
+        patch, target as Record<string, unknown>)) {
+        evidenceId = descriptor.id;
+      }
+    } else if (descriptor.kind === 'add') {
+      const { data: rows } = await supabase
+        .from(descriptor.collection).select('*')
+        .order('created_at', { ascending: false }).limit(100);
+      const candidates = creationCandidates(
+        descriptor.record ?? {},
+        (rows ?? []) as Record<string, unknown>[],
+        run.updated_at ?? run.created_at);
+      if (candidates.length === 1) {
+        evidenceId = String(candidates[0].id);
+      }
+    }
+    if (!evidenceId) return indeterminate();
+
+    const result = {
+      summary: descriptor.summary, href: descriptor.href, ok: true,
+      targetId: evidenceId, reconciled: true,
+    };
+    const { data: closedRows, error: closeError } = await supabase
+      .from('ai_action_runs')
+      .update({
+        status: 'executada', result: JSON.stringify(result),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', runId).eq('owner_id', userId).eq('status', 'confirmada')
+      .select('id');
+    if (closeError || exactlyOneAffected(closedRows, 'salvar')) {
+      console.error(
+        '[cali] reconciliação não fechou a prévia:',
+        closeError?.message ?? 'zero linhas');
+      return indeterminate();
+    }
+    await recordCaliAudit(supabase, userId, 'acao_executada', run.tool,
+      `${descriptor.summary} (fechamento reconciliado por evidência, `
+      + 'sem reexecutar)');
+    return NextResponse.json({
+      ...result, alreadyExecuted: true, reconciled: true,
+      message: 'Já executada, sem duplicar.',
+    });
+  }
+
   const data = await loadCaliToolData(supabase);
   const payloadError = validateWritePayload(run.tool, payload, actor, data);
   if (payloadError) {
@@ -266,7 +366,8 @@ export async function POST(request: Request) {
   if (executeError) {
     console.error(
       `[cali] execução de ${run.tool} falhou:`, executeError);
-    await supabase.from('ai_action_runs')
+    const { data: failedRows, error: failedCloseError } = await supabase
+      .from('ai_action_runs')
       .update({
         status: 'falhou',
         result: JSON.stringify({
@@ -274,34 +375,68 @@ export async function POST(request: Request) {
         }),
         updated_at: new Date().toISOString(),
       })
-      .eq('id', runId).eq('owner_id', userId).eq('status', 'confirmada');
+      .eq('id', runId).eq('owner_id', userId).eq('status', 'confirmada')
+      .select('id');
+    const closeFailed = Boolean(failedCloseError)
+      || Boolean(exactlyOneAffected(failedRows, 'salvar'));
+    if (closeFailed) {
+      console.error(
+        '[cali] prévia falhou e o fechamento também:',
+        failedCloseError?.message ?? 'zero linhas');
+    }
     await recordCaliAudit(supabase, userId, 'acao_falhou', run.tool,
       `${descriptor.summary} (falha na gravação; detalhe no log do servidor)`);
     return NextResponse.json({
-      error: 'Ação não gravada. Tente pelo módulo.',
+      error: closeFailed
+        ? 'Ação não gravada e o fechamento da prévia também falhou. '
+          + 'Confira o estado na lista de confirmações antes de repetir.'
+        : 'Ação não gravada. Tente pelo módulo.',
       summary: descriptor.summary, href: descriptor.href,
+      indeterminate: closeFailed,
     }, { status: 502 });
   }
 
   const result = {
     summary: descriptor.summary, href: descriptor.href, ok: true, targetId,
   };
-  const { error: finishError } = await supabase.from('ai_action_runs')
+  // Resultado intermediário com targetId ANTES do fechamento: se o
+  // processo cair entre executar e fechar, a reconciliação prova a
+  // execução pelo id gravado, sem procurar candidato nem reexecutar.
+  const { error: intermediateError } = await supabase
+    .from('ai_action_runs')
+    .update({
+      result: JSON.stringify({ ...result, pendingClose: true }),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', runId).eq('owner_id', userId).eq('status', 'confirmada')
+    .select('id');
+  if (intermediateError) {
+    console.error(
+      '[cali] resultado intermediário não gravou:',
+      intermediateError.message);
+  }
+  const { data: finishRows, error: finishError } = await supabase
+    .from('ai_action_runs')
     .update({
       status: 'executada',
       result: JSON.stringify(result),
       updated_at: new Date().toISOString(),
     })
-    .eq('id', runId).eq('owner_id', userId).eq('status', 'confirmada');
-  if (finishError) {
-    // Alvo já gravado: não desfaz nem duplica. A prévia fica 'confirmada'
-    // e uma nova confirmação responde 409 (não executa de novo).
+    .eq('id', runId).eq('owner_id', userId).eq('status', 'confirmada')
+    .select('id');
+  const closePending = Boolean(finishError)
+    || Boolean(exactlyOneAffected(finishRows, 'salvar'));
+  if (closePending) {
+    // Alvo já gravado: não desfaz nem duplica. A prévia fica
+    // 'confirmada' com o targetId no resultado e a reconciliação
+    // fecha por evidência; a resposta declara o fechamento pendente.
     console.error(
-      '[cali] alvo executado mas ai_action_runs não fechou:', finishError.message);
+      '[cali] alvo executado mas ai_action_runs não fechou:',
+      finishError?.message ?? 'zero linhas');
   }
   await recordCaliAudit(supabase, userId, 'acao_executada', run.tool,
     descriptor.summary);
   return NextResponse.json({
-    ...result, alreadyExecuted: false,
+    ...result, alreadyExecuted: false, closePending,
   }, { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
 }

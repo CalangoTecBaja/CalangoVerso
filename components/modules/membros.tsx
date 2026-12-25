@@ -19,26 +19,38 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { inviteMember } from '@/app/actions';
 import { ageLabel, validateBirthDate } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime } from '@/lib/format';
+import { exactlyOneAffected } from '@/lib/escritas-seguras';
 import {
   ALLERGY_STATUSES, BLOOD_TYPES, COMPLETENESS_LABELS,
   DATA_REQUEST_KIND_LABELS, DATA_REQUEST_STATUS_LABELS, DEFAULT_EXPORT_KEYS,
-  DEFAULT_PRIVACY_POLICY, EMERGENCY_PURPOSE_SUGGESTIONS, EMPTY_FILTERS,
-  EXPORT_FIELDS, IMPORT_FIELDS, SITUATION_LABELS,
-  buildExport, buildOrgChart, canAccessCategory, canTransitionDataRequest,
-  computeCompleteness, cpfInputMask, dataRequestPatch, displayName,
-  emergencyCardData, emergencyQuickList, entryLabel, exportAuditEntries,
-  filterMembers, formatPhoneBR, importTemplateCsv, initials, internalId,
+  DEFAULT_PRIVACY_POLICY, EMERGENCY_FORM_FIELDS, EMERGENCY_PURPOSE_SUGGESTIONS,
+  EMPTY_FILTERS, EXPORT_FIELDS, HEALTH_FORM_FIELDS, IMPORT_FIELDS,
+  INSTITUTIONAL_FORM_FIELDS, MEMBER_FORM_STEPS, PERSONAL_FORM_FIELDS,
+  SITUATION_LABELS, TEAM_FORM_FIELDS,
+  buildExport, buildInstitutionalMemberPatch, buildOrgChart,
+  buildTeamMemberPatch, canAccessCategory, canGrantRole,
+  canTransitionDataRequest, categoryPatchFields, changedFormFields,
+  computeCompleteness, cpfInputMask,
+  dataRequestPatch, diffAssignment, displayName,
+  emergencyCardData, emergencyQuickList, emergencySaveAction, entryLabel,
+  exportAuditEntries,
+  filterMembers, formatPhoneBR, friendlyMemberSaveError, importTemplateCsv,
+  initials, internalId,
   isDataRequestOpen, isLeadership, isValidCpf, isValidEmail, isValidPhoneBR,
   maskCpf, memberStats, normalizeCpf, normalizePhoneBR, parseCsv,
-  phoneInputMask, primaryRole, privacyPolicyPending, sortDataRequests,
-  sortMembers, toCsv, validateDataRequestDecision, validateImportRows,
-  validatePrivacyPolicy, verificationCode,
+  phoneInputMask, primaryRole, privacyPolicyPending, shouldSaveCategory,
+  sortDataRequests,
+  grantableRoles, sortMembers, toCsv, validateDataRequestDecision,
+  validateImportRows, validateMemberFormField, validatePrivacyPolicy,
+  validateRoleGovernance,
+  verificationCode,
   type CompletenessDetail, type DataRequestStatus, type DirectoryFilters,
-  type MemberDataRequestDetail, type MemberPrivacyPolicy, type MemberSortKey,
+  type MemberDataRequestDetail, type MemberFormField, type MemberFormValues,
+  type MemberPrivacyPolicy, type MemberSortKey,
   type OrgNode,
 } from '@/lib/members';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import { can, memberPermissions } from '@/lib/permissions';
+import { can, memberPermissions, ROLE_PERMISSIONS } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import {
   ROLE_LABELS,
@@ -178,14 +190,20 @@ export function usePrivacyPolicy() {
     }
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return false;
-    const { error } = await supabase.from('member_privacy_policy').upsert({
-      id: true,
-      purpose_text: next.purpose_text.trim(),
-      retention_text: next.retention_text.trim(),
-      legal_basis_text: next.legal_basis_text.trim(),
-      updated_by: currentUser?.id ?? null,
-      updated_at: new Date().toISOString(),
-    });
+    const { data: rows, error } = await supabase
+      .from('member_privacy_policy').upsert({
+        id: true,
+        purpose_text: next.purpose_text.trim(),
+        retention_text: next.retention_text.trim(),
+        legal_basis_text: next.legal_basis_text.trim(),
+        updated_by: currentUser?.id ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .select('id');
+    if (!error) {
+      const zeroError = exactlyOneAffected(rows, 'salvar');
+      if (zeroError) { toast(zeroError, 'erro'); return false; }
+    }
     if (error) {
       toast(`Não foi possível salvar a política: ${error.message}`, 'erro');
       return false;
@@ -696,6 +714,11 @@ export function MembrosModule() {
   };
 
   const toggleStatus = async (m: Member) => {
+    if (m.status !== 'arquivado' && currentUser?.id === m.id) {
+      toast('Arquivar a própria conta é em Configurações, com confirmação. A trava de último gestor vale lá também.', 'erro');
+      setOpenMenu(null);
+      return;
+    }
     const next = m.status === 'arquivado' ? 'ativo' : 'arquivado';
     if (await updateRecord('members', m.id, { status: next })) {
       toast(next === 'arquivado'
@@ -1353,26 +1376,19 @@ function OrgTree({ node, profileHref, depth = 0 }: {
 }
 
 // ---------------------------------------------------------------------------
-// Cadastro ampliado em 6 etapas. Sensível é OPCIONAL; etapa de categoria sem
-// permissão de edição (e não sendo a própria pessoa) fica bloqueada e não é
-// gravada — nunca sobrescreve com vazio. Equipe (cargo/subsistema/situação)
-// só com members.manage: autocadastro não eleva privilégio.
+// Ficha de perfil em 6 etapas (F1+F2, 2026-12-25). Ordem pelo momento de
+// quem preenche: Você, Documentos, Saúde, Emergência, Equipe, Revisão.
+// Sensível é OPCIONAL, sinalizado, e dá para pular e voltar depois.
+// Edição de membro existente salva por etapa no servidor ao avançar
+// (nunca rascunho local com sensível); cadastro novo no demo só grava
+// ao concluir e, depois de criado, passa a salvar por etapa também.
+// Categoria sensível só é gravada se campo dela mudou nesta sessão:
+// abrir edição de terceiro sem carregar a categoria (campos vazios) e
+// salvar sem tocar nela não apaga nada. Equipe (cargo/subsistema/
+// situação) só com members.manage: autocadastro não eleva privilégio.
 // ---------------------------------------------------------------------------
 
-const FORM_STEPS = [
-  'Identificação', 'Contato', 'Saúde', 'Emergência', 'Equipe', 'Revisão',
-] as const;
-
-interface MemberFormValues {
-  full_name: string; display_name: string; photo_url: string;
-  auth_email: string; rg: string; rg_issuer: string; rg_uf: string; cpf: string;
-  phone: string; contact_email: string; birth_date: string;
-  blood_type: string; allergy_status: string; allergy_description: string;
-  emergency_name: string; emergency_phone: string; emergency_relationship: string;
-  roles: RoleSlug[]; subsystem_ids: string[]; primary_subsystem_id: string;
-  entry_date: string; entry_season_id: string; situation: string;
-  course: string; skills: string;
-}
+export const FORM_STEPS = MEMBER_FORM_STEPS;
 
 const EMPTY_FORM: MemberFormValues = {
   full_name: '', display_name: '', photo_url: '', auth_email: '',
@@ -1384,238 +1400,638 @@ const EMPTY_FORM: MemberFormValues = {
   entry_date: '', entry_season_id: '', situation: 'ativo', course: '', skills: '',
 };
 
-export function MemberFormModal({ member, onClose }: {
+export function MemberFormModal({ member, onClose, initialStep }: {
   member: Member | null;
   onClose: () => void;
+  /** Etapa de abertura (contrato com o perfil): 0 Você, 1 Documentos,
+   *  2 Saúde, 3 Emergência, 4 Equipe, 5 Revisão. */
+  initialStep?: number;
+}) {
+  const { mode } = useHub();
+  // Convite no Supabase: ainda não existe perfil, então é só nome e
+  // e-mail, sem etapas. Cargo e subsistema nascem na aprovação;
+  // categorias, depois que a pessoa entrar e completar a ficha.
+  if (member === null && mode === 'supabase') {
+    return <InviteMemberModal onClose={onClose} />;
+  }
+  return (
+    <MemberFormModalInner member={member} onClose={onClose}
+      initialStep={initialStep} />
+  );
+}
+
+function InviteMemberModal({ onClose }: { onClose: () => void }) {
+  const { toast } = useHub();
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+
+  const blur = (field: 'full_name' | 'auth_email') => {
+    const values = { ...EMPTY_FORM, full_name: fullName, auth_email: email };
+    const error = validateMemberFormField(field, values, { authEmailRequired: true });
+    setErrors((e) => ({ ...e, [field]: error ?? '' }));
+  };
+
+  const send = async () => {
+    const values = { ...EMPTY_FORM, full_name: fullName, auth_email: email };
+    const nextErrors: Record<string, string> = {};
+    for (const field of ['full_name', 'auth_email'] as const) {
+      const error = validateMemberFormField(field, values, { authEmailRequired: true });
+      if (error) nextErrors[field] = error;
+    }
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
+    setSending(true);
+    try {
+      const invited = await inviteMember(email.trim(), fullName.trim());
+      if (!invited.ok) {
+        toast(friendlyMemberSaveError(invited.message ?? 'Falha no convite.'), 'erro');
+        return;
+      }
+      toast('Convite enviado. Cargo e subsistema são definidos na aprovação, em Administração; a pessoa completa a ficha depois que entrar.');
+      onClose();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title="Convidar membro">
+      <div className="grid gap-3">
+        <Field label="Nome completo *">
+          <input className={inputCls} value={fullName} autoComplete="off"
+            onChange={(e) => setFullName(e.target.value)}
+            onBlur={() => blur('full_name')} />
+          {errors.full_name && (
+            <span role="alert" className="mt-1 block text-xs font-semibold text-red-600 dark:text-red-400">
+              {errors.full_name}
+            </span>
+          )}
+        </Field>
+        <Field label="E-mail de login *">
+          <input className={inputCls} type="email" value={email} autoComplete="off"
+            placeholder="login@exemplo.com"
+            onChange={(e) => setEmail(e.target.value)}
+            onBlur={() => blur('auth_email')} />
+          {errors.auth_email && (
+            <span role="alert" className="mt-1 block text-xs font-semibold text-red-600 dark:text-red-400">
+              {errors.auth_email}
+            </span>
+          )}
+          <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
+            A pessoa recebe o convite e entra na fila de aprovação.
+          </span>
+        </Field>
+      </div>
+      <div className="mt-6 flex flex-wrap justify-between gap-2">
+        <button type="button" className={btnGhost} onClick={onClose}>
+          Cancelar
+        </button>
+        <button type="button" className={btnPrimary} disabled={sending}
+          onClick={() => void send()}>
+          {sending ? 'Enviando…' : 'Enviar convite'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function MemberFormModalInner({ member, onClose, initialStep }: {
+  member: Member | null;
+  onClose: () => void;
+  initialStep?: number;
 }) {
   const {
-    data, mode, currentUser, addRecord, updateRecord, assignRoles, toast,
+    data, mode, currentUser, addRecord, updateRecord, removeRecord,
+    assignRoles, loadSensitiveCollections, toast,
   } = useHub();
   const derived = useMemberDerived();
   const isSelf = member !== null && currentUser?.id === member.id;
   const canManage = can(currentUser, 'members.manage');
+  const canEditInstitutional = isSelf || canManage || member === null;
+  const managerRoles = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
+    .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
+  const grantable = grantableRoles(
+    currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
   const perms = memberPermissions(currentUser);
   const canEditCategory = (category: 'dados_pessoais' | 'saude' | 'emergencia') =>
-    canAccessCategory(perms, category, isSelf, 'edit')
-    // Novo cadastro por quem gerencia: contato/documentos acompanham o
-    // cadastro institucional; saúde/emergência continuam exigindo a
-    // permissão da categoria (a pessoa completa depois no autocadastro).
-    || (member === null && category === 'dados_pessoais' && canManage
-      && perms.has('members.edit_personal_data'));
+    canAccessCategory(perms, category, isSelf, 'edit');
+  // Autocomplete só com dado da própria pessoa; editando terceiro, o
+  // navegador não pode sugerir dado de quem está no teclado.
+  const ownData = isSelf || member === null;
+  const sensitiveAutoComplete = (token: string) => (ownData ? token : 'off');
 
-  const [step, setStep] = useState(0);
-  const [values, setValues] = useState<MemberFormValues>(() => {
-    if (!member) return EMPTY_FORM;
+  // Retrato de abertura: valores iniciais, quais categorias vieram
+  // carregadas e o que já está gravado no servidor. Categoria não
+  // carregada abre vazia e só grava campo editado nesta sessão.
+  const initial = useMemo(() => {
+    if (!member) {
+      return {
+        values: { ...EMPTY_FORM },
+        loaded: { personal: false, health: false, emergency: false },
+        emergencyId: undefined as string | undefined,
+      };
+    }
     const personal = derived.personalOf(member);
     const health = derived.healthOf(member);
     const emergency = [...derived.emergencyOf(member)]
-      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary))[0];
+      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+        || a.sort_order - b.sort_order)[0];
     return {
-      full_name: member.full_name,
-      display_name: member.display_name ?? '',
-      photo_url: member.photo_url ?? '',
-      auth_email: member.email,
-      rg: personal?.rg ?? '', rg_issuer: personal?.rg_issuer ?? '',
-      rg_uf: personal?.rg_uf ?? '',
-      cpf: personal?.cpf ? cpfInputMask(personal.cpf) : '',
-      phone: personal?.phone ? phoneInputMask(personal.phone) : '',
-      contact_email: personal?.contact_email ?? '',
-      birth_date: personal?.birth_date ?? '',
-      blood_type: health?.blood_type ?? '',
-      allergy_status: health?.allergy_status ?? '',
-      allergy_description: health?.allergy_description ?? '',
-      emergency_name: emergency?.name ?? '',
-      emergency_phone: emergency?.phone ? phoneInputMask(emergency.phone) : '',
-      emergency_relationship: emergency?.relationship ?? '',
-      roles: member.roles,
-      subsystem_ids: member.subsystem_ids,
-      primary_subsystem_id: member.primary_subsystem_id ?? member.subsystem_ids[0] ?? '',
-      entry_date: member.entry_date ?? '',
-      entry_season_id: member.entry_season_id ?? '',
-      situation: member.status,
-      course: member.course ?? '',
-      skills: (member.skills ?? []).join(', '),
+      values: {
+        full_name: member.full_name,
+        display_name: member.display_name ?? '',
+        photo_url: member.photo_url ?? '',
+        auth_email: member.email,
+        rg: personal?.rg ?? '', rg_issuer: personal?.rg_issuer ?? '',
+        rg_uf: personal?.rg_uf ?? '',
+        cpf: personal?.cpf ? cpfInputMask(personal.cpf) : '',
+        phone: personal?.phone ? phoneInputMask(personal.phone) : '',
+        contact_email: personal?.contact_email ?? '',
+        birth_date: personal?.birth_date ?? '',
+        blood_type: health?.blood_type ?? '',
+        allergy_status: health?.allergy_status ?? '',
+        allergy_description: health?.allergy_description ?? '',
+        emergency_name: emergency?.name ?? '',
+        emergency_phone: emergency?.phone ? phoneInputMask(emergency.phone) : '',
+        emergency_relationship: emergency?.relationship ?? '',
+        roles: member.roles,
+        subsystem_ids: member.subsystem_ids,
+        primary_subsystem_id: member.primary_subsystem_id ?? member.subsystem_ids[0] ?? '',
+        entry_date: member.entry_date ?? '',
+        entry_season_id: member.entry_season_id ?? '',
+        situation: member.status,
+        course: member.course ?? '',
+        skills: (member.skills ?? []).join(', '),
+      } satisfies MemberFormValues,
+      loaded: {
+        personal: Boolean(personal),
+        health: Boolean(health),
+        emergency: Boolean(emergency),
+      },
+      emergencyId: emergency?.id,
     };
+    // Só a abertura conta; derived muda a cada carga e não pode
+    // reescrever o retrato no meio da edição.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const initialRef = useRef(initial.values);
+  const persistedRef = useRef<MemberFormValues>({
+    ...initial.values,
+    roles: [...initial.values.roles],
+    subsystem_ids: [...initial.values.subsystem_ids],
   });
+  const loadedRef = useRef({ ...initial.loaded });
+  const emergencyIdRef = useRef(initial.emergencyId);
+  // Id do cadastro novo gerado uma vez por abertura: repetir o
+  // salvamento depois de falha parcial atualiza, não duplica.
+  const newMemberIdRef = useRef(
+    `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
+  const createdIdRef = useRef<string | null>(null);
+
+  const startStep = Math.min(Math.max(initialStep ?? 0, 0), FORM_STEPS.length - 1);
+  const [step, setStep] = useState(startStep);
+  const [visited, setVisited] = useState<Set<number>>(() => new Set([startStep]));
+  const [values, setValues] = useState<MemberFormValues>(initial.values);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [dirty, setDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+
+  const memberId = member?.id ?? createdIdRef.current;
 
   const set = <K extends keyof MemberFormValues>(key: K, value: MemberFormValues[K]) => {
     setValues((v) => ({ ...v, [key]: value }));
-    setDirty(true);
+    setErrors((e) => (e[key] ? { ...e, [key]: '' } : e));
+  };
+
+  const goTo = (index: number) => {
+    setStep(index);
+    setVisited((v) => new Set(v).add(index));
+  };
+
+  const blurField = (field: MemberFormField) => {
+    const error = validateMemberFormField(field, values, {
+      authEmailRequired: member === null,
+    });
+    setErrors((e) => ({ ...e, [field]: error ?? '' }));
   };
 
   const validateStep = (index: number): Record<string, string> => {
     const e: Record<string, string> = {};
+    const check = (field: MemberFormField) => {
+      const error = validateMemberFormField(field, values, {
+        authEmailRequired: member === null,
+      });
+      if (error) e[field] = error;
+    };
     if (index === 0) {
-      if (!values.full_name.trim()) e.full_name = 'Nome completo é obrigatório.';
-      if (!member && !isValidEmail(values.auth_email)) {
-        e.auth_email = 'E-mail de login válido é obrigatório.';
-      }
-      if (values.cpf && !isValidCpf(values.cpf)) {
-        e.cpf = 'CPF inválido: confira os dígitos verificadores.';
-      }
-      if (values.rg_uf && !/^[A-Za-z]{2}$/.test(values.rg_uf)) {
-        e.rg_uf = 'UF com 2 letras (ex.: BA).';
-      }
-      const birthError = validateBirthDate(values.birth_date);
-      if (birthError) e.birth_date = birthError;
+      if (canEditInstitutional) check('full_name');
+      if (member === null) check('auth_email');
+      if (canEditCategory('dados_pessoais')) check('phone');
     }
-    if (index === 1) {
-      if (values.phone && !isValidPhoneBR(values.phone)) {
-        e.phone = 'Telefone inválido: DDD + número (celular com 9).';
-      }
-      if (values.contact_email && !isValidEmail(values.contact_email)) {
-        e.contact_email = 'E-mail de contato inválido.';
-      }
+    if (index === 1 && canEditCategory('dados_pessoais')) {
+      check('cpf'); check('rg_uf'); check('birth_date'); check('contact_email');
     }
-    if (index === 2) {
-      if (values.allergy_status === 'possui' && !values.allergy_description.trim()) {
-        e.allergy_description = 'Descreva as alergias.';
-      }
-    }
-    if (index === 3) {
+    if (index === 2 && canEditCategory('saude')) check('allergy_description');
+    if (index === 3 && canEditCategory('emergencia')) {
       const parts = [values.emergency_name, values.emergency_phone,
         values.emergency_relationship].filter((x) => x.trim());
       if (parts.length > 0 && parts.length < 3) {
         e.emergency_name = 'Preencha nome, telefone e vínculo (ou deixe tudo vazio).';
       }
-      if (values.emergency_phone && !isValidPhoneBR(values.emergency_phone)) {
-        e.emergency_phone = 'Telefone de emergência inválido.';
-      }
+      check('emergency_phone');
     }
-    if (index === 4 && canManage && values.primary_subsystem_id
-      && !values.subsystem_ids.includes(values.primary_subsystem_id)) {
-      e.primary_subsystem_id = 'O subsistema principal precisa estar entre os selecionados.';
+    if (index === 4 && canManage) {
+      if (values.primary_subsystem_id
+        && !values.subsystem_ids.includes(values.primary_subsystem_id)) {
+        e.primary_subsystem_id = 'O subsistema principal precisa estar entre os selecionados.';
+      }
+      if (values.situation === 'ativo' && values.roles.length === 0) {
+        e.roles = 'Membro ativo precisa de ao menos um cargo.';
+      }
     }
     return e;
   };
 
-  const next = () => {
-    const e = validateStep(step);
-    setErrors(e);
-    if (Object.keys(e).length === 0) setStep(Math.min(step + 1, FORM_STEPS.length - 1));
+  const markPersisted = (fields: MemberFormField[]) => {
+    const next = { ...persistedRef.current };
+    for (const field of fields) {
+      const value = values[field];
+      (next as Record<string, unknown>)[field] = Array.isArray(value)
+        ? [...value] : value;
+    }
+    persistedRef.current = next;
+  };
+
+  type BlockOutcome = { label: string; ok: boolean; saved: boolean };
+  const skipped = (label: string): BlockOutcome => ({ label, ok: true, saved: false });
+  const done = (label: string, ok: boolean): BlockOutcome => ({ label, ok, saved: ok });
+
+  const saveInstitutional = async (id: string): Promise<BlockOutcome> => {
+    const label = 'dados institucionais';
+    const changed = changedFormFields(
+      persistedRef.current, values, INSTITUTIONAL_FORM_FIELDS);
+    if (!canEditInstitutional || changed.length === 0) return skipped(label);
+    // Cast mínimo: types.ts declara display_name/photo_url/course como
+    // string opcional, sem null; a coluna é anulável e a store só
+    // remove undefined, então o null explícito limpa o campo.
+    const ok = await updateRecord('members', id,
+      buildInstitutionalMemberPatch(values) as Partial<Member>);
+    if (ok) markPersisted(INSTITUTIONAL_FORM_FIELDS);
+    return done(label, ok);
+  };
+
+  // Registro existente da categoria: o que já está em memória ou, só
+  // quando a pessoa editou a categoria, uma busca daquela categoria
+  // para achar o id (sem isso, gravar viraria duplicidade). Categoria
+  // não editada nunca é buscada nem gravada.
+  const findCategoryRecord = async <T extends { member_id: string }>(
+    category: 'dados_pessoais' | 'saude' | 'emergencia',
+    id: string,
+    rows: T[],
+  ): Promise<T[] | null> => {
+    const found = rows.filter((x) => x.member_id === id);
+    if (found.length || member === null) return found;
+    const loaded = await loadSensitiveCollections({
+      targetMemberId: id, categories: [category],
+    });
+    if (!loaded) return null;
+    const collection = {
+      dados_pessoais: loaded.member_personal_data,
+      saude: loaded.member_health_data,
+      emergencia: loaded.member_emergency_contacts,
+    }[category] as unknown as T[];
+    return collection.filter((x) => x.member_id === id);
+  };
+
+  const savePersonal = async (
+    id: string, subset: MemberFormField[], label: string,
+  ): Promise<BlockOutcome> => {
+    const changed = changedFormFields(persistedRef.current, values, subset);
+    if (!shouldSaveCategory({
+      canEdit: canEditCategory('dados_pessoais'), changedFields: changed,
+    })) return skipped(label);
+    const patchFields = categoryPatchFields({
+      loaded: loadedRef.current.personal, changedFields: changed, allFields: subset,
+    });
+    const dbValue: Partial<Record<MemberFormField, unknown>> = {
+      phone: values.phone ? normalizePhoneBR(values.phone) : null,
+      cpf: values.cpf ? normalizeCpf(values.cpf) : null,
+      rg: values.rg.trim() || null,
+      rg_issuer: values.rg_issuer.trim() || null,
+      rg_uf: values.rg_uf.trim().toUpperCase() || null,
+      birth_date: values.birth_date || null,
+      contact_email: values.contact_email.trim() || null,
+    };
+    const patch: Record<string, unknown> = {};
+    for (const field of patchFields) patch[field] = dbValue[field] ?? null;
+    const rows = await findCategoryRecord(
+      'dados_pessoais', id, data.member_personal_data);
+    if (rows === null) return done(label, false);
+    const existing = rows[0];
+    let ok: boolean;
+    if (existing) {
+      ok = await updateRecord('member_personal_data', existing.id, patch);
+    } else {
+      const payload = Object.fromEntries(
+        Object.entries(patch).filter(([, v]) => v !== null));
+      ok = Object.keys(payload).length === 0
+        || await addRecord('member_personal_data', { member_id: id, ...payload });
+    }
+    if (ok) markPersisted(subset);
+    // loadedRef.personal NÃO vira true aqui: salvar o telefone não
+    // significa que CPF/RG foram exibidos; eles só gravam se editados.
+    return done(label, ok);
+  };
+
+  const saveHealth = async (id: string): Promise<BlockOutcome> => {
+    const label = 'saúde';
+    const changed = changedFormFields(
+      persistedRef.current, values, HEALTH_FORM_FIELDS);
+    if (!shouldSaveCategory({
+      canEdit: canEditCategory('saude'), changedFields: changed,
+    })) return skipped(label);
+    const patchFields = categoryPatchFields({
+      loaded: loadedRef.current.health,
+      changedFields: changed, allFields: HEALTH_FORM_FIELDS,
+    });
+    const dbValue: Partial<Record<MemberFormField, unknown>> = {
+      blood_type: values.blood_type || null,
+      allergy_status: values.allergy_status || null,
+      allergy_description: values.allergy_status === 'possui'
+        ? values.allergy_description.trim() || null : null,
+    };
+    const patch: Record<string, unknown> = {};
+    for (const field of patchFields) patch[field] = dbValue[field] ?? null;
+    const rows = await findCategoryRecord('saude', id, data.member_health_data);
+    if (rows === null) return done(label, false);
+    const existing = rows[0];
+    let ok: boolean;
+    if (existing) {
+      ok = await updateRecord('member_health_data', existing.id, patch);
+    } else {
+      const payload = Object.fromEntries(
+        Object.entries(patch).filter(([, v]) => v !== null));
+      ok = Object.keys(payload).length === 0
+        || await addRecord('member_health_data', { member_id: id, ...payload });
+    }
+    if (ok) markPersisted(HEALTH_FORM_FIELDS);
+    // Idem saúde: só campo editado grava enquanto não foi carregada.
+    return done(label, ok);
+  };
+
+  const saveEmergency = async (id: string): Promise<BlockOutcome> => {
+    const label = 'emergência';
+    const changed = changedFormFields(
+      persistedRef.current, values, EMERGENCY_FORM_FIELDS);
+    const allEmpty = EMERGENCY_FORM_FIELDS
+      .every((field) => !String(values[field]).trim());
+    const action = emergencySaveAction({
+      canEdit: canEditCategory('emergencia'),
+      loadedExisting: loadedRef.current.emergency,
+      changed: changed.length > 0,
+      allEmpty,
+    });
+    if (action === 'skip') return skipped(label);
+    if (action === 'remove') {
+      // Apagar os campos apaga o contato principal de verdade.
+      const contactId = emergencyIdRef.current
+        ?? data.member_emergency_contacts
+          .filter((x) => x.member_id === id)
+          .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+            || a.sort_order - b.sort_order)[0]?.id;
+      if (!contactId) return done(label, false);
+      const ok = await removeRecord('member_emergency_contacts', contactId);
+      if (ok) {
+        markPersisted(EMERGENCY_FORM_FIELDS);
+        loadedRef.current.emergency = false;
+        emergencyIdRef.current = undefined;
+      }
+      return done(label, ok);
+    }
+    const rows = await findCategoryRecord(
+      'emergencia', id, data.member_emergency_contacts);
+    if (rows === null) return done(label, false);
+    const existing = [...rows]
+      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+        || a.sort_order - b.sort_order)[0];
+    const payload = {
+      member_id: id,
+      name: values.emergency_name.trim(),
+      phone: normalizePhoneBR(values.emergency_phone) ?? values.emergency_phone,
+      relationship: values.emergency_relationship.trim(),
+      is_primary: true, sort_order: 0,
+    };
+    const ok = existing
+      ? await updateRecord('member_emergency_contacts', existing.id, payload)
+      : await addRecord('member_emergency_contacts', payload);
+    if (ok) {
+      markPersisted(EMERGENCY_FORM_FIELDS);
+      loadedRef.current.emergency = true;
+      if (existing) emergencyIdRef.current = existing.id;
+    }
+    return done(label, ok);
+  };
+
+  // Governança de cargos/situação (0029) antes de qualquer escrita da
+  // etapa Equipe: hierarquia, autoelevação, ativo sem cargo e último
+  // gestor/administrador/capitania recusam sem gravar cargo nenhum.
+  const governanceError = (id: string): string | null => {
+    if (!canManage) return null;
+    if (member && isSelf && persistedRef.current.situation === 'ativo'
+      && values.situation === 'arquivado') {
+      return 'Arquivar a própria conta é em Configurações, com confirmação. A trava de último gestor vale lá também.';
+    }
+    if (member && values.situation === 'pendente'
+      && persistedRef.current.situation !== 'pendente') {
+      return 'Situação Pendente é só para cadastro aguardando aprovação, sem perfil. Para tirar o acesso, arquive.';
+    }
+    return validateRoleGovernance({
+      actorId: currentUser?.id ?? null,
+      actorRoles: currentUser?.roles ?? [],
+      memberId: id,
+      currentRoles: persistedRef.current.roles,
+      nextRoles: values.roles,
+      nextStatus: values.situation as Member['status'],
+      members: data.members,
+      managerRoles,
+    });
+  };
+
+  const saveTeam = async (id: string): Promise<BlockOutcome> => {
+    const label = 'equipe (cargos, subsistema e ingresso)';
+    const changed = changedFormFields(
+      persistedRef.current, values, TEAM_FORM_FIELDS);
+    if (!canManage || changed.length === 0) return skipped(label);
+    const error = governanceError(id);
+    if (error) {
+      toast(error, 'erro');
+      return done(label, false);
+    }
+    const rolesChanged = !diffAssignment(
+      persistedRef.current.roles, values.roles).unchanged
+      || !diffAssignment(
+        persistedRef.current.subsystem_ids, values.subsystem_ids).unchanged
+      || (values.primary_subsystem_id || null)
+        !== (persistedRef.current.primary_subsystem_id || null);
+    const teamPatchChanged = changed.some((field) =>
+      ['entry_date', 'entry_season_id', 'situation'].includes(field));
+    const writeRoles = async () => !rolesChanged || assignRoles(
+      id, values.roles, values.subsystem_ids,
+      values.primary_subsystem_id || null);
+    // Cast mínimo igual ao institucional: entry_date/entry_season_id
+    // anuláveis no banco, string opcional em types.ts.
+    const writeTeamPatch = async () => !teamPatchChanged
+      || updateRecord('members', id,
+        buildTeamMemberPatch(values) as Partial<Member>);
+    // Ordem pela transição: arquivar primeiro só quando os cargos
+    // serão zerados (ativo sem cargo é recusado); nos demais casos
+    // cargos primeiro, para uma falha da RPC não deixar a situação
+    // já gravada.
+    const ok = values.situation !== 'ativo' && values.roles.length === 0
+      ? await writeTeamPatch() && await writeRoles()
+      : await writeRoles() && await writeTeamPatch();
+    if (ok) markPersisted(TEAM_FORM_FIELDS);
+    return done(label, ok);
+  };
+
+  const runBlocks = async (
+    blocks: (() => Promise<BlockOutcome>)[],
+  ): Promise<{ saved: string[]; failed: string | null }> => {
+    const saved: string[] = [];
+    for (const block of blocks) {
+      const outcome = await block();
+      if (!outcome.ok) return { saved, failed: outcome.label };
+      if (outcome.saved) saved.push(outcome.label);
+    }
+    return { saved, failed: null };
+  };
+
+  const partialMessage = (saved: string[], failed: string) =>
+    `Gravou: ${saved.length ? saved.join(', ') : 'nada ainda'}. `
+    + `Falta: ${failed}. O formulário continua aberto com os valores `
+    + 'para tentar de novo.';
+
+  // Salvar por etapa no servidor ao avançar (membro existente ou já
+  // criado nesta sessão). Cadastro novo ainda não criado não grava
+  // nada por etapa: criar pela metade deixaria membro incompleto se a
+  // pessoa abandonasse o formulário.
+  const saveStep = async (index: number): Promise<boolean> => {
+    if (!memberId) return true;
+    const blocks: Record<number, (() => Promise<BlockOutcome>)[]> = {
+      0: [
+        () => saveInstitutional(memberId),
+        () => savePersonal(memberId, ['phone'], 'telefone'),
+      ],
+      1: [() => savePersonal(
+        memberId,
+        PERSONAL_FORM_FIELDS.filter((f) => f !== 'phone'),
+        'documentos')],
+      2: [() => saveHealth(memberId)],
+      3: [() => saveEmergency(memberId)],
+      4: [() => saveTeam(memberId)],
+    };
+    const { saved, failed } = await runBlocks(blocks[index] ?? []);
+    if (failed) {
+      setSaveError(partialMessage(saved, failed));
+      return false;
+    }
+    setSaveError(null);
+    if (saved.length) setSavedNote(`Salvo · ${FORM_STEPS[index]}`);
+    return true;
+  };
+
+  const advanceTo = async (target: number) => {
+    const stepErrors = validateStep(step);
+    setErrors(stepErrors);
+    if (Object.keys(stepErrors).length) return;
+    setSaving(true);
+    try {
+      if (await saveStep(step)) goTo(target);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const next = () => void advanceTo(Math.min(step + 1, FORM_STEPS.length - 1));
+
+  const chipClick = (index: number) => {
+    if (index === step || !visited.has(index)) return;
+    if (index > step) void advanceTo(index);
+    else goTo(index);
   };
 
   const requestClose = () => {
-    if (dirty && !confirmDiscard) { setConfirmDiscard(true); return; }
+    const unsaved = changedFormFields(persistedRef.current, values).length > 0;
+    if (unsaved && !confirmDiscard) { setConfirmDiscard(true); return; }
     onClose();
-  };
-
-  const saveCategories = async (memberId: string): Promise<boolean> => {
-    if (canEditCategory('dados_pessoais')) {
-      const existing = data.member_personal_data.find((x) => x.member_id === memberId);
-      const payload = {
-        member_id: memberId,
-        rg: values.rg.trim() || undefined,
-        rg_issuer: values.rg_issuer.trim() || undefined,
-        rg_uf: values.rg_uf.trim().toUpperCase() || undefined,
-        cpf: values.cpf ? normalizeCpf(values.cpf) : undefined,
-        phone: values.phone ? normalizePhoneBR(values.phone) ?? undefined : undefined,
-        contact_email: values.contact_email.trim() || undefined,
-        birth_date: values.birth_date || undefined,
-      };
-      const hasAny = Object.values(payload).some((v) => v && v !== memberId);
-      if (existing) {
-        // null explícito limpa campo apagado de propósito.
-        const patch = Object.fromEntries(Object.entries(payload)
-          .map(([k, v]) => [k, v ?? null]));
-        if (!await updateRecord('member_personal_data', existing.id, patch)) return false;
-      } else if (hasAny) {
-        if (!await addRecord('member_personal_data', payload)) return false;
-      }
-    }
-    if (canEditCategory('saude')) {
-      const existing = data.member_health_data.find((x) => x.member_id === memberId);
-      const payload = {
-        member_id: memberId,
-        blood_type: (values.blood_type || undefined) as BloodType | undefined,
-        allergy_status: (values.allergy_status || undefined) as AllergyStatus | undefined,
-        allergy_description: values.allergy_status === 'possui'
-          ? values.allergy_description.trim() : undefined,
-      };
-      if (existing) {
-        const patch = Object.fromEntries(Object.entries(payload)
-          .map(([k, v]) => [k, v ?? null]));
-        if (!await updateRecord('member_health_data', existing.id, patch)) return false;
-      } else if (payload.blood_type || payload.allergy_status) {
-        if (!await addRecord('member_health_data', payload)) return false;
-      }
-    }
-    if (canEditCategory('emergencia') && values.emergency_name.trim()) {
-      const existing = [...data.member_emergency_contacts
-        .filter((x) => x.member_id === memberId)]
-        .sort((a, b) => Number(b.is_primary) - Number(a.is_primary))[0];
-      const payload = {
-        member_id: memberId,
-        name: values.emergency_name.trim(),
-        phone: normalizePhoneBR(values.emergency_phone) ?? values.emergency_phone,
-        relationship: values.emergency_relationship.trim(),
-        is_primary: true, sort_order: 0,
-      };
-      const ok = existing
-        ? await updateRecord('member_emergency_contacts', existing.id, payload)
-        : await addRecord('member_emergency_contacts', payload);
-      if (!ok) return false;
-    }
-    return true;
   };
 
   const save = async () => {
     for (let i = 0; i < FORM_STEPS.length - 1; i++) {
-      const e = validateStep(i);
-      if (Object.keys(e).length) { setErrors(e); setStep(i); return; }
+      const stepErrors = validateStep(i);
+      if (Object.keys(stepErrors).length) {
+        setErrors(stepErrors);
+        goTo(i);
+        return;
+      }
+    }
+    // Governança conferida antes de gravar qualquer bloco na revisão,
+    // para a recusa previsível não virar salvamento parcial.
+    if (canManage && (!memberId
+      || changedFormFields(persistedRef.current, values, TEAM_FORM_FIELDS)
+        .length > 0)) {
+      const error = governanceError(memberId ?? newMemberIdRef.current);
+      if (error) {
+        toast(error, 'erro');
+        goTo(4);
+        return;
+      }
     }
     setSaving(true);
     try {
-      const institutional = {
-        full_name: values.full_name.trim(),
-        display_name: values.display_name.trim() || undefined,
-        photo_url: values.photo_url || undefined,
-        course: values.course.trim() || undefined,
-        skills: values.skills.split(',').map((s) => s.trim()).filter(Boolean),
-        ...(canManage ? {
-          entry_date: values.entry_date || undefined,
-          entry_season_id: values.entry_season_id || undefined,
-          status: values.situation as Member['status'],
-        } : {}),
-      };
-      let memberId = member?.id;
-      if (!member) {
-        if (mode === 'supabase') {
-          const invited = await inviteMember(values.auth_email.trim(), values.full_name.trim());
-          if (!invited.ok) {
-            toast(invited.message ?? 'Falha no convite.', 'erro');
-            return;
-          }
-          if (!invited.userId) {
-            toast('Convite sem id de usuário retornado.', 'erro');
-            return;
-          }
-          memberId = invited.userId;
-          if (!await updateRecord('members', invited.userId, institutional)) return;
-          if (!await assignRoles(invited.userId, values.roles, values.subsystem_ids,
-            values.primary_subsystem_id || null)) return;
-        } else {
-          memberId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-          const ok = await addRecord('members', {
-            id: memberId,
-            ...institutional,
-            email: values.auth_email.trim().toLowerCase(),
-            roles: values.roles,
-            subsystem_ids: values.subsystem_ids,
-            primary_subsystem_id: values.primary_subsystem_id || undefined,
-          });
-          if (!ok) return;
+      const saved: string[] = [];
+      let id = memberId;
+      if (!id) {
+        // Cadastro novo (demo): id fixo desta abertura. Se uma
+        // categoria falhar depois da criação, repetir atualiza este
+        // mesmo membro em vez de criar outro.
+        id = newMemberIdRef.current;
+        const ok = await addRecord('members', {
+          id,
+          ...buildInstitutionalMemberPatch(values),
+          ...(canManage ? buildTeamMemberPatch(values) : {}),
+          email: values.auth_email.trim().toLowerCase(),
+          roles: values.roles,
+          subsystem_ids: values.subsystem_ids,
+          primary_subsystem_id: values.primary_subsystem_id || undefined,
+        });
+        if (!ok) {
+          setSaveError('Nada foi gravado. Confira os dados e tente de novo; o formulário continua aberto.');
+          return;
         }
-      } else {
-        if (!await updateRecord('members', member.id, institutional)) return;
-        if (canManage && !await assignRoles(member.id, values.roles,
-          values.subsystem_ids, values.primary_subsystem_id || null)) return;
+        createdIdRef.current = id;
+        saved.push('cadastro');
+        markPersisted([
+          ...INSTITUTIONAL_FORM_FIELDS, ...TEAM_FORM_FIELDS, 'auth_email',
+        ]);
       }
-      if (!memberId || !await saveCategories(memberId)) return;
+      const memberIdNow = id;
+      const { saved: blockSaved, failed } = await runBlocks([
+        () => saveInstitutional(memberIdNow),
+        () => savePersonal(memberIdNow, PERSONAL_FORM_FIELDS, 'dados pessoais'),
+        () => saveHealth(memberIdNow),
+        () => saveEmergency(memberIdNow),
+        () => saveTeam(memberIdNow),
+      ]);
+      saved.push(...blockSaved);
+      if (failed) {
+        setSaveError(partialMessage(saved, failed));
+        return;
+      }
       // Só a solicitação de ATUALIZAÇÃO da própria pessoa é concluída ao
       // salvar o cadastro. Correção/exclusão NUNCA fecham por salvar o
       // formulário: exigem decisão registrada da gestão/Capitania (0023).
@@ -1633,7 +2049,6 @@ export function MemberFormModal({ member, onClose }: {
         }
       }
       toast(member ? 'Cadastro atualizado.' : 'Membro cadastrado.');
-      setDirty(false);
       onClose();
     } finally {
       setSaving(false);
@@ -1644,6 +2059,12 @@ export function MemberFormModal({ member, onClose }: {
     ? <span role="alert" className="mt-1 block text-xs font-semibold text-red-600 dark:text-red-400">{errors[key]}</span>
     : null;
 
+  const hint = (text: string) => (
+    <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
+      {text}
+    </span>
+  );
+
   const lockedNote = (categoryLabel: string) => (
     <p className="rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
       <ShieldCheck size={15} className="mr-1.5 inline text-yellow-800 dark:text-calango" />
@@ -1653,22 +2074,131 @@ export function MemberFormModal({ member, onClose }: {
     </p>
   );
 
+  const blockTitle = (text: string) => (
+    <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+      {text}
+    </h3>
+  );
+
   const toggleList = <T,>(list: T[], value: T): T[] =>
     list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+
+  // Revisão: só o que mudou em relação ao cadastro da abertura, por
+  // bloco, com link para voltar à etapa. Sensível aparece genérico.
+  const initialValues = initialRef.current;
+  const changedSinceOpen = new Set(
+    changedFormFields(initialValues, values));
+  const reviewValue = (field: MemberFormField, display: string) =>
+    display || (String(initialValues[field] ?? '').trim()
+      ? 'Apagado' : 'Não informado');
+  const reviewBlocks: {
+    step: number; title: string; rows: { label: string; value: string }[];
+  }[] = [
+    {
+      step: 0, title: 'Você',
+      rows: [
+        ...(changedSinceOpen.has('full_name')
+          ? [{ label: 'Nome completo', value: values.full_name }] : []),
+        ...(changedSinceOpen.has('display_name')
+          ? [{ label: 'Nome de exibição', value: reviewValue('display_name', values.display_name) }] : []),
+        ...(changedSinceOpen.has('photo_url')
+          ? [{ label: 'Foto', value: values.photo_url ? 'Atualizada' : 'Removida' }] : []),
+        ...(changedSinceOpen.has('phone')
+          ? [{ label: 'Telefone', value: reviewValue('phone', values.phone ? formatPhoneBR(values.phone) : '') }] : []),
+        ...(changedSinceOpen.has('course')
+          ? [{ label: 'Curso', value: reviewValue('course', values.course) }] : []),
+        ...(changedSinceOpen.has('skills')
+          ? [{ label: 'Competências', value: reviewValue('skills', values.skills) }] : []),
+        ...(member === null && values.auth_email
+          ? [{ label: 'E-mail de login', value: values.auth_email }] : []),
+      ],
+    },
+    {
+      step: 1, title: 'Documentos',
+      rows: [
+        ...(changedSinceOpen.has('cpf')
+          ? [{ label: 'CPF', value: values.cpf ? maskCpf(values.cpf) : 'Apagado' }] : []),
+        ...(changedSinceOpen.has('rg') || changedSinceOpen.has('rg_issuer')
+          || changedSinceOpen.has('rg_uf')
+          ? [{ label: 'RG', value: values.rg ? 'Informado (mascarado)' : 'Apagado' }] : []),
+        ...(changedSinceOpen.has('birth_date')
+          ? [{
+            label: 'Data de nascimento',
+            value: values.birth_date
+              ? `${fmtDate(values.birth_date)} (${ageLabel(values.birth_date) ?? 'idade não calculada'})`
+              : 'Apagada',
+          }] : []),
+        ...(changedSinceOpen.has('contact_email')
+          ? [{ label: 'E-mail de contato', value: reviewValue('contact_email', values.contact_email) }] : []),
+      ],
+    },
+    {
+      step: 2, title: 'Saúde',
+      rows: HEALTH_FORM_FIELDS.some((f) => changedSinceOpen.has(f))
+        ? [{
+          label: 'Saúde',
+          value: values.blood_type || values.allergy_status
+            ? 'Atualizada (autodeclarada, acesso restrito)'
+            : 'Apagada',
+        }]
+        : [],
+    },
+    {
+      step: 3, title: 'Emergência',
+      rows: EMERGENCY_FORM_FIELDS.some((f) => changedSinceOpen.has(f))
+        ? [{
+          label: 'Contato principal',
+          value: values.emergency_name
+            ? 'Atualizado (acesso restrito)'
+            : 'Apagado',
+        }]
+        : [],
+    },
+    {
+      step: 4, title: 'Equipe',
+      rows: [
+        ...(changedSinceOpen.has('roles')
+          ? [{ label: 'Cargos', value: values.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo' }] : []),
+        ...(changedSinceOpen.has('subsystem_ids')
+          || changedSinceOpen.has('primary_subsystem_id')
+          ? [{
+            label: 'Subsistemas',
+            value: values.subsystem_ids.map((id) =>
+              data.subsystems.find((s) => s.id === id)?.name)
+              .filter(Boolean).join(', ') || 'Sem subsistema',
+          }] : []),
+        ...(changedSinceOpen.has('entry_date')
+          || changedSinceOpen.has('entry_season_id')
+          ? [{
+            label: 'Ingresso',
+            value: values.entry_date
+              || data.seasons.find((s) => s.id === values.entry_season_id)?.name
+              || 'Apagado',
+          }] : []),
+        ...(changedSinceOpen.has('situation')
+          ? [{
+            label: 'Situação',
+            value: SITUATION_LABELS[values.situation as Member['status']]
+              ?? values.situation,
+          }] : []),
+      ],
+    },
+  ].filter((block) => block.rows.length > 0);
 
   return (
     <Modal open onClose={requestClose} wide
       title={member
         ? (isSelf && !canManage ? 'Meu cadastro' : `Editar: ${displayName(member)}`)
         : 'Novo membro'}>
-      <ol className="mb-5 flex flex-wrap gap-1.5" aria-label="Etapas do cadastro">
+      <ol className="mb-3 flex flex-wrap gap-1.5" aria-label="Etapas do cadastro">
         {FORM_STEPS.map((label, i) => (
           <li key={label}>
-            <button type="button" onClick={() => { if (i < step) setStep(i); }}
+            <button type="button" onClick={() => chipClick(i)}
+              disabled={i !== step && !visited.has(i)}
               aria-current={i === step ? 'step' : undefined}
               className={`rounded-full border px-3 py-1.5 text-xs font-bold ${i === step
                 ? 'border-calango bg-calango text-black'
-                : i < step
+                : visited.has(i)
                   ? 'border-calango/60 text-yellow-800 dark:text-calango'
                   : 'border-neutral-300 text-neutral-600 dark:text-neutral-400 dark:border-carbon-700'}`}>
               {i + 1}. {label}
@@ -1676,17 +2206,34 @@ export function MemberFormModal({ member, onClose }: {
           </li>
         ))}
       </ol>
-      <div className="mb-5 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
+      <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
         role="progressbar" aria-valuenow={step + 1} aria-valuemin={1} aria-valuemax={6}
         aria-label={`Etapa ${step + 1} de 6: ${FORM_STEPS[step]}`}>
         <div className="h-full bg-calango transition-all"
           style={{ width: `${((step + 1) / FORM_STEPS.length) * 100}%` }} />
       </div>
+      <div className="mb-4 flex min-h-5 flex-wrap items-center gap-x-3 text-xs">
+        {memberId
+          ? <span className="text-neutral-600 dark:text-neutral-400">
+              Cada etapa salva ao avançar. Pode pular o opcional e voltar depois.
+            </span>
+          : <span className="text-neutral-600 dark:text-neutral-400">
+              Cadastro novo grava ao concluir. Pode pular o opcional e completar depois.
+            </span>}
+        {savedNote && (
+          <span role="status" className="font-bold text-green-700 dark:text-green-400">
+            {savedNote}
+          </span>
+        )}
+      </div>
 
       {confirmDiscard && (
         <div role="alertdialog" aria-label="Descartar alterações"
           className="mb-4 rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm dark:bg-red-950">
-          <p className="font-bold">Descartar as alterações não salvas?</p>
+          <p className="font-bold">
+            Descartar as alterações ainda não salvas?
+            {memberId ? ' O que já foi salvo por etapa permanece.' : ''}
+          </p>
           <div className="mt-2 flex gap-2">
             <button type="button" className={btnGhost}
               onClick={() => setConfirmDiscard(false)}>Continuar editando</button>
@@ -1697,87 +2244,151 @@ export function MemberFormModal({ member, onClose }: {
         </div>
       )}
 
+      {saveError && (
+        <p role="alert"
+          className="mb-4 rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm font-semibold dark:bg-red-950">
+          {saveError}
+        </p>
+      )}
+
       {step === 0 && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Nome completo *">
-            <input className={inputCls} value={values.full_name} autoComplete="name"
-              onChange={(e) => set('full_name', e.target.value)} />
-            {fieldError('full_name')}
-          </Field>
-          <Field label="Nome de exibição">
-            <input className={inputCls} value={values.display_name}
-              placeholder="Como aparece no diretório"
-              onChange={(e) => set('display_name', e.target.value)} />
-          </Field>
-          <Field label="Foto (URL ou arquivo)">
-            <div className="flex items-center gap-2">
-              {values.photo_url
-                ? <MemberAvatar member={{ photo_url: values.photo_url, full_name: values.full_name || '?' } as Member} size={40} />
-                : null}
-              <input className={inputCls} value={values.photo_url.startsWith('data:') ? '' : values.photo_url}
-                placeholder="https://…"
-                onChange={(e) => set('photo_url', e.target.value)} />
-              <label className={`${btnGhost} cursor-pointer whitespace-nowrap`}>
-                Arquivo
-                <input type="file" accept="image/*" className="sr-only"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 600 * 1024) {
-                      toast('Foto acima de 600 KB: reduza a imagem antes de enviar.', 'erro');
-                      return;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => set('photo_url', String(reader.result));
-                    reader.readAsDataURL(file);
-                  }} />
-              </label>
+        <div className="space-y-4">
+          {canEditInstitutional ? (
+            <div className="space-y-3">
+              {blockTitle('Na equipe')}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Nome completo *">
+                  <input className={inputCls} value={values.full_name}
+                    autoComplete={sensitiveAutoComplete('name')}
+                    onChange={(e) => set('full_name', e.target.value)}
+                    onBlur={() => blurField('full_name')} />
+                  {fieldError('full_name')}
+                </Field>
+                <Field label="Nome de exibição (opcional)">
+                  <input className={inputCls} value={values.display_name}
+                    autoComplete="off"
+                    placeholder="Ex.: apelido usado na equipe"
+                    onChange={(e) => set('display_name', e.target.value)} />
+                  {hint('Aparece no diretório no lugar do nome completo.')}
+                </Field>
+                <Field label="Foto (URL ou arquivo)">
+                  <div className="flex items-center gap-2">
+                    {values.photo_url
+                      ? <MemberAvatar member={{ photo_url: values.photo_url, full_name: values.full_name || '?' } as Member} size={40} />
+                      : null}
+                    <input className={inputCls} value={values.photo_url.startsWith('data:') ? '' : values.photo_url}
+                      placeholder="https://…" autoComplete="off"
+                      onChange={(e) => set('photo_url', e.target.value)} />
+                    <label className={`${btnGhost} cursor-pointer whitespace-nowrap`}>
+                      Arquivo
+                      <input type="file" accept="image/*" className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          if (file.size > 600 * 1024) {
+                            toast('Foto acima de 600 KB: reduza a imagem antes de enviar.', 'erro');
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = () => set('photo_url', String(reader.result));
+                          reader.readAsDataURL(file);
+                        }} />
+                    </label>
+                  </div>
+                </Field>
+              </div>
             </div>
-          </Field>
-          <Field label={member ? 'E-mail de login' : 'E-mail de login *'}>
-            <input className={inputCls} type="email" value={values.auth_email}
-              disabled={Boolean(member)} autoComplete="email"
-              placeholder="login@exemplo.com"
-              onChange={(e) => set('auth_email', e.target.value)} />
-            {fieldError('auth_email')}
-            {member && (
-              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                E-mail de login não muda por aqui (é a credencial de acesso).
-              </span>
-            )}
-          </Field>
-          {canEditCategory('dados_pessoais') ? (
-            <>
-              <Field label="CPF (sensível)">
+          ) : lockedNote('Dados institucionais')}
+          <div className="space-y-3">
+            {blockTitle('Contato (opcional)')}
+            {canEditCategory('dados_pessoais') ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Telefone de contato (opcional)">
+                  <input className={inputCls} type="tel" inputMode="tel"
+                    value={values.phone} placeholder="(71) 90000-0000"
+                    autoComplete={sensitiveAutoComplete('tel')}
+                    onChange={(e) => set('phone', phoneInputMask(e.target.value))}
+                    onBlur={() => blurField('phone')} />
+                  {fieldError('phone')}
+                  {hint('Não aparece no diretório.')}
+                </Field>
+              </div>
+            ) : lockedNote('Telefone')}
+          </div>
+          {canEditInstitutional && (
+            <div className="space-y-3">
+              {blockTitle('Curso e competências (opcional)')}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Curso (opcional)">
+                  <input className={inputCls} value={values.course} autoComplete="off"
+                    placeholder="Ex.: Engenharia de Controle e Automação"
+                    onChange={(e) => set('course', e.target.value)} />
+                </Field>
+                <Field label="Competências (opcional)">
+                  <input className={inputCls} value={values.skills} autoComplete="off"
+                    placeholder="Soldagem, CAD, telemetria"
+                    onChange={(e) => set('skills', e.target.value)} />
+                  {hint('Separadas por vírgula.')}
+                </Field>
+                {member === null && (
+                  <Field label="E-mail de login *">
+                    <input className={inputCls} type="email" value={values.auth_email}
+                      autoComplete="off" placeholder="login@exemplo.com"
+                      onChange={(e) => set('auth_email', e.target.value)}
+                      onBlur={() => blurField('auth_email')} />
+                    {fieldError('auth_email')}
+                    {hint('É o acesso ao Calangoverso.')}
+                  </Field>
+                )}
+              </div>
+              {member && hint(
+                `E-mail de login: ${member.email} (não muda por aqui).`)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {step === 1 && (
+        canEditCategory('dados_pessoais') ? (
+          <div className="space-y-3">
+            {blockTitle('Documentos (opcional)')}
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              Tudo opcional. Pode pular e voltar depois.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="CPF (opcional)">
                 <input className={inputCls} inputMode="numeric" value={values.cpf}
-                  placeholder="000.000.000-00"
-                  onChange={(e) => set('cpf', cpfInputMask(e.target.value))} />
+                  placeholder="000.000.000-00" autoComplete="off"
+                  onChange={(e) => set('cpf', cpfInputMask(e.target.value))}
+                  onBlur={() => blurField('cpf')} />
                 {fieldError('cpf')}
-                <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                  Guardado só com dígitos; exibido mascarado ({maskCpf(values.cpf)}).
-                </span>
+                {hint(`Exibido mascarado (${maskCpf(values.cpf)}).`)}
               </Field>
               <div className="grid grid-cols-[1fr_auto_auto] gap-2">
-                <Field label="RG (sensível)">
-                  <input className={inputCls} value={values.rg}
+                <Field label="RG (opcional)">
+                  <input className={inputCls} value={values.rg} autoComplete="off"
                     onChange={(e) => set('rg', e.target.value)} />
                 </Field>
                 <Field label="Órgão">
-                  <input className={inputCls} value={values.rg_issuer} placeholder="SSP"
+                  <input className={inputCls} value={values.rg_issuer}
+                    placeholder="SSP" autoComplete="off"
                     onChange={(e) => set('rg_issuer', e.target.value)} />
                 </Field>
                 <Field label="UF">
                   <input className={`${inputCls} w-16 uppercase`} maxLength={2}
-                    value={values.rg_uf} placeholder="BA"
-                    onChange={(e) => set('rg_uf', e.target.value.toUpperCase())} />
+                    value={values.rg_uf} placeholder="BA" autoComplete="off"
+                    onChange={(e) => set('rg_uf', e.target.value.toUpperCase())}
+                    onBlur={() => blurField('rg_uf')} />
                   {fieldError('rg_uf')}
                 </Field>
               </div>
-              <Field label="Data de nascimento">
+              <Field label="Data de nascimento (opcional)">
                 <div className="flex items-center gap-2">
                   <input type="date" className={inputCls} value={values.birth_date}
                     max={new Date().toISOString().slice(0, 10)}
-                    onChange={(e) => set('birth_date', e.target.value)} />
+                    autoComplete={sensitiveAutoComplete('bday')}
+                    onChange={(e) => set('birth_date', e.target.value)}
+                    onBlur={() => blurField('birth_date')} />
                   {ageLabel(values.birth_date) && (
                     <span className="whitespace-nowrap text-sm font-bold text-yellow-800 dark:text-calango">
                       {ageLabel(values.birth_date)}
@@ -1785,56 +2396,32 @@ export function MemberFormModal({ member, onClose }: {
                   )}
                 </div>
                 {fieldError('birth_date')}
-                <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                  A equipe vê só dia e mês. Ano e idade ficam nos dados pessoais.
-                </span>
+                {hint('A equipe vê só dia e mês. Ano e idade ficam nos dados pessoais.')}
               </Field>
-            </>
-          ) : lockedNote('Documentos (CPF/RG)')}
-        </div>
-      )}
-
-      {step === 1 && (
-        canEditCategory('dados_pessoais') ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Telefone de contato">
-              <input className={inputCls} type="tel" inputMode="tel"
-                value={values.phone} placeholder="(71) 90000-0000" autoComplete="tel"
-                onChange={(e) => set('phone', phoneInputMask(e.target.value))} />
-              {fieldError('phone')}
-              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                Não aparece no diretório.
-              </span>
-            </Field>
-            <Field label="E-mail de contato">
-              <input className={inputCls} type="email" value={values.contact_email}
-                placeholder="Pode ser diferente do e-mail de login"
-                onChange={(e) => set('contact_email', e.target.value)} />
-              {fieldError('contact_email')}
-            </Field>
-            <Field label="Curso">
-              <input className={inputCls} value={values.course}
-                onChange={(e) => set('course', e.target.value)} />
-            </Field>
-            <Field label="Competências">
-              <input className={inputCls} value={values.skills}
-                placeholder="Soldagem, CAD, telemetria"
-                onChange={(e) => set('skills', e.target.value)} />
-            </Field>
+              <Field label="E-mail de contato (opcional)">
+                <input className={inputCls} type="email" value={values.contact_email}
+                  placeholder="outro@exemplo.com"
+                  autoComplete={sensitiveAutoComplete('email')}
+                  onChange={(e) => set('contact_email', e.target.value)}
+                  onBlur={() => blurField('contact_email')} />
+                {fieldError('contact_email')}
+                {hint('Só se os avisos da equipe devem ir para outro e-mail. O de login continua sendo o acesso.')}
+              </Field>
+            </div>
           </div>
-        ) : lockedNote('Contato')
+        ) : lockedNote('Documentos')
       )}
 
       {step === 2 && (
         canEditCategory('saude') ? (
           <div className="space-y-4">
+            {blockTitle('Saúde (opcional)')}
             <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
-              Saúde é <strong>opcional</strong> e autodeclarada (não validada
-              clinicamente). Só a Capitania, o Orientador (consulta) e a
-              própria pessoa acessam, nem o administrador geral. “Prefiro não
-              informar” é resposta válida e não penaliza a completude.
+              Opcional e autodeclarada. Só Capitania, Orientador e você acessam.
+              Pode pular e voltar depois.
             </p>
-            <Field label="Tipo sanguíneo (autodeclarado)">
+            <div>
+              <span className={labelCls}>Tipo sanguíneo (autodeclarado)</span>
               <div className="flex flex-wrap gap-2">
                 {BLOOD_TYPES.map((b) => (
                   <label key={b.value}
@@ -1845,9 +2432,16 @@ export function MemberFormModal({ member, onClose }: {
                     {b.label}
                   </label>
                 ))}
+                {values.blood_type && (
+                  <button type="button" className={btnGhost}
+                    onClick={() => set('blood_type', '')}>
+                    Limpar
+                  </button>
+                )}
               </div>
-            </Field>
-            <Field label="Alergias">
+            </div>
+            <div>
+              <span className={labelCls}>Alergias</span>
               <div className="grid gap-2">
                 {ALLERGY_STATUSES.map((a) => (
                   <label key={a.value}
@@ -1859,16 +2453,24 @@ export function MemberFormModal({ member, onClose }: {
                   </label>
                 ))}
               </div>
-              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                “Não sabe” nunca é tratado como “não possui”.
-              </span>
-            </Field>
+              {hint('“Não sabe” nunca é tratado como “não possui”.')}
+              {values.allergy_status && (
+                <button type="button" className={`${btnGhost} mt-2`}
+                  onClick={() => {
+                    set('allergy_status', '');
+                    set('allergy_description', '');
+                  }}>
+                  Limpar alergias
+                </button>
+              )}
+            </div>
             {values.allergy_status === 'possui' && (
               <Field label="Quais alergias? *">
                 <textarea rows={3} className={inputCls}
-                  value={values.allergy_description}
+                  value={values.allergy_description} autoComplete="off"
                   placeholder="Ex.: poeira, látex, medicamento…"
-                  onChange={(e) => set('allergy_description', e.target.value)} />
+                  onChange={(e) => set('allergy_description', e.target.value)}
+                  onBlur={() => blurField('allergy_description')} />
                 {fieldError('allergy_description')}
               </Field>
             )}
@@ -1879,28 +2481,41 @@ export function MemberFormModal({ member, onClose }: {
       {step === 3 && (
         canEditCategory('emergencia') ? (
           <div className="space-y-3">
+            {blockTitle('Emergência (opcional)')}
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Contato principal para emergências em oficina, viagem e
-              competição. Contatos adicionais podem ser cadastrados depois no
-              perfil. Só Capitania, Orientador (consulta) e a própria pessoa
-              acessam; o modo emergência registra finalidade e acesso.
+              Contato principal para oficina, viagem e competição. Contatos
+              adicionais ficam na aba Emergência do perfil. Apagar os campos
+              e salvar remove o contato principal.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Nome do contato">
                 <input className={inputCls} value={values.emergency_name}
+                  autoComplete="off"
                   onChange={(e) => set('emergency_name', e.target.value)} />
                 {fieldError('emergency_name')}
               </Field>
               <Field label="Telefone do contato">
                 <input className={inputCls} type="tel" inputMode="tel"
                   value={values.emergency_phone} placeholder="(71) 90000-0000"
-                  onChange={(e) => set('emergency_phone', phoneInputMask(e.target.value))} />
+                  autoComplete="off"
+                  onChange={(e) => set('emergency_phone', phoneInputMask(e.target.value))}
+                  onBlur={() => blurField('emergency_phone')} />
                 {fieldError('emergency_phone')}
               </Field>
               <Field label="Vínculo">
                 <input className={inputCls} value={values.emergency_relationship}
-                  placeholder="Mãe, pai, responsável, cônjuge…"
-                  onChange={(e) => set('emergency_relationship', e.target.value)} />
+                  placeholder="Mãe, pai, responsável, cônjuge…" autoComplete="off"
+                  onChange={(e) => set('emergency_relationship', e.target.value)}
+                  onBlur={() => {
+                    const parts = [values.emergency_name, values.emergency_phone,
+                      values.emergency_relationship].filter((x) => x.trim());
+                    setErrors((e) => ({
+                      ...e,
+                      emergency_name: parts.length > 0 && parts.length < 3
+                        ? 'Preencha nome, telefone e vínculo (ou deixe tudo vazio).'
+                        : '',
+                    }));
+                  }} />
               </Field>
             </div>
           </div>
@@ -1912,21 +2527,34 @@ export function MemberFormModal({ member, onClose }: {
           <div className="space-y-4">
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                Cargos (pode ter vários)
+                Cargos * (pode ter vários)
               </legend>
               <div className="flex flex-wrap gap-2">
-                {(Object.keys(ROLE_LABELS) as RoleSlug[]).map((role) => {
-                  const checked = values.roles.includes(role);
-                  return (
-                    <label key={role}
-                      className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm ${checked ? 'border-calango bg-calango/15 font-bold' : 'border-neutral-300 dark:border-carbon-700'}`}>
-                      <input type="checkbox" className="sr-only" checked={checked}
-                        onChange={() => set('roles', toggleList(values.roles, role))} />
-                      {ROLE_LABELS[role]}
-                    </label>
-                  );
-                })}
+                {(Object.keys(ROLE_LABELS) as RoleSlug[])
+                  .filter((role) => grantable.includes(role)
+                    || values.roles.includes(role))
+                  .map((role) => {
+                    const checked = values.roles.includes(role);
+                    const locked = !canGrantRole(currentUser?.roles ?? [], role)
+                      || (isSelf && !initialValues.roles.includes(role));
+                    return (
+                      <label key={role}
+                        title={locked
+                          ? (isSelf && !initialValues.roles.includes(role)
+                            ? 'Você não pode adicionar cargos a si mesmo.'
+                            : 'Só quem já tem este cargo (ou administrador, para capitania) concede ou remove.')
+                          : undefined}
+                        className={`rounded-full border px-3 py-1.5 text-sm ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} ${checked ? 'border-calango bg-calango/15 font-bold' : 'border-neutral-300 dark:border-carbon-700'}`}>
+                        <input type="checkbox" className="sr-only" checked={checked}
+                          disabled={locked}
+                          onChange={() => set('roles', toggleList(values.roles, role))} />
+                        {ROLE_LABELS[role]}{locked && checked ? ' (mantido)' : ''}
+                      </label>
+                    );
+                  })}
               </div>
+              {fieldError('roles')}
+              {hint('Administrador só por administrador ativo; capitania, por capitania ou administrador. Ninguém adiciona cargo a si mesmo.')}
             </fieldset>
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
@@ -1940,10 +2568,10 @@ export function MemberFormModal({ member, onClose }: {
                       className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm ${checked ? 'border-calango bg-calango/15 font-bold' : 'border-neutral-300 dark:border-carbon-700'}`}>
                       <input type="checkbox" className="sr-only" checked={checked}
                         onChange={() => {
-                          const next = toggleList(values.subsystem_ids, s.id);
-                          set('subsystem_ids', next);
-                          if (!next.includes(values.primary_subsystem_id)) {
-                            set('primary_subsystem_id', next[0] ?? '');
+                          const nextIds = toggleList(values.subsystem_ids, s.id);
+                          set('subsystem_ids', nextIds);
+                          if (!nextIds.includes(values.primary_subsystem_id)) {
+                            set('primary_subsystem_id', nextIds[0] ?? '');
                           }
                         }} />
                       {s.name}
@@ -1966,16 +2594,20 @@ export function MemberFormModal({ member, onClose }: {
                 <select className={inputCls} value={values.situation}
                   onChange={(e) => set('situation', e.target.value)}>
                   <option value="ativo">Ativo</option>
-                  <option value="pendente">Pendente</option>
+                  {(!member || member.status === 'pendente') && (
+                    <option value="pendente">Pendente</option>
+                  )}
                   <option value="arquivado">Inativo</option>
                 </select>
+                {member && member.status !== 'pendente' && hint(
+                  'Pendente é só para cadastro aguardando aprovação, sem perfil.')}
               </Field>
-              <Field label="Data de ingresso">
+              <Field label="Data de ingresso (opcional)">
                 <input type="date" className={inputCls} value={values.entry_date}
                   onChange={(e) => set('entry_date', e.target.value)} />
               </Field>
               <div>
-                <span className={labelCls}>Temporada de ingresso</span>
+                <span className={labelCls}>Temporada de ingresso (opcional)</span>
                 <SeasonSelect
                   value={values.entry_season_id}
                   onChange={(v) => set('entry_season_id', v)}
@@ -1983,13 +2615,6 @@ export function MemberFormModal({ member, onClose }: {
                 />
               </div>
             </div>
-            {!member && mode === 'supabase' && (
-              <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
-                No Supabase, salvar envia o convite para o e-mail de
-                autenticação e cria o perfil pendente; cargos/subsistemas e
-                categorias são gravados em seguida (RLS decide cada escrita).
-              </p>
-            )}
           </div>
         ) : (
           <div className="space-y-2 text-sm">
@@ -2027,46 +2652,45 @@ export function MemberFormModal({ member, onClose }: {
               <p className="text-neutral-600 dark:text-neutral-400">
                 {values.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo'}
                 {' · '}
-                {data.subsystems.find((s) => s.id === values.primary_subsystem_id)?.name
+                {data.subsystems.find((x) => x.id === values.primary_subsystem_id)?.name
                   ?? 'Sem subsistema principal'}
               </p>
             </div>
           </div>
-          <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-            <div><dt className="font-bold">Nome completo</dt><dd>{values.full_name || 'Não informado'}</dd></div>
-            <div><dt className="font-bold">E-mail de login</dt><dd>{values.auth_email || 'Não informado'}</dd></div>
-            <div><dt className="font-bold">CPF</dt><dd>{values.cpf ? maskCpf(values.cpf) : 'Não informado'}</dd></div>
-            <div><dt className="font-bold">RG</dt><dd>{values.rg ? 'Informado (mascarado)' : 'Não informado'}</dd></div>
-            <div>
-              <dt className="font-bold">Data de nascimento</dt>
-              <dd>{values.birth_date
-                ? `${fmtDate(values.birth_date)} (${ageLabel(values.birth_date) ?? 'idade não calculada'})`
-                : 'Não informada'}</dd>
+          <p className="text-neutral-600 dark:text-neutral-400">
+            {member
+              ? 'Só o que mudou em relação ao cadastro atual.'
+              : 'Confira o que será cadastrado.'}
+          </p>
+          {reviewBlocks.length === 0 ? (
+            <p className="rounded-lg border border-neutral-300 px-3 py-2 dark:border-carbon-700">
+              Nenhuma alteração nesta sessão.
+            </p>
+          ) : reviewBlocks.map((block) => (
+            <div key={block.step}
+              className="rounded-lg border border-neutral-300 px-3 py-2 dark:border-carbon-700">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <h3 className="font-bold">{block.title}</h3>
+                <button type="button"
+                  className="text-xs font-bold text-yellow-800 underline dark:text-calango"
+                  onClick={() => goTo(block.step)}>
+                  Editar
+                </button>
+              </div>
+              <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                {block.rows.map((row) => (
+                  <div key={row.label}>
+                    <dt className="font-bold">{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-            <div><dt className="font-bold">Telefone</dt><dd>{values.phone ? formatPhoneBR(values.phone) : 'Não informado'}</dd></div>
-            <div><dt className="font-bold">E-mail de contato</dt><dd>{values.contact_email || 'Não informado'}</dd></div>
-            <div>
-              <dt className="font-bold">Saúde</dt>
-              <dd>{values.blood_type || values.allergy_status
-                ? 'Informada (autodeclarada, acesso restrito)'
-                : 'Não informada'}</dd>
-            </div>
-            <div>
-              <dt className="font-bold">Emergência</dt>
-              <dd>{values.emergency_name ? 'Contato informado (acesso restrito)' : 'Não informado'}</dd>
-            </div>
-            <div><dt className="font-bold">Situação</dt>
-              <dd>{SITUATION_LABELS[values.situation as Member['status']] ?? values.situation}</dd></div>
-            <div><dt className="font-bold">Ingresso</dt>
-              <dd>{values.entry_date || data.seasons.find((s) => s.id === values.entry_season_id)?.name || 'Não informado'}</dd></div>
-          </dl>
+          ))}
           <p className="rounded-lg border border-neutral-300 px-3 py-2 text-xs text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
             <ShieldCheck size={14} className="mr-1 inline text-yellow-800 dark:text-calango" />
-            Finalidade: gestão interna da equipe e segurança em oficina,
-            viagem e competição. Dado sensível não vai para diretório, busca,
-            notificações ou carteirinha, e todo acesso é auditado sem gravar o
-            valor. A política vigente (finalidade, retenção e base legal
-            declaradas) está em Nossa equipe › Privacidade e retenção.
+            Finalidade: gestão interna e segurança da equipe. Detalhes em
+            Nossa equipe, Privacidade e retenção.
             {mode === 'demo'
               && ' Modo demonstração: nunca registre dado real sensível aqui.'}
           </p>
@@ -2079,17 +2703,20 @@ export function MemberFormModal({ member, onClose }: {
         </button>
         <div className="flex gap-2">
           {step > 0 && (
-            <button type="button" className={btnGhost}
-              onClick={() => setStep(step - 1)}>Voltar</button>
+            <button type="button" className={btnGhost} disabled={saving}
+              onClick={() => goTo(step - 1)}>Voltar</button>
           )}
           {step < FORM_STEPS.length - 1 ? (
-            <button type="button" className={btnPrimary} onClick={next}>
-              Continuar
+            <button type="button" className={btnPrimary} disabled={saving}
+              onClick={next}>
+              {saving ? 'Salvando…' : 'Continuar'}
             </button>
           ) : (
             <button type="button" className={btnPrimary} disabled={saving}
               onClick={() => void save()}>
-              {saving ? 'Salvando…' : member ? 'Salvar cadastro' : 'Cadastrar membro'}
+              {saving
+                ? 'Salvando…'
+                : member ? 'Salvar cadastro' : 'Cadastrar membro'}
             </button>
           )}
         </div>
@@ -2106,9 +2733,7 @@ export function MemberFormModal({ member, onClose }: {
 // ---------------------------------------------------------------------------
 
 export function ImportMembersModal({ onClose }: { onClose: () => void }) {
-  const {
-    data, mode, currentUser, addRecord, updateRecord, assignRoles, toast,
-  } = useHub();
+  const { data, mode, currentUser, addRecord, toast } = useHub();
   const perms = memberPermissions(currentUser);
   const canEditCategory = (c: 'dados_pessoais' | 'saude' | 'emergencia') =>
     perms.has({
@@ -2138,7 +2763,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
       .map((x) => x.cpf).filter(Boolean) as string[]),
     subsystems: data.subsystems,
     seasons: data.seasons,
-    canEditCategory,
+    canEditCategory: mode === 'supabase' ? () => true : canEditCategory,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [mappedRows, data]);
 
@@ -2172,17 +2797,24 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
 
   const runImport = async () => {
     setImporting(true);
+    // Relatório honesto por linha: sucesso só conta com todas as
+    // escritas da linha confirmadas. No Supabase a importação só envia
+    // convites (não existe perfil ainda): cargo e subsistema nascem na
+    // aprovação e categorias depois que a pessoa entrar, então nada
+    // disso é gravado nem contado como importado.
     let created = 0;
+    let invitedCount = 0;
     const failures: string[] = [];
+    const lineNotes: string[] = [];
     try {
       for (const row of importable) {
         const v = row.values;
         const roles = v.cargos.split('|').map((r) => r.trim())
           .filter(Boolean) as RoleSlug[];
         const subByKey = new Map<string, string>();
-        for (const s of data.subsystems) {
-          subByKey.set(s.slug.toLowerCase(), s.id);
-          subByKey.set(s.name.toLowerCase(), s.id);
+        for (const sub of data.subsystems) {
+          subByKey.set(sub.slug.toLowerCase(), sub.id);
+          subByKey.set(sub.name.toLowerCase(), sub.id);
         }
         const primaryId = v.subsistema_principal
           ? subByKey.get(v.subsistema_principal.toLowerCase()) : undefined;
@@ -2197,70 +2829,118 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           ? 'arquivado'
           : v.situacao.toLowerCase() || (roles.length ? 'ativo' : 'pendente')) as Member['status'];
         const season = data.seasons.find(
-          (s) => s.name.toLowerCase() === v.temporada_ingresso.toLowerCase());
-        let memberId: string | undefined;
+          (x) => x.name.toLowerCase() === v.temporada_ingresso.toLowerCase());
         if (mode === 'supabase') {
           const invited = await inviteMember(
             v.email_autenticacao.trim(), v.nome_completo.trim());
-          if (!invited.ok || !invited.userId) {
-            failures.push(`Linha ${row.line}: ${invited.message}`);
+          if (!invited.ok) {
+            failures.push(`Linha ${row.line}: convite não enviado (${invited.message ?? 'falha no convite'}).`);
             continue;
           }
-          memberId = invited.userId;
-          await updateRecord('members', memberId, {
-            full_name: v.nome_completo.trim(),
-            display_name: v.nome_exibicao.trim() || undefined,
-            course: v.curso.trim() || undefined,
-            skills: v.competencias.split('|').map((x) => x.trim()).filter(Boolean),
-            entry_date: v.data_ingresso || undefined,
-            entry_season_id: season?.id,
-            status,
-          });
-          await assignRoles(memberId, roles, subsystemIds, primaryId ?? null);
-        } else {
-          memberId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-          const ok = await addRecord('members', {
-            id: memberId,
-            full_name: v.nome_completo.trim(),
-            display_name: v.nome_exibicao.trim() || undefined,
-            email: v.email_autenticacao.trim().toLowerCase(),
-            roles, subsystem_ids: subsystemIds,
-            primary_subsystem_id: primaryId,
-            status,
-            course: v.curso.trim() || undefined,
-            skills: v.competencias.split('|').map((x) => x.trim()).filter(Boolean),
-            entry_date: v.data_ingresso || undefined,
-            entry_season_id: season?.id,
-          });
-          if (!ok) { failures.push(`Linha ${row.line}: falha ao criar.`); continue; }
+          invitedCount += 1;
+          const notApplied = [
+            roles.length ? 'cargos' : null,
+            subsystemIds.length ? 'subsistemas' : null,
+            (v.cpf || v.rg || v.telefone || v.email_contato
+              || v.data_nascimento || v.tipo_sanguineo || v.alergias_status
+              || v.emergencia_nome) ? 'categorias' : null,
+            (v.curso || v.competencias || v.data_ingresso
+              || v.temporada_ingresso || v.situacao || v.nome_exibicao)
+              ? 'dados institucionais' : null,
+          ].filter(Boolean);
+          lineNotes.push(
+            `Linha ${row.line}: convite enviado para ${v.email_autenticacao.trim()}; `
+            + 'cargo e subsistema são definidos na aprovação e categorias '
+            + 'depois que a pessoa entrar'
+            + (notApplied.length
+              ? ` (${notApplied.join(', ')} da planilha não foram gravados).`
+              : '.'));
+          continue;
         }
-        // Categorias sensíveis (validação já exigiu a permissão da categoria).
+        // Demo: mesma hierarquia e trava de ativo sem cargo do
+        // formulário, antes de criar qualquer coisa da linha.
+        const governanceError = validateRoleGovernance({
+          actorId: currentUser?.id ?? null,
+          actorRoles: currentUser?.roles ?? [],
+          memberId: `importacao-linha-${row.line}`,
+          currentRoles: [],
+          nextRoles: roles,
+          nextStatus: status,
+          members: data.members,
+          managerRoles: (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
+            .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage')),
+        });
+        if (governanceError) {
+          failures.push(`Linha ${row.line}: ${governanceError}`);
+          continue;
+        }
+        const memberId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const ok = await addRecord('members', {
+          id: memberId,
+          full_name: v.nome_completo.trim(),
+          display_name: v.nome_exibicao.trim() || undefined,
+          email: v.email_autenticacao.trim().toLowerCase(),
+          roles, subsystem_ids: subsystemIds,
+          primary_subsystem_id: primaryId,
+          status,
+          course: v.curso.trim() || undefined,
+          skills: v.competencias.split('|').map((x) => x.trim()).filter(Boolean),
+          entry_date: v.data_ingresso || undefined,
+          entry_season_id: season?.id,
+        });
+        if (!ok) {
+          failures.push(`Linha ${row.line}: falha ao criar o membro; nada da linha foi contado como importado.`);
+          continue;
+        }
+        // Categorias: cada escrita conferida. Falha aqui é linha
+        // parcial declarada, nunca sucesso completo.
+        const categoryWrites: { label: string; run: () => Promise<boolean> }[] = [];
         if (v.cpf || v.rg || v.telefone || v.email_contato || v.data_nascimento) {
-          await addRecord('member_personal_data', {
-            member_id: memberId,
-            cpf: v.cpf ? normalizeCpf(v.cpf) : undefined,
-            rg: v.rg || undefined, rg_issuer: v.rg_orgao || undefined,
-            rg_uf: v.rg_uf.toUpperCase() || undefined,
-            phone: v.telefone ? normalizePhoneBR(v.telefone) ?? undefined : undefined,
-            contact_email: v.email_contato || undefined,
-            birth_date: v.data_nascimento || undefined,
+          categoryWrites.push({
+            label: 'dados pessoais',
+            run: () => addRecord('member_personal_data', {
+              member_id: memberId,
+              cpf: v.cpf ? normalizeCpf(v.cpf) : undefined,
+              rg: v.rg || undefined, rg_issuer: v.rg_orgao || undefined,
+              rg_uf: v.rg_uf.toUpperCase() || undefined,
+              phone: v.telefone ? normalizePhoneBR(v.telefone) ?? undefined : undefined,
+              contact_email: v.email_contato || undefined,
+              birth_date: v.data_nascimento || undefined,
+            }),
           });
         }
         if (v.tipo_sanguineo || v.alergias_status) {
-          await addRecord('member_health_data', {
-            member_id: memberId,
-            blood_type: (v.tipo_sanguineo || undefined) as BloodType | undefined,
-            allergy_status: (v.alergias_status || undefined) as AllergyStatus | undefined,
-            allergy_description: v.alergias_status === 'possui'
-              ? v.alergias_descricao : undefined,
+          categoryWrites.push({
+            label: 'saúde',
+            run: () => addRecord('member_health_data', {
+              member_id: memberId,
+              blood_type: (v.tipo_sanguineo || undefined) as BloodType | undefined,
+              allergy_status: (v.alergias_status || undefined) as AllergyStatus | undefined,
+              allergy_description: v.alergias_status === 'possui'
+                ? v.alergias_descricao : undefined,
+            }),
           });
         }
         if (v.emergencia_nome) {
-          await addRecord('member_emergency_contacts', {
-            member_id: memberId, name: v.emergencia_nome,
-            phone: normalizePhoneBR(v.emergencia_telefone) ?? v.emergencia_telefone,
-            relationship: v.emergencia_vinculo, is_primary: true, sort_order: 0,
+          categoryWrites.push({
+            label: 'emergência',
+            run: () => addRecord('member_emergency_contacts', {
+              member_id: memberId, name: v.emergencia_nome,
+              phone: normalizePhoneBR(v.emergencia_telefone) ?? v.emergencia_telefone,
+              relationship: v.emergencia_vinculo, is_primary: true, sort_order: 0,
+            }),
           });
+        }
+        const failedCategories: string[] = [];
+        for (const write of categoryWrites) {
+          if (!await write.run()) failedCategories.push(write.label);
+        }
+        if (failedCategories.length) {
+          failures.push(
+            `Linha ${row.line}: membro criado, mas ${failedCategories.join(', ')} `
+            + 'não gravou. Confira a ficha e complete manualmente; a linha '
+            + 'não conta como importação completa.');
+          continue;
         }
         created += 1;
       }
@@ -2269,23 +2949,43 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
     }
     const skippedDup = validation.filter((r) => r.duplicate).length;
     const skippedErr = validation.filter((r) => r.errors.length).length;
+    const successPart = mode === 'supabase'
+      ? `${invitedCount} ${invitedCount === 1 ? 'convite enviado' : 'convites enviados'} `
+        + '(perfil, cargo e subsistema só na aprovação)'
+      : `${created} ${created === 1 ? 'criado' : 'criados'}`;
     setResult(
-      `Importação concluída: ${created} ${created === 1 ? 'criado' : 'criados'}, `
+      `Importação concluída: ${successPart}, `
       + `${skippedDup} ${skippedDup === 1 ? 'duplicado pulado' : 'duplicados pulados'} `
       + `sem sobrescrever, ${skippedErr} ${skippedErr === 1 ? 'linha com erro pulada' : 'linhas com erro puladas'}.`
-      + (failures.length ? ` Falhas: ${failures.join(' ')}` : ''),
+      + (lineNotes.length ? ` ${lineNotes.join(' ')}` : '')
+      + (failures.length
+        ? ` Falhas (${failures.length}): ${failures.join(' ')} `
+          + 'O arquivo continua carregado para conferência; corrija e '
+          + 'importe de novo só as linhas que faltam (duplicadas são puladas).'
+        : ''),
     );
-    // Arquivo não é retido: limpa o estado da importação.
-    setHeaders([]); setRows([]); setMapping({}); setFileName('');
+    // Arquivo só sai da tela sem falha: havendo falha, fica para
+    // conferência e nova tentativa das linhas que faltam.
+    if (!failures.length) {
+      setHeaders([]); setRows([]); setMapping({}); setFileName('');
+    }
   };
 
   return (
     <Modal open onClose={onClose} wide title="Importar membros (CSV)">
       <div className="space-y-4 text-sm">
         <p className="text-neutral-600 dark:text-neutral-400">
-          Sensível só com permissão da categoria. Duplicidade por e-mail/CPF
-          é pulada, sem sobrescrever. Arquivo <strong>não é retido</strong>.
-          XLSX pendente: importe CSV.
+          {mode === 'supabase'
+            ? 'No Supabase a importação só envia convites: ainda não existe '
+              + 'perfil, então cargos, subsistemas e categorias da planilha '
+              + 'não são gravados. Cargo e subsistema são definidos na '
+              + 'aprovação, em Administração; categorias, depois que a '
+              + 'pessoa entrar. '
+            : 'Sensível só com permissão da categoria. '}
+          Duplicidade por e-mail/CPF é pulada, sem sobrescrever. Arquivo{' '}
+          <strong>não é retido</strong> no servidor; havendo falha, ele
+          continua carregado nesta tela para conferência. XLSX pendente:
+          importe CSV.
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btnGhost}

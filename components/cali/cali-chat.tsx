@@ -25,6 +25,10 @@ import {
   type CaliContextKind, type CaliContextRef, type WritePayload,
   type WritePreview,
 } from '@/lib/cali';
+import {
+  confirmadaIndeterminadaMessage, confirmadaState, resultTargetId,
+} from '@/lib/escritas-seguras';
+import { fmtDateTime } from '@/lib/format';
 import { displayName } from '@/lib/members';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
@@ -33,7 +37,7 @@ import {
   type AiCard, type AiCitation, type AiConversation, type AiMessage,
   type AiMemoryScope, type AiSpecialty,
 } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, inputCls, labelCls, Modal } from '../ui';
+import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls, Modal } from '../ui';
 import { CompactEmpty } from '../modules/shared';
 import {
   CaliCards, CaliCitations, CaliLimitsStrip, CaliMascot, CaliModeBadge,
@@ -93,6 +97,9 @@ export function CaliChat({
   const [actionTool, setActionTool] = useState<string>('');
   const [actionForm, setActionForm] = useState<WritePayload>({});
   const [renameTarget, setRenameTarget] = useState<AiConversation | null>(null);
+  const [confirmDeleteConversation, setConfirmDeleteConversation] =
+    useState<AiConversation | null>(null);
+  const [reconcilingRunId, setReconcilingRunId] = useState<string | null>(null);
   const [renameTitle, setRenameTitle] = useState('');
   const [memorySuggestion, setMemorySuggestion] = useState('');
   const [memoryScope, setMemoryScope] = useState<AiMemoryScope>('individual');
@@ -115,6 +122,15 @@ export function CaliChat({
     .sort((a, b) => Number(b.is_favorite) - Number(a.is_favorite)
       || String(b.updated_at ?? b.created_at).localeCompare(String(a.updated_at ?? a.created_at))),
   [data.ai_conversations, currentUser, showArchived, historyQuery]);
+
+  // Prévias presas em "confirmada" (claim sem fechamento): listadas
+  // para reconciliação segura. Conferir nunca reexecuta: o servidor
+  // procura a evidência da execução ou declara indeterminado.
+  const stuckRuns = useMemo(() => data.ai_action_runs
+    .filter((r) => r.owner_id === currentUser?.id && r.status === 'confirmada')
+    .sort((a, b) => String(b.updated_at ?? b.created_at)
+      .localeCompare(String(a.updated_at ?? a.created_at))),
+  [data.ai_action_runs, currentUser]);
 
   const messages = useMemo(() => data.ai_messages
     .filter((m) => m.conversation_id === conversationId)
@@ -499,6 +515,16 @@ export function CaliChat({
       confirmation_hash: built.hash, idempotency_key: built.idempotencyKey,
       status: 'previa', expires_at: built.expiresAt,
     });
+    if (!runId) {
+      // Prévia que não gravou não é confirmável: sem botão morto de
+      // confirmar, sem estado de prévia aberta e nada executado.
+      setPreview(null);
+      setPreviewRunId(null);
+      toast('A prévia não foi gravada, então não pode ser confirmada. '
+        + 'Nada foi executado. Gere a prévia de novo.', 'erro');
+      setMascot('error');
+      return;
+    }
     setPreview(built);
     setPreviewRunId(runId);
     setMascot('analyzing');
@@ -520,6 +546,7 @@ export function CaliChat({
         const json = await res.json().catch(() => ({})) as {
           ok?: boolean; alreadyExecuted?: boolean; summary?: string;
           href?: string; error?: string; message?: string;
+          indeterminate?: boolean; closePending?: boolean;
           result?: { summary?: string; href?: string } | null;
         };
         const summary = json.summary ?? json.result?.summary
@@ -537,9 +564,12 @@ export function CaliChat({
               tools_used: JSON.stringify([preview.tool]),
             });
           }
-          toast(json.alreadyExecuted
-            ? 'Já executada, sem duplicar.'
-            : summary);
+          toast(json.closePending
+            ? `${summary} O fechamento da prévia ficou pendente e será `
+              + 'reconciliado na lista de confirmações, sem duplicar.'
+            : json.alreadyExecuted
+              ? 'Já executada, sem duplicar.'
+              : summary);
           setMascot('celebration');
           void refresh();
         } else {
@@ -564,16 +594,23 @@ export function CaliChat({
       }, actor);
       if (error) { toast(error, 'erro'); setMascot('error'); return; }
       const descriptor = describeWrite(preview.tool, preview.payload, actor);
-      const ok = descriptor.kind === 'add'
-        ? await addRecord(descriptor.collection, descriptor.record ?? {})
-        : await updateRecord(
-          descriptor.collection, descriptor.id!, descriptor.patch ?? {});
-      await updateRecord('ai_action_runs', previewRunId, {
+      const targetId = descriptor.kind === 'add'
+        ? await addRecordReturning(descriptor.collection, descriptor.record ?? {})
+        : (await updateRecord(
+          descriptor.collection, descriptor.id!, descriptor.patch ?? {})
+          ? descriptor.id ?? null : null);
+      const ok = targetId !== null;
+      const closed = await updateRecord('ai_action_runs', previewRunId, {
         status: ok ? 'executada' : 'falhou',
         result: JSON.stringify({
-          summary: descriptor.summary, href: descriptor.href, ok,
+          summary: descriptor.summary, href: descriptor.href, ok, targetId,
         }),
       });
+      if (ok && !closed) {
+        toast('A ação gravou, mas o fechamento da prévia não. Ela fica '
+          + 'na lista de confirmações para reconciliar, sem duplicar.',
+        'erro');
+      }
       if (conversationId) {
         await addRecord('ai_messages', {
           conversation_id: conversationId, owner_id: currentUser?.id ?? null,
@@ -584,8 +621,10 @@ export function CaliChat({
           tools_used: JSON.stringify([preview.tool]),
         });
       }
-      toast(ok ? descriptor.summary : 'A ação não foi gravada.',
-        ok ? 'ok' : 'erro');
+      if (closed) {
+        toast(ok ? descriptor.summary : 'A ação não foi gravada.',
+          ok ? 'ok' : 'erro');
+      }
       setMascot(ok ? 'celebration' : 'error');
     } catch {
       toast('Falha ao confirmar a ação.', 'erro');
@@ -600,11 +639,72 @@ export function CaliChat({
 
   async function cancelPreview() {
     if (previewRunId) {
-      await updateRecord('ai_action_runs', previewRunId, { status: 'recusada' });
+      const ok = await updateRecord(
+        'ai_action_runs', previewRunId, { status: 'recusada' });
+      if (!ok) return; // erro já declarado; prévia segue aberta
     }
     setPreview(null);
     setPreviewRunId(null);
     setMascot('idle');
+  }
+
+  /** Reconcilia prévia presa em "confirmada" sem reexecutar. No
+   *  Supabase quem decide é a rota de confirmação (mesma allowlist,
+   *  hash e permissão): evidência única fecha como executada, sem
+   *  evidência declara indeterminado com caminho manual. No demo, a
+   *  evidência é o targetId gravado no resultado. */
+  async function reconcileStuckRun(runId: string) {
+    const run = data.ai_action_runs.find((r) => r.id === runId);
+    if (!run || reconcilingRunId) return;
+    setReconcilingRunId(runId);
+    try {
+      if (mode === 'supabase') {
+        const res = await fetch('/api/cali/actions/confirm', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ runId }),
+        });
+        const json = await res.json().catch(() => ({})) as {
+          ok?: boolean; summary?: string; error?: string;
+          result?: { summary?: string } | null;
+        };
+        if (res.ok && json.ok) {
+          toast(json.summary ?? json.result?.summary
+            ?? 'Confirmação reconciliada, sem duplicar.');
+        } else {
+          toast(json.error ?? 'Estado indeterminado: confira o registro '
+            + 'no módulo antes de qualquer nova ação.', 'erro');
+        }
+        void refresh();
+        return;
+      }
+      const targetId = resultTargetId(run.result);
+      const descriptor = (() => {
+        try {
+          return describeWrite(
+            run.tool, JSON.parse(run.payload) as WritePayload, actor);
+        } catch { return null; }
+      })();
+      const found = Boolean(targetId && descriptor
+        && (data[descriptor.collection] as { id: string }[])
+          .some((row) => row.id === targetId));
+      if (found && descriptor) {
+        const closed = await updateRecord('ai_action_runs', runId, {
+          status: 'executada',
+        });
+        toast(closed
+          ? 'Confirmação reconciliada, sem duplicar.'
+          : 'Evidência encontrada, mas o fechamento não gravou.',
+        closed ? 'ok' : 'erro');
+      } else {
+        toast(confirmadaIndeterminadaMessage(descriptor?.href ?? '/cali'),
+          'erro');
+      }
+    } catch {
+      toast('Falha ao conferir o estado da prévia. Nada foi reexecutado.',
+        'erro');
+    } finally {
+      setReconcilingRunId(null);
+    }
   }
 
   function contextOptions(kind: CaliContextKind): { id: string; label: string }[] {
@@ -723,12 +823,7 @@ export function CaliChat({
                 </button>
                 <button type="button" aria-label="Excluir conversa" title="Excluir (LGPD)"
                   className="grid h-10 w-10 place-items-center rounded-lg border border-red-400/50 text-red-600 dark:text-red-300"
-                  onClick={async () => {
-                    if (await removeRecord('ai_conversations', c.id)) {
-                      if (conversationId === c.id) setConversationId(null);
-                      toast('Conversa excluída.');
-                    }
-                  }}>
+                  onClick={() => setConfirmDeleteConversation(c)}>
                   <Trash2 size={13} />
                 </button>
               </span>
@@ -742,6 +837,42 @@ export function CaliChat({
             </li>
           )}
         </ul>
+        {stuckRuns.length > 0 && (
+          <div className="mt-4 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3">
+            <h3 className="break-words text-sm font-bold">
+              Confirmações aguardando fechamento
+            </h3>
+            <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+              Prévia confirmada sem fechamento gravado. Conferir o
+              estado nunca reexecuta a ação: ou a evidência fecha a
+              prévia, ou o estado é declarado indeterminado com o
+              caminho manual.
+            </p>
+            <ul className="mt-2 space-y-2">
+              {stuckRuns.map((run) => {
+                const label = WRITE_TOOLS.find(
+                  (t) => t.name === run.tool)?.label ?? run.tool;
+                const antiga = confirmadaState(
+                  run.updated_at ?? run.created_at) === 'antiga';
+                return (
+                  <li key={run.id} className="break-words text-xs leading-relaxed">
+                    <span className="font-semibold">{label}</span>
+                    {' · confirmada em '}
+                    {fmtDateTime(run.updated_at ?? run.created_at)}
+                    {antiga ? ' · fechamento perdido' : ' · em andamento'}
+                    <button type="button" className={`${btnGhost} mt-1`}
+                      disabled={reconcilingRunId !== null}
+                      onClick={() => void reconcileStuckRun(run.id)}>
+                      {reconcilingRunId === run.id
+                        ? 'Conferindo…'
+                        : 'Conferir estado sem reexecutar'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </aside>
 
       {/* Conversa */}
@@ -1329,6 +1460,32 @@ export function CaliChat({
           </div>
         </div>
       </section>
+
+      <ConfirmDeleteModal
+        open={confirmDeleteConversation !== null}
+        title="Excluir conversa?"
+        body={confirmDeleteConversation ? (
+          <p>
+            Exclui a conversa{' '}
+            <strong>{confirmDeleteConversation.title}</strong> com todas
+            as mensagens dela, de forma definitiva (LGPD). Memórias e
+            rascunhos salvos não apagam junto. Não há desfazer.
+          </p>
+        ) : null}
+        onClose={() => setConfirmDeleteConversation(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteConversation) return false;
+          const ok = await removeRecord(
+            'ai_conversations', confirmDeleteConversation.id);
+          if (ok) {
+            if (conversationId === confirmDeleteConversation.id) {
+              setConversationId(null);
+            }
+            toast('Conversa excluída.');
+          }
+          return ok;
+        }}
+      />
 
       <Modal open={Boolean(renameTarget)} onClose={() => setRenameTarget(null)}
         title="Renomear conversa">

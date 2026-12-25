@@ -123,12 +123,16 @@ check('validar recebimento: excedente, status errado e zero são barrados', () =
   assert.equal(ops.validateReceipt(purchase(), [], 0).ok, false);
 });
 
-check('compra legada sem quantidade: parcial até marcar completa', () => {
+check('compra legada sem quantidade: exibição parcial, recebimento recusado (0030)', () => {
   const legacy = purchase({ quantity_requested: null });
   const progress = ops.purchaseProgress(legacy, [receipt()]);
   assert.equal(progress.remaining, null);
   assert.equal(progress.state, 'parcial');
-  assert.equal(ops.validateReceipt(legacy, [], 50).ok, true);
+  // Sem quantidade pedida não há teto: desde a 0030 o recebimento é
+  // recusado até cancelar e solicitar de novo, com quantidade.
+  const refused = ops.validateReceipt(legacy, [], 50);
+  assert.equal(refused.ok, false);
+  assert.ok(refused.message.includes('quantidade pedida'));
 });
 
 // --- Validação de reserva ---------------------------------------------------

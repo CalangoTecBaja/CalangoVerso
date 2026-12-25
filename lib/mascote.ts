@@ -329,6 +329,67 @@ function tipPendingRegistrations(ctx: Ctx): MascotTip | null {
   };
 }
 
+/**
+ * Onboarding pós-aprovação: a própria ficha essencial incompleta
+ * (telefone, emergência, cargo, subsistema, ingresso). Telefone e
+ * emergência são sensíveis e nunca são lidos aqui: só o percentual e
+ * o status da completude (member_completeness) e os campos
+ * institucionais do próprio membro (cargo, subsistema, ingresso).
+ * Sem linha de completude, só pendência institucional conhecida gera
+ * dica; nada é afirmado sobre telefone/emergência sem a conta.
+ */
+function tipMyProfileIncomplete(ctx: Ctx): MascotTip | null {
+  if (!ctx.has('members.view_directory') || ctx.user.status !== 'ativo') {
+    return null;
+  }
+  const me = ctx.data.members.find((m) => m.id === ctx.user.id) ?? ctx.user;
+  const institutional = [
+    { done: me.roles.length > 0, label: 'cargo' },
+    { done: me.subsystem_ids.length > 0, label: 'subsistema' },
+    {
+      done: Boolean(me.entry_date || me.entry_season_id || me.entry_year),
+      label: 'ingresso na equipe',
+    },
+  ];
+  const missingInstitutional = institutional
+    .filter((item) => !item.done)
+    .map((item) => item.label);
+  const row = ctx.data.member_completeness
+    .find((c) => c.member_id === ctx.user.id);
+  const percent = row
+    ? Math.max(0, Math.min(100, Math.round(row.percent)))
+    : null;
+  if (percent !== null && percent >= 100 && !missingInstitutional.length) {
+    return null;
+  }
+  if (percent === null && !missingInstitutional.length) return null;
+  // Essencial tem 5 itens: a conta de pendentes sai do percentual,
+  // sem nomear telefone/emergência como faltantes sem prova.
+  const missingFromPercent = percent === null
+    ? 0
+    : Math.round((100 - percent) / 20);
+  const missingCount = Math.max(
+    missingInstitutional.length, missingFromPercent,
+  );
+  if (missingCount <= 0) return null;
+  const pending = missingInstitutional.length
+    ? `Pendente: ${missingInstitutional.join(', ')}. `
+    : '';
+  const detail = percent !== null
+    ? `Ficha essencial em ${percent}%. ${pending}Telefone e contato de emergência você confere no seu perfil.`
+    : `${pending}Confira telefone, contato de emergência, cargo, subsistema e ingresso no seu perfil.`;
+  return {
+    id: 'minha-ficha-incompleta',
+    actionable: true,
+    count: missingCount,
+    importance: 'importante',
+    title: 'Complete sua ficha de membro',
+    detail,
+    href: `/equipe/membros/${ctx.user.id}`,
+    actionLabel: 'Abrir meu perfil',
+  };
+}
+
 function tipUnreadNotifications(ctx: Ctx): MascotTip | null {
   if (!ctx.has('dashboard.view')) return null;
   // Só as minhas ou avisos gerais: no demo a coleção traz as de todo
@@ -1131,6 +1192,7 @@ type TipBuilder = (ctx: Ctx) => MascotTip | null;
 
 const PERSONAL_TIPS: TipBuilder[] = [
   tipMyOverdue, tipMyBlocked, tipMyReminders, tipMyDueSoon,
+  tipMyProfileIncomplete,
   tipNextMilestone, tipCompetition, tipBirthdayToday,
   tipUnreadNotifications,
 ];
@@ -1138,6 +1200,7 @@ const PERSONAL_TIPS: TipBuilder[] = [
 const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'inicio/dashboard': [
     tipMyOverdue, tipPendingRegistrations, tipNextMilestone,
+    tipMyProfileIncomplete,
     tipCompetition, tipBirthdayToday, tipBirthdayWeek,
     tipLowStock, tipMyReminders, tipUnreadNotifications,
   ],
@@ -1180,8 +1243,8 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   ],
   'financeiro/patrocinios': [tipSponsors, tipFinanceOverdue],
   'equipe/membros': [
-    tipDataRequests, tipBirthdayToday, tipBirthdayWeek, tipMembers,
-    tipPendingRegistrations,
+    tipMyProfileIncomplete, tipDataRequests, tipBirthdayToday,
+    tipBirthdayWeek, tipMembers, tipPendingRegistrations,
   ],
   'equipe/pilotos': [tipDrivers, tipCompetition],
   'equipe/processos-seletivos': [tipRecruitment, tipMembers],
@@ -1343,6 +1406,7 @@ export function briefingFromTips(
 // ---------------------------------------------------------------------------
 
 export const TIP_QUESTIONS: Record<string, string> = {
+  'minha-ficha-incompleta': 'Como completo a minha ficha de membro?',
   'minhas-atrasadas': 'Quais atividades minhas estão em atraso e qual é a mais antiga?',
   'minhas-bloqueadas': 'Quais atividades minhas estão bloqueadas e o que falta para destravar?',
   'meus-prazos-semana': 'Quais são os meus prazos nos próximos 7 dias?',

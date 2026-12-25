@@ -18,8 +18,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDateTime, fmtMoney } from '@/lib/format';
 import {
   applyIdempotent, flowStage, FLOW_STAGE_LABELS, IDEMPOTENT_REPLAY_MESSAGE, MATERIAL_NEED_STATUS_LABELS,
+  isMissing0030Rpc, MISSING_0030_MESSAGE,
   needProgress, newIdempotencyKey, purchaseProgress, stockBalances,
-  unlockReview, validateReceipt, validateReservation,
+  unlockReview, validateNeedItem, validateReceipt, validateReservation,
   type InventoryReservation, type LinkedPurchase, type MaterialNeed,
   type OperationalEvent, type PurchaseReceipt,
 } from '@/lib/integracao-operacional';
@@ -50,7 +51,8 @@ const DEMO_OPS_KEY = 'calangoverso-integracao-demo-v1';
 type LoadState = 'loading' | 'ready' | 'missing-migration' | 'error';
 
 type ModalKind =
-  | 'need' | 'reserve' | 'purchase' | 'bought' | 'receive' | 'consume';
+  | 'need' | 'reserve' | 'purchase' | 'bought' | 'receive' | 'consume'
+  | 'cancel-purchase';
 
 interface ModalState {
   kind: ModalKind;
@@ -62,6 +64,7 @@ interface ModalState {
 const PURCHASE_STATUS_LABELS: Record<PurchaseRequest['status'], string> = {
   solicitada: 'Solicitada', em_cotacao: 'Em cotação', aprovada: 'Aprovada',
   rejeitada: 'Rejeitada', comprada: 'Comprada', recebida: 'Recebida',
+  cancelada: 'Cancelada',
 };
 
 function localId(prefix: string): string {
@@ -71,6 +74,7 @@ function localId(prefix: string): string {
 function isMissingMigration(error: { code?: string; message?: string }): boolean {
   const message = (error.message ?? '').toLowerCase();
   return error.code === '42P01' || error.code === 'PGRST205'
+    || error.code === 'PGRST202'
     || message.includes('material_needs')
     || message.includes('inventory_reservations')
     || message.includes('does not exist')
@@ -229,6 +233,10 @@ export function IntegracaoOperacionalPanel() {
           ...rpcArgs, p_idempotency_key: key,
         });
         if (error) {
+          if (rpc === 'op_cancel_purchase' && isMissing0030Rpc(error)) {
+            toast(MISSING_0030_MESSAGE, 'erro');
+            return false;
+          }
           toast(isMissingMigration(error)
             ? 'Migration 0020 (integração operacional) ainda não aplicada neste banco.'
             : error.message, 'erro');
@@ -304,6 +312,8 @@ export function IntegracaoOperacionalPanel() {
     const item = data.inventory_items.find((i) => i.id === form.item_id);
     const quantity = Number(form.quantity);
     if (!item) { toast('Escolha o item de estoque.', 'erro'); return; }
+    const itemError = validateNeedItem(need, item);
+    if (itemError) { toast(itemError, 'erro'); return; }
     const balances = stockBalances(item.quantity, ops.reservations, item.id);
     const progress = needProgress(need, ops.reservations, ops.receipts, linkedPurchases);
     const validation = validateReservation(balances, progress, quantity);
@@ -311,9 +321,8 @@ export function IntegracaoOperacionalPanel() {
     const ok = await runOp(`reserve-${need.id}`, 'op_reserve_material', {
       p_need_id: need.id, p_item_id: item.id, p_quantity: quantity,
     }, async (key) => {
-      const move = await inventoryMove(item.id, 'reserva', quantity,
-        `Reserva para a necessidade "${need.title}" [DEMO]`);
-      if (!move.ok) { toast(move.message, 'erro'); return false; }
+      // Reserva não é movimentação avulsa (0030): no demo, como no
+      // banco, quem registra é a reserva ligada à necessidade.
       const reservation: InventoryReservation = {
         id: localId('res'), material_need_id: need.id, item_id: item.id,
         quantity, consumed_quantity: 0, status: 'ativa',
@@ -528,6 +537,43 @@ export function IntegracaoOperacionalPanel() {
     if (ok) setModal(null);
   };
 
+  // Cancelar compra aprovada ou comprada sem recebimento (0030): a
+  // RPC estorna o financeiro ligado e recalcula a necessidade na
+  // mesma transação; sem a RPC, recusa declarando a migration 0030.
+  const cancelPurchase = async (purchase: PurchaseRequest) => {
+    const need = ops.needs.find((n) => n.id === purchase.material_need_id);
+    const hasReceipt = ops.receipts.some(
+      (r) => r.purchase_request_id === purchase.id);
+    if (hasReceipt) {
+      toast('Compra com recebimento registrado não pode ser cancelada; o material já entrou no estoque.', 'erro');
+      return;
+    }
+    const ok = await runOp(`cancel-purchase-${purchase.id}`, 'op_cancel_purchase', {
+      p_purchase_id: purchase.id,
+    }, async (key) => {
+      const financial = data.financial_transactions.find(
+        (t) => t.purchase_request_id === purchase.id && t.status !== 'cancelado');
+      if (financial
+        && !await updateRecord('financial_transactions', financial.id, {
+          status: 'cancelado',
+        })) return false;
+      if (!await updateRecord('purchase_requests', purchase.id, {
+        status: 'cancelada',
+      })) return false;
+      const purchases = linkedPurchases.map((item) => (item.id === purchase.id
+        ? { ...item, status: 'cancelada' as const } : item));
+      commitDemo(withKey({
+        ...ops,
+        needs: refreshedNeeds(ops.needs, ops.reservations, ops.receipts, purchases),
+        events: demoEvent(ops, need ?? null, 'compra_cancelada',
+          'Compra cancelada; lançamento financeiro ligado estornado [DEMO].',
+          purchase.id, purchase.inventory_item_id ?? undefined),
+      }, key));
+      return true;
+    }, 'Compra cancelada; financeiro ligado estornado e necessidade recalculada.');
+    if (ok) setModal(null);
+  };
+
   const submitReceive = async (purchase: PurchaseRequest) => {
     const item = data.inventory_items.find((i) => i.id === form.item_id);
     const quantity = Number(form.quantity);
@@ -536,6 +582,15 @@ export function IntegracaoOperacionalPanel() {
     const validation = validateReceipt(purchase, ops.receipts, quantity);
     if (!validation.ok) { toast(validation.message, 'erro'); return; }
     const need = ops.needs.find((n) => n.id === purchase.material_need_id);
+    if (need) {
+      const itemError = validateNeedItem(
+        need, item, purchase.inventory_item_id ?? need.inventory_item_id);
+      if (itemError) { toast(itemError, 'erro'); return; }
+    } else if (purchase.inventory_item_id
+      && item.id !== purchase.inventory_item_id) {
+      toast('O recebimento tem de entrar no item definido na compra, não em outro item.', 'erro');
+      return;
+    }
     const complete = validation.completes || form.mark_complete;
     const ok = await runOp(`receive-${purchase.id}`, 'op_receive_purchase', {
       p_purchase_id: purchase.id, p_item_id: item.id, p_quantity: quantity,
@@ -960,7 +1015,8 @@ export function IntegracaoOperacionalPanel() {
                                 </span>
                               </span>
                               <Pill tone={purchase.status === 'recebida' ? 'green'
-                                : purchase.status === 'rejeitada' ? 'red' : 'yellow'}>
+                                : purchase.status === 'rejeitada'
+                                  || purchase.status === 'cancelada' ? 'red' : 'yellow'}>
                                 {PURCHASE_STATUS_LABELS[purchase.status]}
                                 {pProgress.state === 'parcial' ? ' · parcial' : ''}
                               </Pill>
@@ -989,6 +1045,18 @@ export function IntegracaoOperacionalPanel() {
                                     { kind: 'bought', purchaseId: purchase.id },
                                     { actual_value: String(purchase.estimated_value) })}>
                                   Marcar comprada
+                                </button>
+                              )}
+                              {canApprove
+                                && (purchase.status === 'aprovada'
+                                  || purchase.status === 'comprada') && (
+                                <button type="button"
+                                  className="inline-flex min-h-10 items-center rounded-lg border border-red-300 px-2.5 py-1.5 text-xs font-bold text-red-600 dark:border-red-900 dark:text-red-400"
+                                  disabled={busy !== null}
+                                  onClick={() => openModal(
+                                    { kind: 'cancel-purchase', purchaseId: purchase.id },
+                                    {})}>
+                                  Cancelar compra
                                 </button>
                               )}
                               {canMove && purchase.status === 'comprada' && (
@@ -1087,7 +1155,9 @@ export function IntegracaoOperacionalPanel() {
           : modal?.kind === 'purchase' ? `Comprar para: ${modalNeed?.title ?? ''}`
           : modal?.kind === 'bought' ? `Marcar comprada: ${modalPurchase?.title ?? ''}`
           : modal?.kind === 'receive' ? `Receber: ${modalPurchase?.title ?? ''}`
-          : 'Retirar da reserva'}>
+          : modal?.kind === 'cancel-purchase'
+            ? `Cancelar compra: ${modalPurchase?.title ?? ''}`
+            : 'Retirar da reserva'}>
         <div className="space-y-3">
           {modal?.kind === 'need' && (
             <>
@@ -1241,13 +1311,11 @@ export function IntegracaoOperacionalPanel() {
                     onChange={(e) => setForm({ ...form, unit_cost: e.target.value })} />
                 </Field>
               </div>
-              {modalPurchase.quantity_requested == null && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={form.mark_complete}
-                    onChange={(e) => setForm({ ...form, mark_complete: e.target.checked })} />
-                  Este recebimento completa a compra (sem quantidade pedida registrada)
-                </label>
-              )}
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.mark_complete}
+                  onChange={(e) => setForm({ ...form, mark_complete: e.target.checked })} />
+                Este recebimento completa a compra, mesmo sendo parcial
+              </label>
               <Field label="Observações do recebimento">
                 <input className={inputCls} value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })} />
@@ -1257,6 +1325,15 @@ export function IntegracaoOperacionalPanel() {
                 reservado automaticamente para a necessidade, até a falta dela.
               </p>
             </>
+          )}
+
+          {modal?.kind === 'cancel-purchase' && modalPurchase && (
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              Cancelar esta compra ({fmtMoney(modalPurchase.estimated_value)})
+              estorna o lançamento financeiro ligado na mesma transação e
+              devolve a falta para a necessidade de material. Compra com
+              recebimento registrado não cancela.
+            </p>
           )}
 
           {modal?.kind === 'consume' && modalReservation && (
@@ -1285,8 +1362,11 @@ export function IntegracaoOperacionalPanel() {
                 else if (modal?.kind === 'bought' && modalPurchase) void submitBought(modalPurchase);
                 else if (modal?.kind === 'receive' && modalPurchase) void submitReceive(modalPurchase);
                 else if (modal?.kind === 'consume' && modalReservation) void submitConsume(modalReservation);
+                else if (modal?.kind === 'cancel-purchase' && modalPurchase) void cancelPurchase(modalPurchase);
               }}>
-              {busy ? 'Registrando…' : 'Registrar'}
+              {busy ? 'Registrando…'
+                : modal?.kind === 'cancel-purchase' ? 'Cancelar compra'
+                  : 'Registrar'}
             </button>
           </div>
         </div>

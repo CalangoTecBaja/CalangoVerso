@@ -38,6 +38,7 @@ import {
   type CadGroupKey, type CadQualityProfile, type CadSubsystemSlug,
   type CadUnit, type CadView,
 } from '@/lib/cad';
+import { exactlyOneAffected } from '@/lib/escritas-seguras';
 import { fmtDateTime } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -364,10 +365,17 @@ export function ModeloCadModule() {
     }
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
-    const { error } = await supabase
+    const { data: rows, error } = await supabase
       .from('cad_models')
       .update({ unit })
-      .eq('id', version.id);
+      .eq('id', version.id)
+      .select('id');
+    if (!error) {
+      // RLS sem linha afetada não é sucesso: a unidade exibida só
+      // muda com exatamente 1 linha confirmada.
+      const zeroError = exactlyOneAffected(rows, 'salvar');
+      if (zeroError) { toast(zeroError, 'erro'); return; }
+    }
     if (error) {
       toast(
         /unit/.test(error.message)

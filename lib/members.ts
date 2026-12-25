@@ -199,10 +199,12 @@ export function entryLabel(member: Member, seasons: Season[]): string {
 }
 
 // ---------------------------------------------------------------------------
-// Completude do cadastro. "Prefiro não informar" e "não sei" são respostas
-// válidas e NÃO penalizam. Saúde entra só como respondido/não respondido e
-// a categoria faltante é genérica ("dados complementares") — o percentual
-// nunca revela o conteúdo. Foto é opcional e fica fora da conta.
+// Completude do cadastro (F2, 2026-12-25): percentual e pendências SÓ do
+// essencial operacional (telefone, emergência, cargo, subsistema,
+// ingresso). CPF, RG, saúde, e-mail de contato e nome de exibição são
+// opcionais de verdade: fora da conta e nunca listados como pendência,
+// para o percentual não pressionar dado sensível. "Prefiro não informar"
+// e "não sei" continuam respostas válidas, sem penalidade.
 // ---------------------------------------------------------------------------
 
 export const COMPLETENESS_LABELS: Record<CompletenessStatus, string> = {
@@ -228,13 +230,7 @@ export function computeCompleteness(
   now: number = Date.now(),
 ): CompletenessDetail {
   const items: { done: boolean; field: string; category: string }[] = [
-    { done: Boolean(member.display_name?.trim()), field: 'Nome de exibição', category: 'identificação' },
     { done: Boolean(personal?.phone), field: 'Telefone de contato', category: 'contato' },
-    { done: Boolean(personal?.contact_email), field: 'E-mail de contato', category: 'contato' },
-    { done: Boolean(personal?.cpf), field: 'CPF', category: 'documentos' },
-    { done: Boolean(personal?.rg), field: 'RG', category: 'documentos' },
-    { done: Boolean(health?.blood_type), field: 'Tipo sanguíneo', category: 'dados complementares' },
-    { done: Boolean(health?.allergy_status), field: 'Alergias', category: 'dados complementares' },
     { done: emergencyCount > 0, field: 'Contato de emergência', category: 'contato de emergência' },
     { done: member.roles.length > 0, field: 'Cargo', category: 'dados da equipe' },
     { done: member.subsystem_ids.length > 0, field: 'Subsistema', category: 'dados da equipe' },
@@ -1145,14 +1141,388 @@ export function validateRoleAssignment(input: {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Hierarquia de cargos e último gestor (migration 0029). Espelho puro das
+// travas do servidor (RPC assign_member_roles_subsystems, trigger de
+// arquivamento e approve_registration): o cliente recusa antes de gravar
+// e o demo, sem servidor, aplica a mesma regra. Quem decide no modo
+// Supabase continua sendo o banco; isto aqui nunca amplia permissão.
+//   administrador: só concede/remove quem já é administrador ativo.
+//   capitania: só concede/remove quem já é capitania ou administrador.
+//   ninguém adiciona cargo a si mesmo (manter os atuais pode).
+//   a troca não pode deixar a equipe sem ativo com members.manage, sem
+//   administrador ativo ou sem capitania ativa, nem membro ativo sem
+//   nenhum cargo.
+// ---------------------------------------------------------------------------
+
+export interface GovernanceMember {
+  id: string;
+  status: Member['status'];
+  roles: RoleSlug[];
+}
+
+/** O ator pode conceder (ou remover) este cargo? Cargo comum exige só
+ *  members.manage, conferida fora daqui; administrador e capitania têm
+ *  hierarquia própria. */
+export function canGrantRole(actorRoles: RoleSlug[], role: RoleSlug): boolean {
+  if (role === 'administrador') return actorRoles.includes('administrador');
+  if (role === 'capitania') {
+    return actorRoles.includes('capitania')
+      || actorRoles.includes('administrador');
+  }
+  return true;
+}
+
+/** Cargos que a tela pode oferecer a este ator (aprovação e formulário). */
+export function grantableRoles(
+  actorRoles: RoleSlug[], allRoles: RoleSlug[],
+): RoleSlug[] {
+  return allRoles.filter((role) => canGrantRole(actorRoles, role));
+}
+
+function governanceCounts(
+  members: GovernanceMember[], managerRoles: RoleSlug[],
+): { managers: number; administradores: number; capitanias: number } {
+  const managers = new Set(managerRoles);
+  const active = members.filter((m) => m.status === 'ativo');
+  return {
+    managers: active.filter((m) => m.roles.some((r) => managers.has(r))).length,
+    administradores: active.filter((m) => m.roles.includes('administrador')).length,
+    capitanias: active.filter((m) => m.roles.includes('capitania')).length,
+  };
+}
+
+/** Valida cargos + situação juntos, antes de qualquer escrita. members é
+ *  o estado atual de todos; o alvo entra com nextRoles/nextStatus no
+ *  estado resultante. Devolve a mensagem de recusa ou null. */
+export function validateRoleGovernance(input: {
+  actorId: string | null;
+  actorRoles: RoleSlug[];
+  memberId: string;
+  currentRoles: RoleSlug[];
+  nextRoles: RoleSlug[];
+  nextStatus: Member['status'];
+  members: GovernanceMember[];
+  managerRoles: RoleSlug[];
+}): string | null {
+  const diff = diffAssignment(input.currentRoles, input.nextRoles);
+  if (input.actorId && input.actorId === input.memberId && diff.added.length) {
+    return 'Você não pode adicionar cargos a si mesmo. Peça a outra pessoa com permissão de gerenciar membros.';
+  }
+  const changed = [...diff.added, ...diff.removed];
+  if (changed.includes('administrador')
+    && !canGrantRole(input.actorRoles, 'administrador')) {
+    return 'Cargo Administrador só pode ser concedido ou removido por quem já é administrador ativo.';
+  }
+  if (changed.includes('capitania')
+    && !canGrantRole(input.actorRoles, 'capitania')) {
+    return 'Cargo Capitania só pode ser concedido ou removido por quem já é capitania ou administrador ativo.';
+  }
+  if (input.nextStatus === 'ativo' && input.nextRoles.length === 0) {
+    return 'Membro ativo precisa de ao menos um cargo. Selecione um cargo ou arquive o cadastro.';
+  }
+  const before = governanceCounts(input.members, input.managerRoles);
+  const resulting = input.members.map((m) => (m.id === input.memberId
+    ? { ...m, roles: input.nextRoles, status: input.nextStatus }
+    : m));
+  // Alvo fora da lista (cadastro novo no demo): entra no estado resultante.
+  if (!input.members.some((m) => m.id === input.memberId)) {
+    resulting.push({
+      id: input.memberId, status: input.nextStatus, roles: input.nextRoles,
+    });
+  }
+  const after = governanceCounts(resulting, input.managerRoles);
+  if (before.managers > 0 && after.managers === 0) {
+    return 'A equipe ficaria sem ninguém com permissão de gerenciar membros. Atribua um cargo de gestão a outra pessoa ativa antes.';
+  }
+  if (before.administradores > 0 && after.administradores === 0) {
+    return 'A equipe ficaria sem administrador ativo. Atribua o cargo Administrador a outra pessoa ativa antes.';
+  }
+  if (before.capitanias > 0 && after.capitanias === 0) {
+    return 'A equipe ficaria sem capitania ativa. Atribua o cargo Capitania a outra pessoa ativa antes.';
+  }
+  return null;
+}
+
+/** Arquivar/desativar: mesma trava de último gestor, sem mexer em cargo.
+ *  Vale para auto-desativação e arquivamento por terceiro. */
+export function validateMemberArchive(input: {
+  memberId: string;
+  members: GovernanceMember[];
+  managerRoles: RoleSlug[];
+}): string | null {
+  const member = input.members.find((m) => m.id === input.memberId);
+  if (!member || member.status !== 'ativo') return null;
+  return validateRoleGovernance({
+    actorId: null,
+    actorRoles: member.roles,
+    memberId: input.memberId,
+    currentRoles: member.roles,
+    nextRoles: member.roles,
+    nextStatus: 'arquivado',
+    members: input.members,
+    managerRoles: input.managerRoles,
+  });
+}
+
+/** RPC da 0029 ausente = migration ainda não aplicada. Sem fallback
+ *  inseguro: o cliente recusa e declara, nunca volta a gravar direto. */
+export function isMissingGovernanceRpc(
+  error: { code?: string; message?: string },
+): boolean {
+  const message = (error.message ?? '').toLowerCase();
+  return error.code === 'PGRST202'
+    || message.includes('assign_member_roles_subsystems')
+    || message.includes('set_current_season')
+    || message.includes('schema cache');
+}
+
+export const MISSING_0029_MESSAGE =
+  'Alteração indisponível: falta aplicar a migration 0029_cargos_ultimo_gestor.sql no Supabase. Nada foi gravado.';
+
 /** Erro cru do banco nunca vai para a tela neste fluxo: RLS vira recusa
- *  compreensível em português, sem expor nome de tabela nem política. */
+ *  compreensível em português, sem expor nome de tabela nem política.
+ *  Mensagem que já vem em português das nossas RPCs passa; inglês cru
+ *  vira texto genérico traduzido, nunca a frase original. */
 export function friendlyMemberSaveError(message: string): string {
-  if (/row-level security|violates.*policy|permission denied/i.test(message ?? '')) {
+  const raw = message ?? '';
+  if (/row-level security|violates.*policy|permission denied/i.test(raw)) {
     return 'Sem permissão para salvar esta parte do cadastro. Confira seus cargos ou peça a quem gerencia membros.';
   }
-  if (/duplicate key|already exists/i.test(message ?? '')) {
+  if (/duplicate key|already exists|unique constraint/i.test(raw)) {
     return 'Este registro já existe. Recarregue a página e confira o cadastro.';
   }
-  return message;
+  if (/rate limit|too many requests/i.test(raw)) {
+    return 'Muitas tentativas em pouco tempo. Aguarde um pouco e tente de novo.';
+  }
+  if (/failed to fetch|network|load failed|timeout/i.test(raw)) {
+    return 'Falha de conexão ao salvar. Confira a internet e tente de novo.';
+  }
+  if (/jwt|session.*expired|not authenticated|invalid.*token/i.test(raw)) {
+    return 'Sua sessão expirou. Entre de novo e repita o salvamento.';
+  }
+  if (/invalid input syntax|invalid.*uuid|date\/time field value/i.test(raw)) {
+    return 'Algum campo está em formato inválido. Confira as datas e tente de novo.';
+  }
+  if (/check constraint|violates.*constraint|not-null|null value/i.test(raw)) {
+    return 'Algum campo obrigatório ficou vazio ou fora do formato aceito. Confira e tente de novo.';
+  }
+  if (/foreign key/i.test(raw)) {
+    return 'Um vínculo deste cadastro não existe mais. Recarregue a página e confira.';
+  }
+  if (/value too long/i.test(raw)) {
+    return 'Algum texto passou do tamanho aceito. Encurte e tente de novo.';
+  }
+  // Já em português (mensagem das nossas RPCs): mantém. Sem marca de
+  // português, não arrisca inglês cru nem nome de tabela na tela.
+  if (/[ãçéêáíóúàõ]/i.test(raw)
+    || /\b(não|você|membro|cargo|permissão|equipe|cadastro|salvar)\b/i.test(raw)) {
+    return raw;
+  }
+  return 'Não foi possível salvar agora. Tente de novo; se continuar, avise a Capitania.';
+}
+
+// ---------------------------------------------------------------------------
+// Formulário da ficha (F1+F2, 2026-12-25): ordem das etapas, valores,
+// patches com null explícito, proteção de categoria não carregada e
+// validação por campo. Lógica pura, testada por
+// scripts/test-ficha-formulario.mjs; a UI fica em
+// components/modules/membros.tsx (MemberFormModal).
+// ---------------------------------------------------------------------------
+
+/** Ordem nova: primeiro o que a pessoa sabe de cabeça; documentos,
+ *  saúde e emergência depois, com opcional sinalizado. Índices são
+ *  contrato com o perfil (initialStep): 0 Você, 1 Documentos,
+ *  2 Saúde, 3 Emergência, 4 Equipe, 5 Revisão. */
+export const MEMBER_FORM_STEPS = [
+  'Você', 'Documentos', 'Saúde', 'Emergência', 'Equipe', 'Revisão',
+] as const;
+
+export interface MemberFormValues {
+  full_name: string; display_name: string; photo_url: string;
+  auth_email: string; rg: string; rg_issuer: string; rg_uf: string; cpf: string;
+  phone: string; contact_email: string; birth_date: string;
+  blood_type: string; allergy_status: string; allergy_description: string;
+  emergency_name: string; emergency_phone: string; emergency_relationship: string;
+  roles: RoleSlug[]; subsystem_ids: string[]; primary_subsystem_id: string;
+  entry_date: string; entry_season_id: string; situation: string;
+  course: string; skills: string;
+}
+
+export type MemberFormField = keyof MemberFormValues;
+
+/** Blocos de gravação por etapa. Telefone é dado pessoal (categoria),
+ *  mesmo morando na etapa Você; curso, competências, foto e nome de
+ *  exibição são institucionais e não dependem da permissão de dados
+ *  pessoais. */
+export const INSTITUTIONAL_FORM_FIELDS: MemberFormField[] = [
+  'full_name', 'display_name', 'photo_url', 'course', 'skills',
+];
+export const PERSONAL_FORM_FIELDS: MemberFormField[] = [
+  'phone', 'cpf', 'rg', 'rg_issuer', 'rg_uf', 'birth_date', 'contact_email',
+];
+export const HEALTH_FORM_FIELDS: MemberFormField[] = [
+  'blood_type', 'allergy_status', 'allergy_description',
+];
+export const EMERGENCY_FORM_FIELDS: MemberFormField[] = [
+  'emergency_name', 'emergency_phone', 'emergency_relationship',
+];
+export const TEAM_FORM_FIELDS: MemberFormField[] = [
+  'roles', 'subsystem_ids', 'primary_subsystem_id',
+  'entry_date', 'entry_season_id', 'situation',
+];
+
+function normalizedFormValue(
+  values: MemberFormValues, field: MemberFormField,
+): string {
+  const value = values[field];
+  if (Array.isArray(value)) return [...value].sort().join('|');
+  if (field === 'skills') {
+    return value.split(',').map((x) => x.trim()).filter(Boolean).join('|');
+  }
+  if (field === 'cpf') return normalizeCpf(value);
+  if (field === 'phone' || field === 'emergency_phone') {
+    return normalizePhoneBR(value) ?? value.replace(/\D/g, '');
+  }
+  return value.trim();
+}
+
+/** Campos que mudaram entre dois retratos do formulário (abertura,
+ *  último salvamento ou revisão). Comparação normalizada: máscara de
+ *  CPF/telefone e ordem de cargos não contam como mudança. */
+export function changedFormFields(
+  before: MemberFormValues,
+  after: MemberFormValues,
+  fields?: MemberFormField[],
+): MemberFormField[] {
+  const keys = fields ?? (Object.keys(after) as MemberFormField[]);
+  return keys.filter(
+    (field) => normalizedFormValue(before, field)
+      !== normalizedFormValue(after, field));
+}
+
+/**
+ * Patch institucional com null explícito: limpar nome de exibição,
+ * foto, curso grava null (a store só remove undefined; null chega ao
+ * banco e limpa de verdade). Competências vazias gravam [].
+ * lib/types.ts declara esses campos como string opcional, sem null;
+ * o patch sai como Record e o cast mínimo fica na chamada, porque a
+ * coluna é anulável e updateRecord aceita patch genérico.
+ */
+export function buildInstitutionalMemberPatch(
+  values: MemberFormValues,
+): Record<string, unknown> {
+  return {
+    full_name: values.full_name.trim(),
+    display_name: values.display_name.trim() || null,
+    photo_url: values.photo_url || null,
+    course: values.course.trim() || null,
+    skills: values.skills.split(',').map((x) => x.trim()).filter(Boolean),
+  };
+}
+
+/** Parte institucional da etapa Equipe (só members.manage): limpar
+ *  data ou temporada de ingresso grava null explícito. Separado do
+ *  patch da etapa Você para situação nunca gravar antes da validação
+ *  de governança de cargos. */
+export function buildTeamMemberPatch(
+  values: MemberFormValues,
+): Record<string, unknown> {
+  return {
+    entry_date: values.entry_date || null,
+    entry_season_id: values.entry_season_id || null,
+    status: values.situation,
+  };
+}
+
+/**
+ * Proteção de categoria (F1): categoria sensível só é gravada se a
+ * pessoa editou campo dela nesta sessão (mudou em relação ao retrato
+ * de abertura ou do último salvamento). Abrir a edição de terceiro
+ * sem carregar a categoria deixa os campos vazios; salvar sem tocar
+ * neles NÃO grava nada, então nada é apagado em silêncio.
+ */
+export function shouldSaveCategory(input: {
+  canEdit: boolean;
+  changedFields: MemberFormField[];
+}): boolean {
+  return input.canEdit && input.changedFields.length > 0;
+}
+
+/**
+ * Quais campos da categoria entram no patch. Categoria carregada na
+ * abertura: todos, com null explícito no que foi apagado. Não
+ * carregada: só os campos editados, para um telefone novo não apagar
+ * CPF/RG que a tela nunca mostrou.
+ */
+export function categoryPatchFields(input: {
+  loaded: boolean;
+  changedFields: MemberFormField[];
+  allFields: MemberFormField[];
+}): MemberFormField[] {
+  return input.loaded ? input.allFields : input.changedFields;
+}
+
+export type EmergencySaveAction = 'skip' | 'remove' | 'upsert';
+
+/**
+ * Emergência: apagar os três campos de um contato principal que a
+ * tela carregou remove o registro de verdade (nunca mantém número
+ * velho em silêncio). Sem contato carregado e campos vazios, nada
+ * acontece: apagar o que nunca foi exibido não remove contato
+ * adicional nem principal não carregado. Contatos adicionais são
+ * gerenciados na aba Emergência do perfil.
+ */
+export function emergencySaveAction(input: {
+  canEdit: boolean;
+  loadedExisting: boolean;
+  changed: boolean;
+  allEmpty: boolean;
+}): EmergencySaveAction {
+  if (!input.canEdit || !input.changed) return 'skip';
+  if (input.allEmpty) return input.loadedExisting ? 'remove' : 'skip';
+  return 'upsert';
+}
+
+/** Validação de um campo ao sair dele (onBlur) e ao avançar de etapa.
+ *  Devolve a mensagem ou null. Campo opcional vazio é válido. */
+export function validateMemberFormField(
+  field: MemberFormField,
+  values: MemberFormValues,
+  opts: { authEmailRequired?: boolean } = {},
+): string | null {
+  switch (field) {
+    case 'full_name':
+      return values.full_name.trim() ? null : 'Nome completo é obrigatório.';
+    case 'auth_email':
+      if (!values.auth_email.trim()) {
+        return opts.authEmailRequired
+          ? 'E-mail de login válido é obrigatório.' : null;
+      }
+      return isValidEmail(values.auth_email)
+        ? null : 'E-mail de login inválido.';
+    case 'cpf':
+      return !values.cpf || isValidCpf(values.cpf)
+        ? null : 'CPF inválido: confira os dígitos verificadores.';
+    case 'rg_uf':
+      return !values.rg_uf || /^[A-Za-z]{2}$/.test(values.rg_uf)
+        ? null : 'UF com 2 letras (ex.: BA).';
+    case 'birth_date':
+      return validateBirthDate(values.birth_date);
+    case 'phone':
+      return !values.phone || isValidPhoneBR(values.phone)
+        ? null : 'Telefone inválido: DDD + número (celular com 9).';
+    case 'contact_email':
+      return !values.contact_email || isValidEmail(values.contact_email)
+        ? null : 'E-mail de contato inválido.';
+    case 'emergency_phone':
+      return !values.emergency_phone || isValidPhoneBR(values.emergency_phone)
+        ? null : 'Telefone de emergência inválido.';
+    case 'allergy_description':
+      return values.allergy_status !== 'possui'
+        || values.allergy_description.trim()
+        ? null : 'Descreva as alergias.';
+    default:
+      return null;
+  }
 }

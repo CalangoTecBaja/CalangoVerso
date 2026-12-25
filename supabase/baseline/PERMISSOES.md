@@ -12,7 +12,7 @@ Total: **62 permissões × 9 cargos**
 |---|---|---|---|---|
 | dashboard.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 22 | 12 |
 | announcements.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 13 | 15 |
-| announcements.manage | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 2 | 9 |
+| announcements.manage | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 3 | 9 |
 | calendar.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 16 | 14 |
 | calendar.manage | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 3 | 14 |
 | prototypes.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 13 | 13 |
@@ -21,7 +21,7 @@ Total: **62 permissões × 9 cargos**
 | subsystems.manage | 3/9 | administrador, capitania, gerente | 2 | 9 |
 | projects.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 54 | 25 |
 | projects.manage | 4/9 | administrador, capitania, gerente, lider_subsistema | 6 | 8 |
-| tasks.manage | 6/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto | 10 | 26 |
+| tasks.manage | 6/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto | 10 | 30 |
 | engineering.view | 8/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro | 27 | 33 |
 | engineering.manage | 4/9 | administrador, capitania, gerente, lider_subsistema | 6 | 40 |
 | quality.view | 8/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro | 6 | 14 |
@@ -29,23 +29,23 @@ Total: **62 permissões × 9 cargos**
 | workshop.view | 8/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro | 1 | 11 |
 | workshop.manage | 4/9 | administrador, capitania, gerente, lider_subsistema | 1 | 7 |
 | inventory.view | 8/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro | 16 | 16 |
-| inventory.move | 5/9 | administrador, capitania, gerente, lider_subsistema, membro | 3 | 18 |
-| inventory.manage | 4/9 | administrador, capitania, gerente, lider_subsistema | 2 | 12 |
-| inventory.adjust | 3/9 | administrador, capitania, gerente | 3 | 7 |
+| inventory.move | 5/9 | administrador, capitania, gerente, lider_subsistema, membro | 3 | 23 |
+| inventory.manage | 4/9 | administrador, capitania, gerente, lider_subsistema | 2 | 15 |
+| inventory.adjust | 3/9 | administrador, capitania, gerente | 3 | 8 |
 | tools.view | 8/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro | 2 | 11 |
 | tools.manage | 4/9 | administrador, capitania, gerente, lider_subsistema | 1 | 7 |
 | purchases.view | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 14 | 13 |
 | purchases.request | 5/9 | administrador, capitania, gerente, lider_subsistema, membro | 13 | 13 |
-| purchases.approve | 3/9 | administrador, capitania, gerente | 18 | 17 |
+| purchases.approve | 3/9 | administrador, capitania, gerente | 18 | 19 |
 | finance.view | 4/9 | administrador, capitania, gerente, orientador | 12 | 10 |
 | finance.manage | 3/9 | administrador, capitania, gerente | 1 | 10 |
 | sponsors.view | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 3 | 9 |
 | sponsors.manage | 3/9 | administrador, capitania, gerente | 1 | 7 |
-| members.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 1 | 48 |
-| members.manage | 3/9 | administrador, capitania, gerente | 17 | 30 |
-| members.view_directory | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 20 | 8 |
+| members.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 1 | 50 |
+| members.manage | 3/9 | administrador, capitania, gerente | 20 | 40 |
+| members.view_directory | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 21 | 10 |
 | members.view_personal_data | 2/9 | capitania, gerente | 2 | 7 |
-| members.edit_personal_data | 2/9 | capitania, gerente | 3 | 8 |
+| members.edit_personal_data | 2/9 | capitania, gerente | 2 | 8 |
 | members.view_health_data | 2/9 | capitania, orientador | 6 | 8 |
 | members.edit_health_data | 1/9 | capitania | 2 | 7 |
 | members.view_emergency_contacts | 2/9 | capitania, orientador | 6 | 8 |
@@ -62,7 +62,7 @@ Total: **62 permissões × 9 cargos**
 | knowledge.manage | 5/9 | administrador, capitania, gerente, lider_subsistema, membro | 3 | 18 |
 | reports.view | 6/9 | administrador, capitania, gerente, lider_subsistema, orientador, conselheiro | 3 | 8 |
 | settings.manage | 2/9 | administrador, capitania | 0 | 4 |
-| admin.access | 1/9 | administrador | 11 | 15 |
+| admin.access | 1/9 | administrador | 12 | 19 |
 | ai.use | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 17 | 32 |
 | ai.use_internal_tools | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 6 | 2 |
 | ai.use_external_search | 4/9 | administrador, capitania, gerente, lider_subsistema | 4 | 2 |

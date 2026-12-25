@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 26 arquivos: 0001–0027, **sem 0022** (número
-pulada na sequência do spec; não é arquivo faltando).
+Editor do Supabase. São 30 arquivos: 0001–0031, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -33,6 +33,10 @@ pulada na sequência do spec; não é arquivo faltando).
 | 0025 | `0025_excluir_item_estoque.sql` | Excluir item do estoque: RPC transacional auditada (exige `inventory.manage`) |
 | 0026 | `0026_aniversarios.sql` | Data de nascimento em dados pessoais + view `member_birthdays` (só dia/mês, exige `members.view_directory`) |
 | 0027 | `0027_calculo_estrutural.sql` | Renomeia o subsistema Ergonomia para Cálculo Estrutural (mesmo id, cor roxa herdada), categoria de estoque e slug das associações CAD |
+| 0028 | `0028_memoria_auditoria_calangogpt.sql` | Memória do CalangoGPT sem beco (aprovação humana em qualquer escopo) e auditoria/uso só pelo servidor |
+| 0029 | `0029_cargos_ultimo_gestor.sql` | Cargos com hierarquia e último gestor (RPC transacional), arquivamento protegido, aprovação refeita, temporada atual transacional, matriz/perfis sem exclusão pela API |
+| 0030 | `0030_integracao_travas.sql` | Travas da integração operacional, estoque e tarefas: compra e financeiro ligados sem CRUD genérico, máquina de estados da compra avulsa, recebimento e reserva com item/unidade da necessidade, `delete_task`, `op_cancel_purchase`, `inventory_move` sem reserva e com idempotência opcional, conclusão de tarefa com necessidade pendente recusada, item nasce com saldo zero |
+| 0031 | `0031_ficha_completude_essencial.sql` | Completude da ficha só do essencial (telefone, emergência, cargo, subsistema, ingresso); view do diretório sem pressionar CPF/RG/saúde |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.

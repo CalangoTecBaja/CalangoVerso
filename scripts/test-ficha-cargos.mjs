@@ -81,10 +81,15 @@ check('erro cru de RLS vira mensagem compreensível, sem nome de tabela', () => 
   assert.doesNotMatch(msg, /user_roles|row-level/);
 });
 
-check('store não faz mais delete geral em user_roles', () => {
+check('store não grava cargo direto: RPC transacional da 0029', () => {
+  // A diferença saiu do cliente para a RPC assign_member_roles_subsystems
+  // (transação + hierarquia + último gestor no servidor). Sem a RPC, o
+  // cliente recusa declarando a migration, nunca volta ao delete+insert.
   const store = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
-  assert.doesNotMatch(store, /from\('user_roles'\)\.delete\(\)\.eq\('user_id', memberId\);/);
-  assert.match(store, /diffAssignment\(current\?\.roles/);
+  assert.doesNotMatch(store, /from\('user_roles'\)\.(insert|delete)/);
+  assert.match(store, /rpc\(\s*'assign_member_roles_subsystems'/);
+  assert.match(store, /MISSING_0029_MESSAGE/);
+  assert.match(store, /diffAssignment\(current\.roles, roles\)\.unchanged/);
 });
 
 console.log(`\n${passed} verificações da ficha/cargos verdes.`);

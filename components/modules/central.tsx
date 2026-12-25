@@ -13,7 +13,7 @@ import {
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
-import { btnGhost, btnPrimary, Field, inputCls, PageHeader, Modal } from '../ui';
+import { btnGhost, btnPrimary, ConfirmDeleteModal, Field, inputCls, PageHeader, Modal } from '../ui';
 import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock, SubsystemDot, useNames,
 } from './shared';
@@ -38,6 +38,8 @@ export function ComunicadosModule() {
   const [category, setCategory] = useState('');
   const [scope, setScope] = useState<'todos' | 'fixados' | 'recentes'>('todos');
   const [form, setForm] = useState({ title: '', body: '', category: 'Geral', audience: 'Toda a equipe', is_pinned: false });
+  const [confirmDeleteAnnouncement, setConfirmDeleteAnnouncement] = useState<
+    (typeof data.announcements)[number] | null>(null);
   const canManage = can(currentUser, 'announcements.manage');
   const rows = [...data.announcements].sort((a, b) =>
     Number(b.is_pinned) - Number(a.is_pinned) || b.created_at.localeCompare(a.created_at));
@@ -163,7 +165,7 @@ export function ComunicadosModule() {
                       <button
                         type="button"
                         className="inline-flex min-h-10 items-center rounded-lg px-2.5 font-semibold text-red-600 transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50 dark:text-red-400"
-                        onClick={async () => { if (await removeRecord('announcements', a.id)) toast('Comunicado excluído.'); }}
+                        onClick={() => setConfirmDeleteAnnouncement(a)}
                       >
                         Excluir
                       </button>
@@ -206,6 +208,25 @@ export function ComunicadosModule() {
           </div>
         </div>
       </Modal>
+      <ConfirmDeleteModal
+        open={confirmDeleteAnnouncement !== null}
+        title="Excluir comunicado?"
+        body={confirmDeleteAnnouncement ? (
+          <p>
+            Exclui o comunicado <strong>{confirmDeleteAnnouncement.title}</strong>{' '}
+            com o texto dele. Ele sai da lista, do dashboard e do
+            retrato indexado do CalangoGPT. Não há desfazer.
+          </p>
+        ) : null}
+        onClose={() => setConfirmDeleteAnnouncement(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteAnnouncement) return false;
+          const ok = await removeRecord(
+            'announcements', confirmDeleteAnnouncement.id);
+          if (ok) toast('Comunicado excluído.');
+          return ok;
+        }}
+      />
     </div>
   );
 }
@@ -234,6 +255,8 @@ export function CalendarioModule() {
     evento: true, tarefa: true, marco: true, aniversario: true,
   });
   const [form, setForm] = useState({ title: '', category: 'Reunião', date: '', time: '19:00', location: '', description: '', subsystem_id: '' });
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<
+    { id: string; title: string } | null>(null);
   const canManage = can(currentUser, 'calendar.manage');
   const canSeeTasks = can(currentUser, 'projects.view');
   // Aniversários (0026): só dia/mês da view, para quem vê o diretório.
@@ -532,7 +555,7 @@ export function CalendarioModule() {
                     <button
                       type="button"
                       className="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-semibold text-red-600 transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50 dark:text-red-400"
-                      onClick={async () => { if (await removeRecord('events', item.id)) toast('Evento excluído.'); }}
+                      onClick={() => setConfirmDeleteEvent({ id: item.id, title: item.title })}
                     >
                       Excluir
                     </button>
@@ -582,6 +605,24 @@ export function CalendarioModule() {
           </div>
         </div>
       </Modal>
+      <ConfirmDeleteModal
+        open={confirmDeleteEvent !== null}
+        title="Excluir evento?"
+        body={confirmDeleteEvent ? (
+          <p>
+            Exclui o evento <strong>{confirmDeleteEvent.title}</strong>{' '}
+            do calendário, com data, local e descrição. Tarefas e
+            lembretes ligados não apagam junto. Não há desfazer.
+          </p>
+        ) : null}
+        onClose={() => setConfirmDeleteEvent(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteEvent) return false;
+          const ok = await removeRecord('events', confirmDeleteEvent.id);
+          if (ok) toast('Evento excluído.');
+          return ok;
+        }}
+      />
     </div>
   );
 }

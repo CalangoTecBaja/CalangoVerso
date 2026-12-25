@@ -1,8 +1,7 @@
 'use client';
 
-import { Download, Mail } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { inviteMember } from '@/app/actions';
 import { DensityControl, useTheme } from '@/components/preferences';
 import { sortSeasons } from '@/lib/seasons';
 import { fmtDate, fmtMoney } from '@/lib/format';
@@ -17,6 +16,7 @@ import {
   writeAssistentePrefs, type AssistentePrefs,
   type AssistentePrefsEventDetail, type DicasFrequency,
 } from '@/lib/preferences';
+import { grantableRoles, validateMemberArchive } from '@/lib/members';
 import { can, ROLE_PERMISSIONS } from '@/lib/permissions';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
@@ -338,7 +338,19 @@ export function ConfiguracoesModule() {
     else { toast('Senha atualizada.'); setPassword(''); setConfirmPassword(''); }
   };
 
+  const archiveError = validateMemberArchive({
+    memberId: currentUser.id,
+    members: data.members,
+    managerRoles: (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
+      .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage')),
+  });
+
   const deactivate = async () => {
+    if (archiveError) {
+      toast(archiveError, 'erro');
+      setConfirmDeactivate(false);
+      return;
+    }
     const ok = await updateRecord('members', currentUser.id, { status: 'arquivado' });
     if (ok) {
       toast('Conta desativada (arquivada). Histórico preservado.');
@@ -421,6 +433,11 @@ export function ConfiguracoesModule() {
             <p className="mb-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
               Arquiva o perfil, encerra o acesso e preserva o histórico. Um administrador pode reativar.
             </p>
+            {archiveError && (
+              <p role="alert" className="mb-3 break-words rounded-lg border border-red-500/50 bg-red-50 px-3 py-2 text-sm font-semibold leading-relaxed text-red-700 dark:bg-red-950 dark:text-red-300">
+                {archiveError} Por isso a desativação está recusada agora.
+              </p>
+            )}
             {!confirmDeactivate ? (
               <button type="button" className="inline-flex min-h-10 max-w-full items-center justify-center rounded-lg border border-red-500 px-4 py-2 text-center text-sm font-bold leading-snug text-red-600 dark:text-red-400"
                 onClick={() => setConfirmDeactivate(true)}>
@@ -450,13 +467,13 @@ export function ConfiguracoesModule() {
 }
 
 export function AdministracaoModule() {
-  const { data, currentUser, mode, addRecord, updateRecord, toast,
+  const { data, currentUser, mode, addRecord, setCurrentSeason, toast,
     pendingRegistrations, approveRegistration, rejectRegistration } = useHub();
-  const [invite, setInvite] = useState({ email: '', name: '' });
+  const approvalRoles = grantableRoles(
+    currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
   const [approval, setApproval] = useState<Record<string, { role: RoleSlug; subsystemId: string }>>({});
   const [deciding, setDeciding] = useState<string | null>(null);
   const [seasonName, setSeasonName] = useState('');
-  const [inviting, setInviting] = useState(false);
   if (!can(currentUser, 'admin.access')) {
     return (
       <div>
@@ -471,18 +488,6 @@ export function AdministracaoModule() {
     ? pendingRegistrations
     : data.members.filter((m) => m.status === 'pendente')
         .map((m) => ({ id: m.id, full_name: m.full_name, email: m.email, created_at: '' }));
-
-  const sendInvite = async () => {
-    if (mode === 'demo') {
-      toast('Demo: convite real exige Supabase + SUPABASE_SERVICE_ROLE_KEY no servidor. Fluxo documentado no README.', 'erro');
-      return;
-    }
-    setInviting(true);
-    const result = await inviteMember(invite.email, invite.name);
-    setInviting(false);
-    toast(result.message ?? 'Convite processado.', result.ok ? 'ok' : 'erro');
-    if (result.ok) setInvite({ email: '', name: '' });
-  };
 
   const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
   const currentSeason = data.seasons.find((season) => season.is_current);
@@ -523,7 +528,9 @@ export function AdministracaoModule() {
       <SectionBlock
         id="cadastros-pendentes"
         title={`Cadastros pendentes (${pending.length})`}
-        subtitle="Perfil só após aprovação, com cargo e subsistema."
+        subtitle={mode === 'supabase'
+          ? 'Perfil só após aprovação, com cargo e subsistema. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
+          : 'Perfil só após aprovação, com cargo e subsistema.'}
         className={pending.length ? 'border-calango/60' : ''}
       >
           {pending.length === 0 ? (
@@ -540,10 +547,17 @@ export function AdministracaoModule() {
                       <Field label="Cargo">
                         <select className={inputCls} value={choice.role}
                           onChange={(e) => setApproval({ ...approval, [m.id]: { ...choice, role: e.target.value as RoleSlug } })}>
-                          {(Object.keys(ROLE_LABELS) as RoleSlug[]).map((slug) => (
+                          {approvalRoles.map((slug) => (
                             <option key={slug} value={slug}>{ROLE_LABELS[slug]}</option>
                           ))}
                         </select>
+                        {approvalRoles.length < Object.keys(ROLE_LABELS).length && (
+                          <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
+                            Administrador só é concedido por administrador
+                            ativo; capitania, por capitania ou administrador
+                            ativo. Cargos fora da sua hierarquia não aparecem.
+                          </span>
+                        )}
                       </Field>
                       <Field label="Subsistema">
                         <select className={inputCls} value={choice.subsystemId}
@@ -559,7 +573,27 @@ export function AdministracaoModule() {
                       <button type="button" className={btnPrimary} disabled={deciding === m.id}
                         onClick={async () => {
                           setDeciding(m.id);
-                          await approveRegistration(m.id, choice.role, choice.subsystemId || null);
+                          const approved = await approveRegistration(
+                            m.id, choice.role, choice.subsystemId || null,
+                          );
+                          if (approved && can(currentUser, 'announcements.manage')) {
+                            // Notificação interna de próximo passo, sem
+                            // dado sensível. A inserção exige
+                            // announcements.manage no RLS, que quem tem
+                            // admin.access também tem. Sem e-mail: a
+                            // confirmação está desligada e não há SMTP
+                            // próprio, então nada é prometido por e-mail.
+                            const notified = await addRecord('notifications', {
+                              title: 'Cadastro aprovado. Complete sua ficha de membro',
+                              body: 'Seu perfil foi criado. Abra seu perfil e confira telefone, contato de emergência, cargo, subsistema e ingresso.',
+                              href: `/equipe/membros/${m.id}`,
+                              user_id: m.id,
+                              is_read: false,
+                            });
+                            if (!notified) {
+                              toast('Perfil criado, mas a notificação interna não foi gravada. Avise a pessoa para completar a ficha no perfil.', 'erro');
+                            }
+                          }
                           setDeciding(null);
                         }}>
                         Aprovar e criar perfil
@@ -583,25 +617,18 @@ export function AdministracaoModule() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Convidar membro"
-          subtitle="Quem aceita entra na fila. Perfil só após aprovação."
+          subtitle="O convite fica num lugar só: Equipe › Membros."
         >
-          <div className="space-y-3">
-            <Field label="Nome">
-              <input className={inputCls} value={invite.name} onChange={(e) => setInvite({ ...invite, name: e.target.value })} />
-            </Field>
-            <Field label="E-mail">
-              <input type="email" className={inputCls} value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} />
-            </Field>
-            <button type="button" className={btnPrimary} disabled={inviting || !invite.email} onClick={sendInvite}>
-              <Mail size={16} aria-hidden /> {inviting ? 'Enviando…' : 'Enviar convite'}
-            </button>
-            <details className="text-xs text-neutral-600 dark:text-neutral-400">
-              <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
-              <p className="mt-1 break-words leading-relaxed">
-                Convite via Supabase Auth, com permissão conferida no servidor.
-              </p>
-            </details>
-          </div>
+          <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Lá, o convite pede só nome e e-mail. Quem aceita entra na fila
+            de aprovação acima, e o perfil só nasce após a aprovação.
+          </p>
+          <a
+            href="/equipe?aba=membros"
+            className={`${btnPrimary} mt-3 inline-flex`}
+          >
+            Abrir Equipe › Membros
+          </a>
         </SectionBlock>
         <div className="space-y-4">
         <SectionBlock id="temporadas" title="Temporadas">
@@ -617,10 +644,9 @@ export function AdministracaoModule() {
                   : (
                     <button type="button" className="inline-flex min-h-10 items-center px-2 font-bold text-yellow-800 hover:underline dark:text-calango"
                       onClick={async () => {
-                        for (const other of data.seasons.filter((x) => x.is_current)) {
-                          await updateRecord('seasons', other.id, { is_current: false });
+                        if (await setCurrentSeason(s.id)) {
+                          toast('Temporada atual atualizada.');
                         }
-                        if (await updateRecord('seasons', s.id, { is_current: true })) toast('Temporada atual atualizada.');
                       }}>
                       Tornar atual
                     </button>

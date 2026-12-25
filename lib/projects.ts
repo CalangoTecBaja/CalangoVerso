@@ -417,14 +417,14 @@ export function nextProjectDeadline(
   return null;
 }
 
-/** Compras ligadas ao projeto + total estimado (rejeitadas fora do total,
+/** Compras ligadas ao projeto + total estimado (rejeitadas e canceladas fora do total,
  *  mesma regra dos grupos de Compras). */
 export function projectPurchases(
   projectId: string, purchases: PurchaseRequest[],
 ): { items: PurchaseRequest[]; total: number } {
   const items = purchases.filter((p) => p.project_id === projectId);
   const total = items
-    .filter((p) => p.status !== 'rejeitada')
+    .filter((p) => p.status !== 'rejeitada' && p.status !== 'cancelada')
     .reduce((sum, p) => sum + Number(p.estimated_value ?? 0), 0);
   return { items, total };
 }

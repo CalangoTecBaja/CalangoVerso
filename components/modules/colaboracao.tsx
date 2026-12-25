@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
+import { reminderDonePatch } from '@/lib/escritas-seguras';
 import { can } from '@/lib/permissions';
 import {
   canAdoptRicIdea, effectiveRicStatus, RIC_BUTTONS, RIC_FLOW_STEPS, RIC_FORMS,
@@ -631,10 +632,9 @@ export function LembretesModule() {
     if (ok) { toast(editing === 'new' ? 'Lembrete criado.' : 'Lembrete atualizado.'); setEditing(null); }
   };
   const toggleDone = async (reminder: Reminder) => {
-    const ok = await updateRecord('reminders', reminder.id, {
-      is_done: !reminder.is_done,
-      done_at: !reminder.is_done ? new Date().toISOString() : undefined,
-    });
+    // Reabrir limpa done_at com null explícito, sem carimbo velho.
+    const ok = await updateRecord('reminders', reminder.id,
+      reminderDonePatch(!reminder.is_done, new Date().toISOString()));
     if (ok) toast(reminder.is_done ? 'Lembrete reaberto.' : 'Lembrete feito.');
   };
   const canEditReminder = (r: Reminder) =>

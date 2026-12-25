@@ -26,9 +26,10 @@ import {
   CAD_LINK_FK, CAD_LINK_TYPES,
   type CadComponent, type CadComponentLink, type CadLinkType, type CadTreeNode,
 } from '@/lib/cad-tree';
+import { exactlyOneAffected } from '@/lib/escritas-seguras';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { HubData } from '@/lib/types';
-import { btnGhost, btnPrimary, inputCls } from '../ui';
+import { btnGhost, btnPrimary, ConfirmDeleteModal, inputCls } from '../ui';
 import { CompactEmpty, Pill, SectionBlock } from '../modules/shared';
 
 interface CadTreePanelProps {
@@ -82,6 +83,7 @@ export function CadTreePanel({
   const [linkType, setLinkType] = useState<CadLinkType>('tarefa');
   const [linkTargetId, setLinkTargetId] = useState('');
   const [savingLink, setSavingLink] = useState(false);
+  const [confirmRemoveLink, setConfirmRemoveLink] = useState<CadComponentLink | null>(null);
   // Associações do modo demo, por versão, só nesta sessão do navegador.
   const localLinksRef = useRef(new Map<string, CadComponentLink[]>());
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -284,30 +286,34 @@ export function CadTreePanel({
     toast('Associado.');
   };
 
-  const removeLink = async (link: CadComponentLink) => {
+  const removeLink = async (link: CadComponentLink): Promise<boolean> => {
     if (!canManage) {
       toast('Sem permissão para remover associação.', 'erro');
-      return;
+      return false;
     }
     if (mode === 'demo') {
       const next = links.filter((entry) => entry.id !== link.id);
       localLinksRef.current.set(modelVersionId, next);
       setLinks(next);
       toast('Associação removida (sessão demo).');
-      return;
+      return true;
     }
     const supabase = getSupabaseBrowserClient();
-    if (!supabase) return;
-    const { error } = await supabase
+    if (!supabase) return false;
+    const { data: rows, error } = await supabase
       .from('cad_component_links')
       .delete()
-      .eq('id', link.id);
+      .eq('id', link.id)
+      .select('id');
     if (error) {
       toast(`Não removeu: ${error.message}`, 'erro');
-      return;
+      return false;
     }
+    const zeroError = exactlyOneAffected(rows, 'excluir');
+    if (zeroError) { toast(zeroError, 'erro'); return false; }
     setLinks((prev) => prev.filter((entry) => entry.id !== link.id));
     toast('Associação removida.');
+    return true;
   };
 
   const toggleExpanded = (nodeId: string) => {
@@ -573,7 +579,7 @@ export function CadTreePanel({
                             <button type="button" className={btnGhost}
                               aria-label={`Remover associação com ${recordLabel(link)}`}
                               title="Remover associação"
-                              onClick={() => void removeLink(link)}>
+                              onClick={() => setConfirmRemoveLink(link)}>
                               <Trash2 size={15} />
                             </button>
                           )}
@@ -642,6 +648,23 @@ export function CadTreePanel({
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        open={confirmRemoveLink !== null}
+        title="Remover associação?"
+        body={confirmRemoveLink ? (
+          <p>
+            Remove a associação do componente{' '}
+            <strong>{confirmRemoveLink.componentName}</strong> com{' '}
+            <strong>{recordLabel(confirmRemoveLink)}</strong>. Só o
+            vínculo apaga: o modelo CAD e o registro associado ficam
+            como estão. Não há desfazer.
+          </p>
+        ) : null}
+        confirmLabel="Remover associação"
+        onClose={() => setConfirmRemoveLink(null)}
+        onConfirm={async () => (confirmRemoveLink
+          ? removeLink(confirmRemoveLink) : false)}
+      />
     </SectionBlock>
   );
 }

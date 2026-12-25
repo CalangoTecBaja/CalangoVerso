@@ -41,7 +41,8 @@ import type {
   GraphEntityType, RelationType, TaskDependency, TemporalDependencyType,
 } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader,
+  btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, Field, inputCls,
+  Modal, PageHeader,
 } from '../ui';
 import { AskCaliButton } from '../cali/cali-shared';
 import { CompactEmpty, IndicatorStrip, Pill } from './shared';
@@ -182,6 +183,8 @@ export function MapaDependenciasModule() {
   const [relationForm, setRelationForm] = useState<RelationForm | null>(null);
   const [confirmDeleteRelation, setConfirmDeleteRelation] = useState<GraphEdge | null>(null);
   const [saveViewName, setSaveViewName] = useState<string | null>(null);
+  const [confirmDeleteView, setConfirmDeleteView] = useState<
+    (typeof data.graph_views)[number] | null>(null);
   const [impact, setImpact] = useState<ImpactResult | null>(null);
   const [impactDirection, setImpactDirection] = useState<'downstream' | 'upstream' | 'ambos'>('downstream');
   const [impactAlgorithm, setImpactAlgorithm] = useState<'bfs' | 'dfs'>('bfs');
@@ -889,15 +892,12 @@ export function MapaDependenciasModule() {
         ? await updateRecord('task_dependencies', existing.id, payload)
         : await addRecord('task_dependencies', { ...payload, created_by: currentUser?.id });
       if (!ok) return;
-      // Sincroniza a membresia em depends_on_ids (fonte da verdade). No
-      // Supabase o trigger da 0010 faz o mesmo; aqui espelhamos no demo e
-      // garantimos a UI imediata nos dois modos.
-      const successor = data.tasks.find((t) => t.id === target.entityId);
-      if (successor && !successor.depends_on_ids.includes(source.entityId)) {
-        await updateRecord('tasks', successor.id, {
-          depends_on_ids: [...successor.depends_on_ids, source.entityId],
-        });
-      }
+      // Sem segunda escrita em tasks.depends_on_ids por snapshot: no
+      // Supabase o trigger sync_task_dependency_membership (0010)
+      // grava o array na mesma transação, e snapshot velho apagaria
+      // dependência criada por outra pessoa no meio do caminho. O
+      // store espelha a membresia só na memória da tela (demo
+      // inclusive), sem escrever de novo.
       toast(existing ? 'Dependência temporal atualizada.' : 'Dependência temporal criada.');
       showMascot('GRAPH_RELATION_CREATED');
       setRelationForm(null);
@@ -986,20 +986,18 @@ export function MapaDependenciasModule() {
         deleted_at: new Date().toISOString(),
         deleted_by: currentUser?.id ?? null,
       });
-      if (ok) toast('Relação excluída.');
+      if (!ok) return; // erro já declarado; modal segue aberto
+      toast('Relação excluída.');
     } else if (edge.origin === 'temporal') {
-      const source = fullById.get(edge.source);
-      const target = fullById.get(edge.target);
-      if (!source || !target) return;
-      if (edge.taskDependencyId) {
-        await removeRecord('task_dependencies', edge.taskDependencyId);
+      if (!edge.taskDependencyId) {
+        toast('Dependência sem registro gravado: nada foi removido. Recarregue o mapa.', 'erro');
+        return;
       }
-      const successor = data.tasks.find((t) => t.id === target.entityId);
-      if (successor) {
-        await updateRecord('tasks', successor.id, {
-          depends_on_ids: successor.depends_on_ids.filter((id) => id !== source.entityId),
-        });
-      }
+      // Só a primeira escrita: o trigger sync_task_dependency_membership
+      // (0010) tira a predecessora de depends_on_ids na mesma transação.
+      // Se ela não confirmar, nada mais segue e o erro fica visível.
+      const ok = await removeRecord('task_dependencies', edge.taskDependencyId);
+      if (!ok) return;
       toast('Dependência removida.');
     }
     setConfirmDeleteRelation(null);
@@ -3291,11 +3289,7 @@ export function MapaDependenciasModule() {
                     {canEditGraphView(view, currentUser?.id) && (
                       <button type="button" aria-label={`Excluir visão ${view.name}`}
                         className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
-                        onClick={async () => {
-                          if (await removeRecord('graph_views', view.id)) {
-                            toast('Visão excluída.');
-                          }
-                        }}>
+                        onClick={() => setConfirmDeleteView(view)}>
                         <Trash2 size={13} />
                       </button>
                     )}
@@ -3314,6 +3308,28 @@ export function MapaDependenciasModule() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={confirmDeleteView !== null}
+        title="Excluir visão salva?"
+        body={confirmDeleteView ? (
+          <p>
+            Exclui a visão <strong>{confirmDeleteView.name}</strong>
+            {confirmDeleteView.scope === 'equipe'
+              ? ', que é da equipe: todo mundo perde o acesso a ela'
+              : ', que é pessoal'}
+            , com os filtros e as posições salvas nela. Os registros do
+            mapa não apagam. Não há desfazer.
+          </p>
+        ) : null}
+        onClose={() => setConfirmDeleteView(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteView) return false;
+          const ok = await removeRecord('graph_views', confirmDeleteView.id);
+          if (ok) toast('Visão excluída.');
+          return ok;
+        }}
+      />
 
       {/* Busca Ctrl+K agrupada por tipo, com teclado (M1.5) */}
       <Modal open={paletteOpen} onClose={() => setPaletteOpen(false)}

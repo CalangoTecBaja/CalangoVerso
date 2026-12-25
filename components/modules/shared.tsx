@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { useMemo, useState, type ReactNode } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { mapHref } from '@/lib/graph';
+import { recordDisplayName } from '@/lib/escritas-seguras';
 import { can } from '@/lib/permissions';
 import { seasonLabel, sortSeasons, suggestedSeasonYears, validateNewSeason } from '@/lib/seasons';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Collection, GraphEntityType } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, labelCls, Modal } from '../ui';
+import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, EmptyState, Field, inputCls, labelCls, Modal } from '../ui';
 
 export function useNames() {
   const { data } = useHub();
@@ -251,7 +252,7 @@ export interface CrudGroup {
  *  parciais: listar, buscar, criar, editar e excluir com confirmação. */
 export function SimpleCrud({
   collection, rows, columns, fields, canManage, newLabel, emptyTitle, emptyHint,
-  searchKeys, defaults, extraActions, groups,
+  searchKeys, defaults, extraActions, groups, rowLocked, transformPayload,
 }: {
   collection: Collection;
   rows: Rec[];
@@ -266,6 +267,15 @@ export function SimpleCrud({
   extraActions?: (row: Rec) => ReactNode;
   /** Quando presente, lista em seções (busca filtra todas). */
   groups?: CrudGroup[];
+  /** Linha travada para edição e exclusão genéricas (ex.: lançamento
+   *  ligado a compra, 0030): retorna o motivo exibido no lugar dos
+   *  botões, ou null quando a linha é editável normalmente. */
+  rowLocked?: (row: Rec) => string | null;
+  /** Ajuste final do payload antes de gravar (ex.: ferramenta fora
+   *  de uso limpa responsible_id com null explícito, 0030). */
+  transformPayload?: (
+    payload: Record<string, unknown>, editing: Rec | 'new',
+  ) => Record<string, unknown>;
 }) {
   const { addRecord, updateRecord, removeRecord, toast } = useHub();
   const [query, setQuery] = useState('');
@@ -313,10 +323,13 @@ export function SimpleCrud({
       else if (f.type === 'select' || f.type === 'season') payload[f.key] = raw === '' ? null : raw;
       else payload[f.key] = raw === '' ? undefined : raw;
     }
+    const finalPayload = transformPayload
+      ? transformPayload(payload, editing as Rec | 'new')
+      : payload;
     setSaving(true);
     const ok = editing === 'new'
-      ? await addRecord(collection, payload as never)
-      : await updateRecord(collection, (editing as Rec).id, payload as never);
+      ? await addRecord(collection, finalPayload as never)
+      : await updateRecord(collection, (editing as Rec).id, finalPayload as never);
     setSaving(false);
     if (ok) {
       toast(editing === 'new' ? 'Registro criado.' : 'Registro atualizado.');
@@ -324,10 +337,16 @@ export function SimpleCrud({
     }
   };
 
-  const rowActions = (row: Rec) => (
-    <div className="flex flex-wrap justify-end gap-1.5">
+  const rowActions = (row: Rec) => {
+    const locked = rowLocked?.(row) ?? null;
+    return (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
       {extraActions?.(row)}
-      {canManage && (
+      {locked ? (
+        <span className="max-w-56 text-right text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+          {locked}
+        </span>
+      ) : canManage && (
         <>
           <button type="button" aria-label={`Editar ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 dark:border-carbon-700" onClick={() => openForm(row)}>
             <Pencil size={15} />
@@ -338,7 +357,8 @@ export function SimpleCrud({
         </>
       )}
     </div>
-  );
+    );
+  };
 
   const renderTable = (list: Rec[], discreet = false) => (
     <div className={`${cardCls} overflow-x-auto`}>
@@ -473,26 +493,36 @@ export function SimpleCrud({
         </div>
       </Modal>
 
-      <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir registro?">
-        <p className="text-sm text-neutral-600 dark:text-neutral-300">
-          Remove o registro. Com histórico, prefira arquivar.
-        </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
-          <button
-            type="button"
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
-            onClick={async () => {
-              if (confirmDelete && await removeRecord(collection, confirmDelete.id)) {
-                toast('Registro excluído.');
-              }
-              setConfirmDelete(null);
-            }}
-          >
-            Excluir
-          </button>
-        </div>
-      </Modal>
+      <ConfirmDeleteModal
+        open={confirmDelete !== null}
+        title="Excluir registro?"
+        body={confirmDelete ? (() => {
+          const name = recordDisplayName(
+            confirmDelete, columns[0]?.key);
+          const cascade: Partial<Record<Collection, string>> = {
+            documents: ' Versões, associações CAD e o trecho indexado dele no CalangoGPT apagam junto.',
+            competitions: ' O checklist da competição apaga junto; lembretes ligados ficam, desvinculados.',
+            recruitment_processes: ' Os candidatos do processo apagam junto.',
+            financial_transactions: ' O vínculo com compra, se houver, sai junto.',
+          };
+          return (
+            <p>
+              {name
+                ? <>Exclui <strong>{name}</strong> de forma definitiva.</>
+                : 'Exclui este registro de forma definitiva.'}
+              {cascade[collection] ?? ''}
+              {' '}Com histórico, prefira arquivar. Não há desfazer.
+            </p>
+          );
+        })() : null}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={async () => {
+          if (!confirmDelete) return false;
+          const ok = await removeRecord(collection, confirmDelete.id);
+          if (ok) toast('Registro excluído.');
+          return ok;
+        }}
+      />
     </div>
   );
 }

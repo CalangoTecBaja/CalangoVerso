@@ -7,8 +7,8 @@
 // revelar exige finalidade e grava log de auditoria (sem o valor).
 
 import {
-  ArrowLeft, CreditCard, Download, Eye, Pencil, RefreshCw, ShieldCheck,
-  Siren,
+  ArrowLeft, CreditCard, Download, Eye, Pencil, Plus, RefreshCw, ShieldCheck,
+  Siren, Star, Trash2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,12 +17,15 @@ import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
   COMPLETENESS_LABELS, SENSITIVE_ACTION_LABELS, SENSITIVE_CATEGORY_LABELS,
   SITUATION_LABELS, allergyLabel, bloodTypeLabel, canAccessCategory,
-  displayName, entryLabel, formatCpf, formatPhoneBR, isLeadership, maskCpf,
-  maskRg, primaryRole,
+  displayName, entryLabel, formatCpf, formatPhoneBR, isLeadership,
+  isValidPhoneBR, maskCpf, maskRg, normalizePhoneBR, phoneInputMask,
+  primaryRole,
 } from '@/lib/members';
 import { can, memberPermissions } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
-import { ROLE_LABELS, type Member } from '@/lib/types';
+import {
+  ROLE_LABELS, type Member, type MemberEmergencyContact,
+} from '@/lib/types';
 import {
   btnGhost, btnPrimary, cardCls, Field, inputCls, Modal,
   RestrictedNotice,
@@ -46,18 +49,46 @@ const TABS: { slug: ProfileTab; label: string }[] = [
   { slug: 'configuracoes', label: 'Configurações' },
 ];
 
+// Completude só do essencial operacional. CPF e RG nunca entram aqui,
+// mesmo se uma versão antiga do cálculo ainda os listar.
+const ESSENTIAL_PENDING = [
+  'Telefone de contato', 'Contato de emergência', 'Cargo', 'Subsistema',
+  'Ingresso na equipe',
+] as const;
+
+// Etapa do formulário por pendência: 0 Você, 3 Emergência, 4 Equipe.
+function pendingStep(field: string | undefined): number {
+  if (field === 'Telefone de contato') return 0;
+  if (field === 'Contato de emergência') return 3;
+  return 4;
+}
+
+interface ContactDraft {
+  id?: string;
+  name: string;
+  phone: string;
+  relationship: string;
+  is_primary: boolean;
+}
+
 export function MembroPerfilModule({ id, voltar }: {
   id: string;
   voltar: string | null;
 }) {
   const {
-    data, currentUser, addRecord, logSensitiveAccess,
-    loadSensitiveCollections, toast,
+    data, currentUser, addRecord, updateRecord, removeRecord,
+    logSensitiveAccess, loadSensitiveCollections, toast,
   } = useHub();
   const derived = useMemberDerived();
   const names = useNames();
   const [tab, setTab] = useState<ProfileTab>('visao-geral');
   const [editing, setEditing] = useState(false);
+  const [editingStep, setEditingStep] = useState(0);
+  const [contactDraft, setContactDraft] = useState<ContactDraft | null>(null);
+  const [contactError, setContactError] = useState('');
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactToRemove, setContactToRemove] =
+    useState<MemberEmergencyContact | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -75,6 +106,21 @@ export function MembroPerfilModule({ id, voltar }: {
     canAccessCategory(perms, category, isSelf, 'view');
   const canEmergency = can(currentUser, 'members.view_health_data')
     && can(currentUser, 'members.view_emergency_contacts');
+  const canEditEmergency = canAccessCategory(perms, 'emergencia', isSelf, 'edit');
+
+  // Aba restrita sem acesso não aparece. Nada de aba só para negar acesso.
+  const visibleTabs = TABS.filter((t) => {
+    if (t.slug === 'dados-pessoais') return canView('dados_pessoais');
+    if (t.slug === 'saude') return canView('saude');
+    if (t.slug === 'emergencia') return canView('emergencia');
+    return true;
+  });
+  const effectiveTab: ProfileTab = visibleTabs.some((t) => t.slug === tab)
+    ? tab : 'visao-geral';
+
+  useEffect(() => {
+    if (effectiveTab !== tab) setTab('visao-geral');
+  }, [effectiveTab, tab]);
 
   const personal = member ? derived.personalOf(member) : undefined;
   const health = member ? derived.healthOf(member) : undefined;
@@ -84,41 +130,44 @@ export function MembroPerfilModule({ id, voltar }: {
   // Sensível sob demanda (0018): abrir a aba busca só aquela categoria
   // daquele membro; para terceiro, a store grava o log de consulta
   // ANTES de revelar (uma vez por aba nesta visita). A carga inicial
-  // traz só a própria linha — perfil de terceiro não vem no login.
+  // traz só a própria linha. Perfil de terceiro não vem no login.
   useEffect(() => {
     if (!member) return;
-    const category = tab === 'dados-pessoais' ? 'dados_pessoais'
-      : tab === 'saude' ? 'saude'
-        : tab === 'emergencia' ? 'emergencia' : null;
-    if (!category || !canView(category) || loggedTabs.current.has(tab)) return;
-    loggedTabs.current.add(tab);
+    const category = effectiveTab === 'dados-pessoais' ? 'dados_pessoais'
+      : effectiveTab === 'saude' ? 'saude'
+        : effectiveTab === 'emergencia' ? 'emergencia' : null;
+    if (!category || !canView(category)
+      || loggedTabs.current.has(effectiveTab)) return;
+    loggedTabs.current.add(effectiveTab);
     void loadSensitiveCollections({
       targetMemberId: member.id, categories: [category],
     }).then((ok) => {
-      if (!ok) loggedTabs.current.delete(tab); // permite tentar de novo
+      if (!ok) loggedTabs.current.delete(effectiveTab); // permite tentar de novo
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, member?.id]);
+  }, [effectiveTab, member?.id]);
 
   // Logs de acesso também são preguiçosos: só na aba Histórico, para a
   // própria pessoa ou quem tem members.view_access_logs.
   useEffect(() => {
-    if (!member || tab !== 'historico') return;
+    if (!member || effectiveTab !== 'historico') return;
     if (!isSelf && !can(currentUser, 'members.view_access_logs')) return;
     void loadSensitiveCollections({
       targetMemberId: member.id, categories: [], includeAccessLogs: true,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, member?.id]);
+  }, [effectiveTab, member?.id]);
 
-  // Formulário de edição lê os valores atuais das coleções: carrega o
-  // alvo (com log de consulta por categoria) antes de abrir, senão o
-  // formulário abriria vazio e salvaria por cima do cadastro real.
-  const openEditing = async () => {
-    if (!member) return;
-    if (await loadSensitiveCollections({ targetMemberId: member.id })) {
-      setEditing(true);
-    }
+  // Editar abre direto, sem buscar categoria sensível e sem auditar
+  // consulta de terceiro só para corrigir dado institucional.
+  // derived.personalOf/healthOf/emergencyOf leem só o que já está em
+  // memória: a carga inicial traz a própria linha, e categoria de
+  // terceiro só entra ao abrir a aba dela (com finalidade e auditoria).
+  // Contrato com o formulário: categoria sensível só é gravada se foi
+  // carregada ou editada na sessão. Abrir sem carregar não apaga nada.
+  const openEditing = (step = 0) => {
+    setEditingStep(step);
+    setEditing(true);
   };
 
   const projects = useMemo(() => {
@@ -159,6 +208,105 @@ export function MembroPerfilModule({ id, voltar }: {
 
   const primary = member.primary_subsystem_id ?? member.subsystem_ids[0];
   const backHref = voltar ? `/equipe?${voltar}` : '/equipe?aba=membros';
+
+  const essentialPending = (detail?.pending_fields ?? [])
+    .filter((f) => (ESSENTIAL_PENDING as readonly string[]).includes(f));
+
+  const sortedContacts = [...emergencyContacts]
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+      || a.sort_order - b.sort_order);
+
+  // Principal único: desmarca o anterior antes de marcar o novo.
+  // Escrita sensível segue auditada pelo trigger no banco.
+  const demoteOtherPrimaries = async (keepId?: string) => {
+    for (const other of sortedContacts) {
+      if (other.is_primary && other.id !== keepId) {
+        const ok = await updateRecord('member_emergency_contacts', other.id,
+          { is_primary: false });
+        if (!ok) return false;
+      }
+    }
+    return true;
+  };
+
+  const saveContact = async () => {
+    if (!contactDraft || contactSaving) return;
+    const name = contactDraft.name.trim();
+    const relationship = contactDraft.relationship.trim();
+    if (!name) { setContactError('Informe o nome do contato.'); return; }
+    if (!relationship) { setContactError('Informe o vínculo.'); return; }
+    if (!isValidPhoneBR(contactDraft.phone)) {
+      setContactError('Telefone inválido. Use DDD e número.');
+      return;
+    }
+    const phone = normalizePhoneBR(contactDraft.phone) ?? contactDraft.phone;
+    const isPrimary = contactDraft.is_primary || sortedContacts.length === 0
+      || (sortedContacts.length === 1 && sortedContacts[0].id === contactDraft.id);
+    setContactSaving(true);
+    try {
+      if (isPrimary && !(await demoteOtherPrimaries(contactDraft.id))) return;
+      const payload = { name, phone, relationship, is_primary: isPrimary };
+      const ok = contactDraft.id
+        ? await updateRecord('member_emergency_contacts', contactDraft.id, payload)
+        : await addRecord('member_emergency_contacts', {
+          ...payload, member_id: member.id,
+          sort_order: sortedContacts.reduce(
+            (max, c) => Math.max(max, c.sort_order), -1) + 1,
+        });
+      if (ok) {
+        // Desmarcou o principal: o próximo da lista assume.
+        const wasPrimary = sortedContacts.some(
+          (c) => c.id === contactDraft.id && c.is_primary);
+        if (wasPrimary && !isPrimary) {
+          const next = sortedContacts.find((c) => c.id !== contactDraft.id);
+          if (next) {
+            await updateRecord('member_emergency_contacts', next.id,
+              { is_primary: true });
+          }
+        }
+        toast(contactDraft.id ? 'Contato atualizado.' : 'Contato adicionado.');
+        setContactDraft(null);
+        setContactError('');
+      }
+    } finally {
+      setContactSaving(false);
+    }
+  };
+
+  const makePrimary = async (contact: MemberEmergencyContact) => {
+    if (contactSaving || contact.is_primary) return;
+    setContactSaving(true);
+    try {
+      if (!(await demoteOtherPrimaries(contact.id))) return;
+      const ok = await updateRecord('member_emergency_contacts', contact.id,
+        { is_primary: true });
+      if (ok) toast(`${contact.name} agora é o contato principal.`);
+    } finally {
+      setContactSaving(false);
+    }
+  };
+
+  const removeContact = async () => {
+    if (!contactToRemove || contactSaving) return;
+    const removed = contactToRemove;
+    setContactSaving(true);
+    try {
+      const ok = await removeRecord('member_emergency_contacts', removed.id);
+      if (!ok) return;
+      // Sem principal, o próximo da lista assume.
+      if (removed.is_primary) {
+        const next = sortedContacts.find((c) => c.id !== removed.id);
+        if (next) {
+          await updateRecord('member_emergency_contacts', next.id,
+            { is_primary: true });
+        }
+      }
+      toast('Contato removido.');
+      setContactToRemove(null);
+    } finally {
+      setContactSaving(false);
+    }
+  };
 
   const requestUpdate = async () => {
     const ok = await addRecord('member_data_requests', {
@@ -251,7 +399,7 @@ export function MembroPerfilModule({ id, voltar }: {
           <div className="flex flex-wrap gap-2">
             {(canManage || isSelf) && (
               <button type="button" className={btnPrimary}
-                onClick={() => void openEditing()}>
+                onClick={() => openEditing()}>
                 <Pencil size={15} /> {isSelf && !canManage ? 'Meu cadastro' : 'Editar'}
               </button>
             )}
@@ -280,26 +428,36 @@ export function MembroPerfilModule({ id, voltar }: {
         </div>
       </div>
 
-      {isSelf && detail && detail.status !== 'completo' && (
-        <div className="mb-4 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm">
-          <p className="font-bold">
-            Seu cadastro está {COMPLETENESS_LABELS[detail.status].toLowerCase()} ({detail.percent}%)
-          </p>
-          <p className="text-neutral-600 dark:text-neutral-300">
-            Pendente: {detail.pending_fields.join(', ') || 'revisar dados'}.
-            {detail.last_updated_at
-              && ` Última atualização em ${fmtDate(detail.last_updated_at)}.`}
-          </p>
+      {isSelf && detail && essentialPending.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">
+              Essencial do cadastro: {detail.percent}%
+            </p>
+            <p className="text-neutral-600 dark:text-neutral-300">
+              Falta: {essentialPending.join(', ')}.
+            </p>
+          </div>
+          <button type="button" className={`${btnPrimary} min-h-11`}
+            onClick={() => openEditing(pendingStep(essentialPending[0]))}>
+            Completar agora
+          </button>
         </div>
+      )}
+      {!isSelf && canManage && detail && (
+        <p className="mb-4 text-xs text-neutral-600 dark:text-neutral-400">
+          Essencial do cadastro: {detail.percent}%
+          {' · '}{COMPLETENESS_LABELS[detail.status]}.
+        </p>
       )}
 
       {/* Abas */}
       <div className="mb-4 flex gap-1 overflow-x-auto border-b border-neutral-200 dark:border-carbon-700"
         role="tablist" aria-label="Seções do perfil">
-        {TABS.map((t) => (
-          <button key={t.slug} type="button" role="tab" aria-selected={tab === t.slug}
+        {visibleTabs.map((t) => (
+          <button key={t.slug} type="button" role="tab" aria-selected={effectiveTab === t.slug}
             onClick={() => setTab(t.slug)}
-            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm font-bold ${tab === t.slug
+            className={`min-h-11 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-bold ${effectiveTab === t.slug
               ? 'border-calango text-neutral-900 dark:text-neutral-50'
               : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}>
             {t.label}
@@ -307,7 +465,7 @@ export function MembroPerfilModule({ id, voltar }: {
         ))}
       </div>
 
-      {tab === 'visao-geral' && (
+      {effectiveTab === 'visao-geral' && (
         <div>
           <IndicatorStrip label="Resumo na equipe" items={[
             {
@@ -324,11 +482,6 @@ export function MembroPerfilModule({ id, voltar }: {
               label: 'Subsistemas', value: member.subsystem_ids.length,
               hint: primary ? `Principal: ${names.subsystem(primary)}` : undefined,
             },
-            ...((canManage || isSelf) && detail ? [{
-              label: 'Completude do cadastro', value: `${detail.percent}%`,
-              hint: COMPLETENESS_LABELS[detail.status],
-              tone: detail.status === 'completo' ? 'green' as const : 'yellow' as const,
-            }] : []),
           ]} />
           <div className="grid gap-4 lg:grid-cols-2">
             <SectionBlock title="Na equipe">
@@ -344,8 +497,6 @@ export function MembroPerfilModule({ id, voltar }: {
                   data.seasons.find((season) => season.id === member.entry_season_id)?.name ?? 'Não informada')}
                 {infoRow('Curso', member.course ?? 'Não informado')}
                 {infoRow('Competências', (member.skills ?? []).join(', ') || 'Não informadas')}
-                {(canManage || isSelf) && detail && infoRow('Completude do cadastro',
-                  `${COMPLETENESS_LABELS[detail.status]} · ${detail.percent}%`)}
               </dl>
             </SectionBlock>
             <SectionBlock title="Projetos e tarefas">
@@ -375,8 +526,7 @@ export function MembroPerfilModule({ id, voltar }: {
         </div>
       )}
 
-      {tab === 'dados-pessoais' && (
-        canView('dados_pessoais') ? (
+      {effectiveTab === 'dados-pessoais' && (
           <section className={`${cardCls} max-w-2xl p-4`} aria-label="Dados pessoais">
             <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Dados pessoais
@@ -429,13 +579,9 @@ export function MembroPerfilModule({ id, voltar }: {
               {infoRow('Última atualização', fmtDate(personal?.updated_at))}
             </dl>
           </section>
-        ) : (
-          <RestrictedNotice what="ver dados pessoais (documentos/contato) desta pessoa" />
-        )
       )}
 
-      {tab === 'saude' && (
-        canView('saude') ? (
+      {effectiveTab === 'saude' && (
           <section className={`${cardCls} max-w-2xl p-4`} aria-label="Saúde">
             <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
               Saúde
@@ -455,47 +601,91 @@ export function MembroPerfilModule({ id, voltar }: {
               </p>
             )}
           </section>
-        ) : (
-          <RestrictedNotice what="ver dados de saúde desta pessoa" />
-        )
       )}
 
-      {tab === 'emergencia' && (
-        canView('emergencia') ? (
+      {effectiveTab === 'emergencia' && (
           <section className={`${cardCls} max-w-2xl p-4`} aria-label="Contatos de emergência">
-            <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
-              Contatos de emergência
-            </h2>
-            {emergencyContacts.length === 0 ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
+                Contatos de emergência
+              </h2>
+              {canEditEmergency && (
+                <button type="button" className={`${btnPrimary} min-h-11`}
+                  onClick={() => {
+                    setContactError('');
+                    setContactDraft({
+                      name: '', phone: '', relationship: '',
+                      is_primary: sortedContacts.length === 0,
+                    });
+                  }}>
+                  <Plus size={15} /> Adicionar contato
+                </button>
+              )}
+            </div>
+            {!canEditEmergency && (
+              <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
+                Somente leitura para o seu acesso.
+              </p>
+            )}
+            {sortedContacts.length === 0 ? (
               <CompactEmpty title="Nenhum contato de emergência cadastrado" />
             ) : (
-              [...emergencyContacts]
-                .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
-                  || a.sort_order - b.sort_order)
-                .map((contact) => (
-                  <div key={contact.id}
-                    className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 py-3 last:border-0 dark:border-carbon-800">
-                    <div>
-                      <p className="font-bold">
-                        {contact.name}
-                        {contact.is_primary && <Pill tone="yellow">principal</Pill>}
-                      </p>
-                      <p className="text-sm text-neutral-600 dark:text-neutral-400">{contact.relationship}</p>
+              <ul>
+                {sortedContacts.map((contact) => (
+                  <li key={contact.id}
+                    className="border-b border-neutral-100 py-3 last:border-0 dark:border-carbon-800">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <div className="min-w-0">
+                        <p className="flex flex-wrap items-center gap-2 font-bold">
+                          <span className="break-words">{contact.name}</span>
+                          {contact.is_primary && <Pill tone="yellow">principal</Pill>}
+                        </p>
+                        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                          {contact.relationship}
+                        </p>
+                      </div>
+                      <a href={`tel:${contact.phone}`}
+                        className="inline-flex min-h-11 items-center break-all font-display text-xl font-bold text-yellow-800 underline dark:text-calango sm:text-2xl">
+                        {formatPhoneBR(contact.phone)}
+                      </a>
                     </div>
-                    <a href={`tel:${contact.phone}`}
-                      className="font-display text-2xl font-bold text-yellow-800 underline dark:text-calango">
-                      {formatPhoneBR(contact.phone)}
-                    </a>
-                  </div>
-                ))
+                    {canEditEmergency && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <button type="button" disabled={contactSaving}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-bold text-yellow-800 hover:underline disabled:opacity-50 dark:text-calango"
+                          onClick={() => {
+                            setContactError('');
+                            setContactDraft({
+                              id: contact.id, name: contact.name,
+                              phone: phoneInputMask(contact.phone),
+                              relationship: contact.relationship,
+                              is_primary: contact.is_primary,
+                            });
+                          }}>
+                          <Pencil size={14} /> Editar
+                        </button>
+                        {!contact.is_primary && (
+                          <button type="button" disabled={contactSaving}
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-bold text-yellow-800 hover:underline disabled:opacity-50 dark:text-calango"
+                            onClick={() => void makePrimary(contact)}>
+                            <Star size={14} /> Marcar principal
+                          </button>
+                        )}
+                        <button type="button" disabled={contactSaving}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-bold text-red-600 hover:underline disabled:opacity-50 dark:text-red-300"
+                          onClick={() => setContactToRemove(contact)}>
+                          <Trash2 size={14} /> Remover
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
-        ) : (
-          <RestrictedNotice what="ver contatos de emergência desta pessoa" />
-        )
       )}
 
-      {tab === 'historico' && (
+      {effectiveTab === 'historico' && (
         <section className={`${cardCls} max-w-3xl p-4`} aria-label="Histórico">
           <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
             Histórico na equipe
@@ -543,7 +733,7 @@ export function MembroPerfilModule({ id, voltar }: {
         </section>
       )}
 
-      {tab === 'configuracoes' && (
+      {effectiveTab === 'configuracoes' && (
         <div className="grid max-w-3xl gap-4">
           <section className={`${cardCls} p-4`} aria-label="Configurações do cadastro">
             <h2 className="mb-3 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
@@ -552,13 +742,11 @@ export function MembroPerfilModule({ id, voltar }: {
             <dl>
               {infoRow('Última atualização do cadastro',
                 fmtDate(detail?.last_updated_at ?? member.updated_at))}
-              {detail && (canManage || isSelf) && infoRow('Completude',
-                `${COMPLETENESS_LABELS[detail.status]} · ${detail.percent}%`)}
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               {(canManage || isSelf) && (
                 <button type="button" className={btnPrimary}
-                  onClick={() => void openEditing()}>
+                  onClick={() => openEditing()}>
                   <Pencil size={15} /> Editar cadastro
                 </button>
               )}
@@ -629,7 +817,8 @@ export function MembroPerfilModule({ id, voltar }: {
       )}
 
       {editing && (
-        <MemberFormModal member={member} onClose={() => setEditing(false)} />
+        <MemberFormModal member={member} initialStep={editingStep}
+          onClose={() => setEditing(false)} />
       )}
       {cardOpen && (
         <CarteirinhaModal member={member} onClose={() => setCardOpen(false)} />
@@ -640,6 +829,76 @@ export function MembroPerfilModule({ id, voltar }: {
       {exportOpen && (
         <ExportMembersModal scope="ficha" memberId={member.id}
           onClose={() => setExportOpen(false)} />
+      )}
+      {contactDraft && (
+        <Modal open onClose={() => setContactDraft(null)}
+          title={contactDraft.id ? 'Editar contato de emergência' : 'Adicionar contato de emergência'}>
+          <div className="space-y-3 text-sm">
+            <Field label="Nome *">
+              <input className={`${inputCls} min-h-11`} value={contactDraft.name}
+                autoComplete="off"
+                onChange={(e) => setContactDraft({ ...contactDraft, name: e.target.value })} />
+            </Field>
+            <Field label="Vínculo *">
+              <input className={`${inputCls} min-h-11`} value={contactDraft.relationship}
+                placeholder="Ex.: mãe, pai, cônjuge" autoComplete="off"
+                onChange={(e) => setContactDraft({ ...contactDraft, relationship: e.target.value })} />
+            </Field>
+            <Field label="Telefone *">
+              <input className={`${inputCls} min-h-11`} value={contactDraft.phone}
+                inputMode="tel" autoComplete="off" placeholder="(71) 90000-0000"
+                onChange={(e) => setContactDraft({
+                  ...contactDraft, phone: phoneInputMask(e.target.value),
+                })} />
+            </Field>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 font-medium">
+              <input type="checkbox" className="h-5 w-5 shrink-0"
+                checked={contactDraft.is_primary}
+                disabled={sortedContacts.length === 0
+                  || (sortedContacts.length === 1
+                    && sortedContacts[0].id === contactDraft.id)}
+                onChange={(e) => setContactDraft({
+                  ...contactDraft, is_primary: e.target.checked,
+                })} />
+              Contato principal
+            </label>
+            {contactError && (
+              <p role="alert" className="font-bold text-red-600 dark:text-red-300">
+                {contactError}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={`${btnGhost} min-h-11`}
+                onClick={() => setContactDraft(null)}>Cancelar</button>
+              <button type="button" className={`${btnPrimary} min-h-11`}
+                disabled={contactSaving}
+                onClick={() => void saveContact()}>
+                {contactSaving ? 'Salvando...' : 'Salvar contato'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {contactToRemove && (
+        <Modal open onClose={() => setContactToRemove(null)}
+          title="Remover contato de emergência">
+          <div className="space-y-3 text-sm">
+            <p>
+              Remover <strong>{contactToRemove.name}</strong> ({formatPhoneBR(contactToRemove.phone)})?
+              {contactToRemove.is_primary && sortedContacts.length > 1
+                && ' O próximo contato vira o principal.'}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={`${btnGhost} min-h-11`}
+                onClick={() => setContactToRemove(null)}>Cancelar</button>
+              <button type="button" disabled={contactSaving}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                onClick={() => void removeContact()}>
+                <Trash2 size={15} /> Remover
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
       {reveal && (
         <Modal open onClose={() => setReveal(null)}
