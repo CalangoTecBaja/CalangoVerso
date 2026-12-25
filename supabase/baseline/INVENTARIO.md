@@ -1,12 +1,12 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 23 (0001_core.sql … 0024_calangogpt_base_conhecimento.sql)
+Migrations: 24 (0001_core.sql … 0025_excluir_item_estoque.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
 | tabelas | 78 | 78 | idêntico |
 | policies | 149 | 149 | idêntico |
-| funcoes | 71 | 71 | idêntico |
+| funcoes | 72 | 72 | idêntico |
 | triggers | 48 | 48 | idêntico |
 | indices | 76 | 76 | idêntico |
 | rls | 81 | 81 | idêntico |

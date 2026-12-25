@@ -59,7 +59,8 @@
     "test:abas": "node scripts/test-abas.mjs",
     "test:integracao": "node scripts/test-integracao.mjs",
     "test:cali-transparencia": "node scripts/test-cali-transparencia.mjs",
-    "test:performance": "node scripts/test-performance.mjs"
+    "test:performance": "node scripts/test-performance.mjs",
+    "test:estoque-excluir": "node scripts/test-estoque-excluir.mjs"
   },
   "version": "0.1.0"
 }

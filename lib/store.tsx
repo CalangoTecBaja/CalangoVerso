@@ -13,6 +13,7 @@ import {
 // memória é a regra pura de lib/cali-guard.ts; o seed demo entra por
 // import dinâmico, só no modo demonstração e só quando precisa nascer.
 import { canApproveAiMemory } from './cali-guard';
+import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { can, memberPermissions } from './permissions';
 import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
@@ -176,6 +177,11 @@ interface HubContextValue {
   updateRecord: <C extends Collection>(collection: C, id: string, patch: Partial<HubData[C][number]>) => Promise<boolean>;
   removeRecord: (collection: Collection, id: string) => Promise<boolean>;
   inventoryMove: (itemId: string, type: InventoryMoveType, quantity: number, reason?: string) => Promise<{ ok: boolean; message: string }>;
+  /** Exclui item + movimentações/reservas/recebimentos ligados (0025).
+   *  Supabase: RPC transacional delete_inventory_item (inventory.manage
+   *  conferida no servidor, auditoria gravada). Demo: espelho local,
+   *  incluindo o estado do fluxo operacional em localStorage. */
+  deleteInventoryItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
   adoptIdea: (ideaId: string, adopterName: string, adopterRole: RicRole) => Promise<boolean>;
   assignRoles: (memberId: string, roles: RoleSlug[], subsystemIds: string[], primarySubsystemId?: string | null) => Promise<boolean>;
   /** Auditoria de acesso sensível (consulta/revelação/exportação/emergência):
@@ -1154,6 +1160,68 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return { ok: true, message: 'Movimentação registrada.' };
   }, [mode, applyData, loadSupabase]);
 
+  // ---- estoque: excluir item (0025) ---------------------------------------
+  const deleteInventoryItem = useCallback(async (
+    itemId: string,
+  ): Promise<{ ok: boolean; message: string }> => {
+    const item = dataRef.current.inventory_items.find((i) => i.id === itemId);
+    if (!item) return { ok: false, message: 'Item não encontrado (pode já ter sido excluído).' };
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('delete_inventory_item', { p_item_id: itemId });
+      if (error) {
+        return {
+          ok: false,
+          message: isMissingDeleteRpc(error)
+            ? MISSING_0025_MESSAGE
+            : `Não foi possível excluir: ${error.message}`,
+        };
+      }
+      await loadSupabase();
+      return { ok: true, message: `Item "${item.name}" excluído com seu histórico.` };
+    }
+    // Demo: espelho das FKs — movimentações somem, compras desvinculam,
+    // relações/posições do mapa somem (trigger da 0010 no banco).
+    const next: HubData = {
+      ...dataRef.current,
+      inventory_items: dataRef.current.inventory_items.filter((i) => i.id !== itemId),
+      inventory_transactions: dataRef.current.inventory_transactions
+        .filter((tx) => tx.item_id !== itemId),
+      purchase_requests: dataRef.current.purchase_requests.map((p) =>
+        (p.inventory_item_id === itemId ? { ...p, inventory_item_id: null } : p)),
+      entity_relationships: dataRef.current.entity_relationships.filter((r) =>
+        !(r.source_type === 'item_estoque' && r.source_id === itemId)
+        && !(r.target_type === 'item_estoque' && r.target_id === itemId)),
+      graph_node_positions: dataRef.current.graph_node_positions.filter((pos) =>
+        !(pos.entity_type === 'item_estoque' && pos.entity_id === itemId)),
+    };
+    applyData(next);
+    // Fluxo operacional demo vive em localStorage próprio (painel da
+    // 0020): reservas/recebimentos do item somem, necessidades e eventos
+    // desvinculam — mesmo efeito das FKs no banco.
+    try {
+      const raw = localStorage.getItem('calangoverso-integracao-demo-v1');
+      if (raw) {
+        const ops = JSON.parse(raw) as {
+          needs?: Array<Record<string, unknown>>;
+          reservations?: Array<Record<string, unknown>>;
+          receipts?: Array<Record<string, unknown>>;
+          events?: Array<Record<string, unknown>>;
+        };
+        localStorage.setItem('calangoverso-integracao-demo-v1', JSON.stringify({
+          ...ops,
+          needs: (ops.needs ?? []).map((n) =>
+            (n.inventory_item_id === itemId ? { ...n, inventory_item_id: null } : n)),
+          reservations: (ops.reservations ?? []).filter((r) => r.item_id !== itemId),
+          receipts: (ops.receipts ?? []).filter((r) => r.item_id !== itemId),
+          events: (ops.events ?? []).map((e) =>
+            (e.item_id === itemId ? { ...e, item_id: null } : e)),
+        }));
+      }
+    } catch { /* estado demo do fluxo segue como está */ }
+    return { ok: true, message: `Item "${item.name}" excluído com seu histórico.` };
+  }, [mode, applyData, loadSupabase]);
+
   // ---- adoção de ideia do RIC ------------------------------------------------
   // Registra adotante (nome + cargo + data) e move para “Desenvolvimento”.
   // Demo: patch local (lib/ric.ts). Supabase: RPC adopt_idea (migration
@@ -1486,7 +1554,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     selectedSeasonId, selectedPrototypeId,
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
-    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, adoptIdea, assignRoles,
+    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles,
     logSensitiveAccess, loadSensitiveCollections,
     toast, refresh: loadSupabase,
     loadedCollections, ensureCollections,

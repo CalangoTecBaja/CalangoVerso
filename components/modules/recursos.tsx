@@ -1,8 +1,12 @@
 'use client';
 
 import { Download, History, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fmtDateTime, fmtMoney } from '@/lib/format';
+import {
+  inventoryDeleteSummary, type InventoryDeleteCounts,
+} from '@/lib/inventory-delete';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import { purchaseGroups } from '@/lib/schedule';
@@ -23,7 +27,10 @@ const MOVE_LABELS: Record<InventoryMoveType, string> = {
 };
 
 export function EstoqueModule() {
-  const { data, currentUser, addRecord, updateRecord, inventoryMove, toast } = useHub();
+  const {
+    mode, data, currentUser, addRecord, updateRecord, inventoryMove,
+    deleteInventoryItem, toast,
+  } = useHub();
   const names = useNames();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
@@ -34,6 +41,9 @@ export function EstoqueModule() {
   const [editing, setEditing] = useState<InventoryItem | null>(null);
   const [moveItem, setMoveItem] = useState<InventoryItem | null>(null);
   const [historyItem, setHistoryItem] = useState<InventoryItem | null>(null);
+  const [deleteItem, setDeleteItem] = useState<InventoryItem | null>(null);
+  const [deleteCounts, setDeleteCounts] = useState<InventoryDeleteCounts | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [moveForm, setMoveForm] = useState({ type: 'retirada' as InventoryMoveType, quantity: '1', reason: '' });
   const [itemForm, setItemForm] = useState({
     name: '', sku: '', category: 'Outros', unit: 'un', quantity: '0',
@@ -150,6 +160,62 @@ export function EstoqueModule() {
   const history = historyItem
     ? data.inventory_transactions.filter((tx) => tx.item_id === historyItem.id)
     : [];
+
+  // Contagens reais para a confirmação de exclusão (0025): movimentações
+  // vêm do store; reservas/recebimentos do fluxo (0020) são contados na
+  // abertura do modal. Falha de contagem vira "indisponível", nunca zero
+  // inventado — a RPC apaga tudo de qualquer forma, em transação.
+  useEffect(() => {
+    if (!deleteItem) { setDeleteCounts(null); return; }
+    const transactions = data.inventory_transactions
+      .filter((tx) => tx.item_id === deleteItem.id).length;
+    setDeleteCounts({ transactions, reservations: null, receipts: null });
+    let cancelled = false;
+    void (async () => {
+      if (mode === 'demo') {
+        try {
+          const raw = localStorage.getItem('calangoverso-integracao-demo-v1');
+          const ops = raw ? JSON.parse(raw) as {
+            reservations?: Array<{ item_id?: string }>;
+            receipts?: Array<{ item_id?: string }>;
+          } : {};
+          if (!cancelled) {
+            setDeleteCounts({
+              transactions,
+              reservations: (ops.reservations ?? []).filter((r) => r.item_id === deleteItem.id).length,
+              receipts: (ops.receipts ?? []).filter((r) => r.item_id === deleteItem.id).length,
+            });
+          }
+        } catch { /* contagem segue indisponível */ }
+        return;
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const [reservations, receipts] = await Promise.all([
+        supabase.from('inventory_reservations')
+          .select('id', { count: 'exact', head: true }).eq('item_id', deleteItem.id),
+        supabase.from('purchase_receipts')
+          .select('id', { count: 'exact', head: true }).eq('item_id', deleteItem.id),
+      ]);
+      if (!cancelled) {
+        setDeleteCounts({
+          transactions,
+          reservations: reservations.error ? null : (reservations.count ?? null),
+          receipts: receipts.error ? null : (receipts.count ?? null),
+        });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [deleteItem, data.inventory_transactions, mode]);
+
+  const submitDelete = async () => {
+    if (!deleteItem || deleting) return;
+    setDeleting(true);
+    const result = await deleteInventoryItem(deleteItem.id);
+    setDeleting(false);
+    toast(result.message, result.ok ? 'ok' : 'erro');
+    if (result.ok) setDeleteItem(null);
+  };
 
   return (
     <div>
@@ -286,6 +352,13 @@ export function EstoqueModule() {
                       Editar
                     </button>
                   )}
+                  {canManage && (
+                    <button type="button" aria-label={`Excluir ${item.name}`}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-red-300 px-2.5 py-1.5 text-sm font-semibold text-red-600 dark:border-red-900 dark:text-red-400"
+                      onClick={() => setDeleteItem(item)}>
+                      <Trash2 size={15} /> Excluir
+                    </button>
+                  )}
                   <ViewInMapLink type="item_estoque" id={item.id} compact />
                 </div>
               </li>
@@ -339,6 +412,13 @@ export function EstoqueModule() {
                           <button type="button" className="inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm dark:border-carbon-700"
                             onClick={() => openEditItem(item)}>
                             Editar
+                          </button>
+                        )}
+                        {canManage && (
+                          <button type="button" aria-label={`Excluir ${item.name}`}
+                            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-red-300 px-2.5 py-1.5 text-sm font-semibold text-red-600 dark:border-red-900 dark:text-red-400"
+                            onClick={() => setDeleteItem(item)}>
+                            <Trash2 size={15} /> Excluir
                           </button>
                         )}
                       </div>
@@ -453,6 +533,43 @@ export function EstoqueModule() {
               </li>
             ))}
           </ul>
+        )}
+      </Modal>
+
+      <Modal open={deleteItem !== null} onClose={() => { if (!deleting) setDeleteItem(null); }}
+        title="Excluir item do estoque?">
+        {deleteItem && (
+          <div className="space-y-3">
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              Excluir <strong className="break-words">{deleteItem.name}</strong>
+              {deleteItem.sku ? <> ({deleteItem.sku})</> : null} — saldo atual{' '}
+              <strong>{deleteItem.quantity} {deleteItem.unit}</strong>, em {deleteItem.location}.
+            </p>
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              Serão apagados junto, sem volta:
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-neutral-600 dark:text-neutral-300">
+              {(deleteCounts
+                ? inventoryDeleteSummary(deleteCounts)
+                : ['contando movimentações, reservas e recebimentos ligados…']
+              ).map((line) => <li key={line}>{line}</li>)}
+            </ul>
+            <p className="text-xs text-neutral-400">
+              Necessidades e compras ligadas sobrevivem desvinculadas; a exclusão
+              fica registrada na auditoria com quem excluiu.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" className={btnGhost} disabled={deleting}
+                onClick={() => setDeleteItem(null)}>
+                Cancelar
+              </button>
+              <button type="button" disabled={deleting}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-500 disabled:opacity-60"
+                onClick={() => void submitDelete()}>
+                <Trash2 size={15} /> {deleting ? 'Excluindo…' : 'Excluir item'}
+              </button>
+            </div>
+          </div>
         )}
       </Modal>
     </div>
