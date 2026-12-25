@@ -324,7 +324,11 @@ export function ConfiguracoesModule() {
   if (!currentUser) return null;
 
   const saveProfile = async () => {
-    if (await updateRecord('members', currentUser.id, { full_name: name, course: course || undefined })) {
+    if (!course.trim()) {
+      toast('Informe o curso: ele é obrigatório na ficha.', 'erro');
+      return;
+    }
+    if (await updateRecord('members', currentUser.id, { full_name: name, course: course.trim() })) {
       toast('Perfil atualizado.');
     }
   };
@@ -374,9 +378,14 @@ export function ConfiguracoesModule() {
             <Field label="E-mail">
               <input className={inputCls} value={currentUser.email} disabled />
             </Field>
-            <Field label="Curso">
-              <input className={inputCls} value={course} onChange={(e) => setCourse(e.target.value)} />
+            <Field label="Curso *">
+              <input className={inputCls} value={course} required
+                onChange={(e) => setCourse(e.target.value)} />
             </Field>
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              Curso é obrigatório na ficha. Para trocar pelo valor da
+              lista oficial, use Meu cadastro no seu perfil.
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {currentUser.roles.map((r) => <Pill key={r} tone="yellow">{ROLE_LABELS[r]}</Pill>)}
               {currentUser.subsystem_ids.map((sid) => (
@@ -585,7 +594,7 @@ export function AdministracaoModule() {
                             // próprio, então nada é prometido por e-mail.
                             const notified = await addRecord('notifications', {
                               title: 'Cadastro aprovado. Complete sua ficha de membro',
-                              body: 'Seu perfil foi criado. Abra seu perfil e confira telefone, contato de emergência, cargo, subsistema e ingresso.',
+                              body: 'Seu perfil foi criado. Abra seu perfil e complete curso, documentos, saúde, telefone e contato de emergência.',
                               href: `/equipe/membros/${m.id}`,
                               user_id: m.id,
                               is_read: false,

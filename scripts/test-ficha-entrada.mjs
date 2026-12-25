@@ -207,9 +207,10 @@ check('recém-aprovada sem subsistema/ingresso recebe dica acionável', () => {
   assert.equal(tip.importance, 'importante');
   assert.equal(tip.href, '/equipe/membros/u1');
   assert.equal(tip.actionLabel, 'Abrir meu perfil');
-  assert.equal(tip.count, 4);
+  assert.equal(tip.count, 3);
   assert.match(tip.detail, /Ficha essencial em 20%/);
-  assert.match(tip.detail, /Pendente: subsistema, ingresso na equipe/);
+  assert.match(tip.detail, /Pendente: curso, subsistema, ingresso na equipe/);
+  assert.match(tip.detail, /Curso, documentos e saúde são obrigatórios/);
   assert.doesNotMatch(tip.detail, /—/);
   // Também nas dicas pessoais (rota sem mapa) e em Equipe › Membros.
   assert.ok(fichaTip(tipsFor(data, user, '/rota-sem-mapa', null)));
@@ -217,7 +218,7 @@ check('recém-aprovada sem subsistema/ingresso recebe dica acionável', () => {
 });
 
 check('ficha essencial completa não gera dica', () => {
-  const user = member({ subsystem_ids: ['sub-a'], entry_year: 2026 });
+  const user = member({ subsystem_ids: ['sub-a'], entry_year: 2026, course: 'Engenharia' });
   const data = emptyData({
     members: [user],
     member_completeness: [completeness(100)],
@@ -226,12 +227,12 @@ check('ficha essencial completa não gera dica', () => {
 });
 
 check('sem linha de completude, só pendência institucional gera dica', () => {
-  const completo = member({ subsystem_ids: ['sub-a'], entry_date: '2026-12-01' });
+  const completo = member({ subsystem_ids: ['sub-a'], entry_date: '2026-12-01', course: 'Engenharia' });
   assert.equal(
     fichaTip(tipsFor(emptyData({ members: [completo] }), completo)),
     undefined,
   );
-  const semIngresso = member({ subsystem_ids: ['sub-a'] });
+  const semIngresso = member({ subsystem_ids: ['sub-a'], course: 'Engenharia' });
   const tip = fichaTip(tipsFor(emptyData({ members: [semIngresso] }), semIngresso));
   assert.ok(tip);
   assert.equal(tip.count, 1);
@@ -247,7 +248,7 @@ check('dica é só da própria pessoa ativa e com permissão de diretório', () 
   });
   // A completude de outra pessoa não gera dica para mim se a minha
   // institucional também está completa.
-  const euCompleto = member({ subsystem_ids: ['sub-a'], entry_year: 2026 });
+  const euCompleto = member({ subsystem_ids: ['sub-a'], entry_year: 2026, course: 'Engenharia' });
   const dataEu = emptyData({
     members: [euCompleto],
     member_completeness: [completeness(100)],

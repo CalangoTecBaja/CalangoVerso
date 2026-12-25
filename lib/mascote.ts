@@ -331,12 +331,14 @@ function tipPendingRegistrations(ctx: Ctx): MascotTip | null {
 
 /**
  * Onboarding pós-aprovação: a própria ficha essencial incompleta
- * (telefone, emergência, cargo, subsistema, ingresso). Telefone e
- * emergência são sensíveis e nunca são lidos aqui: só o percentual e
- * o status da completude (member_completeness) e os campos
- * institucionais do próprio membro (cargo, subsistema, ingresso).
- * Sem linha de completude, só pendência institucional conhecida gera
- * dica; nada é afirmado sobre telefone/emergência sem a conta.
+ * (curso, documentos, saúde, telefone, emergência, cargo, subsistema,
+ * ingresso). Documentos, saúde, telefone e emergência são sensíveis e
+ * nunca são lidos aqui: só o percentual, o status e as categorias
+ * genéricas da completude (member_completeness) e os campos
+ * institucionais do próprio membro (curso, cargo, subsistema,
+ * ingresso). Sem linha de completude, só pendência institucional
+ * conhecida gera dica; nada é afirmado sobre categoria sensível sem
+ * a conta, e nenhum valor sensível aparece no texto.
  */
 function tipMyProfileIncomplete(ctx: Ctx): MascotTip | null {
   if (!ctx.has('members.view_directory') || ctx.user.status !== 'ativo') {
@@ -344,6 +346,7 @@ function tipMyProfileIncomplete(ctx: Ctx): MascotTip | null {
   }
   const me = ctx.data.members.find((m) => m.id === ctx.user.id) ?? ctx.user;
   const institutional = [
+    { done: Boolean(me.course?.trim()), label: 'curso' },
     { done: me.roles.length > 0, label: 'cargo' },
     { done: me.subsystem_ids.length > 0, label: 'subsistema' },
     {
@@ -363,21 +366,22 @@ function tipMyProfileIncomplete(ctx: Ctx): MascotTip | null {
     return null;
   }
   if (percent === null && !missingInstitutional.length) return null;
-  // Essencial tem 5 itens: a conta de pendentes sai do percentual,
-  // sem nomear telefone/emergência como faltantes sem prova.
-  const missingFromPercent = percent === null
-    ? 0
-    : Math.round((100 - percent) / 20);
+  // Sem presumir o peso de cada item no percentual: a conta usa as
+  // categorias genéricas faltantes e o institucional conhecido, sem
+  // nomear documento, saúde, telefone ou emergência como faltantes
+  // sem prova da completude.
+  const missingCategories = row?.missing_categories?.length ?? 0;
   const missingCount = Math.max(
-    missingInstitutional.length, missingFromPercent,
+    missingInstitutional.length, missingCategories,
+    percent !== null && percent < 100 ? 1 : 0,
   );
   if (missingCount <= 0) return null;
   const pending = missingInstitutional.length
     ? `Pendente: ${missingInstitutional.join(', ')}. `
     : '';
   const detail = percent !== null
-    ? `Ficha essencial em ${percent}%. ${pending}Telefone e contato de emergência você confere no seu perfil.`
-    : `${pending}Confira telefone, contato de emergência, cargo, subsistema e ingresso no seu perfil.`;
+    ? `Ficha essencial em ${percent}%. ${pending}Curso, documentos e saúde são obrigatórios; confira as pendências no seu perfil.`
+    : `${pending}Confira curso, documentos, saúde, telefone, contato de emergência, cargo, subsistema e ingresso no seu perfil.`;
   return {
     id: 'minha-ficha-incompleta',
     actionable: true,

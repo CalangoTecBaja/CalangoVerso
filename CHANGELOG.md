@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (ficha) - Curso, documentos e saúde obrigatórios (migration 0032)
+
+- Lógica pura em `lib/members.ts`: `MEMBER_COURSES` com os 8 cursos do
+  CIMATEC (nomes exatos do CimaTetris), validação/canonização de curso,
+  modelo de identidade (`novo` espelha RG no CPF, órgão vazio vira
+  `CIN` e segue editável, UF editável e obrigatória porque não deriva
+  do CPF), inferência de modelo só com RG gravado igual ao CPF,
+  documentos obrigatórios e saúde emergencial sem "prefiro não
+  informar" (`Não sei`/`Não sabe` contam). Cobrança por categoria:
+  quem edita terceiro sem permissão de edição da categoria não é
+  barrado por ela.
+- Completude com 8 itens (essencial + curso + documentos + saúde),
+  documentos/saúde como item genérico único; view do diretório só com
+  booleanos agregados e categorias genéricas, sem valor sensível.
+- Migration 0032 aditiva: `identity_model` nullable com check
+  novo/antigo, sem backfill e sem NOT NULL; curso sem check no banco
+  para não quebrar perfil legado (lista imposta no select/CSV/
+  completude). Sem a migration, o store regrava sem a coluna e avisa.
+- CSV: curso validado contra a lista (variação de caixa/acento
+  canonizada; arquivo antigo sem curso/modelo continua importando),
+  coluna opcional `modelo_identidade`, exportação sensível com modelo
+  de identidade e data de nascimento.
+
 ## 2026-12-25 (madrugada, ficha) - Preenchimento sem medo F1+F2 (migration 0031)
 
 - F1: limpar campo institucional grava null; apagar contato de

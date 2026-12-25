@@ -1,6 +1,6 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 30 (0001_core.sql … 0031_ficha_completude_essencial.sql)
+Migrations: 31 (0001_core.sql … 0032_ficha_obrigatoria.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|

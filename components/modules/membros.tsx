@@ -21,11 +21,12 @@ import { ageLabel, validateBirthDate } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { exactlyOneAffected } from '@/lib/escritas-seguras';
 import {
-  ALLERGY_STATUSES, BLOOD_TYPES, COMPLETENESS_LABELS,
+  BLOOD_TYPES, COMPLETENESS_LABELS,
   DATA_REQUEST_KIND_LABELS, DATA_REQUEST_STATUS_LABELS, DEFAULT_EXPORT_KEYS,
   DEFAULT_PRIVACY_POLICY, EMERGENCY_FORM_FIELDS, EMERGENCY_PURPOSE_SUGGESTIONS,
   EMPTY_FILTERS, EXPORT_FIELDS, HEALTH_FORM_FIELDS, IMPORT_FIELDS,
-  INSTITUTIONAL_FORM_FIELDS, MEMBER_FORM_STEPS, PERSONAL_FORM_FIELDS,
+  INSTITUTIONAL_FORM_FIELDS, MEMBER_COURSES, MEMBER_FORM_STEPS,
+  NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES,
   SITUATION_LABELS, TEAM_FORM_FIELDS,
   buildExport, buildInstitutionalMemberPatch, buildOrgChart,
   buildTeamMemberPatch, canAccessCategory, canGrantRole,
@@ -35,7 +36,7 @@ import {
   emergencyCardData, emergencyQuickList, emergencySaveAction, entryLabel,
   exportAuditEntries,
   filterMembers, formatPhoneBR, friendlyMemberSaveError, importTemplateCsv,
-  initials, internalId,
+  inferIdentityModel, initials, internalId,
   isDataRequestOpen, isLeadership, isValidCpf, isValidEmail, isValidPhoneBR,
   maskCpf, memberStats, normalizeCpf, normalizePhoneBR, parseCsv,
   phoneInputMask, primaryRole, privacyPolicyPending, shouldSaveCategory,
@@ -54,7 +55,8 @@ import { can, memberPermissions, ROLE_PERMISSIONS } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
 import {
   ROLE_LABELS,
-  type AllergyStatus, type BloodType, type Member, type RoleSlug,
+  type AllergyStatus, type BloodType, type IdentityModel, type Member,
+  type RoleSlug,
   type SensitiveCategory,
 } from '@/lib/types';
 import {
@@ -1378,7 +1380,9 @@ function OrgTree({ node, profileHref, depth = 0 }: {
 // ---------------------------------------------------------------------------
 // Ficha de perfil em 6 etapas (F1+F2, 2026-12-25). Ordem pelo momento de
 // quem preenche: Você, Documentos, Saúde, Emergência, Equipe, Revisão.
-// Sensível é OPCIONAL, sinalizado, e dá para pular e voltar depois.
+// Curso, documentos e saúde são obrigatórios (frente B); emergência e
+// competências seguem opcionais. Obrigatoriedade só cobra etapa e
+// categoria que a pessoa pode editar.
 // Edição de membro existente salva por etapa no servidor ao avançar
 // (nunca rascunho local com sensível); cadastro novo no demo só grava
 // ao concluir e, depois de criado, passa a salvar por etapa também.
@@ -1390,9 +1394,61 @@ function OrgTree({ node, profileHref, depth = 0 }: {
 
 export const FORM_STEPS = MEMBER_FORM_STEPS;
 
+// Frente B (2026-12-25): layout e textos do formulário. Regras puras
+// (cursos, modelo de identidade, obrigatoriedade) vivem em
+// lib/members.ts (frente A); aqui ficam só os rótulos curtos de
+// alergias, a temporada sugerida e o curso exato da lista.
+
+/** Alergias com rótulo curto para caber em 3 colunas; valores são os
+ *  de REQUIRED_ALLERGY_STATUSES (sem "prefere não informar"). */
+const ALLERGY_OPTIONS: { value: string; label: string }[] = [
+  { value: 'possui', label: 'Possui' },
+  { value: 'nao_possui_conhecidas', label: 'Não possui conhecidas' },
+  { value: 'nao_sabe', label: 'Não sabe' },
+];
+
+/** Temporada sugerida pela data de ingresso: a do mesmo ano; se
+ *  houver mais de uma no ano, a atual quando for desse ano, senão a
+ *  primeira na ordem das temporadas. Editável depois. */
+function suggestedSeasonId(
+  entryDate: string,
+  seasons: { id: string; year: number; is_current: boolean }[],
+): string {
+  const year = Number(entryDate.slice(0, 4));
+  if (!year) return '';
+  const sameYear = seasons.filter((x) => x.year === year);
+  return (sameYear.find((x) => x.is_current) ?? sameYear[0])?.id ?? '';
+}
+
+/** Validação ao sair do campo e ao avançar. Só é chamada para etapa
+ *  e categoria que a pessoa pode editar, por isso cobra tudo: quem
+ *  edita terceiro sem permissão da categoria nunca passa por aqui
+ *  naquela categoria e salva o resto sem bloqueio. Curso exige o
+ *  nome exato da lista: texto livre antigo fica preservado na tela
+ *  pedindo seleção, mesmo se for variação de acento ou caixa. */
+function validateFormFieldLocal(
+  field: MemberFormField,
+  values: MemberFormValues,
+  opts: { authEmailRequired?: boolean } = {},
+): string | null {
+  if (field === 'course') {
+    if (!values.course.trim()) return 'Selecione o curso.';
+    return (MEMBER_COURSES as readonly string[]).includes(values.course)
+      ? null
+      : 'Selecione um curso da lista. O valor atual foi mantido até você escolher.';
+  }
+  return validateMemberFormField(field, values, {
+    authEmailRequired: opts.authEmailRequired,
+    requireCourse: true,
+    requireDocuments: true,
+    requireHealth: true,
+  });
+}
+
 const EMPTY_FORM: MemberFormValues = {
   full_name: '', display_name: '', photo_url: '', auth_email: '',
-  rg: '', rg_issuer: '', rg_uf: '', cpf: '', phone: '', contact_email: '',
+  rg: '', rg_issuer: '', rg_uf: '', cpf: '', identity_model: 'antigo',
+  phone: '', contact_email: '',
   birth_date: '',
   blood_type: '', allergy_status: '', allergy_description: '',
   emergency_name: '', emergency_phone: '', emergency_relationship: '',
@@ -1531,6 +1587,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         values: { ...EMPTY_FORM },
         loaded: { personal: false, health: false, emergency: false },
         emergencyId: undefined as string | undefined,
+        identityNote: '',
       };
     }
     const personal = derived.personalOf(member);
@@ -1546,6 +1603,10 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         auth_email: member.email,
         rg: personal?.rg ?? '', rg_issuer: personal?.rg_issuer ?? '',
         rg_uf: personal?.rg_uf ?? '',
+        // Declarado manda; sem declaração, inferido só com RG igual
+        // ao CPF; nos demais casos desmarcada (antigo), com a nota
+        // acima declarando a inferência na tela.
+        identity_model: inferIdentityModel(personal) ?? 'antigo',
         cpf: personal?.cpf ? cpfInputMask(personal.cpf) : '',
         phone: personal?.phone ? phoneInputMask(personal.phone) : '',
         contact_email: personal?.contact_email ?? '',
@@ -1571,6 +1632,13 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         emergency: Boolean(emergency),
       },
       emergencyId: emergency?.id,
+      identityNote: !personal || personal.identity_model
+        ? ''
+        : inferIdentityModel(personal) === 'novo'
+          ? ' Marcação inferida do cadastro: RG gravado igual ao CPF.'
+          : (personal.rg || personal.cpf)
+            ? ' Sem declaração gravada: desmarcada porque o RG gravado não é igual ao CPF. Confira.'
+            : '',
     };
     // Só a abertura conta; derived muda a cada carga e não pode
     // reescrever o retrato no meio da edição.
@@ -1599,6 +1667,11 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  const identityModel: IdentityModel = values.identity_model === 'novo'
+    ? 'novo' : 'antigo';
+  // RG do modelo antigo guardado ao marcar o novo, para desmarcar na
+  // mesma sessão restaurar em vez de deixar o CPF no lugar.
+  const previousRgRef = useRef('');
 
   const memberId = member?.id ?? createdIdRef.current;
 
@@ -1607,13 +1680,46 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     setErrors((e) => (e[key] ? { ...e, [key]: '' } : e));
   };
 
+  const setCpf = (raw: string) => {
+    const masked = cpfInputMask(raw);
+    setValues((v) => ({
+      ...v,
+      cpf: masked,
+      // Modelo novo: RG espelha o CPF (só dígitos) a cada digitação.
+      ...(v.identity_model === 'novo' ? { rg: normalizeCpf(masked) } : {}),
+    }));
+    setErrors((e) => (e.cpf ? { ...e, cpf: '' } : e));
+  };
+
+  const toggleIdentityModel = (isNew: boolean) => {
+    if (isNew) {
+      previousRgRef.current = values.rg;
+      setValues((v) => ({
+        ...v,
+        identity_model: 'novo',
+        rg: normalizeCpf(v.cpf),
+        // Órgão vazio vira CIN (frente A); UF não deriva de nada e
+        // continua obrigatória e editável, como impressa.
+        rg_issuer: v.rg_issuer.trim() ? v.rg_issuer : NEW_IDENTITY_ISSUER,
+      }));
+    } else {
+      setValues((v) => ({
+        ...v,
+        identity_model: 'antigo',
+        rg: previousRgRef.current || v.rg,
+      }));
+      previousRgRef.current = '';
+    }
+    setErrors((e) => ({ ...e, rg: '', rg_issuer: '', rg_uf: '' }));
+  };
+
   const goTo = (index: number) => {
     setStep(index);
     setVisited((v) => new Set(v).add(index));
   };
 
   const blurField = (field: MemberFormField) => {
-    const error = validateMemberFormField(field, values, {
+    const error = validateFormFieldLocal(field, values, {
       authEmailRequired: member === null,
     });
     setErrors((e) => ({ ...e, [field]: error ?? '' }));
@@ -1622,20 +1728,24 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const validateStep = (index: number): Record<string, string> => {
     const e: Record<string, string> = {};
     const check = (field: MemberFormField) => {
-      const error = validateMemberFormField(field, values, {
+      const error = validateFormFieldLocal(field, values, {
         authEmailRequired: member === null,
       });
       if (error) e[field] = error;
     };
     if (index === 0) {
-      if (canEditInstitutional) check('full_name');
+      if (canEditInstitutional) { check('full_name'); check('course'); }
       if (member === null) check('auth_email');
       if (canEditCategory('dados_pessoais')) check('phone');
     }
     if (index === 1 && canEditCategory('dados_pessoais')) {
-      check('cpf'); check('rg_uf'); check('birth_date'); check('contact_email');
+      check('cpf'); check('rg'); check('rg_issuer'); check('rg_uf');
+      check('birth_date'); check('contact_email');
     }
-    if (index === 2 && canEditCategory('saude')) check('allergy_description');
+    if (index === 2 && canEditCategory('saude')) {
+      check('blood_type'); check('allergy_status');
+      check('allergy_description');
+    }
     if (index === 3 && canEditCategory('emergencia')) {
       const parts = [values.emergency_name, values.emergency_phone,
         values.emergency_relationship].filter((x) => x.trim());
@@ -1723,11 +1833,15 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       rg: values.rg.trim() || null,
       rg_issuer: values.rg_issuer.trim() || null,
       rg_uf: values.rg_uf.trim().toUpperCase() || null,
+      identity_model: identityModel,
       birth_date: values.birth_date || null,
       contact_email: values.contact_email.trim() || null,
     };
     const patch: Record<string, unknown> = {};
     for (const field of patchFields) patch[field] = dbValue[field] ?? null;
+    // A declaração do modelo grava junto dos documentos mesmo sem
+    // troca da caixa: ficha antiga sem declaração sai declarada.
+    if (subset.includes('rg')) patch.identity_model = identityModel;
     const rows = await findCategoryRecord(
       'dados_pessoais', id, data.member_personal_data);
     if (rows === null) return done(label, false);
@@ -1871,17 +1985,20 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       toast(error, 'erro');
       return done(label, false);
     }
+    // Um subsistema só: principal derivado dele, sem seletor.
+    const effectivePrimary = values.subsystem_ids.length === 1
+      ? values.subsystem_ids[0] : values.primary_subsystem_id;
     const rolesChanged = !diffAssignment(
       persistedRef.current.roles, values.roles).unchanged
       || !diffAssignment(
         persistedRef.current.subsystem_ids, values.subsystem_ids).unchanged
-      || (values.primary_subsystem_id || null)
+      || (effectivePrimary || null)
         !== (persistedRef.current.primary_subsystem_id || null);
     const teamPatchChanged = changed.some((field) =>
       ['entry_date', 'entry_season_id', 'situation'].includes(field));
     const writeRoles = async () => !rolesChanged || assignRoles(
       id, values.roles, values.subsystem_ids,
-      values.primary_subsystem_id || null);
+      effectivePrimary || null);
     // Cast mínimo igual ao institucional: entry_date/entry_season_id
     // anuláveis no banco, string opcional em types.ts.
     const writeTeamPatch = async () => !teamPatchChanged
@@ -2130,6 +2247,12 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
           }] : []),
         ...(changedSinceOpen.has('contact_email')
           ? [{ label: 'E-mail de contato', value: reviewValue('contact_email', values.contact_email) }] : []),
+        ...(changedSinceOpen.has('identity_model')
+          ? [{
+            label: 'Modelo de identidade',
+            value: identityModel === 'novo'
+              ? 'Novo (RG igual ao CPF)' : 'Antigo (RG separado)',
+          }] : []),
       ],
     },
     {
@@ -2215,10 +2338,10 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       <div className="mb-4 flex min-h-5 flex-wrap items-center gap-x-3 text-xs">
         {memberId
           ? <span className="text-neutral-600 dark:text-neutral-400">
-              Cada etapa salva ao avançar. Pode pular o opcional e voltar depois.
+              Cada etapa salva ao avançar. Campos com * são obrigatórios.
             </span>
           : <span className="text-neutral-600 dark:text-neutral-400">
-              Cadastro novo grava ao concluir. Pode pular o opcional e completar depois.
+              Cadastro novo grava ao concluir. Campos com * são obrigatórios.
             </span>}
         {savedNote && (
           <span role="status" className="font-bold text-green-700 dark:text-green-400">
@@ -2264,7 +2387,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                     onBlur={() => blurField('full_name')} />
                   {fieldError('full_name')}
                 </Field>
-                <Field label="Nome de exibição (opcional)">
+                <Field label="Nome de exibição">
                   <input className={inputCls} value={values.display_name}
                     autoComplete="off"
                     placeholder="Ex.: apelido usado na equipe"
@@ -2303,7 +2426,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
             {blockTitle('Contato (opcional)')}
             {canEditCategory('dados_pessoais') ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Telefone de contato (opcional)">
+                <Field label="Telefone de contato">
                   <input className={inputCls} type="tel" inputMode="tel"
                     value={values.phone} placeholder="(71) 90000-0000"
                     autoComplete={sensitiveAutoComplete('tel')}
@@ -2317,13 +2440,32 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
           </div>
           {canEditInstitutional && (
             <div className="space-y-3">
-              {blockTitle('Curso e competências (opcional)')}
+              {blockTitle('Curso e competências')}
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Curso (opcional)">
-                  <input className={inputCls} value={values.course} autoComplete="off"
-                    placeholder="Ex.: Engenharia de Controle e Automação"
-                    onChange={(e) => set('course', e.target.value)} />
-                </Field>
+                <div>
+                  <Field label="Curso *">
+                    <select className={inputCls}
+                      value={(MEMBER_COURSES as readonly string[])
+                        .includes(values.course) ? values.course : ''}
+                      onChange={(e) => set('course', e.target.value)}
+                      onBlur={() => blurField('course')}>
+                      <option value="">Selecione o curso</option>
+                      {MEMBER_COURSES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  {values.course
+                    && !(MEMBER_COURSES as readonly string[])
+                      .includes(values.course) && (
+                    <p className="mt-1 rounded-lg border border-calango/60 bg-calango/10 px-2.5 py-1.5 text-xs">
+                      Curso atual fora da lista: “{values.course}”.
+                      Selecione um dos cursos para continuar. Nada foi
+                      apagado.
+                    </p>
+                  )}
+                  {fieldError('course')}
+                </div>
                 <Field label="Competências (opcional)">
                   <input className={inputCls} value={values.skills} autoComplete="off"
                     placeholder="Soldagem, CAD, telemetria"
@@ -2350,63 +2492,99 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
 
       {step === 1 && (
         canEditCategory('dados_pessoais') ? (
-          <div className="space-y-3">
-            {blockTitle('Documentos (opcional)')}
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Tudo opcional. Pode pular e voltar depois.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="CPF (opcional)">
-                <input className={inputCls} inputMode="numeric" value={values.cpf}
-                  placeholder="000.000.000-00" autoComplete="off"
-                  onChange={(e) => set('cpf', cpfInputMask(e.target.value))}
-                  onBlur={() => blurField('cpf')} />
+          <div className="space-y-2.5">
+            {blockTitle('Documentos')}
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-neutral-300 px-3 py-2 text-sm dark:border-carbon-700">
+              <input type="checkbox" className="mt-0.5"
+                checked={identityModel === 'novo'}
+                onChange={(e) => toggleIdentityModel(e.target.checked)} />
+              <span>
+                <span className="font-semibold">
+                  Possuo o modelo novo de identidade digital (RG igual ao CPF)
+                </span>
+                <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                  {identityModel === 'novo'
+                    ? 'RG espelha o CPF. Órgão vazio grava CIN; UF é a do estado emissor, como impressa.'
+                    : 'Desmarcado: modelo antigo, RG e CPF separados.'}
+                  {initial.identityNote}
+                </span>
+              </span>
+            </label>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-6">
+              <div className="col-span-2 sm:col-span-3">
+                <Field label="CPF *">
+                  <input className={inputCls} inputMode="numeric" value={values.cpf}
+                    placeholder="000.000.000-00" autoComplete="off"
+                    onChange={(e) => setCpf(e.target.value)}
+                    onBlur={() => blurField('cpf')} />
+                </Field>
                 {fieldError('cpf')}
-                {hint(`Exibido mascarado (${maskCpf(values.cpf)}).`)}
-              </Field>
-              <div className="grid grid-cols-[1fr_auto_auto] gap-2">
-                <Field label="RG (opcional)">
-                  <input className={inputCls} value={values.rg} autoComplete="off"
-                    onChange={(e) => set('rg', e.target.value)} />
+              </div>
+              <div className="col-span-2 sm:col-span-3">
+                <Field label={identityModel === 'novo' ? 'RG * (igual ao CPF)' : 'RG *'}>
+                  <input className={inputCls} autoComplete="off"
+                    value={identityModel === 'novo'
+                      ? cpfInputMask(values.rg) : values.rg}
+                    readOnly={identityModel === 'novo'}
+                    aria-readonly={identityModel === 'novo'}
+                    placeholder={identityModel === 'novo'
+                      ? 'Repete o CPF' : undefined}
+                    onChange={(e) => set('rg', e.target.value)}
+                    onBlur={() => blurField('rg')} />
                 </Field>
-                <Field label="Órgão">
+                {fieldError('rg')}
+              </div>
+              <div className="sm:col-span-2">
+                <Field label="Órgão emissor *">
                   <input className={inputCls} value={values.rg_issuer}
-                    placeholder="SSP" autoComplete="off"
-                    onChange={(e) => set('rg_issuer', e.target.value)} />
+                    placeholder={identityModel === 'novo' ? 'CIN' : 'SSP'}
+                    autoComplete="off"
+                    onChange={(e) => set('rg_issuer', e.target.value)}
+                    onBlur={() => blurField('rg_issuer')} />
                 </Field>
-                <Field label="UF">
-                  <input className={`${inputCls} w-16 uppercase`} maxLength={2}
+                {fieldError('rg_issuer')}
+              </div>
+              <div>
+                <Field label="UF *">
+                  <input className={`${inputCls} uppercase`} maxLength={2}
                     value={values.rg_uf} placeholder="BA" autoComplete="off"
                     onChange={(e) => set('rg_uf', e.target.value.toUpperCase())}
                     onBlur={() => blurField('rg_uf')} />
-                  {fieldError('rg_uf')}
                 </Field>
+                {fieldError('rg_uf')}
               </div>
-              <Field label="Data de nascimento (opcional)">
-                <div className="flex items-center gap-2">
-                  <input type="date" className={inputCls} value={values.birth_date}
-                    max={new Date().toISOString().slice(0, 10)}
-                    autoComplete={sensitiveAutoComplete('bday')}
-                    onChange={(e) => set('birth_date', e.target.value)}
-                    onBlur={() => blurField('birth_date')} />
-                  {ageLabel(values.birth_date) && (
-                    <span className="whitespace-nowrap text-sm font-bold text-yellow-800 dark:text-calango">
-                      {ageLabel(values.birth_date)}
-                    </span>
-                  )}
-                </div>
+              <div className="col-span-2 sm:col-span-3">
+                <Field label="Data de nascimento *">
+                  <div className="flex items-center gap-2">
+                    <input type="date" className={inputCls} value={values.birth_date}
+                      max={new Date().toISOString().slice(0, 10)}
+                      autoComplete={sensitiveAutoComplete('bday')}
+                      onChange={(e) => set('birth_date', e.target.value)}
+                      onBlur={() => blurField('birth_date')} />
+                    {ageLabel(values.birth_date) && (
+                      <span className="whitespace-nowrap text-sm font-bold text-yellow-800 dark:text-calango">
+                        {ageLabel(values.birth_date)}
+                      </span>
+                    )}
+                  </div>
+                </Field>
                 {fieldError('birth_date')}
-                {hint('A equipe vê só dia e mês. Ano e idade ficam nos dados pessoais.')}
-              </Field>
-              <Field label="E-mail de contato (opcional)">
-                <input className={inputCls} type="email" value={values.contact_email}
-                  placeholder="outro@exemplo.com"
-                  autoComplete={sensitiveAutoComplete('email')}
-                  onChange={(e) => set('contact_email', e.target.value)}
-                  onBlur={() => blurField('contact_email')} />
+              </div>
+              <div className="col-span-2 sm:col-span-3">
+                <Field label="E-mail de contato *">
+                  <input className={inputCls} type="email" value={values.contact_email}
+                    placeholder="contato@exemplo.com"
+                    autoComplete={sensitiveAutoComplete('email')}
+                    onChange={(e) => set('contact_email', e.target.value)}
+                    onBlur={() => blurField('contact_email')} />
+                </Field>
                 {fieldError('contact_email')}
-                {hint('Só se os avisos da equipe devem ir para outro e-mail. O de login continua sendo o acesso.')}
-              </Field>
+              </div>
+              <p className="col-span-2 self-end pb-1 text-xs text-neutral-600 sm:col-span-3 dark:text-neutral-400">
+                CPF exibido mascarado ({maskCpf(values.cpf)}). Nascimento:
+                a equipe vê só dia e mês. E-mail de contato é para avisos;
+                o de login continua sendo o acesso.
+              </p>
             </div>
           </div>
         ) : lockedNote('Documentos')
@@ -2414,59 +2592,55 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
 
       {step === 2 && (
         canEditCategory('saude') ? (
-          <div className="space-y-4">
-            {blockTitle('Saúde (opcional)')}
+          <div className="space-y-3">
+            {blockTitle('Saúde')}
             <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
-              Opcional e autodeclarada. Só Capitania, Orientador e você acessam.
-              Pode pular e voltar depois.
+              Uso emergencial em oficina, viagem e competição. Só você,
+              Capitania e Orientador acessam. Autodeclarado.
             </p>
-            <div>
-              <span className={labelCls}>Tipo sanguíneo (autodeclarado)</span>
-              <div className="flex flex-wrap gap-2">
-                {BLOOD_TYPES.map((b) => (
+            {(values.blood_type === 'prefiro_nao_informar'
+              || values.allergy_status === 'prefere_nao_informar') && (
+              <p role="alert" className="rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
+                Resposta anterior: prefere não informar. Essa opção saiu;
+                escolha uma das atuais para continuar. Nada foi apagado.
+              </p>
+            )}
+            <fieldset>
+              <legend className={labelCls}>Tipo sanguíneo *</legend>
+              <div className="flex flex-wrap gap-1.5">
+                {REQUIRED_BLOOD_TYPES.map((b) => (
                   <label key={b.value}
                     className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm ${values.blood_type === b.value ? 'border-calango bg-calango/15 font-bold' : 'border-neutral-300 dark:border-carbon-700'}`}>
                     <input type="radio" name="blood" className="sr-only"
                       checked={values.blood_type === b.value}
-                      onChange={() => set('blood_type', b.value)} />
+                      onChange={() => set('blood_type', b.value)}
+                      onBlur={() => blurField('blood_type')} />
                     {b.label}
                   </label>
                 ))}
-                {values.blood_type && (
-                  <button type="button" className={btnGhost}
-                    onClick={() => set('blood_type', '')}>
-                    Limpar
-                  </button>
-                )}
               </div>
-            </div>
-            <div>
-              <span className={labelCls}>Alergias</span>
-              <div className="grid gap-2">
-                {ALLERGY_STATUSES.map((a) => (
+              {fieldError('blood_type')}
+            </fieldset>
+            <fieldset>
+              <legend className={labelCls}>Alergias *</legend>
+              <div className="grid gap-1.5 sm:grid-cols-3">
+                {ALLERGY_OPTIONS.map((a) => (
                   <label key={a.value}
                     className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${values.allergy_status === a.value ? 'border-calango bg-calango/10 font-bold' : 'border-neutral-300 dark:border-carbon-700'}`}>
                     <input type="radio" name="allergy"
                       checked={values.allergy_status === a.value}
-                      onChange={() => set('allergy_status', a.value)} />
+                      onChange={() => set('allergy_status', a.value)}
+                      onBlur={() => blurField('allergy_status')} />
                     {a.label}
                   </label>
                 ))}
               </div>
-              {hint('“Não sabe” nunca é tratado como “não possui”.')}
-              {values.allergy_status && (
-                <button type="button" className={`${btnGhost} mt-2`}
-                  onClick={() => {
-                    set('allergy_status', '');
-                    set('allergy_description', '');
-                  }}>
-                  Limpar alergias
-                </button>
-              )}
-            </div>
+              {hint('Não sabe nunca é tratado como não possui.')}
+              {fieldError('allergy_status')}
+            </fieldset>
             {values.allergy_status === 'possui' && (
               <Field label="Quais alergias? *">
-                <textarea rows={3} className={inputCls}
+                <textarea rows={2} className={inputCls}
                   value={values.allergy_description} autoComplete="off"
                   placeholder="Ex.: poeira, látex, medicamento…"
                   onChange={(e) => set('allergy_description', e.target.value)}
@@ -2527,7 +2701,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
           <div className="space-y-4">
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                Cargos * (pode ter vários)
+                Cargos *
               </legend>
               <div className="flex flex-wrap gap-2">
                 {(Object.keys(ROLE_LABELS) as RoleSlug[])
@@ -2554,11 +2728,11 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                   })}
               </div>
               {fieldError('roles')}
-              {hint('Administrador só por administrador ativo; capitania, por capitania ou administrador. Ninguém adiciona cargo a si mesmo.')}
+              {hint('Pode ter vários. Administrador só por administrador ativo; capitania, por capitania ou administrador. Ninguém adiciona cargo a si mesmo.')}
             </fieldset>
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                Subsistemas (principal + adicionais)
+                Subsistemas
               </legend>
               <div className="flex flex-wrap gap-2">
                 {data.subsystems.map((s) => {
@@ -2570,7 +2744,9 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                         onChange={() => {
                           const nextIds = toggleList(values.subsystem_ids, s.id);
                           set('subsystem_ids', nextIds);
-                          if (!nextIds.includes(values.primary_subsystem_id)) {
+                          if (nextIds.length === 1) {
+                            set('primary_subsystem_id', nextIds[0]);
+                          } else if (!nextIds.includes(values.primary_subsystem_id)) {
                             set('primary_subsystem_id', nextIds[0] ?? '');
                           }
                         }} />
@@ -2579,40 +2755,60 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                   );
                 })}
               </div>
+              {values.subsystem_ids.length === 1 && hint(
+                `Principal: ${data.subsystems.find(
+                  (x) => x.id === values.subsystem_ids[0])?.name ?? ''} (único selecionado).`)}
+              {values.subsystem_ids.length > 1 && (
+                <div className="mt-2 sm:max-w-xs">
+                  <Field label="Principal">
+                    <select className={inputCls} value={values.primary_subsystem_id}
+                      onChange={(e) => set('primary_subsystem_id', e.target.value)}>
+                      {data.subsystems.filter((x) => values.subsystem_ids.includes(x.id))
+                        .map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                  </Field>
+                  {fieldError('primary_subsystem_id')}
+                </div>
+              )}
             </fieldset>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Subsistema principal">
-                <select className={inputCls} value={values.primary_subsystem_id}
-                  onChange={(e) => set('primary_subsystem_id', e.target.value)}>
-                  <option value="">Nenhum</option>
-                  {data.subsystems.filter((s) => values.subsystem_ids.includes(s.id))
-                    .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                {fieldError('primary_subsystem_id')}
-              </Field>
-              <Field label="Situação">
-                <select className={inputCls} value={values.situation}
-                  onChange={(e) => set('situation', e.target.value)}>
-                  <option value="ativo">Ativo</option>
-                  {(!member || member.status === 'pendente') && (
-                    <option value="pendente">Pendente</option>
-                  )}
-                  <option value="arquivado">Inativo</option>
-                </select>
-                {member && member.status !== 'pendente' && hint(
-                  'Pendente é só para cadastro aguardando aprovação, sem perfil.')}
-              </Field>
-              <Field label="Data de ingresso (opcional)">
-                <input type="date" className={inputCls} value={values.entry_date}
-                  onChange={(e) => set('entry_date', e.target.value)} />
-              </Field>
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <span className={labelCls}>Temporada de ingresso (opcional)</span>
+                <Field label="Situação">
+                  <select className={inputCls} value={values.situation}
+                    onChange={(e) => set('situation', e.target.value)}>
+                    <option value="ativo">Ativo</option>
+                    {(!member || member.status === 'pendente') && (
+                      <option value="pendente">Pendente</option>
+                    )}
+                    <option value="arquivado">Inativo</option>
+                  </select>
+                </Field>
+                {hint({
+                  ativo: 'Com acesso, cargos valendo.',
+                  pendente: 'Aguardando aprovação, ainda sem perfil.',
+                  arquivado: 'Sem acesso. Histórico preservado.',
+                }[values.situation] ?? '')}
+              </div>
+              <div>
+                <Field label="Data de ingresso">
+                  <input type="date" className={inputCls} value={values.entry_date}
+                    onChange={(e) => {
+                      set('entry_date', e.target.value);
+                      const suggested = suggestedSeasonId(
+                        e.target.value, sortSeasons(data.seasons));
+                      if (suggested) set('entry_season_id', suggested);
+                    }} />
+                </Field>
+                {hint('Sugere a temporada ao lado.')}
+              </div>
+              <div>
+                <span className={labelCls}>Temporada de ingresso</span>
                 <SeasonSelect
                   value={values.entry_season_id}
                   onChange={(v) => set('entry_season_id', v)}
                   emptyLabel="Não informada"
                 />
+                {hint('Editável se foi em outra.')}
               </div>
             </div>
           </div>
@@ -2652,7 +2848,8 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
               <p className="text-neutral-600 dark:text-neutral-400">
                 {values.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo'}
                 {' · '}
-                {data.subsystems.find((x) => x.id === values.primary_subsystem_id)?.name
+                {data.subsystems.find((x) => x.id === (values.subsystem_ids.length === 1
+                  ? values.subsystem_ids[0] : values.primary_subsystem_id))?.name
                   ?? 'Sem subsistema principal'}
               </p>
             </div>

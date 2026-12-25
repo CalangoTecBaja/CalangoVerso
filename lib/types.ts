@@ -78,6 +78,10 @@ export interface Member {
    *  subsystem_ids são adicionais. */
   primary_subsystem_id?: string;
   status: 'ativo' | 'pendente' | 'arquivado';
+  /** Curso no CIMATEC: um dos 8 nomes exatos de MEMBER_COURSES
+   *  (lib/members.ts), obrigatório na ficha. Texto livre legado pode
+   *  existir em cadastro antigo/demo; a completude só conta o nome
+   *  exato da lista e a edição cobra a escolha no select. */
   course?: string;
   entry_year?: number;
   /** Data de ingresso na equipe (migration 0012). */
@@ -99,18 +103,30 @@ export interface Member {
 // própria verificada por RLS; a própria pessoa sempre acessa os seus dados.
 // ---------------------------------------------------------------------------
 
-/** Tipo sanguíneo AUTODECLARADO (não validado clinicamente). */
+/** Tipo sanguíneo AUTODECLARADO (não validado clinicamente). A ficha
+ *  exige resposta (inclui 'nao_sei'); 'prefiro_nao_informar' é legado:
+ *  continua legível/exibível, mas não conta como saúde respondida. */
 export type BloodType =
   | 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-'
   | 'nao_sei' | 'prefiro_nao_informar';
 
-/** Alergias: "não sabe" NUNCA vira "não possui" — são estados distintos. */
+/** Alergias: "não sabe" NUNCA vira "não possui" — são estados distintos.
+ *  'prefere_nao_informar' é legado, como no tipo sanguíneo. */
 export type AllergyStatus =
   | 'possui' | 'nao_possui_conhecidas' | 'nao_sabe' | 'prefere_nao_informar';
+
+/** Modelo do documento de identidade (migration 0032). 'novo' = CIN,
+ *  em que o número do RG é o próprio CPF; 'antigo' = RG estadual com
+ *  número próprio. Ausente/null em ficha antiga: só se infere 'novo'
+ *  quando o RG gravado é igual ao CPF (lib/members.ts). */
+export type IdentityModel = 'novo' | 'antigo';
 
 export interface MemberPersonalData {
   id: string;
   member_id: string;
+  /** Modelo de identidade declarado (0032). Null/ausente = ficha
+   *  anterior à coluna ou ainda não declarado; nunca presumido. */
+  identity_model?: IdentityModel | null;
   rg?: string;
   rg_issuer?: string;
   rg_uf?: string;

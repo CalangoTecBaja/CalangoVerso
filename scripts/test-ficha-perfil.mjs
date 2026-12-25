@@ -70,13 +70,14 @@ check('contatos: permissão de edição, leitura sem ela, confirmação e telefo
   assert.match(src, /Telefone inválido\. Use DDD e número\./);
 });
 
-check('completude uma vez só, só essencial, sem CPF/RG', () => {
+check('completude uma vez só, essencial com curso/documentos/saúde genéricos', () => {
   assert.doesNotMatch(src, /Completude do cadastro/);
   assert.doesNotMatch(src, /infoRow\('Completude'/);
   const essential = src.match(/const ESSENTIAL_PENDING = \[([\s\S]*?)\] as const;/);
   assert.ok(essential);
-  for (const field of ['Telefone de contato', 'Contato de emergência',
-    'Cargo', 'Subsistema', 'Ingresso na equipe']) {
+  for (const field of ['Curso', 'Telefone de contato', 'Documentos',
+    'Saúde', 'Contato de emergência', 'Cargo', 'Subsistema',
+    'Ingresso na equipe']) {
     assert.ok(essential[1].includes(`'${field}'`), field);
   }
   assert.doesNotMatch(essential[1], /CPF|RG/);
@@ -90,7 +91,10 @@ check('pendência abre o formulário na etapa certa', () => {
   const fn = src.match(/function pendingStep\(field: string \| undefined\): number \{([\s\S]*?)\n\}/);
   assert.ok(fn, 'pendingStep não encontrado');
   const pendingStep = new Function('field', fn[1]);
+  assert.equal(pendingStep('Curso'), 0);
   assert.equal(pendingStep('Telefone de contato'), 0);
+  assert.equal(pendingStep('Documentos'), 1);
+  assert.equal(pendingStep('Saúde'), 2);
   assert.equal(pendingStep('Contato de emergência'), 3);
   assert.equal(pendingStep('Cargo'), 4);
   assert.equal(pendingStep('Subsistema'), 4);
@@ -102,6 +106,31 @@ check('sem travessão e alvos de toque no mobile', () => {
   assert.doesNotMatch(src, /—/);
   assert.match(src, /min-h-11 whitespace-nowrap border-b-2/);
   assert.ok((src.match(/min-h-11/g) ?? []).length >= 10);
+});
+
+check('saúde obrigatória sem prefiro não informar na leitura', () => {
+  assert.doesNotMatch(src, /saúde é opcional/);
+  assert.match(src, /bloodTypeDisplay/);
+  assert.match(src, /allergyDisplay/);
+  assert.match(src, /Não informado \(obrigatório\)/);
+  assert.match(src, /Obrigatória e autodeclarada/);
+});
+
+check('curso e modelo de identidade só onde pode', () => {
+  assert.match(src, /infoRow\('Curso'/);
+  assert.match(src, /Modelo de identidade/);
+  assert.match(src, /identityModelLabel\(personal\)/);
+  // Modelo só na aba de dados pessoais, nunca no banner/diretório.
+  const banner = src.slice(src.indexOf('Banner do perfil'),
+    src.indexOf('Essencial do cadastro'));
+  assert.doesNotMatch(banner, /identityModelLabel|personal\?\./);
+});
+
+check('pendência sensível só genérica, sem valor', () => {
+  assert.match(src, /function pendingLabel/);
+  assert.match(src, /return 'Documentos'/);
+  assert.match(src, /return 'Saúde'/);
+  assert.match(src, /essentialPending\.join\(', '\)/);
 });
 
 console.log(`\n${passed} checagens passaram.`);

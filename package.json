@@ -75,7 +75,8 @@
     "test:escritas-seguras": "node scripts/test-escritas-seguras.mjs",
     "test:ficha-formulario": "node scripts/test-ficha-formulario.mjs",
     "test:ficha-perfil": "node scripts/test-ficha-perfil.mjs",
-    "test:ficha-entrada": "node scripts/test-ficha-entrada.mjs"
+    "test:ficha-entrada": "node scripts/test-ficha-entrada.mjs",
+    "test:ficha-obrigatorios": "node scripts/test-ficha-obrigatorios.mjs"
   },
   "version": "0.1.0"
 }

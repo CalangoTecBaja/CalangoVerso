@@ -92,19 +92,21 @@ check('completude: cadastro cheio = completo 100%', () => {
   assert.equal(detail.status, 'completo');
   assert.deepEqual(detail.pending_fields, []);
 });
-check('completude: "prefiro não informar" e "não sei" não penalizam', () => {
-  const m = byId('m-gerente'); // sangue prefiro_nao_informar
+check('completude: "não sei" responde; prefiro legado e curso pendem', () => {
+  const m = byId('m-gerente'); // sangue prefiro_nao_informar, sem curso
   const detail = computeCompleteness(m, personalOf(m), healthOf(m), emergencyOf(m).length);
-  assert.equal(detail.percent, 100);
-  assert.equal(detail.status, 'completo');
-  const piloto = byId('m-piloto'); // alergia prefere_nao_informar
+  assert.equal(detail.percent, 75); // 6 de 8
+  assert.deepEqual(detail.pending_fields, ['Curso', 'Saúde emergencial']);
+  const piloto = byId('m-piloto'); // alergia prefere, sem nascimento/curso
   const d2 = computeCompleteness(piloto, personalOf(piloto), healthOf(piloto), 1);
-  assert.equal(d2.percent, 100);
-  const membro = byId('m-membro'); // sangue nao_sei + alergia nao_sabe, sem RG
+  assert.equal(d2.percent, 63); // 5 de 8
+  assert.deepEqual(d2.pending_fields,
+    ['Curso', 'Documentos obrigatórios', 'Saúde emergencial']);
+  const membro = byId('m-membro'); // nao_sei/nao_sabe + modelo novo, sem curso
   const d3 = computeCompleteness(membro, personalOf(membro), healthOf(membro), 1);
-  assert.ok(!d3.pending_fields.includes('Tipo sanguíneo'));
-  assert.ok(!d3.pending_fields.includes('Alergias'));
-  // F1/F2: completude só do essencial; RG nunca é pendência.
+  assert.equal(d3.percent, 88); // 7 de 8
+  assert.deepEqual(d3.pending_fields, ['Curso']);
+  // Pendência de documento/saúde é genérica: campo sensível nunca nomeado.
   assert.ok(!d3.pending_fields.includes('RG'));
   assert.ok(!d3.pending_fields.includes('CPF'));
 });
@@ -121,13 +123,15 @@ check('completude: pendente = aguardando; antigo = atualização necessária', (
 check('completude: categoria faltante é genérica, sem revelar saúde', () => {
   const trainee = byId('m-trainee');
   const detail = computeCompleteness(trainee, undefined, undefined, 0);
-  // F1/F2: só essencial conta; saúde/documentos fora da conta.
-  assert.ok(!detail.missing_categories.includes('dados complementares'));
-  assert.ok(!detail.missing_categories.includes('documentos'));
+  // 0032: documentos/saúde entram como categoria genérica, sem campo
+  // sensível nomeado e sem nenhum valor.
+  assert.ok(detail.missing_categories.includes('documentos'));
+  assert.ok(detail.missing_categories.includes('saúde'));
   assert.ok(!detail.missing_categories.join(' ').match(/sangue|alergia|\bcpf\b|\brg\b/i));
   assert.ok(detail.pending_fields.every((f) => [
     'Telefone de contato', 'Contato de emergência', 'Cargo',
-    'Subsistema', 'Ingresso na equipe',
+    'Subsistema', 'Ingresso na equipe', 'Curso',
+    'Documentos obrigatórios', 'Saúde emergencial',
   ].includes(f)));
 });
 check('alergia "não sabe" nunca vira ausência', () => {

@@ -1,5 +1,5 @@
 // Exercita a lógica pura da ficha de perfil (F1+F2, 2026-12-25):
-// ordem das etapas, completude só do essencial operacional, patches
+// ordem das etapas, completude do essencial + obrigatório (0032), patches
 // com null explícito, proteção de categoria não carregada, apagar
 // contato de emergência, validação por campo e erro traduzido.
 // Sem navegador e sem Supabase. Uso: node scripts/test-ficha-formulario.mjs
@@ -54,36 +54,56 @@ check('etapas na ordem nova, índices do contrato', () => {
     ['Você', 'Documentos', 'Saúde', 'Emergência', 'Equipe', 'Revisão']);
 });
 
-// --- Completude só do essencial ---------------------------------------------
+// --- Completude: essencial + curso/documentos/saúde (0032) -------------------
 const now = Date.now();
 const recent = new Date(now).toISOString();
 const baseMember = {
   id: 'm-1', full_name: 'Pessoa Teste', email: 'pessoa@exemplo.com',
   roles: ['membro'], subsystem_ids: ['sub-1'], status: 'ativo',
-  entry_date: '2026-01-10', created_at: recent, updated_at: recent,
+  entry_date: '2026-01-10', course: 'Engenharia Mecânica',
+  created_at: recent, updated_at: recent,
 };
-check('completude 100% sem CPF/RG/saúde/e-mail de contato/exibição', () => {
+const fullPersonal = {
+  member_id: 'm-1', phone: '+5571900000001', cpf: '00000000191',
+  rg: 'DEMO-0001', rg_issuer: 'SSP', rg_uf: 'BA',
+  birth_date: '2000-01-15', contact_email: 'pessoa.teste@exemplo.com',
+  updated_at: recent,
+};
+const fullHealth = {
+  member_id: 'm-1', blood_type: 'nao_sei', allergy_status: 'nao_sabe',
+  updated_at: recent,
+};
+check('completude 100% com curso, documentos e saúde respondida', () => {
   const detail = computeCompleteness(
-    baseMember, { member_id: 'm-1', phone: '+5571900000001' }, undefined, 1, now);
+    baseMember, fullPersonal, fullHealth, 1, now);
   assert.equal(detail.percent, 100);
   assert.deepEqual(detail.pending_fields, []);
   assert.equal(detail.status, 'completo');
 });
-check('pendências só do essencial, sem sensível listado', () => {
+check('pendências genéricas, sem campo sensível nem valor', () => {
   const detail = computeCompleteness(
-    { ...baseMember, roles: [], subsystem_ids: [], entry_date: undefined },
+    {
+      ...baseMember, roles: [], subsystem_ids: [],
+      entry_date: undefined, course: undefined,
+    },
     undefined, undefined, 0, now);
   assert.equal(detail.percent, 0);
   assert.deepEqual(detail.pending_fields, [
     'Telefone de contato', 'Contato de emergência', 'Cargo',
-    'Subsistema', 'Ingresso na equipe',
+    'Subsistema', 'Ingresso na equipe', 'Curso',
+    'Documentos obrigatórios', 'Saúde emergencial',
   ]);
   assert.ok(!detail.pending_fields.join(' ')
-    .match(/\bcpf\b|\brg\b|saúde|sangue|alergia|exibição|e-mail/i));
+    .match(/\bcpf\b|\brg\b|sangue|alergia|exibição|e-mail/i));
+  assert.deepEqual(detail.missing_categories, [
+    'contato', 'contato de emergência', 'dados da equipe',
+    'documentos', 'saúde',
+  ]);
 });
-check('telefone e emergência faltando: 60% e só os dois pendentes', () => {
-  const detail = computeCompleteness(baseMember, undefined, undefined, 0, now);
-  assert.equal(detail.percent, 60);
+check('telefone e emergência faltando: 75% e só os dois pendentes', () => {
+  const detail = computeCompleteness(
+    baseMember, { ...fullPersonal, phone: undefined }, fullHealth, 0, now);
+  assert.equal(detail.percent, 75);
   assert.deepEqual(detail.pending_fields,
     ['Telefone de contato', 'Contato de emergência']);
 });

@@ -6,8 +6,10 @@ import {
 } from 'react';
 import {
   canAccessCategory, canGrantRole, computeCompleteness, diffAssignment,
-  friendlyMemberSaveError, isMissingGovernanceRpc, MISSING_0029_MESSAGE,
+  friendlyMemberSaveError, isMissingGovernanceRpc,
+  isMissingIdentityModelColumn, MISSING_0029_MESSAGE, MISSING_0032_MESSAGE,
   sanitizeSelfMemberPatch, validateMemberArchive, validateRoleGovernance,
+  withoutIdentityModel,
 } from './members';
 // Fase 10: nada de lib/cali.ts nem lib/demo-data.ts estáticos aqui — o
 // provider roda em toda rota (inclusive login) e arrastava o motor do
@@ -320,7 +322,13 @@ function normalizeData(input: HubData): HubData {
     graph_views: input.graph_views ?? [],
     graph_node_positions: input.graph_node_positions ?? [],
     impact_simulations: input.impact_simulations ?? [],
-    member_personal_data: input.member_personal_data ?? [],
+    // identity_model (0032) só trafega 'novo'/'antigo'; valor fora disso
+    // (ou coluna ainda ausente) vira ausente, nunca modelo presumido.
+    member_personal_data: (input.member_personal_data ?? []).map((x) => ({
+      ...x,
+      identity_model: x.identity_model === 'novo'
+        || x.identity_model === 'antigo' ? x.identity_model : undefined,
+    })),
     // Aniversários: no Supabase vêm da view (dia/mês). Sem linhas (demo
     // ou migration 0026 ainda não aplicada) derivam das linhas de dados
     // pessoais já presentes na memória, expondo só dia/mês.
@@ -1038,7 +1046,15 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (!table) { toast('Coleção sem tabela correspondente.', 'erro'); return null; }
       // UUID e created_at vêm do banco (default), não do cliente.
       const { id: _id, created_at: _created, ric_number: _ric, ...dbRec } = rec;
-      const { data: inserted, error } = await supabase.from(table).insert(dbRec).select().single();
+      let { data: inserted, error } = await supabase.from(table).insert(dbRec).select().single();
+      // Degradação declarada sem a 0032: identity_model ainda não tem
+      // coluna; regrava sem ela e avisa, em vez de perder a ficha toda.
+      if (error && collection === 'member_personal_data'
+        && 'identity_model' in dbRec && isMissingIdentityModelColumn(error)) {
+        ({ data: inserted, error } = await supabase.from(table)
+          .insert(withoutIdentityModel(dbRec)).select().single());
+        if (!error) toast(MISSING_0032_MESSAGE, 'erro');
+      }
       if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return null; }
       let next = { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
       if (collection === 'task_dependencies') {
@@ -1183,8 +1199,22 @@ export function HubProvider({ children }: { children: ReactNode }) {
       } else {
         const table = TABLE_OF[collection];
         if (!table) return false;
-        const { data: rows, error } = await supabase
+        let { data: rows, error } = await supabase
           .from(table).update(clean).eq('id', id).select('id');
+        // Degradação declarada sem a 0032 (ver insert): regrava sem
+        // identity_model, tira do estado local e avisa.
+        if (error && collection === 'member_personal_data'
+          && 'identity_model' in clean
+          && isMissingIdentityModelColumn(error)) {
+          clean = withoutIdentityModel(clean);
+          if (!Object.keys(clean).length) {
+            toast(MISSING_0032_MESSAGE, 'erro');
+            return false;
+          }
+          ({ data: rows, error } = await supabase
+            .from(table).update(clean).eq('id', id).select('id'));
+          if (!error) toast(MISSING_0032_MESSAGE, 'erro');
+        }
         if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return false; }
         const zeroError = exactlyOneAffected(rows, 'salvar');
         if (zeroError) { toast(zeroError, 'erro'); return false; }

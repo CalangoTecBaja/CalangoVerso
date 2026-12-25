@@ -28,3 +28,17 @@ group by r.slug order by r.slug;
 
 -- Nenhum dado demo deve existir num banco recém-criado sem seed:
 select count(*) as prototipos_demo from public.prototypes where name like '%[DEMO]%';
+
+-- Ficha obrigatória (0032): coluna do modelo de identidade existe e é
+-- anulável; a view de completude expõe só percentual/status/categorias
+-- genéricas (nenhuma coluna de documento/saúde).
+select column_name, is_nullable from information_schema.columns
+where table_schema = 'public' and table_name = 'member_personal_data'
+  and column_name = 'identity_model';  -- esperado: 1 linha, YES
+
+select column_name from information_schema.columns
+where table_schema = 'public'
+  and table_name = 'member_directory_completeness'
+order by ordinal_position;
+-- esperado: id, member_id, percent, status, missing_categories,
+-- last_updated_at, created_at (nada além disso)

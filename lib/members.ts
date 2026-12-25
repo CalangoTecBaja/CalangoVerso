@@ -13,7 +13,8 @@
 import { validateBirthDate } from './birthdays';
 import {
   ROLE_LABELS,
-  type AllergyStatus, type BloodType, type CompletenessStatus, type Member,
+  type AllergyStatus, type BloodType, type CompletenessStatus,
+  type IdentityModel, type Member,
   type MemberCompleteness, type MemberDataRequest, type MemberEmergencyContact,
   type MemberHealthData, type MemberPersonalData, type Permission,
   type RoleSlug, type Season, type SensitiveAccessLog, type SensitiveCategory,
@@ -117,6 +118,10 @@ export function isValidEmail(value: string): boolean {
 // ---------------------------------------------------------------------------
 // Saúde: rótulos. Tipo sanguíneo é AUTODECLARADO (não validado
 // clinicamente); alergia "não sabe" nunca é exibida como ausência.
+// As listas completas incluem 'prefiro/prefere não informar' só para
+// exibir ficha legada; o select da ficha usa REQUIRED_* (mais abaixo),
+// sem essa opção: saúde emergencial exige resposta, com "Não sei" /
+// "Não sabe" como respostas válidas.
 // ---------------------------------------------------------------------------
 
 export const BLOOD_TYPES: { value: BloodType; label: string }[] = [
@@ -199,12 +204,338 @@ export function entryLabel(member: Member, seasons: Season[]): string {
 }
 
 // ---------------------------------------------------------------------------
-// Completude do cadastro (F2, 2026-12-25): percentual e pendências SÓ do
-// essencial operacional (telefone, emergência, cargo, subsistema,
-// ingresso). CPF, RG, saúde, e-mail de contato e nome de exibição são
-// opcionais de verdade: fora da conta e nunca listados como pendência,
-// para o percentual não pressionar dado sensível. "Prefiro não informar"
-// e "não sei" continuam respostas válidas, sem penalidade.
+// Ficha obrigatória (2026-12-25, migration 0032): curso em select com os
+// 8 cursos do CIMATEC, etapa Documentos toda obrigatória e saúde
+// emergencial respondida, sem "prefiro não informar". Funções puras para
+// a UI reutilizar; quem edita terceiro SEM permissão de edição da
+// categoria não é cobrado daquela categoria (memberFormRequirementCharges).
+// ---------------------------------------------------------------------------
+
+/** Os 8 cursos do CIMATEC, nomes exatos do CimaTetris
+ *  (gradflow-next/supabase/seed_multicurso.sql). É esta lista que o
+ *  select da ficha oferece e que CSV/completude aceitam como curso. */
+export const MEMBER_COURSES = [
+  'Arquitetura e Urbanismo',
+  'Engenharia Civil',
+  'Engenharia de Computação',
+  'Engenharia de Controle e Automação',
+  'Engenharia Elétrica',
+  'Engenharia Mecânica',
+  'Engenharia de Produção',
+  'Engenharia Química',
+] as const;
+
+export type MemberCourse = (typeof MEMBER_COURSES)[number];
+
+function foldCourseText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** Nome exato da lista a partir de uma variação de caixa/acento/espaço
+ *  (CSV antigo, digitação), ou null se não é nenhum dos 8 cursos. */
+export function normalizeCourse(
+  value?: string | null,
+): MemberCourse | null {
+  if (!value?.trim()) return null;
+  return MEMBER_COURSES.find(
+    (c) => foldCourseText(c) === foldCourseText(value)) ?? null;
+}
+
+/** Curso gravado conta como preenchido só no nome exato da lista:
+ *  texto livre legado ('Mecânica', 'Engenharia [DEMO]') fica pendente
+ *  até a pessoa escolher no select. */
+export function isMemberCourse(value?: string | null): boolean {
+  return Boolean(value)
+    && (MEMBER_COURSES as readonly string[]).includes(value!.trim());
+}
+
+export function validateCourse(
+  value?: string | null,
+  opts: { required?: boolean } = {},
+): string | null {
+  if (!value?.trim()) {
+    return opts.required
+      ? 'Curso é obrigatório: selecione um dos cursos do CIMATEC.'
+      : null;
+  }
+  return normalizeCourse(value)
+    ? null
+    : 'Curso fora da lista do CIMATEC: selecione uma das opções.';
+}
+
+// Modelo de identidade: 'novo' (CIN, RG igual ao CPF) ou 'antigo' (RG
+// estadual com número próprio). Decisões declaradas:
+// - novo: o número do RG ESPELHA o CPF (só dígitos, como o CPF gravado);
+// - órgão emissor: a CIN é emitida pelo órgão de identificação de cada
+//   estado, então não se inventa 'SSP' para todo mundo. Vazio vira 'CIN'
+//   (o documento/modelo); quem copiar o órgão do documento mantém o que
+//   digitou, o campo continua editável;
+// - UF: mantida editável e obrigatória. A UF emissora NÃO deriva do CPF
+//   (o dígito de região fiscal do CPF não é a UF que emitiu o documento).
+export const IDENTITY_MODELS: { value: IdentityModel; label: string }[] = [
+  { value: 'novo', label: 'Modelo novo de identidade digital (RG igual ao CPF)' },
+  { value: 'antigo', label: 'Modelo antigo (RG com número próprio)' },
+];
+
+export const NEW_IDENTITY_ISSUER = 'CIN';
+
+export function identityModelLabel(model?: IdentityModel | null): string {
+  return IDENTITY_MODELS.find((m) => m.value === model)?.label
+    ?? 'Não declarado';
+}
+
+/** Modelo de uma ficha existente: o declarado, quando há; sem declaração,
+ *  infere 'novo' SOMENTE quando o RG gravado é igual ao CPF (11 dígitos).
+ *  RG diferente não vira 'antigo' presumido: devolve null e a ficha pede
+ *  a declaração na próxima edição. */
+export function inferIdentityModel(
+  personal?: Pick<MemberPersonalData, 'identity_model' | 'rg' | 'cpf'> | null,
+): IdentityModel | null {
+  if (personal?.identity_model === 'novo'
+    || personal?.identity_model === 'antigo') {
+    return personal.identity_model;
+  }
+  const cpf = normalizeCpf(personal?.cpf ?? '');
+  const rg = normalizeCpf(personal?.rg ?? '');
+  return cpf.length === 11 && rg === cpf ? 'novo' : null;
+}
+
+export interface IdentityDocumentValues {
+  identity_model: string;
+  cpf: string;
+  rg: string;
+  rg_issuer: string;
+  rg_uf: string;
+}
+
+/** Aplica o espelho do modelo novo sobre os valores do formulário:
+ *  RG = dígitos do CPF, órgão vazio vira 'CIN', UF em maiúsculas.
+ *  Modelo antigo (ou não declarado) devolve os valores como estão. */
+export function applyIdentityModel(
+  values: IdentityDocumentValues,
+): IdentityDocumentValues {
+  if (values.identity_model !== 'novo') return { ...values };
+  return {
+    ...values,
+    rg: normalizeCpf(values.cpf),
+    rg_issuer: values.rg_issuer.trim() || NEW_IDENTITY_ISSUER,
+    rg_uf: values.rg_uf.trim().toUpperCase(),
+  };
+}
+
+export interface RequiredDocumentsInput {
+  identity_model?: string | null;
+  cpf?: string | null;
+  rg?: string | null;
+  rg_issuer?: string | null;
+  rg_uf?: string | null;
+  birth_date?: string | null;
+  contact_email?: string | null;
+}
+
+export type RequiredDocumentField =
+  | 'cpf' | 'rg' | 'rg_issuer' | 'rg_uf' | 'birth_date' | 'contact_email';
+
+/** Etapa Documentos toda obrigatória: CPF, RG, órgão, UF, nascimento e
+ *  e-mail de contato. Erro por campo; objeto vazio = etapa completa.
+ *  Sem modelo declarado, RG igual ao CPF é lido como modelo novo (e o
+ *  espelho é conferido); RG diferente é conferido como documento comum,
+ *  sem presumir o modelo. */
+export function validateRequiredDocuments(
+  input: RequiredDocumentsInput,
+): Partial<Record<RequiredDocumentField, string>> {
+  const errors: Partial<Record<RequiredDocumentField, string>> = {};
+  const cpf = normalizeCpf(input.cpf ?? '');
+  if (!cpf) errors.cpf = 'CPF é obrigatório.';
+  else if (!isValidCpf(cpf)) {
+    errors.cpf = 'CPF inválido: confira os dígitos verificadores.';
+  }
+  const model = input.identity_model === 'novo'
+    || input.identity_model === 'antigo'
+    ? input.identity_model
+    : inferIdentityModel({
+      identity_model: null,
+      rg: input.rg ?? undefined,
+      cpf: input.cpf ?? undefined,
+    });
+  if (model === 'novo') {
+    if (normalizeCpf(input.rg ?? '') !== cpf || cpf.length !== 11) {
+      errors.rg = 'No modelo novo, o RG é o próprio CPF: confira o CPF informado.';
+    }
+  } else if (!input.rg?.trim()) {
+    errors.rg = 'RG é obrigatório.';
+  }
+  if (!input.rg_issuer?.trim()) {
+    errors.rg_issuer = 'Órgão emissor é obrigatório.';
+  }
+  if (!input.rg_uf?.trim()) errors.rg_uf = 'UF do documento é obrigatória.';
+  else if (!/^[A-Za-z]{2}$/.test(input.rg_uf.trim())) {
+    errors.rg_uf = 'UF com 2 letras (ex.: BA).';
+  }
+  if (!input.birth_date?.trim()) {
+    errors.birth_date = 'Data de nascimento é obrigatória.';
+  } else {
+    const birthError = validateBirthDate(input.birth_date);
+    if (birthError) errors.birth_date = birthError;
+  }
+  if (!input.contact_email?.trim()) {
+    errors.contact_email = 'E-mail de contato é obrigatório.';
+  } else if (!isValidEmail(input.contact_email)) {
+    errors.contact_email = 'E-mail de contato inválido.';
+  }
+  return errors;
+}
+
+export function documentsComplete(
+  personal?: MemberPersonalData | null,
+): boolean {
+  return Boolean(personal)
+    && Object.keys(validateRequiredDocuments(personal!)).length === 0;
+}
+
+// Saúde emergencial obrigatória: sangue (inclui 'Não sei') e alergias
+// (possui / não possui conhecidas / não sabe). 'Prefiro não informar'
+// legado não conta como respondido e a ficha cobra nova resposta.
+export const REQUIRED_BLOOD_TYPES = BLOOD_TYPES
+  .filter((b) => b.value !== 'prefiro_nao_informar');
+export const REQUIRED_ALLERGY_STATUSES = ALLERGY_STATUSES
+  .filter((a) => a.value !== 'prefere_nao_informar');
+
+export interface RequiredHealthInput {
+  blood_type?: string | null;
+  allergy_status?: string | null;
+  allergy_description?: string | null;
+}
+
+export type RequiredHealthField =
+  | 'blood_type' | 'allergy_status' | 'allergy_description';
+
+export function validateRequiredHealth(
+  input: RequiredHealthInput,
+): Partial<Record<RequiredHealthField, string>> {
+  const errors: Partial<Record<RequiredHealthField, string>> = {};
+  if (!input.blood_type) {
+    errors.blood_type = 'Tipo sanguíneo é obrigatório (se não souber, selecione "Não sei").';
+  } else if (input.blood_type === 'prefiro_nao_informar') {
+    errors.blood_type = 'Selecione o tipo sanguíneo ou "Não sei": a saúde emergencial precisa de resposta.';
+  } else if (!REQUIRED_BLOOD_TYPES.some((b) => b.value === input.blood_type)) {
+    errors.blood_type = 'Tipo sanguíneo inválido.';
+  }
+  if (!input.allergy_status) {
+    errors.allergy_status = 'Alergias: selecione uma opção (se não souber, selecione "Não sabe").';
+  } else if (input.allergy_status === 'prefere_nao_informar') {
+    errors.allergy_status = 'Selecione uma opção de alergias ou "Não sabe": a saúde emergencial precisa de resposta.';
+  } else if (!REQUIRED_ALLERGY_STATUSES
+    .some((a) => a.value === input.allergy_status)) {
+    errors.allergy_status = 'Estado de alergias inválido.';
+  }
+  if (input.allergy_status === 'possui'
+    && !input.allergy_description?.trim()) {
+    errors.allergy_description = 'Descreva as alergias.';
+  }
+  if (input.allergy_status && input.allergy_status !== 'possui'
+    && input.allergy_description?.trim()) {
+    errors.allergy_description = 'Descrição de alergias só existe quando o estado é "possui".';
+  }
+  return errors;
+}
+
+export function healthAnswered(
+  health?: MemberHealthData | null,
+): boolean {
+  return Boolean(health)
+    && Object.keys(validateRequiredHealth(health!)).length === 0;
+}
+
+/** Quem é cobrado de cada obrigatoriedade ao salvar a ficha: a própria
+ *  pessoa, sempre; terceiro, só com permissão de edição da categoria
+ *  (curso é institucional: própria pessoa ou members.manage). Editar
+ *  terceiro sem a permissão salva o restante sem ser barrado pelo que
+ *  não pode nem ver. */
+export interface MemberFormRequirementCharges {
+  course: boolean;
+  documents: boolean;
+  health: boolean;
+}
+
+export function memberFormRequirementCharges(input: {
+  isSelf: boolean;
+  permissions: Set<Permission>;
+}): MemberFormRequirementCharges {
+  return {
+    course: input.isSelf || input.permissions.has('members.manage'),
+    documents: canAccessCategory(
+      input.permissions, 'dados_pessoais', input.isSelf, 'edit'),
+    health: canAccessCategory(
+      input.permissions, 'saude', input.isSelf, 'edit'),
+  };
+}
+
+/** Erros das obrigatoriedades cobradas deste ator, por campo do
+ *  formulário. Objeto vazio = pode salvar (nas categorias cobradas). */
+export function validateRequiredMemberForm(
+  values: MemberFormValues,
+  charges: MemberFormRequirementCharges,
+): Partial<Record<MemberFormField, string>> {
+  const errors: Partial<Record<MemberFormField, string>> = {};
+  if (charges.course) {
+    const courseError = validateCourse(values.course, { required: true });
+    if (courseError) errors.course = courseError;
+  }
+  if (charges.documents) {
+    const docs = applyIdentityModel({
+      identity_model: values.identity_model ?? '',
+      cpf: values.cpf,
+      rg: values.rg,
+      rg_issuer: values.rg_issuer,
+      rg_uf: values.rg_uf,
+    });
+    Object.assign(errors, validateRequiredDocuments({
+      ...docs,
+      birth_date: values.birth_date,
+      contact_email: values.contact_email,
+    }));
+  }
+  if (charges.health) {
+    Object.assign(errors, validateRequiredHealth(values));
+  }
+  return errors;
+}
+
+/** Migration 0032 ainda não aplicada: a coluna identity_model não
+ *  existe. O store regrava sem ela e declara; nunca finge que gravou. */
+export function isMissingIdentityModelColumn(
+  error: { code?: string; message?: string },
+): boolean {
+  const message = (error.message ?? '').toLowerCase();
+  return message.includes('identity_model')
+    && (error.code === 'PGRST204' || error.code === '42703'
+      || message.includes('schema cache')
+      || message.includes('does not exist')
+      || message.includes('could not find'));
+}
+
+export const MISSING_0032_MESSAGE =
+  'Modelo de identidade não gravado: falta aplicar a migration '
+  + '0032_ficha_obrigatoria.sql no Supabase. Os demais dados foram salvos.';
+
+export function withoutIdentityModel(
+  record: Record<string, unknown>,
+): Record<string, unknown> {
+  const { identity_model: _ignored, ...rest } = record;
+  return rest;
+}
+
+// ---------------------------------------------------------------------------
+// Completude do cadastro (2026-12-25, migration 0032): percentual e
+// pendências do essencial operacional (telefone, emergência, cargo,
+// subsistema, ingresso) MAIS o obrigatório da ficha: curso da lista,
+// documentos completos e saúde respondida. Documentos e saúde entram
+// como UM item genérico cada, sem listar campo nem valor: a pendência
+// de terceiro é só 'documentos'/'saúde', nunca o conteúdo. Nome de
+// exibição, foto e competências continuam fora da conta. Espelho da
+// view member_directory_completeness (0032).
 // ---------------------------------------------------------------------------
 
 export const COMPLETENESS_LABELS: Record<CompletenessStatus, string> = {
@@ -218,7 +549,8 @@ const STALE_MS = 365 * 24 * 60 * 60 * 1000;
 
 export interface CompletenessDetail extends MemberCompleteness {
   /** Campos pendentes nomeados — só para a própria pessoa ou quem tem
-   *  permissão de edição da categoria (autocadastro). */
+   *  permissão de edição da categoria (autocadastro). Documentos e
+   *  saúde aparecem genéricos, sem campo sensível nomeado. */
   pending_fields: string[];
 }
 
@@ -238,6 +570,9 @@ export function computeCompleteness(
       done: Boolean(member.entry_date || member.entry_season_id || member.entry_year),
       field: 'Ingresso na equipe', category: 'dados da equipe',
     },
+    { done: isMemberCourse(member.course), field: 'Curso', category: 'dados da equipe' },
+    { done: documentsComplete(personal), field: 'Documentos obrigatórios', category: 'documentos' },
+    { done: healthAnswered(health), field: 'Saúde emergencial', category: 'saúde' },
   ];
   const done = items.filter((i) => i.done).length;
   const percent = Math.round((done / items.length) * 100);
@@ -629,9 +964,10 @@ export const IMPORT_FIELDS: ImportField[] = [
   { key: 'rg', label: 'RG', sensitive: 'dados_pessoais' },
   { key: 'rg_orgao', label: 'Órgão emissor do RG', sensitive: 'dados_pessoais' },
   { key: 'rg_uf', label: 'UF do RG', sensitive: 'dados_pessoais', hint: 'BA' },
+  { key: 'modelo_identidade', label: 'Modelo de identidade', sensitive: 'dados_pessoais', hint: 'novo (RG = CPF) ou antigo' },
   { key: 'data_nascimento', label: 'Data de nascimento', sensitive: 'dados_pessoais', hint: 'AAAA-MM-DD' },
-  { key: 'tipo_sanguineo', label: 'Tipo sanguíneo', sensitive: 'saude', hint: 'A+, O-, nao_sei, prefiro_nao_informar' },
-  { key: 'alergias_status', label: 'Alergias (estado)', sensitive: 'saude', hint: 'possui, nao_possui_conhecidas, nao_sabe, prefere_nao_informar' },
+  { key: 'tipo_sanguineo', label: 'Tipo sanguíneo', sensitive: 'saude', hint: 'A+, O-, nao_sei' },
+  { key: 'alergias_status', label: 'Alergias (estado)', sensitive: 'saude', hint: 'possui, nao_possui_conhecidas, nao_sabe' },
   { key: 'alergias_descricao', label: 'Alergias (descrição)', sensitive: 'saude', hint: 'só se possui' },
   { key: 'emergencia_nome', label: 'Emergência: nome', sensitive: 'emergencia' },
   { key: 'emergencia_telefone', label: 'Emergência: telefone', sensitive: 'emergencia' },
@@ -642,7 +978,7 @@ export const IMPORT_FIELDS: ImportField[] = [
   { key: 'data_ingresso', label: 'Data de ingresso', hint: 'AAAA-MM-DD' },
   { key: 'temporada_ingresso', label: 'Temporada de ingresso', hint: 'nome da temporada' },
   { key: 'situacao', label: 'Situação', hint: 'ativo, pendente ou inativo' },
-  { key: 'curso', label: 'Curso' },
+  { key: 'curso', label: 'Curso', hint: 'um dos 8 cursos do CIMATEC (nome exato)' },
   { key: 'competencias', label: 'Competências', hint: 'separadas por |' },
 ];
 
@@ -741,6 +1077,31 @@ export function validateImportRows(
     if (get('situacao') && !['ativo', 'pendente', 'inativo', 'arquivado'].includes(get('situacao').toLowerCase())) {
       errors.push(`Situação inválida: "${get('situacao')}".`);
     }
+    // Curso: opcional na importação (arquivo antigo sem a coluna ou sem
+    // o valor continua importando e a completude cobra depois), mas,
+    // quando preenchido, precisa ser um dos 8 cursos. Variação de
+    // caixa/acento é canonizada para o nome exato nos valores devolvidos.
+    const course = get('curso') ? normalizeCourse(get('curso')) : null;
+    if (get('curso') && !course) {
+      errors.push(`Curso fora da lista do CIMATEC: "${get('curso')}". Use um dos 8 cursos (ex.: Engenharia Mecânica).`);
+    }
+    // Modelo de identidade: coluna nova e opcional (arquivo antigo sem
+    // ela importa igual). 'novo' exige CPF e espelha o RG nele; RG
+    // preenchido diferente do CPF é erro da linha, não correção muda.
+    const identityModel = get('modelo_identidade').toLowerCase();
+    if (identityModel && !['novo', 'antigo'].includes(identityModel)) {
+      errors.push(`Modelo de identidade inválido: "${get('modelo_identidade')}" (use novo ou antigo).`);
+    }
+    if (identityModel === 'novo' && !cpf) {
+      errors.push('Modelo novo de identidade exige o CPF (o RG é o próprio CPF).');
+    }
+    if (identityModel === 'novo' && get('rg')
+      && normalizeCpf(get('rg')) !== cpf) {
+      errors.push('Modelo novo: o RG precisa ser igual ao CPF (ou deixe o RG vazio para espelhar).');
+    }
+    // Saúde legada: 'prefiro/prefere não informar' de arquivo antigo
+    // continua aceito na importação (não quebra o arquivo), mas não
+    // conta como saúde respondida na completude.
     // Sensível preenchido sem permissão da categoria: erro explícito.
     for (const field of IMPORT_FIELDS) {
       if (field.sensitive && get(field.key) && !ctx.canEditCategory(field.sensitive)) {
@@ -754,7 +1115,21 @@ export function validateImportRows(
     else if (cpf && seenCpfs.has(cpf)) duplicate = 'CPF repetido no arquivo';
     if (email) seenEmails.add(email);
     if (cpf) seenCpfs.add(cpf);
-    return { line: idx + 2, values, errors: [...new Set(errors)], duplicate };
+    // Valores canonizados para a gravação: curso no nome exato, modelo
+    // em minúsculas e, no modelo novo, RG espelhado do CPF e órgão
+    // vazio como 'CIN' (mesma regra de applyIdentityModel).
+    const normalizedValues = {
+      ...values,
+      ...(course ? { curso: course } : {}),
+      ...(identityModel ? { modelo_identidade: identityModel } : {}),
+      ...(identityModel === 'novo' && cpf ? { rg: cpf } : {}),
+      ...(identityModel === 'novo' && !get('rg_orgao')
+        ? { rg_orgao: NEW_IDENTITY_ISSUER } : {}),
+    };
+    return {
+      line: idx + 2, values: normalizedValues,
+      errors: [...new Set(errors)], duplicate,
+    };
   });
 }
 
@@ -788,6 +1163,8 @@ export const EXPORT_FIELDS: ExportField[] = [
   { key: 'telefone', label: 'Telefone', sensitive: 'dados_pessoais' },
   { key: 'cpf', label: 'CPF', sensitive: 'dados_pessoais' },
   { key: 'rg', label: 'RG', sensitive: 'dados_pessoais' },
+  { key: 'modelo_identidade', label: 'Modelo de identidade', sensitive: 'dados_pessoais' },
+  { key: 'data_nascimento', label: 'Data de nascimento', sensitive: 'dados_pessoais' },
   { key: 'tipo_sanguineo', label: 'Tipo sanguíneo (autodeclarado)', sensitive: 'saude' },
   { key: 'alergias', label: 'Alergias', sensitive: 'saude' },
   { key: 'emergencia', label: 'Contato de emergência', sensitive: 'emergencia' },
@@ -844,6 +1221,9 @@ export function buildExport(
       case 'cpf': return personal?.cpf ? formatCpf(personal.cpf) : '';
       case 'rg': return [personal?.rg, personal?.rg_issuer, personal?.rg_uf]
         .filter(Boolean).join(' ');
+      // Declarado ou inferido só pelo RG igual ao CPF (nunca presumido
+      // 'antigo'); vazio quando não dá para saber.
+      case 'modelo_identidade': return inferIdentityModel(personal) ?? '';
       case 'data_nascimento': return personal?.birth_date ?? '';
       case 'tipo_sanguineo': return health?.blood_type ? bloodTypeLabel(health.blood_type) : '';
       case 'alergias': return health?.allergy_status ? allergyLabel(health) : '';
@@ -1341,6 +1721,11 @@ export const MEMBER_FORM_STEPS = [
 export interface MemberFormValues {
   full_name: string; display_name: string; photo_url: string;
   auth_email: string; rg: string; rg_issuer: string; rg_uf: string; cpf: string;
+  /** 'novo' | 'antigo' | '' (0032). Opcional no tipo para não quebrar
+   *  quem monta os valores sem a caixa do modelo novo; a UI da ficha
+   *  preenche a partir de inferIdentityModel e grava em
+   *  member_personal_data.identity_model. */
+  identity_model?: string;
   phone: string; contact_email: string; birth_date: string;
   blood_type: string; allergy_status: string; allergy_description: string;
   emergency_name: string; emergency_phone: string; emergency_relationship: string;
@@ -1359,7 +1744,8 @@ export const INSTITUTIONAL_FORM_FIELDS: MemberFormField[] = [
   'full_name', 'display_name', 'photo_url', 'course', 'skills',
 ];
 export const PERSONAL_FORM_FIELDS: MemberFormField[] = [
-  'phone', 'cpf', 'rg', 'rg_issuer', 'rg_uf', 'birth_date', 'contact_email',
+  'phone', 'cpf', 'rg', 'rg_issuer', 'rg_uf', 'identity_model',
+  'birth_date', 'contact_email',
 ];
 export const HEALTH_FORM_FIELDS: MemberFormField[] = [
   'blood_type', 'allergy_status', 'allergy_description',
@@ -1375,7 +1761,7 @@ export const TEAM_FORM_FIELDS: MemberFormField[] = [
 function normalizedFormValue(
   values: MemberFormValues, field: MemberFormField,
 ): string {
-  const value = values[field];
+  const value = values[field] ?? '';
   if (Array.isArray(value)) return [...value].sort().join('|');
   if (field === 'skills') {
     return value.split(',').map((x) => x.trim()).filter(Boolean).join('|');
@@ -1416,7 +1802,11 @@ export function buildInstitutionalMemberPatch(
     full_name: values.full_name.trim(),
     display_name: values.display_name.trim() || null,
     photo_url: values.photo_url || null,
-    course: values.course.trim() || null,
+    // Curso canonizado para o nome exato da lista quando reconhece;
+    // texto fora da lista só chega aqui sem cobrança (legado), e a
+    // validação de obrigatoriedade é quem barra quem é cobrado.
+    course: normalizeCourse(values.course)
+      ?? (values.course.trim() || null),
     skills: values.skills.split(',').map((x) => x.trim()).filter(Boolean),
   };
 }
@@ -1485,11 +1875,21 @@ export function emergencySaveAction(input: {
 }
 
 /** Validação de um campo ao sair dele (onBlur) e ao avançar de etapa.
- *  Devolve a mensagem ou null. Campo opcional vazio é válido. */
+ *  Devolve a mensagem ou null. Formato errado é erro sempre; campo
+ *  obrigatório vazio só é erro para quem é COBRADO daquela categoria
+ *  (opts.require*, de memberFormRequirementCharges): editar terceiro
+ *  sem permissão da categoria não é barrado pelo que não pode ver.
+ *  Sem opts, mantém o comportamento anterior (opcional vazio válido),
+ *  exceto curso/saúde preenchidos fora das listas novas. */
 export function validateMemberFormField(
   field: MemberFormField,
   values: MemberFormValues,
-  opts: { authEmailRequired?: boolean } = {},
+  opts: {
+    authEmailRequired?: boolean;
+    requireCourse?: boolean;
+    requireDocuments?: boolean;
+    requireHealth?: boolean;
+  } = {},
 ): string | null {
   switch (field) {
     case 'full_name':
@@ -1501,20 +1901,66 @@ export function validateMemberFormField(
       }
       return isValidEmail(values.auth_email)
         ? null : 'E-mail de login inválido.';
+    case 'course':
+      // Sem cobrança, nem o texto livre legado vira erro neste campo.
+      return opts.requireCourse
+        ? validateCourse(values.course, { required: true })
+        : null;
+    case 'identity_model':
+      return !values.identity_model
+        || ['novo', 'antigo'].includes(values.identity_model)
+        ? null : 'Modelo de identidade inválido.';
     case 'cpf':
-      return !values.cpf || isValidCpf(values.cpf)
+      if (!values.cpf) {
+        return opts.requireDocuments ? 'CPF é obrigatório.' : null;
+      }
+      return isValidCpf(values.cpf)
         ? null : 'CPF inválido: confira os dígitos verificadores.';
+    case 'rg':
+      // Modelo novo: RG espelha o CPF, quem carrega o erro é o CPF.
+      if (values.identity_model === 'novo') return null;
+      return values.rg.trim() || !opts.requireDocuments
+        ? null : 'RG é obrigatório.';
+    case 'rg_issuer':
+      return values.rg_issuer.trim() || !opts.requireDocuments
+        ? null : 'Órgão emissor é obrigatório.';
     case 'rg_uf':
-      return !values.rg_uf || /^[A-Za-z]{2}$/.test(values.rg_uf)
+      if (!values.rg_uf) {
+        return opts.requireDocuments
+          ? 'UF do documento é obrigatória.' : null;
+      }
+      return /^[A-Za-z]{2}$/.test(values.rg_uf)
         ? null : 'UF com 2 letras (ex.: BA).';
     case 'birth_date':
+      if (!values.birth_date) {
+        return opts.requireDocuments
+          ? 'Data de nascimento é obrigatória.' : null;
+      }
       return validateBirthDate(values.birth_date);
     case 'phone':
       return !values.phone || isValidPhoneBR(values.phone)
         ? null : 'Telefone inválido: DDD + número (celular com 9).';
     case 'contact_email':
-      return !values.contact_email || isValidEmail(values.contact_email)
+      if (!values.contact_email) {
+        return opts.requireDocuments
+          ? 'E-mail de contato é obrigatório.' : null;
+      }
+      return isValidEmail(values.contact_email)
         ? null : 'E-mail de contato inválido.';
+    case 'blood_type':
+      if (opts.requireHealth) {
+        return validateRequiredHealth(values).blood_type ?? null;
+      }
+      return !values.blood_type
+        || BLOOD_TYPES.some((b) => b.value === values.blood_type)
+        ? null : 'Tipo sanguíneo inválido.';
+    case 'allergy_status':
+      if (opts.requireHealth) {
+        return validateRequiredHealth(values).allergy_status ?? null;
+      }
+      return !values.allergy_status
+        || ALLERGY_STATUSES.some((a) => a.value === values.allergy_status)
+        ? null : 'Estado de alergias inválido.';
     case 'emergency_phone':
       return !values.emergency_phone || isValidPhoneBR(values.emergency_phone)
         ? null : 'Telefone de emergência inválido.';

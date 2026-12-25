@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 30 arquivos: 0001–0031, **sem 0022** (número
+Editor do Supabase. São 31 arquivos: 0001–0032, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -37,6 +37,7 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0029 | `0029_cargos_ultimo_gestor.sql` | Cargos com hierarquia e último gestor (RPC transacional), arquivamento protegido, aprovação refeita, temporada atual transacional, matriz/perfis sem exclusão pela API |
 | 0030 | `0030_integracao_travas.sql` | Travas da integração operacional, estoque e tarefas: compra e financeiro ligados sem CRUD genérico, máquina de estados da compra avulsa, recebimento e reserva com item/unidade da necessidade, `delete_task`, `op_cancel_purchase`, `inventory_move` sem reserva e com idempotência opcional, conclusão de tarefa com necessidade pendente recusada, item nasce com saldo zero |
 | 0031 | `0031_ficha_completude_essencial.sql` | Completude da ficha só do essencial (telefone, emergência, cargo, subsistema, ingresso); view do diretório sem pressionar CPF/RG/saúde |
+| 0032 | `0032_ficha_obrigatoria.sql` | Ficha obrigatória: `identity_model` (novo/antigo, nullable) em dados pessoais; completude com 8 itens (essencial + curso dos 8 do CIMATEC + documentos + saúde respondida) só com booleanos agregados e categorias genéricas, sem valor sensível |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.

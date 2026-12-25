@@ -49,18 +49,85 @@ const TABS: { slug: ProfileTab; label: string }[] = [
   { slug: 'configuracoes', label: 'Configurações' },
 ];
 
-// Completude só do essencial operacional. CPF e RG nunca entram aqui,
-// mesmo se uma versão antiga do cálculo ainda os listar.
+// Completude do essencial da ficha: curso, documentos e saúde são
+// obrigatórios, junto de telefone, emergência, cargo, subsistema e
+// ingresso. Pendência sensível aparece só pela categoria genérica
+// (Documentos, Saúde), nunca pelo valor nem pelo campo detalhado.
 const ESSENTIAL_PENDING = [
-  'Telefone de contato', 'Contato de emergência', 'Cargo', 'Subsistema',
-  'Ingresso na equipe',
+  'Curso', 'Telefone de contato', 'Documentos', 'Saúde',
+  'Contato de emergência', 'Cargo', 'Subsistema', 'Ingresso na equipe',
 ] as const;
 
-// Etapa do formulário por pendência: 0 Você, 3 Emergência, 4 Equipe.
+type EssentialPending = (typeof ESSENTIAL_PENDING)[number];
+
+/** Normaliza qualquer nome de pendência do cálculo (frente A) para o
+ *  rótulo genérico exibível. Desconhecido é descartado: nada de expor
+ *  nome de campo sensível detalhado no banner. */
+function pendingLabel(field: string): EssentialPending | null {
+  const key = field.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (key.includes('curso')) return 'Curso';
+  if (key.includes('telefone')) return 'Telefone de contato';
+  if (/documento|identidade|nascimento/.test(key)
+    || /\b(cpf|rg)\b/.test(key)) return 'Documentos';
+  if (/saude|sangue|alergia/.test(key)) return 'Saúde';
+  if (key.includes('emergencia')) return 'Contato de emergência';
+  if (key.includes('cargo')) return 'Cargo';
+  if (key.includes('subsistema')) return 'Subsistema';
+  if (key.includes('ingresso')) return 'Ingresso na equipe';
+  return null;
+}
+
+// Etapa do formulário por pendência: 0 Você, 1 Documentos, 2 Saúde,
+// 3 Emergência, 4 Equipe.
 function pendingStep(field: string | undefined): number {
-  if (field === 'Telefone de contato') return 0;
+  if (field === 'Curso' || field === 'Telefone de contato') return 0;
+  if (field === 'Documentos') return 1;
+  if (field === 'Saúde') return 2;
   if (field === 'Contato de emergência') return 3;
   return 4;
+}
+
+/** Modelo do documento de identidade, quando a frente A/B o gravar.
+ *  Lido só dentro da aba Dados pessoais, já restrita por categoria.
+ *  Aceita os nomes prováveis do campo sem vazar para o diretório. */
+function identityModelLabel(personal: unknown): string | null {
+  if (!personal || typeof personal !== 'object') return null;
+  const row = personal as Record<string, unknown>;
+  const raw = row.identity_model ?? row.rg_model ?? row.document_model
+    ?? row.identity_document_model ?? row.rg_type
+    ?? row.modelo_identidade;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const labels: Record<string, string> = {
+    cin: 'Carteira de Identidade Nacional (CIN)',
+    carteira_identidade_nacional: 'Carteira de Identidade Nacional (CIN)',
+    novo: 'Carteira de Identidade Nacional (CIN)',
+    rg_antigo: 'RG tradicional',
+    tradicional: 'RG tradicional',
+    antigo: 'RG tradicional',
+  };
+  const key = raw.trim().toLowerCase();
+  return labels[key] ?? raw.trim().replace(/_/g, ' ')
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+/** Saúde obrigatória: o legado "prefiro/prefere não informar" não é
+ *  mais resposta válida na leitura; vira pendência genérica. */
+function bloodTypeDisplay(value: string | undefined): string {
+  if (!value || value === 'prefiro_nao_informar') {
+    return 'Não informado (obrigatório)';
+  }
+  return bloodTypeLabel(value as Parameters<typeof bloodTypeLabel>[0]);
+}
+
+function allergyDisplay(
+  health: Parameters<typeof allergyLabel>[0],
+): string {
+  if (!health?.allergy_status
+    || health.allergy_status === 'prefere_nao_informar') {
+    return 'Não informado (obrigatório)';
+  }
+  return allergyLabel(health);
 }
 
 interface ContactDraft {
@@ -209,8 +276,29 @@ export function MembroPerfilModule({ id, voltar }: {
   const primary = member.primary_subsystem_id ?? member.subsystem_ids[0];
   const backHref = voltar ? `/equipe?${voltar}` : '/equipe?aba=membros';
 
-  const essentialPending = (detail?.pending_fields ?? [])
-    .filter((f) => (ESSENTIAL_PENDING as readonly string[]).includes(f));
+  // Pendências do cálculo, genericamente rotuladas, mais a conferência
+  // local da própria ficha (curso é institucional; documentos e saúde
+  // só da própria pessoa, cujas linhas já vêm na carga inicial). Assim
+  // o banner reflete o desenho obrigatório mesmo se o cálculo ainda
+  // não listar a categoria nova. Nenhum valor sensível é exibido.
+  const essentialPendingSet = new Set<EssentialPending>();
+  for (const field of detail?.pending_fields ?? []) {
+    const label = pendingLabel(field);
+    if (label) essentialPendingSet.add(label);
+  }
+  if (isSelf) {
+    if (!member.course?.trim()) essentialPendingSet.add('Curso');
+    if (!personal?.cpf || !personal?.rg) {
+      essentialPendingSet.add('Documentos');
+    }
+    const bloodOk = Boolean(health?.blood_type)
+      && health?.blood_type !== 'prefiro_nao_informar';
+    const allergyOk = Boolean(health?.allergy_status)
+      && health?.allergy_status !== 'prefere_nao_informar';
+    if (!bloodOk || !allergyOk) essentialPendingSet.add('Saúde');
+  }
+  const essentialPending = ESSENTIAL_PENDING
+    .filter((field) => essentialPendingSet.has(field));
 
   const sortedContacts = [...emergencyContacts]
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
@@ -388,6 +476,9 @@ export function MembroPerfilModule({ id, voltar }: {
               <span className="text-neutral-300">
                 Ingresso: {entryLabel(member, data.seasons)}
               </span>
+              {member.course?.trim() && (
+                <span className="text-neutral-300">{member.course}</span>
+              )}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {member.subsystem_ids.map((sid) => (
@@ -432,7 +523,8 @@ export function MembroPerfilModule({ id, voltar }: {
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm">
           <div className="min-w-0 flex-1">
             <p className="font-bold">
-              Essencial do cadastro: {detail.percent}%
+              Essencial do cadastro: {detail.percent >= 100
+                ? 'incompleto' : `${detail.percent}%`}
             </p>
             <p className="text-neutral-600 dark:text-neutral-300">
               Falta: {essentialPending.join(', ')}.
@@ -495,7 +587,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 {infoRow('Ingresso', entryLabel(member, data.seasons))}
                 {infoRow('Temporada de ingresso',
                   data.seasons.find((season) => season.id === member.entry_season_id)?.name ?? 'Não informada')}
-                {infoRow('Curso', member.course ?? 'Não informado')}
+                {infoRow('Curso', member.course?.trim() || 'Não informado (obrigatório)')}
                 {infoRow('Competências', (member.skills ?? []).join(', ') || 'Não informadas')}
               </dl>
             </SectionBlock>
@@ -533,7 +625,7 @@ export function MembroPerfilModule({ id, voltar }: {
             </h2>
             <p className="mb-3 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
               <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
-              Documentos mascarados. Revelar exige finalidade e fica em auditoria, sem o valor.
+              CPF e documento de identidade são obrigatórios e ficam mascarados. Revelar exige finalidade e fica em auditoria, sem o valor.
             </p>
             <dl>
               {infoRow('CPF', personal?.cpf ? (
@@ -548,7 +640,9 @@ export function MembroPerfilModule({ id, voltar }: {
                     </button>
                   )}
                 </span>
-              ) : 'Não informado')}
+              ) : 'Não informado (obrigatório)')}
+              {identityModelLabel(personal) && infoRow(
+                'Modelo de identidade', identityModelLabel(personal))}
               {infoRow('RG', personal?.rg ? (
                 <span className="inline-flex items-center gap-2">
                   <span className="font-mono">
@@ -563,7 +657,7 @@ export function MembroPerfilModule({ id, voltar }: {
                     </button>
                   )}
                 </span>
-              ) : 'Não informado')}
+              ) : 'Não informado (obrigatório)')}
               {infoRow('Data de nascimento', personal?.birth_date ? (
                 <span className="inline-flex items-center gap-2">
                   <span>{fmtDate(personal.birth_date)}</span>
@@ -578,6 +672,18 @@ export function MembroPerfilModule({ id, voltar }: {
               {infoRow('E-mail de login', member.email)}
               {infoRow('Última atualização', fmtDate(personal?.updated_at))}
             </dl>
+            {essentialPendingSet.has('Documentos') && isSelf && (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="min-w-0 flex-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  Documentos pendentes na ficha. Complete para fechar o
+                  cadastro essencial.
+                </p>
+                <button type="button" className={`${btnPrimary} min-h-11`}
+                  onClick={() => openEditing(1)}>
+                  Completar agora
+                </button>
+              </div>
+            )}
           </section>
       )}
 
@@ -587,18 +693,24 @@ export function MembroPerfilModule({ id, voltar }: {
               Saúde
             </h2>
             <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-              Autodeclarada, sem validação clínica. Acesso: Capitania, Orientador e você, com auditoria.
+              Obrigatória e autodeclarada, sem validação clínica. Acesso: Capitania, Orientador e você, com auditoria.
             </p>
             <dl>
-              {infoRow('Tipo sanguíneo', bloodTypeLabel(health?.blood_type))}
-              {infoRow('Alergias', allergyLabel(health))}
+              {infoRow('Tipo sanguíneo', bloodTypeDisplay(health?.blood_type))}
+              {infoRow('Alergias', allergyDisplay(health))}
               {infoRow('Última atualização', fmtDate(health?.updated_at))}
             </dl>
-            {!health?.blood_type && !health?.allergy_status && (
-              <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-                Nada informado ainda: saúde é opcional e “prefiro não
-                informar” é resposta válida.
-              </p>
+            {essentialPendingSet.has('Saúde') && isSelf && (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="min-w-0 flex-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  Saúde pendente na ficha. Complete tipo sanguíneo e
+                  alergias para fechar o cadastro essencial.
+                </p>
+                <button type="button" className={`${btnPrimary} min-h-11`}
+                  onClick={() => openEditing(2)}>
+                  Completar agora
+                </button>
+              </div>
             )}
           </section>
       )}
