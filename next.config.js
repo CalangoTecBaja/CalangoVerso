@@ -18,7 +18,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co",
+  "connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://storage.googleapis.com",
   "media-src 'self' blob: https://*.supabase.co",
   "worker-src 'self' blob:",
   "manifest-src 'self'",

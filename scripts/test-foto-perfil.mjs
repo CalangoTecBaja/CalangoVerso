@@ -24,6 +24,8 @@ const {
   PROFILE_PHOTO_MAX_INPUT_BYTES, PROFILE_PHOTO_MAX_STORED_BYTES,
   PROFILE_PHOTO_OUTPUT_SIZE, validateProfilePhotoFile,
   planProfilePhotoCrop, dataUrlBytes, formatPhotoBytes,
+  confidenceToAlpha, maskCoverage, applyConfidenceMask,
+  floodFillPersonMask,
 } = photo;
 
 let passed = 0;
@@ -33,7 +35,7 @@ check('limite de entrada generoso e teto gravado menor que o antigo', () => {
   assert.equal(PROFILE_PHOTO_MAX_INPUT_BYTES, 10 * 1024 * 1024);
   assert.ok(PROFILE_PHOTO_MAX_STORED_BYTES < 600 * 1024,
     'o que grava e viaja no diretório fica menor que o limite antigo');
-  assert.equal(PROFILE_PHOTO_OUTPUT_SIZE, 320);
+  assert.equal(PROFILE_PHOTO_OUTPUT_SIZE, 512);
 });
 
 check('foto de celular grande entra, acima do limite recusa em português', () => {
@@ -56,9 +58,9 @@ check('arquivo que não é imagem recusa, vazio recusa, HEIC sem type tenta', ()
 
 check('recorte quadrado central sem ampliar imagem pequena', () => {
   assert.deepEqual(planProfilePhotoCrop(4000, 3000),
-    { sx: 500, sy: 0, side: 3000, size: 320 });
+    { sx: 500, sy: 0, side: 3000, size: 512 });
   assert.deepEqual(planProfilePhotoCrop(1080, 1920),
-    { sx: 0, sy: 420, side: 1080, size: 320 });
+    { sx: 0, sy: 420, side: 1080, size: 512 });
   assert.deepEqual(planProfilePhotoCrop(200, 150),
     { sx: 25, sy: 0, side: 150, size: 150 });
 });
@@ -73,12 +75,80 @@ check('conta de bytes da data URL e formato legível', () => {
 
 check('tela usa o otimizador, declara o limite e permite remover', () => {
   const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
-  assert.match(ui, /optimizeProfilePhoto\(file\)/);
+  assert.match(ui, /optimizeProfilePhoto\(file, \{/);
   assert.match(ui, /otimizado automaticamente/);
   assert.match(ui, /PROFILE_PHOTO_MAX_INPUT_LABEL/);
   assert.match(ui, /Remover/);
   assert.doesNotMatch(ui, /600 \* 1024/);
   assert.doesNotMatch(ui, /readAsDataURL/);
 });
+
+check('confiança vira alfa suave e cobertura mede a pessoa', () => {
+  assert.equal(confidenceToAlpha(0), 0);
+  assert.equal(confidenceToAlpha(0.35), 0);
+  assert.equal(confidenceToAlpha(0.5), 0.5);
+  assert.equal(confidenceToAlpha(1), 1);
+  assert.equal(maskCoverage(new Float32Array([1, 1, 0, 0.2])), 0.5);
+  assert.equal(maskCoverage(new Float32Array([])), 0);
+});
+
+check('máscara aplicada zera fundo e preserva pessoa sem franja', () => {
+  // Sintético 4x2: metade esquerda pessoa, direita fundo colorido.
+  const rgba = new Uint8ClampedArray(4 * 2 * 4);
+  for (let i = 0; i < 8; i += 1) {
+    rgba.set([200, 30, 30, 255], i * 4);
+  }
+  const mask = new Float32Array([1, 1, 0, 0, 1, 1, 0, 0]);
+  applyConfidenceMask(rgba, 4, 2, mask, 4, 2);
+  assert.equal(rgba[3], 255, 'pessoa continua opaca');
+  assert.equal(rgba[2 * 4 + 3], 0, 'fundo fica transparente');
+  assert.deepEqual([...rgba.slice(2 * 4, 2 * 4 + 3)], [0, 0, 0],
+    'cor do fundo zerada, sem franja');
+});
+
+check('máscara menor que a foto interpola sem degrau duro', () => {
+  const rgba = new Uint8ClampedArray(8 * 8 * 4).fill(255);
+  const mask = new Float32Array([1, 0, 1, 0]); // 2x2
+  applyConfidenceMask(rgba, 8, 8, mask, 2, 2);
+  const alphas = new Set();
+  for (let i = 3; i < rgba.length; i += 4) alphas.add(rgba[i]);
+  assert.ok(alphas.size > 2, 'borda tem alfa intermediário');
+});
+
+check('algoritmo clássico separa pessoa de fundo uniforme', () => {
+  // Sintético 20x20: fundo branco, pessoa retangular no centro.
+  const w = 20; const h = 20;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const person = x >= 6 && x < 14 && y >= 4 && y < 18;
+      rgba.set(person ? [20, 20, 120, 255] : [245, 245, 245, 255],
+        (y * w + x) * 4);
+    }
+  }
+  const mask = floodFillPersonMask(rgba, w, h);
+  assert.equal(mask[0], 0, 'canto é fundo');
+  assert.equal(mask[10 * w + 10], 1, 'centro da pessoa fica');
+  const coverage = maskCoverage(mask);
+  assert.ok(coverage > 0.15 && coverage < 0.45,
+    `cobertura plausível: ${coverage}`);
+  applyConfidenceMask(rgba, w, h, mask, w, h);
+  assert.equal(rgba[3], 0);
+  assert.equal(rgba[(10 * w + 10) * 4 + 3], 255);
+});
+
+check('tela alterna transparente e original com prévia quadriculada', () => {
+  const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  assert.match(ui, /Remover o fundo da foto ao enviar/);
+  assert.match(ui, /Fundo transparente/);
+  assert.match(ui, /Fundo original/);
+  assert.match(ui, /checkerboard/);
+  assert.match(ui, /não é enviada para ninguém/);
+  const perfil = readFileSync(
+    join(root, 'components/modules/membro-perfil.tsx'), 'utf8');
+  assert.match(perfil, /variant="hero"/);
+  assert.match(perfil, /size=\{176\}/);
+});
+
 
 console.log(`\n${passed} verificações de foto de perfil aprovadas.`);

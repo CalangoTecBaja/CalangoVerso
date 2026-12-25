@@ -268,6 +268,8 @@ const ALWAYS_DARK = [
   'Sete times. Um carro. Uma plataforma.</p>',
   'ID interno {internalId(member.id)}',
   'text-neutral-400">{member.full_name}',
+  'text-neutral-400">Ingresso</dt>',
+  'text-neutral-400">Curso</dt>',
 ];
 
 check('telas novas: sem text-neutral-400/500 solto (ilegível num dos temas)', () => {

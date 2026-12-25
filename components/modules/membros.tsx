@@ -107,21 +107,33 @@ export function useMemberDerived() {
   }, [data, mode, currentUser]);
 }
 
-export function MemberAvatar({ member, size = 44 }: { member: Member; size?: number }) {
+export function MemberAvatar({ member, size = 44, variant = 'circle' }: {
+  member: Member;
+  size?: number;
+  /** hero: foto grande sem moldura circular, para fundo transparente
+   *  aparecer sobre o cartão. circle: avatar redondo do diretório. */
+  variant?: 'circle' | 'hero';
+}) {
   if (member.photo_url) {
     return (
       // Foto pode ser data URL (demo) ou URL do Storage: <img> simples.
       // eslint-disable-next-line @next/next/no-img-element
       <img src={member.photo_url} alt={`Foto de ${displayName(member)}`}
         width={size} height={size}
-        className="shrink-0 rounded-full border-2 border-calango object-cover"
+        className={variant === 'hero'
+          ? 'relative shrink-0 object-contain object-bottom drop-shadow-[0_10px_24px_rgba(0,0,0,0.55)]'
+          : 'shrink-0 rounded-full border-2 border-calango bg-neutral-900 object-cover'}
         style={{ width: size, height: size }} />
     );
   }
   return (
     <span aria-hidden
       className="flex shrink-0 items-center justify-center rounded-full bg-calango font-display font-bold text-black"
-      style={{ width: size, height: size, fontSize: size * 0.42 }}>
+      style={{
+        width: variant === 'hero' ? size * 0.82 : size,
+        height: variant === 'hero' ? size * 0.82 : size,
+        fontSize: size * 0.36,
+      }}>
       {initials(member)}
     </span>
   );
@@ -1055,7 +1067,7 @@ export function MembrosModule() {
                 return (
                   <article key={m.id} className={`${cardCls} p-4`}>
                     <div className="flex items-start gap-3">
-                      <MemberAvatar member={m} />
+                      <MemberAvatar member={m} size={64} />
                       <div className="min-w-0 flex-1">
                         <Link href={profileHref(m)}
                           className="block font-title text-2xl leading-[1.05] hover:text-yellow-800 dark:hover:text-calango">
@@ -1670,6 +1682,13 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [optimizingPhoto, setOptimizingPhoto] = useState(false);
+  const [photoStage, setPhotoStage] = useState('');
+  const [removePhotoBackground, setRemovePhotoBackground] = useState(true);
+  // Variantes do último upload, para alternar transparente/original
+  // na prévia sem enviar o arquivo de novo.
+  const [photoVariants, setPhotoVariants] = useState<{
+    transparent: string | null; original: string;
+  } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const identityModel: IdentityModel = values.identity_model === 'novo'
@@ -2400,44 +2419,94 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                   {hint('Aparece no diretório no lugar do nome completo.')}
                 </Field>
                 <Field label="Foto (URL ou arquivo)">
-                  <div className="flex items-center gap-2">
-                    {values.photo_url
-                      ? <MemberAvatar member={{ photo_url: values.photo_url, full_name: values.full_name || '?' } as Member} size={40} />
-                      : null}
-                    <input className={inputCls} value={values.photo_url.startsWith('data:') ? '' : values.photo_url}
-                      placeholder="https://…" autoComplete="off"
-                      onChange={(e) => set('photo_url', e.target.value)} />
-                    <label className={`${btnGhost} whitespace-nowrap ${optimizingPhoto ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
-                      {optimizingPhoto ? 'Otimizando…' : 'Arquivo'}
-                      <input type="file" accept={PROFILE_PHOTO_ACCEPT} className="sr-only"
-                        disabled={optimizingPhoto}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!file) return;
-                          setOptimizingPhoto(true);
-                          void optimizeProfilePhoto(file)
-                            .then((photo) => {
-                              set('photo_url', photo.dataUrl);
-                              toast(`Foto otimizada: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`);
-                            })
-                            .catch((error: unknown) => {
-                              toast(error instanceof Error
-                                ? error.message
-                                : 'Não foi possível ler essa imagem. Tente JPG ou PNG.', 'erro');
-                            })
-                            .finally(() => setOptimizingPhoto(false));
-                        }} />
-                    </label>
-                    {values.photo_url && (
-                      <button type="button" className={`${btnGhost} whitespace-nowrap`}
-                        disabled={optimizingPhoto}
-                        onClick={() => set('photo_url', '')}>
-                        Remover
-                      </button>
-                    )}
+                  <div className="flex flex-wrap items-start gap-3">
+                    {values.photo_url ? (
+                      <span className="checkerboard flex h-24 w-24 shrink-0 items-end justify-center overflow-hidden rounded-xl border border-neutral-300 dark:border-carbon-700"
+                        title="Prévia da foto">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={values.photo_url} alt="Prévia da foto de perfil"
+                          className="h-full w-full object-contain object-bottom" />
+                      </span>
+                    ) : null}
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input className={`${inputCls} min-w-40 flex-1`} value={values.photo_url.startsWith('data:') ? '' : values.photo_url}
+                          placeholder="https://…" autoComplete="off"
+                          onChange={(e) => { setPhotoVariants(null); set('photo_url', e.target.value); }} />
+                        <label className={`${btnGhost} whitespace-nowrap ${optimizingPhoto ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
+                          {optimizingPhoto ? (photoStage || 'Otimizando…') : 'Arquivo'}
+                          <input type="file" accept={PROFILE_PHOTO_ACCEPT} className="sr-only"
+                            disabled={optimizingPhoto}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              setOptimizingPhoto(true);
+                              setPhotoStage('Otimizando…');
+                              void optimizeProfilePhoto(file, {
+                                removeBackground: removePhotoBackground,
+                                onStage: (stage) => setPhotoStage(
+                                  stage === 'baixando-modelo'
+                                    ? 'Baixando modelo…'
+                                    : stage === 'removendo-fundo'
+                                      ? 'Removendo fundo…'
+                                      : 'Otimizando…'),
+                              })
+                                .then((photo) => {
+                                  set('photo_url', photo.dataUrl);
+                                  setPhotoVariants({
+                                    transparent: photo.transparentDataUrl,
+                                    original: photo.originalDataUrl,
+                                  });
+                                  toast(photo.transparent
+                                    ? `Fundo removido no seu aparelho${photo.backgroundMethod === 'classico' ? ' (algoritmo clássico, confira a prévia)' : ''}: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`
+                                    : removePhotoBackground
+                                      ? 'Não deu para remover o fundo dessa foto. Ficou a original otimizada, confira a prévia.'
+                                      : `Foto otimizada: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`);
+                                })
+                                .catch((error: unknown) => {
+                                  toast(error instanceof Error
+                                    ? error.message
+                                    : 'Não foi possível ler essa imagem. Tente JPG ou PNG.', 'erro');
+                                })
+                                .finally(() => { setOptimizingPhoto(false); setPhotoStage(''); });
+                            }} />
+                        </label>
+                        {values.photo_url && (
+                          <button type="button" className={`${btnGhost} whitespace-nowrap`}
+                            disabled={optimizingPhoto}
+                            onClick={() => { setPhotoVariants(null); set('photo_url', ''); }}>
+                            Remover
+                          </button>
+                        )}
+                      </div>
+                      <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+                        <input type="checkbox" className="h-5 w-5 shrink-0"
+                          checked={removePhotoBackground}
+                          disabled={optimizingPhoto}
+                          onChange={(e) => setRemovePhotoBackground(e.target.checked)} />
+                        Remover o fundo da foto ao enviar
+                      </label>
+                      {photoVariants?.transparent && (
+                        <div className="flex flex-wrap gap-1" role="group"
+                          aria-label="Versão da foto">
+                          <button type="button"
+                            aria-pressed={values.photo_url === photoVariants.transparent}
+                            className={values.photo_url === photoVariants.transparent ? btnPrimary : btnGhost}
+                            onClick={() => set('photo_url', photoVariants.transparent!)}>
+                            Fundo transparente
+                          </button>
+                          <button type="button"
+                            aria-pressed={values.photo_url === photoVariants.original}
+                            className={values.photo_url === photoVariants.original ? btnPrimary : btnGhost}
+                            onClick={() => set('photo_url', photoVariants.original)}>
+                            Fundo original
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  {hint(`Arquivo até ${PROFILE_PHOTO_MAX_INPUT_LABEL}, otimizado automaticamente para o avatar. A prévia ao lado mostra o recorte.`)}
+                  {hint(`Arquivo até ${PROFILE_PHOTO_MAX_INPUT_LABEL}, otimizado automaticamente. Remover o fundo roda no seu aparelho e a foto não é enviada para ninguém; no primeiro uso o modelo de segmentação é baixado uma vez e fica em cache. A prévia quadriculada mostra a transparência.`)}
                 </Field>
               </div>
             </div>
@@ -3671,7 +3740,7 @@ export function CarteirinhaModal({ member, onClose }: {
           </div>
         </div>
         <div className="flex items-center gap-4 px-5 pb-5">
-          <MemberAvatar member={member} size={84} />
+          <MemberAvatar member={member} size={104} variant="hero" />
           <div className="min-w-0">
             <p className="font-title text-[clamp(1.9rem,8.5vw,2.75rem)] leading-[1.02]">
               {displayName(member)}

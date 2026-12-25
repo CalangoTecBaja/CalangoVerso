@@ -453,69 +453,83 @@ export function MembroPerfilModule({ id, voltar }: {
         <ArrowLeft size={15} /> Voltar para Nossa equipe
       </Link>
 
-      {/* Banner do perfil */}
+      {/* Banner do perfil: foto grande à esquerda, identidade no
+          meio, ações em faixa própria embaixo. Sem coluna estreita
+          espremendo texto nem vazio à direita. */}
       <div className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
         <div className="hazard-stripe h-2" aria-hidden />
-        <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
-          <MemberAvatar member={member} size={88} />
-          <div className="min-w-0 flex-1">
-            <h1 className="font-title text-[clamp(2rem,9vw,3rem)] leading-[1.02]">
+        <div className="grid items-center gap-4 p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-6 sm:p-6">
+          <div className="relative mx-auto flex h-40 w-40 items-end justify-center sm:mx-0 sm:h-48 sm:w-48"
+            aria-hidden={false}>
+            <div className="absolute inset-0 rounded-full bg-calango/15 blur-2xl" aria-hidden />
+            <MemberAvatar member={member} size={176} variant="hero" />
+          </div>
+          <div className="min-w-0 text-center sm:text-left">
+            <h1 className="font-title text-[clamp(2.4rem,8vw,4rem)] leading-[1.02]">
               {displayName(member)}
             </h1>
             {displayName(member) !== member.full_name && (
               <p className="mt-1 break-words text-sm text-neutral-400">{member.full_name}</p>
             )}
-            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-bold text-calango">
+            <p className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-sm sm:justify-start">
+              <span className="text-base font-bold text-calango">
                 {primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Sem cargo'}
               </span>
               {isLeadership(member) && <Pill tone="yellow">liderança</Pill>}
               <Pill tone={member.status === 'ativo' ? 'green' : member.status === 'pendente' ? 'yellow' : 'neutral'}>
                 {SITUATION_LABELS[member.status]}
               </Pill>
-              <span className="text-neutral-300">
-                Ingresso: {entryLabel(member, data.seasons)}
-              </span>
-              {member.course?.trim() && (
-                <span className="text-neutral-300">{member.course}</span>
-              )}
             </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <dl className="mt-3 flex flex-wrap justify-center gap-x-6 gap-y-1.5 text-sm sm:justify-start">
+              <div className="flex items-baseline gap-1.5">
+                <dt className="text-neutral-400">Ingresso</dt>
+                <dd className="font-semibold text-neutral-200">
+                  {entryLabel(member, data.seasons)}
+                </dd>
+              </div>
+              {member.course?.trim() && (
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-neutral-400">Curso</dt>
+                  <dd className="font-semibold text-neutral-200">{member.course}</dd>
+                </div>
+              )}
+            </dl>
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5 sm:justify-start">
               {member.subsystem_ids.map((sid) => (
                 <SubsystemChip key={sid} subsystemId={sid} />
               ))}
               {member.subsystem_ids.length === 0 && <Pill>Sem subsistema</Pill>}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {(canManage || isSelf) && (
-              <button type="button" className={btnPrimary}
-                onClick={() => openEditing()}>
-                <Pencil size={15} /> {isSelf && !canManage ? 'Meu cadastro' : 'Editar'}
-              </button>
-            )}
-            <button type="button" className={btnGhost} onClick={() => setCardOpen(true)}>
-              <CreditCard size={15} /> Carteirinha
+        </div>
+        <div className="flex flex-wrap gap-2 border-t border-neutral-800 px-4 py-3 sm:px-6">
+          {(canManage || isSelf) && (
+            <button type="button" className={btnPrimary}
+              onClick={() => openEditing()}>
+              <Pencil size={15} /> {isSelf && !canManage ? 'Meu cadastro' : 'Editar'}
             </button>
-            {(canManage || isSelf) && (
-              <button type="button" className={btnGhost} onClick={() => setExportOpen(true)}>
-                <Download size={15} /> Ficha
-              </button>
-            )}
-            {canManage && !isSelf && (
-              <button type="button" className={btnGhost}
-                onClick={() => void requestUpdate()}>
-                <RefreshCw size={15} /> Solicitar atualização
-              </button>
-            )}
-            {canEmergency && (
-              <button type="button"
-                className="inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950"
-                onClick={() => setEmergencyOpen(true)}>
-                <Siren size={15} /> Emergência
-              </button>
-            )}
-          </div>
+          )}
+          <button type="button" className={btnGhost} onClick={() => setCardOpen(true)}>
+            <CreditCard size={15} /> Carteirinha
+          </button>
+          {(canManage || isSelf) && (
+            <button type="button" className={btnGhost} onClick={() => setExportOpen(true)}>
+              <Download size={15} /> Ficha
+            </button>
+          )}
+          {canManage && !isSelf && (
+            <button type="button" className={btnGhost}
+              onClick={() => void requestUpdate()}>
+              <RefreshCw size={15} /> Solicitar atualização
+            </button>
+          )}
+          {canEmergency && (
+            <button type="button"
+              className="ml-auto inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950"
+              onClick={() => setEmergencyOpen(true)}>
+              <Siren size={15} /> Emergência
+            </button>
+          )}
         </div>
       </div>
 

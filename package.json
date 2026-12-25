@@ -4,6 +4,7 @@
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
     "@hookform/resolvers": "^3.9.0",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.44.4",
     "clsx": "^2.1.1",

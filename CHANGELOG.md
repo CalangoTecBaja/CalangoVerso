@@ -4,6 +4,18 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (perfil) - Cabeçalho reorganizado e foto sem fundo
+
+- Cabeçalho do perfil de membro reorganizado: foto grande em destaque
+  à esquerda, identidade ao lado e ações em faixa própria embaixo, sem
+  coluna estreita nem vazio à direita. Cartão do diretório e
+  carteirinha com foto maior.
+- Upload de foto remove o fundo no navegador (segmentação de pessoa
+  MediaPipe local, modelo baixado sob demanda e em cache; algoritmo
+  clássico de reserva), gravando WebP com transparência. Prévia
+  quadriculada com alternar transparente/original e opção de manter o
+  fundo. A foto nunca é enviada para terceiro.
+
 ## 2026-12-25 (fonte) - Título Edo sem partir palavra
 
 - Correção dos prints de homologação: título em Edo nunca quebra no
