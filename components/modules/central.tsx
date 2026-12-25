@@ -67,7 +67,7 @@ export function ComunicadosModule() {
     <div>
       <PageHeader title="Comunicados" status="completo" />
       <IndicatorStrip
-        label="Avisos da equipe — clique para filtrar"
+        label="Avisos da equipe: clique para filtrar"
         items={[
           {
             label: 'Publicados', value: rows.length,
@@ -324,7 +324,7 @@ export function CalendarioModule() {
   const chip = (item: CalendarItem) => {
     const color = names.subsystemColor(item.subsystem_id);
     const label = `${CALENDAR_KIND_LABELS[item.kind]}: ${item.title}`;
-    const title = `${label} — ${fmtDateTime(item.at)}`;
+    const title = `${label}, ${fmtDateTime(item.at)}`;
     if (item.kind === 'evento') {
       return (
         <span key={`${item.kind}-${item.id}`} title={title}
@@ -348,7 +348,7 @@ export function CalendarioModule() {
     <div>
       <PageHeader title="Calendário" status="completo" />
       <IndicatorStrip
-        label="No calendário — clique para filtrar"
+        label="No calendário: clique para filtrar"
         items={[
           {
             label: 'No mês exibido', value: monthItems.length,
@@ -633,7 +633,7 @@ export function MinhasAtividadesModule() {
     <div>
       <PageHeader title="Minhas atividades" status="completo" />
       <IndicatorStrip
-        label="Suas tarefas — clique para filtrar"
+        label="Suas tarefas: clique para filtrar"
         items={[
           {
             label: 'Abertas', value: open.length,
@@ -714,7 +714,7 @@ export function MinhasAtividadesModule() {
             hint={query
               ? 'Ajuste a busca ou troque o filtro acima.'
               : filter === 'abertas'
-                ? 'Pista livre — ou peça uma tarefa ao seu líder de subsistema.'
+                ? 'Pista livre, ou peça uma tarefa ao seu líder de subsistema.'
                 : 'Zero honesto: nenhum registro seu neste recorte.'}
             action={query || filter !== 'abertas' ? (
               <button
@@ -802,7 +802,7 @@ export function MinhasAtividadesModule() {
                 <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Pill tone="yellow">{tx.type}</Pill>
                   <span title={itemName(tx.item_id)} className="min-w-0 break-words font-medium">
-                    {itemName(tx.item_id)} — {tx.quantity}
+                    {itemName(tx.item_id)}: {tx.quantity}
                   </span>
                 </span>
                 <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">{fmtDateTime(tx.created_at)}</span>

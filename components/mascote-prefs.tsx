@@ -155,7 +155,7 @@ export function MascotePrefsControls({ userId }: { userId: string }) {
       <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
         O companheiro fica no canto inferior esquerdo, com dicas da tela
         atual derivadas dos registros que você pode abrir. A preferência
-        é só deste navegador e da sua conta — não altera nada para a
+        é só deste navegador e da sua conta. Não altera nada para a
         equipe. Ele não substitui o CalangoGPT (canto inferior direito),
         que continua sendo a conversa.
       </p>

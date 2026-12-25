@@ -274,7 +274,7 @@ export function cadViewDimensions(
 
 /** Formata uma cota sem fingir precisão: até 3 casas, vírgula decimal. */
 export function formatCadDimension(value: number): string {
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return '–';
   const rounded = Math.round(value * 1000) / 1000;
   return rounded.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 }
@@ -507,7 +507,7 @@ export function cadFormatKind(formatOrFilename: string): CadFormatKind {
 }
 
 export function formatCadBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  if (!Number.isFinite(bytes) || bytes < 0) return '–';
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB'];
   let value = bytes / 1024;

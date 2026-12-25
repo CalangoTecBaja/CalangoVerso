@@ -15,13 +15,13 @@ export function useNames() {
   const { data } = useHub();
   return useMemo(() => ({
     member: (id?: string | null) =>
-      data.members.find((m) => m.id === id)?.full_name ?? '—',
+      data.members.find((m) => m.id === id)?.full_name ?? 'Não informado',
     subsystem: (id?: string | null) =>
-      data.subsystems.find((s) => s.id === id)?.name ?? '—',
+      data.subsystems.find((s) => s.id === id)?.name ?? 'Não informado',
     prototype: (id?: string | null) =>
-      data.prototypes.find((p) => p.id === id)?.name ?? '—',
+      data.prototypes.find((p) => p.id === id)?.name ?? 'Não informado',
     project: (id?: string | null) =>
-      data.projects.find((p) => p.id === id)?.name ?? '—',
+      data.projects.find((p) => p.id === id)?.name ?? 'Não informado',
     subsystemColor: (id?: string | null) => colorForSubsystemId(data.subsystems, id),
   }), [data]);
 }
@@ -311,7 +311,7 @@ export function SimpleCrud({
                 <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
                   {columns.map((c) => (
                     <td key={c.key} className="density-cell min-w-28 break-words px-4 align-top leading-snug">
-                      {c.render ? c.render(row) : String(row[c.key] ?? '—')}
+                      {c.render ? c.render(row) : String(row[c.key] ?? 'Não informado')}
                     </td>
                   ))}
                   <td className="density-cell px-4">

@@ -58,7 +58,7 @@ export function RelatoriosModule() {
     {
       // Sem e-mail/documento: exportação de membros com campos e auditoria
       // vive em Equipe › Membros › Exportar (0012).
-      label: 'Membros — institucional (CSV)',
+      label: 'Membros: institucional (CSV)',
       count: data.members.length,
       run: () => downloadCsv('calangoverso-membros.csv', 'nome;status;cargos',
         data.members.map((m) => `"${(m.display_name ?? m.full_name).replaceAll('"', '""')}";${m.status};"${m.roles.join(', ')}"`)),
@@ -242,7 +242,7 @@ export function ConfiguracoesModule() {
             subtitle="Aparência deste navegador; não altera nada para o restante da equipe."
           >
             <button type="button" className={btnGhost} onClick={toggle}>
-              Tema atual: {dark ? 'escuro (padrão)' : 'claro'} — trocar
+              Tema atual: {dark ? 'escuro (padrão)' : 'claro'} (trocar)
             </button>
             <div className="mt-4">
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
@@ -253,7 +253,7 @@ export function ConfiguracoesModule() {
             <p className="mt-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
               Tema e densidade são deste navegador. As visões do dashboard e a
               sidebar (favoritos, recentes, recolhido) são salvas por usuário,
-              também só neste navegador — nada disso vai para o servidor.
+              também só neste navegador. Nada disso vai para o servidor.
             </p>
           </SectionBlock>
           <SectionBlock
@@ -369,7 +369,7 @@ export function AdministracaoModule() {
           {
             label: 'Cadastros pendentes', value: pending.length,
             hint: pending.length
-              ? 'Aguardando aprovação — perfil só nasce ao aprovar'
+              ? 'Aguardando aprovação: perfil só nasce ao aprovar'
               : 'Ninguém aguardando aprovação',
             tone: pending.length ? 'yellow' : 'green',
             onClick: () => scrollToBlock('cadastros-pendentes'),
@@ -397,7 +397,7 @@ export function AdministracaoModule() {
       <SectionBlock
         id="cadastros-pendentes"
         title={`Cadastros pendentes (${pending.length})`}
-        subtitle="Fila de aprovação: quem se cadastrou ainda não tem perfil — o perfil de membro só é criado na aprovação, já com cargo e subsistema."
+        subtitle="Fila de aprovação: quem se cadastrou ainda não tem perfil. O perfil de membro só é criado na aprovação, já com cargo e subsistema."
         className={pending.length ? 'border-calango/60' : ''}
       >
           {pending.length === 0 ? (
@@ -463,7 +463,7 @@ export function AdministracaoModule() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Convidar membro"
-          subtitle="Convite por e-mail via Supabase Auth. Não há registro de convites enviados para contar aqui — quem aceita entra na fila de cadastros pendentes."
+          subtitle="Convite por e-mail via Supabase Auth. Não há registro de convites enviados para contar aqui. Quem aceita entra na fila de cadastros pendentes."
         >
           <div className="space-y-3">
             <Field label="Nome">
@@ -603,7 +603,7 @@ type CaliStatusState =
 const PLATFORM_HISTORY: { date: string; text: string }[] = [
   {
     date: '2026-12-23',
-    text: 'R1 — navegação reorganizada em 12 hubs por frequência de uso (Dia a dia, Carro, Gestão), com permissão por aba e rotas antigas redirecionando.',
+    text: 'R1: navegação reorganizada em 12 hubs por frequência de uso (Dia a dia, Carro, Gestão), com permissão por aba e rotas antigas redirecionando.',
   },
   {
     date: '2026-12-23',
@@ -692,21 +692,21 @@ export function StatusPlataformaModule() {
         : 'Sem NEXT_PUBLIC_SUPABASE_URL/ANON_KEY o app roda em demonstração isolada [DEMO], sem login real nem dado compartilhado.',
     },
     {
-      name: 'CalangoGPT — provedor de IA',
+      name: 'CalangoGPT: provedor de IA',
       state: caliLabel,
       detail: cali.state === 'ok' && cali.mode === 'provedor'
         ? 'Chave e modelo vivem só no servidor; esta página nunca mostra a chave.'
         : 'Para provedor real, a administração configura provedor, modelo e chave nas variáveis do servidor. Sem isso, o modo local identificado continua funcionando.',
     },
     {
-      name: 'CalangoGPT — embeddings / base indexada',
+      name: 'CalangoGPT: embeddings / base indexada',
       state: cali.state === 'ok'
         ? (cali.embeddingsConfigured ? 'Configurado' : 'Não configurado')
         : caliLabel,
       detail: 'Sem embeddings, a base indexada não faz busca semântica; o restante do CalangoGPT não depende disso.',
     },
     {
-      name: 'CalangoGPT — pesquisa externa',
+      name: 'CalangoGPT: pesquisa externa',
       state: cali.state === 'ok'
         ? (cali.externalSearchConfigured
           ? (aiSettings?.external_search_enabled
@@ -780,7 +780,7 @@ export function StatusPlataformaModule() {
     <div>
       <PageHeader
         title="Status da Plataforma"
-        description="Estado real das funcionalidades, dependências de configuração e serviços — derivado da navegação, do ambiente e do servidor, sem selo repetido no uso cotidiano."
+        description="Estado real das funcionalidades, dependências de configuração e serviços, derivado da navegação, do ambiente e do servidor, sem selo repetido no uso cotidiano."
       />
 
       <IndicatorStrip
@@ -797,7 +797,7 @@ export function StatusPlataformaModule() {
           },
           {
             label: 'Funcionalidades disponíveis', value: available.length,
-            hint: `de ${tabs.length} abas em ${HUBS.length} hubs — lista abaixo`,
+            hint: `de ${tabs.length} abas em ${HUBS.length} hubs: lista abaixo`,
             tone: 'green',
           },
           {

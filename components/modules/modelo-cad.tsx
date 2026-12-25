@@ -88,7 +88,7 @@ const DEMO_VERSION: CadVersion = {
   sizeBytes: null,
   createdAt: null,
   uploadedById: null,
-  uploadedByName: '— (gerado no navegador)',
+  uploadedByName: 'Gerado no navegador',
   subsystemSlug: null,
   prototypeId: null,
   storagePath: null,
@@ -202,7 +202,7 @@ export function ModeloCadModule() {
         sizeBytes: typeof row.size_bytes === 'number' ? row.size_bytes : null,
         createdAt: (row.created_at as string) ?? null,
         uploadedById: (row.uploaded_by as string) ?? null,
-        uploadedByName: '—',
+        uploadedByName: '–',
         subsystemSlug: slug && slug in CAD_SUBSYSTEM_BY_SLUG ? slug : null,
         prototypeId: (row.prototype_id as string) ?? null,
         storagePath: (row.storage_path as string) ?? null,
@@ -445,7 +445,7 @@ export function ModeloCadModule() {
           sizeBytes: uploadFile.size,
           createdAt: new Date().toISOString(),
           uploadedById: currentUser?.id ?? null,
-          uploadedByName: currentUser?.full_name ?? '—',
+          uploadedByName: currentUser?.full_name ?? '–',
           subsystemSlug,
           prototypeId: uploadPrototype || null,
           storagePath: null,
@@ -629,7 +629,7 @@ export function ModeloCadModule() {
           },
           {
             label: 'Peças na cena',
-            value: modelInfo ? modelInfo.partCount : '—',
+            value: modelInfo ? modelInfo.partCount : '–',
             hint: !modelInfo
               ? 'carregando o visualizador'
               : grouped
@@ -642,10 +642,10 @@ export function ModeloCadModule() {
               ? (readings.unitUnknown
                 ? String(readings.original.length)
                 : formatCadMeasure(readings.original.length, readings.original.unit))
-              : '—',
+              : '–',
             hint: readings
               ? (readings.unitUnknown
-                ? 'coordenada do arquivo — unidade desconhecida, sem medida física confiável'
+                ? 'coordenada do arquivo: unidade desconhecida, sem medida física confiável'
                 : `Largura ${formatCadMeasure(readings.original.width, readings.original.unit)} × Altura ${formatCadMeasure(readings.original.height, readings.original.unit)}`)
               : 'dimensões aparecem quando a cena carrega',
             tone: readings?.unitUnknown ? 'yellow' : 'neutral',
@@ -710,7 +710,7 @@ export function ModeloCadModule() {
           <p>
             <strong>{previewVersion.name}</strong> (.{previewVersion.format}) está guardado
             para <strong>download</strong>, mas <strong>não tem pré-visualização no
-            navegador</strong> — STEP/STP e outros formatos CAD nativos não são lidos aqui.
+            navegador</strong>, pois STEP/STP e outros formatos CAD nativos não são lidos aqui.
             Para ver no site, exporte <strong>GLB, STL ou OBJ</strong> do software CAD e
             envie essa versão. A cena abaixo continua sendo{' '}
             {showingDemoScene ? 'o modelo demo [DEMO]' : 'a última pré-visualização'}.
@@ -722,7 +722,7 @@ export function ModeloCadModule() {
         <SectionBlock
           title="Pré-visualização"
           subtitle={showingDemoScene
-            ? 'Cena do modelo demo procedural [DEMO] — não é o carro oficial.'
+            ? 'Cena do modelo demo procedural [DEMO]. Não é o carro oficial.'
             : `Pré-visualizando ${previewVersion.name}.`}
           action={showingDemoScene ? <Pill tone="yellow">[DEMO] não é o carro oficial</Pill> : undefined}
         >
@@ -819,7 +819,7 @@ export function ModeloCadModule() {
             {dims && readings && (
               <>
                 <p>
-                  <strong>Caixa envolvente (modelo montado)</strong> — dimensão
+                  <strong>Caixa envolvente (modelo montado)</strong>: dimensão
                   original do arquivo:{' '}
                   <strong>
                     Largura {formatCadMeasure(readings.original.width, readings.original.unit)}
@@ -864,7 +864,7 @@ export function ModeloCadModule() {
                 )}
                 <p className="text-xs text-neutral-600 dark:text-neutral-400">
                   Medição aproximada da caixa envolvente da malha
-                  (simplificação da prévia pode deslocar milímetros) — não é
+                  (simplificação da prévia pode deslocar milímetros). Não é
                   certificação técnica nem substitui a cota do desenho CAD.
                 </p>
               </>
@@ -1010,7 +1010,7 @@ export function ModeloCadModule() {
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-neutral-600 dark:text-neutral-400">Enviado em</dt>
-                <dd>{currentVersion.createdAt ? fmtDateTime(currentVersion.createdAt) : '—'}</dd>
+                <dd>{currentVersion.createdAt ? fmtDateTime(currentVersion.createdAt) : '–'}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-neutral-600 dark:text-neutral-400">Enviado por</dt>
@@ -1047,7 +1047,7 @@ export function ModeloCadModule() {
                 <div className="flex justify-between gap-3">
                   <dt className="text-neutral-600 dark:text-neutral-400">Protótipo</dt>
                   <dd className="text-right">
-                    {data.prototypes.find((p) => p.id === currentVersion.prototypeId)?.name ?? '—'}
+                    {data.prototypes.find((p) => p.id === currentVersion.prototypeId)?.name ?? '–'}
                   </dd>
                 </div>
               )}
@@ -1129,7 +1129,7 @@ export function ModeloCadModule() {
                 torna as medidas da tela legíveis em mm/cm/m. STL/OBJ não
                 declaram unidade; GLB segue a especificação em metros, mas
                 confira a exportação. Sem certeza, deixe
-                “Desconhecida” — a tela avisa em vez de fingir medida, e dá
+                “Desconhecida”: a tela avisa em vez de fingir medida, e dá
                 para corrigir depois sem reenviar o arquivo.
               </p>
               <Field label="Link do arquivo completo no Google Drive (opcional)">
@@ -1158,7 +1158,7 @@ export function ModeloCadModule() {
                 <strong>GLB/GLTF</strong> são <strong>otimizados/simplificados
                 automaticamente no navegador</strong> antes de subir (meta abaixo de
                 45 MB, teto de 50 MB do Storage): a prévia é a versão leve e o arquivo
-                completo fica no Google Drive, pelo link acima — o botão de download
+                completo fica no Google Drive, pelo link acima, e o botão de download
                 baixa dele. <strong>STL e OBJ</strong> têm pré-visualização imediata.{' '}
                 <strong>STEP/STP</strong> e outros CAD nativos são aceitos para guardar e
                 baixar, <strong>sem pré-visualização</strong> no navegador. Limite de{' '}
@@ -1186,7 +1186,7 @@ export function ModeloCadModule() {
               externos pode não abrir; prefira GLB.)
             </li>
             <li>
-              Nomeie peças ou grupos contendo o subsistema — ex.: “Estrutura – gaiola”,
+              Nomeie peças ou grupos contendo o subsistema, ex.: “Estrutura – gaiola”,
               “Powertrain – motor”, “Freios – pinça”. Sem nome reconhecível, o modelo
               entra como completo, sem separação.
             </li>

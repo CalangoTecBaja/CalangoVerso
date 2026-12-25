@@ -253,7 +253,7 @@ export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
           </dl>
           <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
             Dado sensível fica em categoria separada, com permissão própria,
-            mascaramento e auditoria sem gravar o valor — nem o administrador
+            mascaramento e auditoria sem gravar o valor, nem o administrador
             geral acessa saúde por ser administrador. Para corrigir ou excluir
             seus dados, abra seu perfil em Configurações: a solicitação é
             tratada com decisão registrada, nada é apagado automaticamente.
@@ -327,7 +327,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
       && isDataRequestOpen(r.status)).length;
   const nameOf = (id?: string) => {
     const m = data.members.find((x) => x.id === id);
-    return m ? displayName(m) : '—';
+    return m ? displayName(m) : 'Sem registro';
   };
 
   const transition = async (
@@ -388,7 +388,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
       <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
         Correção/exclusão pedidas pelo titular são tratadas aqui com decisão
         registrada (justificativa, autor e data). Atender uma exclusão
-        registra a decisão — a remoção do dado é ato separado da Capitania,
+        registra a decisão. A remoção do dado é ato separado da Capitania,
         nunca automática. Decisão de exclusão é só da Capitania.
       </p>
       {requests.length === 0 ? (
@@ -431,7 +431,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
                 {req.message && <p className="mt-1.5">{req.message}</p>}
                 {!open && (
                   <p className="mt-1.5 rounded-lg bg-neutral-100 px-3 py-2 text-xs dark:bg-carbon-800">
-                    <strong>Decisão:</strong> {req.decision_note ?? '—'}
+                    <strong>Decisão:</strong> {req.decision_note ?? 'Sem nota registrada'}
                     {' · '}{nameOf(req.decided_by)}
                     {req.decided_at ? ` · ${fmtDateTime(req.decided_at)}` : ''}
                   </p>
@@ -515,7 +515,7 @@ export function ExportAuditPanel() {
   const entries = exportAuditEntries(data.sensitive_access_logs);
   const nameOf = (id?: string) => {
     const m = data.members.find((x) => x.id === id);
-    return m ? displayName(m) : '—';
+    return m ? displayName(m) : 'Sem registro';
   };
   return (
     <section className={`${cardCls} p-4`} aria-label="Auditoria de exportações">
@@ -536,7 +536,7 @@ export function ExportAuditPanel() {
         </button>
       </div>
       <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-        Quem exportou, quais campos/escopo e quando — o log nunca guarda o
+        Quem exportou, quais campos/escopo e quando. O log nunca guarda o
         valor exportado. Visível só para quem tem a permissão de logs de
         acesso (Capitania e Administrador, sem acesso ao conteúdo sensível).
       </p>
@@ -868,7 +868,7 @@ export function MembrosModule() {
               Nossa <span className="text-calango">equipe</span>
             </h1>
             <p className="mt-1.5 text-sm text-neutral-300">
-              As pessoas que fazem a CalangoTec acontecer — sete times, um carro, uma plataforma.
+              As pessoas que fazem a CalangoTec acontecer: sete times, um carro, uma plataforma.
               {mode === 'demo' && ' Dados de demonstração [DEMO], fictícios.'}
             </p>
           </div>
@@ -1187,18 +1187,18 @@ export function MembrosModule() {
                         ),
                         cargo: primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo',
                         subsistema: primary
-                          ? <SubsystemChip subsystemId={primary} /> : '—',
+                          ? <SubsystemChip subsystemId={primary} /> : 'Sem subsistema',
                         situacao: (
                           <Pill tone={m.status === 'ativo' ? 'green' : m.status === 'pendente' ? 'yellow' : 'neutral'}>
                             {SITUATION_LABELS[m.status]}
                           </Pill>
                         ),
                         ingresso: entryLabel(m, data.seasons),
-                        temporada: data.seasons.find((s) => s.id === m.entry_season_id)?.name ?? '—',
-                        email: canManage || currentUser?.id === m.id ? m.email : '—',
-                        competencias: (m.skills ?? []).join(', ') || '—',
+                        temporada: data.seasons.find((s) => s.id === m.entry_season_id)?.name ?? 'Não informada',
+                        email: canManage || currentUser?.id === m.id ? m.email : 'Oculto',
+                        competencias: (m.skills ?? []).join(', ') || 'Não informadas',
                         completude: canSeeCompleteness(m)
-                          ? <CompletenessPill detail={detail} /> : '—',
+                          ? <CompletenessPill detail={detail} /> : 'Não visível',
                       };
                       return (
                         <tr key={m.id}
@@ -1657,7 +1657,7 @@ export function MemberFormModal({ member, onClose }: {
     <p className="rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
       <ShieldCheck size={15} className="mr-1.5 inline text-yellow-800 dark:text-calango" />
       {categoryLabel}: você não tem permissão para editar esta categoria de
-      outra pessoa. Os dados não são exibidos nem alterados aqui — a própria
+      outra pessoa. Os dados não são exibidos nem alterados aqui. A própria
       pessoa pode preencher no autocadastro.
     </p>
   );
@@ -1824,7 +1824,7 @@ export function MemberFormModal({ member, onClose }: {
             <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
               Saúde é <strong>opcional</strong> e autodeclarada (não validada
               clinicamente). Só a Capitania, o Orientador (consulta) e a
-              própria pessoa acessam — nem o administrador geral. “Prefiro não
+              própria pessoa acessam, nem o administrador geral. “Prefiro não
               informar” é resposta válida e não penaliza a completude.
             </p>
             <Field label="Tipo sanguíneo (autodeclarado)">
@@ -2027,8 +2027,8 @@ export function MemberFormModal({ member, onClose }: {
             </div>
           </div>
           <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-            <div><dt className="font-bold">Nome completo</dt><dd>{values.full_name || '—'}</dd></div>
-            <div><dt className="font-bold">E-mail de autenticação</dt><dd>{values.auth_email || '—'}</dd></div>
+            <div><dt className="font-bold">Nome completo</dt><dd>{values.full_name || 'Não informado'}</dd></div>
+            <div><dt className="font-bold">E-mail de autenticação</dt><dd>{values.auth_email || 'Não informado'}</dd></div>
             <div><dt className="font-bold">CPF</dt><dd>{values.cpf ? maskCpf(values.cpf) : 'Não informado'}</dd></div>
             <div><dt className="font-bold">RG</dt><dd>{values.rg ? 'Informado (mascarado)' : 'Não informado'}</dd></div>
             <div><dt className="font-bold">Telefone</dt><dd>{values.phone ? formatPhoneBR(values.phone) : 'Não informado'}</dd></div>
@@ -2271,7 +2271,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
         <p className="text-neutral-600 dark:text-neutral-400">
           Modelo com os campos do cadastro (sensível só entra se você tiver a
           permissão da categoria). Duplicidade por e-mail/CPF é pulada e
-          reportada — nada é sobrescrito em silêncio. O arquivo é lido em
+          reportada. Nada é sobrescrito em silêncio. O arquivo é lido em
           memória e <strong>não é retido</strong>. XLSX é pendente declarado
           (biblioteca pesada): salve a planilha como CSV.
         </p>
@@ -2327,7 +2327,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
                         ...mapping,
                         [field.key]: e.target.value === '' ? undefined as never : Number(e.target.value),
                       })}>
-                      <option value="">— não importar —</option>
+                      <option value="">Não importar</option>
                       {headers.map((h, i) => <option key={i} value={i}>{h}</option>)}
                     </select>
                   </label>
@@ -2356,8 +2356,8 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
                     {validation.slice(0, 50).map((r) => (
                       <tr key={r.line} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
                         <td className="px-3 py-2">{r.line}</td>
-                        <td className="px-3 py-2">{r.values.nome_completo || '—'}</td>
-                        <td className="px-3 py-2">{r.values.email_autenticacao || '—'}</td>
+                        <td className="px-3 py-2">{r.values.nome_completo || 'Não informado'}</td>
+                        <td className="px-3 py-2">{r.values.email_autenticacao || 'Não informado'}</td>
                         <td className="px-3 py-2">
                           {r.duplicate
                             ? <span className="font-bold text-yellow-700 dark:text-calango">Duplicada: {r.duplicate} (será pulada)</span>
@@ -2506,7 +2506,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
         table{border-collapse:collapse;width:100%;font-size:11px}
         th,td{border:1px solid #999;padding:4px 6px;text-align:left}
         th{background:#0a0a0a;color:#ffcc00}</style></head><body>
-        <h1>CalangoTec Baja — membros (exportação interna)</h1>
+        <h1>CalangoTec Baja: membros (exportação interna)</h1>
         <p>Finalidade: ${esc(purpose)} · ${members.length} registro(s)</p>
         <table>${rows.map((r, i) => `<tr>${r.map((c) => i === 0
           ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}
@@ -2589,7 +2589,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
           </div>
           <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
             Por padrão nenhum campo sensível é exportado. XLSX é pendente
-            declarado (biblioteca pesada) — CSV abre em qualquer planilha;
+            declarado (biblioteca pesada): CSV abre em qualquer planilha;
             PDF sai pela impressão do navegador.
           </p>
         </fieldset>
@@ -2692,11 +2692,11 @@ export function CarteirinhaModal({ member, onClose }: {
     ctx.fillText(subsystemName, 292, 414);
     ctx.font = '26px Arial';
     ctx.fillText(`ID interno: ${internalId(member.id)}`, 292, 472);
-    ctx.fillText(`Temporada: ${(season?.name ?? '—').replace(/\s*\[DEMO\]/g, '')}`, 292, 512);
+    ctx.fillText(`Temporada: ${(season?.name ?? 'não informada').replace(/\s*\[DEMO\]/g, '')}`, 292, 512);
     ctx.fillText(`Verificação: ${code}`, 292, 552);
     ctx.font = 'italic 22px Arial';
     ctx.fillStyle = '#A3A3A3';
-    ctx.fillText('Documento interno da equipe — não oficial.', 48, 592);
+    ctx.fillText('Documento interno da equipe, não oficial.', 48, 592);
     const a = document.createElement('a');
     a.href = canvas.toDataURL('image/png');
     a.download = `carteirinha-${internalId(member.id).toLowerCase()}.png`;
@@ -2718,9 +2718,9 @@ export function CarteirinhaModal({ member, onClose }: {
       <h1>${esc(displayName(member))}</h1>
       <p class="y">${esc(role)} · ${esc(subsystemName)}</p>
       <p>ID interno: ${internalId(member.id)}<br>
-      Temporada: ${esc((season?.name ?? '—').replace(/\s*\[DEMO\]/g, ''))}<br>
+      Temporada: ${esc((season?.name ?? 'não informada').replace(/\s*\[DEMO\]/g, ''))}<br>
       Verificação: ${code}</p>
-      <p><em>Documento interno da equipe — não oficial.</em></p>
+      <p><em>Documento interno da equipe, não oficial.</em></p>
       </div></body></html>`);
     win.document.close();
     win.focus();

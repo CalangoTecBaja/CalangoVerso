@@ -334,7 +334,7 @@ export function validateEvidenceLink(label: string, url: string): string | null 
   try {
     parsed = new URL(url.trim());
   } catch {
-    return 'URL inválida — cole o endereço completo, começando com https://';
+    return 'URL inválida. Cole o endereço completo, começando com https://';
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     return 'Só links http:// ou https:// são aceitos como evidência.';

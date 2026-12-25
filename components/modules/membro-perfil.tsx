@@ -335,15 +335,15 @@ export function MembroPerfilModule({ id, voltar }: {
               <dl>
                 {infoRow('Cargos', member.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo')}
                 {infoRow('Subsistema principal',
-                  primary ? names.subsystem(primary) : '—')}
+                  primary ? names.subsystem(primary) : 'Sem subsistema')}
                 {infoRow('Subsistemas',
-                  member.subsystem_ids.map((sid) => names.subsystem(sid)).join(', ') || '—')}
+                  member.subsystem_ids.map((sid) => names.subsystem(sid)).join(', ') || 'Nenhum')}
                 {infoRow('Situação', SITUATION_LABELS[member.status])}
                 {infoRow('Ingresso', entryLabel(member, data.seasons))}
                 {infoRow('Temporada de ingresso',
-                  data.seasons.find((season) => season.id === member.entry_season_id)?.name ?? '—')}
-                {infoRow('Curso', member.course ?? '—')}
-                {infoRow('Competências', (member.skills ?? []).join(', ') || '—')}
+                  data.seasons.find((season) => season.id === member.entry_season_id)?.name ?? 'Não informada')}
+                {infoRow('Curso', member.course ?? 'Não informado')}
+                {infoRow('Competências', (member.skills ?? []).join(', ') || 'Não informadas')}
                 {(canManage || isSelf) && detail && infoRow('Completude do cadastro',
                   `${COMPLETENESS_LABELS[detail.status]} · ${detail.percent}%`)}
               </dl>
@@ -435,7 +435,7 @@ export function MembroPerfilModule({ id, voltar }: {
             <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
               Informação autodeclarada, não validada clinicamente e sem
               diagnóstico. Acesso restrito à Capitania, ao Orientador
-              (consulta) e à própria pessoa — auditado.
+              (consulta) e à própria pessoa (acesso auditado).
             </p>
             <dl>
               {infoRow('Tipo sanguíneo', bloodTypeLabel(health?.blood_type))}
@@ -444,7 +444,7 @@ export function MembroPerfilModule({ id, voltar }: {
             </dl>
             {!health?.blood_type && !health?.allergy_status && (
               <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-                Nada informado ainda — saúde é opcional e “prefiro não
+                Nada informado ainda: saúde é opcional e “prefiro não
                 informar” é resposta válida.
               </p>
             )}
@@ -580,7 +580,7 @@ export function MembroPerfilModule({ id, voltar }: {
             <p className="mt-4 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
               <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
               Correção/exclusão são tratadas com decisão registrada
-              (justificativa, autor e data) — nada é apagado automaticamente
+              (justificativa, autor e data). Nada é apagado automaticamente
               ao solicitar. O andamento e o desfecho aparecem abaixo.
             </p>
           </section>
@@ -616,7 +616,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 </ul>
               )}
               <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                O log guarda categoria, ação e finalidade — nunca o valor acessado.
+                O log guarda categoria, ação e finalidade, nunca o valor acessado.
               </p>
             </section>
           )}

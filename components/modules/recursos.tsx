@@ -260,7 +260,7 @@ export function EstoqueModule() {
           hint: `${data.inventory_transactions.length} movimentação(ões) no histórico`,
         },
       ]} />
-      <SectionBlock title="Itens" subtitle="Busque, confira a localização física e movimente — no celular, retirar fica a poucos toques.">
+      <SectionBlock title="Itens" subtitle="Busque, confira a localização física e movimente. No celular, retirar fica a poucos toques.">
       <FilterBar
         query={query} onQuery={setQuery}
         placeholder="Buscar nome, SKU, localização…"
@@ -542,7 +542,7 @@ export function EstoqueModule() {
           <div className="space-y-3">
             <p className="text-sm text-neutral-600 dark:text-neutral-300">
               Excluir <strong className="break-words">{deleteItem.name}</strong>
-              {deleteItem.sku ? <> ({deleteItem.sku})</> : null} — saldo atual{' '}
+              {deleteItem.sku ? <> ({deleteItem.sku})</> : null}: saldo atual{' '}
               <strong>{deleteItem.quantity} {deleteItem.unit}</strong>, em {deleteItem.location}.
             </p>
             <p className="text-sm text-neutral-600 dark:text-neutral-300">
@@ -1037,7 +1037,7 @@ export function PatrociniosModule() {
           { key: 'name', label: 'Empresa', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
           { key: 'segment', label: 'Segmento' },
           { key: 'stage', label: 'Etapa', render: (r) => <Pill tone={r.stage === 'fechado' ? 'green' : 'yellow'}>{SPONSOR_STAGES.find((s) => s.value === r.stage)?.label ?? String(r.stage)}</Pill> },
-          { key: 'estimated_value', label: 'Valor estimado', render: (r) => (r.estimated_value ? fmtMoney(Number(r.estimated_value)) : '—') },
+          { key: 'estimated_value', label: 'Valor estimado', render: (r) => (r.estimated_value ? fmtMoney(Number(r.estimated_value)) : 'não informado') },
         ]}
         fields={[
           { key: 'name', label: 'Empresa', required: true },

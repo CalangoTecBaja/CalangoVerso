@@ -635,7 +635,7 @@ export async function buildCaliChatContext(input: {
   if (citations.length) {
     blocks.push(dataBlock(marker, 'fontes_numeradas',
       citations.map((c, i) =>
-        `[${i + 1}] ${c.label}${c.detail ? ` — ${c.detail}` : ''}`)
+        `[${i + 1}] ${c.label}${c.detail ? `: ${c.detail}` : ''}`)
         .join('\n')));
     notes.push(
       'Cite cada fato de registro/fonte com o marcador [n] da lista '

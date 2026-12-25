@@ -120,10 +120,10 @@ export const RELATION_CATEGORY: Record<RelationType, RelationCategory> = {
 };
 
 export const TEMPORAL_LABELS: Record<TemporalDependencyType, string> = {
-  FS: 'FS — fim → início',
-  SS: 'SS — início → início',
-  FF: 'FF — fim → fim',
-  SF: 'SF — início → fim',
+  FS: 'FS: fim → início',
+  SS: 'SS: início → início',
+  FF: 'FF: fim → fim',
+  SF: 'SF: início → fim',
 };
 
 /** Permissão de leitura por tipo de nó (espelho das abas/RLS existentes). */
@@ -275,9 +275,9 @@ function isDemo(label: string): boolean {
 }
 
 function fmtDay(iso?: string | null): string {
-  if (!iso) return '—';
+  if (!iso) return '–';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('pt-BR');
+  return Number.isNaN(d.getTime()) ? '–' : d.toLocaleDateString('pt-BR');
 }
 
 export interface GraphContext {
@@ -305,8 +305,8 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
   const canPrototypes = canViewEntityType('prototipo', has);
   const canProjects = canViewEntityType('projeto', has);
   const memberName = (id?: string | null) => (canMembers
-    ? data.members.find((m) => m.id === id)?.full_name ?? '—'
-    : '—');
+    ? data.members.find((m) => m.id === id)?.full_name ?? '–'
+    : '–');
   const assigneeLabel = (ids: string[]) => {
     if (!ids.length) return 'Sem responsável';
     return canMembers
@@ -315,14 +315,14 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
   };
   const subName = (id?: string | null) => {
     if (!id) return 'Geral';
-    return canSubsystems ? subById.get(id)?.name ?? '—' : '—';
+    return canSubsystems ? subById.get(id)?.name ?? '–' : '–';
   };
   const protoName = (id?: string | null) => (canPrototypes
-    ? data.prototypes.find((p) => p.id === id)?.name ?? '—'
-    : '—');
+    ? data.prototypes.find((p) => p.id === id)?.name ?? '–'
+    : '–');
   const projectName = (id?: string | null) => (canProjects
-    ? data.projects.find((p) => p.id === id)?.name ?? '—'
-    : '—');
+    ? data.projects.find((p) => p.id === id)?.name ?? '–'
+    : '–');
 
   const addNode = (node: GraphNode) => {
     if (byId.has(node.id)) return;
@@ -530,7 +530,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
           : 'Membro',
         createdAt: m.created_at,
         details: [
-          { label: 'Subsistemas', value: m.subsystem_ids.map(subName).join(', ') || '—' },
+          { label: 'Subsistemas', value: m.subsystem_ids.map(subName).join(', ') || '–' },
           ...(canProjects
             ? [{ label: 'Tarefas abertas', value: String(open) }]
             : []),
@@ -549,7 +549,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         createdAt: c.created_at,
         details: [
           { label: 'Status', value: c.status },
-          { label: 'Local', value: c.location ?? '—' },
+          { label: 'Local', value: c.location ?? '–' },
           { label: 'Início', value: fmtDay(c.starts_at) },
           { label: 'Fim', value: fmtDay(c.ends_at) },
         ],
@@ -850,7 +850,7 @@ export function validateManualRelation(
   const duplicate = graph.edges.some((e) =>
     e.source === input.sourceId && e.target === input.targetId && e.type === input.type);
   if (duplicate) {
-    return 'Essa relação já existe (derivada do cadastro ou manual) — não é recadastrada.';
+    return 'Essa relação já existe (derivada do cadastro ou manual). Não é recadastrada.';
   }
   if ((input.type === 'DEPENDE_DE' || input.type === 'BLOQUEIA')
     && findCycles({
@@ -2280,11 +2280,11 @@ export function mascotTip(event: GraphEvent, context: { count?: number; label?: 
     case 'GRAPH_WHAT_IF_RUN':
       return 'What If? é simulação isolada: nada aqui altera o cadastro oficial.';
     case 'GRAPH_RELATION_CREATED':
-      return 'Relação manual criada e registrada. Relação derivada de FK não se recadastra — ela já nasce do cadastro.';
+      return 'Relação manual criada e registrada. Relação derivada de FK não se recadastra, pois ela já nasce do cadastro.';
     case 'GRAPH_FILTERS_APPLIED':
       return 'Filtros combinam entre si e sobrevivem à troca de visão. Salve como visualização pessoal para reusar.';
     case 'GRAPH_EXPORTED':
-      return 'Exportação sai só com o que você pode ver — restrito não vaza pelo mapa.';
+      return 'Exportação sai só com o que você pode ver. Restrito não vaza pelo mapa.';
     case 'GRAPH_BOTTLENECK_FOUND':
       return 'Radar de Gargalos é heurístico: pontua o que o cadastro mostra hoje, não é previsão.';
     case 'GRAPH_CYCLE_PREVENTED':
@@ -2394,7 +2394,7 @@ export function initialGraphEntry(graph: Graph): GraphEntry {
   if (blocked > 0) {
     return {
       kind: 'bloqueios', viewMode: 'bloqueios', focusId: null,
-      explanation: `Entrada leve: ${blocked} item(ns) bloqueado(s) — visão Bloqueios. Use "Mostrar tudo" para o mapa inteiro.`,
+      explanation: `Entrada leve: ${blocked} item(ns) bloqueado(s): visão Bloqueios. Use "Mostrar tudo" para o mapa inteiro.`,
     };
   }
   const proto = activePrototypeNode(graph);
@@ -2483,7 +2483,7 @@ export function clusterGraph(
       nodes.push({
         id: clusterId, type: 'subsistema', entityId: key,
         label: `${label} · ${collapsible.length} itens`,
-        status: 'Recolhido — clique para expandir',
+        status: 'Recolhido (clique para expandir)',
         subtitle: `Cluster recolhido · ${collapsible.length} de ${members.length} itens`
           + (clusters[clusters.length - 1].blockedCount
             ? ` · ${clusters[clusters.length - 1].blockedCount} bloqueado(s)` : ''),
@@ -2544,7 +2544,7 @@ export function groupMembers(
     synthetic.push({
       id: groupId, type: 'membro', entityId: key,
       label: `Membros de ${label} · ${list.length}`,
-      status: 'Agrupados — clique para expandir',
+      status: 'Agrupados (clique para expandir)',
       subtitle: `${list.length} membros agrupados (expanda para ver cada um)`,
       color: ENTITY_COLORS.membro, icon: 'Users', href: '/equipe?aba=membros',
       subsystemId: key === 'geral' ? null : key,
@@ -2724,7 +2724,7 @@ export function applyGraphPreset(
         : 'Bloqueios do mapa inteiro + Radar de Gargalos abaixo.',
       answer: blocked.length
         ? blocked.slice(0, 6).map((n) =>
-          `${n.label} — bloqueado (${fmtDue(n)})`)
+          `${n.label}: bloqueado (${fmtDue(n)})`)
         : ['Nenhum item bloqueado visível neste recorte.'],
     };
   }
@@ -2735,7 +2735,7 @@ export function applyGraphPreset(
         viewMode: 'fluxo', focusId: null, bottomTab: 'radar',
         expandAllClusters: true, membersGrouped: true,
         filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['marco'] },
-        explanation: 'Nenhum marco aberto com prazo cadastrado visível para você — sem prazo não dá para dizer qual é o próximo.',
+        explanation: 'Nenhum marco aberto com prazo cadastrado visível para você. Sem prazo, não dá para dizer qual é o próximo.',
         answer: ['Cadastre prazo nos marcos (ou confira sua permissão de projetos) e pergunte de novo.'],
       };
     }
@@ -2756,7 +2756,7 @@ export function applyGraphPreset(
         ? [
           `${direct.length} predecessora(s) direta(s) ainda aberta(s); ${blockers.length} tarefa(s)/marco(s) aberto(s) a montante.`,
           ...blockers.slice(0, 6).map((e) =>
-            `${e.node.label} — ${e.node.status}${e.node.blocked ? ', bloqueado' : ''}${e.node.overdue ? ', em atraso' : ''} (${fmtDue(e.node)})`),
+            `${e.node.label}: ${e.node.status}${e.node.blocked ? ', bloqueado' : ''}${e.node.overdue ? ', em atraso' : ''} (${fmtDue(e.node)})`),
         ]
         : [`Nenhuma predecessora aberta travando "${marco.label}" no cadastro visível.`],
     };
@@ -2779,7 +2779,7 @@ export function applyGraphPreset(
     if (!cpm || !cpm.ok) {
       return {
         ...base,
-        explanation: 'Caminho crítico não calculável com o cadastro visível (CPM só FS, com início+prazo) — detalhe na aba Caminho crítico abaixo.',
+        explanation: 'Caminho crítico não calculável com o cadastro visível (CPM só FS, com início+prazo): detalhe na aba Caminho crítico abaixo.',
         answer: cpm?.notes.slice(1) ?? ['Sem CPM calculado para responder.'],
       };
     }
@@ -2818,7 +2818,7 @@ export function applyGraphPreset(
         : 'Nenhum item do caminho crítico está sem responsável no cadastro visível.',
       answer: unassignedCritical.length
         ? unassignedCritical.slice(0, 8).map((n) =>
-          `${n.label} — crítico no CPM, sem responsável (${fmtDue(n)})`)
+          `${n.label}: crítico no CPM, sem responsável (${fmtDue(n)})`)
         : ['Todo o caminho crítico visível tem responsável cadastrado.'],
     };
   }
@@ -2833,7 +2833,7 @@ export function applyGraphPreset(
       explanation: 'Radar de Gargalos (heurístico, não é previsão) agrupado por subsistema; detalhe no Radar abaixo.',
       answer: groups.length
         ? groups.slice(0, 7).map((group) =>
-          `${group.label}: ${group.items.length} gargalo(s) — maior: ${group.items[0].node.label} (${group.items[0].severity}, ${group.items[0].reasons[0]})`)
+          `${group.label}: ${group.items.length} gargalo(s), maior: ${group.items[0].node.label} (${group.items[0].severity}, ${group.items[0].reasons[0]})`)
         : ['Nenhum gargalo acima do limiar do Radar neste cadastro.'],
     };
   }
@@ -2850,7 +2850,7 @@ export function applyGraphPreset(
         viewMode: 'global', focusId: null, bottomTab: 'whatif',
         expandAllClusters: true, membersGrouped: true,
         filters: { ...EMPTY_GRAPH_FILTERS },
-        explanation: 'Nenhum gargalo aberto visível para simular — selecione um nó no canvas e pergunte de novo.',
+        explanation: 'Nenhum gargalo aberto visível para simular. Selecione um nó no canvas e pergunte de novo.',
         answer: ['Sem alvo visível, nenhuma simulação foi rodada.'],
       };
     }
@@ -2879,7 +2879,7 @@ export function applyGraphPreset(
         ? [...dueSoon]
           .sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt)))
           .slice(0, 6)
-          .map((n) => `${n.label} — ${fmtDue(n)}${n.overdue ? ' (em atraso)' : ''}`)
+          .map((n) => `${n.label}: ${fmtDue(n)}${n.overdue ? ' (em atraso)' : ''}`)
         : ['Nada vencendo em até 7 dias no cadastro visível.'],
     };
   }
@@ -2889,7 +2889,7 @@ export function applyGraphPreset(
     bottomTab: 'radar',
     expandAllClusters: true, membersGrouped: false,
     filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['membro'] },
-    explanation: 'Carga derivada do cadastro (tarefas abertas + peso p/ bloqueadas/atrasadas) — não é avaliação de desempenho.',
+    explanation: 'Carga derivada do cadastro (tarefas abertas + peso p/ bloqueadas/atrasadas). Não é avaliação de desempenho.',
     answer: load.length && load[0].openTasks > 0
       ? load.filter((item) => item.openTasks > 0).slice(0, 5).map((item) =>
         `${item.node.label}: ${item.openTasks} aberta(s), ${item.blockedTasks} bloqueada(s), ${item.overdueTasks} atrasada(s)`)

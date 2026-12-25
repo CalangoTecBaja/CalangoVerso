@@ -87,7 +87,7 @@ export const HUBS: Hub[] = [
   {
     slug: 'cali', href: '/cali', label: 'CalangoGPT', icon: 'Bot', group: 'Dia a dia', defaultTab: 'conversa',
     tabs: [
-      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'CalangoGPT — a inteligência por trás de cada conquista. Modo local identificado sem provedor; com chave no servidor, provedor real com as mesmas ferramentas.' },
+      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'CalangoGPT: a inteligência por trás de cada conquista. Modo local identificado sem provedor; com chave no servidor, provedor real com as mesmas ferramentas.' },
       { slug: 'memoria', label: 'Memória', icon: 'Brain', status: 'parcial', permission: 'ai.use', description: 'Memórias por escopo com aprovação humana; nada permanente sozinho e nada sensível.' },
       { slug: 'rascunhos', label: 'Rascunhos e briefings', icon: 'FileText', status: 'parcial', permission: 'ai.use', description: 'Relatórios, atas, briefings e propostas gerados dos registros, sempre como rascunho para revisão humana.' },
       { slug: 'base-indexada', label: 'Base indexada', icon: 'BookOpen', status: 'parcial', permission: 'ai.use', description: 'Documentos e artigos indexados para busca com citação (RAG), filtrados pela sua permissão.' },

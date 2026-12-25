@@ -375,7 +375,7 @@ export function MapaDependenciasModule() {
     [fullById]);
   const entityLabel = useCallback(
     (type: GraphEntityType, id: string) =>
-      fullById.get(`${type}:${id}`)?.label ?? '—',
+      fullById.get(`${type}:${id}`)?.label ?? '–',
     [fullById]);
   // Clusters por subsistema + membros agrupados substituem o corte de 120
   // nós: o que está recolhido aparece como nó com contagem (M1.3/M3.16).
@@ -511,7 +511,7 @@ export function MapaDependenciasModule() {
   const selectNode = useCallback((node: GraphNode, additive = false) => {
     if (node.clusterKey) {
       setExpandedClusters((prev) => new Set([...prev, node.clusterKey as string]));
-      toast(`Cluster "${node.label}" expandido — ${node.clusterCount ?? 0} itens visíveis.`);
+      toast(`Cluster "${node.label}" expandido: ${node.clusterCount ?? 0} itens visíveis.`);
       return;
     }
     if (node.memberGroupKey) {
@@ -1044,7 +1044,7 @@ export function MapaDependenciasModule() {
     if (!simulation) return;
     const ok = await addRecord('impact_simulations', {
       owner_id: currentUser?.id,
-      name: `What If? ${simKind} — ${new Date().toLocaleString('pt-BR')}`,
+      name: `What If? ${simKind} (${new Date().toLocaleString('pt-BR')})`,
       scenario: JSON.stringify({
         kind: simKind, nodeId: simNodeId, days: simDays,
         durationBefore: simulation.durationBefore,
@@ -1120,7 +1120,7 @@ export function MapaDependenciasModule() {
     setPresetNote(null);
     setPresetAnswer([]);
     setShowAll(true);
-    setEntryNote('Mostrando tudo: mapa global agrupado por subsistema — clique num cluster para expandir (a contagem mostra o que está recolhido).');
+    setEntryNote('Mostrando tudo: mapa global agrupado por subsistema. Clique num cluster para expandir (a contagem mostra o que está recolhido).');
     centeredFocusRef.current = null;
   };
 
@@ -1136,7 +1136,7 @@ export function MapaDependenciasModule() {
       await navigator.clipboard.writeText(url);
       toast('Link do estado exato do mapa copiado (visão/filtros/foco/seleção/zoom).');
     } catch {
-      toast('Não consegui copiar automaticamente — copie a URL da barra de endereços.', 'erro');
+      toast('Não consegui copiar automaticamente. Copie a URL da barra de endereços.', 'erro');
     }
   };
 
@@ -1161,7 +1161,7 @@ export function MapaDependenciasModule() {
   };
 
   const exportMeta = () => ({
-    title: 'Mapa de Dependências — Calangoverso',
+    title: 'Mapa de Dependências · Calangoverso',
     exportedAt: new Date().toLocaleString('pt-BR'),
     filters: filtersDescription(),
     dark,
@@ -1230,7 +1230,7 @@ export function MapaDependenciasModule() {
     const doc = frame.contentWindow?.document;
     if (!doc) { toast('Impressão não disponível neste navegador.', 'erro'); return; }
     doc.open();
-    doc.write(`<!doctype html><html><head><title>Mapa de Dependências — Calangoverso</title></head><body>${svg}</body></html>`);
+    doc.write(`<!doctype html><html><head><title>Mapa de Dependências · Calangoverso</title></head><body>${svg}</body></html>`);
     doc.close();
     setTimeout(() => {
       frame.contentWindow?.focus();
@@ -1385,7 +1385,7 @@ export function MapaDependenciasModule() {
             const active = viewMode === modeKey;
             return (
               <button key={modeKey} type="button" aria-pressed={active}
-                title={`${GRAPH_VIEW_LABELS[modeKey]} — ${GRAPH_VIEW_META[modeKey].description}`}
+                title={`${GRAPH_VIEW_LABELS[modeKey]}: ${GRAPH_VIEW_META[modeKey].description}`}
                 className={`flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold transition ${
                   active ? 'bg-calango text-black' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-carbon-800'}`}
                 onClick={() => {
@@ -1703,7 +1703,7 @@ export function MapaDependenciasModule() {
         items={indicators.map((indicator) => ({
           label: indicator.label,
           value: indicator.value,
-          hint: `${indicator.hint} — clique para filtrar`,
+          hint: `${indicator.hint} (clique para filtrar)`,
           tone: indicator.value === 0
             ? 'neutral' as const
             : indicator.key === 'bloqueadas' || indicator.key === 'atrasadas'
@@ -2024,7 +2024,7 @@ export function MapaDependenciasModule() {
                           )}
                           {(node.clusterKey || node.memberGroupKey) && (
                             <span className="mt-0.5 block text-[11px] font-bold text-yellow-800 dark:text-calango">
-                              {node.clusterCount} recolhido(s) — clique p/ expandir
+                              {node.clusterCount} recolhido(s) (clique p/ expandir)
                             </span>
                           )}
                           {showDetailed && (
@@ -2067,7 +2067,7 @@ export function MapaDependenciasModule() {
                     <CompactEmpty
                       title="Nada neste recorte"
                       hint={viewMode === 'caminho-critico'
-                        ? 'Sem caminho crítico calculável neste recorte — confira datas e dependências FS na aba CPM.'
+                        ? 'Sem caminho crítico calculável neste recorte. Confira datas e dependências FS na aba CPM.'
                         : 'Ajuste filtros/visão ou cadastre entidades nos módulos. O mapa não inventa entidade nem relação.'}
                       action={(
                         <button type="button" className={btnGhost}
@@ -2167,8 +2167,8 @@ export function MapaDependenciasModule() {
                           </span>
                         ))}
                     </p>
-                    <p>— estrutural · ╌ temporal (FS/SS/FF/SF) · ┈ informativa</p>
-                    <p><span className="font-bold text-red-600 dark:text-red-400">— ⚠</span> bloqueio ativo · <span className="font-bold text-yellow-800 dark:text-calango">anel amarelo</span> selecionado</p>
+                    <p>━━ estrutural · ╌ temporal (FS/SS/FF/SF) · ┈ informativa</p>
+                    <p><span className="font-bold text-red-600 dark:text-red-400">━━ ⚠</span> bloqueio ativo · <span className="font-bold text-yellow-800 dark:text-calango">anel amarelo</span> selecionado</p>
                     <p>Tracejado no cartão = cluster/membros recolhidos (contagem no nó).</p>
                     <p className="text-neutral-600 dark:text-neutral-400">
                       Arraste o fundo · roda/pinça = zoom · Shift+clique = vários ·
@@ -2260,7 +2260,7 @@ export function MapaDependenciasModule() {
                         className="flex min-h-10 w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                         onClick={() => void createRelationOfType(
                           connectMenu.sourceId, connectMenu.targetId, type)}>
-                        <strong>{type}</strong> — {RELATION_LABELS[type]}
+                        <strong>{type}</strong>: {RELATION_LABELS[type]}
                       </button>
                     ))}
                   <button type="button" role="menuitem"
@@ -2607,13 +2607,13 @@ export function MapaDependenciasModule() {
                       ))}
                       {nodeNeighbors.length > 14 && (
                         <li className="text-xs text-neutral-600 dark:text-neutral-400">
-                          + {nodeNeighbors.length - 14} relação(ões) — use filtros/foco para recortar.
+                          + {nodeNeighbors.length - 14} relação(ões). Use filtros/foco para recortar.
                         </li>
                       )}
                     </ul>
                     {manualRelations.length > 0 && (
                       <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                        {manualRelations.length} relação(ões) manual(is) — clique no tipo para editar/excluir se tiver gestão da área.
+                        {manualRelations.length} relação(ões) manual(is). Clique no tipo para editar/excluir se tiver gestão da área.
                       </p>
                     )}
 
@@ -2780,7 +2780,7 @@ export function MapaDependenciasModule() {
                     <option value="">Selecione um nó…</option>
                     {fullGraph.nodes.map((node) => (
                       <option key={node.id} value={node.id}>
-                        {ENTITY_LABELS[node.type]} — {node.label}
+                        {ENTITY_LABELS[node.type]}: {node.label}
                       </option>
                     ))}
                   </select>
@@ -2815,11 +2815,11 @@ export function MapaDependenciasModule() {
                   <dl className="space-y-1">
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Subsistemas afetados</dt>
-                      <dd className="min-w-0 break-words text-right">{impact.subsystemIds.map((id) => entityLabel('subsistema', id)).join(', ') || '—'}</dd>
+                      <dd className="min-w-0 break-words text-right">{impact.subsystemIds.map((id) => entityLabel('subsistema', id)).join(', ') || '–'}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Projetos afetados</dt>
-                      <dd className="min-w-0 break-words text-right">{impact.projectIds.map((id) => entityLabel('projeto', id)).join(', ') || '—'}</dd>
+                      <dd className="min-w-0 break-words text-right">{impact.projectIds.map((id) => entityLabel('projeto', id)).join(', ') || '–'}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Marcos afetados</dt>
@@ -2827,7 +2827,7 @@ export function MapaDependenciasModule() {
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Responsáveis envolvidos</dt>
-                      <dd className="min-w-0 break-words text-right">{impact.assigneeIds.map(memberLabel).join(', ') || '—'}</dd>
+                      <dd className="min-w-0 break-words text-right">{impact.assigneeIds.map(memberLabel).join(', ') || '–'}</dd>
                     </div>
                   </dl>
                   {(['direct', 'indirect'] as const).map((group) => (
@@ -2873,7 +2873,7 @@ export function MapaDependenciasModule() {
               <h3 className="font-display text-xl font-bold uppercase tracking-wide">What If?</h3>
               <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                 Simulação isolada: atraso, compra atrasada, remoção de tarefa ou
-                dependência nova — atual × simulado, sem tocar o dado oficial.
+                dependência nova: atual × simulado, sem tocar o dado oficial.
                 Nada é aplicado sem confirmação explícita e permissão (aplicar
                 continua sendo editar o cadastro nos módulos).
               </p>
@@ -2900,7 +2900,7 @@ export function MapaDependenciasModule() {
                           ? taskNodes
                           : fullGraph.nodes).map((node) => (
                         <option key={node.id} value={node.id}>
-                          {ENTITY_LABELS[node.type]} — {node.label}
+                          {ENTITY_LABELS[node.type]}: {node.label}
                         </option>
                       ))}
                     </select>
@@ -2967,7 +2967,7 @@ export function MapaDependenciasModule() {
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Diferença</dt>
-                      <dd className="font-bold">{simulation.deltaDays === null ? '—' : `${simulation.deltaDays > 0 ? '+' : ''}${simulation.deltaDays} dia(s)`}</dd>
+                      <dd className="font-bold">{simulation.deltaDays === null ? '–' : `${simulation.deltaDays > 0 ? '+' : ''}${simulation.deltaDays} dia(s)`}</dd>
                     </div>
                   </dl>
                   <h4 className="font-display text-lg font-bold uppercase tracking-wide">
@@ -3039,7 +3039,7 @@ export function MapaDependenciasModule() {
               </ul>
               {!cpm.ok ? (
                 <p className="rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
-                  CPM não calculável com o cadastro atual — sem inventar duração.
+                  CPM não calculável com o cadastro atual, sem inventar duração.
                   Cadastre início e prazo nas tarefas e dependências FS.
                 </p>
               ) : (
@@ -3134,7 +3134,7 @@ export function MapaDependenciasModule() {
                     onChange={(e) => setRelationForm({ ...relationForm, sourceId: e.target.value })}>
                     {fullGraph.nodes.map((node) => (
                       <option key={node.id} value={node.id}>
-                        {ENTITY_LABELS[node.type]} — {node.label}
+                        {ENTITY_LABELS[node.type]}: {node.label}
                       </option>
                     ))}
                   </select>
@@ -3145,7 +3145,7 @@ export function MapaDependenciasModule() {
                     onChange={(e) => setRelationForm({ ...relationForm, targetId: e.target.value })}>
                     {fullGraph.nodes.map((node) => (
                       <option key={node.id} value={node.id}>
-                        {ENTITY_LABELS[node.type]} — {node.label}
+                        {ENTITY_LABELS[node.type]}: {node.label}
                       </option>
                     ))}
                   </select>
@@ -3158,7 +3158,7 @@ export function MapaDependenciasModule() {
                     ...relationForm, type: e.target.value as RelationType,
                   })}>
                   {RELATION_TYPES.map((type) => (
-                    <option key={type} value={type}>{type} — {RELATION_LABELS[type]}</option>
+                    <option key={type} value={type}>{type}: {RELATION_LABELS[type]}</option>
                   ))}
                 </select>
               </Field>
@@ -3260,7 +3260,7 @@ export function MapaDependenciasModule() {
             Salva filtros, visão, viewport, posições, fixados, clusters
             expandidos e agrupamento de membros (graph_views, migration 0011).
             Pessoal: só você vê. Equipe: quem tem engineering.view lê, só você
-            edita/exclui — criar exige engineering.manage. Nó restrito não
+            edita/exclui, mas criar exige engineering.manage. Nó restrito não
             vaza pela visualização: o grafo é filtrado por permissão ao aplicar.
           </p>
           <div className="flex gap-1.5" role="group" aria-label="Escopo da visualização">

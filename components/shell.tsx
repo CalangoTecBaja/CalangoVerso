@@ -346,7 +346,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-neutral-100 px-4 dark:bg-carbon-950">
         <EmptyState
           title="Acesso aguardando aprovação"
-          hint="Seu cadastro foi recebido e está na fila da Administração. O perfil de membro só é criado após a aprovação, já com cargo e subsistema — cadastro público não concede acesso. Peça a um administrador ou à capitania para aprovar em Administração."
+          hint="Seu cadastro foi recebido e está na fila da Administração. O perfil de membro só é criado após a aprovação, já com cargo e subsistema: cadastro público não concede acesso. Peça a um administrador ou à capitania para aprovar em Administração."
         />
         <button type="button"
           className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
@@ -379,7 +379,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     const active = currentHub?.slug === hub.slug;
     const badge = badges.get(hub.slug);
     const isFavorite = favorites.includes(hub.slug);
-    const ariaLabel = badge ? `${hub.label} — ${badge.label}` : hub.label;
+    const ariaLabel = badge ? `${hub.label}: ${badge.label}` : hub.label;
     return (
       <div className="group relative flex items-center gap-0.5">
         <Link
@@ -449,8 +449,8 @@ export default function Shell({ children }: { children: ReactNode }) {
       <Link
         href="/inicio?aba=dashboard"
         onClick={() => setMobileOpen(false)}
-        aria-label="Calangoverso — Sete times. Um carro. Uma plataforma."
-        title="Calangoverso — Sete times. Um carro. Uma plataforma."
+        aria-label="Calangoverso: Sete times. Um carro. Uma plataforma."
+        title="Calangoverso: Sete times. Um carro. Uma plataforma."
         className={`flex items-center gap-3 px-4 py-4 ${compact ? 'justify-center px-2' : ''}`}
       >
         <Image
@@ -650,7 +650,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <div className={`min-w-0 transition-all ${collapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}>
         {mode === 'demo' && (
           <div className="break-words bg-calango px-4 py-1.5 text-center text-xs font-bold leading-snug text-black" role="status">
-            MODO DEMONSTRAÇÃO — dados fictícios [DEMO] neste navegador; a entrada por perfil não é login real.
+            MODO DEMONSTRAÇÃO: dados fictícios [DEMO] neste navegador; a entrada por perfil não é login real.
           </div>
         )}
         <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/90 backdrop-blur dark:border-carbon-700 dark:bg-carbon-900/90">
@@ -675,7 +675,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <select
                   aria-label="Selecionar temporada"
                   title={selectedSeason
-                    ? `Temporada: ${selectedSeason.name} — restringe os protótipos e o que filtra por eles`
+                    ? `Temporada: ${selectedSeason.name}. Restringe os protótipos e o que filtra por eles`
                     : 'Temporada: todas'}
                   value={selectedSeasonId ?? ''}
                   onChange={(e) => onSeasonChange(e.target.value || null)}
@@ -867,7 +867,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           {currentUser.status === 'pendente' || currentUser.roles.length === 0 ? (
             <EmptyState
               title="Acesso aguardando aprovação"
-              hint="Seu perfil ainda não tem cargo na equipe — cadastro público não concede acesso. Peça a um administrador ou à capitania para atribuir seu cargo e subsistema em Administração."
+              hint="Seu perfil ainda não tem cargo na equipe. Cadastro público não concede acesso. Peça a um administrador ou à capitania para atribuir seu cargo e subsistema em Administração."
             />
           ) : currentUser.status === 'arquivado' ? (
             <EmptyState
@@ -878,7 +878,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             children
           )}
           <footer className="mt-10 break-words border-t border-neutral-200 pt-4 text-xs leading-relaxed text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
-            Calangoverso — plataforma interna da CalangoTec Baja (SENAI CIMATEC, Salvador–BA), equipe desde 2017.
+            Calangoverso: plataforma interna da CalangoTec Baja (SENAI CIMATEC, Salvador–BA), equipe desde 2017.
             Sete times. Um carro. Uma plataforma.
             {mode === 'demo' && ' Ambiente de demonstração: nenhum dado aqui é oficial.'}
           </footer>
@@ -910,7 +910,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <Link
                   href={hubEntryHref(hub, has) ?? hub.href}
                   aria-current={active ? 'page' : undefined}
-                  aria-label={badge ? `${hub.label} — ${badge.label}` : hub.label}
+                  aria-label={badge ? `${hub.label}: ${badge.label}` : hub.label}
                   title={hub.label}
                   className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[10px] font-medium leading-tight ${
                     active ? 'font-bold text-calango' : 'text-neutral-400'

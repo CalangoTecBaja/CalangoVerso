@@ -397,8 +397,8 @@ check('dashboard: totais de compras excluem rejeitadas; formatação pt-BR', () 
   assert.equal(grandTotal, 150);
   assert.equal(groups.length, 2); // subsistema + geral
   assert.match(format.fmtMoney(1234.5), /R\$\s?1\.234,50/);
-  assert.equal(format.fmtDate(null), '—');
-  assert.equal(format.fmtDate('não-é-data'), '—');
+  assert.equal(format.fmtDate(null), 'não informada');
+  assert.equal(format.fmtDate('não-é-data'), 'não informada');
   assert.equal(format.daysUntil(null), null);
 });
 

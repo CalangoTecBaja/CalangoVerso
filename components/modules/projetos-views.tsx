@@ -160,7 +160,7 @@ export function TaskTreeView(props: TaskViewProps) {
     return (
       <CompactEmpty
         title="Nenhuma tarefa nesta visão"
-        hint="Nada com os filtros atuais — ajuste a busca/filtros ou crie uma tarefa."
+        hint="Nada com os filtros atuais. Ajuste a busca/filtros ou crie uma tarefa."
       />
     );
   }
@@ -349,7 +349,7 @@ export function TaskCalendarView(props: TaskViewProps) {
         {selectedStats && selectedDay && (
           <div className="mt-4 border-t border-neutral-100 pt-3 dark:border-carbon-800">
             <h3 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
-              {fmtDate(new Date(year, month, selectedDay).toISOString())} — {selectedStats.done}/{selectedStats.total} concluída(s)
+              {fmtDate(new Date(year, month, selectedDay).toISOString())}: {selectedStats.done}/{selectedStats.total} concluída(s)
             </h3>
             {selectedStats.tasks.length === 0
               ? <CompactEmpty title="Nenhuma tarefa com prazo neste dia" />
@@ -517,7 +517,7 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
                         {task.is_milestone ? (
                           <button
                             type="button"
-                            title={`${task.title} — marco em ${fmtDate(task.due_at)}`}
+                            title={`${task.title}: marco em ${fmtDate(task.due_at)}`}
                             onClick={() => props.onOpen(task)}
                             className="absolute top-1/2 z-20 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rotate-45 border-2 border-black bg-calango"
                             style={{ left: x(task.due_at as string) }}
@@ -525,7 +525,7 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
                         ) : (
                           <button
                             type="button"
-                            title={`${task.title} — ${names.subsystem(task.subsystem_id)} · até ${fmtDate(task.due_at)}${overdueTask ? ' · EM ATRASO' : ''}`}
+                            title={`${task.title}: ${names.subsystem(task.subsystem_id)} · até ${fmtDate(task.due_at)}${overdueTask ? ' · EM ATRASO' : ''}`}
                             onClick={() => props.onOpen(task)}
                             className={`absolute top-1/2 flex h-5 -translate-y-1/2 items-center overflow-hidden rounded px-1.5 text-left text-[10px] font-bold ${
                               task.status === 'concluido' ? 'opacity-45' : ''

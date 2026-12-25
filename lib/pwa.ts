@@ -32,7 +32,7 @@ export function sanitizeSwVersion(raw: string | null | undefined): string {
 
 export function serviceWorkerSource(version: string): string {
   const v = sanitizeSwVersion(version);
-  return `// Service worker do Calangoverso — versão ${v}.
+  return `// Service worker do Calangoverso: versão ${v}.
 // Por segurança, NÃO cacheia rotas autenticadas, API nem dados da equipe:
 // só mantém manifest/ícones/logo disponíveis e deixa o resto ir à rede.
 const STATIC_CACHE = 'calangoverso-static-${v}';
@@ -40,7 +40,7 @@ const STATIC_ASSETS = ${JSON.stringify(PWA_STATIC_ASSETS)};
 
 self.addEventListener('install', (event) => {
   // Sem skipWaiting: a versão nova espera a pessoa confirmar na
-  // interface (aviso de versão nova) — nada troca no meio de um uso.
+  // interface (aviso de versão nova): nada troca no meio de um uso.
   event.waitUntil(
     caches.open(STATIC_CACHE).then((cache) => cache.addAll(STATIC_ASSETS)),
   );

@@ -139,7 +139,7 @@ export function IdeiasModule() {
     if (!adopting) return;
     if (!adoptForm.name.trim()) { toast('Informe Nome e Sobrenome.', 'erro'); return; }
     if (await adoptIdea(adopting.id, adoptForm.name, adoptForm.role)) {
-      toast(`Ideia Nº ${adopting.ric_number ?? '—'} adotada: agora está em Desenvolvimento. Avise o responsável do RIC para reservar agenda.`);
+      toast(`Ideia Nº ${adopting.ric_number ?? 'não informado'} adotada: agora está em Desenvolvimento. Avise o responsável do RIC para reservar agenda.`);
       setAdopting(null);
     }
   };
@@ -258,7 +258,7 @@ export function IdeiasModule() {
           lista) no padrão do Dashboard; botões/formulários/fluxo acima
           intactos. */}
       <IndicatorStrip
-        label="Ideias por status — clique para filtrar a lista interna"
+        label="Ideias por status: clique para filtrar a lista interna"
         items={[
           {
             label: 'Ativas', value: active.length,
@@ -370,7 +370,7 @@ export function IdeiasModule() {
                 style={{ borderTop: `4px solid ${names.subsystemColor(idea.subsystem_id)}` }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <span className="inline-flex shrink-0 rounded-md bg-calango px-2 py-0.5 text-xs font-bold text-black">
-                    Nº do RIC {idea.ric_number ?? '—'}
+                    Nº do RIC {idea.ric_number ?? 'não informado'}
                   </span>
                   <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                 </div>
@@ -391,7 +391,7 @@ export function IdeiasModule() {
                 </div>
                 {status === 'em_espera' && (
                   <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Em espera há {waitingDays} dia(s) — vira Velha aos 30 dias sem evoluir.
+                    Em espera há {waitingDays} dia(s). Vira Velha aos 30 dias sem evoluir.
                   </p>
                 )}
                 {status === 'velha' && idea.status === 'em_espera' && (
@@ -466,7 +466,7 @@ export function IdeiasModule() {
       </SectionBlock>
 
       <Modal open={editing !== null} onClose={() => setEditing(null)}
-        title={editing === 'new' ? 'Nova ideia no RIC' : `Editar ideia Nº do RIC ${(editing as Idea)?.ric_number ?? '—'}`}>
+        title={editing === 'new' ? 'Nova ideia no RIC' : `Editar ideia Nº do RIC ${(editing as Idea)?.ric_number ?? 'não informado'}`}>
         <div className="space-y-3">
           <Field label="Título *">
             <input className={inputCls} value={form.title}
@@ -549,7 +549,7 @@ export function IdeiasModule() {
 
       <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir ideia?">
         <p className="text-sm text-neutral-600 dark:text-neutral-300">
-          Esta ação remove a ideia Nº do RIC {confirmDelete?.ric_number ?? '—'} e os apoios
+          Esta ação remove a ideia Nº do RIC {confirmDelete?.ric_number ?? 'não informado'} e os apoios
           dela. Para só tirar de circulação, use o status Velha; concluída, Implementada.
         </p>
         <div className="mt-5 flex justify-end gap-2">
@@ -663,7 +663,7 @@ export function LembretesModule() {
     <div>
       <PageHeader title="Lembretes" status="completo" />
       <IndicatorStrip
-        label="Lembretes — clique para filtrar"
+        label="Lembretes: clique para filtrar"
         items={[
           {
             label: 'Pendentes', value: pending.length,
@@ -741,7 +741,7 @@ export function LembretesModule() {
         <CompactEmpty
           title="Nenhum lembrete aqui"
           hint={query || focus || filter !== 'pendentes'
-            ? 'Zero honesto neste recorte — ajuste a busca ou o filtro.'
+            ? 'Zero honesto neste recorte. Ajuste a busca ou o filtro.'
             : 'Crie um lembrete com data e responsável para ele aparecer no dashboard.'}
           action={query || focus || filter !== 'pendentes' ? (
             <button

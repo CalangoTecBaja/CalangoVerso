@@ -34,7 +34,7 @@ export function buildDemoData(): HubData {
     ],
     subsystems: DEMO_SUBSYSTEMS.map((s, i) => ({
       ...s,
-      description: `Subsistema de ${s.name.toLowerCase()} [DEMO] — nome configurável em Administração.`,
+      description: `Subsistema de ${s.name.toLowerCase()} [DEMO]. Nome configurável em Administração.`,
       leader_id: i === 0 ? 'm-lider' : undefined,
       sort_order: i,
       is_active: true,
@@ -100,7 +100,7 @@ export function buildDemoData(): HubData {
     member_completeness: [],
     prototypes: [
       {
-        id: 'proto-4x4', name: 'Protótipo 4x4 — em construção [DEMO]', season_id: 'season-atual',
+        id: 'proto-4x4', name: 'Protótipo 4x4 (em construção) [DEMO]', season_id: 'season-atual',
         status: 'Em construção',
         description: 'Registro de demonstração derivado do site institucional: o próximo protótipo da CalangoTec é o primeiro 4x4 da equipe, em construção. Detalhes técnicos reais devem ser cadastrados pela equipe.',
         started_at: iso(-120), created_at: iso(-120),
@@ -210,7 +210,7 @@ export function buildDemoData(): HubData {
       { id: 'sp-3', name: 'Empresa exemplo C [DEMO]', segment: 'Serviços', stage: 'fechado', estimated_value: 5000, created_at: iso(-40) },
     ],
     competitions: [
-      { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data fictícia de demonstração — cadastre a data oficial quando confirmada.', created_at: iso(-10) },
+      { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data fictícia de demonstração. Cadastre a data oficial quando confirmada.', created_at: iso(-10) },
     ],
     driver_records: [
       { id: 'drv-1', member_id: 'm-piloto', name: 'Piloto Demo', license_category: 'B [DEMO]', license_expires_at: iso(300), medical_clearance_at: iso(-30), training_hours: 12, created_at: iso(-50) },

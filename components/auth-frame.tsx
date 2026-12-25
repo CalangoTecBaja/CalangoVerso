@@ -11,7 +11,7 @@ export default function AuthFrame({ title, children }: { title: string; children
       <div className="hazard-stripe h-2" aria-hidden />
       {mode === 'demo' && (
         <div className="bg-calango px-4 py-1.5 text-center text-xs font-bold text-black" role="status">
-          MODO DEMONSTRAÇÃO — sem credenciais Supabase configuradas; dados fictícios [DEMO] neste navegador.
+          MODO DEMONSTRAÇÃO: sem credenciais Supabase configuradas; dados fictícios [DEMO] neste navegador.
         </div>
       )}
       <main className="mx-auto flex min-h-[calc(100dvh-8px)] w-full max-w-5xl flex-col items-center justify-center gap-8 px-4 py-10 lg:flex-row lg:gap-14">
@@ -31,7 +31,7 @@ export default function AuthFrame({ title, children }: { title: string; children
             Sete times. Um carro. Uma plataforma.
           </p>
           <p className="mt-3 text-sm text-neutral-400">
-            Plataforma privada de gestão interna da CalangoTec Baja — equipe Baja SAE do
+            Plataforma privada de gestão interna da CalangoTec Baja, equipe Baja SAE do
             SENAI CIMATEC, em Salvador–BA, projetando, construindo e competindo desde 2017.
             O próximo protótipo é o primeiro 4x4 da equipe, em construção.
           </p>

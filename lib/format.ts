@@ -1,14 +1,14 @@
 export function fmtDate(iso?: string | null): string {
-  if (!iso) return '—';
+  if (!iso) return 'não informada';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('pt-BR');
+  return Number.isNaN(d.getTime()) ? 'não informada' : d.toLocaleDateString('pt-BR');
 }
 
 export function fmtDateTime(iso?: string | null): string {
-  if (!iso) return '—';
+  if (!iso) return 'não informada';
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
-    ? '—'
+    ? 'não informada'
     : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 

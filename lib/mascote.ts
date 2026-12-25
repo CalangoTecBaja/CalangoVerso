@@ -189,7 +189,7 @@ function tipMyDueSoon(ctx: Ctx): MascotTip | null {
     id: 'meus-prazos-semana',
     importance: days <= 2 ? 'importante' : 'normal',
     title: `${soon.length} ${plural(soon.length, 'prazo seu', 'prazos seus')} nos próximos 7 dias`,
-    detail: `O mais próximo: “${first.title}” — ${days === 0 ? 'hoje' : `em ${days} ${plural(days, 'dia', 'dias')}`} (${fmtDate(first.due_at)}).`,
+    detail: `O mais próximo: “${first.title}”, ${days === 0 ? 'hoje' : `em ${days} ${plural(days, 'dia', 'dias')}`} (${fmtDate(first.due_at)}).`,
     href: myTasksHref(ctx),
     actionLabel: 'Ver minhas atividades',
   };
@@ -227,7 +227,7 @@ function tipLowStock(ctx: Ctx): MascotTip | null {
     id: 'estoque-minimo',
     importance: zeroed > 0 ? 'importante' : 'normal',
     title: `${low.length} ${plural(low.length, 'item', 'itens')} no/abaixo do mínimo${zeroed ? ` (${zeroed} zerado${zeroed === 1 ? '' : 's'})` : ''}`,
-    detail: `Ex.: ${first.name} — ${first.quantity}/${first.min_quantity} ${first.unit} em ${first.location}.`,
+    detail: `Ex.: ${first.name}: ${first.quantity}/${first.min_quantity} ${first.unit} em ${first.location}.`,
     href: '/oficina-e-estoque?aba=estoque',
     actionLabel: 'Abrir estoque',
   };
@@ -399,7 +399,7 @@ function tipPrototype(ctx: Ctx): MascotTip | null {
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
   const latest = sorted[0];
   const season = ctx.data.seasons.find((s) => s.id === latest.season_id);
-  let detail = `Mais recente: ${latest.name} — ${latest.status}`;
+  let detail = `Mais recente: ${latest.name}, ${latest.status}`;
   if (season) detail += ` · temporada ${season.name}`;
   if (ctx.has('projects.view')) {
     const projectIds = new Set(

@@ -211,36 +211,36 @@ function buildDemoModel(): THREE.Group {
   const floorY = 0.32;
   const halfW = 0.42;
   // Quadro do assoalho
-  tube(E, 'Estrutura — tubo lateral esquerdo do assoalho [DEMO]', [-halfW, floorY, -1.25], [-halfW, floorY, 1.25], 0.03);
-  tube(E, 'Estrutura — tubo lateral direito do assoalho [DEMO]', [halfW, floorY, -1.25], [halfW, floorY, 1.25], 0.03);
-  tube(E, 'Estrutura — tubo frontal do assoalho [DEMO]', [-halfW, floorY, -1.25], [halfW, floorY, -1.25], 0.03);
-  tube(E, 'Estrutura — tubo traseiro do assoalho [DEMO]', [-halfW, floorY, 1.25], [halfW, floorY, 1.25], 0.03);
-  box(E, 'Estrutura — assoalho [DEMO]', [0.8, 0.03, 2.3], [0, floorY - 0.02, 0], [0, 0, 0], 0.55);
+  tube(E, 'Estrutura – tubo lateral esquerdo do assoalho [DEMO]', [-halfW, floorY, -1.25], [-halfW, floorY, 1.25], 0.03);
+  tube(E, 'Estrutura – tubo lateral direito do assoalho [DEMO]', [halfW, floorY, -1.25], [halfW, floorY, 1.25], 0.03);
+  tube(E, 'Estrutura – tubo frontal do assoalho [DEMO]', [-halfW, floorY, -1.25], [halfW, floorY, -1.25], 0.03);
+  tube(E, 'Estrutura – tubo traseiro do assoalho [DEMO]', [-halfW, floorY, 1.25], [halfW, floorY, 1.25], 0.03);
+  box(E, 'Estrutura – assoalho [DEMO]', [0.8, 0.03, 2.3], [0, floorY - 0.02, 0], [0, 0, 0], 0.55);
   // Arco principal (atrás do banco) e arco frontal
   for (const side of [-1, 1]) {
     const label = side < 0 ? 'esquerdo' : 'direito';
-    tube(E, `Estrutura — montante ${label} do arco principal [DEMO]`, [side * halfW, floorY, 0.45], [side * 0.36, 1.32, 0.55], 0.032);
-    tube(E, `Estrutura — montante ${label} do arco frontal [DEMO]`, [side * halfW, floorY, -0.85], [side * 0.34, 1.18, -0.55], 0.032);
-    tube(E, `Estrutura — tubo ${label} do teto [DEMO]`, [side * 0.34, 1.18, -0.55], [side * 0.36, 1.32, 0.55], 0.03);
-    tube(E, `Estrutura — tubo lateral ${label} de proteção [DEMO]`, [side * halfW, 0.72, -0.85], [side * halfW, 0.72, 0.45], 0.028);
-    tube(E, `Estrutura — diagonal ${label} traseira [DEMO]`, [side * 0.36, 1.32, 0.55], [side * halfW, floorY, 1.25], 0.028);
-    tube(E, `Estrutura — tubo ${label} do bico frontal [DEMO]`, [side * halfW, floorY, -0.85], [side * 0.16, 0.55, -1.45], 0.028);
-    tube(E, `Estrutura — tubo superior ${label} do bico [DEMO]`, [side * 0.34, 1.18, -0.55], [side * 0.16, 0.62, -1.45], 0.026);
+    tube(E, `Estrutura – montante ${label} do arco principal [DEMO]`, [side * halfW, floorY, 0.45], [side * 0.36, 1.32, 0.55], 0.032);
+    tube(E, `Estrutura – montante ${label} do arco frontal [DEMO]`, [side * halfW, floorY, -0.85], [side * 0.34, 1.18, -0.55], 0.032);
+    tube(E, `Estrutura – tubo ${label} do teto [DEMO]`, [side * 0.34, 1.18, -0.55], [side * 0.36, 1.32, 0.55], 0.03);
+    tube(E, `Estrutura – tubo lateral ${label} de proteção [DEMO]`, [side * halfW, 0.72, -0.85], [side * halfW, 0.72, 0.45], 0.028);
+    tube(E, `Estrutura – diagonal ${label} traseira [DEMO]`, [side * 0.36, 1.32, 0.55], [side * halfW, floorY, 1.25], 0.028);
+    tube(E, `Estrutura – tubo ${label} do bico frontal [DEMO]`, [side * halfW, floorY, -0.85], [side * 0.16, 0.55, -1.45], 0.028);
+    tube(E, `Estrutura – tubo superior ${label} do bico [DEMO]`, [side * 0.34, 1.18, -0.55], [side * 0.16, 0.62, -1.45], 0.026);
   }
-  tube(E, 'Estrutura — travessa superior do arco principal [DEMO]', [-0.36, 1.32, 0.55], [0.36, 1.32, 0.55], 0.032);
-  tube(E, 'Estrutura — travessa superior do arco frontal [DEMO]', [-0.34, 1.18, -0.55], [0.34, 1.18, -0.55], 0.032);
-  tube(E, 'Estrutura — travessa do bico frontal [DEMO]', [-0.16, 0.58, -1.45], [0.16, 0.58, -1.45], 0.028);
-  box(E, 'Estrutura — parede corta-fogo [DEMO]', [0.8, 0.75, 0.03], [0, 0.72, 0.52], [0, 0, 0], 0.7);
+  tube(E, 'Estrutura – travessa superior do arco principal [DEMO]', [-0.36, 1.32, 0.55], [0.36, 1.32, 0.55], 0.032);
+  tube(E, 'Estrutura – travessa superior do arco frontal [DEMO]', [-0.34, 1.18, -0.55], [0.34, 1.18, -0.55], 0.032);
+  tube(E, 'Estrutura – travessa do bico frontal [DEMO]', [-0.16, 0.58, -1.45], [0.16, 0.58, -1.45], 0.028);
+  box(E, 'Estrutura – parede corta-fogo [DEMO]', [0.8, 0.75, 0.03], [0, 0.72, 0.52], [0, 0, 0], 0.7);
 
   // --- Powertrain: motor + CVT atrás ---------------------------------------
   const P = 'powertrain' as const;
-  box(P, 'Powertrain — bloco do motor [DEMO]', [0.52, 0.42, 0.55], [0, 0.58, 0.98]);
-  box(P, 'Powertrain — cabeçote do motor [DEMO]', [0.4, 0.16, 0.42], [0, 0.87, 0.98], [0, 0, 0], 0.75);
-  cylinder(P, 'Powertrain — polia primária da CVT [DEMO]', 0.17, 0.09, [0.36, 0.62, 0.82], [0, 0, Math.PI / 2], 0.8);
-  cylinder(P, 'Powertrain — polia secundária da CVT [DEMO]', 0.21, 0.09, [0.36, 0.55, 1.22], [0, 0, Math.PI / 2], 0.65);
-  box(P, 'Powertrain — caixa de redução [DEMO]', [0.34, 0.3, 0.34], [0, 0.48, 1.28], [0, 0, 0], 0.85);
-  tube(P, 'Powertrain — escapamento [DEMO]', [0.2, 0.8, 1.05], [0.34, 0.95, 1.45], 0.045, 0.6);
-  box(P, 'Powertrain — tanque de combustível [DEMO]', [0.44, 0.24, 0.3], [0, 1.02, 0.72], [0, 0, 0], 1.15);
+  box(P, 'Powertrain – bloco do motor [DEMO]', [0.52, 0.42, 0.55], [0, 0.58, 0.98]);
+  box(P, 'Powertrain – cabeçote do motor [DEMO]', [0.4, 0.16, 0.42], [0, 0.87, 0.98], [0, 0, 0], 0.75);
+  cylinder(P, 'Powertrain – polia primária da CVT [DEMO]', 0.17, 0.09, [0.36, 0.62, 0.82], [0, 0, Math.PI / 2], 0.8);
+  cylinder(P, 'Powertrain – polia secundária da CVT [DEMO]', 0.21, 0.09, [0.36, 0.55, 1.22], [0, 0, Math.PI / 2], 0.65);
+  box(P, 'Powertrain – caixa de redução [DEMO]', [0.34, 0.3, 0.34], [0, 0.48, 1.28], [0, 0, 0], 0.85);
+  tube(P, 'Powertrain – escapamento [DEMO]', [0.2, 0.8, 1.05], [0.34, 0.95, 1.45], 0.045, 0.6);
+  box(P, 'Powertrain – tanque de combustível [DEMO]', [0.44, 0.24, 0.3], [0, 1.02, 0.72], [0, 0, 0], 1.15);
 
   // --- Suspensão e Direção: bandejas + 4 rodas ------------------------------
   const S = 'suspensao-direcao' as const;
@@ -252,64 +252,64 @@ function buildDemoModel(): THREE.Group {
   ];
   for (const wheel of wheels) {
     const side = Math.sign(wheel.x);
-    cylinder(S, `Suspensão e Direção — pneu/roda ${wheel.label} [DEMO]`,
+    cylinder(S, `Suspensão e Direção – pneu/roda ${wheel.label} [DEMO]`,
       wheel.r, 0.24, [wheel.x, wheel.r, wheel.z], [0, 0, Math.PI / 2], 0.4);
-    cylinder(S, `Suspensão e Direção — cubo da roda ${wheel.label} [DEMO]`,
+    cylinder(S, `Suspensão e Direção – cubo da roda ${wheel.label} [DEMO]`,
       wheel.r * 0.45, 0.26, [wheel.x, wheel.r, wheel.z], [0, 0, Math.PI / 2], 1.15);
-    tube(S, `Suspensão e Direção — bandeja inferior ${wheel.label} [DEMO]`,
+    tube(S, `Suspensão e Direção – bandeja inferior ${wheel.label} [DEMO]`,
       [side * 0.4, 0.36, wheel.z - 0.22], [side * 0.66, wheel.r, wheel.z], 0.026);
-    tube(S, `Suspensão e Direção — bandeja superior ${wheel.label} [DEMO]`,
+    tube(S, `Suspensão e Direção – bandeja superior ${wheel.label} [DEMO]`,
       [side * 0.4, 0.62, wheel.z + 0.18], [side * 0.66, wheel.r + 0.08, wheel.z], 0.024);
-    tube(S, `Suspensão e Direção — amortecedor ${wheel.label} [DEMO]`,
+    tube(S, `Suspensão e Direção – amortecedor ${wheel.label} [DEMO]`,
       [side * 0.34, 0.95, wheel.z + (wheel.z < 0 ? 0.25 : -0.25)],
       [side * 0.64, wheel.r + 0.05, wheel.z], 0.035, 0.8);
   }
-  tube(S, 'Suspensão e Direção — barra de direção [DEMO]', [-0.66, 0.36, -0.92], [0.66, 0.36, -0.92], 0.022);
-  box(S, 'Suspensão e Direção — caixa de direção [DEMO]', [0.3, 0.14, 0.16], [0, 0.42, -0.92], [0, 0, 0], 0.85);
+  tube(S, 'Suspensão e Direção – barra de direção [DEMO]', [-0.66, 0.36, -0.92], [0.66, 0.36, -0.92], 0.022);
+  box(S, 'Suspensão e Direção – caixa de direção [DEMO]', [0.3, 0.14, 0.16], [0, 0.42, -0.92], [0, 0, 0], 0.85);
 
   // --- Freios: discos e pinças ----------------------------------------------
   const F = 'freios' as const;
   for (const wheel of wheels) {
     const side = Math.sign(wheel.x);
-    cylinder(F, `Freios — disco de freio ${wheel.label} [DEMO]`,
+    cylinder(F, `Freios – disco de freio ${wheel.label} [DEMO]`,
       0.16, 0.035, [wheel.x - side * 0.15, wheel.r, wheel.z], [0, 0, Math.PI / 2], 1.2);
-    box(F, `Freios — pinça de freio ${wheel.label} [DEMO]`,
+    box(F, `Freios – pinça de freio ${wheel.label} [DEMO]`,
       [0.09, 0.16, 0.12], [wheel.x - side * 0.15, wheel.r + 0.13, wheel.z + 0.08]);
   }
-  cylinder(F, 'Freios — cilindro mestre [DEMO]', 0.05, 0.22, [-0.18, 0.55, -0.78], [Math.PI / 2, 0, 0], 0.85);
-  tube(F, 'Freios — linha de freio [DEMO]', [-0.3, 0.45, -0.8], [-0.3, 0.45, 1.0], 0.014, 0.9);
+  cylinder(F, 'Freios – cilindro mestre [DEMO]', 0.05, 0.22, [-0.18, 0.55, -0.78], [Math.PI / 2, 0, 0], 0.85);
+  tube(F, 'Freios – linha de freio [DEMO]', [-0.3, 0.45, -0.8], [-0.3, 0.45, 1.0], 0.014, 0.9);
 
   // --- Eletrônica: caixa, bateria, farol ------------------------------------
   const EL = 'eletronica' as const;
-  box(EL, 'Eletrônica — bateria [DEMO]', [0.26, 0.2, 0.18], [-0.22, 0.48, -0.72], [0, 0, 0], 0.8);
-  box(EL, 'Eletrônica — caixa eletrônica [DEMO]', [0.3, 0.1, 0.24], [0.2, 0.46, -0.7]);
+  box(EL, 'Eletrônica – bateria [DEMO]', [0.26, 0.2, 0.18], [-0.22, 0.48, -0.72], [0, 0, 0], 0.8);
+  box(EL, 'Eletrônica – caixa eletrônica [DEMO]', [0.3, 0.1, 0.24], [0.2, 0.46, -0.7]);
   for (const side of [-1, 1]) {
     const label = side < 0 ? 'esquerdo' : 'direito';
-    const headlight = cylinder(EL, `Eletrônica — farol ${label} [DEMO]`,
+    const headlight = cylinder(EL, `Eletrônica – farol ${label} [DEMO]`,
       0.07, 0.08, [side * 0.2, 0.66, -1.42], [Math.PI / 2, 0, 0], 1.3);
     (headlight.material as THREE.MeshStandardMaterial).emissive =
       new THREE.Color('#06B6D4');
     (headlight.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.35;
   }
-  box(EL, 'Eletrônica — lanterna traseira [DEMO]', [0.4, 0.08, 0.05], [0, 0.78, 1.48], [0, 0, 0], 1.1);
-  tube(EL, 'Eletrônica — chicote elétrico [DEMO]', [0.3, 0.55, -0.7], [0.3, 0.55, 0.9], 0.016, 0.75);
+  box(EL, 'Eletrônica – lanterna traseira [DEMO]', [0.4, 0.08, 0.05], [0, 0.78, 1.48], [0, 0, 0], 1.1);
+  tube(EL, 'Eletrônica – chicote elétrico [DEMO]', [0.3, 0.55, -0.7], [0.3, 0.55, 0.9], 0.016, 0.75);
 
   // --- Ergonomia: banco, volante, pedais ------------------------------------
   const ER = 'ergonomia' as const;
-  box(ER, 'Ergonomia — assento do banco [DEMO]', [0.5, 0.09, 0.5], [0, 0.48, 0.08], [-0.12, 0, 0]);
-  box(ER, 'Ergonomia — encosto do banco [DEMO]', [0.5, 0.72, 0.09], [0, 0.85, 0.38], [0.28, 0, 0]);
-  box(ER, 'Ergonomia — apoio de cabeça [DEMO]', [0.3, 0.18, 0.08], [0, 1.24, 0.48], [0.28, 0, 0], 0.85);
+  box(ER, 'Ergonomia – assento do banco [DEMO]', [0.5, 0.09, 0.5], [0, 0.48, 0.08], [-0.12, 0, 0]);
+  box(ER, 'Ergonomia – encosto do banco [DEMO]', [0.5, 0.72, 0.09], [0, 0.85, 0.38], [0.28, 0, 0]);
+  box(ER, 'Ergonomia – apoio de cabeça [DEMO]', [0.3, 0.18, 0.08], [0, 1.24, 0.48], [0.28, 0, 0], 0.85);
   const wheel = new THREE.Mesh(
     new THREE.TorusGeometry(0.17, 0.028, 12, 32), partMaterial(ER),
   );
   wheel.position.set(0, 0.92, -0.42);
   wheel.rotation.x = -0.5;
-  groupOf(ER).add(tagPart(wheel, ER, 'Ergonomia — volante [DEMO]'));
-  tube(ER, 'Ergonomia — coluna de direção [DEMO]', [0, 0.88, -0.4], [0, 0.5, -0.9], 0.026, 0.8);
-  box(ER, 'Ergonomia — pedal do acelerador [DEMO]', [0.09, 0.2, 0.03], [0.14, 0.48, -0.82], [-0.5, 0, 0], 0.85);
-  box(ER, 'Ergonomia — pedal de freio [DEMO]', [0.11, 0.16, 0.03], [-0.12, 0.5, -0.82], [-0.5, 0, 0], 0.85);
-  box(ER, 'Ergonomia — cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [-0.14, 0.88, 0.3], [0.28, 0, 0.35], 0.55);
-  box(ER, 'Ergonomia — cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [0.14, 0.88, 0.3], [0.28, 0, -0.35], 0.55);
+  groupOf(ER).add(tagPart(wheel, ER, 'Ergonomia – volante [DEMO]'));
+  tube(ER, 'Ergonomia – coluna de direção [DEMO]', [0, 0.88, -0.4], [0, 0.5, -0.9], 0.026, 0.8);
+  box(ER, 'Ergonomia – pedal do acelerador [DEMO]', [0.09, 0.2, 0.03], [0.14, 0.48, -0.82], [-0.5, 0, 0], 0.85);
+  box(ER, 'Ergonomia – pedal de freio [DEMO]', [0.11, 0.16, 0.03], [-0.12, 0.5, -0.82], [-0.5, 0, 0], 0.85);
+  box(ER, 'Ergonomia – cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [-0.14, 0.88, 0.3], [0.28, 0, 0.35], 0.55);
+  box(ER, 'Ergonomia – cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [0.14, 0.88, 0.3], [0.28, 0, -0.35], 0.55);
 
   // Gestão: sem peça física — nenhum grupo é criado; a tela declara isso.
   return root;

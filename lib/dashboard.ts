@@ -438,7 +438,7 @@ export function createView(
   if (state.views.length >= MAX_DASHBOARD_VIEWS) {
     return {
       ok: false,
-      error: `Limite de ${MAX_DASHBOARD_VIEWS} visões atingido — exclua uma para salvar outra.`,
+      error: `Limite de ${MAX_DASHBOARD_VIEWS} visões atingido. Exclua uma para salvar outra.`,
     };
   }
   if (state.views.some((view) => view.id === id)) {
@@ -1232,7 +1232,7 @@ export function agenda(input: DashboardInput): Agenda {
         title: reminder.title,
         detail: reminder.assignee_id === user.id
           ? 'para você'
-          : `responsável: ${data.members.find((m) => m.id === reminder.assignee_id)?.full_name ?? '—'}`,
+          : `responsável: ${data.members.find((m) => m.id === reminder.assignee_id)?.full_name ?? 'não identificado'}`,
         at: reminder.due_at,
         href: '/inicio?aba=lembretes',
         overdue: at < now,
@@ -1426,7 +1426,7 @@ export function recentActivity(input: DashboardInput, limit = 8): ActivityItem[]
       push({
         id: `tx-${tx.id}`,
         kind: INVENTORY_MOVE_LABELS[tx.type] ?? 'Movimentação de estoque',
-        title: item ? `${item.name} — ${tx.quantity} ${item.unit}` : 'Item de estoque',
+        title: item ? `${item.name}: ${tx.quantity} ${item.unit}` : 'Item de estoque',
         detail: memberName(tx.performed_by) ?? '',
         at: tx.created_at,
         href: '/oficina-e-estoque?aba=estoque',

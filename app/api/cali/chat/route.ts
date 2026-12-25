@@ -173,7 +173,7 @@ export async function POST(request: Request) {
       if (externalResults?.length) {
         controller.enqueue(encoder.encode(
           '\n\n### Fontes externas\n' + externalResults
-            .map((r) => `- [${r.title}](${r.url}) — ${r.snippet}`)
+            .map((r) => `- [${r.title}](${r.url}): ${r.snippet}`)
             .join('\n')));
       }
       if (externalNote) controller.enqueue(encoder.encode(externalNote));

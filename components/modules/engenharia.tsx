@@ -49,14 +49,14 @@ export function PrototiposModule() {
     <div>
       <PageHeader
         title="Protótipos" status="completo"
-        description="Carros da equipe por temporada. Histórico real deve ser cadastrado pela equipe — registros [DEMO] são fictícios."
+        description="Carros da equipe por temporada. Histórico real deve ser cadastrado pela equipe. Registros [DEMO] são fictícios."
       />
       <IndicatorStrip
         label="Protótipos cadastrados"
         items={[
           {
             label: 'Carros cadastrados', value: data.prototypes.length,
-            hint: statusFilter ? `filtrando: ${statusFilter} — clique para limpar` : 'clique para ver todos',
+            hint: statusFilter ? `filtrando: ${statusFilter}, clique para limpar` : 'clique para ver todos',
             onClick: () => setStatusFilter(null),
           },
           {
@@ -135,7 +135,7 @@ export function PrototiposModule() {
               key: 'season_id', label: 'Temporada',
               render: (r) => {
                 const season = data.seasons.find((s) => s.id === r.season_id);
-                return season ? `${season.name} (${season.year})` : '—';
+                return season ? `${season.name} (${season.year})` : 'não informada';
               },
             },
             {
@@ -194,7 +194,7 @@ export function SubsistemasModule() {
     <div>
       <PageHeader
         title="Subsistemas" status="completo"
-        description="Os sete times da CalangoTec. Nomes são configuráveis — ajuste para os nomes oficiais da equipe."
+        description="Os sete times da CalangoTec. Nomes são configuráveis: ajuste para os nomes oficiais da equipe."
       />
       <IndicatorStrip
         label="Subsistemas e carga de trabalho"
@@ -470,7 +470,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
               ))}
               {tasks.length > 8 && (
                 <li className="text-xs text-neutral-600 dark:text-neutral-400">
-                  +{tasks.length - 8} tarefa(s) — lista completa em{' '}
+                  +{tasks.length - 8} tarefa(s), lista completa em{' '}
                   <Link href="/projetos" className="font-bold text-yellow-800 hover:underline dark:text-calango">Projetos</Link>.
                 </li>
               )}
@@ -546,7 +546,7 @@ export function EngenhariaModule() {
         items={[
           {
             label: 'Documentos', value: data.documents.length,
-            hint: statusFilter ? `filtrando: ${statusFilter} — clique para limpar` : 'clique para ver todos',
+            hint: statusFilter ? `filtrando: ${statusFilter}, clique para limpar` : 'clique para ver todos',
             onClick: () => setStatusFilter(null),
           },
           {
@@ -602,7 +602,7 @@ export function EngenhariaModule() {
               key: 'subsystem_id', label: 'Subsistema',
               render: (r) => (r.subsystem_id
                 ? <SubsystemChip subsystemId={r.subsystem_id as string} />
-                : '—'),
+                : 'não informado'),
             },
             { key: 'project_id', label: 'Projeto', render: (r) => names.project(r.project_id as string) },
             { key: 'version', label: 'Versão', render: (r) => <Pill tone="yellow">{String(r.version)}</Pill> },
@@ -654,7 +654,7 @@ export function TestesModule() {
         items={[
           {
             label: 'Validações', value: validations.length,
-            hint: resultFilter ? `filtrando: ${resultFilter} — clique para limpar` : 'clique para ver todas',
+            hint: resultFilter ? `filtrando: ${resultFilter}, clique para limpar` : 'clique para ver todas',
             onClick: () => setResultFilter(null),
           },
           {

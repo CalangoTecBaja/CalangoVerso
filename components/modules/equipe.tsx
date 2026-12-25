@@ -55,7 +55,7 @@ export function PilotosModule() {
           hint: 'Soma das horas registradas',
         },
       ]} />
-      <SectionBlock title="Registros de pilotos" subtitle="CNH, validade, aptidão médica e horas de treino — acesso restrito por permissão.">
+      <SectionBlock title="Registros de pilotos" subtitle="CNH, validade, aptidão médica e horas de treino: acesso restrito por permissão.">
       <SimpleCrud
         collection="driver_records"
         rows={data.driver_records as unknown as Rec[]}
@@ -224,14 +224,14 @@ export function CompeticoesModule() {
   return (
     <div>
       <PageHeader title="Competições" status="parcial"
-        description="Etapas Baja SAE e prazos. A contagem regressiva é derivada da data cadastrada — cadastre a data oficial quando confirmada."
+        description="Etapas Baja SAE e prazos. A contagem regressiva é derivada da data cadastrada. Cadastre a data oficial quando confirmada."
         actions={<AskCaliButton contextKind="geral" contextLabel="Competições"
           question="Quando é a próxima competição cadastrada?" specialty="competicao" />} />
       <IndicatorStrip label="Competições em números" items={[
         { label: 'Competições cadastradas', value: data.competitions.length },
         {
           label: 'Próxima em',
-          value: days !== null ? `${days}d` : '—',
+          value: days !== null ? `${days}d` : 'Sem data',
           hint: next ? `${next.name} · ${fmtDate(next.starts_at)}` : 'Nenhuma data futura cadastrada',
           tone: days !== null ? 'yellow' : 'neutral',
         },
@@ -347,7 +347,7 @@ export function ConhecimentoModule() {
         },
         {
           label: 'Última atualização',
-          value: latestUpdate ? fmtDate(latestUpdate) : '—',
+          value: latestUpdate ? fmtDate(latestUpdate) : 'Sem registro',
           hint: latestUpdate ? 'Artigo mais recente da base' : 'Nenhum artigo ainda',
         },
       ]} />

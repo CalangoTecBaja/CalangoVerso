@@ -63,9 +63,9 @@ export default function LoginPage() {
                     <span className="block truncate text-sm font-bold">{m.full_name}</span>
                     <span className="block truncate text-xs text-neutral-400">
                       {m.status === 'pendente'
-                        ? 'Cadastro pendente — sem acesso até aprovação'
+                        ? 'Cadastro pendente, sem acesso até aprovação'
                         : m.status === 'arquivado'
-                          ? 'Arquivado — sem acesso'
+                          ? 'Arquivado, sem acesso'
                           : m.roles.map((r) => ROLE_LABELS[r]).join(' · ') || 'Sem cargo'}
                     </span>
                   </span>

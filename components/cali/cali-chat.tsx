@@ -230,7 +230,7 @@ export function CaliChat({
           };
           if (!res.ok) throw new Error(json.error ?? 'busca externa falhou');
           answerText += '\n\n### Fontes externas\n'
-            + (json.results ?? []).map((r) => `- [${r.title}](${r.url}) — ${r.snippet}`).join('\n');
+            + (json.results ?? []).map((r) => `- [${r.title}](${r.url}): ${r.snippet}`).join('\n');
           citations.push(...(json.results ?? []).map((r) => ({
             kind: 'externo' as const, label: r.title, href: r.url,
           })));
@@ -302,7 +302,7 @@ export function CaliChat({
           if (!serverSourcesOk) {
             answerText += '\n\n> As fontes consultadas no servidor não '
               + 'vieram nesta resposta; as citações abaixo são das '
-              + 'ferramentas locais equivalentes — confira nos registros.';
+              + 'ferramentas locais equivalentes; confira nos registros.';
           }
           if (res.headers.get('x-cali-internal-context') === 'nao-incluido') {
             answerText += '\n\n> Contexto interno não incluído nesta '
@@ -517,7 +517,7 @@ export function CaliChat({
       const cites = parseJson<AiCitation[]>(m.citations, []);
       const fontes = cites.length
         ? `\n\nFontes consultadas:\n${cites.map((c, i) =>
-          `${i + 1}. ${c.label}${c.href ? ` — ${c.href}` : ''}`).join('\n')}`
+          `${i + 1}. ${c.label}${c.href ? `: ${c.href}` : ''}`).join('\n')}`
         : '';
       const modo = m.role === 'user' ? 'você'
         : m.mode === 'provedor'
@@ -638,7 +638,7 @@ export function CaliChat({
               </p>
               <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                 Olá{currentUser ? `, ${displayName(currentUser)}` : ''}. Pergunte sobre
-                projetos, estoque, prazos, documentos e o mapa — respondo só com o que
+                projetos, estoque, prazos, documentos e o mapa. Respondo só com o que
                 você já pode abrir{mode === 'demo' ? ', sobre os dados [DEMO]' : ''}.
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -668,7 +668,7 @@ export function CaliChat({
               ? 'Verificando o modo no servidor… até confirmar, nenhuma '
                 + 'resposta é presumida de provedor.'
               : status.mode === 'local'
-                ? 'Nesta conversa: modo local identificado — respostas '
+                ? 'Nesta conversa: modo local identificado, com respostas '
                   + 'determinísticas das ferramentas internas, sem provedor '
                   + 'e com custo zero. Cada afirmação cita o registro [n].'
                 : useProvider
@@ -678,7 +678,7 @@ export function CaliChat({
                     + 'servidor. Se o provedor falhar, a resposta local é '
                     + 'identificada como local.'
                   : 'Nesta conversa: modo local por sua escolha (provedor '
-                    + 'configurado, mas desligado acima) — custo zero e '
+                    + 'configurado, mas desligado acima): custo zero e '
                     + 'nenhum dado sai do Calangoverso.'}
           </p>
           <div className="mt-2">
@@ -697,7 +697,7 @@ export function CaliChat({
               {suggestions.length === 0 ? (
                 <CompactEmpty
                   title="Sem sugestões para o seu cargo"
-                  hint="Pergunte livremente no campo abaixo — respondo só com o que você já pode abrir."
+                  hint="Pergunte livremente no campo abaixo. Respondo só com o que você já pode abrir."
                 />
               ) : (
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -727,7 +727,7 @@ export function CaliChat({
                 onChange={(e) => setSpecialty(e.target.value as AiSpecialty)}
                 className={inputCls}>
                 {SPECIALTIES.map((s) => (
-                  <option key={s.slug} value={s.slug}>{s.label} — {s.description}</option>
+                  <option key={s.slug} value={s.slug}>{s.label}: {s.description}</option>
                 ))}
               </select>
               <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -795,7 +795,7 @@ export function CaliChat({
         {preview && (
           <section className="mt-4 rounded-xl border-2 border-calango bg-calango/10 p-4" role="alertdialog" aria-label="Prévia da ação">
             <h3 className="break-words font-display text-xl font-bold uppercase leading-tight tracking-wide">
-              Prévia — {preview.label}
+              Prévia: {preview.label}
             </h3>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
               {preview.summaryLines.map((line) => <li key={line} className="break-words">{line}</li>)}
@@ -829,7 +829,7 @@ export function CaliChat({
                   onChange={(e) => setActionTool(e.target.value)} className={inputCls}>
                   <option value="">Escolher…</option>
                   {WRITE_TOOLS.filter((t) => can(currentUser, t.permission)).map((t) => (
-                    <option key={t.name} value={t.name}>{t.label} — {t.description}</option>
+                    <option key={t.name} value={t.name}>{t.label}: {t.description}</option>
                   ))}
                 </select>
               </label>

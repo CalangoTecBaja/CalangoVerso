@@ -45,7 +45,7 @@ function scoreHit(query: string, label: string, extra = ''): number | null {
   const hayAll = `${hayLabel} ${normalize(extra)}`;
   if (!tokens.every((t) => hayAll.includes(t))) return null;
   if (hayLabel.startsWith(q)) return 0;
-  if (hayLabel.split(/[\s›·—-]+/).some((word) => word.startsWith(tokens[0]))) return 1;
+  if (hayLabel.split(/[\s›·\u2014-]+/).some((word) => word.startsWith(tokens[0]))) return 1;
   if (hayLabel.includes(q)) return 2;
   return 3;
 }
@@ -199,7 +199,7 @@ export function GlobalSearch() {
       if (has('dashboard.view')) {
         for (const idea of data.ideas) {
           const label = idea.ric_number
-            ? `RIC nº ${idea.ric_number} — ${idea.title}` : idea.title;
+            ? `RIC nº ${idea.ric_number}: ${idea.title}` : idea.title;
           push('Ideias (RIC)', idea.id, label,
             `/ideias?foco=${encodeURIComponent(idea.id)}`,
             [RIC_STATUS_LABELS[effectiveRicStatus(idea)],
@@ -347,7 +347,7 @@ export function GlobalSearch() {
                           data-search-index={index}
                           role="option"
                           aria-selected={active}
-                          title={hit.subtitle ? `${hit.label} — ${hit.subtitle}` : hit.label}
+                          title={hit.subtitle ? `${hit.label}: ${hit.subtitle}` : hit.label}
                           onMouseEnter={() => setActiveIndex(index)}
                           onClick={() => go(hit)}
                           className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left ${

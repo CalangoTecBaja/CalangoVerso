@@ -840,7 +840,7 @@ export function IntegracaoOperacionalPanel() {
                           <Pill>{FLOW_STAGE_LABELS[stage]}</Pill>
                         </p>
                         <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                          Atividade: {task?.title ?? '—'}
+                          Atividade: {task?.title ?? 'não informada'}
                           {task ? ` (${task.status.replace('_', ' ')})` : ''}
                           {' · '}registrada por {names.member(need.created_by)}
                           {' · '}{fmtDateTime(need.created_at)}
@@ -906,7 +906,7 @@ export function IntegracaoOperacionalPanel() {
                               </Pill>
                               <span>
                                 {remaining} de {reservation.quantity} {resItem?.unit ?? need.unit}
-                                {' '}· {resItem?.name ?? 'item'} ({resItem?.location ?? '—'})
+                                {' '}· {resItem?.name ?? 'item'} ({resItem?.location ?? 'local não informado'})
                                 {' · '}por {names.member(reservation.reserved_by)}
                                 {' · '}{fmtDateTime(reservation.created_at)}
                               </span>
@@ -944,7 +944,7 @@ export function IntegracaoOperacionalPanel() {
                               className="flex flex-wrap items-center gap-2 rounded-lg bg-neutral-50 px-2.5 py-2 dark:bg-carbon-800">
                               <span className="min-w-0 flex-1 basis-56 break-words">
                                 <strong>{purchase.title}</strong>
-                                {' · '}{purchase.quantity_requested ?? '—'} {purchase.unit ?? need.unit}
+                                {' · '}{purchase.quantity_requested != null ? `${purchase.quantity_requested} ${purchase.unit ?? need.unit}` : 'quantidade não informada'}
                                 {' · '}{fmtMoney(purchase.estimated_value)}
                                 {purchase.supplier_name ? ` · ${purchase.supplier_name}` : ''}
                                 <span className="block text-xs text-neutral-600 dark:text-neutral-400">
@@ -1066,7 +1066,7 @@ export function IntegracaoOperacionalPanel() {
                             <li key={event.id} className="break-words text-xs leading-relaxed">
                               {event.detail}{' '}
                               <span className="text-neutral-600 dark:text-neutral-400">
-                                — {names.member(event.actor_id)}, {fmtDateTime(event.created_at)}
+                                por {names.member(event.actor_id)}, {fmtDateTime(event.created_at)}
                               </span>
                             </li>
                           ))}
@@ -1115,7 +1115,7 @@ export function IntegracaoOperacionalPanel() {
                     const balances = stockBalances(item.quantity, ops.reservations, item.id);
                     return (
                       <option key={item.id} value={item.id}>
-                        {item.name} — disponível {balances.available} {item.unit} ({item.location})
+                        {item.name}: disponível {balances.available} {item.unit} ({item.location})
                       </option>
                     );
                   })}
@@ -1153,7 +1153,7 @@ export function IntegracaoOperacionalPanel() {
                     const balances = stockBalances(item.quantity, ops.reservations, item.id);
                     return (
                       <option key={item.id} value={item.id}>
-                        {item.name} — físico {balances.physical}, reservado {balances.reserved},
+                        {item.name}: físico {balances.physical}, reservado {balances.reserved},
                         disponível {balances.available} {item.unit} ({item.location})
                       </option>
                     );
@@ -1224,7 +1224,7 @@ export function IntegracaoOperacionalPanel() {
                   <option value="">Escolha o item…</option>
                   {data.inventory_items.filter((i) => i.is_active).map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name} — saldo {item.quantity} {item.unit} ({item.location})
+                      {item.name}: saldo {item.quantity} {item.unit} ({item.location})
                     </option>
                   ))}
                 </select>

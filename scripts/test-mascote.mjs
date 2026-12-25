@@ -257,7 +257,7 @@ check('estoque: zerado é importante e detalhe traz localização real', () => {
   const tip = result.tips.find((t) => t.id === 'estoque-minimo');
   assert.ok(tip);
   assert.equal(tip.importance, 'importante');
-  assert.match(tip.detail, /Pastilha de freio — 0\/2 par em Prateleira C1/);
+  assert.match(tip.detail, /Pastilha de freio: 0\/2 par em Prateleira C1/);
 });
 
 check('RIC: espera e velha derivadas da regra dos 30 dias', () => {

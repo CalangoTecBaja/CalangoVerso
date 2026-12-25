@@ -338,9 +338,9 @@ function TaskDetailModal({ task, actions, onClose }: {
     ['Responsáveis', task.assignee_ids.map((id) => names.member(id)).join(', ') || 'Sem responsável'],
     ['Início', fmtDate(task.starts_at)],
     ['Prazo', task.due_at
-      ? `${fmtDate(task.due_at)}${overdueDays ? ` — em atraso há ${overdueDays} dia(s)` : ''}`
+      ? `${fmtDate(task.due_at)}${overdueDays ? `, em atraso há ${overdueDays} dia(s)` : ''}`
       : 'Sem prazo'],
-    ['Marco', task.is_milestone ? 'Sim — concluir libera os dependentes' : 'Não'],
+    ['Marco', task.is_milestone ? 'Sim: concluir libera os dependentes' : 'Não'],
     ['Criada por', `${names.member(task.created_by)} · ${fmtDateTime(task.created_at)}`],
     ...(task.status === 'concluido'
       ? [['Concluída', task.completed_at
@@ -565,7 +565,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             Evidências (links)
           </h4>
           {links.length === 0
-            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum link ainda — foto, vídeo, planilha ou documento do teste.</p>
+            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum link ainda: foto, vídeo, planilha ou documento do teste.</p>
             : (
               <ul className="space-y-1.5 text-sm">
                 {links.map((link) => (
@@ -655,7 +655,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             ? (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 Sem eventos registrados ainda. O histórico passa a registrar
-                mudanças a partir de agora (migration 0009) — criação e
+                mudanças a partir de agora (migration 0009). Criação e
                 conclusão acima vêm dos campos da tarefa, sem passado inventado.
               </p>
             )
@@ -776,7 +776,7 @@ function TaskFormModal({ request, actions, onClose }: {
 
   return (
     <Modal open onClose={onClose} wide
-      title={editing ? 'Editar tarefa' : `Nova tarefa — ${TASK_STATUS_LABELS[request.initialStatus]}`}>
+      title={editing ? 'Editar tarefa' : `Nova tarefa: ${TASK_STATUS_LABELS[request.initialStatus]}`}>
       <div className="space-y-3">
         <Field label="Título *">
           <input className={inputCls} value={form.title}
@@ -1051,7 +1051,7 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
             <select className={inputCls} value={form.manual}
               onChange={(e) => setForm({ ...form, manual: e.target.value })}>
               <option value="automatico">
-                Automático — derivado das tarefas{derived && !derived.manual ? ` (hoje: ${derived.status})` : ''}
+                Automático, derivado das tarefas{derived && !derived.manual ? ` (hoje: ${derived.status})` : ''}
               </option>
               <option value="pausado">Pausado (decisão manual)</option>
             </select>
@@ -1337,7 +1337,7 @@ export function ProjetosModule() {
     <div>
       <PageHeader
         title="Projetos e atividades" status="completo"
-        description="Kanban, lista, calendário e linha do tempo — cor fixa por subsistema; atraso, bloqueio e status do projeto são derivados. Tarefa bloqueada não conclui até a dependência (ou o marco) ser concluída."
+        description="Kanban, lista, calendário e linha do tempo, com cor fixa por subsistema; atraso, bloqueio e status do projeto são derivados. Tarefa bloqueada não conclui até a dependência (ou o marco) ser concluída."
         actions={(
           <AskCaliButton contextKind="geral" contextLabel="Projetos"
             question="Como está o progresso dos projetos e o que está bloqueado?" specialty="gestao" />
@@ -1347,7 +1347,7 @@ export function ProjetosModule() {
       {/* Indicadores derivados dos registros (escopo do protótipo do topo);
           clicar aplica o filtro existente correspondente. */}
       <IndicatorStrip
-        label="Indicadores — clique para filtrar"
+        label="Indicadores: clique para filtrar"
         items={[
           {
             label: 'Projetos ativos',
@@ -1398,7 +1398,7 @@ export function ProjetosModule() {
       {prototypeName && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
           <span>
-            Protótipo do topo: <strong>{prototypeName}</strong> — mostrando só
+            Protótipo do topo: <strong>{prototypeName}</strong>, mostrando só
             tarefas de projetos desse protótipo (tarefas sem projeto ficam fora).
           </span>
           <button type="button"
@@ -1541,7 +1541,7 @@ export function ProjetosModule() {
       <SectionBlock
         id="projetos-lista"
         title="Projetos"
-        subtitle={`${visibleProjects.length} projeto(s) visível(is)${prototypeName ? ` do protótipo ${prototypeName}` : ''} — status e progresso derivados das tarefas.`}
+        subtitle={`${visibleProjects.length} projeto(s) visível(is)${prototypeName ? ` do protótipo ${prototypeName}` : ''}. Status e progresso derivados das tarefas.`}
         className="mb-5 scroll-mt-4"
         action={archivedCount > 0 ? (
           <label className="flex min-h-10 items-center gap-1.5 text-xs">
@@ -1557,7 +1557,7 @@ export function ProjetosModule() {
             hint={prototypeName
               ? 'Nenhum projeto deste protótipo (ou todos arquivados). Limpe o protótipo do topo ou mostre os arquivados.'
               : archivedCount > 0 && !filters.showArchivedProjects
-                ? 'Só há projetos arquivados — mostre os arquivados acima ou crie um novo.'
+                ? 'Só há projetos arquivados. Mostre os arquivados acima ou crie um novo.'
                 : 'Crie o primeiro projeto para agrupar tarefas, marcos, compras e documentos.'}
             action={canManageProjects ? (
               <button type="button" className={btnPrimary}
@@ -1617,7 +1617,7 @@ export function ProjetosModule() {
               : 'Nenhuma tarefa cadastrada'}
             hint={hasActiveTaskFilters(filters)
               ? 'Ajuste a busca ou limpe os filtros para ver tudo de novo.'
-              : 'Crie a primeira tarefa — ela nasce na coluna que você escolher.'}
+              : 'Crie a primeira tarefa: ela nasce na coluna que você escolher.'}
             action={hasActiveTaskFilters(filters) ? (
               <button type="button" className={btnGhost}
                 onClick={() => setFilters((prev) => ({
@@ -1879,7 +1879,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
         )}
       >
         <IndicatorStrip
-          label="Indicadores do projeto — clique para recortar a lista"
+          label="Indicadores do projeto: clique para recortar a lista"
           items={[
             {
               label: 'Progresso derivado',
@@ -1917,7 +1917,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
             },
             {
               label: deadline?.kind === 'marco' ? 'Próximo marco' : 'Próximo prazo',
-              value: deadline ? fmtDate(deadline.at) : '—',
+              value: deadline ? fmtDate(deadline.at) : 'Sem prazo',
               hint: deadline?.title ?? 'Sem marco nem prazo cadastrado',
               onClick: deadline?.kind === 'marco'
                 ? () => document.getElementById('projeto-marcos')
@@ -2062,7 +2062,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
 
           <SectionBlock
             title="Compras ligadas"
-            subtitle={`Total estimado ${fmtMoney(purchases.total)} (rejeitadas fora do total). Sem orçamento do projeto cadastrado — o total é só das compras ligadas.`}
+            subtitle={`Total estimado ${fmtMoney(purchases.total)} (rejeitadas fora do total). Sem orçamento do projeto cadastrado. O total é só das compras ligadas.`}
             action={(
               <Link href="/financeiro?aba=compras" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
                 Abrir Compras

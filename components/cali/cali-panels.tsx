@@ -312,7 +312,7 @@ export function CaliDraftsPanel() {
   return (
     <div>
       <PageHeader title="Rascunhos e briefings"
-        description="Gerados dos registros que você pode abrir, indicando faltas. Sempre rascunho para revisão humana — nunca aprovado oficial." />
+        description="Gerados dos registros que você pode abrir, indicando faltas. Sempre rascunho para revisão humana, nunca aprovado oficial." />
       <IndicatorStrip
         label="Seus rascunhos salvos (clique para filtrar)"
         items={[
@@ -372,7 +372,7 @@ export function CaliDraftsPanel() {
           </label>
         </div>
         <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Exportação em Markdown é real. PDF/DOCX/CSV: viabilidade declarada —
+          Exportação em Markdown é real. PDF/DOCX/CSV: viabilidade declarada.
           Markdown abre em qualquer editor e converte para PDF/DOCX; CSV só faz
           sentido para tabelas (a tabela do estoque já sai na conversa).
         </p>
@@ -621,7 +621,7 @@ export function CaliKnowledgePanel() {
         }))
         .sort((a, b) => b.score - a.score).slice(0, 5);
       setSemantic(ranked.map((r) =>
-        `- ${r.chunk.title} (${r.chunk.section ?? ''}) — similaridade ${r.score.toFixed(3)}`).join('\n')
+        `- ${r.chunk.title} (${r.chunk.section ?? ''}): similaridade ${r.score.toFixed(3)}`).join('\n')
         + (json.missingChunkIds?.length
           ? `\n(${json.missingChunkIds.length} trecho(s) sem acesso/fonte despublicada não foram embeddados.)`
           : '')
@@ -669,7 +669,7 @@ export function CaliKnowledgePanel() {
             label: SOURCE_LABELS[sourceType] ?? sourceType,
             value: chunks.filter((chunk) => chunk.source_type === sourceType).length,
             hint: sourceFilter === sourceType
-              ? 'Filtro ativo — clique para limpar'
+              ? 'Filtro ativo. Clique para limpar'
               : 'Clique para filtrar os resultados',
             onClick: () => setSourceFilter(
               sourceFilter === sourceType ? '' : sourceType),
@@ -685,8 +685,8 @@ export function CaliKnowledgePanel() {
           {stateCount('indexado')} indexada(s) · {stateCount('desatualizado')} desatualizada(s)
           {' · '}{stateCount('nao_gravado')} aguardando gravação · {stateCount('orfao')} órfã(s)
           {canManageKnowledge
-            ? ' — reindexação automática ao abrir esta aba quando há diferença.'
-            : ' — a reindexação é de quem tem ai.manage_knowledge.'}
+            ? '. Reindexação automática ao abrir esta aba quando há diferença.'
+            : '. A reindexação é de quem tem ai.manage_knowledge.'}
         </p>
         {sourceStates.length === 0 ? (
           <CompactEmpty
@@ -1002,7 +1002,7 @@ export function CaliControlPanel() {
 
         <SectionBlock
           title="Uso agregado"
-          subtitle="Só agregados de uso/auditoria que a RLS entrega a ai.view_usage — nenhuma conversa alheia é lida aqui."
+          subtitle="Só agregados de uso/auditoria que a RLS entrega a ai.view_usage. Nenhuma conversa alheia é lida aqui."
           className="lg:col-span-2"
         >
           {!canViewUsage ? (
@@ -1071,7 +1071,7 @@ export function CaliControlPanel() {
               {filtered.length === 0 ? (
                 <CompactEmpty
                   title="Nenhum registro de uso neste recorte"
-                  hint="Período, modelo e usuário selecionados não têm registro. Isso é ausência de registro — não é custo zero medido."
+                  hint="Período, modelo e usuário selecionados não têm registro. Isso é ausência de registro; não é custo zero medido."
                 />
               ) : (
                 <>
@@ -1093,7 +1093,7 @@ export function CaliControlPanel() {
                     {([
                       ['real', 'Real (informado pelo provedor)'],
                       ['estimado', 'Estimado (preço configurado)'],
-                      ['desconhecido', 'Desconhecido (sem preço/tokens — não é zero)'],
+                      ['desconhecido', 'Desconhecido (sem preço/tokens; não é zero)'],
                       ['local', 'Local (sem provedor, zero declarado)'],
                     ] as const).map(([source, label]) => {
                       const records = bySource[source];
@@ -1204,7 +1204,7 @@ export function CaliControlPanel() {
           <ul className="space-y-2 text-sm leading-relaxed">
             {SPECIALTIES.map((s) => (
               <li key={s.slug} className="break-words">
-                <strong>{s.label}</strong> — {s.instructions}
+                <strong>{s.label}</strong>: {s.instructions}
                 <span className="block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                   Ferramentas: {s.tools.join(', ') || 'todas permitidas'} · Fontes: {s.sources.join(', ')}
                 </span>
@@ -1219,7 +1219,7 @@ export function CaliControlPanel() {
               <h3 className="mb-1 font-bold">Leitura</h3>
               <ul className="space-y-1 text-sm leading-relaxed">
                 {READ_TOOLS.map((t) => (
-                  <li key={t.name} className="break-words"><code className="break-all">{t.name}</code> · exige <code className="break-all">{t.permission}</code> — {t.description}</li>
+                  <li key={t.name} className="break-words"><code className="break-all">{t.name}</code> · exige <code className="break-all">{t.permission}</code>: {t.description}</li>
                 ))}
               </ul>
             </div>
@@ -1227,7 +1227,7 @@ export function CaliControlPanel() {
               <h3 className="mb-1 font-bold">Escrita (prévia + confirmação)</h3>
               <ul className="space-y-1 text-sm leading-relaxed">
                 {WRITE_TOOLS.map((t) => (
-                  <li key={t.name} className="break-words"><code className="break-all">{t.name}</code> · exige <code className="break-all">{t.permission}</code> — {t.description}</li>
+                  <li key={t.name} className="break-words"><code className="break-all">{t.name}</code> · exige <code className="break-all">{t.permission}</code>: {t.description}</li>
                 ))}
               </ul>
             </div>
@@ -1240,7 +1240,7 @@ export function CaliControlPanel() {
 
         <SectionBlock
           title="Auditoria recente"
-          subtitle="Ação, ferramenta e resultado no período selecionado em Uso agregado — nunca dado sensível nem texto integral de conversa alheia."
+          subtitle="Ação, ferramenta e resultado no período selecionado em Uso agregado. Nunca dado sensível nem texto integral de conversa alheia."
           className="lg:col-span-2"
         >
           {!canViewUsage && (
@@ -1255,7 +1255,7 @@ export function CaliControlPanel() {
               title="Nenhum evento auditado no período selecionado"
               hint={canViewUsage
                 ? 'Ajuste o período em Uso agregado para consultar outro recorte.'
-                : 'Sem ai.view_usage a lista vem vazia da RLS — isso não significa que nada aconteceu.'}
+                : 'Sem ai.view_usage a lista vem vazia da RLS; isso não significa que nada aconteceu.'}
             />
           ) : (
           <ul className="max-h-64 space-y-1 overflow-y-auto text-sm">

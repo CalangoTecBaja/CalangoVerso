@@ -172,7 +172,7 @@ export const SPECIALTIES: SpecialtyDef[] = [
   { slug: 'geral', label: 'CalangoGPT Geral', icon: 'Bot', description: 'Visão da equipe inteira: prazos, tarefas, comunicados e próximos passos.', instructions: 'Responda com o panorama da equipe e indique o registro de origem de cada fato.', tools: ['tarefas', 'calendario', 'comunicados', 'membros'], sources: ['Registros internos'] },
   { slug: 'engenharia', label: 'CalangoGPT Engenharia', icon: 'FileCog', description: 'Documentação, testes, mapa de dependências e base técnica.', instructions: 'Priorize documentos, versões, validações e dependências; cite documento e versão.', tools: ['documentos', 'mapa', 'conhecimento', 'estoque'], sources: ['Documentação', 'Mapa de Dependências', 'Base de conhecimento'] },
   { slug: 'gestao', label: 'CalangoGPT Gestão', icon: 'KanbanSquare', description: 'Projetos, atividades, bloqueios, progresso e responsáveis.', instructions: 'Foque em progresso derivado, bloqueios, atrasos e responsáveis; nunca invente percentual.', tools: ['projetos', 'tarefas', 'mapa', 'compras'], sources: ['Projetos e atividades'] },
-  { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Receitas, despesas, compras e aprovações — só para quem já tem acesso ao Financeiro.', instructions: 'Só responda com registros que a pessoa já pode abrir; sem finance.view, negue sem revelar valores.', tools: ['financeiro', 'compras'], sources: ['Financeiro (restrito)', 'Compras'] },
+  { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Receitas, despesas, compras e aprovações, só para quem já tem acesso ao Financeiro.', instructions: 'Só responda com registros que a pessoa já pode abrir; sem finance.view, negue sem revelar valores.', tools: ['financeiro', 'compras'], sources: ['Financeiro (restrito)', 'Compras'] },
   { slug: 'competicao', label: 'CalangoGPT Competição', icon: 'Trophy', description: 'Etapas Baja SAE, prazos, checklists e preparação.', instructions: 'Foque em datas cadastradas, prazos e pendências; data não cadastrada é declarada como falta.', tools: ['competicoes', 'calendario', 'tarefas'], sources: ['Competições', 'Calendário'] },
   { slug: 'academy', label: 'CalangoGPT Academy', icon: 'BookOpen', description: 'Aprendizado: base de conhecimento, guias e procedimentos.', instructions: 'Ensine a partir da base indexada e cite o artigo; conhecimento geral é rotulado como tal.', tools: ['conhecimento', 'documentos'], sources: ['Base de conhecimento'] },
   { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, gargalos e caminho crítico.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque'], sources: ['Indicadores derivados'] },
@@ -330,7 +330,7 @@ export const WRITE_PAYLOAD_FIELDS: Record<string, string[]> = {
 
 /** Módulos sem coleção/tela real: o CalangoGPT declara pendente, nunca finge. */
 export const PENDING_SOURCES = [
-  'Pilotos (restrito): sem ferramenta — o CalangoGPT não lê habilitação, aptidão ou treinos.',
+  'Pilotos (restrito): sem ferramenta, pois o CalangoGPT não lê habilitação, aptidão ou treinos.',
   'Requisitos/conformidade: sem coleção na interface hoje.',
   'Atas de reunião: sem coleção na interface hoje (eventos e comunicados são lidos).',
   'Checklist de competição: sem tela/coleção hoje (prazos e tarefas são lidos).',
@@ -360,7 +360,7 @@ function taskLine(data: HubData, t: Task): string {
   const who = t.assignee_ids
     .map((id) => data.members.find((m) => m.id === id))
     .filter(Boolean).map((m) => displayName(m!)).join(', ');
-  return `- **${t.title}** — ${TASK_STATUS_LABELS[t.status]}`
+  return `- **${t.title}**: ${TASK_STATUS_LABELS[t.status]}`
     + `${t.due_at ? `, prazo ${fmtDate(t.due_at)}` : ''}`
     + `${isTaskOverdue(t) ? ' (**em atraso**)' : ''}`
     + `${sub ? ` · ${sub}` : ''}${who ? ` · ${who}` : ''}`;
@@ -422,7 +422,7 @@ function toolProjetos(data: HubData, refs: CaliContextRef[]): ToolResult {
   const lines = projects.map((p) => {
     const prog = projectProgress(p.id, data.tasks);
     const status = derivedProjectStatus(p, data.tasks).status;
-    return `- **${p.name}** — ${status}; ${prog.done}/${prog.total} atividades concluídas`
+    return `- **${p.name}**: ${status}; ${prog.done}/${prog.total} atividades concluídas`
       + `${prog.total ? ` (${Math.round(prog.ratio * 100)}% derivado das atividades)` : ' (sem atividades cadastradas)'}`;
   });
   return {
@@ -454,7 +454,7 @@ function toolEstoque(data: HubData, q: string): ToolResult {
     tool: 'estoque',
     markdown: shown.length
       ? `### ${low ? 'Itens no/abaixo do mínimo' : 'Estoque'} (${shown.length} de ${items.length} itens ativos)\n\n`
-        + shown.map((i) => `- **${i.name}** — ${i.quantity} ${i.unit} (mínimo ${i.min_quantity}) · ${i.location}`).join('\n')
+        + shown.map((i) => `- **${i.name}**: ${i.quantity} ${i.unit} (mínimo ${i.min_quantity}) · ${i.location}`).join('\n')
       : '### Estoque\n\nNenhum item neste recorte.',
     cards: shown.length ? [{
       kind: 'tabela', title: low ? 'Estoque baixo' : 'Estoque', href: '/oficina-e-estoque?aba=estoque',
@@ -482,7 +482,7 @@ function toolFinanceiro(data: HubData): ToolResult {
       + `- Receitas realizadas: **${fmtMoney(recReal)}** · previstas: ${fmtMoney(recPrev)}\n`
       + `- Despesas realizadas: **${fmtMoney(despReal)}** · previstas: ${fmtMoney(despPrev)}\n`
       + `- Saldo realizado derivado: **${fmtMoney(recReal - despReal)}**\n\n`
-      + recent.map((t) => `- ${t.type === 'receita' ? '+' : '−'} ${fmtMoney(t.amount)} — ${t.description} (${t.status})`).join('\n'),
+      + recent.map((t) => `- ${t.type === 'receita' ? '+' : '−'} ${fmtMoney(t.amount)}: ${t.description} (${t.status})`).join('\n'),
     cards: [{
       kind: 'financeiro', title: 'Resumo financeiro', href: '/financeiro?aba=financeiro',
       indicators: [
@@ -510,7 +510,7 @@ function toolCompras(data: HubData, actor: CaliActor, q: string): ToolResult {
     tool: 'compras',
     markdown: shown.length
       ? `### Compras (${rows.length}${all ? '' : ' suas'})\n\n`
-        + shown.map((p) => `- **${p.title}** — ${p.status.replace('_', ' ')} · estimado ${fmtMoney(p.estimated_value)}`).join('\n')
+        + shown.map((p) => `- **${p.title}**: ${p.status.replace('_', ' ')} · estimado ${fmtMoney(p.estimated_value)}`).join('\n')
         + '\n\nCotações detalhadas não têm coleção própria: o status "em cotação" é o registro disponível.'
       : '### Compras\n\nNenhuma solicitação neste recorte.',
     cards: shown.slice(0, 6).map((p) => ({
@@ -530,9 +530,9 @@ function toolDocumentos(data: HubData, q: string): ToolResult {
     tool: 'documentos',
     markdown: (shown.length
       ? `### Documentos (${data.documents.length} cadastrados)\n\n`
-        + shown.map((d) => `- **${d.title}** — ${d.doc_type} · versão ${d.version} · ${d.status}`).join('\n')
+        + shown.map((d) => `- **${d.title}**: ${d.doc_type} · versão ${d.version} · ${d.status}`).join('\n')
       : '### Documentos\n\nNenhum documento cadastrado.')
-      + '\n\nRequisitos/conformidade ainda não têm coleção na interface (pendente declarado) — não invento requisito a partir do título do documento.',
+      + '\n\nRequisitos/conformidade ainda não têm coleção na interface (pendente declarado). Não invento requisito a partir do título do documento.',
     cards: shown.slice(0, 6).map((d) => ({
       kind: 'documento' as const, title: d.title,
       href: '/engenharia?aba=documentacao',
@@ -549,7 +549,7 @@ function toolCompeticoes(data: HubData): ToolResult {
     tool: 'competicoes',
     markdown: (comps.length
       ? `### Competições (${comps.length})\n\n`
-        + comps.map((c) => `- **${c.name}** — ${c.status}`
+        + comps.map((c) => `- **${c.name}**: ${c.status}`
           + `${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · data não cadastrada'}`
           + `${c.location ? ` · ${c.location}` : ''}`).join('\n')
       : '### Competições\n\nNenhuma competição cadastrada.')
@@ -571,7 +571,7 @@ function toolCalendario(data: HubData): ToolResult {
     tool: 'calendario',
     markdown: (upcoming.length
       ? `### Próximos eventos (${upcoming.length})\n\n`
-        + upcoming.map((e) => `- **${e.title}** — ${fmtDate(e.starts_at)} · ${e.category}`
+        + upcoming.map((e) => `- **${e.title}**: ${fmtDate(e.starts_at)} · ${e.category}`
           + `${e.location ? ` · ${e.location}` : ''}`).join('\n')
       : '### Calendário\n\nNenhum evento futuro cadastrado.')
       + '\n\nAtas de reunião ainda não têm coleção na interface (pendente declarado).',
@@ -587,7 +587,7 @@ function toolComunicados(data: HubData): ToolResult {
     tool: 'comunicados',
     markdown: rows.length
       ? `### Comunicados recentes\n\n`
-        + rows.map((a) => `- **${a.title}** (${fmtDate(a.created_at)}) — ${a.body.slice(0, 160)}`).join('\n')
+        + rows.map((a) => `- **${a.title}** (${fmtDate(a.created_at)}): ${a.body.slice(0, 160)}`).join('\n')
       : '### Comunicados\n\nNenhum comunicado publicado.',
     cards: [],
     citations: rows.slice(0, 5).map((a) =>
@@ -610,7 +610,7 @@ function toolMembros(data: HubData, q: string): ToolResult {
     markdown: `### Diretório da equipe (${active.length} membros ativos)\n\n`
       + shown.map((m) => {
         const e = directoryEntry(data, m);
-        return `- **${e.display_name}** — ${e.roles.join(', ') || 'sem cargo'}`
+        return `- **${e.display_name}**: ${e.roles.join(', ') || 'sem cargo'}`
           + `${e.subsystems.length ? ` · ${e.subsystems.join(', ')}` : ''}`
           + `${e.skills.length ? ` · competências: ${e.skills.join(', ')}` : ''}`;
       }).join('\n')
@@ -643,7 +643,7 @@ function toolMapa(
     const bottlenecks = bottleneckRadar(graph, 8);
     parts.push(bottlenecks.length
       ? '**Gargalos** (nós que mais travam outros):\n'
-        + bottlenecks.map((b) => `- **${b.node.label}** — ${b.reasons.join('; ')}`).join('\n')
+        + bottlenecks.map((b) => `- **${b.node.label}**: ${b.reasons.join('; ')}`).join('\n')
       : 'Nenhum gargalo detectado nos registros visíveis.');
     cards.push({
       kind: 'grafico', title: 'Gargalos', href: '/engenharia?aba=mapa-dependencias',
@@ -680,14 +680,14 @@ function toolMapa(
       + `- Dependentes: ${dents.map((n) => n.label).join(', ') || 'nenhum cadastrado'}\n`
       + `- Impacto se atrasar: ${impact.entries.length} nó(s) alcançáveis no grafo visível.`);
     cards.push({
-      kind: 'impacto', title: `Impacto — ${focusRef!.label}`,
+      kind: 'impacto', title: `Impacto: ${focusRef!.label}`,
       href: '/engenharia?aba=mapa-dependencias',
       lines: [
         `Dependências: ${deps.length} · Dependentes: ${dents.length} · Alcance do impacto: ${impact.entries.length}`,
       ],
     });
   } else if (/(impacto|depend)/.test(q)) {
-    parts.push('Para impacto/dependências de um registro específico, selecione a atividade ou o projeto no contexto da conversa — assim eu calculo sobre o nó exato, sem chutar.');
+    parts.push('Para impacto/dependências de um registro específico, selecione a atividade ou o projeto no contexto da conversa, assim eu calculo sobre o nó exato, sem chutar.');
   }
   return { tool: 'mapa', markdown: parts.join('\n\n'), cards, citations };
 }
@@ -702,10 +702,10 @@ function toolIdeias(data: HubData): ToolResult {
     markdown: data.ideas.length
       ? `### Repositório de Ideias (${data.ideas.length})\n\n`
         + [...byStatus.entries()].map(([s, n]) => `- ${s.replace('_', ' ')}: ${n}`).join('\n')
-        + '\n\n' + shown.map((i) => `- **#${i.ric_number ?? '—'} ${i.title}** — ${i.status.replace('_', ' ')}`).join('\n')
+        + '\n\n' + shown.map((i) => `- **#${i.ric_number ?? 's/n'} ${i.title}**: ${i.status.replace('_', ' ')}`).join('\n')
       : '### Repositório de Ideias\n\nNenhuma ideia cadastrada.',
     cards: [],
-    citations: shown.slice(0, 5).map((i) => cite(i.title, '/ideias', `RIC #${i.ric_number ?? '—'}`)),
+    citations: shown.slice(0, 5).map((i) => cite(i.title, '/ideias', `RIC #${i.ric_number ?? 's/n'}`)),
   };
 }
 
@@ -835,7 +835,7 @@ function toolConhecimento(
         + `${h.chunk.section ? ` · ${h.chunk.section}` : ''}\n> ${h.chunk.content.slice(0, 420)}`).join('\n\n'),
     cards: [{
       kind: 'referencias', title: 'Fontes citadas',
-      lines: hits.map((h) => `${h.chunk.title} — ${h.chunk.section ?? ''}`),
+      lines: hits.map((h) => `${h.chunk.title}${h.chunk.section ? `: ${h.chunk.section}` : ''}`),
     }],
     citations: hits.map((h) => cite(
       h.chunk.title,
@@ -1119,7 +1119,7 @@ export function buildWritePreview(
     payload.starts_at ? `Início: ${fmtDate(String(payload.starts_at))}` : null,
     payload.estimated_value ? `Valor estimado: ${fmtMoney(Number(payload.estimated_value))}` : null,
     payload.status ? `Novo status: ${payload.status}` : null,
-    tool === 'solicitar_compra' ? 'Nasce como "solicitada" — aprovação continua humana.' : null,
+    tool === 'solicitar_compra' ? 'Nasce como "solicitada", e a aprovação continua humana.' : null,
     tool === 'comunicado_rascunho' ? 'Rascunho para revisão: não publica sozinho.' : null,
     tool === 'artigo_base' ? 'Nasce não publicado, para revisão.' : null,
     'Nada foi gravado ainda. Confirme para executar exatamente esta ação.',
@@ -1131,7 +1131,7 @@ export function buildWritePreview(
     hash,
     idempotencyKey: `${hash}-${now.toString(36)}`,
     expiresAt: new Date(now + CALI_LIMITS.previewTtlMinutes * 60000).toISOString(),
-    card: { kind: 'previa', title: `Prévia — ${def.label}`, lines },
+    card: { kind: 'previa', title: `Prévia: ${def.label}`, lines },
   };
 }
 
@@ -1428,7 +1428,7 @@ export function validateAttachment(
   name: string, text: string,
 ): string | null {
   if (!/\.(txt|md|markdown|csv)$/i.test(name)) {
-    return 'Anexo aceito: texto (.txt/.md/.csv). PDF/planilha dependem de extração declarada — cole o texto.';
+    return 'Anexo aceito: texto (.txt/.md/.csv). PDF/planilha dependem de extração declarada, então cole o texto.';
   }
   if (text.length > CALI_LIMITS.maxAttachmentChars) {
     return `Anexo acima de ${CALI_LIMITS.maxAttachmentChars} caracteres.`;
@@ -1549,7 +1549,7 @@ export function generateDraft(
   }
   if (!data.documents.length) missing.push('Nenhum documento técnico cadastrado.');
 
-  const header = `# ${label} — rascunho CalangoGPT (${today})\n\n`
+  const header = `# ${label}: rascunho CalangoGPT (${today})\n\n`
     + '> Rascunho gerado dos registros cadastrados para revisão humana. '
     + 'Não é documento oficial aprovado.\n';
   let body = '';
@@ -1561,25 +1561,25 @@ export function generateDraft(
         + '\n\nAtas anteriores não têm coleção na interface (pendente declarado).';
       break;
     case 'proposta_patrocinio':
-      body = '## Quem somos\nCalangoTec Baja — Baja SAE, SENAI CIMATEC, Salvador–BA, equipe desde 2017. '
+      body = '## Quem somos\nCalangoTec Baja (Baja SAE, SENAI CIMATEC, Salvador–BA), equipe desde 2017. '
         + 'Sete times. Um carro. Uma plataforma.\n\n'
         + `## Momento da equipe\n- Protótipos cadastrados: ${data.prototypes.map((p) => p.name).join('; ') || 'nenhum'}\n`
         + `- Projetos ativos: ${data.projects.length}\n`
-        + '- Contrapartidas, valores e prazos: (definir com a capitania — não inventados aqui).';
+        + '- Contrapartidas, valores e prazos: (definir com a capitania; não inventados aqui).';
       missing.push('Valores de cota e contrapartidas não cadastrados.');
       break;
     case 'proposta_melhoria':
       body = '## Problema observado nos registros\n'
         + `- Atividades em atraso: ${late.length}; bloqueadas: ${blocked.length}; itens no/abaixo do mínimo: ${lowStock.length}.\n\n`
         + '## Proposta\n- (descrever a melhoria e o ganho esperado)\n\n'
-        + `## Ideias relacionadas no RIC\n${data.ideas.slice(0, 5).map((i) => `- #${i.ric_number ?? '—'} ${i.title}`).join('\n') || '- Nenhuma.'}`;
+        + `## Ideias relacionadas no RIC\n${data.ideas.slice(0, 5).map((i) => `- #${i.ric_number ?? 's/n'} ${i.title}`).join('\n') || '- Nenhuma.'}`;
       break;
     case 'resumo_tecnico':
       body = '## Documentos e versões\n'
-        + (data.documents.map((d) => `- ${d.title} — ${d.version} · ${d.status}`).join('\n')
+        + (data.documents.map((d) => `- ${d.title}: ${d.version} · ${d.status}`).join('\n')
           || '- Nenhum documento cadastrado.')
         + '\n\n## Validações\n'
-        + (data.validation_records.map((v) => `- ${v.title} — ${v.result}`).join('\n')
+        + (data.validation_records.map((v) => `- ${v.title}: ${v.result}`).join('\n')
           || '- Nenhuma validação cadastrada.');
       break;
     case 'plano':
@@ -1604,7 +1604,7 @@ export function generateDraft(
     }
   }
   return {
-    title: `${label} — ${today}`,
+    title: `${label} (${today})`,
     content: redactSensitive(header + '\n' + body + missingSection(missing)),
   };
 }
@@ -1622,7 +1622,7 @@ export function generateBriefing(
   let extra = '';
   if (scope === 'competicao') {
     extra = '\n\n## Competições cadastradas\n'
-      + (data.competitions.map((c) => `- ${c.name} — ${c.status}${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · sem data'}`).join('\n')
+      + (data.competitions.map((c) => `- ${c.name}: ${c.status}${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · sem data'}`).join('\n')
         || '- Nenhuma.');
   }
   if (scope === 'temporada') {
@@ -1630,7 +1630,7 @@ export function generateBriefing(
       + data.seasons.map((s) => `- ${s.name}${s.is_current ? ' (atual)' : ''}`).join('\n');
   }
   return {
-    title: `${labels[scope]} — ${fmtDate(new Date().toISOString())}`,
+    title: `${labels[scope]} (${fmtDate(new Date().toISOString())})`,
     content: draft.content.replace('# Briefing', `# ${labels[scope]}`) + extra,
   };
 }
@@ -1973,7 +1973,7 @@ export function describeCaliLimits(
   if (!limits || limits.source === 'indisponivel') {
     return [
       'Limites do provedor: não verificados nesta sessão (sem leitura do '
-      + 'servidor) — nenhum número presumido. O modo local não consome '
+      + 'servidor); nenhum número presumido. O modo local não consome '
       + 'limite de provedor.',
     ];
   }
@@ -1982,7 +1982,7 @@ export function describeCaliLimits(
     && limits.providerRemainingToday != null) {
     lines.push(
       `Provedor hoje: ${limits.providerUsedToday} de ${limits.dailyLimit} `
-      + `usos — restam ${limits.providerRemainingToday}. `
+      + `usos, restam ${limits.providerRemainingToday}. `
       + 'Modo local não consome esse limite.');
   } else {
     lines.push(
@@ -2000,12 +2000,12 @@ export function describeCaliLimits(
     lines.push(
       `Orçamento mensal: teto de US$ ${limits.monthlyBudgetUsd.toFixed(2)}, `
       + `mas há ${limits.budgetUnknownCount} uso(s) com custo desconhecido `
-      + '(sem preço configurado) — restante não calculável, e o servidor '
+      + '(sem preço configurado); restante não calculável, e o servidor '
       + 'bloqueia o provedor até a administração configurar os preços.');
   } else {
     lines.push(
       `Orçamento mensal: teto de US$ ${limits.monthlyBudgetUsd.toFixed(2)}; `
-      + 'gasto do mês não lido agora — restante não presumido.');
+      + 'gasto do mês não lido agora; restante não presumido.');
   }
   return lines;
 }

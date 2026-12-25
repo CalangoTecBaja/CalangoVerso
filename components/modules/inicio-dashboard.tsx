@@ -241,7 +241,7 @@ export function DashboardModule() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <Flag size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden />
                 <p className="text-sm text-neutral-600 dark:text-neutral-300">
-                  Nenhum marco ou competição cadastrado — sem registro, sem contagem inventada.
+                  Nenhum marco ou competição cadastrado: sem registro, sem contagem inventada.
                 </p>
                 <span className="flex gap-3 text-sm font-bold">
                   {canSeeTasks && (
@@ -291,7 +291,7 @@ export function DashboardModule() {
                     <div
                       className="h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
                       role="img"
-                      aria-label={`${milestone.progress.done} de ${milestone.progress.total} — ${milestone.progress.label}`}
+                      aria-label={`${milestone.progress.done} de ${milestone.progress.total}, ${milestone.progress.label}`}
                     >
                       <div
                         className="h-full bg-calango"
@@ -546,7 +546,7 @@ export function DashboardModule() {
                 <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                   Saldo só de lançamentos realizados; previstos não entram no saldo.
                   {finance.nextDue && (
-                    <> Próxima despesa prevista: {finance.nextDue.description} —{' '}
+                    <> Próxima despesa prevista: {finance.nextDue.description},{' '}
                       {fmtMoney(finance.nextDue.amount)} em {fmtDate(finance.nextDue.dueAt)}.</>
                   )}
                 </p>
@@ -565,7 +565,7 @@ export function DashboardModule() {
       <PageHeader
         title="Dashboard"
         status="completo"
-        description={`Visão inteligente da CalangoTec Baja${mode === 'demo' ? ' (dados de demonstração [DEMO])' : ''} — preset ${preset.label}, tudo derivado dos registros cadastrados.`}
+        description={`Visão inteligente da CalangoTec Baja${mode === 'demo' ? ' (dados de demonstração [DEMO])' : ''}: preset ${preset.label}, tudo derivado dos registros cadastrados.`}
         actions={(
           <>
             <AskCaliButton
@@ -682,7 +682,7 @@ export function DashboardModule() {
           {effectiveState.views.length === 0 ? (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
               Nenhuma visão salva ainda. Ajuste os widgets abaixo e salve a
-              configuração atual com um nome — ex.: “Dia de competição”.
+              configuração atual com um nome (ex.: “Dia de competição”).
             </p>
           ) : (
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
@@ -893,7 +893,7 @@ export function DashboardModule() {
             </button>
             {activeView && activeViewModified && (
               <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                Você alterou a visão “{activeView.name}” — salve como nova visão
+                Você alterou a visão “{activeView.name}”. Salve como nova visão
                 para guardar esta configuração, ou aplique a visão de novo para
                 descartar as alterações.
               </span>

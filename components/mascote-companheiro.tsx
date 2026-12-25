@@ -115,7 +115,7 @@ export function MascoteCompanheiro({
   const toggleLabel = open
     ? 'Fechar companheiro do mascote'
     : badge > 0
-      ? `Abrir companheiro do mascote — ${badge} ${badge === 1 ? 'dica' : 'dicas'} em ${screen.screenLabel}`
+      ? `Abrir companheiro do mascote (${badge} ${badge === 1 ? 'dica' : 'dicas'} em ${screen.screenLabel})`
       : 'Abrir companheiro do mascote';
 
   return (

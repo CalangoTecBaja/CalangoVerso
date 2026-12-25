@@ -13,7 +13,7 @@ const display = Barlow_Condensed({
 const sans = Inter({ subsets: ['latin'], variable: '--font-sans' });
 
 export const metadata: Metadata = {
-  title: { default: 'Calangoverso — CalangoTec Baja', template: '%s · Calangoverso' },
+  title: { default: 'Calangoverso · CalangoTec Baja', template: '%s · Calangoverso' },
   description:
     'Plataforma privada de gestão interna da CalangoTec Baja (Baja SAE, SENAI CIMATEC). Sete times. Um carro. Uma plataforma.',
   manifest: '/manifest.webmanifest',

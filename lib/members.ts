@@ -42,7 +42,7 @@ export function isValidCpf(value: string): boolean {
 
 export function formatCpf(value?: string | null): string {
   const cpf = normalizeCpf(value ?? '');
-  if (cpf.length !== 11) return value ?? '—';
+  if (cpf.length !== 11) return value ?? 'Não informado';
   return `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`;
 }
 
@@ -55,7 +55,7 @@ export function maskCpf(value?: string | null): string {
 
 export function maskRg(value?: string | null): string {
   const rg = (value ?? '').trim();
-  if (!rg) return '—';
+  if (!rg) return 'Não informado';
   const tail = rg.replace(/\D/g, '').slice(-2);
   return tail ? `**.***.***-${tail}` : '***';
 }
@@ -91,7 +91,7 @@ export function isValidPhoneBR(value: string): boolean {
 
 export function formatPhoneBR(value?: string | null): string {
   const normalized = value ? normalizePhoneBR(value) : null;
-  if (!normalized) return value ?? '—';
+  if (!normalized) return value ?? 'Não informado';
   const d = normalized.slice(3);
   const [ddd, rest] = [d.slice(0, 2), d.slice(2)];
   const cut = rest.length === 9 ? 5 : 4;
@@ -194,7 +194,7 @@ export function entryLabel(member: Member, seasons: Season[]): string {
   const season = seasons.find((s) => s.id === member.entry_season_id);
   if (season) return season.name.replace(/\s*\[DEMO\]/g, '');
   if (member.entry_year) return String(member.entry_year);
-  return '—';
+  return 'Não informado';
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,7 +1005,7 @@ export interface MemberPrivacyPolicy {
 export const DEFAULT_PRIVACY_POLICY: MemberPrivacyPolicy = {
   purpose_text:
     'Gestão interna da equipe e segurança em oficina, viagem e competição: '
-    + 'identificação, contato, e — só com permissão própria — documentos, '
+    + 'identificação, contato, e, só com permissão própria, documentos, '
     + 'saúde autodeclarada e contato de emergência.',
   retention_text:
     'Prazo de retenção ainda não definido pela equipe. Até a definição, '

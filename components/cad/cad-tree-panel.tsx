@@ -521,7 +521,7 @@ export function CadTreePanel({
                         ? `${formatCadMeasure(selectedComponent.dimensions.width, unit)} × `
                           + `${formatCadMeasure(selectedComponent.dimensions.height, unit)} × `
                           + formatCadMeasure(selectedComponent.dimensions.length, unit)
-                        : '—'}
+                        : '–'}
                     </dd>
                   </div>
                 </dl>
