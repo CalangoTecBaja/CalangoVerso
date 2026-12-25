@@ -31,7 +31,7 @@ import {
   getGraph, impactAnalysis, nodeId,
 } from './graph';
 import { displayName } from './members';
-import { memberPermissions } from './permissions';
+import { memberPermissions, singleRoleSlug } from './permissions';
 import { derivedProjectStatus, projectProgress } from './projects';
 import { dependencyState, isTaskOverdue } from './schedule';
 import {
@@ -146,7 +146,15 @@ export function directoryEntry(
   return {
     id: member.id,
     display_name: displayName(member),
-    roles: member.roles.map((r) => ROLE_LABELS[r]),
+    roles: (() => {
+      const role = singleRoleSlug(member.roles);
+      return [
+        ...(role ? [ROLE_LABELS[role]] : []),
+        ...(member.is_pilot ? ['Piloto (função)'] : []),
+        ...(member.is_system_admin
+          ? ['Administrador (selo técnico)'] : []),
+      ];
+    })(),
     subsystems: member.subsystem_ids.map(subName),
     skills: member.skills ?? [],
     responsibilities,
@@ -1821,7 +1829,7 @@ export function canApproveMemory(
   if (proposer === me) return false;
   if (!actor.has('ai.approve_memories')) return false;
   if (memory.scope === 'institucional') {
-    return Boolean(actor.member?.roles.includes('capitania'));
+    return singleRoleSlug(actor.member?.roles) === 'capitania';
   }
   return true;
 }

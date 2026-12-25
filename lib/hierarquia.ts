@@ -3,7 +3,9 @@
 // Piloto e núcleos de Gestão.
 //
 // Cargos são só sete: Capitania, Vice-capitania, Gerente, Líder, Membro,
-// Trainee e Orientador. Administrador não é cargo: é selo técnico vindo
+// Trainee e Orientador. Cada pessoa tem apenas UM cargo. Na transição,
+// se o banco ainda trouxer cargos acumulados, a interface usa só o
+// maior cargo pelo rank abaixo, sem somar permissões nem exibições. Administrador não é cargo: é selo técnico vindo
 // de system_admins (currentUser.isSystemAdmin), somado ao cargo da
 // pessoa, sem comando e sem dado sensível. Piloto não é cargo: é função
 // (profiles.is_pilot), somada ao cargo. Conselheiro saiu da hierarquia.
@@ -91,6 +93,8 @@ export interface MemberLike {
   isPilot?: boolean;
   subsystem_ids?: readonly string[] | null;
   primary_subsystem_id?: string | null;
+  nucleo_ids?: readonly string[] | null;
+  primary_nucleo_id?: string | null;
 }
 
 export function normalizedRoles(
@@ -110,6 +114,46 @@ export function hierarchyRolesOf(
   return HIERARCHY_ROLES.filter((role) => roles.includes(role));
 }
 
+/** Rank do cargo único: maior número, maior responsabilidade. O
+ *  Orientador fica acima de Membro e Trainee, como no preset do
+ *  dashboard e no cargo principal do organograma. */
+export const ROLE_RANK: Record<HierarchyRoleSlug, number> = {
+  capitania: 6,
+  'vice-capitania': 5,
+  gerente: 4,
+  lider_subsistema: 3,
+  orientador: 2,
+  membro: 1,
+  trainee: 0,
+};
+
+export function roleRank(role: string | null | undefined): number {
+  const slug = normalizeRoleSlug(role ?? '');
+  return isHierarchyRole(slug) ? ROLE_RANK[slug] : -1;
+}
+
+/** O cargo único da pessoa. Com cargos acumulados legados, devolve o
+ *  maior pelo rank; selo e função nunca entram aqui. */
+export function singleRoleOf(
+  memberOrRoles: MemberLike | readonly string[] | string | null | undefined,
+): HierarchyRoleSlug | null {
+  if (typeof memberOrRoles === 'string') {
+    const slug = normalizeRoleSlug(memberOrRoles);
+    return isHierarchyRole(slug) ? slug : null;
+  }
+  const roles = hierarchyRolesOf(memberOrRoles);
+  if (!roles.length) return null;
+  return roles.reduce((best, role) =>
+    (ROLE_RANK[role] > ROLE_RANK[best] ? role : best));
+}
+
+/** Há cargos acumulados legados para declarar e corrigir na ficha? */
+export function hasAccumulatedRoles(
+  memberOrRoles: MemberLike | readonly string[] | null | undefined,
+): boolean {
+  return hierarchyRolesOf(memberOrRoles).length > 1;
+}
+
 export function hasRole(
   memberOrRoles: MemberLike | readonly string[] | null | undefined,
   role: string,
@@ -122,14 +166,14 @@ export function hasRole(
 export function isCommand(
   memberOrRoles: MemberLike | readonly string[] | null | undefined,
 ): boolean {
-  return hasRole(memberOrRoles, 'capitania')
-    || hasRole(memberOrRoles, 'vice-capitania');
+  const role = singleRoleOf(memberOrRoles);
+  return role === 'capitania' || role === 'vice-capitania';
 }
 
 export function isCapitania(
   memberOrRoles: MemberLike | readonly string[] | null | undefined,
 ): boolean {
-  return hasRole(memberOrRoles, 'capitania');
+  return singleRoleOf(memberOrRoles) === 'capitania';
 }
 
 /** Selo técnico de Administrador. Vem de system_admins pelo store;
@@ -153,7 +197,8 @@ export function isPilot(member: MemberLike | null | undefined): boolean {
 
 /** Rótulos de cargo para exibição (sem selo e sem função). */
 export function memberRoleLabels(member: MemberLike | null | undefined): string[] {
-  const labels = hierarchyRolesOf(member).map((role) => HIERARCHY_ROLE_LABELS[role]);
+  const single = singleRoleOf(member);
+  const labels = single ? [HIERARCHY_ROLE_LABELS[single]] : [];
   // Conselheiro ainda não migrado aparece com o nome que tem, sem ser
   // oferecido em seletor nenhum.
   if (hasRole(member, 'conselheiro') && !labels.length) labels.push('Conselheiro');
@@ -223,12 +268,13 @@ export function effectivePermissions(
   const set = new Set<Permission>();
   if (!member || (member.status && member.status !== 'ativo')) return set;
   const roles = normalizedRoles(member);
-  const selo = isSystemAdmin(member) && !roles.includes('trainee');
+  const selo = isSystemAdmin(member) && singleRoleOf(member) !== 'trainee';
   const hierarchyRoles = hierarchyRolesOf(member);
   // Piloto legado sem outro cargo mantém o nível de Membro: ninguém
   // perde acesso na transição para função.
-  const baseRoles = hierarchyRoles.length
-    ? hierarchyRoles
+  const single = singleRoleOf(member);
+  const baseRoles = single
+    ? [single]
     : roles.includes('piloto')
       ? ['membro' as HierarchyRoleSlug]
       : roles.includes('conselheiro')
@@ -294,14 +340,14 @@ export function canGrantHierarchyRole(
   actorRoles: readonly string[] | null | undefined,
   role: string,
 ): boolean {
-  const actor = normalizedRoles(actorRoles ?? []);
+  const actor = singleRoleOf(actorRoles ?? []);
   const target = normalizeRoleSlug(role);
   if (!isHierarchyRole(target)) return false;
-  if (actor.includes('capitania')) return true;
-  if (actor.includes('vice-capitania')) {
+  if (actor === 'capitania') return true;
+  if (actor === 'vice-capitania') {
     return ['gerente', 'lider_subsistema', 'membro', 'trainee'].includes(target);
   }
-  if (actor.includes('gerente')) return target === 'lider_subsistema';
+  if (actor === 'gerente') return target === 'lider_subsistema';
   return false;
 }
 
@@ -345,7 +391,7 @@ export function validateSystemAdminChange(input: {
     if (target.status && target.status !== 'ativo') {
       return 'Selo de Administrador só para pessoa ativa na equipe.';
     }
-    if (hasRole(target, 'trainee')) {
+    if (singleRoleOf(target) === 'trainee') {
       return 'Trainee não recebe o selo de Administrador enquanto for trainee. Efetive a pessoa antes e designe de novo.';
     }
     if (systemAdminIds.includes(target.id) || isSystemAdmin(target)) {
@@ -459,6 +505,112 @@ export function isGestaoSubsystem(
   return slug === 'gestao' || slug === 'gestão' || name === 'gestão' || name === 'gestao';
 }
 
+/** Cargos isentos do núcleo principal obrigatório em Gestão: comando
+ *  e Gerente acompanham os seis núcleos, sem núcleo principal exigido. */
+export const GESTAO_NUCLEO_EXEMPT_ROLES: HierarchyRoleSlug[] = [
+  'capitania', 'vice-capitania', 'gerente',
+];
+
+export function isGestaoNucleoExempt(
+  role: string | readonly string[] | null | undefined,
+): boolean {
+  const single = singleRoleOf(role as never);
+  return single !== null && GESTAO_NUCLEO_EXEMPT_ROLES.includes(single);
+}
+
+export interface SubsystemLike {
+  id: string;
+  name?: string;
+  slug?: string;
+}
+
+/** A pessoa está no subsistema Gestão? */
+export function isInGestao(
+  subsystemIds: readonly string[] | null | undefined,
+  subsystems: readonly SubsystemLike[],
+): boolean {
+  const gestao = subsystems.find(isGestaoSubsystem);
+  return Boolean(gestao && (subsystemIds ?? []).includes(gestao.id));
+}
+
+/**
+ * Núcleo principal obrigatório: pessoa do subsistema Gestão cujo cargo
+ * único não é Gerente, Capitania nem Vice-capitania. Sem cargo ainda,
+ * a cobrança de cargo vem primeiro e esta função devolve false para a
+ * tela não empilhar duas cobranças sobre o mesmo vazio.
+ */
+export function needsGestaoNucleo(
+  role: string | readonly string[] | null | undefined,
+  subsystemIds: readonly string[] | null | undefined,
+  subsystems: readonly SubsystemLike[],
+): boolean {
+  const single = singleRoleOf(role as never);
+  if (!single || isGestaoNucleoExempt(single)) return false;
+  return isInGestao(subsystemIds, subsystems);
+}
+
+export const GESTAO_NUCLEO_REQUIRED_MESSAGE =
+  'Selecione o núcleo principal de Gestão. Quem é de Gestão e não é Gerente, Capitania ou Vice-capitania precisa de um núcleo principal entre os seis.';
+
+export const GESTAO_NUCLEO_PENDENCY_MESSAGE =
+  'Pendência: núcleo principal de Gestão não selecionado. Selecione um dos seis núcleos na etapa Equipe da ficha. O acesso continua liberado enquanto isso.';
+
+/** Recusa clara da seleção de núcleo principal, ou null. Com a lista
+ *  de núcleos do banco, id fora dela ou inativo também recusa. */
+export function validateGestaoNucleoSelection(input: {
+  role: string | readonly string[] | null | undefined;
+  subsystemIds: readonly string[] | null | undefined;
+  subsystems: readonly SubsystemLike[];
+  nucleoId: string | null | undefined;
+  nucleos?: readonly GestaoNucleo[];
+}): string | null {
+  if (!needsGestaoNucleo(input.role, input.subsystemIds, input.subsystems)) {
+    return null;
+  }
+  if (!input.nucleoId) return GESTAO_NUCLEO_REQUIRED_MESSAGE;
+  if (input.nucleos && !input.nucleos.some(
+    (n) => n.id === input.nucleoId && n.is_active !== false)) {
+    return 'Núcleo principal inválido. Selecione um dos seis núcleos de Gestão ativos.';
+  }
+  return null;
+}
+
+/** Núcleo principal atual da pessoa, pelo campo resolvido no store ou
+ *  pelo vínculo principal, quando os vínculos são informados. */
+export function primaryNucleoIdOf(
+  member: MemberLike | null | undefined,
+  nucleoMembers?: readonly NucleoMember[],
+): string | null {
+  if (!member) return null;
+  if (member.primary_nucleo_id) return member.primary_nucleo_id;
+  if (member.id && nucleoMembers) {
+    return nucleoMembers.find(
+      (link) => link.user_id === member.id && link.is_primary,
+    )?.nucleo_id ?? null;
+  }
+  return null;
+}
+
+/**
+ * Pendência declarada de quem já está em Gestão sem núcleo principal.
+ * Não trava o acesso inteiro: aparece na ficha, no perfil e na
+ * completude, e a seleção passa a ser exigida ao salvar a etapa Equipe.
+ */
+export function gestaoNucleoPendency(
+  member: MemberLike | null | undefined,
+  subsystems: readonly SubsystemLike[],
+  nucleoMembers?: readonly NucleoMember[],
+): string | null {
+  if (!member || (member.status && member.status !== 'ativo')) return null;
+  if (!needsGestaoNucleo(
+    member.roles ?? [], member.subsystem_ids ?? [], subsystems)) {
+    return null;
+  }
+  return primaryNucleoIdOf(member, nucleoMembers)
+    ? null
+    : GESTAO_NUCLEO_PENDENCY_MESSAGE;
+}
+
 /** Quem vincula pessoa a núcleo e nomeia líder de núcleo: Capitania,
  *  Vice-capitania ou Gerente de Gestão. */
 export function canManageNucleos(
@@ -466,7 +618,7 @@ export function canManageNucleos(
   subsystems: readonly { id: string; name?: string; slug?: string }[],
 ): boolean {
   if (isCommand(actor)) return true;
-  if (!actor || !hasRole(actor, 'gerente')) return false;
+  if (!actor || singleRoleOf(actor) !== 'gerente') return false;
   const gestao = subsystems.find(isGestaoSubsystem);
   return Boolean(gestao && (actor.subsystem_ids ?? []).includes(gestao.id));
 }

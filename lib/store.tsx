@@ -30,8 +30,9 @@ import {
   GESTAO_NUCLEO_NAMES, HIERARCHY_MIGRATION_NOTICE,
   canHierarquia as can, canManageNucleos,
   effectiveMemberPermissions as memberPermissions, grantRefusalMessage,
-  isCommand, isPilot, isSystemAdmin, normalizeNucleoMemberRow,
-  normalizeNucleoRow, normalizeRoleSlug, roleLabel,
+  isCommand, isPilot, isSystemAdmin,
+  normalizeNucleoMemberRow, normalizeNucleoRow, normalizeRoleSlug,
+  roleLabel, singleRoleOf, validateGestaoNucleoSelection,
   validatePilotChange, validateSystemAdminChange,
   type GestaoNucleo, type NucleoMember,
 } from './hierarquia';
@@ -180,9 +181,9 @@ const EMPTY: HubData = {
 const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
   .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
 
-// v9: hierarquia H1+H2 (2026-12-25) — Vice-capitania, selo técnico,
-// função Piloto e núcleos de Gestão no seed; demo antigo descartado.
-const DEMO_KEY = 'calangoverso-demo-v9';
+// v10: cargo único e núcleo principal de Gestão (2026-12-25); demo
+// antigo descartado para ninguém ficar com cargos acumulados no seed.
+const DEMO_KEY = 'calangoverso-demo-v10';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -213,6 +214,22 @@ const EMPTY_ROLE_CHANGE_REQUESTS: RoleChangeRequestsState = {
 
 export const ROLE_CHANGE_REQUESTS_MISSING_NOTICE =
   'Solicitações de cargo ainda não ativas neste ambiente: falta aplicar a migration 0037_solicitacoes_cargo.sql. Nada foi fingido.';
+
+export const MISSING_0038_MESSAGE =
+  'Alteração indisponível: falta aplicar a migration 0038 (cargo único e núcleo principal de Gestão) no Supabase. Nada foi gravado.';
+
+/** RPC recusando o parâmetro p_nucleo_id é a 0038 ausente neste
+ *  ambiente: degrada declarando, nunca finge sucesso nem volta a
+ *  gravar sem o núcleo. */
+function isMissingNucleoRpc(
+  error: { code?: string; message?: string },
+): boolean {
+  const message = error.message ?? '';
+  return /p_nucleo_id/i.test(message)
+    || (error.code === 'PGRST202'
+      && /approve_registration|assign_member_roles_subsystems|request_role_change/i
+        .test(message));
+}
 
 const EMPTY_HIERARCHY: HierarchyState = {
   gestaoNucleos: [], nucleoMembers: [], systemAdminIds: [],
@@ -325,6 +342,7 @@ interface HubContextValue {
   requestRoleChange: (
     memberId: string, roles: RoleSlug[], subsystemIds: string[] | null,
     primarySubsystemId: string | null, justification: string,
+    nucleoId?: string | null,
   ) => Promise<boolean>;
   /** Só administrador ativo autoriza ou recusa, nunca a própria
    *  solicitação nem solicitação sobre si mesmo. */
@@ -350,7 +368,10 @@ interface HubContextValue {
    *  aprovação: perfil só surge depois de aprovado na Administração). */
   authUserId: string | null;
   pendingRegistrations: PendingRegistration[];
-  approveRegistration: (userId: string, roleSlug: RoleSlug, subsystemId?: string | null) => Promise<boolean>;
+  approveRegistration: (
+    userId: string, roleSlug: RoleSlug, subsystemId?: string | null,
+    nucleoId?: string | null,
+  ) => Promise<boolean>;
   rejectRegistration: (userId: string) => Promise<boolean>;
   selectedSeasonId: string | null;
   selectedPrototypeId: string | null;
@@ -372,7 +393,10 @@ interface HubContextValue {
    *  incluindo o estado do fluxo operacional em localStorage. */
   deleteInventoryItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
   adoptIdea: (ideaId: string, adopterName: string, adopterRole: RicRole) => Promise<boolean>;
-  assignRoles: (memberId: string, roles: RoleSlug[], subsystemIds: string[], primarySubsystemId?: string | null) => Promise<boolean>;
+  assignRoles: (
+    memberId: string, roles: RoleSlug[], subsystemIds: string[],
+    primarySubsystemId?: string | null, nucleoId?: string | null,
+  ) => Promise<boolean>;
   /** Temporada atual (0029): Supabase pela RPC set_current_season
    *  (admin.access, transacional); sem a RPC, recusa declarada, nunca
    *  dois updates soltos. Demo: espelho local com a mesma permissão. */
@@ -528,6 +552,8 @@ function normalizeData(input: HubData): HubData {
         (input.member_personal_data ?? []).find((x) => x.member_id === m.id),
         (input.member_health_data ?? []).find((x) => x.member_id === m.id),
         (input.member_emergency_contacts ?? []).filter((x) => x.member_id === m.id).length,
+        Date.now(),
+        { subsystems: input.subsystems ?? [] },
       ))),
   };
 }
@@ -1668,7 +1694,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       }
       if (clean.status === 'ativo'
         && !(existing.roles as RoleSlug[] | undefined)?.length) {
-        toast('Membro ativo precisa de ao menos um cargo. Atribua um cargo antes de reativar.', 'erro');
+        toast('Membro ativo precisa de um cargo. Atribua o cargo antes de reativar.', 'erro');
         return false;
       }
       if (existing.status === 'ativo' && clean.status !== 'ativo') {
@@ -2119,7 +2145,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   // trigger da 0012, aqui fica o espelho local imediato.
   const assignRoles = useCallback(async (
     memberId: string, rolesInput: RoleSlug[], subsystemIds: string[],
-    primarySubsystemId?: string | null,
+    primarySubsystemId?: string | null, nucleoId?: string | null,
   ) => {
     const actor = actorMember();
     // Só cargos da hierarquia nova são gravados: Administrador virou
@@ -2130,13 +2156,17 @@ export function HubProvider({ children }: { children: ReactNode }) {
         'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
         'membro', 'trainee', 'orientador',
       ].includes(role)) as RoleSlug[];
+    if (roles.length > 1) {
+      toast('Cada pessoa tem apenas um cargo. Selecione um cargo só.', 'erro');
+      return false;
+    }
     // Administrador ativo (selo, 0037) edita o próprio cargo e outros
     // diretamente. Sem selo, vale a autoridade H2: comando conforme o
     // cargo, Gerente só Líder do subsistema dele. Quem não tem
     // autoridade direta solicita e aguarda um administrador autorizar.
     const actorIsAdmin = isActiveSystemAdmin(actor);
     if (!actorIsAdmin && !isCommand(actor)
-      && !(actor?.roles ?? []).includes('gerente')) {
+      && singleRoleOf(actor) !== 'gerente') {
       toast('Sem autoridade direta para alterar cargos. Solicite a mudança na etapa Equipe da ficha e aguarde um administrador autorizar.', 'erro');
       return false;
     }
@@ -2172,38 +2202,76 @@ export function HubProvider({ children }: { children: ReactNode }) {
       actorIsSystemAdmin: actorIsAdmin,
     });
     if (governanceError) { toast(governanceError, 'erro'); return false; }
-    // Sem mudança de cargo, subsistema ou principal, nada é tocado:
+    // Núcleo principal de Gestão: exigido de quem é de Gestão sem ser
+    // Gerente, Capitania ou Vice-capitania. Sem seleção nova, o
+    // vínculo principal atual conta; seleção nova precisa ser um dos
+    // seis núcleos ativos do banco.
+    const currentPrimaryNucleoId = hierarchyRef.current.nucleoMembers
+      .find((link) => link.user_id === memberId && link.is_primary)
+      ?.nucleo_id ?? current.primary_nucleo_id ?? null;
+    const effectiveNucleoId = nucleoId ?? currentPrimaryNucleoId;
+    const nucleoError = validateGestaoNucleoSelection({
+      role: roles[0] ?? null,
+      subsystemIds,
+      subsystems: dataRef.current.subsystems,
+      nucleoId: effectiveNucleoId,
+      nucleos: hierarchyRef.current.gestaoNucleos.length
+        ? hierarchyRef.current.gestaoNucleos : undefined,
+    });
+    if (nucleoError) { toast(nucleoError, 'erro'); return false; }
+    // Sem mudança de cargo, subsistema, principal ou núcleo, nada é tocado:
     // salvar a ficha sem mexer nisso não depende da RPC nem da RLS.
+    const hasPrimaryLink = !effectiveNucleoId
+      || hierarchyRef.current.nucleoMembers.some(
+        (link) => link.user_id === memberId
+          && link.nucleo_id === effectiveNucleoId && link.is_primary);
     const unchanged = diffAssignment(current.roles, roles).unchanged
       && diffAssignment(current.subsystem_ids, subsystemIds).unchanged
-      && primary === (current.primary_subsystem_id ?? null);
+      && primary === (current.primary_subsystem_id ?? null)
+      && effectiveNucleoId === currentPrimaryNucleoId
+      && hasPrimaryLink;
     if (unchanged) return true;
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
+      // Contrato 0038: p_nucleo_id opcional no fim. Null quando não
+      // exigido e sem seleção; nunca omitido, para a integração
+      // conferir a assinatura exata.
       const { error } = await supabase.rpc(
         'assign_member_roles_subsystems', {
           p_member_id: memberId,
           p_role_slugs: roles,
           p_subsystem_ids: subsystemIds,
           p_primary_subsystem_id: primary,
+          p_nucleo_id: effectiveNucleoId,
         });
       if (error) {
-        toast(isMissingGovernanceRpc(error)
-          ? (actorIsAdmin ? MISSING_0037_MESSAGE : MISSING_0029_MESSAGE)
-          : friendlyMemberSaveError(error.message), 'erro');
+        toast(isMissingNucleoRpc(error)
+          ? MISSING_0038_MESSAGE
+          : isMissingGovernanceRpc(error)
+            ? (actorIsAdmin ? MISSING_0037_MESSAGE : MISSING_0029_MESSAGE)
+            : friendlyMemberSaveError(error.message), 'erro');
         return false;
       }
     }
     const before = dataRef.current.members.find((m) => m.id === memberId);
     const history: MemberHistoryEvent[] = [];
     if (before) {
-      for (const role of roles.filter((r) => !before.roles.includes(r))) {
+      const beforeRole = singleRoleOf(before.roles);
+      const nextRole = singleRoleOf(roles);
+      if (beforeRole !== nextRole || before.roles.length > 1) {
         history.push(memberHistoryRecord(
-          memberId, 'cargo', `Cargo atribuído: ${roleLabel(role)}.`, userRef.current));
+          memberId, 'cargo',
+          `Cargo alterado: de ${beforeRole ? roleLabel(beforeRole) : 'sem cargo'} `
+          + `para ${nextRole ? roleLabel(nextRole) : 'sem cargo'}.`,
+          userRef.current));
       }
-      for (const role of before.roles.filter((r) => !roles.includes(r))) {
+      if (effectiveNucleoId
+        && effectiveNucleoId !== currentPrimaryNucleoId) {
+        const nucleoName = hierarchyRef.current.gestaoNucleos
+          .find((n) => n.id === effectiveNucleoId)?.name ?? effectiveNucleoId;
         history.push(memberHistoryRecord(
-          memberId, 'cargo', `Cargo removido: ${roleLabel(role)}.`, userRef.current));
+          memberId, 'subsistema',
+          `Núcleo principal de Gestão: ${nucleoName}.`, userRef.current));
       }
       const subName = (id: string) =>
         dataRef.current.subsystems.find((x) => x.id === id)?.name ?? id;
@@ -2227,6 +2295,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
         ? {
           ...m, roles, subsystem_ids: subsystemIds,
           primary_subsystem_id: primary ?? undefined,
+          primary_nucleo_id: effectiveNucleoId ?? undefined,
+          nucleo_ids: [...new Set([
+            ...(m.nucleo_ids ?? []),
+            ...(effectiveNucleoId ? [effectiveNucleoId] : []),
+          ])],
           updated_at: new Date().toISOString(),
         }
         : m);
@@ -2234,8 +2307,25 @@ export function HubProvider({ children }: { children: ReactNode }) {
       ...dataRef.current, members,
       member_history: [...history, ...dataRef.current.member_history],
     });
+    if (effectiveNucleoId && !hasPrimaryLink) {
+      const links = hierarchyRef.current.nucleoMembers;
+      const hasLink = links.some((link) => link.user_id === memberId
+        && link.nucleo_id === effectiveNucleoId);
+      applyHierarchy({
+        ...hierarchyRef.current,
+        nucleoMembers: [
+          ...links.map((link) => (link.user_id === memberId
+            ? { ...link, is_primary: link.nucleo_id === effectiveNucleoId }
+            : link)),
+          ...(hasLink ? [] : [{
+            user_id: memberId, nucleo_id: effectiveNucleoId,
+            is_primary: true, is_leader: false,
+          }]),
+        ],
+      });
+    }
     return true;
-  }, [mode, applyData, toast, actorMember]);
+  }, [mode, applyData, applyHierarchy, toast, actorMember]);
 
   // ---- solicitações de mudança de cargo (0037) ----------------------------
   // Não administrador sem autoridade direta solicita e aguarda um
@@ -2261,7 +2351,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const requestRoleChange = useCallback(async (
     memberId: string, rolesInput: RoleSlug[],
     subsystemIds: string[] | null, primarySubsystemId: string | null,
-    justification: string,
+    justification: string, nucleoId?: string | null,
   ): Promise<boolean> => {
     const actor = actorMember();
     const target = dataRef.current.members.find((m) => m.id === memberId);
@@ -2279,6 +2369,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       currentRoles: target.roles, requestedRoles: roles,
       requestedSubsystemIds: subsystemIds,
       requestedPrimarySubsystemId: primarySubsystemId,
+      requestedNucleoId: nucleoId ?? null,
+      subsystems: dataRef.current.subsystems,
+      nucleos: hierarchyRef.current.gestaoNucleos.length
+        ? hierarchyRef.current.gestaoNucleos : undefined,
       currentSubsystemIds: target.subsystem_ids,
       currentPrimarySubsystemId: target.primary_subsystem_id ?? null,
       justification,
@@ -2286,17 +2380,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (refusal) { toast(refusal, 'erro'); return false; }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
+      // Contrato 0038: p_nucleo_id opcional no fim, null sem seleção.
       const { error } = await supabase.rpc('request_role_change', {
         p_member_id: memberId,
         p_role_slugs: roles,
         p_subsystem_ids: subsystemIds,
         p_primary_subsystem_id: primarySubsystemId,
         p_justification: justification.trim(),
+        p_nucleo_id: nucleoId ?? null,
       });
       if (error) {
-        toast(isMissingGovernanceRpc(error)
-          ? MISSING_0037_MESSAGE
-          : friendlyMemberSaveError(error.message), 'erro');
+        toast(isMissingNucleoRpc(error)
+          ? MISSING_0038_MESSAGE
+          : isMissingGovernanceRpc(error)
+            ? MISSING_0037_MESSAGE
+            : friendlyMemberSaveError(error.message), 'erro');
         return false;
       }
       await loadSupabase();
@@ -2315,6 +2413,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         requested_role_slugs: roles,
         requested_subsystem_ids: subsystemIds,
         requested_primary_subsystem_id: primarySubsystemId,
+        requested_nucleo_id: nucleoId ?? null,
         justification: justification.trim(),
         status: 'pendente',
         decided_by: null, decision_note: null,
@@ -2326,7 +2425,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
       const adminIds = hierarchyRef.current.systemAdminIds.filter((id) => {
         const m = dataRef.current.members.find((x) => x.id === id);
-        return m && m.status === 'ativo' && !m.roles.includes('trainee')
+        return m && m.status === 'ativo' && singleRoleOf(m.roles) !== 'trainee'
           && id !== actor.id;
       });
       demoNotify(adminIds,
@@ -2391,6 +2490,16 @@ export function HubProvider({ children }: { children: ReactNode }) {
         const nextPrimary = request.requested_subsystem_ids === null
           ? (target.primary_subsystem_id ?? null)
           : request.requested_primary_subsystem_id;
+        const nucleoError = validateGestaoNucleoSelection({
+          role: nextRoles[0] ?? null,
+          subsystemIds: nextSubsystems,
+          subsystems: dataRef.current.subsystems,
+          nucleoId: request.requested_nucleo_id
+            ?? target.primary_nucleo_id ?? null,
+          nucleos: hierarchyRef.current.gestaoNucleos.length
+            ? hierarchyRef.current.gestaoNucleos : undefined,
+        });
+        if (nucleoError) { toast(nucleoError, 'erro'); return false; }
         const governanceError = validateRoleGovernance({
           actorId: actor!.id,
           actorRoles: actor!.roles,
@@ -2414,13 +2523,38 @@ export function HubProvider({ children }: { children: ReactNode }) {
         });
         if (governanceError) { toast(governanceError, 'erro'); return false; }
         const history: MemberHistoryEvent[] = [];
-        for (const role of nextRoles.filter((r) => !target.roles.includes(r))) {
+        const beforeRole = singleRoleOf(target.roles);
+        const nextRole = singleRoleOf(nextRoles);
+        if (beforeRole !== nextRole || target.roles.length > 1) {
           history.push(memberHistoryRecord(
-            target.id, 'cargo', `Cargo atribuído: ${roleLabel(role)}.`, actor!.id));
+            target.id, 'cargo',
+            `Cargo alterado: de ${beforeRole ? roleLabel(beforeRole) : 'sem cargo'} `
+            + `para ${nextRole ? roleLabel(nextRole) : 'sem cargo'}.`,
+            actor!.id));
         }
-        for (const role of target.roles.filter((r) => !nextRoles.includes(r))) {
+        const requestedNucleoId = request.requested_nucleo_id ?? null;
+        if (requestedNucleoId) {
+          const nucleoName = hierarchyRef.current.gestaoNucleos
+            .find((n) => n.id === requestedNucleoId)?.name
+            ?? requestedNucleoId;
           history.push(memberHistoryRecord(
-            target.id, 'cargo', `Cargo removido: ${roleLabel(role)}.`, actor!.id));
+            target.id, 'subsistema',
+            `Núcleo principal de Gestão: ${nucleoName}.`, actor!.id));
+          const links = hierarchyRef.current.nucleoMembers;
+          const hasLink = links.some((link) => link.user_id === target.id
+            && link.nucleo_id === requestedNucleoId);
+          applyHierarchy({
+            ...hierarchyRef.current,
+            nucleoMembers: [
+              ...links.map((link) => (link.user_id === target.id
+                ? { ...link, is_primary: link.nucleo_id === requestedNucleoId }
+                : link)),
+              ...(hasLink ? [] : [{
+                user_id: target.id, nucleo_id: requestedNucleoId,
+                is_primary: true, is_leader: false,
+              }]),
+            ],
+          });
         }
         applyData({
           ...dataRef.current,
@@ -2428,12 +2562,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
             ? {
               ...m, roles: nextRoles, subsystem_ids: nextSubsystems,
               primary_subsystem_id: nextPrimary ?? undefined,
+              primary_nucleo_id: requestedNucleoId
+                ?? m.primary_nucleo_id,
+              nucleo_ids: [...new Set([
+                ...(m.nucleo_ids ?? []),
+                ...(requestedNucleoId ? [requestedNucleoId] : []),
+              ])],
               updated_at: new Date().toISOString(),
             }
             : m)),
           member_history: [...history, ...dataRef.current.member_history],
         });
-        if (nextRoles.includes('trainee')
+        if (nextRole === 'trainee'
           && hierarchyRef.current.systemAdminIds.includes(target.id)) {
           applyHierarchy({
             ...hierarchyRef.current,
@@ -2884,6 +3024,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const approveRegistration = useCallback(async (
     userId: string, roleSlug: RoleSlug, subsystemId?: string | null,
+    nucleoId?: string | null,
   ): Promise<boolean> => {
     if (mode !== 'supabase') {
       toast('Demo: aprovação exige Supabase conectado.', 'erro');
@@ -2900,13 +3041,30 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast(grantRefusalMessage(roleSlug), 'erro');
       return false;
     }
+    const nucleoError = validateGestaoNucleoSelection({
+      role: roleSlug,
+      subsystemIds: subsystemId ? [subsystemId] : [],
+      subsystems: dataRef.current.subsystems,
+      nucleoId: nucleoId ?? null,
+      nucleos: hierarchyRef.current.gestaoNucleos.length
+        ? hierarchyRef.current.gestaoNucleos : undefined,
+    });
+    if (nucleoError) { toast(nucleoError, 'erro'); return false; }
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return false;
+    // Contrato 0038: p_nucleo_id opcional no fim, null sem seleção.
     const { error } = await supabase.rpc('approve_registration', {
       p_user_id: userId, p_role_slug: normalizeRoleSlug(roleSlug),
       p_subsystem_id: subsystemId ?? null,
+      p_nucleo_id: nucleoId ?? null,
     });
-    if (error) { toast(`Erro ao aprovar: ${error.message}`, 'erro'); return false; }
+    if (error) {
+      toast(isMissingNucleoRpc(error)
+        ? MISSING_0038_MESSAGE
+        : `Erro ao aprovar: ${friendlyMemberSaveError(error.message)}`,
+      'erro');
+      return false;
+    }
     toast('Cadastro aprovado: perfil criado.');
     await loadSupabase();
     return true;

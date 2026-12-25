@@ -23,7 +23,8 @@ import {
 } from '@/lib/members';
 import {
   canHierarquia as can, effectiveMemberPermissions as memberPermissions,
-  isPilot, isSystemAdmin, memberRoleSummary, nucleosOfMember,
+  gestaoNucleoPendency, hasAccumulatedRoles, isPilot, isSystemAdmin,
+  memberRoleSummary, nucleosOfMember, singleRoleOf,
 } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import {
@@ -61,7 +62,8 @@ const TABS: { slug: ProfileTab; label: string }[] = [
 // (Documentos, Saúde), nunca pelo valor nem pelo campo detalhado.
 const ESSENTIAL_PENDING = [
   'Curso', 'Telefone de contato', 'Documentos', 'Saúde',
-  'Contato de emergência', 'Cargo', 'Subsistema', 'Ingresso na equipe',
+  'Contato de emergência', 'Cargo', 'Cargo único',
+  'Núcleo principal de Gestão', 'Subsistema', 'Ingresso na equipe',
 ] as const;
 
 type EssentialPending = (typeof ESSENTIAL_PENDING)[number];
@@ -78,6 +80,8 @@ function pendingLabel(field: string): EssentialPending | null {
     || /\b(cpf|rg)\b/.test(key)) return 'Documentos';
   if (/saude|sangue|alergia/.test(key)) return 'Saúde';
   if (key.includes('emergencia')) return 'Contato de emergência';
+  if (key.includes('nucleo')) return 'Núcleo principal de Gestão';
+  if (key.includes('cargo unico')) return 'Cargo único';
   if (key.includes('cargo')) return 'Cargo';
   if (key.includes('subsistema')) return 'Subsistema';
   if (key.includes('ingresso')) return 'Ingresso na equipe';
@@ -176,7 +180,7 @@ export function MembroPerfilModule({ id, voltar }: {
   const isSelf = currentUser?.id === id;
   const canManage = can(currentUser, 'members.manage');
   const gerenteDoSubsistema = Boolean(member && !isSelf
-    && currentUser?.roles.includes('gerente')
+    && singleRoleOf(currentUser) === 'gerente' && currentUser
     && member.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
   const canEditFicha = canManage || isSelf || gerenteDoSubsistema;
   const perms = memberPermissions(currentUser);
@@ -307,6 +311,12 @@ export function MembroPerfilModule({ id, voltar }: {
     const allergyOk = Boolean(health?.allergy_status)
       && health?.allergy_status !== 'prefere_nao_informar';
     if (!bloodOk || !allergyOk) essentialPendingSet.add('Saúde');
+  }
+  if (hasAccumulatedRoles(member.roles)) {
+    essentialPendingSet.add('Cargo único');
+  }
+  if (gestaoNucleoPendency(member, data.subsystems, nucleoMembers)) {
+    essentialPendingSet.add('Núcleo principal de Gestão');
   }
   const essentialPending = ESSENTIAL_PENDING
     .filter((field) => essentialPendingSet.has(field));
@@ -487,7 +497,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 {primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Sem cargo'}
               </span>
               {isLeadership(member) && <Pill tone="yellow">liderança</Pill>}
-              <MemberIdentityPills member={member} />
+              <MemberIdentityPills member={member} hideRole />
               <Pill tone={member.status === 'ativo' ? 'green' : member.status === 'pendente' ? 'yellow' : 'neutral'}>
                 {SITUATION_LABELS[member.status]}
               </Pill>
@@ -552,7 +562,7 @@ export function MembroPerfilModule({ id, voltar }: {
         </div>
       </div>
 
-      {isSelf && detail && essentialPending.length > 0 && (
+      {(isSelf || canManage) && detail && essentialPending.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm">
           <div className="min-w-0 flex-1">
             <p className="font-bold">
@@ -569,7 +579,7 @@ export function MembroPerfilModule({ id, voltar }: {
           </button>
         </div>
       )}
-      {!isSelf && canManage && detail && (
+      {!isSelf && canManage && detail && essentialPending.length === 0 && (
         <p className="mb-4 text-xs text-neutral-600 dark:text-neutral-400">
           Essencial do cadastro: {detail.percent}%
           {' · '}{COMPLETENESS_LABELS[detail.status]}.
@@ -612,7 +622,7 @@ export function MembroPerfilModule({ id, voltar }: {
             <SectionBlock title="Na equipe">
               <HierarchyNoticeBanner />
               <dl>
-                {infoRow('Cargos', member.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo')}
+                {infoRow('Cargo', primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Sem cargo')}
                 {infoRow('Função Piloto', isPilot(member)
                   ? 'Sim, somada ao cargo'
                   : 'Não')}

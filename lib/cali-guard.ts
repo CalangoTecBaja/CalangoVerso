@@ -11,7 +11,7 @@
 // scripts/test-performance.mjs confere a equivalência caso a caso —
 // se uma mudar sem a outra, o teste quebra.
 
-import { memberPermissions } from './permissions';
+import { memberPermissions, singleRoleSlug } from './permissions';
 import type { AiMemory, Member } from './types';
 
 export function canApproveAiMemory(
@@ -25,7 +25,7 @@ export function canApproveAiMemory(
   // H1+H2: memória institucional só a Capitania aprova (Vice e selo
   // técnico não aprovam), espelho do guard_ai_memory da 0033.
   if (memory.scope === 'institucional') {
-    return member.roles.includes('capitania');
+    return singleRoleSlug(member.roles) === 'capitania';
   }
   return true;
 }

@@ -29,7 +29,9 @@
 // quebrar se a frente do banco escolher um sinônimo, mas o contrato
 // acima é o que esta frente pede.
 
-import { isCommand, isGestaoSubsystem, normalizedRoles } from './hierarquia';
+import {
+  isCommand, isGestaoSubsystem, normalizedRoles, singleRoleOf,
+} from './hierarquia';
 import type { GestaoNucleo, NucleoMember, Subsystem } from './types';
 
 export type ScopeArea =
@@ -262,7 +264,8 @@ export function actorScopeLabel(
   ctx: ScopeContext = {},
 ): string {
   if (!actor) return 'sem sessão';
-  const roles = normalizedRoles(actor);
+  const single = singleRoleOf(actor);
+  const roles: string[] = single ? [single] : normalizedRoles(actor);
   if (isCommand(actor)) return 'equipe toda';
   const names = (actor.subsystem_ids ?? [])
     .map((id) => subsystemName(id, ctx))
@@ -312,7 +315,8 @@ export function evaluateScope(
   if (!actor || (actor.status && actor.status !== 'ativo')) {
     return done(false, 'fora_de_escopo');
   }
-  const roles = normalizedRoles(actor);
+  const single = singleRoleOf(actor);
+  const roles: string[] = single ? [single] : normalizedRoles(actor);
   const action = target.action ?? 'editar';
   const ownSubsystems = new Set(actor.subsystem_ids ?? []);
   const gestaoId = gestaoSubsystemId(ctx);

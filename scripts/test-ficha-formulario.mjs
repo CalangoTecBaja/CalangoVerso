@@ -16,7 +16,9 @@ const tmp = mkdtempSync(join(tmpdir(), 'ficha-formulario-test-'));
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
-    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'")
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replaceAll("from './permissions'", "from './permissions.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -27,6 +29,8 @@ async function loadTs(relPath, outName) {
 
 await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
+await loadTs('lib/permissions.ts', 'permissions.mjs');
+await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
 const members = await loadTs('lib/members.ts', 'members.mjs');
 const {
   MEMBER_FORM_STEPS, PERSONAL_FORM_FIELDS, computeCompleteness,

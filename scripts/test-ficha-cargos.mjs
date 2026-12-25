@@ -13,7 +13,9 @@ const tmp = mkdtempSync(join(tmpdir(), 'ficha-cargos-'));
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
-    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'")
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replaceAll("from './permissions'", "from './permissions.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -22,6 +24,8 @@ async function loadTs(rel, out) {
 }
 await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
+await loadTs('lib/permissions.ts', 'permissions.mjs');
+await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
 const { diffAssignment, validateRoleAssignment, friendlyMemberSaveError } =
   await loadTs('lib/members.ts', 'members.mjs');
 
@@ -49,13 +53,13 @@ check('membro novo entra com todos os cargos como adicionados', () => {
 });
 
 const managers = ['administrador', 'capitania', 'gerente'];
-check('remover o próprio último cargo de gestão é recusado em português', () => {
+check('remover o próprio cargo de gestão é recusado em português', () => {
   const err = validateRoleAssignment({
     actorId: 'u1', memberId: 'u1',
     currentRoles: ['administrador', 'capitania'], nextRoles: ['membro'],
     managerRoles: managers,
   });
-  assert.match(err, /último cargo de gestão/);
+  assert.match(err, /próprio cargo de gestão/);
 });
 
 check('manter um cargo de gestão ao editar a própria ficha passa', () => {

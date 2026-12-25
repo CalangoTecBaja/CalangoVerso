@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import {
   NUCLEO_SCOPE_NOTICE, canManageNucleos, isCommand, isGestaoSubsystem,
   isPilot, isSystemAdmin, memberBadges, memberRoleSummary, nucleosOfMember,
+  singleRoleOf,
 } from '@/lib/hierarquia';
 import { displayName } from '@/lib/members';
 import { useHub } from '@/lib/store';
@@ -16,8 +17,12 @@ import type { Member } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
 import { CompactEmpty, Pill, SectionBlock } from './shared';
 
-/** Cargo(s), função Piloto e selo técnico em selos separados. */
-export function MemberIdentityPills({ member }: { member: Member }) {
+/** Cargo único, função Piloto e selo técnico em selos separados. */
+export function MemberIdentityPills({ member, hideRole = false }: {
+  member: Member;
+  /** Quando o cargo único já aparece em texto ao lado, só função e selo. */
+  hideRole?: boolean;
+}) {
   const { systemAdminIds } = useHub();
   const badges = memberBadges({
     ...member,
@@ -25,7 +30,7 @@ export function MemberIdentityPills({ member }: { member: Member }) {
   });
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      {badges.roles.length
+      {hideRole ? null : badges.roles.length
         ? badges.roles.map((label) => (
           <Pill key={label} tone="yellow">{label}</Pill>
         ))
@@ -69,7 +74,7 @@ export function SystemAdminPanel() {
     (m) => systemAdminIds.includes(m.id) || isSystemAdmin(m));
   const candidates = data.members.filter((m) => m.status === 'ativo'
     && m.id !== currentUser?.id
-    && !m.roles.includes('trainee')
+    && singleRoleOf(m.roles) !== 'trainee'
     && !systemAdminIds.includes(m.id)
     && !isSystemAdmin(m));
 

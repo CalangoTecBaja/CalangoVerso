@@ -4,7 +4,7 @@ import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
 import type {
   HubData, Member, Permission, Prototype, RoleSlug, Season, Task,
 } from './types';
-import { memberRoleSummary } from './hierarquia';
+import { memberRoleSummary, singleRoleOf } from './hierarquia';
 import { TASK_STATUS_LABELS } from './types';
 
 // ---------------------------------------------------------------------------
@@ -155,19 +155,12 @@ const PRESETS: Record<string, DashboardPreset> = {
   },
 };
 
-// Quem acumula cargos usa o preset do cargo de maior responsabilidade
-// institucional. Selo técnico e função piloto não são cargo e não têm
+// Preset pelo cargo único. Com cargos acumulados legados, vale o maior
+// cargo pelo rank. Selo técnico e função piloto não são cargo e não têm
 // preset próprio (H1+H2).
-const ROLE_PRIORITY: RoleSlug[] = [
-  'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
-  'orientador', 'membro', 'trainee',
-];
-
 export function presetForRoles(roles: RoleSlug[]): DashboardPreset {
-  for (const role of ROLE_PRIORITY) {
-    if (roles.includes(role)) return PRESETS[role];
-  }
-  return PRESETS.membro;
+  const role = singleRoleOf(roles);
+  return role ? PRESETS[role] : PRESETS.membro;
 }
 
 /** Widgets que a pessoa pode ver, já na ordem do preset. Sem permissão =
@@ -642,16 +635,17 @@ export function greetingContext(input: DashboardInput): GreetingContext {
     }
   };
   // Atalhos relevantes por cargo/permissão — nunca para tela restrita.
-  if (user.roles.includes('capitania') || user.roles.includes('vice-capitania')) {
+  const userRole = singleRoleOf(user.roles);
+  if (userRole === 'capitania' || userRole === 'vice-capitania') {
     add('Administração', '/administracao?aba=administracao', has('admin.access'));
     add('Financeiro', '/financeiro?aba=financeiro', has('finance.view'));
     add('Competições', '/competicoes', has('competitions.view'));
   }
-  if (user.roles.includes('gerente')) {
+  if (userRole === 'gerente') {
     add('Compras', '/financeiro?aba=compras', has('purchases.view') || has('purchases.approve'));
     add('Financeiro', '/financeiro?aba=financeiro', has('finance.view'));
   }
-  if (user.roles.includes('lider_subsistema')) {
+  if (userRole === 'lider_subsistema') {
     add('Meu subsistema', user.primary_subsystem_id
       ? `/subsistemas/${user.primary_subsystem_id}` : '/subsistemas', has('subsystems.view'));
     add('Compras', '/financeiro?aba=compras', has('purchases.view') || has('purchases.request'));
@@ -962,8 +956,7 @@ export function radar(input: DashboardInput): Radar {
   const now = input.now ?? Date.now();
   const sections: RadarSection[] = [];
   const mySubsystemIds = new Set(user.subsystem_ids);
-  const scopedToMine = user.roles.includes('lider_subsistema')
-    && !user.roles.some((r) => ['capitania', 'vice-capitania', 'gerente'].includes(r))
+  const scopedToMine = singleRoleOf(user.roles) === 'lider_subsistema'
     && mySubsystemIds.size > 0;
 
   let subsystems: Radar['subsystems'] = [];
@@ -990,9 +983,8 @@ export function radar(input: DashboardInput): Radar {
     }));
     // Liderança/membro veem o próprio subsistema primeiro; a ordem dos
     // demais continua a cadastrada (sort_order).
-    if (mySubsystemIds.size && !user.roles.some(
-      (r) => ['capitania', 'vice-capitania', 'gerente', 'orientador'].includes(r),
-    )) {
+    if (mySubsystemIds.size && !['capitania', 'vice-capitania', 'gerente', 'orientador']
+      .includes(singleRoleOf(user.roles) ?? '')) {
       subsystems = [...subsystems].sort((a, b) => Number(b.mine) - Number(a.mine));
     }
   }

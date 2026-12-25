@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 33 arquivos: 0001–0034, **sem 0022** (número
+Editor do Supabase. São 37 arquivos: 0001–0038, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -43,6 +43,7 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0035 | `0035_cerca_escopo_base.sql` | Cerca de escrita H3: base, modo aviso ou trava, avisos e políticas de núcleo |
 | 0036 | `0036_cerca_escopo_gatilhos.sql` | Cerca de escrita H3: gatilhos por área, leitura livre e exceções declaradas |
 | 0037 | `0037_solicitacoes_cargo.sql` | Solicitações de mudança de cargo: administrador edita o próprio cargo e outros direto; quem não tem autoridade direta solicita e aguarda um administrador autorizar, com fila, notificações, auditoria e últimos protegidos |
+| 0038 | `0038_cargo_unico_nucleo_principal.sql` | Cargo único por pessoa (transição mantém o maior na hierarquia, removidos declarados em `audit_logs`/`member_history`, selo preservado, índice único em `user_roles`) e núcleo principal obrigatório para pessoa de Gestão com cargo não isento (gerente, capitania e vice isentos; pendência em `member_nucleo_pendency` sem travar acesso; `p_nucleo_id` opcional no fim de `approve_registration`, `assign_member_roles_subsystems` e `request_role_change`, guardado na solicitação e aplicado na decisão; último núcleo principal protegido) |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -65,7 +66,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0036`; a 0037 entra na declaração depois que Marcelo aplicar em
+`0037`; a 0038 entra na declaração depois que Marcelo aplicar em
 produção e confirmar.
 
 ## Regra de ordem SQL × deploy

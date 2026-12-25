@@ -19,7 +19,7 @@ import {
 import { grantableRoles, validateMemberArchive } from '@/lib/members';
 import {
   canHierarquia as can, canOpenAdministracao, isSystemAdmin,
-  memberRoleSummary,
+  memberRoleSummary, needsGestaoNucleo,
 } from '@/lib/hierarquia';
 import {
   roleChangeRequestStatusLabel, roleChangeSummary,
@@ -81,7 +81,7 @@ export function RelatoriosModule() {
       // vive em Equipe › Membros › Exportar (0012).
       label: 'Membros: institucional',
       count: data.members.length,
-      run: () => downloadCsv('calangoverso-membros.csv', 'nome;status;cargos',
+      run: () => downloadCsv('calangoverso-membros.csv', 'nome;status;cargo',
         data.members.map((m) => `"${(m.display_name ?? m.full_name).replaceAll('"', '""')}";${m.status};"${memberRoleSummary(m)}"`)),
     },
     {
@@ -494,7 +494,7 @@ export function ConfiguracoesModule() {
 function RoleChangeRequestsPanel() {
   const {
     data, currentUser, roleChangeRequests, roleChangeRequestsAvailable,
-    roleChangeRequestsNotice, decideRoleChangeRequest,
+    roleChangeRequestsNotice, decideRoleChangeRequest, gestaoNucleos,
   } = useHub();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [deciding, setDeciding] = useState<string | null>(null);
@@ -547,6 +547,11 @@ function RoleChangeRequestsPanel() {
                   Pedido de {nameOf(request.requested_by)} em{' '}
                   {fmtDateTime(request.created_at)}. Subsistemas:{' '}
                   {subsystemNames(request.requested_subsystem_ids)}.
+                  {request.requested_nucleo_id
+                    ? ` Núcleo principal de Gestão: ${gestaoNucleos.find(
+                      (n) => n.id === request.requested_nucleo_id)?.name
+                      ?? request.requested_nucleo_id}.`
+                    : ''}
                 </p>
                 <p className="mt-1 break-words leading-relaxed">
                   Justificativa: {request.justification}
@@ -627,7 +632,7 @@ export function AdministracaoModule() {
   } = useHub();
   const approvalRoles = grantableRoles(
     currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
-  const [approval, setApproval] = useState<Record<string, { role: RoleSlug; subsystemId: string }>>({});
+  const [approval, setApproval] = useState<Record<string, { role: RoleSlug; subsystemId: string; nucleoId: string }>>({});
   const [deciding, setDeciding] = useState<string | null>(null);
   const [seasonName, setSeasonName] = useState('');
   // Aba do comando ou do selo, com seções separadas: aprovação e
@@ -740,8 +745,8 @@ export function AdministracaoModule() {
           id="cadastros-pendentes"
           title={`Cadastros pendentes (${pending.length})`}
           subtitle={mode === 'supabase'
-            ? 'Perfil só após aprovação, com cargo e subsistema. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
-            : 'Perfil só após aprovação, com cargo e subsistema.'}
+            ? 'Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
+            : 'Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido.'}
           className={pending.length ? 'border-calango/60' : ''}
         >
           {pending.length === 0 ? (
@@ -749,7 +754,12 @@ export function AdministracaoModule() {
           ) : (
             <ul className="grid items-start gap-3 text-sm xl:grid-cols-2">
               {pending.map((m) => {
-                const choice = approval[m.id] ?? { role: 'trainee' as RoleSlug, subsystemId: '' };
+                const choice = approval[m.id]
+                  ?? { role: 'trainee' as RoleSlug, subsystemId: '', nucleoId: '' };
+                const needsNucleo = needsGestaoNucleo(
+                  choice.role,
+                  choice.subsystemId ? [choice.subsystemId] : [],
+                  data.subsystems);
                 return (
                   <li key={m.id} className="min-w-0 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
                     <p className="break-words leading-snug"><strong>{m.full_name || 'Sem nome'}</strong>{' '}
@@ -779,13 +789,38 @@ export function AdministracaoModule() {
                           ))}
                         </select>
                       </Field>
+                      {needsNucleo && (
+                        <Field label="Núcleo principal de Gestão *">
+                          <select className={inputCls} value={choice.nucleoId}
+                            onChange={(e) => setApproval({ ...approval, [m.id]: { ...choice, nucleoId: e.target.value } })}>
+                            <option value="">Selecione um dos seis núcleos</option>
+                            {gestaoNucleos
+                              .filter((nucleo) => nucleo.is_active !== false)
+                              .map((nucleo) => (
+                                <option key={nucleo.id} value={nucleo.id}>
+                                  {nucleo.name}
+                                </option>
+                              ))}
+                          </select>
+                          <span className="mt-1 block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            Obrigatório para quem entra em Gestão sem ser
+                            Gerente, Capitania ou Vice-capitania.
+                            {gestaoNucleos.length === 0
+                              ? ' Os seis núcleos ainda não estão disponíveis neste ambiente: falta aplicar as migrations da hierarquia e a 0038.'
+                              : ''}
+                          </span>
+                        </Field>
+                      )}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <button type="button" className={btnPrimary} disabled={deciding === m.id}
+                      <button type="button" className={btnPrimary}
+                        disabled={deciding === m.id
+                          || (needsNucleo && !choice.nucleoId)}
                         onClick={async () => {
                           setDeciding(m.id);
                           const approved = await approveRegistration(
                             m.id, choice.role, choice.subsystemId || null,
+                            needsNucleo ? choice.nucleoId : null,
                           );
                           if (approved && can(currentUser, 'announcements.manage')) {
                             const notified = await addRecord('notifications', {

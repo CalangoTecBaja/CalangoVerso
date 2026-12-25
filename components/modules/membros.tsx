@@ -52,9 +52,11 @@ import {
 } from '@/lib/members';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
-  canHierarquia as can, canManageNucleos,
+  canHierarquia as can, canManageNucleos, gestaoNucleoPendency,
   effectiveMemberPermissions as memberPermissions, grantRefusalMessage,
-  isPilot, isSystemAdmin, memberRoleSummary, nucleosOfMember,
+  hasAccumulatedRoles, isPilot, isSystemAdmin, memberRoleSummary,
+  needsGestaoNucleo, nucleosOfMember, singleRoleOf,
+  validateGestaoNucleoSelection,
 } from '@/lib/hierarquia';
 import {
   canRequestRoleChange, hasDirectRoleAuthority, isActiveSystemAdmin,
@@ -89,7 +91,7 @@ import { seasonLabel, sortSeasons } from '@/lib/seasons';
 // ---------------------------------------------------------------------------
 
 export function useMemberDerived() {
-  const { data, mode, currentUser } = useHub();
+  const { data, mode, currentUser, nucleoMembers } = useHub();
   return useMemo(() => {
     const personalBy = new Map(data.member_personal_data.map((x) => [x.member_id, x]));
     const healthBy = new Map(data.member_health_data.map((x) => [x.member_id, x]));
@@ -105,11 +107,30 @@ export function useMemberDerived() {
       if (mode === 'supabase' && completenessBy.has(m.id)
         && currentUser?.id !== m.id) {
         const row = completenessBy.get(m.id)!;
-        return { ...row, pending_fields: [] };
+        // A view do banco ainda não conhece cargo único nem núcleo
+        // principal: as duas pendências institucionais entram aqui,
+        // sem dado sensível, e completo vira parcial enquanto existirem.
+        const pendingFields = [
+          ...(hasAccumulatedRoles(m.roles)
+            ? ['Cargo único (há cargos acumulados)'] : []),
+          ...(gestaoNucleoPendency(m, data.subsystems, nucleoMembers)
+            ? ['Núcleo principal de Gestão'] : []),
+        ];
+        return {
+          ...row,
+          status: pendingFields.length && row.status === 'completo'
+            ? 'parcial' as const : row.status,
+          missing_categories: pendingFields.length
+            ? [...new Set([...row.missing_categories, 'dados da equipe'])]
+            : row.missing_categories,
+          pending_fields: pendingFields,
+        };
       }
       return computeCompleteness(
         m, personalBy.get(m.id), healthBy.get(m.id),
         emergencyBy.get(m.id)?.length ?? 0,
+        Date.now(),
+        { subsystems: data.subsystems, nucleoMembers },
       );
     };
     return {
@@ -118,7 +139,7 @@ export function useMemberDerived() {
       emergencyOf: (m: Member) => emergencyBy.get(m.id) ?? [],
       detailOf,
     };
-  }, [data, mode, currentUser]);
+  }, [data, mode, currentUser, nucleoMembers]);
 }
 
 export function MemberAvatar({ member, size = 44, variant = 'circle' }: {
@@ -252,7 +273,7 @@ export function usePrivacyPolicy() {
 export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
   const { data, mode, currentUser } = useHub();
   const { policy, loadError, save } = usePrivacyPolicy();
-  const isCapitania = Boolean(currentUser?.roles.includes('capitania'));
+  const isCapitania = singleRoleOf(currentUser) === 'capitania';
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<MemberPrivacyPolicy>(policy);
   const [saving, setSaving] = useState(false);
@@ -362,7 +383,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
   const actor = {
     id: currentUser?.id,
     canManage,
-    isCapitania: Boolean(currentUser?.roles.includes('capitania')),
+    isCapitania: singleRoleOf(currentUser) === 'capitania',
   };
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [deciding, setDeciding] = useState<{
@@ -657,7 +678,8 @@ export function MembrosModule() {
   // Gerente edita a ficha institucional do subsistema dele, sem
   // aprovar cadastro nem conceder cargo além de Líder.
   const canEditFicha = (m: Member) => canManage || currentUser?.id === m.id
-    || Boolean(currentUser?.roles.includes('gerente')
+    || Boolean(singleRoleOf(currentUser) === 'gerente'
+      && currentUser
       && m.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
   const canEmergency = can(currentUser, 'members.view_health_data')
     && can(currentUser, 'members.view_emergency_contacts');
@@ -1129,7 +1151,7 @@ export function MembrosModule() {
                       {m.subsystem_ids.length > 1 && (
                         <Pill>+{m.subsystem_ids.length - 1} {m.subsystem_ids.length - 1 === 1 ? 'subsistema' : 'subsistemas'}</Pill>
                       )}
-                      <MemberIdentityPills member={m} />
+                      <MemberIdentityPills member={m} hideRole />
                       {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).map((row) => (
                         <Pill key={row.nucleo.id}>
                           {row.nucleo.name}
@@ -1138,6 +1160,11 @@ export function MembrosModule() {
                         </Pill>
                       ))}
                     </div>
+                    {gestaoNucleoPendency(m, data.subsystems, nucleoMembers) && (
+                      <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                        Pendência: núcleo principal de Gestão não selecionado.
+                      </p>
+                    )}
                     <p className="mt-2.5 text-xs text-neutral-600 dark:text-neutral-400">
                       Ingresso: {entryLabel(m, data.seasons)}
                       {m.course ? ` · ${m.course}` : ''}
@@ -1252,6 +1279,12 @@ export function MembrosModule() {
                                 {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)
                                   .map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`)
                                   .join(', ')}
+                              </span>
+                            )}
+                            {gestaoNucleoPendency(
+                              m, data.subsystems, nucleoMembers) && (
+                              <span className="mt-1 block text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                Pendência: núcleo principal de Gestão não selecionado.
                               </span>
                             )}
                           </span>
@@ -1531,7 +1564,7 @@ const EMPTY_FORM: MemberFormValues = {
   birth_date: '',
   blood_type: '', allergy_status: '', allergy_description: '',
   emergency_name: '', emergency_phone: '', emergency_relationship: '',
-  roles: [], subsystem_ids: [], primary_subsystem_id: '',
+  roles: [], subsystem_ids: [], primary_subsystem_id: '', primary_nucleo_id: '',
   entry_date: '', entry_season_id: '', situation: 'ativo', course: '', skills: '',
 };
 
@@ -1652,7 +1685,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   // conceder ou remover Líder; subsistema, situação e ingresso seguem
   // travados para ele.
   const gerenteDoSubsistema = Boolean(member && !isSelf
-    && currentUser?.roles.includes('gerente')
+    && singleRoleOf(currentUser) === 'gerente' && currentUser
     && member.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
   // Administrador ativo (selo, 0037) edita o próprio cargo e outros
   // diretamente. Quem não é administrador e não tem autoridade direta
@@ -1720,9 +1753,18 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         emergency_name: emergency?.name ?? '',
         emergency_phone: emergency?.phone ? phoneInputMask(emergency.phone) : '',
         emergency_relationship: emergency?.relationship ?? '',
+        // Retrato gravado: cargos como estão no banco, inclusive
+        // acumulados legados. A tela abre com o maior cargo só e a
+        // diferença conta como edição da etapa Equipe para corrigir
+        // ao salvar, sem somar cargos na exibição.
         roles: member.roles,
         subsystem_ids: member.subsystem_ids,
         primary_subsystem_id: member.primary_subsystem_id ?? member.subsystem_ids[0] ?? '',
+        primary_nucleo_id: member.primary_nucleo_id
+          ?? nucleoMembers.find(
+            (link) => link.user_id === member.id && link.is_primary,
+          )?.nucleo_id
+          ?? '',
         entry_date: member.entry_date ?? '',
         entry_season_id: member.entry_season_id ?? '',
         situation: member.status,
@@ -1764,7 +1806,10 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const startStep = Math.min(Math.max(initialStep ?? 0, 0), FORM_STEPS.length - 1);
   const [step, setStep] = useState(startStep);
   const [visited, setVisited] = useState<Set<number>>(() => new Set([startStep]));
-  const [values, setValues] = useState<MemberFormValues>(initial.values);
+  const [values, setValues] = useState<MemberFormValues>(() => {
+    const single = singleRoleOf(initial.values.roles);
+    return { ...initial.values, roles: single ? [single] : [] };
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1934,7 +1979,22 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         e.primary_subsystem_id = 'O subsistema principal precisa estar entre os selecionados.';
       }
       if (values.situation === 'ativo' && values.roles.length === 0) {
-        e.roles = 'Membro ativo precisa de ao menos um cargo.';
+        e.roles = 'Membro ativo precisa de um cargo. Selecione o cargo.';
+      }
+      if (values.roles.length > 1) {
+        e.roles = 'Cada pessoa tem apenas um cargo. Selecione um cargo só.';
+      }
+      const nucleoError = validateGestaoNucleoSelection({
+        role: values.roles[0] ?? null,
+        subsystemIds: values.subsystem_ids,
+        subsystems: data.subsystems,
+        nucleoId: values.primary_nucleo_id || null,
+        nucleos: gestaoNucleos.length ? gestaoNucleos : undefined,
+      });
+      if (nucleoError) {
+        e.primary_nucleo_id = gestaoNucleos.length
+          ? nucleoError
+          : 'Núcleo principal de Gestão obrigatório, mas os seis núcleos ainda não estão disponíveis neste ambiente. Falta aplicar as migrations da hierarquia e a 0038. Nada foi fingido.';
       }
       if (roleChangeMode() === 'solicitacao'
         && !roleJustification.trim()) {
@@ -2142,7 +2202,9 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       || !diffAssignment(
         persistedRef.current.subsystem_ids, values.subsystem_ids).unchanged
       || (effectivePrimary || null)
-        !== (persistedRef.current.primary_subsystem_id || null);
+        !== (persistedRef.current.primary_subsystem_id || null)
+      || (values.primary_nucleo_id || null)
+        !== (persistedRef.current.primary_nucleo_id || null);
     if (!changed) return null;
     if (actorIsAdmin) return 'direto';
     if (!isSelf && hasDirectRoleAuthority(
@@ -2208,7 +2270,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   };
 
   const saveTeam = async (id: string): Promise<BlockOutcome> => {
-    const label = 'equipe (cargos, subsistema e ingresso)';
+    const label = 'equipe (cargo, subsistema, núcleo e ingresso)';
     const changed = changedFormFields(
       persistedRef.current, values, TEAM_FORM_FIELDS);
     if (!canTeamStep || changed.length === 0) return skipped(label);
@@ -2225,7 +2287,9 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       || !diffAssignment(
         persistedRef.current.subsystem_ids, values.subsystem_ids).unchanged
       || (effectivePrimary || null)
-        !== (persistedRef.current.primary_subsystem_id || null);
+        !== (persistedRef.current.primary_subsystem_id || null)
+      || (values.primary_nucleo_id || null)
+        !== (persistedRef.current.primary_nucleo_id || null);
     const teamPatchChanged = changed.some((field) =>
       ['entry_date', 'entry_season_id', 'situation'].includes(field));
     if (roleChangeMode() === 'solicitacao') {
@@ -2240,22 +2304,27 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       }
       const requested = await requestRoleChange(
         id, values.roles, values.subsystem_ids,
-        effectivePrimary || null, roleJustification);
+        effectivePrimary || null, roleJustification,
+        values.primary_nucleo_id || null);
       if (!requested) return done('solicitação de cargo', false);
       // A tela volta ao cargo atual: o pedido está pendente, não
       // aplicado. A pendência aparece no aviso da etapa Equipe.
-      setValues((v) => ({
-        ...v,
-        roles: [...persistedRef.current.roles],
-        subsystem_ids: [...persistedRef.current.subsystem_ids],
-        primary_subsystem_id: persistedRef.current.primary_subsystem_id,
-      }));
+      setValues((v) => {
+        const single = singleRoleOf(persistedRef.current.roles);
+        return {
+          ...v,
+          roles: single ? [single] : [],
+          subsystem_ids: [...persistedRef.current.subsystem_ids],
+          primary_subsystem_id: persistedRef.current.primary_subsystem_id,
+          primary_nucleo_id: persistedRef.current.primary_nucleo_id ?? '',
+        };
+      });
       setRoleJustification('');
       return done('solicitação de cargo enviada', true);
     }
     const writeRoles = async () => !rolesChanged || assignRoles(
       id, values.roles, values.subsystem_ids,
-      effectivePrimary || null);
+      effectivePrimary || null, values.primary_nucleo_id || null);
     // Cast mínimo igual ao institucional: entry_date/entry_season_id
     // anuláveis no banco, string opcional em types.ts.
     const writeTeamPatch = async () => !teamPatchChanged
@@ -2413,12 +2482,25 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
           roles: values.roles,
           subsystem_ids: values.subsystem_ids,
           primary_subsystem_id: values.primary_subsystem_id || undefined,
+          primary_nucleo_id: values.primary_nucleo_id || undefined,
+          nucleo_ids: values.primary_nucleo_id
+            ? [values.primary_nucleo_id] : undefined,
         });
         if (!ok) {
           setSaveError('Nada foi gravado. Confira os dados e tente de novo; o formulário continua aberto.');
           return;
         }
         createdIdRef.current = id;
+        if (values.primary_nucleo_id) {
+          const linked = await assignRoles(
+            id, values.roles, values.subsystem_ids,
+            values.primary_subsystem_id || null,
+            values.primary_nucleo_id);
+          if (!linked) {
+            setSaveError('Cadastro criado, mas o núcleo principal de Gestão não foi vinculado. Confira a etapa Equipe e tente salvar de novo.');
+            return;
+          }
+        }
         saved.push('cadastro');
         markPersisted([
           ...INSTITUTIONAL_FORM_FIELDS, ...TEAM_FORM_FIELDS, 'auth_email',
@@ -2569,7 +2651,14 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       step: 4, title: 'Equipe',
       rows: [
         ...(changedSinceOpen.has('roles')
-          ? [{ label: 'Cargos', value: values.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo' }] : []),
+          ? [{ label: 'Cargo', value: values.roles[0] ? ROLE_LABELS[values.roles[0]] : 'Sem cargo' }] : []),
+        ...(changedSinceOpen.has('primary_nucleo_id')
+          ? [{
+            label: 'Núcleo principal de Gestão',
+            value: gestaoNucleos.find(
+              (n) => n.id === values.primary_nucleo_id)?.name
+              || 'Sem núcleo principal',
+          }] : []),
         ...(changedSinceOpen.has('subsystem_ids')
           || changedSinceOpen.has('primary_subsystem_id')
           ? [{
@@ -3108,39 +3197,64 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                 )}
               </div>
             )}
+            {member && hasAccumulatedRoles(member.roles) && (
+              <p role="status" className="rounded-lg border border-amber-500/60 px-3 py-2 text-sm leading-relaxed">
+                Pendência: esta pessoa tem cargos acumulados no cadastro.
+                Cada pessoa tem apenas um cargo. A tela mostra o maior
+                cargo, {memberRoleSummary(member)}, e salvar esta etapa
+                grava só esse cargo, salvo se outro for selecionado.
+              </p>
+            )}
+            {member && gestaoNucleoPendency(
+              member, data.subsystems, nucleoMembers) && (
+              <p role="status" className="rounded-lg border border-amber-500/60 px-3 py-2 text-sm leading-relaxed">
+                {gestaoNucleoPendency(member, data.subsystems, nucleoMembers)}
+              </p>
+            )}
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                Cargos *
+                Cargo *
               </legend>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cargo">
                 {(Object.keys(ROLE_LABELS) as RoleSlug[])
                   .filter((role) => grantable.includes(role)
-                    || values.roles.includes(role))
+                    || values.roles.includes(role)
+                    || (gerenteDoSubsistema
+                      && ['lider_subsistema', 'membro', 'trainee'].includes(role)))
                   .map((role) => {
-                    const checked = values.roles.includes(role);
+                    const checked = values.roles[0] === role;
+                    const currentSingle = singleRoleOf(initialValues.roles);
+                    const gerenteSwap = gerenteDoSubsistema
+                      && ((role === 'lider_subsistema'
+                        && (currentSingle === 'membro'
+                          || currentSingle === 'trainee'))
+                        || (currentSingle === 'lider_subsistema'
+                          && (role === 'membro' || role === 'trainee')));
                     const locked = !actorIsAdmin && !canRequestCargo
+                      && !gerenteSwap
                       && (!canGrantRole(currentUser?.roles ?? [], role)
-                        || (isSelf && !initialValues.roles.includes(role)));
+                        || (isSelf && currentSingle !== role));
                     return (
                       <label key={role}
                         title={locked
-                          ? (isSelf && !initialValues.roles.includes(role)
-                            ? 'Você não pode adicionar cargos a si mesmo.'
+                          ? (isSelf && currentSingle !== role
+                            ? 'Você não pode trocar o próprio cargo. Peça a Capitania ou à Vice-capitania, ou solicite a mudança.'
                             : grantRefusalMessage(role))
                           : undefined}
                         className={`rounded-full border px-3 py-1.5 text-sm ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} ${checked ? 'border-calango bg-calango/15 font-bold' : 'border-neutral-300 dark:border-carbon-700'}`}>
-                        <input type="checkbox" className="sr-only" checked={checked}
+                        <input type="radio" name="cargo" className="sr-only"
+                          checked={checked}
                           disabled={locked}
-                          onChange={() => set('roles', toggleList(values.roles, role))} />
-                        {ROLE_LABELS[role]}{locked && checked ? ' (mantido)' : ''}
+                          onChange={() => set('roles', [role])} />
+                        {ROLE_LABELS[role]}{locked && checked ? ' (atual)' : ''}
                       </label>
                     );
                   })}
               </div>
               {fieldError('roles')}
               {hint(actorIsAdmin
-                ? 'Você é administrador: a mudança de cargo, inclusive a sua, é aplicada direto e fica registrada. As proteções de último Capitania, Vice, aprovador, gestor e selo continuam valendo.'
-                : 'Pode ter vários. Quem tem autoridade direta concede na hora: Capitania concede todos, Vice até Gerente, Gerente só Líder do subsistema dele. Sem autoridade direta, inclusive no próprio cargo, a mudança vira solicitação e aguarda um administrador autorizar.')}
+                ? 'Um cargo só. Você é administrador: a mudança de cargo, inclusive a sua, é aplicada direto e fica registrada. As proteções de último Capitania, Vice, aprovador, gestor e selo continuam valendo.'
+                : 'Um cargo só. Quem tem autoridade direta concede na hora: Capitania concede todos, Vice até Gerente, Gerente troca entre Líder e Membro ou Trainee no subsistema dele. Sem autoridade direta, inclusive no próprio cargo, a mudança vira solicitação e aguarda um administrador autorizar.')}
               {roleChangeMode() === 'solicitacao' && (
                 <div className="mt-3">
                   <Field label="Justificativa da solicitação *">
@@ -3230,6 +3344,51 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                 </div>
               )}
             </fieldset>
+            {(() => {
+              const inGestao = data.subsystems.some((sub) =>
+                (sub.slug === 'gestao' || sub.name === 'Gestão')
+                && values.subsystem_ids.includes(sub.id));
+              if (!inGestao) return null;
+              const needsNucleo = needsGestaoNucleo(
+                values.roles, values.subsystem_ids, data.subsystems);
+              return (
+                <div className="sm:max-w-md">
+                  <Field label={needsNucleo
+                    ? 'Núcleo principal de Gestão *'
+                    : 'Núcleo principal de Gestão'}>
+                    <select className={inputCls}
+                      value={values.primary_nucleo_id ?? ''}
+                      disabled={!canEditTeamPatch && !canRequestCargo}
+                      onChange={(e) => set(
+                        'primary_nucleo_id', e.target.value)}>
+                      <option value="">
+                        {needsNucleo
+                          ? 'Selecione um dos seis núcleos'
+                          : 'Sem núcleo principal'}
+                      </option>
+                      {gestaoNucleos
+                        .filter((nucleo) => nucleo.is_active !== false)
+                        .map((nucleo) => (
+                          <option key={nucleo.id} value={nucleo.id}>
+                            {nucleo.name}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                  {fieldError('primary_nucleo_id')}
+                  {hint(needsNucleo
+                    ? 'Obrigatório para quem é de Gestão e não é Gerente, Capitania ou Vice-capitania. Um núcleo principal entre os seis.'
+                    : 'Gerente, Capitania e Vice-capitania são isentos do núcleo principal obrigatório. A seleção é opcional para este cargo.')}
+                  {gestaoNucleos.length === 0 && (
+                    <p role="status" className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      Os seis núcleos ainda não estão disponíveis neste
+                      ambiente. Falta aplicar as migrations da hierarquia
+                      e a 0038. Nada foi fingido.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <Field label="Situação">
@@ -3243,7 +3402,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                   </select>
                 </Field>
                 {hint({
-                  ativo: 'Com acesso, cargos valendo.',
+                  ativo: 'Com acesso, cargo valendo.',
                   pendente: 'Aguardando aprovação, ainda sem perfil.',
                   arquivado: 'Sem acesso. Histórico preservado.',
                 }[values.situation] ?? '')}
@@ -3307,7 +3466,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                 {values.display_name || values.full_name || 'Sem nome'}
               </p>
               <p className="text-neutral-600 dark:text-neutral-400">
-                {values.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo'}
+                {values.roles[0] ? ROLE_LABELS[values.roles[0]] : 'Sem cargo'}
                 {' · '}
                 {data.subsystems.find((x) => x.id === (values.subsystem_ids.length === 1
                   ? values.subsystem_ids[0] : values.primary_subsystem_id))?.name
@@ -3427,7 +3586,9 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
 // ---------------------------------------------------------------------------
 
 export function ImportMembersModal({ onClose }: { onClose: () => void }) {
-  const { data, mode, currentUser, addRecord, toast } = useHub();
+  const {
+    data, mode, currentUser, addRecord, assignRoles, gestaoNucleos, toast,
+  } = useHub();
   const perms = memberPermissions(currentUser);
   const canEditCategory = (c: 'dados_pessoais' | 'saude' | 'emergencia') =>
     perms.has({
@@ -3533,7 +3694,8 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           }
           invitedCount += 1;
           const notApplied = [
-            roles.length ? 'cargos' : null,
+            roles.length ? 'cargo' : null,
+            v.nucleo_principal ? 'núcleo principal' : null,
             subsystemIds.length ? 'subsistemas' : null,
             (v.cpf || v.rg || v.telefone || v.email_contato
               || v.data_nascimento || v.tipo_sanguineo || v.alergias_status
@@ -3544,7 +3706,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           ].filter(Boolean);
           lineNotes.push(
             `Linha ${row.line}: convite enviado para ${v.email_autenticacao.trim()}; `
-            + 'cargo e subsistema são definidos na aprovação e categorias '
+            + 'cargo, subsistema e núcleo principal são definidos na aprovação e categorias '
             + 'depois que a pessoa entrar'
             + (notApplied.length
               ? ` (${notApplied.join(', ')} da planilha não foram gravados).`
@@ -3569,6 +3731,13 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           continue;
         }
         const memberId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const nucleoId = v.nucleo_principal
+          ? gestaoNucleos.find((n) => n.name === v.nucleo_principal)?.id
+          : undefined;
+        if (v.nucleo_principal && !nucleoId) {
+          failures.push(`Linha ${row.line}: núcleo principal "${v.nucleo_principal}" não encontrado neste ambiente. Nada da linha foi criado.`);
+          continue;
+        }
         const ok = await addRecord('members', {
           id: memberId,
           full_name: v.nome_completo.trim(),
@@ -3576,6 +3745,8 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           email: v.email_autenticacao.trim().toLowerCase(),
           roles, subsystem_ids: subsystemIds,
           primary_subsystem_id: primaryId,
+          primary_nucleo_id: nucleoId,
+          nucleo_ids: nucleoId ? [nucleoId] : undefined,
           status,
           course: v.curso.trim() || undefined,
           skills: v.competencias.split('|').map((x) => x.trim()).filter(Boolean),
@@ -3585,6 +3756,14 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
         if (!ok) {
           failures.push(`Linha ${row.line}: falha ao criar o membro; nada da linha foi contado como importado.`);
           continue;
+        }
+        if (nucleoId) {
+          const linked = await assignRoles(
+            memberId, roles, subsystemIds, primaryId ?? null, nucleoId);
+          if (!linked) {
+            failures.push(`Linha ${row.line}: membro criado, mas o núcleo principal de Gestão não foi vinculado. Confira a ficha e complete manualmente; a linha não conta como importação completa.`);
+            continue;
+          }
         }
         // Categorias: cada escrita conferida. Falha aqui é linha
         // parcial declarada, nunca sucesso completo.
@@ -3645,7 +3824,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
     const skippedErr = validation.filter((r) => r.errors.length).length;
     const successPart = mode === 'supabase'
       ? `${invitedCount} ${invitedCount === 1 ? 'convite enviado' : 'convites enviados'} `
-        + '(perfil, cargo e subsistema só na aprovação)'
+        + '(perfil, cargo, subsistema e núcleo principal só na aprovação)'
       : `${created} ${created === 1 ? 'criado' : 'criados'}`;
     setResult(
       `Importação concluída: ${successPart}, `
@@ -3671,7 +3850,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
         <p className="text-neutral-600 dark:text-neutral-400">
           {mode === 'supabase'
             ? 'No Supabase a importação só envia convites: ainda não existe '
-              + 'perfil, então cargos, subsistemas e categorias da planilha '
+              + 'perfil, então cargo, subsistema, núcleo principal e categorias da planilha '
               + 'não são gravados. Cargo e subsistema são definidos na '
               + 'aprovação, em Administração; categorias, depois que a '
               + 'pessoa entrar. '

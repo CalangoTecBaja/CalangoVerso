@@ -6,11 +6,16 @@ Matriz única em `lib/permissions.ts`, semeada no banco pelas migrations
 decisão final é do servidor/banco. Se mudar a matriz, mude código e
 banco juntos.
 
-## Hierarquia (ondas H1 a H3 e solicitações de cargo, migrations 0033 a 0037)
+## Hierarquia (ondas H1 a H3, solicitações de cargo e cargo único, migrations 0033 a 0038)
 
-Cargos de hierarquia são sete, múltiplos por pessoa e múltiplos
-subsistemas por pessoa: **Capitania, Vice-capitania, Gerente, Líder**
+Cargos de hierarquia são sete, **um único cargo por pessoa** (0038,
+com índice único no banco; múltiplos subsistemas por pessoa
+continuam): **Capitania, Vice-capitania, Gerente, Líder**
 (slug `lider_subsistema` mantido), **Membro, Trainee, Orientador**.
+Na transição da 0038, quem tinha mais de um cargo mantém o maior na
+hierarquia (capitania > vice-capitania > gerente > líder >
+orientador > membro > trainee), com os removidos declarados em
+`audit_logs` e no histórico do membro, e o selo preservado.
 
 Administrador saiu de cargo e virou **selo técnico** independente
 (`system_admins`): qualquer pessoa designada, exceto trainee, pode
@@ -37,6 +42,18 @@ Uma pessoa pode estar em mais de um núcleo, com um principal; cada
 núcleo tem seu líder, sob o Gerente de Gestão. A cerca de escrita por
 subsistema e por núcleo é a onda H3 e ainda não vale: por enquanto
 vale a permissão do cargo, sem escopo.
+
+Desde a 0038, pessoa de Gestão cujo cargo não é gerente, capitania
+nem vice-capitania precisa de um **núcleo principal** ativo; os três
+cargos são isentos. Quem já estava em Gestão sem núcleo principal
+não tem o acesso travado, mas aparece como pendência na view
+`member_nucleo_pendency`, e novas gravações pelas RPCs que coloquem
+ou mantenham a pessoa em Gestão exigem o núcleo principal
+(`p_nucleo_id` opcional no fim de `approve_registration`,
+`assign_member_roles_subsystems` e `request_role_change`; na
+solicitação, o núcleo fica guardado e só é gravado na aprovação).
+Remover ou desmarcar o último núcleo principal de quem precisa dele
+é recusado; sair de Gestão ou virar cargo isento libera.
 
 São 63 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros
 na 0012, +9 do CalangoGPT (`ai.*`) na 0013 e `members.approve` na
@@ -76,7 +93,10 @@ Quem não é administrador e não tem autoridade direta H2 solicita na
 ficha e aguarda um administrador autorizar na Administração. A
 concessão direta de Capitania, Vice e Gerente continua; solicitação
 é o caminho de quem não tem autoridade direta, inclusive no próprio
-cargo de quem não é administrador.
+cargo de quem não é administrador. Com o cargo único (0038), o
+Gerente conceder Líder é a troca Membro → Líder no subsistema dele
+(remover é Líder → Membro); tirar trainee, gerente, orientador,
+capitania ou vice de alguém continua exigindo Capitania/Vice.
 
 Governança no servidor (0034): ninguém adiciona cargo a si mesmo nem
 se autoaprova; últimos protegidos são Capitania, Vice depois de

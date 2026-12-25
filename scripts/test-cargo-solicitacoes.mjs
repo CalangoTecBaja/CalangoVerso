@@ -136,35 +136,38 @@ check('capitania e vice mantêm a autoridade H2, sem autoelevação', () => {
     vice, alvo, ['membro'], ['orientador']), false);
   // Ninguém se eleva, nem a capitania.
   assert.equal(hasDirectRoleAuthority(
-    cap, cap, ['capitania'], ['capitania', 'orientador']), false);
-  // Remover cargo de si dentro da autoridade continua direto no banco.
+    cap, cap, ['capitania'], ['orientador']), false);
+  // Corrigir cargos acumulados legados para o maior continua direto.
   assert.equal(hasDirectRoleAuthority(
     vice, vice, ['vice-capitania', 'gerente'], ['vice-capitania']), true);
+  // Destino com mais de um cargo nunca é autoridade direta.
+  assert.equal(hasDirectRoleAuthority(
+    cap, alvo, ['membro'], ['membro', 'lider_subsistema']), false);
 });
 
 check('gerente só líder de outra pessoa do próprio subsistema', () => {
   assert.equal(hasDirectRoleAuthority(
-    gerente, alvo, ['membro'], ['membro', 'lider_subsistema']), true);
+    gerente, alvo, ['membro'], ['lider_subsistema']), true);
   assert.equal(hasDirectRoleAuthority(
-    gerente, alvo, ['membro', 'lider_subsistema'], ['membro']), true);
+    gerente, alvo, ['lider_subsistema'], ['membro']), true);
   assert.equal(hasDirectRoleAuthority(
     gerente, alvo, ['membro'], ['gerente']), false);
   assert.equal(hasDirectRoleAuthority(
-    gerente, gerente, ['gerente'], ['gerente', 'lider_subsistema']),
+    gerente, gerente, ['gerente'], ['lider_subsistema']),
     false);
   const alvoOutro = person({
     id: 'alvo2', roles: ['membro'], subsystem_ids: ['powertrain'],
     primary_subsystem_id: 'powertrain',
   });
   assert.equal(hasDirectRoleAuthority(
-    gerente, alvoOutro, ['membro'], ['membro', 'lider_subsistema'],
+    gerente, alvoOutro, ['membro'], ['lider_subsistema'],
     { currentSubsystemIds: ['powertrain'] }), false);
   // Gerente não mexe em subsistema nem principal nesta operação.
   assert.equal(hasDirectRoleAuthority(
-    gerente, alvo, ['membro'], ['membro', 'lider_subsistema'],
+    gerente, alvo, ['membro'], ['lider_subsistema'],
     { nextSubsystemIds: ['freios', 'powertrain'] }), false);
   assert.equal(hasDirectRoleAuthority(
-    gerente, alvo, ['membro'], ['membro', 'lider_subsistema'],
+    gerente, alvo, ['membro'], ['lider_subsistema'],
     { nextPrimarySubsystemId: null }), false);
 });
 
@@ -186,7 +189,10 @@ check('validação do pedido espelha as recusas do banco', () => {
   assert.match(validateRoleChangeRequestInput(
     { ...base, justification: '  ' }), /Justificativa obrigatória/);
   assert.match(validateRoleChangeRequestInput(
-    { ...base, requestedRoles: [] }), /ao menos um cargo/);
+    { ...base, requestedRoles: [] }), /Selecione o cargo/);
+  assert.match(validateRoleChangeRequestInput(
+    { ...base, requestedRoles: ['membro', 'gerente'] }),
+  /apenas um cargo/);
   assert.match(validateRoleChangeRequestInput(
     { ...base, requestedRoles: ['administrador'] }), /Cargo inválido/);
   assert.match(validateRoleChangeRequestInput(
@@ -216,23 +222,23 @@ check('validação do pedido espelha as recusas do banco', () => {
   }), null);
   assert.deepEqual(normalizeRequestedRoleSlugs(
     ['lider-subsistema', 'vice_capitania', 'lider']),
-    ['lider_subsistema', 'vice-capitania']);
+    ['vice-capitania']);
 });
 
-check('resumo da diferença em rótulos, na ordem da hierarquia', () => {
+check('resumo da troca de cargo único em rótulos', () => {
   const summary = roleChangeSummary(
-    ['lider_subsistema', 'membro'], ['gerente', 'membro']);
+    ['lider_subsistema', 'membro'], ['gerente']);
   assert.deepEqual(summary.added, ['Gerente']);
   assert.deepEqual(summary.removed, ['Líder']);
-  assert.deepEqual(summary.kept, ['Membro']);
-  assert.equal(summary.text, 'Adiciona Gerente; remove Líder.');
+  assert.deepEqual(summary.kept, []);
+  assert.equal(summary.text, 'De Líder para Gerente.');
   assert.equal(roleChangeSummary(['membro'], ['membro']).text,
     'Sem mudança de cargo.');
   const fromRequest = roleChangeRequestSummary({
     current_role_slugs: ['trainee'],
     requested_role_slugs: ['membro'],
   });
-  assert.equal(fromRequest.text, 'Adiciona Membro; remove Trainee.');
+  assert.equal(fromRequest.text, 'De Trainee para Membro.');
 });
 
 // --- SQL da migration 0037 ---------------------------------------------------

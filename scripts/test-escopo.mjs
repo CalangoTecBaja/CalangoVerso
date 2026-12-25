@@ -169,7 +169,7 @@ check('núcleo dono da área em registro de outro subsistema, igual ao banco', (
   // Trainee vinculado ao núcleo não escreve por núcleo; núcleo
   // inativo também não dá escrita de área.
   const traineeNucleo = person({
-    roles: ['membro', 'trainee'], subsystem_ids: ['gestao'],
+    roles: ['trainee'], subsystem_ids: ['gestao'],
     nucleo_ids: ['n-fin'],
   });
   assert.equal(ev(traineeNucleo, {

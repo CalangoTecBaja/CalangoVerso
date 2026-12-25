@@ -7,7 +7,7 @@ import {
 import { useMemo, useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { reminderDonePatch } from '@/lib/escritas-seguras';
-import { canHierarquia as can } from '@/lib/hierarquia';
+import { canHierarquia as can, singleRoleOf } from '@/lib/hierarquia';
 import {
   canAdoptRicIdea, effectiveRicStatus, RIC_BUTTONS, RIC_FLOW_STEPS, RIC_FORMS,
   RIC_ROLE_LABELS, RIC_ROLES, RIC_SEASON_LABEL, RIC_STATUS_LABELS, ricWaitingDays,
@@ -31,13 +31,13 @@ import {
 // (lembretes: calendar.manage) — a RLS das migrations 0006/0007 repete a
 // regra no banco e a adoção no Supabase vai pela RPC adopt_idea.
 
-/** Cargo do RIC sugerido a partir dos cargos da plataforma (editável). */
+/** Cargo do RIC sugerido a partir do cargo único da plataforma (editável). */
 function suggestedRicRole(member: Member | null): RicRole {
-  if (!member) return 'membro';
-  if (member.roles.includes('capitania') || member.roles.includes('vice-capitania')) return 'capitao';
-  if (member.roles.includes('gerente')) return 'gerente';
-  if (member.roles.includes('lider_subsistema')) return 'lider';
-  if (member.roles.includes('trainee')) return 'trainee';
+  const role = singleRoleOf(member);
+  if (role === 'capitania' || role === 'vice-capitania') return 'capitao';
+  if (role === 'gerente') return 'gerente';
+  if (role === 'lider_subsistema') return 'lider';
+  if (role === 'trainee') return 'trainee';
   return 'membro';
 }
 

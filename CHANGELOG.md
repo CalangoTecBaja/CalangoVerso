@@ -4,6 +4,32 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (cargo único) - Um cargo por pessoa e núcleo principal de Gestão
+
+- Cada pessoa tem apenas um cargo. A ficha troca os checkboxes por
+  seleção única, organograma, cartão, perfil, busca, saudação e
+  preset do dashboard mostram só o maior cargo, com selo de
+  Administrador e função Piloto somados como selo e função. Na
+  transição, cargos acumulados legados não somam permissões: vale só
+  o maior cargo pelo rank, com pendência declarada até salvar a
+  etapa Equipe.
+- Pessoa do subsistema Gestão que não é Gerente, Capitania ou
+  Vice-capitania precisa selecionar um núcleo principal entre os
+  seis, na ficha, na solicitação de cargo e na aprovação de cadastro.
+  Gerente, Capitania e Vice-capitania são isentos. Quem já está em
+  Gestão sem núcleo principal fica com pendência declarada na ficha,
+  no perfil e na completude, sem travar o acesso inteiro; ao salvar
+  a etapa Equipe, a seleção passa a ser exigida.
+- Interface pronta para a migration 0038 da frente de banco: o store
+  envia `p_nucleo_id` no fim de `approve_registration`,
+  `assign_member_roles_subsystems` e `request_role_change`. Sem a
+  0038 neste ambiente, a alteração é recusada com declaração e nada
+  é gravado, sem fingir sucesso.
+- CSV de importação recusa a linha com mais de um cargo, declarando
+  o motivo, e ganha a coluna `nucleo_principal` com o nome exato de
+  um dos seis núcleos, obrigatória para Gestão não isenta. Demo com
+  um cargo por pessoa e núcleo principal nas pessoas de Gestão.
+
 ## 2026-12-25 (ficha e cargo) - Navegação livre nas etapas e solicitação de cargo
 
 - Ficha de membro: qualquer etapa clicável direto, sem passar por

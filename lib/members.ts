@@ -12,6 +12,9 @@
 
 import { validateBirthDate } from './birthdays';
 import {
+  GESTAO_NUCLEO_NAMES, gestaoNucleoPendency, needsGestaoNucleo,
+} from './hierarquia';
+import {
   ROLE_LABELS,
   type AllergyStatus, type BloodType, type CompletenessStatus,
   type IdentityModel, type Member,
@@ -182,8 +185,9 @@ export function primaryRole(member: Member): RoleSlug | null {
 }
 
 export function isLeadership(member: Member): boolean {
-  return member.roles.some((r) =>
-    ['capitania', 'vice-capitania', 'gerente', 'lider_subsistema'].includes(r));
+  const role = primaryRole(member);
+  return role !== null
+    && ['capitania', 'vice-capitania', 'gerente', 'lider_subsistema'].includes(role);
 }
 
 export const SITUATION_LABELS: Record<Member['status'], string> = {
@@ -562,6 +566,10 @@ export function computeCompleteness(
   health: MemberHealthData | undefined,
   emergencyCount: number,
   now: number = Date.now(),
+  context: {
+    subsystems?: Subsystem[];
+    nucleoMembers?: NucleoMember[];
+  } = {},
 ): CompletenessDetail {
   const items: { done: boolean; field: string; category: string }[] = [
     { done: Boolean(personal?.phone), field: 'Telefone de contato', category: 'contato' },
@@ -575,6 +583,28 @@ export function computeCompleteness(
     { done: isMemberCourse(member.course), field: 'Curso', category: 'dados da equipe' },
     { done: documentsComplete(personal), field: 'Documentos obrigatórios', category: 'documentos' },
     { done: healthAnswered(health), field: 'Saúde emergencial', category: 'saúde' },
+    // Cargo único: cargos acumulados legados são pendência declarada,
+    // corrigida ao salvar a etapa Equipe com um cargo só.
+    ...(member.roles.length > 1
+      ? [{
+        done: false,
+        field: 'Cargo único (há cargos acumulados)',
+        category: 'dados da equipe',
+      }]
+      : []),
+    // Núcleo principal de Gestão: só entra na conta de quem precisa
+    // dele (Gestão sem ser Gerente, Capitania ou Vice-capitania) e só
+    // quando quem chama informa os subsistemas. Sem contexto, nada é
+    // fingido: a pendência aparece onde o contexto existe.
+    ...(context.subsystems
+      && needsGestaoNucleo(member.roles, member.subsystem_ids, context.subsystems)
+      ? [{
+        done: !gestaoNucleoPendency(
+          member, context.subsystems, context.nucleoMembers),
+        field: 'Núcleo principal de Gestão',
+        category: 'dados da equipe',
+      }]
+      : []),
   ];
   const done = items.filter((i) => i.done).length;
   const percent = Math.round((done / items.length) * 100);
@@ -632,7 +662,7 @@ export function directorySearchText(
   const parts = [
     member.full_name,
     member.display_name ?? '',
-    ...member.roles.map((r) => ROLE_LABELS[r]),
+    primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : '',
     member.is_pilot ? 'piloto função' : '',
     member.is_system_admin ? 'administrador selo técnico' : '',
     ...member.subsystem_ids.map(
@@ -656,13 +686,13 @@ export function filterMembers(
   const q = filters.query.trim().toLowerCase();
   return members.filter((m) => {
     if (filters.subsystemId && !m.subsystem_ids.includes(filters.subsystemId)) return false;
-    if (filters.role && !m.roles.includes(filters.role as RoleSlug)) return false;
+    if (filters.role && primaryRole(m) !== filters.role) return false;
     if (filters.situation && m.status !== filters.situation) return false;
     if (filters.entrySeasonId && m.entry_season_id !== filters.entrySeasonId) return false;
     if (filters.leadership === 'liderancas' && !isLeadership(m)) return false;
     if (filters.leadership === 'sem_lideranca' && isLeadership(m)) return false;
-    if (filters.trainee === 'trainees' && !m.roles.includes('trainee')) return false;
-    if (filters.trainee === 'sem_trainees' && m.roles.includes('trainee')) return false;
+    if (filters.trainee === 'trainees' && primaryRole(m) !== 'trainee') return false;
+    if (filters.trainee === 'sem_trainees' && primaryRole(m) === 'trainee') return false;
     if (filters.completeness && ctx.completenessOf(m) !== filters.completeness) return false;
     if (q && !directorySearchText(m, ctx.subsystems, ctx.canSeeEmail(m)).includes(q)) {
       return false;
@@ -708,7 +738,7 @@ export function memberStats(members: Member[], subsystems: Subsystem[]) {
     total: members.length,
     ativos: members.filter((m) => m.status === 'ativo').length,
     inativos: members.filter((m) => m.status === 'arquivado').length,
-    trainees: members.filter((m) => m.roles.includes('trainee') && m.status === 'ativo').length,
+    trainees: members.filter((m) => primaryRole(m) === 'trainee' && m.status === 'ativo').length,
     liderancas: members.filter((m) => isLeadership(m) && m.status === 'ativo').length,
     subsistemas: subsystems.filter((s) => s.is_active).length,
     pendentes: members.filter((m) => m.status === 'pendente').length,
@@ -759,14 +789,13 @@ export function buildOrgChart(
     displayName(a).localeCompare(displayName(b), 'pt-BR');
 
   const capitania = active.filter(
-    (m) => m.roles.includes('capitania')).sort(byName);
+    (m) => primaryRole(m) === 'capitania').sort(byName);
   const viceCapitania = active.filter(
-    (m) => m.roles.includes('vice-capitania')
-      && !m.roles.includes('capitania')).sort(byName);
+    (m) => primaryRole(m) === 'vice-capitania').sort(byName);
   const gerentes = active.filter(
-    (m) => m.roles.includes('gerente')
-      && !m.roles.includes('capitania') && !m.roles.includes('vice-capitania')).sort(byName);
-  const orientadores = active.filter((m) => m.roles.includes('orientador')).sort(byName);
+    (m) => primaryRole(m) === 'gerente').sort(byName);
+  const orientadores = active.filter(
+    (m) => primaryRole(m) === 'orientador').sort(byName);
 
   const subsystemNodes: OrgNode[] = [...subsystems]
     .filter((s) => s.is_active)
@@ -774,7 +803,7 @@ export function buildOrgChart(
     .map((sub) => {
       const inSub = active.filter((m) => m.subsystem_ids.includes(sub.id));
       const leader = inSub.find((m) => m.id === sub.leader_id)
-        ?? inSub.find((m) => m.roles.includes('lider_subsistema'));
+        ?? inSub.find((m) => primaryRole(m) === 'lider_subsistema');
       const rest = inSub.filter((m) => m.id !== leader?.id).sort(byName);
       const isGestao = sub.slug === 'gestao' || sub.name === 'Gestão';
       // Gestão expandida: gerente de Gestão comanda os seis núcleos e
@@ -808,6 +837,7 @@ export function buildOrgChart(
                   link.is_leader ? 'Liderança do núcleo' : '',
                   primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Sem cargo',
                   member.is_pilot ? 'Piloto' : '',
+                  member.is_system_admin ? 'Administrador (selo técnico)' : '',
                   link.is_primary ? 'núcleo principal' : '',
                 ].filter(Boolean).join(' · '),
               })),
@@ -828,7 +858,16 @@ export function buildOrgChart(
         count: inSub.length,
         children: [
           ...(leader
-            ? [{ ...memberNode(leader, sub.id), roleLabel: `Líder${leader.primary_subsystem_id === sub.id ? ' · principal' : ''}` }]
+            ? [{
+              ...memberNode(leader, sub.id),
+              roleLabel: [
+                primaryRole(leader) ? ROLE_LABELS[primaryRole(leader)!] : 'Sem cargo',
+                leader.is_pilot ? 'Piloto' : '',
+                leader.is_system_admin ? 'Administrador (selo técnico)' : '',
+                'liderança do subsistema',
+                leader.primary_subsystem_id === sub.id ? 'principal' : '',
+              ].filter(Boolean).join(' · '),
+            }]
             : []),
           ...nucleoNodes,
           ...semNucleo.map((m) => memberNode(m, sub.id)),
@@ -838,9 +877,8 @@ export function buildOrgChart(
 
   const semSubsistema = active.filter(
     (m) => m.subsystem_ids.length === 0
-      && !m.roles.includes('orientador')
-      && !m.roles.includes('capitania') && !m.roles.includes('vice-capitania')
-      && !m.roles.includes('gerente'),
+      && !['orientador', 'capitania', 'vice-capitania', 'gerente']
+        .includes(primaryRole(m) ?? ''),
   ).sort(byName);
 
   const group = (id: string, label: string, people: Member[]): OrgNode => ({
@@ -1029,7 +1067,8 @@ export const IMPORT_FIELDS: ImportField[] = [
   { key: 'emergencia_nome', label: 'Emergência: nome', sensitive: 'emergencia' },
   { key: 'emergencia_telefone', label: 'Emergência: telefone', sensitive: 'emergencia' },
   { key: 'emergencia_vinculo', label: 'Emergência: vínculo', sensitive: 'emergencia' },
-  { key: 'cargos', label: 'Cargos', hint: 'slugs separados por | (membro, trainee…)' },
+  { key: 'cargos', label: 'Cargo', hint: 'um cargo só: slug (membro, trainee…)' },
+  { key: 'nucleo_principal', label: 'Núcleo principal de Gestão', hint: 'nome exato de um dos seis núcleos; obrigatório para Gestão sem ser Gerente, Capitania ou Vice-capitania' },
   { key: 'subsistema_principal', label: 'Subsistema principal', hint: 'nome ou slug' },
   { key: 'subsistemas_adicionais', label: 'Subsistemas adicionais', hint: 'nomes/slugs separados por |' },
   { key: 'data_ingresso', label: 'Data de ingresso', hint: 'AAAA-MM-DD' },
@@ -1116,17 +1155,48 @@ export function validateImportRows(
     if (get('emergencia_telefone') && !isValidPhoneBR(get('emergencia_telefone'))) {
       errors.push('Telefone de emergência inválido.');
     }
-    for (const role of get('cargos').split('|').map((r) => r.trim()).filter(Boolean)) {
+    const importRoles = [...new Set(
+      get('cargos').split('|').map((r) => r.trim()).filter(Boolean))];
+    for (const role of importRoles) {
       if (!(role in ROLE_LABELS)) {
         errors.push(role === 'administrador' || role === 'piloto' || role === 'conselheiro'
           ? `Cargo "${role}" não existe mais: Administrador é selo técnico, Piloto é função e Conselheiro saiu da hierarquia. Use um dos sete cargos.`
           : `Cargo desconhecido: "${role}".`);
       }
     }
+    // Cargo único: linha com mais de um cargo é recusada por inteiro,
+    // declarada na prévia. Nada de manter o maior em silêncio.
+    if (importRoles.length > 1) {
+      errors.push(
+        'Informe apenas um cargo por pessoa. Esta linha traz '
+        + `${importRoles.length} cargos (${importRoles.join(', ')}): `
+        + 'deixe só o cargo da pessoa e importe de novo.');
+    }
     const subKeys = [get('subsistema_principal'),
       ...get('subsistemas_adicionais').split('|').map((s) => s.trim())].filter(Boolean);
     for (const key of subKeys) {
       if (!subByKey.has(key.toLowerCase())) errors.push(`Subsistema desconhecido: "${key}".`);
+    }
+    // Núcleo principal de Gestão na planilha: nome exato de um dos
+    // seis. Obrigatório quando a linha põe a pessoa em Gestão com
+    // cargo não isento; Gerente, Capitania e Vice são isentos.
+    const nucleoPrincipal = get('nucleo_principal');
+    if (nucleoPrincipal
+      && !(GESTAO_NUCLEO_NAMES as readonly string[]).includes(nucleoPrincipal)) {
+      errors.push(
+        `Núcleo principal desconhecido: "${nucleoPrincipal}". `
+        + `Use o nome exato de um dos seis núcleos: ${GESTAO_NUCLEO_NAMES.join('; ')}.`);
+    }
+    const importSubsystemIds = subKeys
+      .map((key) => subByKey.get(key.toLowerCase())?.id)
+      .filter(Boolean) as string[];
+    if (importRoles.length === 1
+      && needsGestaoNucleo(importRoles[0], importSubsystemIds, ctx.subsystems)
+      && !nucleoPrincipal) {
+      errors.push(
+        'Núcleo principal de Gestão obrigatório nesta linha: a pessoa '
+        + 'entra em Gestão sem ser Gerente, Capitania ou Vice-capitania. '
+        + 'Preencha a coluna nucleo_principal com um dos seis núcleos.');
     }
     if (get('data_ingresso') && Number.isNaN(new Date(`${get('data_ingresso')}T12:00:00`).getTime())) {
       errors.push('Data de ingresso inválida (AAAA-MM-DD).');
@@ -1210,7 +1280,7 @@ export interface ExportField {
 export const EXPORT_FIELDS: ExportField[] = [
   { key: 'nome_completo', label: 'Nome completo' },
   { key: 'nome_exibicao', label: 'Nome de exibição' },
-  { key: 'cargos', label: 'Cargos' },
+  { key: 'cargos', label: 'Cargo' },
   { key: 'subsistema_principal', label: 'Subsistema principal' },
   { key: 'subsistemas', label: 'Subsistemas' },
   { key: 'situacao', label: 'Situação' },
@@ -1264,10 +1334,10 @@ export function buildExport(
       case 'nome_completo': return m.full_name;
       case 'nome_exibicao': return displayName(m);
       case 'cargos': return [
-        ...m.roles.map((r) => ROLE_LABELS[r]),
+        primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : '',
         ...(m.is_pilot ? ['Piloto (função)'] : []),
         ...(m.is_system_admin ? ['Administrador (selo técnico)'] : []),
-      ].join(' | ');
+      ].filter(Boolean).join(' | ');
       case 'subsistema_principal': return subName(m.primary_subsystem_id ?? m.subsystem_ids[0]);
       case 'subsistemas': return m.subsystem_ids.map(subName).join(' | ');
       case 'situacao': return SITUATION_LABELS[m.status];
@@ -1578,10 +1648,13 @@ export function validateRoleAssignment(input: {
 }): string | null {
   if (!input.actorId || input.actorId !== input.memberId) return null;
   const managers = new Set(input.managerRoles);
-  const hadManager = input.currentRoles.some((r) => managers.has(r));
-  const keepsManager = input.nextRoles.some((r) => managers.has(r));
+  const currentSingle = ROLE_HIERARCHY.find(
+    (r) => input.currentRoles.includes(r)) ?? null;
+  const hadManager = currentSingle !== null && managers.has(currentSingle);
+  const keepsManager = input.nextRoles.length === 1
+    && managers.has(input.nextRoles[0]);
   if (hadManager && !keepsManager) {
-    return 'Você não pode remover seu próprio último cargo de gestão. Peça a outra pessoa com permissão de gerenciar membros para fazer essa troca.';
+    return 'Você não pode remover seu próprio cargo de gestão. Peça a outra pessoa com permissão de gerenciar membros para fazer essa troca.';
   }
   return null;
 }
@@ -1624,13 +1697,14 @@ export interface GovernanceMember {
  *  exige members.approve no servidor (Capitania/Vice), exceto o Gerente
  *  concedendo Líder do próprio subsistema pela mesma RPC. */
 export function canGrantRole(actorRoles: RoleSlug[], role: RoleSlug): boolean {
-  const isCapitania = actorRoles.includes('capitania');
-  const isVice = actorRoles.includes('vice-capitania');
+  const actorRole = ROLE_HIERARCHY.find((r) => actorRoles.includes(r)) ?? null;
+  const isCapitania = actorRole === 'capitania';
+  const isVice = actorRole === 'vice-capitania';
   if (role === 'capitania' || role === 'vice-capitania' || role === 'orientador') {
     return isCapitania;
   }
   if (role === 'lider_subsistema') {
-    return isCapitania || isVice || actorRoles.includes('gerente');
+    return isCapitania || isVice || actorRole === 'gerente';
   }
   return isCapitania || isVice;
 }
@@ -1647,12 +1721,17 @@ function governanceCounts(
 ): { managers: number; administradores: number; capitanias: number; vices: number } {
   const managers = new Set(managerRoles);
   const active = members.filter((m) => m.status === 'ativo');
+  const singleOf = (m: GovernanceMember) =>
+    ROLE_HIERARCHY.find((r) => m.roles.includes(r)) ?? null;
   return {
-    managers: active.filter((m) => m.roles.some((r) => managers.has(r))).length,
+    managers: active.filter((m) => {
+      const role = singleOf(m);
+      return role !== null && managers.has(role);
+    }).length,
     administradores: active.filter(
-      (m) => m.is_system_admin && !m.roles.includes('trainee')).length,
-    capitanias: active.filter((m) => m.roles.includes('capitania')).length,
-    vices: active.filter((m) => m.roles.includes('vice-capitania')).length,
+      (m) => m.is_system_admin && singleOf(m) !== 'trainee').length,
+    capitanias: active.filter((m) => singleOf(m) === 'capitania').length,
+    vices: active.filter((m) => singleOf(m) === 'vice-capitania').length,
   };
 }
 
@@ -1689,18 +1768,33 @@ export function validateRoleGovernance(input: {
    *  de autoelevação. Últimos protegidos e ativo com cargo continuam. */
   actorIsSystemAdmin?: boolean;
 }): string | null {
+  if (input.nextRoles.length > 1) {
+    return 'Cada pessoa tem apenas um cargo. Selecione um cargo só.';
+  }
   const diff = diffAssignment(input.currentRoles, input.nextRoles);
   if (!input.actorIsSystemAdmin
     && input.actorId && input.actorId === input.memberId && diff.added.length) {
     return 'Você não pode adicionar cargos a si mesmo. Peça a Capitania ou à Vice-capitania.';
   }
   const changed = [...diff.added, ...diff.removed];
-  const actorIsCommand = input.actorRoles.includes('capitania')
-    || input.actorRoles.includes('vice-capitania');
-  // Gerente sem comando só mexe em Líder, de outra pessoa, do subsistema dele.
+  const actorRole = ROLE_HIERARCHY.find(
+    (r) => input.actorRoles.includes(r)) ?? null;
+  const actorIsCommand = actorRole === 'capitania'
+    || actorRole === 'vice-capitania';
+  const currentSingle = ROLE_HIERARCHY.find(
+    (r) => input.currentRoles.includes(r)) ?? null;
+  const nextSingle = input.nextRoles[0] ?? null;
+  // Gerente sem comando só troca o cargo entre Líder e Membro ou
+  // Trainee, de outra pessoa, do subsistema dele: cargo único, então
+  // promover a Líder remove o cargo anterior na mesma troca.
+  const gerenteLiderSwap = actorRole === 'gerente'
+    && ((nextSingle === 'lider_subsistema'
+      && (currentSingle === 'membro' || currentSingle === 'trainee'
+        || currentSingle === null))
+      || (currentSingle === 'lider_subsistema'
+        && (nextSingle === 'membro' || nextSingle === 'trainee')));
   if (changed.length && !actorIsCommand && !input.actorIsSystemAdmin) {
-    if (!input.actorRoles.includes('gerente')
-      || changed.some((r) => r !== 'lider_subsistema')) {
+    if (!gerenteLiderSwap) {
       const first = changed.find((r) => !canGrantRole(input.actorRoles, r))
         ?? changed[0];
       return GRANT_REFUSALS[first]
@@ -1716,19 +1810,20 @@ export function validateRoleGovernance(input: {
     }
   }
   for (const role of changed) {
+    if (gerenteLiderSwap && !actorIsCommand) continue;
     if (!input.actorIsSystemAdmin && !canGrantRole(input.actorRoles, role)) {
       return GRANT_REFUSALS[role]
         ?? 'Sem permissão para conceder ou remover este cargo.';
     }
   }
   if (input.nextStatus === 'ativo' && input.nextRoles.length === 0) {
-    return 'Membro ativo precisa de ao menos um cargo. Selecione um cargo ou arquive o cadastro.';
+    return 'Membro ativo precisa de um cargo. Selecione o cargo ou arquive o cadastro.';
   }
   const target = input.members.find((m) => m.id === input.memberId);
   // Selo cai ao virar trainee ou arquivar: o estado resultante já entra
   // sem selo para a trava do último administrador enxergar a queda.
   const sealFalls = Boolean(target?.is_system_admin)
-    && (input.nextRoles.includes('trainee') || input.nextStatus !== 'ativo');
+    && (nextSingle === 'trainee' || input.nextStatus !== 'ativo');
   const before = governanceCounts(input.members, input.managerRoles);
   const resulting = input.members.map((m) => (m.id === input.memberId
     ? {
@@ -1760,7 +1855,7 @@ export function validateRoleGovernance(input: {
     return 'A equipe ficaria sem administrador ativo (selo técnico). Aprove o selo de outra pessoa ativa antes.';
   }
   // Último gerente de subsistema que já teve um (só com vínculos no input).
-  if (target?.status === 'ativo' && target.roles.includes('gerente')
+  if (target?.status === 'ativo' && currentSingle === 'gerente'
     && target.subsystem_ids?.length) {
     const nextSubs = input.nextSubsystemIds ?? target.subsystem_ids;
     const staysGerente = input.nextStatus === 'ativo'
@@ -1768,7 +1863,8 @@ export function validateRoleGovernance(input: {
     for (const subId of target.subsystem_ids) {
       if (staysGerente && nextSubs.includes(subId)) continue;
       const other = resulting.some((m) => m.id !== input.memberId
-        && m.status === 'ativo' && m.roles.includes('gerente')
+        && m.status === 'ativo'
+        && ROLE_HIERARCHY.find((r) => m.roles.includes(r)) === 'gerente'
         && (m.subsystem_ids ?? []).includes(subId));
       if (!other) {
         return 'Um subsistema ativo ficaria sem gerente. Nomeie o próximo gerente do subsistema antes de tirar o atual.';
@@ -1779,7 +1875,7 @@ export function validateRoleGovernance(input: {
   // não pode deixar núcleo sem líder (troca de liderança é pela RPC de
   // núcleo, nomeando o próximo antes).
   if (target?.status === 'ativo' && target.nucleo_leader_ids?.length
-    && (input.nextStatus !== 'ativo' || input.nextRoles.includes('trainee'))) {
+    && (input.nextStatus !== 'ativo' || nextSingle === 'trainee')) {
     for (const nucleoId of target.nucleo_leader_ids) {
       const other = resulting.some((m) => m.id !== input.memberId
         && m.status === 'ativo'
@@ -1852,7 +1948,7 @@ export const MISSING_0029_MESSAGE =
 export function friendlyMemberSaveError(message: string): string {
   const raw = message ?? '';
   if (/row-level security|violates.*policy|permission denied/i.test(raw)) {
-    return 'Sem permissão para salvar esta parte do cadastro. Confira seus cargos ou peça a quem gerencia membros.';
+    return 'Sem permissão para salvar esta parte do cadastro. Confira seu cargo ou peça a quem gerencia membros.';
   }
   if (/duplicate key|already exists|unique constraint/i.test(raw)) {
     return 'Este registro já existe. Recarregue a página e confira o cadastro.';
@@ -1915,6 +2011,10 @@ export interface MemberFormValues {
   blood_type: string; allergy_status: string; allergy_description: string;
   emergency_name: string; emergency_phone: string; emergency_relationship: string;
   roles: RoleSlug[]; subsystem_ids: string[]; primary_subsystem_id: string;
+  /** Núcleo principal de Gestão selecionado na etapa Equipe. Opcional
+   *  no tipo para não quebrar quem monta valores sem o campo; a ficha
+   *  sempre preenche a partir do vínculo principal atual. */
+  primary_nucleo_id?: string;
   entry_date: string; entry_season_id: string; situation: string;
   course: string; skills: string;
 }
@@ -1939,7 +2039,7 @@ export const EMERGENCY_FORM_FIELDS: MemberFormField[] = [
   'emergency_name', 'emergency_phone', 'emergency_relationship',
 ];
 export const TEAM_FORM_FIELDS: MemberFormField[] = [
-  'roles', 'subsystem_ids', 'primary_subsystem_id',
+  'roles', 'subsystem_ids', 'primary_subsystem_id', 'primary_nucleo_id',
   'entry_date', 'entry_season_id', 'situation',
 ];
 

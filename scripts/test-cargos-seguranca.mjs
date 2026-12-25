@@ -15,7 +15,9 @@ const tmp = mkdtempSync(join(tmpdir(), 'cargos-seguranca-'));
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
-    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'")
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replaceAll("from './permissions'", "from './permissions.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -24,6 +26,8 @@ async function loadTs(rel, out) {
 }
 await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
+await loadTs('lib/permissions.ts', 'permissions.mjs');
+await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
 const {
   canGrantRole, grantableRoles, isMissingGovernanceRpc,
   MISSING_0029_MESSAGE, validateMemberArchive, validateRoleGovernance,
@@ -67,7 +71,7 @@ check('capitania oferece todos os cargos da hierarquia', () => {
 
 check('vice conceder capitania, vice ou orientador é recusado', () => {
   for (const role of ['capitania', 'vice-capitania', 'orientador']) {
-    assert.match(validate({ nextRoles: ['membro', role] }),
+    assert.match(validate({ nextRoles: [role] }),
       /só pode ser concedido ou removido pela Capitania/);
   }
 });
@@ -83,10 +87,10 @@ check('gerente concede Líder do subsistema comum e não de outro', () => {
     actorId: 'ger', actorRoles: ['gerente'],
     actorSubsystemIds: ['sub-a'], memberSubsystemIds: ['sub-a'],
   };
-  assert.equal(validate({ ...ger, nextRoles: ['membro', 'lider_subsistema'] }), null);
+  assert.equal(validate({ ...ger, nextRoles: ['lider_subsistema'] }), null);
   assert.match(validate({
     ...ger, memberSubsystemIds: ['sub-b'],
-    nextRoles: ['membro', 'lider_subsistema'],
+    nextRoles: ['lider_subsistema'],
   }), /dentro do próprio subsistema/);
   assert.match(validate({ ...ger, nextRoles: ['gerente'] }),
     /só pode ser concedido ou removido/);
@@ -95,11 +99,11 @@ check('gerente concede Líder do subsistema comum e não de outro', () => {
 check('ninguém adiciona cargo a si mesmo, nem a capitania', () => {
   assert.match(validate({
     actorId: 'cap', actorRoles: ['capitania'], memberId: 'cap',
-    currentRoles: ['capitania'], nextRoles: ['capitania', 'gerente'],
+    currentRoles: ['capitania'], nextRoles: ['gerente'],
   }), /adicionar cargos a si mesmo/);
 });
 
-check('manter os próprios cargos ao salvar a ficha passa', () => {
+check('manter o próprio cargo ao salvar a ficha passa', () => {
   assert.equal(validate({
     actorId: 'cap', actorRoles: ['capitania'], memberId: 'cap',
     currentRoles: ['capitania'], nextRoles: ['capitania'],
@@ -123,21 +127,24 @@ check('tirar a última vice depois de ocupada é recusado', () => {
 });
 
 check('virar trainee derruba o selo; último selo recusa a troca', () => {
+  const soMemComSelo = base.map((m) => (m.id === 'mem'
+    ? { ...m, is_system_admin: true }
+    : { ...m, is_system_admin: false }));
   assert.match(validate({
-    actorId: 'vice', actorRoles: ['vice-capitania'], memberId: 'cap',
-    currentRoles: ['capitania'], nextRoles: ['capitania', 'trainee'],
+    nextRoles: ['trainee'], members: soMemComSelo,
   }), /sem administrador ativo/);
-  const comOutroSelo = [...base,
+  const comOutroSelo = [...soMemComSelo,
     member('adm2', ['membro'], 'ativo', { is_system_admin: true })];
   assert.equal(validate({
-    actorId: 'vice', actorRoles: ['vice-capitania'], memberId: 'cap',
-    currentRoles: ['capitania'], nextRoles: ['capitania', 'trainee'],
-    members: comOutroSelo,
+    nextRoles: ['trainee'], members: comOutroSelo,
   }), null);
+  // Cargo único: mais de um cargo no destino é recusado por inteiro.
+  assert.match(validate({ nextRoles: ['membro', 'lider_subsistema'] }),
+    /apenas um cargo/);
 });
 
 check('membro ativo sem nenhum cargo é recusado; arquivado pode', () => {
-  assert.match(validate({ nextRoles: [] }), /ao menos um cargo/);
+  assert.match(validate({ nextRoles: [] }), /precisa de um cargo/);
   assert.equal(validate({
     memberId: 'mem', currentRoles: ['membro'], nextRoles: [],
     nextStatus: 'arquivado',
@@ -274,7 +281,7 @@ check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a aplicada', () => {
   // A constante declara a última migration APLICADA em produção:
   // só muda depois de rodar o SQL, nunca junto do código.
   assert.match(status, /a cada migration aplicada em produção/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0037';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0038';/);
 });
 
 check('cliente: assignRoles e temporada só pela RPC, sem fallback', () => {

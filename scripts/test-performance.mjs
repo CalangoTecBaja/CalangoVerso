@@ -23,7 +23,7 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
 async function loadTs(relPath, outName) {
   let source = read(relPath);
-  for (const mod of ['format', 'graph', 'members', 'permissions', 'projects',
+  for (const mod of ['format', 'graph', 'members', 'permissions', 'hierarquia', 'projects',
     'schedule', 'types', 'birthdays', 'ric', 'cali', 'cali-guard', 'lazy-collections',
     'pwa']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
@@ -41,8 +41,9 @@ await loadTs('lib/format.ts', 'format.mjs');
 await loadTs('lib/schedule.ts', 'schedule.mjs');
 await loadTs('lib/projects.ts', 'projects.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
-await loadTs('lib/members.ts', 'members.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
+await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
+await loadTs('lib/members.ts', 'members.mjs');
 await loadTs('lib/graph.ts', 'graph.mjs');
 const cali = await loadTs('lib/cali.ts', 'cali.mjs');
 const guard = await loadTs('lib/cali-guard.ts', 'cali-guard.mjs');

@@ -1,4 +1,4 @@
-// Solicitações de mudança de cargo (migration 0037): camada pura de
+// Solicitações de mudança de cargo (migrations 0037 e 0038): camada pura de
 // apresentação e validação, espelho das regras do banco.
 //
 // Regra: administrador ativo (selo técnico) edita o próprio cargo e o
@@ -17,9 +17,11 @@
 // porque dependem das contagens da equipe inteira.
 
 import {
-  HIERARCHY_ROLES, canGrantHierarchyRole, hasRole, isCommand,
-  isHierarchyRole, normalizeRoleSlug, normalizedRoles, roleLabel,
-  type HierarchyRoleSlug, type MemberLike,
+  HIERARCHY_ROLES, canGrantHierarchyRole, isCommand,
+  isHierarchyRole, normalizeRoleSlug, normalizedRoles,
+  roleLabel, singleRoleOf, validateGestaoNucleoSelection,
+  type GestaoNucleo, type HierarchyRoleSlug, type MemberLike,
+  type SubsystemLike,
 } from './hierarquia';
 
 export type { HierarchyRoleSlug, MemberLike };
@@ -56,6 +58,9 @@ export interface RoleChangeRequest {
   requested_role_slugs: string[];
   requested_subsystem_ids: string[] | null;
   requested_primary_subsystem_id: string | null;
+  /** Núcleo principal de Gestão pedido junto (migration 0038). Ausente
+   *  ou nulo em solicitação antiga ou quando não é exigido. */
+  requested_nucleo_id?: string | null;
   justification: string;
   status: RoleChangeRequestStatus;
   decided_by: string | null;
@@ -82,7 +87,7 @@ export function isActiveSystemAdmin(
 ): boolean {
   if (!actor || actor.status !== 'ativo') return false;
   if (!actor.isSystemAdmin && !actor.is_system_admin) return false;
-  return !hasRole(actor, 'trainee');
+  return singleRoleOf(actor) !== 'trainee';
 }
 
 function isActivePerson(
@@ -107,8 +112,9 @@ export function roleChangeRequestRefusal(
     return 'Administrador não solicita mudança de cargo: edite o cargo diretamente na ficha da pessoa.';
   }
   if (actor!.id === target.id) return null;
-  const canAskForOthers = THIRD_PARTY_REQUESTER_ROLES
-    .some((role) => hasRole(actor, role));
+  const actorRole = singleRoleOf(actor);
+  const canAskForOthers = actorRole !== null
+    && THIRD_PARTY_REQUESTER_ROLES.includes(actorRole);
   if (!canAskForOthers) {
     return 'Solicitação para outra pessoa só pode ser feita por Capitania, Vice-capitania, Gerente ou Líder. Para o seu próprio cargo, você pode solicitar.';
   }
@@ -163,6 +169,7 @@ export function hasDirectRoleAuthority(
   if (!actor || !target || actor.status !== 'ativo') return false;
   const current: string[] = normalizedRoles(currentRoles ?? []);
   const next: string[] = normalizedRoles(nextRoles ?? []);
+  if (next.length > 1) return false;
   if (!next.every((slug) => isHierarchyRole(slug))) return false;
 
   if (isActiveSystemAdmin(actor)) return true;
@@ -189,9 +196,18 @@ export function hasDirectRoleAuthority(
       (slug) => canGrantHierarchyRole(actor.roles ?? [], slug));
   }
 
-  if (hasRole(actor, 'gerente')) {
+  if (singleRoleOf(actor) === 'gerente') {
     if (actor.id === target.id) return false;
-    if (changed.some((slug) => slug !== 'lider_subsistema')) return false;
+    // Cargo único: Gerente troca o cargo entre Líder e Membro ou
+    // Trainee no próprio subsistema, sem mexer em subsistema.
+    const currentSingle = singleRoleOf(current);
+    const nextSingle = singleRoleOf(next);
+    const liderSwap = (nextSingle === 'lider_subsistema'
+      && (currentSingle === 'membro' || currentSingle === 'trainee'
+        || currentSingle === null))
+      || (currentSingle === 'lider_subsistema'
+        && (nextSingle === 'membro' || nextSingle === 'trainee'));
+    if (!liderSwap) return false;
     if (subsystemsChanged || primaryChanged) return false;
     const actorSubsystems = actor.subsystem_ids ?? [];
     return actorSubsystems.some(
@@ -209,6 +225,12 @@ export interface RoleChangeRequestInput {
   /** Nulo ou ausente mantém os subsistemas atuais na aprovação. */
   requestedSubsystemIds?: readonly string[] | null;
   requestedPrimarySubsystemId?: string | null;
+  /** Núcleo principal de Gestão pedido, quando exigido. */
+  requestedNucleoId?: string | null;
+  /** Subsistemas e núcleos para conferir a exigência de núcleo. Sem
+   *  subsistemas, a conferência de núcleo fica para o banco. */
+  subsystems?: readonly SubsystemLike[];
+  nucleos?: readonly GestaoNucleo[];
   currentSubsystemIds?: readonly string[] | null;
   currentPrimarySubsystemId?: string | null;
   justification?: string | null;
@@ -227,7 +249,10 @@ export function validateRoleChangeRequestInput(
   }
   const requested = normalizedRoles(input.requestedRoles ?? []);
   if (requested.length === 0) {
-    return 'Selecione ao menos um cargo para a solicitação.';
+    return 'Selecione o cargo para a solicitação.';
+  }
+  if (requested.length > 1) {
+    return 'Cada pessoa tem apenas um cargo. Selecione um cargo só para a solicitação.';
   }
   if (!requested.every((slug) => isHierarchyRole(slug))) {
     return 'Cargo inválido na lista enviada.';
@@ -241,6 +266,17 @@ export function validateRoleChangeRequestInput(
         .includes(input.requestedPrimarySubsystemId)) {
     return 'O subsistema principal precisa estar entre os subsistemas selecionados.';
   }
+  if (input.subsystems) {
+    const nucleoError = validateGestaoNucleoSelection({
+      role: requested[0],
+      subsystemIds: input.requestedSubsystemIds
+        ?? input.currentSubsystemIds ?? input.target?.subsystem_ids ?? [],
+      subsystems: input.subsystems,
+      nucleoId: input.requestedNucleoId ?? null,
+      nucleos: input.nucleos ? [...input.nucleos] : undefined,
+    });
+    if (nucleoError) return nucleoError;
+  }
   const current = normalizedRoles(input.currentRoles ?? []);
   const rolesChanged = !sameIdSet(current, requested);
   const subsystemsChanged = input.requestedSubsystemIds != null
@@ -250,8 +286,10 @@ export function validateRoleChangeRequestInput(
       || (input.requestedPrimarySubsystemId ?? null)
         !== (input.currentPrimarySubsystemId
           ?? input.target?.primary_subsystem_id ?? null));
-  if (!rolesChanged && !subsystemsChanged) {
-    return 'A solicitação não muda nada: os cargos pedidos já são os cargos atuais desta pessoa.';
+  const nucleoChanged = input.requestedNucleoId != null
+    && input.requestedNucleoId !== (input.target?.primary_nucleo_id ?? null);
+  if (!rolesChanged && !subsystemsChanged && !nucleoChanged) {
+    return 'A solicitação não muda nada: o cargo pedido já é o cargo atual desta pessoa.';
   }
   return null;
 }
@@ -263,18 +301,7 @@ export interface RoleChangeSummary {
   text: string;
 }
 
-function labelsInHierarchyOrder(slugs: readonly string[]): string[] {
-  const normalized = normalizedRoles(slugs);
-  const known = HIERARCHY_ROLES
-    .filter((role) => normalized.includes(role))
-    .map((role) => roleLabel(role));
-  const unknown = normalized
-    .filter((slug) => !isHierarchyRole(slug))
-    .map((slug) => roleLabel(slug));
-  return [...known, ...unknown];
-}
-
-/** Diferença de cargos em rótulos, na ordem da hierarquia, com texto
+/** Troca de cargo único em rótulos, com texto
  *  curto para a tela de decisão. */
 export function roleChangeSummary(
   currentRoles: readonly string[] | null | undefined,
@@ -282,18 +309,18 @@ export function roleChangeSummary(
 ): RoleChangeSummary {
   const current = normalizedRoles(currentRoles ?? []);
   const requested = normalizedRoles(requestedRoles ?? []);
-  const added = labelsInHierarchyOrder(
-    requested.filter((slug) => !current.includes(slug)));
-  const removed = labelsInHierarchyOrder(
-    current.filter((slug) => !requested.includes(slug)));
-  const kept = labelsInHierarchyOrder(
-    current.filter((slug) => requested.includes(slug)));
-  const parts: string[] = [];
-  if (added.length) parts.push(`Adiciona ${added.join(', ')}`);
-  if (removed.length) parts.push(`remove ${removed.join(', ')}`);
-  const text = parts.length
-    ? `${parts.join('; ')}.`
-    : 'Sem mudança de cargo.';
+  const currentSingle = singleRoleOf(current);
+  const requestedSingle = singleRoleOf(requested);
+  const added = requestedSingle && requestedSingle !== currentSingle
+    ? [roleLabel(requestedSingle)] : [];
+  const removed = currentSingle && currentSingle !== requestedSingle
+    ? [roleLabel(currentSingle)] : [];
+  const kept = currentSingle && currentSingle === requestedSingle
+    ? [roleLabel(currentSingle)] : [];
+  const text = currentSingle === requestedSingle
+    ? 'Sem mudança de cargo.'
+    : `De ${currentSingle ? roleLabel(currentSingle) : 'sem cargo'} `
+      + `para ${requestedSingle ? roleLabel(requestedSingle) : 'sem cargo'}.`;
   return { added, removed, kept, text };
 }
 
@@ -311,7 +338,7 @@ export function roleChangeRequestSummary(
 export function normalizeRequestedRoleSlugs(
   slugs: readonly string[] | null | undefined,
 ): string[] {
-  return [...new Set(
-    (slugs ?? []).map((slug) => normalizeRoleSlug(slug)).filter(Boolean),
-  )];
+  const single = singleRoleOf(
+    (slugs ?? []).map((slug) => normalizeRoleSlug(slug)));
+  return single ? [single] : [];
 }

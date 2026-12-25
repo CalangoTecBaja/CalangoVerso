@@ -224,11 +224,11 @@ check('0034: governança completa e RPCs auditadas', () => {
   assert.match(m34, /when 'lider-subsistema' then 'lider_subsistema'/);
 });
 
-check('baseline anexa 0033/0034 e SCHEMA_MIGRATION segue a aplicada (0036)', () => {
+check('baseline anexa 0033/0034 e SCHEMA_MIGRATION segue a aplicada (0037)', () => {
   assert.match(baseline, /0033_hierarquia_matriz_transicao\.sql/);
   assert.match(baseline, /0034_hierarquia_governanca\.sql/);
   assert.match(baseline, /create table if not exists public\.system_admins/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0036';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0037';/);
 });
 
 console.log(`\n${passed} verificações da hierarquia H1+H2 verdes.`);

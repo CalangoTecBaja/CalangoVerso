@@ -181,10 +181,27 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, Permission[]> = {
   ],
 };
 
+/** Rank do cargo único, espelho de ROLE_RANK em lib/hierarquia.ts
+ *  (duplicado aqui para não criar ciclo de importação). */
+const SINGLE_ROLE_ORDER: RoleSlug[] = [
+  'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
+  'orientador', 'membro', 'trainee',
+];
+
+/** O cargo único: com cargos acumulados legados, só o maior vale. */
+export function singleRoleSlug(
+  roles: readonly string[] | null | undefined,
+): RoleSlug | null {
+  return SINGLE_ROLE_ORDER.find((role) => (roles ?? []).includes(role)) ?? null;
+}
+
 export function memberPermissions(member: Member | null): Set<Permission> {
   const set = new Set<Permission>();
   if (!member || member.status !== 'ativo') return set;
-  for (const role of member.roles) {
+  // Cargo único: permissão é a do maior cargo, nunca a soma de cargos
+  // acumulados legados.
+  const role = singleRoleSlug(member.roles);
+  if (role) {
     for (const p of ROLE_PERMISSIONS[role] ?? []) set.add(p);
   }
   // Selo técnico: única fonte de admin.access, espelho do has_permission
@@ -192,7 +209,7 @@ export function memberPermissions(member: Member | null): Set<Permission> {
   // cargo trainee e no arquivamento, migration 0034); a checagem aqui é
   // rede de segurança para dado local/demo desatualizado.
   if ((member.is_system_admin || member.isSystemAdmin)
-    && !member.roles.includes('trainee')) {
+    && singleRoleSlug(member.roles) !== 'trainee') {
     set.add('admin.access');
     set.add('settings.manage');
   }
