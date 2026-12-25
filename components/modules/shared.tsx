@@ -6,10 +6,11 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { mapHref } from '@/lib/graph';
 import { can } from '@/lib/permissions';
+import { seasonLabel, sortSeasons, suggestedSeasonYears, validateNewSeason } from '@/lib/seasons';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Collection, GraphEntityType } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, Modal } from '../ui';
+import { btnGhost, btnPrimary, cardCls, EmptyState, Field, inputCls, labelCls, Modal } from '../ui';
 
 export function useNames() {
   const { data } = useHub();
@@ -221,7 +222,7 @@ export type Rec = Record<string, unknown> & { id: string };
 export interface CrudField {
   key: string;
   label: string;
-  type?: 'text' | 'number' | 'date' | 'textarea' | 'select';
+  type?: 'text' | 'number' | 'date' | 'textarea' | 'select' | 'season';
   options?: { value: string; label: string }[];
   required?: boolean;
   step?: string;
@@ -309,7 +310,7 @@ export function SimpleCrud({
       // Select/data vazios viram null EXPLÍCITO: é o que limpa vínculo
       // (ex.: projeto do documento) no update; undefined não limparia.
       else if (f.type === 'date') payload[f.key] = raw === '' ? null : new Date(`${raw}T12:00:00`).toISOString();
-      else if (f.type === 'select') payload[f.key] = raw === '' ? null : raw;
+      else if (f.type === 'select' || f.type === 'season') payload[f.key] = raw === '' ? null : raw;
       else payload[f.key] = raw === '' ? undefined : raw;
     }
     setSaving(true);
@@ -433,7 +434,15 @@ export function SimpleCrud({
         title={editing === 'new' ? newLabel : 'Editar registro'}
       >
         <div className="space-y-3">
-          {fields.map((f) => (
+          {fields.map((f) => f.type === 'season' ? (
+            <div key={f.key}>
+              <span className={labelCls}>{f.label}{f.required ? ' *' : ''}</span>
+              <SeasonSelect
+                value={form[f.key] ?? ''}
+                onChange={(v) => setForm({ ...form, [f.key]: v })}
+              />
+            </div>
+          ) : (
             <Field key={f.key} label={`${f.label}${f.required ? ' *' : ''}`}>
               {f.type === 'textarea' ? (
                 <textarea rows={4} className={inputCls} value={form[f.key] ?? ''}
@@ -487,6 +496,119 @@ export function SimpleCrud({
     </div>
   );
 }
+
+/** Seletor de temporada extenso: todas as cadastradas, mais recentes
+ *  primeiro, e criação na hora para quem tem admin.access (a permissão
+ *  que a RLS de seasons exige). Sem permissão, declara o caminho em
+ *  vez de botão morto. Sugestão de ano só pré-preenche nome e ano. */
+export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
+  value: string;
+  onChange: (seasonId: string) => void;
+  emptyLabel?: string;
+}) {
+  const { data, currentUser, addRecordReturning, toast } = useHub();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [year, setYear] = useState('');
+  const [saving, setSaving] = useState(false);
+  const canCreate = can(currentUser, 'admin.access');
+  const seasons = sortSeasons(data.seasons);
+  const suggestions = suggestedSeasonYears(data.seasons);
+
+  const create = async () => {
+    const check = validateNewSeason(data.seasons, name, year);
+    if (!check.ok) { toast(check.error, 'erro'); return; }
+    setSaving(true);
+    const id = await addRecordReturning('seasons', {
+      name: check.value.name, year: check.value.year, is_current: false,
+    });
+    setSaving(false);
+    if (id) {
+      onChange(id);
+      setCreating(false);
+      setName(''); setYear('');
+      toast(`Temporada “${check.value.name}” criada e selecionada.`);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <select
+        className={inputCls}
+        value={value}
+        aria-label="Temporada"
+        onChange={(e) => {
+          if (e.target.value === '__nova__') { setCreating(true); return; }
+          onChange(e.target.value);
+        }}
+      >
+        <option value="">{emptyLabel}</option>
+        {seasons.map((s) => (
+          <option key={s.id} value={s.id}>{seasonLabel(s)}</option>
+        ))}
+        {canCreate && <option value="__nova__">+ Nova temporada…</option>}
+      </select>
+      {!canCreate && (
+        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Falta uma temporada? Quem tem administração cria em
+          Administração, bloco Temporadas.
+        </p>
+      )}
+      {canCreate && creating && (
+        <div className="space-y-2 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Nova temporada nasce sem virar a atual. Toque em um ano para
+            pré-preencher, confira e crie.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {suggestions.map((y) => (
+              <button
+                key={y}
+                type="button"
+                className="density-target inline-flex min-w-10 items-center justify-center rounded-lg border border-neutral-300 px-2 text-xs font-bold hover:border-calango-dark dark:border-carbon-700"
+                onClick={() => { setYear(String(y)); setName(`Temporada ${y}`); }}
+              >
+                {y}
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_7rem]">
+            <input
+              className={inputCls}
+              placeholder="Nome (ex.: Temporada 2025)"
+              aria-label="Nome da nova temporada"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <input
+              className={inputCls}
+              type="number"
+              inputMode="numeric"
+              placeholder="Ano"
+              aria-label="Ano da nova temporada"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={btnGhost} onClick={() => setCreating(false)}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={saving || !name.trim() || !year.trim()}
+              onClick={create}
+            >
+              {saving ? 'Criando…' : 'Criar e selecionar'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 export function dateCell(value: unknown): string {
   return fmtDate(typeof value === 'string' ? value : null);

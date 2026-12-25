@@ -4,6 +4,7 @@ import { Download, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { inviteMember } from '@/app/actions';
 import { DensityControl, useTheme } from '@/components/preferences';
+import { sortSeasons } from '@/lib/seasons';
 import { fmtDate, fmtMoney } from '@/lib/format';
 import { HUBS, tabHref } from '@/lib/nav';
 import {
@@ -608,7 +609,7 @@ export function AdministracaoModule() {
             <CompactEmpty title="Nenhuma temporada cadastrada" />
           ) : (
           <ul className="space-y-2 text-sm">
-            {data.seasons.map((s) => (
+            {sortSeasons(data.seasons).map((s) => (
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0 break-words font-medium leading-snug">{s.name} <span className="text-neutral-600 dark:text-neutral-400">({s.year})</span></span>
                 {s.is_current

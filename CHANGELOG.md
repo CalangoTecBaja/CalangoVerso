@@ -6,6 +6,7 @@ Migrations citadas em cada item; detalhe em
 
 ## 2026-12-25 (madrugada, ajuste) — Aba Status revisada contra a realidade
 
+- Seletor de temporada extenso com criação na hora no formulário de protótipo e de membro (anos passados e futuros sugeridos, duplicada recusada); header, filtro de membros e Administração ordenados da mais recente para a mais antiga.
 - Status das 33 abas revisado: 28 completas, parciais só as 5 do
   CalangoGPT, sem provedor da equipe, com o limite na descrição.
 - Aba sem lista repetida, versão sem significado e histórico manual:

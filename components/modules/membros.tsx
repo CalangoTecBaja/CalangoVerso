@@ -46,10 +46,11 @@ import {
   type SensitiveCategory,
 } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, cardCls, Field, inputCls, Modal,
+  btnGhost, btnPrimary, cardCls, Field, inputCls, labelCls, Modal,
   RestrictedNotice,
 } from '../ui';
-import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SubsystemChip } from './shared';
+import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SeasonSelect, SubsystemChip } from './shared';
+import { seasonLabel, sortSeasons } from '@/lib/seasons';
 
 // ---------------------------------------------------------------------------
 // Derivados compartilhados com o perfil individual (membro-perfil.tsx).
@@ -744,7 +745,7 @@ export function MembrosModule() {
         <select className={inputCls} value={filters.entrySeasonId}
           onChange={(e) => setFilters({ ...filters, entrySeasonId: e.target.value })}>
           <option value="">Todas</option>
-          {data.seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {sortSeasons(data.seasons).map((s) => <option key={s.id} value={s.id}>{seasonLabel(s)}</option>)}
         </select>
       </Field>
       <Field label="Liderança">
@@ -1973,15 +1974,14 @@ export function MemberFormModal({ member, onClose }: {
                 <input type="date" className={inputCls} value={values.entry_date}
                   onChange={(e) => set('entry_date', e.target.value)} />
               </Field>
-              <Field label="Temporada de ingresso">
-                <select className={inputCls} value={values.entry_season_id}
-                  onChange={(e) => set('entry_season_id', e.target.value)}>
-                  <option value="">Não informada</option>
-                  {data.seasons.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </Field>
+              <div>
+                <span className={labelCls}>Temporada de ingresso</span>
+                <SeasonSelect
+                  value={values.entry_season_id}
+                  onChange={(v) => set('entry_season_id', v)}
+                  emptyLabel="Não informada"
+                />
+              </div>
             </div>
             {!member && mode === 'supabase' && (
               <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">

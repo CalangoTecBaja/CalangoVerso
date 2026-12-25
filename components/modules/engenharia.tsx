@@ -139,7 +139,7 @@ export function PrototiposModule() {
           fields={[
             { key: 'name', label: 'Nome', required: true },
             { key: 'status', label: 'Status', type: 'select', required: true, options: PROTOTYPE_STATUSES.map((v) => ({ value: v, label: v })) },
-            { key: 'season_id', label: 'Temporada', type: 'select', options: data.seasons.map((s) => ({ value: s.id, label: s.name })) },
+            { key: 'season_id', label: 'Temporada', type: 'season' },
             { key: 'started_at', label: 'Início', type: 'date' },
             { key: 'description', label: 'Descrição', type: 'textarea' },
           ]}

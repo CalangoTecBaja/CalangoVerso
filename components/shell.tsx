@@ -29,6 +29,7 @@ import {
   visibleHubs, type Hub, type NavGroup,
 } from '@/lib/nav';
 import { NAV_ICONS } from './nav-icons';
+import { seasonLabel, sortSeasons } from '@/lib/seasons';
 import { notificationsForUser } from '@/lib/notifications';
 import { can } from '@/lib/permissions';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
@@ -618,10 +619,8 @@ export default function Shell({ children }: { children: ReactNode }) {
                   className={`${selectCls} md:w-36`}
                 >
                   <option value="">Todas as temporadas</option>
-                  {data.seasons.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}{s.is_current ? ' (atual)' : ''}
-                    </option>
+                  {sortSeasons(data.seasons).map((s) => (
+                    <option key={s.id} value={s.id}>{seasonLabel(s)}</option>
                   ))}
                 </select>
               </label>
