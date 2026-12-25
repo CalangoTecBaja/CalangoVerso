@@ -49,7 +49,7 @@ export function PrototiposModule() {
     <div>
       <PageHeader
         title="Protótipos" status="completo"
-        description="[DEMO] é fictício; cadastre o histórico real."
+        description="[DEMO] é fictício."
       />
       <IndicatorStrip
         label="Protótipos cadastrados"
@@ -109,7 +109,6 @@ export function PrototiposModule() {
           canManage={canManage}
           newLabel="Novo protótipo"
           emptyTitle={statusFilter ? `Nenhum protótipo em “${statusFilter}”` : 'Nenhum protótipo cadastrado'}
-          emptyHint={statusFilter ? undefined : 'Cadastre o carro da temporada.'}
           columns={[
             {
               key: 'name', label: 'Protótipo',
@@ -184,10 +183,7 @@ export function SubsistemasModule() {
 
   return (
     <div>
-      <PageHeader
-        title="Subsistemas" status="completo"
-        description="Sete times; nomes editáveis."
-      />
+      <PageHeader title="Subsistemas" status="completo" />
       <IndicatorStrip
         label="Subsistemas e carga de trabalho"
         items={[
@@ -207,7 +203,6 @@ export function SubsistemasModule() {
           },
           {
             label: 'Em atraso', value: overdue,
-            hint: 'prazo passado',
             tone: overdue > 0 ? 'red' : 'green',
             href: '/projetos',
           },
@@ -234,7 +229,11 @@ export function SubsistemasModule() {
       {sorted.length === 0 ? (
         <CompactEmpty
           title="Nenhum subsistema"
-          hint="Cadastre em Administração."
+          action={(
+            <Link href="/administracao" className={btnPrimary}>
+              Abrir Administração
+            </Link>
+          )}
         />
       ) : visible.length === 0 ? (
         <CompactEmpty
@@ -394,7 +393,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
           },
           {
             label: 'Em atraso / bloqueadas', value: `${overdue} / ${blocked}`,
-            hint: 'prazo passado / esperando dependências',
+            hint: 'esperando dependências',
             tone: overdue > 0 ? 'red' : blocked > 0 ? 'yellow' : 'green',
             href: '/engenharia?aba=mapa-dependencias',
           },
@@ -525,7 +524,6 @@ export function EngenhariaModule() {
     <div>
       <PageHeader
         title="Documentação" status="parcial"
-        description="Versão e status; upload e PDM planejados."
         actions={<AskCaliButton contextKind="geral" contextLabel="Documentação"
           question="Quais documentos estão em revisão?" specialty="engenharia" />}
       />
@@ -556,7 +554,6 @@ export function EngenhariaModule() {
           {
             label: 'Sem subsistema',
             value: data.documents.filter((d) => !d.subsystem_id).length,
-            hint: 'sem vínculo',
           },
         ]}
       />
@@ -659,7 +656,6 @@ export function TestesModule() {
           },
           {
             label: 'NC altas / críticas abertas', value: ncCritical.length,
-            hint: 'ainda abertas',
             tone: ncCritical.length > 0 ? 'red' : 'green',
             onClick: () => setNcFilter('criticas'),
           },
@@ -766,16 +762,12 @@ export function OficinaModule() {
 
   return (
     <div>
-      <PageHeader
-        title="Oficina" status="parcial"
-        description="Uso e manutenção do ferramental; agenda de bancadas planejada."
-      />
+      <PageHeader title="Oficina" status="parcial" />
       <IndicatorStrip
         label="Ferramental por situação"
         items={[
           {
             label: 'Ferramentas', value: data.tools.length,
-            hint: statusFilter ? undefined : 'cadastro em Ferramentas',
             onClick: () => setStatusFilter(null),
           },
           {
@@ -821,7 +813,6 @@ export function OficinaModule() {
         {data.tools.length === 0 ? (
           <CompactEmpty
             title="Nenhuma ferramenta cadastrada."
-            hint="Cadastre em Ferramentas."
             action={(
               <Link href="/oficina-e-estoque?aba=ferramentas" className={btnPrimary}>
                 Abrir Ferramentas

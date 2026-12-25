@@ -221,7 +221,7 @@ export function EstoqueModule() {
     <div>
       <PageHeader
         title="Estoque" status="completo"
-        description="Saldo nunca negativo. Movimentação registra responsável e data/hora."
+        description="Saldo nunca negativo."
         actions={(
           <>
             <AskCaliButton contextKind="geral" contextLabel="Estoque"
@@ -245,13 +245,11 @@ export function EstoqueModule() {
         },
         {
           label: 'No/abaixo do mínimo', value: lowCount,
-          hint: 'Alerta de reposição',
           tone: lowCount ? 'red' : 'green',
           onClick: () => { setStatus(status === 'low' ? '' : 'low'); setOnlyMineOpen(false); },
         },
         {
           label: 'Minhas retiradas em aberto', value: myOpenItemIds.size,
-          hint: 'Retirada sua ainda não devolvida',
           tone: myOpenItemIds.size ? 'yellow' : 'neutral',
           onClick: () => { setOnlyMineOpen(!onlyMineOpen); setStatus(''); },
         },
@@ -580,8 +578,7 @@ export function FerramentasModule() {
   const names = useNames();
   return (
     <div>
-      <PageHeader title="Ferramentas" status="parcial"
-        description="Localização e situação. Rotina de uso fica em Oficina." />
+      <PageHeader title="Ferramentas" status="parcial" />
       <IndicatorStrip label="Ferramental em números" items={[
         { label: 'Ferramentas', value: data.tools.length, hint: `${new Set(data.tools.map((t) => t.category)).size} ${new Set(data.tools.map((t) => t.category)).size === 1 ? 'categoria cadastrada' : 'categorias cadastradas'}` },
         { label: 'Disponíveis', value: data.tools.filter((t) => t.status === 'disponivel').length, tone: 'green' },
@@ -703,7 +700,6 @@ export function ComprasModule() {
   return (
     <div>
       <PageHeader title="Compras" status="parcial"
-        description="Por subsistema. Solicitação, cotação, aprovação, compra e recebimento."
         actions={canRequest && (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> Nova solicitação

@@ -2075,7 +2075,7 @@ export interface GraphIndicator {
   key: string;
   label: string;
   value: number;
-  hint: string;
+  hint?: string;
   /** Filtro aplicado ao clicar (indicador clicável). */
   filter: Partial<GraphFilters>;
 }
@@ -2101,9 +2101,9 @@ export function graphIndicators(
     { key: 'atrasadas', label: 'Em atraso', value: graph.nodes.filter((n) => n.overdue).length, hint: 'prazo passado, abertas', filter: { onlyOverdue: true } },
     { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical || criticalIds.has(n.id)).length, hint: 'crítica, zerado, reprovada ou CPM', filter: { onlyCritical: true } },
     { key: 'sem-responsavel', label: 'Sem responsável', value: openTasks.filter((n) => n.assigneeIds.length === 0).length, hint: 'tarefas/marcos abertos', filter: { onlyUnassigned: true } },
-    { key: 'sem-conexoes', label: 'Sem conexões', value: graph.nodes.filter((n) => (degree.get(n.id) ?? 0) === 0).length, hint: 'isoladas no cadastro', filter: { onlyIsolated: true } },
+    { key: 'sem-conexoes', label: 'Sem conexões', value: graph.nodes.filter((n) => (degree.get(n.id) ?? 0) === 0).length, filter: { onlyIsolated: true } },
     { key: 'compras-pendentes', label: 'Compras pendentes', value: graph.nodes.filter(isPendingPurchase).length, hint: 'decisão/cotação', filter: { onlyPendingPurchases: true } },
-    { key: 'estoque-baixo', label: 'Estoque no mínimo', value: graph.nodes.filter(isLowStock).length, hint: 'reposição necessária', filter: { onlyLowStock: true } },
+    { key: 'estoque-baixo', label: 'Estoque no mínimo', value: graph.nodes.filter(isLowStock).length, filter: { onlyLowStock: true } },
   ];
 }
 

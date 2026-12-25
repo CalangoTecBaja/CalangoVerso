@@ -78,7 +78,7 @@ export function CaliMemoryPanel() {
   return (
     <div>
       <PageHeader title="Memória do CalangoGPT"
-        description="Por escopo, com aprovação humana. Nada sensível; exclua as suas (LGPD)." />
+        description="Aprovação humana por escopo. Nada sensível; exclua as suas (LGPD)." />
       <IndicatorStrip
         label="Memórias visíveis"
         items={[
@@ -88,7 +88,6 @@ export function CaliMemoryPanel() {
           },
           {
             label: 'Pendentes', value: countByStatus('pendente'),
-            hint: 'Aguardando aprovação',
             tone: countByStatus('pendente') ? 'yellow' : 'neutral',
             onClick: () => setStatusFilter('pendente'),
           },
@@ -105,7 +104,6 @@ export function CaliMemoryPanel() {
           },
           {
             label: 'Arquivadas', value: countByStatus('arquivada'),
-            hint: 'Fora de uso',
             onClick: () => setStatusFilter('arquivada'),
           },
         ]}
@@ -204,7 +202,6 @@ export function CaliMemoryPanel() {
       {filtered.length === 0 ? (
         <CompactEmpty
           title={visible.length ? 'Nenhuma memória neste filtro' : 'Nenhuma memória visível'}
-          hint={visible.length ? 'Limpe a busca ou o filtro.' : 'Sugira a primeira acima.'}
         />
       ) : (
       <div className="grid items-start gap-3 md:grid-cols-2">
@@ -303,7 +300,7 @@ export function CaliDraftsPanel() {
   return (
     <div>
       <PageHeader title="Rascunhos"
-        description="Dos registros que você pode abrir, indicando faltas. Rascunho para revisão humana, nunca oficial." />
+        description="Só registros que você pode abrir. Revisão humana, nunca oficial." />
       <IndicatorStrip
         label="Seus rascunhos"
         items={[
@@ -408,7 +405,6 @@ export function CaliDraftsPanel() {
       {filtered.length === 0 ? (
         <CompactEmpty
           title={mine.length ? 'Nenhum rascunho neste filtro' : 'Nenhum rascunho salvo'}
-          hint={mine.length ? 'Limpe a busca ou o filtro.' : 'Gere e salve a prévia acima.'}
         />
       ) : (
       <div className="space-y-3">
@@ -610,7 +606,7 @@ export function CaliKnowledgePanel() {
   return (
     <div>
       <PageHeader title="Base indexada (RAG)"
-        description="Só fontes publicadas que você pode abrir, com permissão verificada antes da busca." />
+        description="Só fontes publicadas que você pode abrir. Permissão verificada antes da busca." />
       <IndicatorStrip
         label="Base indexada"
         items={[
@@ -753,12 +749,10 @@ export function CaliKnowledgePanel() {
         {!query ? (
           <CompactEmpty
             title={chunks.length ? 'Busque um termo' : 'Nenhum trecho autorizado ainda'}
-            hint={chunks.length ? `${chunks.length} trechos prontos para busca.` : undefined}
           />
         ) : hits.length === 0 ? (
           <CompactEmpty
             title={`Nenhum trecho autorizado para “${query}”`}
-            hint={sourceFilter ? 'Limpe o filtro de fonte.' : 'Tente outro termo.'}
           />
         ) : (
         <div className="space-y-3">
@@ -934,7 +928,7 @@ export function CaliControlPanel() {
   return (
     <div>
       <PageHeader title="CalangoGPT Control Center"
-        description="Provedor, limites, uso e auditoria. Sem conversa alheia; chave só no servidor." />
+        description="Sem conversa alheia. Chave só no servidor." />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock title="Provedor e modelos">
           <CaliModeBadge status={status} />
@@ -1108,7 +1102,7 @@ export function CaliControlPanel() {
         <SectionBlock
           title="Limites e retenção"
           subtitle={canManageSettings
-            ? 'Valem para o CalangoGPT inteiro ao salvar.'
+            ? 'Valem para todo o CalangoGPT ao salvar.'
             : 'Somente leitura: salvar exige ai.manage_settings.'}
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1200,7 +1194,7 @@ export function CaliControlPanel() {
 
         <SectionBlock
           title="Auditoria recente"
-          subtitle="No período de Uso agregado. Sem dado sensível nem conversa alheia."
+          subtitle="Período de Uso agregado. Sem dado sensível nem conversa alheia."
           className="lg:col-span-2"
         >
           {!canViewUsage && (
@@ -1214,7 +1208,7 @@ export function CaliControlPanel() {
             <CompactEmpty
               title="Nenhum evento auditado no período"
               hint={canViewUsage
-                ? 'Ajuste o período em Uso agregado.'
+                ? undefined
                 : 'Sem ai.view_usage, lista vazia não significa que nada aconteceu.'}
             />
           ) : (

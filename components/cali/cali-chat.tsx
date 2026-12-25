@@ -603,7 +603,6 @@ export function CaliChat({
             <li>
               <CompactEmpty
                 title={historyQuery ? 'Nenhuma conversa nesta busca' : 'Nenhuma conversa ainda'}
-                hint={historyQuery ? 'Limpe a busca.' : 'Pergunte para começar.'}
               />
             </li>
           )}
@@ -670,10 +669,7 @@ export function CaliChat({
                 Sugestões
               </p>
               {suggestions.length === 0 ? (
-                <CompactEmpty
-                  title="Sem sugestões para o seu cargo"
-                  hint="Pergunte no campo abaixo."
-                />
+                <CompactEmpty title="Sem sugestões para o seu cargo" />
               ) : (
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {suggestions.map((s) => (

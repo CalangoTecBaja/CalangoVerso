@@ -720,28 +720,28 @@ export function indicators(input: DashboardInput): IndicatorGroups {
     personal.push(
       {
         id: 'minhas', label: 'Minhas atividades', value: mine.length,
-        hint: 'abertas atribuídas a você', href: '/inicio?aba=minhas-atividades', tone: 'neutral',
+        hint: 'abertas', href: '/inicio?aba=minhas-atividades', tone: 'neutral',
       },
       {
         id: 'andamento', label: 'Em andamento', value: inProgress.length,
-        hint: inReview ? `suas · ${inReview} em revisão` : 'suas',
+        hint: inReview ? `${inReview} em revisão` : undefined,
         href: '/inicio?aba=minhas-atividades', tone: 'neutral',
       },
       {
         id: 'atrasadas', label: 'Atrasadas', value: overdue.length,
-        hint: 'suas', href: '/inicio?aba=minhas-atividades',
+        href: '/inicio?aba=minhas-atividades',
         tone: overdue.length ? 'red' : 'green',
       },
       {
         id: 'bloqueadas', label: 'Bloqueadas', value: blocked.length,
-        hint: 'suas, por dependência ou status', href: '/inicio?aba=minhas-atividades',
+        hint: 'por dependência ou status', href: '/inicio?aba=minhas-atividades',
         tone: blocked.length ? 'yellow' : 'green',
       },
       {
         id: 'prazos', label: 'Próximos prazos', value: upcoming.length,
         hint: upcoming.length
-          ? `seus, em 7 dias · próximo: ${upcoming[0].title}`
-          : 'seus, nos próximos 7 dias',
+          ? `em 7 dias · próximo: ${upcoming[0].title}`
+          : 'nos próximos 7 dias',
         href: '/inicio?aba=calendario', tone: upcoming.length ? 'yellow' : 'neutral',
       },
     );
@@ -772,7 +772,7 @@ export function indicators(input: DashboardInput): IndicatorGroups {
   const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
   personal.push({
     id: 'notificacoes', label: 'Notificações', value: unread.length,
-    hint: unread.length ? `não lidas · última: ${unread[0].title}` : undefined,
+    hint: unread.length ? `última: ${unread[0].title}` : undefined,
     href: safeInternalHref(unread[0]?.href) ?? '/inicio?aba=comunicados',
     tone: unread.length ? 'yellow' : 'neutral',
   });

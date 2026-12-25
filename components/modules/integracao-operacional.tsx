@@ -676,7 +676,7 @@ export function IntegracaoOperacionalPanel() {
   return (
     <SectionBlock
       title="Integração operacional"
-      subtitle="Necessidade, reserva ou compra, aprovação, recebimento e desbloqueio. Saldos derivados; cada passo registra quem e quando."
+      subtitle="Necessidade, reserva ou compra, aprovação, recebimento e desbloqueio humano. Saldos derivados; quem e quando registrados."
       action={ready && canCreateNeed ? (
         <button type="button" className={btnPrimary}
           onClick={() => openModal({ kind: 'need' }, {
@@ -732,7 +732,7 @@ export function IntegracaoOperacionalPanel() {
               label: 'Recebimentos parciais', value: partialPurchases.length,
               hint: readyReviews
                 ? `${readyReviews} ${readyReviews === 1 ? 'atividade pronta' : 'atividades prontas'} para revisão de desbloqueio`
-                : 'Compras compradas ainda incompletas',
+                : undefined,
               tone: readyReviews ? 'green' : 'neutral',
             },
           ]} />

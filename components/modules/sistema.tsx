@@ -85,7 +85,7 @@ export function RelatoriosModule() {
   return (
     <div>
       <PageHeader title="Relatórios"
-        description={`Resumos e exportações CSV dos registros atuais${mode === 'demo' ? ' [DEMO]' : ''}.`} />
+        description={mode === 'demo' ? 'Registros [DEMO].' : undefined} />
       <IndicatorStrip
         label="Totais por área"
         items={[
@@ -107,7 +107,7 @@ export function RelatoriosModule() {
           },
           {
             label: 'Itens abaixo do mínimo', value: lowStock,
-            hint: 'Itens ativos com quantidade até o mínimo',
+            hint: 'Ativos, até o mínimo',
             tone: lowStock > 0 ? 'red' : 'green',
             href: can(currentUser, 'inventory.view')
               ? '/oficina-e-estoque?aba=estoque' : undefined,
@@ -153,7 +153,6 @@ export function RelatoriosModule() {
       </SectionBlock>
       <SectionBlock
         title="Exportar"
-        subtitle="CSV dos registros atuais."
         className="mt-4"
       >
         <div className="flex flex-wrap gap-2">
@@ -205,8 +204,7 @@ export function ConfiguracoesModule() {
 
   return (
     <div>
-      <PageHeader title="Configurações"
-        description="Perfil, senha e tema. Equipe fica em Administração." />
+      <PageHeader title="Configurações" />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Perfil"
@@ -234,7 +232,7 @@ export function ConfiguracoesModule() {
         <div className="space-y-4">
           <SectionBlock
             title="Tema e preferências"
-            subtitle="Tema, densidade e sidebar ficam neste navegador. Visões do dashboard são por usuário, sem ir ao servidor."
+            subtitle="Neste navegador. Visões do dashboard por usuário, sem servidor."
           >
             <button type="button" className={btnGhost} onClick={toggle}>
               Tema atual: {dark ? 'escuro (padrão)' : 'claro'} (trocar)
@@ -246,10 +244,7 @@ export function ConfiguracoesModule() {
               <DensityControl idPrefix="configuracoes-densidade" />
             </div>
           </SectionBlock>
-          <SectionBlock
-            title="Mascote companheiro"
-            subtitle="Dicas da tela atual."
-          >
+          <SectionBlock title="Mascote companheiro">
             <MascotePrefsControls userId={currentUser.id} />
           </SectionBlock>
           <SectionBlock title="Senha">
@@ -349,14 +344,12 @@ export function AdministracaoModule() {
 
   return (
     <div>
-      <PageHeader title="Administração"
-        description="Aprovações, convites, temporadas e permissões." />
+      <PageHeader title="Administração" />
       <IndicatorStrip
         label="Administração em números"
         items={[
           {
             label: 'Cadastros pendentes', value: pending.length,
-            hint: pending.length ? 'Aguardando aprovação na Administração' : undefined,
             tone: pending.length ? 'yellow' : 'green',
             onClick: () => scrollToBlock('cadastros-pendentes'),
           },
@@ -382,7 +375,7 @@ export function AdministracaoModule() {
       <SectionBlock
         id="cadastros-pendentes"
         title={`Cadastros pendentes (${pending.length})`}
-        subtitle="Perfil só nasce na aprovação, já com cargo e subsistema."
+        subtitle="Perfil só após aprovação, com cargo e subsistema."
         className={pending.length ? 'border-calango/60' : ''}
       >
           {pending.length === 0 ? (
@@ -442,7 +435,7 @@ export function AdministracaoModule() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Convidar membro"
-          subtitle="Quem aceita entra na fila de aprovação. Perfil só após aprovar."
+          subtitle="Quem aceita entra na fila. Perfil só após aprovação."
         >
           <div className="space-y-3">
             <Field label="Nome">
@@ -772,7 +765,7 @@ export function StatusPlataformaModule() {
     <div>
       <PageHeader
         title="Status"
-        description="Funcionalidades, dependências e serviços."
+        description="Disponível, experimental e indisponível, sem segredos."
       />
 
       <IndicatorStrip
@@ -803,7 +796,7 @@ export function StatusPlataformaModule() {
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <StatusSection
           title="Disponíveis"
-          hint="Fluxo fechado no pacote atual."
+          hint="Fluxo fechado."
         >
           {tabList(available)}
         </StatusSection>
@@ -811,7 +804,7 @@ export function StatusPlataformaModule() {
         <div className="space-y-4">
           <StatusSection
             title="Experimentais / em evolução"
-            hint="Parciais funcionam com limite declarado na descrição. Avisos de DEMO e erro seguem na própria tela."
+            hint="Limite declarado na descrição. Avisos de DEMO e erro na própria tela."
           >
             {tabList(evolving)}
             {planned.length > 0 && (

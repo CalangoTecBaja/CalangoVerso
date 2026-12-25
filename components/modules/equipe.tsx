@@ -30,7 +30,7 @@ export function PilotosModule() {
   return (
     <div>
       <PageHeader title="Pilotos" status="parcial"
-        description="CNH, aptidão médica e treino. Acesso restrito, conforme a LGPD." />
+        description="Acesso restrito, conforme a LGPD." />
       <IndicatorStrip label="Pilotos em números" items={[
         { label: 'Pilotos registrados', value: data.driver_records.length },
         {
@@ -120,7 +120,7 @@ export function SeletivosModule() {
   return (
     <div>
       <PageHeader title="Seletivos" status="parcial"
-        description="Candidatos por etapa. Banco de talentos do site segue independente." />
+        description="Banco de talentos do site segue independente." />
       <IndicatorStrip label="Seletivos em números" items={[
         {
           label: 'Processos abertos',
@@ -225,14 +225,13 @@ export function CompeticoesModule() {
   return (
     <div>
       <PageHeader title="Competições" status="parcial"
-        description="Etapas Baja SAE, próximas primeiro."
         actions={<AskCaliButton contextKind="geral" contextLabel="Competições"
           question="Quando é a próxima competição cadastrada?" specialty="competicao" />} />
       <IndicatorStrip label="Competições em números" items={[
         {
           label: 'Próxima em',
           value: days !== null ? `${days}d` : 'Sem data',
-          hint: next ? `${next.name} · ${fmtDate(next.starts_at)}` : 'Nenhuma data futura cadastrada',
+          hint: next ? `${next.name} · ${fmtDate(next.starts_at)}` : undefined,
           tone: days !== null ? 'yellow' : 'neutral',
         },
         {
@@ -356,7 +355,6 @@ export function ConhecimentoModule() {
   return (
     <div>
       <PageHeader title="Conhecimento" status="parcial"
-        description="Procedimentos e lições da equipe."
         actions={canManage && (
           <button type="button" className={btnPrimary}
             onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' }); setEditing('new'); }}>

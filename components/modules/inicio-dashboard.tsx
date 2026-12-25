@@ -569,7 +569,7 @@ export function DashboardModule() {
           >
             {items.length === 0 ? (
               <EmptyLine>
-                Nenhum aniversário neste mês. Preencha na ficha da pessoa.
+                Nenhum aniversário neste mês.
               </EmptyLine>
             ) : (
               <ul className="density-list">
@@ -614,7 +614,7 @@ export function DashboardModule() {
       <PageHeader
         title="Dashboard"
         status="completo"
-        description={`Preset ${preset.label} · ${mode === 'demo' ? 'dados [DEMO] derivados' : 'derivado'} dos registros.`}
+        description={mode === 'demo' ? 'Dados [DEMO].' : undefined}
         actions={(
           <>
             <AskCaliButton
@@ -729,7 +729,7 @@ export function DashboardModule() {
           </h3>
           {effectiveState.views.length === 0 ? (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Nenhuma visão salva. Ajuste abaixo e salve com um nome.
+              Nenhuma visão salva.
             </p>
           ) : (
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">

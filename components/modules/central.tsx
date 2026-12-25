@@ -77,7 +77,6 @@ export function ComunicadosModule() {
           },
           {
             label: 'Fixados', value: pinned.length, tone: pinned.length ? 'yellow' : 'neutral',
-            hint: 'No topo da lista e do dashboard',
             active: scope === 'fixados',
             onClick: () => setScope('fixados'),
           },
@@ -120,9 +119,6 @@ export function ComunicadosModule() {
         {filtered.length === 0 ? (
           <CompactEmpty
             title={rows.length === 0 ? 'Nenhum comunicado' : 'Nenhum comunicado neste filtro'}
-            hint={rows.length === 0
-              ? undefined
-              : 'Ajuste a busca, o escopo ou a categoria.'}
             action={rows.length === 0
               ? (canManage ? (
                 <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
@@ -378,7 +374,6 @@ export function CalendarioModule() {
           ...(canSeeTasks ? [
             {
               label: 'Tarefas no mês', value: monthCount('tarefa'),
-              hint: 'Com prazo no mês',
               onClick: () => onlyKind('tarefa'),
             },
             {
@@ -648,7 +643,6 @@ export function MinhasAtividadesModule() {
         items={[
           {
             label: 'Abertas', value: open.length,
-            hint: 'Atribuídas a você, por prazo',
             active: filter === 'abertas',
             onClick: () => setFilter('abertas'),
           },
@@ -661,7 +655,6 @@ export function MinhasAtividadesModule() {
           {
             label: 'Bloqueadas', value: blockedMine.length,
             tone: blockedMine.length ? 'red' : 'neutral',
-            hint: 'Esperando dependências',
             active: filter === 'bloqueadas',
             onClick: () => setFilter('bloqueadas'),
           },
@@ -708,7 +701,6 @@ export function MinhasAtividadesModule() {
               : filter === 'abertas'
                 ? 'Nenhuma tarefa aberta'
                 : `Nada em “${MY_TASK_FILTER_LABELS[filter]}”`}
-            hint={filter === 'abertas' && !query ? 'Pista livre.' : undefined}
             action={query || filter !== 'abertas' ? (
               <button
                 type="button" className={btnGhost}

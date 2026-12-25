@@ -164,9 +164,6 @@ export function IdeiasModule() {
           <h1 className="mt-2 break-words font-display text-3xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
             Repositório de Ideias
           </h1>
-          <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Submeta, adote e acompanhe ideias.
-          </p>
         </div>
         {currentUser && (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
@@ -651,13 +648,11 @@ export function LembretesModule() {
         items={[
           {
             label: 'Pendentes', value: pending.length,
-            hint: 'Por data',
             onClick: () => { setFilter('pendentes'); setFocus(''); },
           },
           {
             label: 'Em atraso', value: overdue.length,
             tone: overdue.length ? 'red' : 'neutral',
-            hint: 'Vencidos sem fazer',
             onClick: () => { setFilter('pendentes'); setFocus('atraso'); },
           },
           {

@@ -362,7 +362,7 @@ export function TaskCalendarView(props: TaskViewProps) {
 
       <SectionBlock
         title="Hoje"
-        subtitle={`${todayStats.done}/${todayStats.total} de hoje · ${overdue.length} em atraso`}
+        subtitle={`${todayStats.done}/${todayStats.total} concluídas · ${overdue.length} em atraso`}
       >
         <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Atalho de tarefas">
           {([['hoje', 'Hoje'], ['pendentes', `Pendentes (${pending.length})`], ['atrasadas', `Em atraso (${overdue.length})`]] as const).map(([key, label]) => (

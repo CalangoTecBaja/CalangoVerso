@@ -1688,7 +1688,7 @@ export function MapaDependenciasModule() {
     <div ref={wrapRef} className="min-w-0 max-w-full overflow-x-clip bg-transparent">
       <PageHeader
         title="Mapa" status="parcial"
-        description="Entidades e relações do cadastro; financeiro e pilotos fora do mapa."
+        description="Relações do cadastro; financeiro e pilotos fora."
         actions={<AskCaliButton contextKind="geral" contextLabel="Mapa de Dependências"
           question="Quais são os gargalos e o caminho crítico do mapa?" specialty="dados" />}
       />
@@ -1768,9 +1768,6 @@ export function MapaDependenciasModule() {
               {floatingToolbar}
             <div className={`${cardCls} max-h-[82dvh] overflow-y-auto p-3 pt-48 sm:pt-36`}
               aria-label="Lista/árvore de entidades do mapa">
-              <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-                Lista por subsistema, mesmos filtros.
-              </p>
               {graphListGroups(limitedGraph, (id) =>
                 subsystemName(id)).map((group) => (
                 <section key={group.title} className="mb-3">

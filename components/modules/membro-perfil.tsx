@@ -322,7 +322,7 @@ export function MembroPerfilModule({ id, voltar }: {
             },
             {
               label: 'Subsistemas', value: member.subsystem_ids.length,
-              hint: primary ? `Principal: ${names.subsystem(primary)}` : 'Sem subsistema principal',
+              hint: primary ? `Principal: ${names.subsystem(primary)}` : undefined,
             },
             ...((canManage || isSelf) && detail ? [{
               label: 'Completude do cadastro', value: `${detail.percent}%`,
@@ -534,7 +534,7 @@ export function MembroPerfilModule({ id, voltar }: {
             <p>
               {driverRecord && (can(currentUser, 'drivers.view') || isSelf)
                 ? <><strong>{driverRecord.training_hours}h</strong> de treino de pilotagem</>
-                : 'Competições/treinamentos aparecem aqui quando registrados.'}
+                : 'Sem treino de pilotagem registrado'}
             </p>
           </div>
           <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">

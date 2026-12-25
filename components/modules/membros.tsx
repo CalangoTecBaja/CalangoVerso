@@ -536,11 +536,7 @@ export function ExportAuditPanel() {
         valor exportado. Visível só para quem tem a permissão de logs de
         acesso (Capitania e Administrador, sem acesso ao conteúdo sensível).
       </p>
-      {!loaded ? (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          A auditoria é carregada sob demanda pelo botão acima.
-        </p>
-      ) : entries.length === 0 ? (
+      {!loaded ? null : entries.length === 0 ? (
         <CompactEmpty title="Nenhuma exportação registrada" />
       ) : (
         <ul className="space-y-2 text-sm">
@@ -863,10 +859,11 @@ export function MembrosModule() {
             <h1 className="break-words font-display text-4xl font-bold uppercase leading-none tracking-wide sm:text-5xl">
               Nossa <span className="text-calango">equipe</span>
             </h1>
-            <p className="mt-1.5 text-sm text-neutral-300">
-              Sete times, um carro, uma plataforma.
-              {mode === 'demo' && ' Dados de demonstração [DEMO], fictícios.'}
-            </p>
+            {mode === 'demo' && (
+              <p className="mt-1.5 text-sm text-neutral-300">
+                Dados de demonstração [DEMO], fictícios.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             {canEmergency && (
@@ -928,7 +925,7 @@ export function MembrosModule() {
         },
         {
           label: 'Cadastros pendentes', value: pendentesCount,
-          hint: pendentesCount ? 'Aguardando aprovação na Administração' : 'Nenhum aguardando aprovação',
+          hint: pendentesCount ? 'Aguardando aprovação na Administração' : undefined,
           tone: pendentesCount ? 'yellow' : 'neutral',
         },
       ]} />
@@ -1002,9 +999,6 @@ export function MembrosModule() {
             </div>
           ) : view === 'organograma' ? (
             <div className={`${cardCls} p-4`}>
-              <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-                Estrutura derivada de cargos e subsistemas.
-              </p>
               <OrgTree node={org} profileHref={profileHref} />
             </div>
           ) : filtered.length === 0 ? (

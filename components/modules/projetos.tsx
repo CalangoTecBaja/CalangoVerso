@@ -1329,7 +1329,7 @@ export function ProjetosModule() {
     <div>
       <PageHeader
         title="Projetos e atividades" status="completo"
-        description="Kanban, lista, calendário e linha do tempo; status e bloqueio derivados, e bloqueada só conclui após as dependências."
+        description="Bloqueada só conclui após as dependências."
         actions={(
           <AskCaliButton contextKind="geral" contextLabel="Projetos"
             question="Como está o progresso dos projetos e o que está bloqueado?" specialty="gestao" />
@@ -1900,7 +1900,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
             {
               label: deadline?.kind === 'marco' ? 'Próximo marco' : 'Próximo prazo',
               value: deadline ? fmtDate(deadline.at) : 'Sem prazo',
-              hint: deadline?.title ?? 'Sem marco nem prazo cadastrado',
+              hint: deadline?.title,
               onClick: deadline?.kind === 'marco'
                 ? () => document.getElementById('projeto-marcos')
                   ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -2039,7 +2039,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
 
           <SectionBlock
             title="Compras ligadas"
-            subtitle={`Total ligado: ${fmtMoney(purchases.total)}. Rejeitadas fora. Sem orçamento.`}
+            subtitle={`Total: ${fmtMoney(purchases.total)} · rejeitadas fora · sem orçamento`}
             action={(
               <Link href="/financeiro?aba=compras" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
                 Abrir Compras
@@ -2048,10 +2048,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
           >
             {purchases.items.length === 0
               ? (
-                <CompactEmpty
-                  title="Nenhuma compra ligada"
-                  hint="Ligue em Compras, campo Projeto."
-                />
+                <CompactEmpty title="Nenhuma compra ligada" />
               )
               : (
                 <ul className="space-y-2 text-sm">
@@ -2078,10 +2075,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
           >
             {documents.length === 0
               ? (
-                <CompactEmpty
-                  title="Nenhum documento ligado"
-                  hint="Ligue em Documentação, campo Projeto."
-                />
+                <CompactEmpty title="Nenhum documento ligado" />
               )
               : (
                 <ul className="space-y-2 text-sm">
