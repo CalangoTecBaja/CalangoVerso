@@ -86,6 +86,9 @@ jobs:
       - name: Testes do mascote companheiro
         run: npm run test:mascote
 
+      - name: Textos da interface sem travessão
+        run: npm run test:textos
+
       # Validação de migrations possível sem banco: inventário mecânico
       # baseline × migrations (objetos declarados idênticos dos dois lados).
       # Aplicar em Postgres descartável continua sendo homologação manual.
