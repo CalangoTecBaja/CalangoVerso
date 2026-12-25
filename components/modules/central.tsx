@@ -68,21 +68,22 @@ export function ComunicadosModule() {
     <div>
       <PageHeader title="Comunicados" status="completo" />
       <IndicatorStrip
-        label="Avisos da equipe: clique para filtrar"
+        label="Avisos da equipe"
         items={[
           {
             label: 'Publicados', value: rows.length,
-            hint: 'Todos os comunicados cadastrados',
+            active: scope === 'todos',
             onClick: clearFilters,
           },
           {
             label: 'Fixados', value: pinned.length, tone: pinned.length ? 'yellow' : 'neutral',
             hint: 'No topo da lista e do dashboard',
+            active: scope === 'fixados',
             onClick: () => setScope('fixados'),
           },
           {
             label: 'Últimos 7 dias', value: recent.length,
-            hint: 'Publicados na última semana',
+            active: scope === 'recentes',
             onClick: () => setScope('recentes'),
           },
           {
@@ -97,28 +98,13 @@ export function ComunicadosModule() {
         onQuery={setQuery}
         placeholder="Buscar título, texto, autor…"
         searchLabel="Buscar comunicados"
-        count={`${filtered.length} de ${rows.length} comunicado(s)`}
+        count={`${filtered.length} de ${rows.length} ${rows.length === 1 ? 'comunicado' : 'comunicados'}`}
         action={canManage ? (
           <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
             <Plus size={16} aria-hidden /> Novo comunicado
           </button>
         ) : undefined}
       >
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Escopo dos comunicados">
-          {([['todos', 'Todos'], ['fixados', 'Fixados'], ['recentes', 'Últimos 7 dias']] as const).map(([key, label]) => (
-            <button
-              key={key} type="button" aria-pressed={scope === key}
-              onClick={() => setScope(key)}
-              className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
-                scope === key
-                  ? 'border-calango bg-calango text-black'
-                  : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
         <select
           aria-label="Filtrar por categoria"
           value={category}
@@ -130,16 +116,13 @@ export function ComunicadosModule() {
         </select>
       </FilterBar>
 
-      <SectionBlock
-        title="Avisos publicados"
-        subtitle="Fixados primeiro, depois os mais recentes."
-      >
+      <SectionBlock title="Avisos publicados">
         {filtered.length === 0 ? (
           <CompactEmpty
             title={rows.length === 0 ? 'Nenhum comunicado' : 'Nenhum comunicado neste filtro'}
             hint={rows.length === 0
-              ? 'Quando a capitania publicar um aviso, ele aparece aqui.'
-              : 'Ajuste a busca, o escopo ou a categoria para ver os demais avisos.'}
+              ? undefined
+              : 'Ajuste a busca, o escopo ou a categoria.'}
             action={rows.length === 0
               ? (canManage ? (
                 <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
@@ -160,7 +143,7 @@ export function ComunicadosModule() {
                 className={`min-w-0 rounded-lg border border-neutral-200 p-3.5 dark:border-carbon-700 ${a.is_pinned ? 'border-calango/60 dark:border-calango/50' : ''}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 title={a.title} className="flex min-w-0 flex-1 basis-56 items-start gap-2 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+                  <h3 className="flex min-w-0 flex-1 basis-56 items-start gap-2 break-words font-display text-xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
                     {a.is_pinned && <Pin size={17} aria-label="Fixado" className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />}
                     <span className="min-w-0 break-words">{a.title}</span>
                   </h3>
@@ -381,45 +364,41 @@ export function CalendarioModule() {
     <div>
       <PageHeader title="Calendário" status="completo" />
       <IndicatorStrip
-        label="No calendário: clique para filtrar"
+        label="No calendário"
         items={[
           {
             label: 'No mês exibido', value: monthItems.length,
-            hint: `${monthLabel} · clique para ver todos os tipos`,
+            hint: monthLabel,
             onClick: allKinds,
           },
           {
             label: 'Eventos no mês', value: monthCount('evento'),
-            hint: 'Clique para mostrar só eventos',
             onClick: () => onlyKind('evento'),
           },
           ...(canSeeTasks ? [
             {
               label: 'Tarefas no mês', value: monthCount('tarefa'),
-              hint: 'Com prazo no mês · só tarefas',
+              hint: 'Com prazo no mês',
               onClick: () => onlyKind('tarefa'),
             },
             {
               label: 'Marcos no mês', value: monthCount('marco'),
-              hint: 'Clique para mostrar só marcos',
               onClick: () => onlyKind('marco'),
               tone: monthCount('marco') ? 'yellow' as const : 'neutral' as const,
             },
           ] : []),
           ...(canSeeBirthdays ? [{
             label: 'Aniversários no mês', value: monthCount('aniversario'),
-            hint: 'Clique para mostrar só aniversários',
             onClick: () => onlyKind('aniversario'),
             tone: monthCount('aniversario') ? 'yellow' as const : 'neutral' as const,
           }] : []),
           {
             label: 'Próximos 7 dias', value: next7.length,
-            hint: 'A partir de agora · volta ao mês atual',
+            hint: 'A partir de agora',
             onClick: () => { setMonthOffset(0); allKinds(); },
           },
           {
             label: 'Hoje', value: todayCount,
-            hint: 'Itens com data de hoje',
             onClick: () => { setMonthOffset(0); allKinds(); },
           },
         ]}
@@ -429,7 +408,7 @@ export function CalendarioModule() {
         onQuery={setQuery}
         placeholder="Buscar evento, tarefa, marco, aniversário…"
         searchLabel="Buscar no calendário"
-        count={`${items.length} item(ns) no filtro`}
+        count={`${items.length} ${items.length === 1 ? 'item' : 'itens'} no filtro`}
         action={canManage ? (
           <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
             <Plus size={16} aria-hidden /> Novo evento
@@ -467,7 +446,7 @@ export function CalendarioModule() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <SectionBlock
           title={monthLabel}
-          subtitle="Evento preenchido na cor do subsistema · tarefa contornada · marco com bandeira · aniversário com bolo."
+          subtitle="Evento na cor do subsistema · tarefa contornada · marco com bandeira · aniversário com bolo."
           action={(
             <>
               <button type="button" className={btnGhost} onClick={() => setMonthOffset((m) => m - 1)}>← Anterior</button>
@@ -503,9 +482,6 @@ export function CalendarioModule() {
             <div className="mt-3">
               <CompactEmpty
                 title={`Nada em ${monthLabel}`}
-                hint={canSeeTasks
-                  ? 'Nenhum evento, tarefa com prazo ou marco neste mês.'
-                  : 'Nenhum evento neste mês.'}
                 action={canManage ? (
                   <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
                     <Plus size={16} aria-hidden /> Novo evento
@@ -516,16 +492,10 @@ export function CalendarioModule() {
           )}
         </SectionBlock>
 
-        <SectionBlock
-          title="Próximos itens"
-          subtitle="Na ordem da data, com o filtro atual."
-        >
+        <SectionBlock title="Próximos itens">
           {upcoming.length === 0 ? (
             <CompactEmpty
               title="Nenhum item próximo"
-              hint={canSeeTasks
-                ? 'Nenhum evento, tarefa com prazo ou marco futuro neste filtro.'
-                : 'Nenhum evento futuro neste filtro.'}
               action={query || !kinds.evento || !kinds.aniversario || (canSeeTasks && (!kinds.tarefa || !kinds.marco)) ? (
                 <button
                   type="button" className={btnGhost}
@@ -549,9 +519,9 @@ export function CalendarioModule() {
                       {CALENDAR_KIND_LABELS[item.kind]}
                     </Pill>
                     {item.kind === 'evento' ? (
-                      <span title={item.title} className="min-w-0 break-words">{item.title}</span>
+                      <span className="min-w-0 break-words">{item.title}</span>
                     ) : (
-                      <Link href={item.href} title={item.title} className="min-w-0 break-words hover:text-yellow-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:text-calango dark:focus-visible:ring-calango/50">
+                      <Link href={item.href} className="min-w-0 break-words hover:text-yellow-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:text-calango dark:focus-visible:ring-calango/50">
                         {item.title}
                       </Link>
                     )}
@@ -601,7 +571,7 @@ export function CalendarioModule() {
             <Field label="Local">
               <input className={inputCls} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
             </Field>
-            <Field label="Subsistema (opcional)">
+            <Field label="Subsistema">
               <select className={inputCls} value={form.subsystem_id} onChange={(e) => setForm({ ...form, subsystem_id: e.target.value })}>
                 <option value="">Toda a equipe</option>
                 {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -674,35 +644,37 @@ export function MinhasAtividadesModule() {
     <div>
       <PageHeader title="Minhas atividades" status="completo" />
       <IndicatorStrip
-        label="Suas tarefas: clique para filtrar"
+        label="Suas tarefas"
         items={[
           {
             label: 'Abertas', value: open.length,
             hint: 'Atribuídas a você, por prazo',
+            active: filter === 'abertas',
             onClick: () => setFilter('abertas'),
           },
           {
             label: 'Em atraso', value: overdueMine.length,
             tone: overdueMine.length ? 'red' : 'neutral',
-            hint: 'Derivado da data do prazo',
+            active: filter === 'atraso',
             onClick: () => setFilter('atraso'),
           },
           {
             label: 'Bloqueadas', value: blockedMine.length,
             tone: blockedMine.length ? 'red' : 'neutral',
             hint: 'Esperando dependências',
+            active: filter === 'bloqueadas',
             onClick: () => setFilter('bloqueadas'),
           },
           {
             label: 'Vencem em 7 dias', value: dueSoon.length,
             tone: dueSoon.length ? 'yellow' : 'neutral',
-            hint: 'Prazo a partir de agora',
+            active: filter === 'semana',
             onClick: () => setFilter('semana'),
           },
           {
             label: 'Concluídas', value: done.length,
             tone: done.length ? 'green' : 'neutral',
-            hint: 'Suas tarefas já concluídas',
+            active: filter === 'concluidas',
             onClick: () => setFilter('concluidas'),
           },
           {
@@ -717,33 +689,17 @@ export function MinhasAtividadesModule() {
         onQuery={setQuery}
         placeholder="Buscar tarefa ou subsistema…"
         searchLabel="Buscar nas minhas tarefas"
-        count={`${shown.length} tarefa(s)`}
+        count={`${shown.length} ${shown.length === 1 ? 'tarefa' : 'tarefas'}`}
         action={(
           <Link href="/projetos" className={btnGhost}>Abrir Projetos</Link>
         )}
-      >
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtro das minhas tarefas">
-          {(Object.keys(MY_TASK_FILTER_LABELS) as MyTaskFilter[]).map((key) => (
-            <button
-              key={key} type="button" aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-              className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
-                filter === key
-                  ? 'border-calango bg-calango text-black'
-                  : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
-              }`}
-            >
-              {MY_TASK_FILTER_LABELS[key]}
-            </button>
-          ))}
-        </div>
-      </FilterBar>
+      />
 
       <SectionBlock
         title={MY_TASK_FILTER_LABELS[filter]}
         subtitle={filter === 'bloqueadas'
-          ? 'Tarefa bloqueada só conclui depois das dependências.'
-          : 'Ordenadas pelo prazo; o título abre o detalhe em Projetos.'}
+          ? 'Bloqueada só conclui após as dependências.'
+          : undefined}
       >
         {shown.length === 0 ? (
           <CompactEmpty
@@ -752,11 +708,7 @@ export function MinhasAtividadesModule() {
               : filter === 'abertas'
                 ? 'Nenhuma tarefa aberta'
                 : `Nada em “${MY_TASK_FILTER_LABELS[filter]}”`}
-            hint={query
-              ? 'Ajuste a busca ou troque o filtro acima.'
-              : filter === 'abertas'
-                ? 'Pista livre, ou peça uma tarefa ao seu líder de subsistema.'
-                : 'Zero honesto: nenhum registro seu neste recorte.'}
+            hint={filter === 'abertas' && !query ? 'Pista livre.' : undefined}
             action={query || filter !== 'abertas' ? (
               <button
                 type="button" className={btnGhost}
@@ -781,7 +733,6 @@ export function MinhasAtividadesModule() {
                     <SubsystemDot subsystemId={t.subsystem_id} />
                     <Link
                       href={`/projetos?tarefa=${t.id}`}
-                      title={t.title}
                       className="min-w-0 break-words hover:text-yellow-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:text-calango dark:focus-visible:ring-calango/50"
                     >
                       {t.title}
@@ -827,22 +778,19 @@ export function MinhasAtividadesModule() {
         id="minhas-movimentacoes"
         title="Minhas movimentações de estoque"
         subtitle={allMyMoves.length > myMoves.length
-          ? `${myMoves.length} mais recentes de ${allMyMoves.length} registradas por você.`
-          : 'Retiradas, devoluções e adições registradas por você.'}
+          ? `${myMoves.length} mais recentes de ${allMyMoves.length}.`
+          : undefined}
         className="mt-4"
       >
         {myMoves.length === 0 ? (
-          <CompactEmpty
-            title="Nenhuma movimentação sua"
-            hint="Quando você retirar, devolver ou adicionar um item, o registro aparece aqui."
-          />
+          <CompactEmpty title="Nenhuma movimentação sua" />
         ) : (
           <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
             {myMoves.map((tx) => (
               <li key={tx.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0">
                 <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Pill tone="yellow">{tx.type}</Pill>
-                  <span title={itemName(tx.item_id)} className="min-w-0 break-words font-medium">
+                  <span className="min-w-0 break-words font-medium">
                     {itemName(tx.item_id)}: {tx.quantity}
                   </span>
                 </span>

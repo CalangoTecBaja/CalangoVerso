@@ -100,7 +100,7 @@ function IndicatorCard({ indicator }: { indicator: Indicator }) {
     <Link
       href={resolveLegacyHref(indicator.href)}
       className="density-indicator block rounded-lg border border-neutral-200 px-3 transition hover:border-calango-dark dark:border-carbon-700 dark:hover:border-calango"
-      aria-label={`${indicator.label}: ${indicator.value}. ${indicator.hint}`}
+      aria-label={`${indicator.label}: ${indicator.value}${indicator.hint ? `. ${indicator.hint}` : ''}`}
     >
       <span className="block text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
         {indicator.label}
@@ -108,9 +108,11 @@ function IndicatorCard({ indicator }: { indicator: Indicator }) {
       <span className={`mt-0.5 block font-display text-3xl font-bold leading-none ${toneCls}`}>
         {indicator.value}
       </span>
-      <span className="mt-1 line-clamp-2 block text-xs text-neutral-600 dark:text-neutral-400">
-        {indicator.hint}
-      </span>
+      {indicator.hint && (
+        <span className="mt-1 line-clamp-2 block text-xs text-neutral-600 dark:text-neutral-400">
+          {indicator.hint}
+        </span>
+      )}
     </Link>
   );
 }
@@ -211,7 +213,7 @@ export function DashboardModule() {
       case 'indicadores': {
         const { personal, institutional } = derived.indicators;
         return (
-          <WidgetShell id={id} subtitle="Clique num indicador para abrir os registros de origem.">
+          <WidgetShell id={id}>
             <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-calango">
               Para você
             </p>
@@ -243,7 +245,7 @@ export function DashboardModule() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <Flag size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden />
                 <p className="text-sm text-neutral-600 dark:text-neutral-300">
-                  Nenhum marco ou competição cadastrado: sem registro, sem contagem inventada.
+                  Nenhum marco ou competição cadastrado.
                 </p>
                 <span className="flex gap-3 text-sm font-bold">
                   {canSeeTasks && (
@@ -309,8 +311,7 @@ export function DashboardModule() {
                   </div>
                 ) : (
                   <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                    Sem progresso relacionado calculável: nenhum projeto, checklist ou
-                    vínculo cadastrado liga registros a este {milestone.kind === 'marco' ? 'marco' : 'competição'}.
+                    Sem progresso calculável: sem vínculo cadastrado.
                   </p>
                 )}
               </div>
@@ -324,7 +325,7 @@ export function DashboardModule() {
           <WidgetShell
             id={id}
             subtitle={canSeeTasks
-              ? 'Progresso = tarefas concluídas ÷ tarefas cadastradas de cada subsistema.'
+              ? 'Concluídas ÷ cadastradas, por subsistema.'
               : 'Seções conforme suas permissões.'}
           >
             {subsystems.length > 0 && (
@@ -341,10 +342,10 @@ export function DashboardModule() {
                         {sub.mine && <Pill tone="yellow">seu</Pill>}
                       </Link>
                       <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">
-                        {canSeeDirectory && `${sub.members} membro(s)`}
-                        {canSeeTasks && `${canSeeDirectory ? ' · ' : ''}${sub.done}/${sub.total} concluída(s)`}
+                        {canSeeDirectory && `${sub.members} ${sub.members === 1 ? 'membro' : 'membros'}`}
+                        {canSeeTasks && `${canSeeDirectory ? ' · ' : ''}${sub.done}/${sub.total} ${sub.done === 1 ? 'concluída' : 'concluídas'}`}
                         {canSeeTasks && sub.overdue > 0 && ` · ${sub.overdue} em atraso`}
-                        {canSeeTasks && sub.blocked > 0 && ` · ${sub.blocked} bloqueada(s)`}
+                        {canSeeTasks && sub.blocked > 0 && ` · ${sub.blocked} ${sub.blocked === 1 ? 'bloqueada' : 'bloqueadas'}`}
                       </span>
                     </div>
                     {canSeeTasks && (
@@ -425,7 +426,7 @@ export function DashboardModule() {
             hrefLabel={can(currentUser, 'calendar.view') ? 'Calendário' : 'Comunicados'}
           >
             {upcoming.length === 0 ? (
-              <EmptyLine>Nenhum evento, prazo, lembrete ou competição próximo registrado.</EmptyLine>
+              <EmptyLine>Nada próximo registrado.</EmptyLine>
             ) : (
               <ul className="density-list">
                 {upcoming.map((item) => (
@@ -492,7 +493,7 @@ export function DashboardModule() {
             subtitle="Só registros que você já pode abrir; sem dado sensível."
           >
             {derived.activity.length === 0 ? (
-              <EmptyLine>Nenhuma atividade registrada ainda nos módulos que você pode ver.</EmptyLine>
+              <EmptyLine>Nenhuma atividade registrada ainda.</EmptyLine>
             ) : (
               <ul className="density-list">
                 {derived.activity.map((item) => (
@@ -546,7 +547,7 @@ export function DashboardModule() {
                   ))}
                 </dl>
                 <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                  Saldo só de lançamentos realizados; previstos não entram no saldo.
+                  Saldo só de realizados.
                   {finance.nextDue && (
                     <> Próxima despesa prevista: {finance.nextDue.description},{' '}
                       {fmtMoney(finance.nextDue.amount)} em {fmtDate(finance.nextDue.dueAt)}.</>
@@ -558,18 +559,17 @@ export function DashboardModule() {
         );
       }
       case 'aniversarios': {
-        const { monthLabel, items } = derived.birthdays;
+        const { items } = derived.birthdays;
         return (
           <WidgetShell
             id={id}
-            subtitle={`Aniversários de ${monthLabel}, na ordem dos dias. Só dia e mês.`}
+            subtitle="Só dia e mês."
             href={can(currentUser, 'calendar.view') ? '/inicio?aba=calendario' : undefined}
             hrefLabel="Calendário"
           >
             {items.length === 0 ? (
               <EmptyLine>
-                Nenhum aniversário cadastrado neste mês. A data de
-                nascimento é preenchida na ficha de cada pessoa.
+                Nenhum aniversário neste mês. Preencha na ficha da pessoa.
               </EmptyLine>
             ) : (
               <ul className="density-list">
@@ -614,7 +614,7 @@ export function DashboardModule() {
       <PageHeader
         title="Dashboard"
         status="completo"
-        description={`Visão inteligente da CalangoTec Baja${mode === 'demo' ? ' (dados de demonstração [DEMO])' : ''}: preset ${preset.label}, tudo derivado dos registros cadastrados.`}
+        description={`Preset ${preset.label} · ${mode === 'demo' ? 'dados [DEMO] derivados' : 'derivado'} dos registros.`}
         actions={(
           <>
             <AskCaliButton
@@ -702,9 +702,8 @@ export function DashboardModule() {
                 Personalizar dashboard
               </h2>
               <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Preset {preset.label} · visões, ordem e visibilidade salvas só
-                para você, neste navegador. Personalizar nunca muda permissão:
-                widget sem acesso não aparece, nem ao aplicar visão antiga.
+                Preset {preset.label} · salvo só para você, neste navegador.
+                Personalizar não muda permissão.
               </p>
             </div>
             <button
@@ -712,7 +711,7 @@ export function DashboardModule() {
               className={btnGhost}
               onClick={() => {
                 saveState(restorePreset(effectiveState, available));
-                toast(`Preset ${preset.label} restaurado. Suas visões salvas continuam aí.`);
+                toast(`Preset ${preset.label} restaurado. Visões salvas mantidas.`);
               }}
             >
               <RotateCcw size={15} aria-hidden /> Restaurar preset {preset.label}
@@ -730,8 +729,7 @@ export function DashboardModule() {
           </h3>
           {effectiveState.views.length === 0 ? (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Nenhuma visão salva ainda. Ajuste os widgets abaixo e salve a
-              configuração atual com um nome (ex.: “Dia de competição”).
+              Nenhuma visão salva. Ajuste abaixo e salve com um nome.
             </p>
           ) : (
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
@@ -802,8 +800,8 @@ export function DashboardModule() {
                             )}
                           </span>
                           <span className="block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                            {summary.visible} widget(s) visível(is)
-                            {summary.hidden > 0 && ` · ${summary.hidden} oculto(s)`}
+                            {summary.visible} {summary.visible === 1 ? 'widget visível' : 'widgets visíveis'}
+                            {summary.hidden > 0 && ` · ${summary.hidden} ${summary.hidden === 1 ? 'oculto' : 'ocultos'}`}
                             {summary.unavailable > 0
                               && ` · ${summary.unavailable} sem permissão agora (não aparece ao aplicar)`}
                           </span>
@@ -861,7 +859,7 @@ export function DashboardModule() {
                                 effectiveState, isDefault ? null : view.id,
                               ));
                               toast(isDefault
-                                ? 'Visão padrão removida: o dashboard abre na última configuração usada.'
+                                ? 'Visão padrão removida.'
                                 : `O dashboard vai abrir na visão “${view.name}”.`);
                             }}
                           >
@@ -938,13 +936,11 @@ export function DashboardModule() {
                 } else setViewError(result.error);
               }}
             >
-              <Plus size={15} aria-hidden /> Salvar configuração atual como visão
+              <Plus size={15} aria-hidden /> Salvar como visão
             </button>
             {activeView && activeViewModified && (
               <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                Você alterou a visão “{activeView.name}”. Salve como nova visão
-                para guardar esta configuração, ou aplique a visão de novo para
-                descartar as alterações.
+                Visão “{activeView.name}” alterada: salve como nova ou reaplique para descartar.
               </span>
             )}
           </div>
@@ -974,9 +970,11 @@ export function DashboardModule() {
                     <span className={`block text-sm font-semibold ${hidden ? 'text-neutral-600 line-through dark:text-neutral-400' : ''}`}>
                       {WIDGET_LABELS[id]}
                     </span>
-                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                      {WIDGET_DESCRIPTIONS[id]}
-                    </span>
+                    {id === 'financeiro' && (
+                      <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                        {WIDGET_DESCRIPTIONS[id]}
+                      </span>
+                    )}
                   </span>
                   <button
                     type="button"

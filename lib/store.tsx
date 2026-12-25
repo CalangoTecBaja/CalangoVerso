@@ -205,7 +205,7 @@ interface HubContextValue {
    *  membro, gravando log de consulta por categoria ANTES de revelar
    *  (terceiro); skipAuditLog só quando o chamador já auditou a
    *  revelação/exportação/emergência. Erro de leitura vira loadError
-   *  visível + toast, nunca coleção vazia silenciosa. Retorna os dados
+   *  visível no banner, nunca coleção vazia silenciosa. Retorna os dados
    *  já mesclados (quem monta arquivo na sequência não usa closure
    *  obsoleta) ou null em falha. Demo: devolve os dados atuais. */
   loadSensitiveCollections: (opts?: {
@@ -224,7 +224,7 @@ interface HubContextValue {
   /** Busca sob demanda as coleções preguiçosas pedidas (lib/
    *  lazy-collections.ts), uma vez por sessão/usuário; chamadas
    *  simultâneas dividem a mesma busca. Erro de leitura é visível
-   *  (loadError + toast) e NÃO marca como carregada — a próxima
+   *  (banner loadError) e NÃO marca como carregada — a próxima
    *  entrada tenta de novo. Devolve false se algo falhou. */
   ensureCollections: (collections: readonly Collection[]) => Promise<boolean>;
 }
@@ -656,9 +656,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
             const { data: rows, error } = await supabase
               .from(TABLE_OF[collection]!).select('*').limit(500);
             if (error) {
-              const message = `Falha ao carregar ${collection}: ${error.message}`;
-              setLoadError(message);
-              toast(message, 'erro');
+              // Só o banner (loadError): toast duplicaria o mesmo erro.
+              setLoadError(`Erro ao carregar ${collection}: ${error.message}`);
               return false;
             }
             // Trocou de conta no meio da busca: descarta, não mistura.
@@ -678,7 +677,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
       const results = await Promise.all(jobs);
       return results.every(Boolean);
-    }, [mode, applyData, markLazyLoaded, toast]);
+    }, [mode, applyData, markLazyLoaded]);
 
   useEffect(() => {
     // Preferências (temporada/protótipo selecionados) — não são dado sensível.
@@ -748,7 +747,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const allowed = canAccessCategory(
         memberPermissions(actor), category, actor.id === memberId, 'edit');
       return allowed ? null
-        : 'Sem permissão para editar esta categoria de dados deste membro.';
+        : 'Sem permissão para editar estes dados do membro.';
     }, [actorMember]);
 
 
@@ -873,12 +872,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
       || collection === 'member_completeness'
       || collection === 'member_birthdays') {
-      toast('Registro gerado pelo sistema; não é cadastrável manualmente.', 'erro');
+      toast('Registro do sistema: sem cadastro manual.', 'erro');
       return null;
     }
     if (collection === 'members') {
       if (mode === 'supabase') {
-        toast('No Supabase, novo membro entra por convite (e-mail de autenticação) e aguarda aprovação na Administração; o perfil só surge ao aprovar.', 'erro');
+        toast('Novo membro entra por convite e aguarda aprovação na Administração.', 'erro');
         return null;
       }
       if (!can(actorMember(), 'members.manage')) {
@@ -894,7 +893,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (collection === 'member_data_requests') {
       const actor = actorMember();
       if (!actor || (input.member_id !== actor.id && !can(actor, 'members.manage'))) {
-        toast('Solicitação só para o próprio cadastro ou com members.manage.', 'erro');
+        toast('Solicitação só para o próprio cadastro ou para quem gerencia membros.', 'erro');
         return null;
       }
     }
@@ -938,7 +937,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
           p_record_audit: isAudit,
           p_record_usage: !isAudit,
         });
-        if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return null; }
+        if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return null; }
         const row = (result as { audit?: Rec; usage?: Rec } | null)
           ?.[isAudit ? 'audit' : 'usage'];
         if (!row) { toast('Registro de auditoria/uso não retornou do servidor.', 'erro'); return null; }
@@ -953,7 +952,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       // UUID e created_at vêm do banco (default), não do cliente.
       const { id: _id, created_at: _created, ric_number: _ric, ...dbRec } = rec;
       const { data: inserted, error } = await supabase.from(table).insert(dbRec).select().single();
-      if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return null; }
+      if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return null; }
       let next = { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
       next = withMemberSideEffects(next, collection, 'criacao', inserted as Rec);
       applyData(next);
@@ -980,7 +979,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
       || collection === 'member_completeness'
       || collection === 'member_birthdays') {
-      toast('Registro gerado pelo sistema; não é editável manualmente.', 'erro');
+      toast('Registro do sistema: sem edição manual.', 'erro');
       return false;
     }
     const existing = (dataRef.current[collection] as unknown as Rec[])
@@ -1001,7 +1000,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       }
       clean = sanitizeSelfMemberPatch(clean);
       if (!Object.keys(clean).length) {
-        toast('Nenhum campo editável no autocadastro foi informado.', 'erro');
+        toast('Nenhum campo editável informado.', 'erro');
         return false;
       }
     }
@@ -1011,12 +1010,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
         // Cargos/subsistemas vão por assignRoles; aqui só campos do perfil.
         const { roles: _r, subsystem_ids: _s, ...profilePatch } = clean;
         const { error } = await supabase.from('profiles').update(profilePatch).eq('id', id);
-        if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return false; }
+        if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return false; }
       } else {
         const table = TABLE_OF[collection];
         if (!table) return false;
         const { error } = await supabase.from(table).update(clean).eq('id', id);
-        if (error) { toast(`Não foi possível salvar: ${error.message}`, 'erro'); return false; }
+        if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return false; }
       }
     }
     const before = existing;
@@ -1044,7 +1043,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
       || collection === 'member_completeness'
       || collection === 'member_birthdays') {
-      toast('Registro gerado pelo sistema; não é excluível manualmente.', 'erro');
+      toast('Registro do sistema: sem exclusão manual.', 'erro');
       return false;
     }
     const existingRec = (dataRef.current[collection] as unknown as Rec[])
@@ -1059,7 +1058,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const table = TABLE_OF[collection];
       if (!table) return false;
       const { error } = await supabase.from(table).delete().eq('id', id);
-      if (error) { toast(`Não foi possível excluir: ${error.message}`, 'erro'); return false; }
+      if (error) { toast(`Erro ao excluir: ${error.message}`, 'erro'); return false; }
     }
     const removed = (dataRef.current[collection] as unknown as Rec[])
       .find((r) => r.id === id) ?? null;
@@ -1175,7 +1174,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     else if (type === 'ajuste') balance = quantity;
     // 'reserva' registra a intenção sem baixar o saldo físico.
     if (balance < 0) {
-      return { ok: false, message: `Saldo insuficiente: há ${item.quantity} ${item.unit} em estoque. O estoque nunca fica negativo.` };
+      return { ok: false, message: `Saldo insuficiente: há ${item.quantity} ${item.unit} em estoque.` };
     }
     const tx = {
       id: uid('tx'), item_id: itemId, type, quantity,
@@ -1206,7 +1205,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
           ok: false,
           message: isMissingDeleteRpc(error)
             ? MISSING_0025_MESSAGE
-            : `Não foi possível excluir: ${error.message}`,
+            : `Erro ao excluir: ${error.message}`,
         };
       }
       await loadSupabase();
@@ -1263,7 +1262,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const idea = dataRef.current.ideas.find((i) => i.id === ideaId);
     if (!idea) { toast('Ideia não encontrada.', 'erro'); return false; }
     if (!canAdoptRicIdea(idea)) {
-      toast('Esta ideia não está disponível para adoção (já em execução/implementada ou já adotada).', 'erro');
+      toast('Ideia indisponível para adoção: já adotada, em execução ou implementada.', 'erro');
       return false;
     }
     let patch: ReturnType<typeof adoptRicIdeaPatch>;
@@ -1280,7 +1279,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         p_adopter_name: patch.adopter_name,
         p_adopter_role: patch.adopter_role,
       });
-      if (error) { toast(`Não foi possível adotar: ${error.message}`, 'erro'); return false; }
+      if (error) { toast(`Erro ao adotar: ${error.message}`, 'erro'); return false; }
       const row = (Array.isArray(updated) ? updated[0] : updated) as Record<string, unknown> | null;
       const ideas = dataRef.current.ideas.map((i) =>
         i.id === ideaId ? { ...i, ...(row ?? patch) } : i);
@@ -1513,13 +1512,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (Object.keys(patch).length) applyData(merged);
       if (errors.length) {
         // Visível, nunca vazio silencioso.
-        const message = errors.join(' | ');
-        setLoadError(message);
-        toast(`Falha ao carregar dados sensíveis: ${message}`, 'erro');
+        // Só o banner (loadError), com o diagnóstico completo.
+        setLoadError(`Erro ao carregar dados sensíveis: ${errors.join(' | ')}`);
         return null;
       }
       return merged;
-    }, [mode, actorMember, applyData, toast]);
+    }, [mode, actorMember, applyData]);
 
   const selectDemoProfile = useCallback((memberId: string) => {
     setCurrentUserId(memberId);
@@ -1530,7 +1528,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     userId: string, roleSlug: RoleSlug, subsystemId?: string | null,
   ): Promise<boolean> => {
     if (mode !== 'supabase') {
-      toast('Demo: aprovação de cadastro exige Supabase conectado.', 'erro');
+      toast('Demo: aprovação exige Supabase conectado.', 'erro');
       return false;
     }
     const supabase = getSupabaseBrowserClient();
@@ -1538,22 +1536,22 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase.rpc('approve_registration', {
       p_user_id: userId, p_role_slug: roleSlug, p_subsystem_id: subsystemId ?? null,
     });
-    if (error) { toast(`Não foi possível aprovar: ${error.message}`, 'erro'); return false; }
-    toast('Cadastro aprovado: perfil criado com o cargo escolhido.');
+    if (error) { toast(`Erro ao aprovar: ${error.message}`, 'erro'); return false; }
+    toast('Cadastro aprovado: perfil criado.');
     await loadSupabase();
     return true;
   }, [mode, toast, loadSupabase]);
 
   const rejectRegistration = useCallback(async (userId: string): Promise<boolean> => {
     if (mode !== 'supabase') {
-      toast('Demo: recusa de cadastro exige Supabase conectado.', 'erro');
+      toast('Demo: recusa exige Supabase conectado.', 'erro');
       return false;
     }
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return false;
     const { error } = await supabase.rpc('reject_registration', { p_user_id: userId });
-    if (error) { toast(`Não foi possível recusar: ${error.message}`, 'erro'); return false; }
-    toast('Cadastro recusado e removido da fila.');
+    if (error) { toast(`Erro ao recusar: ${error.message}`, 'erro'); return false; }
+    toast('Cadastro recusado.');
     await loadSupabase();
     return true;
   }, [mode, toast, loadSupabase]);
@@ -1575,7 +1573,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       setCurrentUserId(null);
       setData(seed);
       persistDemo(seed, null);
-      toast('Dados de demonstração restaurados.');
+      toast('Dados [DEMO] restaurados.');
     })();
   }, [persistDemo, toast]);
 

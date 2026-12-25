@@ -570,12 +570,10 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
     } catch {
       setStatus('erro');
       setStatusMessage(
-        'WebGL indisponível neste navegador/aparelho: a pré-visualização 3D '
-        + 'não abre aqui. Saídas: ativar a aceleração de hardware do '
-        + 'navegador, tentar o perfil de qualidade Econômico ou baixar o '
-        + 'arquivo e abrir no software CAD.',
+        'WebGL indisponível: prévia 3D não abre. Ative aceleração de hardware, '
+        + 'use qualidade Econômica ou baixe e abra no CAD.',
       );
-      callbacksRef.current.onError('WebGL indisponível para a pré-visualização 3D.');
+      callbacksRef.current.onError('WebGL indisponível para a prévia 3D.');
       return undefined;
     }
     renderer.setPixelRatio(qualityRef.current.pixelRatio);
@@ -589,9 +587,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       event.preventDefault();
       setStatus('erro');
       setStatusMessage(
-        'O contexto WebGL caiu (memória de vídeo ou driver). Saídas: '
-        + 'recarregar o visualizador abaixo, usar o perfil Econômico ou '
-        + 'baixar o arquivo e abrir no software CAD.',
+        'WebGL caiu. Recarregue, use qualidade Econômica ou baixe e abra no CAD.',
       );
       callbacksRef.current.onError('Contexto WebGL perdido.');
     };
@@ -921,7 +917,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
     let cancelled = false;
     setStatus('carregando');
     setProgress(null);
-    setStatusMessage(source.kind === 'demo' ? 'Montando modelo demo…' : `Baixando ${source.name}…`);
+    setStatusMessage(source.kind === 'demo' ? 'Montando demo…' : `Baixando ${source.name}…`);
     callbacksRef.current.onSelect(null);
 
     (async () => {
@@ -1108,7 +1104,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
                   role="progressbar"
                   aria-valuemin={0} aria-valuemax={100}
                   aria-valuenow={progress.percent ?? undefined}
-                  aria-label="Progresso do carregamento do modelo">
+                  aria-label="Progresso do carregamento">
                   <div className="h-full bg-calango transition-[width]"
                     style={{
                       width: progress.percent != null
@@ -1118,7 +1114,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
                 <p className="mt-1 text-xs text-neutral-400">
                   {progress.percent != null
                     ? `${progress.percent}%`
-                    : 'tamanho total não informado pelo servidor'}
+                    : 'tamanho não informado'}
                   {` · ${(progress.bytes / 1048576).toFixed(1)} MB baixados`}
                 </p>
               </div>

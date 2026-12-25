@@ -111,16 +111,15 @@ export async function checkCaliLimits(input: {
       console.error('[cali] contagem de uso diário falhou:', error.message);
       return {
         ok: false, status: 503,
-        error: 'Não foi possível verificar o limite diário no servidor; '
-          + 'provedor bloqueado por segurança. O modo local continua disponível.',
+        error: 'Limite diário não verificado: provedor bloqueado. '
+          + 'Modo local disponível.',
       };
     }
     if ((count ?? 0) >= settings.daily_message_limit) {
       return {
         ok: false, status: 429,
-        error: `Limite diário de ${settings.daily_message_limit} usos de `
-          + 'provedor atingido (configurável no Control Center). '
-          + 'O modo local continua disponível.',
+        error: `Limite diário de ${settings.daily_message_limit} usos `
+          + 'de provedor atingido. Modo local disponível.',
       };
     }
   }
@@ -135,8 +134,8 @@ export async function checkCaliLimits(input: {
       console.error('[cali] leitura de orçamento falhou:', error.message);
       return {
         ok: false, status: 503,
-        error: 'Não foi possível verificar o orçamento mensal no servidor; '
-          + 'provedor bloqueado por segurança. O modo local continua disponível.',
+        error: 'Orçamento não verificado: provedor bloqueado. '
+          + 'Modo local disponível.',
       };
     }
     const rows = data ?? [];
@@ -148,18 +147,15 @@ export async function checkCaliLimits(input: {
     if (spent >= settings.monthly_budget_usd) {
       return {
         ok: false, status: 429,
-        error: 'Orçamento mensal do CalangoGPT atingido: provedor bloqueado '
-          + 'até a administração revisar. O modo local continua disponível.',
+        error: 'Orçamento mensal atingido: provedor bloqueado. '
+          + 'Modo local disponível.',
       };
     }
     if (unknown > 0) {
       return {
         ok: false, status: 429,
-        error: 'Orçamento mensal configurado, mas há uso de provedor com '
-          + 'custo desconhecido (sem preço configurado no servidor): não dá '
-          + 'para provar que está abaixo do teto, então o provedor fica '
-          + 'bloqueado até a administração configurar os preços. '
-          + 'O modo local continua disponível.',
+        error: 'Custo desconhecido no mês: provedor bloqueado até '
+          + 'configurar preços. Modo local disponível.',
       };
     }
   }
@@ -554,7 +550,7 @@ export async function buildCaliChatContext(input: {
           .maybeSingle();
         if (error || !conversation) {
           return {
-            error: 'Conversa não encontrada para o seu usuário.',
+            error: 'Conversa não encontrada.',
             status: 404,
           };
         }

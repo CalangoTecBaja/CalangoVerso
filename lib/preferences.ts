@@ -31,8 +31,8 @@ export const DENSITY_LABELS: Record<DensityPreference, string> = {
 };
 
 export const DENSITY_DESCRIPTIONS: Record<DensityPreference, string> = {
-  compacta: 'Mais registros por tela; alvos de toque de 40px.',
-  confortavel: 'Mais respiro entre cartões e linhas; alvos de toque de 44px.',
+  compacta: 'Mais registros por tela; toque de 40px.',
+  confortavel: 'Mais respiro; toque de 44px.',
 };
 
 /** Classe aplicada no <html> (layout.tsx antes da pintura + hook). */

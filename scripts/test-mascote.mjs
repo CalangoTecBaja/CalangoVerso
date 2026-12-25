@@ -162,7 +162,7 @@ check('dashboard: dicas reais, importantes primeiro, teto de 3', () => {
   assert.equal(result.tips.length, 3);
   assert.deepEqual(ids(result),
     ['minhas-atrasadas', 'cadastros-pendentes', 'proximo-marco']);
-  assert.match(result.tips[0].title, /1 atividade atrasada/);
+  assert.match(result.tips[0].title, /1 atividade sua em atraso/);
   assert.match(result.tips[0].detail, /Trocar pastilha/);
   assert.equal(result.tips[0].href, '/inicio?aba=minhas-atividades');
   assert.match(result.tips[1].title, /2 cadastros aguardando/);
@@ -172,7 +172,7 @@ check('dashboard: dicas reais, importantes primeiro, teto de 3', () => {
 check('sem registro: lista vazia e fallback honesto, sem número inventado', () => {
   const result = tipsFor(emptyData(), member(), '/projetos');
   assert.deepEqual(result.tips, []);
-  assert.match(result.emptyText, /Nada pendente por aqui em Projetos/);
+  assert.match(result.emptyText, /Nada pendente em Projetos para o seu acesso/);
   assert.doesNotMatch(result.emptyText, /\d/);
 });
 

@@ -52,37 +52,37 @@ export const RIC_FORMS = [
     title: 'Submeter RIC',
     href: RIC_URLS.formularioSubmeter,
     requiresInstitutionalLogin: true,
-    hint: 'Este formulário exige login institucional (conta SENAI CIMATEC). Se o quadro abaixo pedir login ou não carregar, use “abrir em nova janela” e entre com a conta institucional.',
+    hint: 'Exige login institucional SENAI CIMATEC. Se não carregar, abra em nova janela e entre com essa conta.',
   },
   {
     title: 'Adote uma ideia',
     href: RIC_URLS.formularioAdotar,
     requiresInstitutionalLogin: false,
-    hint: 'Informe Nome e Sobrenome, Cargo e o Nº do RIC da ideia que você quer adotar. Na lista interna abaixo, o botão “Adotar ideia” faz o mesmo registro já com o número pré-preenchido.',
+    hint: 'Informe nome, cargo e Nº do RIC. Ou use Adotar ideia na lista, com número preenchido.',
   },
 ] as const;
 
 /** Acordeão "Fluxo de uso do RIC": as 5 etapas do site atual. */
 export const RIC_FLOW_STEPS = [
   {
-    title: 'Submissão da Ideia ou adoção de Ideia',
-    body: 'Registre a ideia no formulário “Submeter RIC” (título, descrição, cargo e nome): uma ideia concreta de processo, ferramenta ou dispositivo, com anexos na pasta “Materiais RIC”. Para adotar uma ideia existente, use o formulário “Adote uma ideia” e avise o responsável do RIC para reservar agenda.',
+    title: 'Submissão ou adoção',
+    body: 'Submeta no formulário Submeter RIC (título, descrição, cargo e nome), com anexos em Materiais RIC. Para adotar, use Adote uma ideia e avise o responsável para reservar agenda.',
   },
   {
     title: 'Avaliação Inicial',
-    body: 'O responsável do RIC transfere a ideia para a planilha em até 1 dia útil. O status inicial é “Em espera”.',
+    body: 'Responsável transfere para a planilha em até 1 dia útil. Status inicial: Em espera.',
   },
   {
     title: 'Classificação',
-    body: 'Ideia adotada passa para “Desenvolvimento”; aprovada em reunião, passa para “Execução”; 30 dias em espera sem evoluir, vira “Velha”.',
+    body: 'Adotada: Desenvolvimento. Aprovada em reunião: Execução. 30 dias em espera: Velha.',
   },
   {
     title: 'Execução',
-    body: 'A ideia entra em prática, acompanhada pela Capitania, com prazo pré-determinado. Atraso rebaixa o status.',
+    body: 'Em prática, com acompanhamento da Capitania e prazo definido. Atraso rebaixa o status.',
   },
   {
     title: 'Implementação ou Encerramento',
-    body: 'Concluída, a ideia sai do RIC para a aba “Implementadas”. Os materiais ficam salvos na pasta “Materiais RIC”.',
+    body: 'Concluída, sai para Implementadas. Materiais ficam em Materiais RIC.',
   },
 ] as const;
 

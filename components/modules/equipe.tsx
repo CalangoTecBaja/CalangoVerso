@@ -22,7 +22,7 @@ export function PilotosModule() {
   if (!can(currentUser, 'drivers.view')) {
     return (
       <div>
-        <PageHeader title="Pilotos" status="parcial" description="Acesso restrito por permissão." />
+        <PageHeader title="Pilotos" status="parcial" />
         <RestrictedNotice what="ver os registros de pilotos" />
       </div>
     );
@@ -30,7 +30,7 @@ export function PilotosModule() {
   return (
     <div>
       <PageHeader title="Pilotos" status="parcial"
-        description="Habilitação, aptidão médica e horas de treino (acesso restrito). Dados sensíveis: trate conforme a LGPD." />
+        description="CNH, aptidão médica e treino. Acesso restrito, conforme a LGPD." />
       <IndicatorStrip label="Pilotos em números" items={[
         { label: 'Pilotos registrados', value: data.driver_records.length },
         {
@@ -48,15 +48,14 @@ export function PilotosModule() {
         {
           label: 'Aptidão médica registrada',
           value: data.driver_records.filter((d) => d.medical_clearance_at).length,
-          hint: `De ${data.driver_records.length} piloto(s)`,
+          hint: `De ${data.driver_records.length} ${data.driver_records.length === 1 ? 'piloto' : 'pilotos'}`,
         },
         {
           label: 'Horas de treino (soma)',
           value: `${data.driver_records.reduce((sum, d) => sum + (d.training_hours ?? 0), 0)}h`,
-          hint: 'Soma das horas registradas',
         },
       ]} />
-      <SectionBlock title="Registros de pilotos" subtitle="CNH, validade, aptidão médica e horas de treino: acesso restrito por permissão.">
+      <SectionBlock title="Registros de pilotos">
       <SimpleCrud
         collection="driver_records"
         rows={data.driver_records as unknown as Rec[]}
@@ -113,20 +112,20 @@ export function SeletivosModule() {
   if (!can(currentUser, 'recruitment.view')) {
     return (
       <div>
-        <PageHeader title="Processos seletivos" status="parcial" />
+        <PageHeader title="Seletivos" status="parcial" />
         <RestrictedNotice what="ver os processos seletivos" />
       </div>
     );
   }
   return (
     <div>
-      <PageHeader title="Processos seletivos" status="parcial"
-        description="Seletivos internos e candidatos por etapa. O banco de talentos do site institucional continua independente; formulário público é evolução planejada." />
+      <PageHeader title="Seletivos" status="parcial"
+        description="Candidatos por etapa. Banco de talentos do site segue independente." />
       <IndicatorStrip label="Seletivos em números" items={[
         {
           label: 'Processos abertos',
           value: data.recruitment_processes.filter((pr) => pr.status === 'Aberto').length,
-          hint: `${data.recruitment_processes.length} processo(s) no total`,
+          hint: `${data.recruitment_processes.length} ${data.recruitment_processes.length === 1 ? 'processo' : 'processos'} no total`,
           tone: data.recruitment_processes.some((pr) => pr.status === 'Aberto') ? 'green' : 'neutral',
         },
         { label: 'Candidatos', value: data.candidates.length },
@@ -142,7 +141,7 @@ export function SeletivosModule() {
           tone: 'green',
         },
       ]} />
-      <SectionBlock title="Processos" subtitle="Seletivos com abertura, encerramento e candidatos por processo." className="mb-4">
+      <SectionBlock title="Processos" className="mb-4">
       <SimpleCrud
         collection="recruitment_processes"
         rows={data.recruitment_processes as unknown as Rec[]}
@@ -167,7 +166,7 @@ export function SeletivosModule() {
         defaults={{ status: 'Planejado' }}
       />
       </SectionBlock>
-      <SectionBlock title="Candidatos" subtitle="Etapa de cada candidato no funil; avance pelo botão da linha.">
+      <SectionBlock title="Candidatos">
       <IndicatorStrip label="Candidatos por etapa" items={CANDIDATE_STAGES.map((stage) => ({
         label: stage.label,
         value: data.candidates.filter((c) => c.stage === stage.value).length,
@@ -226,7 +225,7 @@ export function CompeticoesModule() {
   return (
     <div>
       <PageHeader title="Competições" status="parcial"
-        description="Etapas Baja SAE e prazos. As próximas ficam em destaque no topo, da mais próxima para a mais distante; as passadas vêm abaixo, da mais recente para a mais antiga."
+        description="Etapas Baja SAE, próximas primeiro."
         actions={<AskCaliButton contextKind="geral" contextLabel="Competições"
           question="Quando é a próxima competição cadastrada?" specialty="competicao" />} />
       <IndicatorStrip label="Competições em números" items={[
@@ -241,11 +240,11 @@ export function CompeticoesModule() {
           value: grouped.upcoming.length,
           hint: ongoing > 0 ? `${ongoing} em andamento agora` : 'Com data de hoje em diante',
         },
-        { label: 'Passadas', value: grouped.past.length, hint: 'Da mais recente para a mais antiga' },
+        { label: 'Passadas', value: grouped.past.length },
         {
           label: 'Sem data definida',
           value: grouped.undated.length,
-          hint: grouped.undated.length > 0 ? 'Cadastre a data oficial quando confirmada' : 'Todas com data cadastrada',
+          hint: grouped.undated.length > 0 ? 'Cadastre a data oficial' : undefined,
         },
       ]} />
       <SimpleCrud
@@ -255,16 +254,13 @@ export function CompeticoesModule() {
           {
             key: 'proximas',
             title: 'Próximas competições',
-            subtitle: 'Em andamento primeiro; depois da mais próxima para a mais distante, com contagem regressiva derivada da data cadastrada.',
             rows: asRows(grouped.upcoming),
             variant: 'destaque',
             emptyTitle: 'Nenhuma competição futura cadastrada',
-            emptyHint: 'Cadastre a próxima etapa com a data oficial quando confirmada.',
           },
           {
             key: 'passadas',
             title: 'Competições passadas',
-            subtitle: 'Da mais recente para a mais antiga.',
             rows: asRows(grouped.past),
             variant: 'discreto',
             emptyTitle: 'Nenhuma competição passada cadastrada',
@@ -272,7 +268,6 @@ export function CompeticoesModule() {
           ...(grouped.undated.length > 0 ? [{
             key: 'sem-data',
             title: 'Sem data definida',
-            subtitle: 'Competições cadastradas ainda sem data de início ou de fim.',
             rows: asRows(grouped.undated),
             variant: 'padrao' as const,
             emptyTitle: 'Nenhuma competição sem data',
@@ -360,8 +355,8 @@ export function ConhecimentoModule() {
 
   return (
     <div>
-      <PageHeader title="Base de conhecimento" status="parcial"
-        description="Wiki interna: procedimentos, guias e lições aprendidas para não reinventar a roda (nem o cubo)."
+      <PageHeader title="Conhecimento" status="parcial"
+        description="Procedimentos e lições da equipe."
         actions={canManage && (
           <button type="button" className={btnPrimary}
             onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' }); setEditing('new'); }}>
@@ -371,7 +366,6 @@ export function ConhecimentoModule() {
       <IndicatorStrip label="Base em números" items={[
         {
           label: 'Artigos', value: data.knowledge_articles.length,
-          hint: 'Toque para limpar busca e categoria',
           onClick: () => { setQuery(''); setCategory(''); },
         },
         {
@@ -381,19 +375,18 @@ export function ConhecimentoModule() {
         {
           label: 'Subsistemas com artigos',
           value: new Set(data.knowledge_articles.map((a) => a.subsystem_id).filter(Boolean)).size,
-          hint: 'Artigos sem subsistema são gerais',
+          hint: 'Sem subsistema: geral',
         },
         {
           label: 'Última atualização',
           value: latestUpdate ? fmtDate(latestUpdate) : 'Sem registro',
-          hint: latestUpdate ? 'Artigo mais recente da base' : 'Nenhum artigo ainda',
         },
       ]} />
-      <SectionBlock title="Artigos" subtitle="Procedimentos, guias e lições aprendidas; filtre por categoria ou busque no conteúdo.">
+      <SectionBlock title="Artigos">
       <FilterBar
         query={query} onQuery={setQuery}
         placeholder="Buscar na base…" searchLabel="Buscar artigos"
-        count={`${articles.length} artigo(s)`}
+        count={`${articles.length} ${articles.length === 1 ? 'artigo' : 'artigos'}`}
       >
         <select aria-label="Filtrar categoria do artigo" value={category}
           onChange={(e) => setCategory(e.target.value)}
@@ -406,7 +399,6 @@ export function ConhecimentoModule() {
       </FilterBar>
       {articles.length === 0 ? (
         <CompactEmpty title="Nenhum artigo encontrado"
-          hint="Ajuste a busca/categoria ou escreva o primeiro procedimento da equipe."
           action={(
             <>
               <button type="button" className={btnGhost}

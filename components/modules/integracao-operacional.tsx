@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDateTime, fmtMoney } from '@/lib/format';
 import {
-  applyIdempotent, flowStage, FLOW_STAGE_LABELS, MATERIAL_NEED_STATUS_LABELS,
+  applyIdempotent, flowStage, FLOW_STAGE_LABELS, IDEMPOTENT_REPLAY_MESSAGE, MATERIAL_NEED_STATUS_LABELS,
   needProgress, newIdempotencyKey, purchaseProgress, stockBalances,
   unlockReview, validateReceipt, validateReservation,
   type InventoryReservation, type LinkedPurchase, type MaterialNeed,
@@ -239,14 +239,14 @@ export function IntegracaoOperacionalPanel() {
         const replayed = Boolean(
           (result as { replayed?: boolean } | null)?.replayed);
         toast(replayed
-          ? 'Operação já registrada (retry idempotente): nada foi duplicado.'
+          ? IDEMPOTENT_REPLAY_MESSAGE
           : successMessage);
         await Promise.all([loadSupabaseOps(), refresh()]);
         return true;
       }
       if (ops.appliedKeys.includes(key)) {
         keysRef.current.delete(actionId);
-        toast('Operação já registrada (retry idempotente): nada foi duplicado.');
+        toast(IDEMPOTENT_REPLAY_MESSAGE);
         return true;
       }
       const ok = await demo(key);
@@ -616,7 +616,7 @@ export function IntegracaoOperacionalPanel() {
         events: demoEvent(ops, need, 'necessidade_cancelada',
           'Necessidade cancelada; reservas liberadas [DEMO].'
           + (openPurchases
-            ? ` Atenção: ${openPurchases} compra(s) ligada(s) seguem abertas.`
+            ? ` Atenção: ${openPurchases} ${openPurchases === 1 ? 'compra ligada segue aberta' : 'compras ligadas seguem abertas'}.`
             : '')),
       }, key));
       return true;
@@ -676,7 +676,7 @@ export function IntegracaoOperacionalPanel() {
   return (
     <SectionBlock
       title="Integração operacional"
-      subtitle="Atividade → necessidade → reserva/compra → aprovação → financeiro → recebimento → estoque → revisão de desbloqueio. Saldos físico/reservado/disponível são derivados; cada passo registra quem e quando."
+      subtitle="Necessidade, reserva ou compra, aprovação, recebimento e desbloqueio. Saldos derivados; cada passo registra quem e quando."
       action={ready && canCreateNeed ? (
         <button type="button" className={btnPrimary}
           onClick={() => openModal({ kind: 'need' }, {
@@ -713,25 +713,25 @@ export function IntegracaoOperacionalPanel() {
             {
               label: 'Necessidades abertas',
               value: ops.needs.filter((n) => n.status === 'aberta').length,
-              hint: 'Aguardando reserva ou compra · toque para filtrar',
+              hint: 'Aguardando reserva ou compra',
               onClick: () => setStatusFilter(statusFilter === 'aberta' ? '' : 'aberta'),
             },
             {
               label: 'Aguardando compra',
               value: ops.needs.filter((n) => n.status === 'aguardando_compra').length,
-              hint: 'Com compra ligada em andamento · toque para filtrar',
+              hint: 'Com compra ligada em andamento',
               tone: 'yellow',
               onClick: () => setStatusFilter(
                 statusFilter === 'aguardando_compra' ? '' : 'aguardando_compra'),
             },
             {
               label: 'Reservas ativas', value: activeReservations.length,
-              hint: `${reservedItems.length} item(ns) com saldo reservado`,
+              hint: `${reservedItems.length} ${reservedItems.length === 1 ? 'item' : 'itens'} com saldo reservado`,
             },
             {
               label: 'Recebimentos parciais', value: partialPurchases.length,
               hint: readyReviews
-                ? `${readyReviews} atividade(s) prontas para revisão de desbloqueio`
+                ? `${readyReviews} ${readyReviews === 1 ? 'atividade pronta' : 'atividades prontas'} para revisão de desbloqueio`
                 : 'Compras compradas ainda incompletas',
               tone: readyReviews ? 'green' : 'neutral',
             },
@@ -768,7 +768,7 @@ export function IntegracaoOperacionalPanel() {
             query={query} onQuery={setQuery}
             placeholder="Buscar necessidade ou atividade…"
             searchLabel="Buscar necessidades de material"
-            count={`${visibleNeeds.length} necessidade(s)`}
+            count={`${visibleNeeds.length} ${visibleNeeds.length === 1 ? 'necessidade' : 'necessidades'}`}
           >
             <select aria-label="Filtrar situação da necessidade" value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
@@ -789,7 +789,7 @@ export function IntegracaoOperacionalPanel() {
           {visibleNeeds.length === 0 ? (
             <CompactEmpty
               title="Nenhuma necessidade de material"
-              hint="Registre o material que uma atividade precisa: o fluxo reserva do estoque ou gera a compra ligada, com aprovação, financeiro e recebimento rastreados."
+              hint={canCreateNeed ? undefined : 'Sem permissão para criar necessidade.'}
               action={canCreateNeed ? (
                 <button type="button" className={btnPrimary}
                   onClick={() => openModal({ kind: 'need' }, {
@@ -1235,7 +1235,7 @@ export function IntegracaoOperacionalPanel() {
                     value={form.quantity}
                     onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
                 </Field>
-                <Field label="Custo unitário (R$, opcional)">
+                <Field label="Custo unitário (R$)">
                   <input type="number" min="0" step="0.01" className={inputCls}
                     value={form.unit_cost}
                     onChange={(e) => setForm({ ...form, unit_cost: e.target.value })} />

@@ -24,10 +24,9 @@ export const MASCOT_FREQUENCY_LABELS: Record<MascotFrequency, string> = {
   desligado: 'Desligado',
 };
 
-export const MASCOT_FREQUENCY_HINTS: Record<MascotFrequency, string> = {
-  sempre: 'Selo com todas as dicas da tela e painel completo.',
-  importantes: 'Selo e painel só com o que pede atenção (atraso, bloqueio, aprovação).',
-  desligado: 'Sem selo e sem dicas, até você reativar aqui ou no painel.',
+/** Hint só onde o rótulo não se explica: "Só importantes". */
+export const MASCOT_FREQUENCY_HINTS: Partial<Record<MascotFrequency, string>> = {
+  importantes: 'Só atraso, bloqueio e aprovação.',
 };
 
 /** Chave por usuário: trocar de conta no mesmo navegador não mistura

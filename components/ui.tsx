@@ -20,7 +20,7 @@ export const cardCls =
   'min-w-0 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
 
 /** Selo de estado — P1: fora de aba/título cotidiano; vive em
- *  Administração › Status da Plataforma. */
+ *  Administração › Status. */
 export function StatusBadge({ status }: { status: ModuleStatus }) {
   const map: Record<ModuleStatus, { label: string; cls: string }> = {
     completo: { label: 'Completo', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40' },
@@ -29,8 +29,7 @@ export function StatusBadge({ status }: { status: ModuleStatus }) {
   };
   const s = map[status];
   return (
-    <span title={`Estado da funcionalidade: ${s.label.toLowerCase()}`}
-      className={`inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase leading-snug tracking-wide ${s.cls}`}>
+    <span className={`inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase leading-snug tracking-wide ${s.cls}`}>
       {s.label}
     </span>
   );
@@ -43,7 +42,7 @@ export function PageHeader({
   description?: string;
   /**
    * @deprecated P1: selo COMPLETO/PARCIAL saiu dos títulos cotidianos; o
-   * estado vive em Administração › Status da Plataforma. Aceita e ignorada
+   * estado vive em Administração › Status. Aceita e ignorada
    * para não quebrar os chamadores existentes.
    */
   status?: ModuleStatus;
@@ -52,7 +51,7 @@ export function PageHeader({
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
-        <h1 title={title} className="break-words font-display text-3xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+        <h1 className="break-words font-display text-3xl font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
           {title}
         </h1>
         {description && <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{description}</p>}
@@ -75,7 +74,7 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
         className="h-16 w-auto shrink-0 object-contain"
       />
       <div className="min-w-0 max-w-md">
-        <p title={title} className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
+        <p className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-800 dark:text-neutral-100">{title}</p>
         {hint && <p className="mt-0.5 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
       </div>
     </div>
@@ -197,7 +196,7 @@ export function RestrictedNotice({ what }: { what: string }) {
   return (
     <EmptyState
       title="Acesso restrito"
-      hint={`Seu cargo atual não tem permissão para ${what}. Se isso estiver errado, peça à capitania ou a um administrador para revisar seus cargos.`}
+      hint={`Seu cargo não tem permissão para ${what}. Peça revisão à Capitania ou a um administrador.`}
     />
   );
 }

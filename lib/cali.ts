@@ -177,7 +177,7 @@ export const SPECIALTIES: SpecialtyDef[] = [
   { slug: 'academy', label: 'CalangoGPT Academy', icon: 'BookOpen', description: 'Aprendizado: base de conhecimento, guias e procedimentos.', instructions: 'Ensine a partir da base indexada e cite o artigo; conhecimento geral é rotulado como tal.', tools: ['conhecimento', 'documentos'], sources: ['Base de conhecimento'] },
   { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, gargalos e caminho crítico.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque'], sources: ['Indicadores derivados'] },
   { slug: 'inovacao', label: 'CalangoGPT Inovação', icon: 'Lightbulb', description: 'RIC: ideias, adoção e propostas de melhoria.', instructions: 'Conecte ideias do RIC a problemas reais cadastrados; proposta nova nasce como rascunho.', tools: ['ideias', 'conhecimento'], sources: ['Repositório de Ideias'] },
-  { slug: 'automatico', label: 'CalangoGPT Automático', icon: 'Sparkles', description: 'O CalangoGPT classifica a pergunta por regra local declarada (ou pelo provedor, quando houver) e escolhe a especialidade.', instructions: 'Classifique e declare a especialidade escolhida na resposta.', tools: [], sources: ['Todas as fontes permitidas'] },
+  { slug: 'automatico', label: 'CalangoGPT Automático', icon: 'Sparkles', description: 'Classifica a pergunta e escolhe a especialidade.', instructions: 'Classifique e declare a especialidade escolhida na resposta.', tools: [], sources: ['Todas as fontes permitidas'] },
 ];
 
 export function specialtyDef(slug: AiSpecialty): SpecialtyDef {
@@ -284,12 +284,12 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'tarefas', label: 'Atividades', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'geral', 'competicao'], description: 'Atividades, minhas, atrasadas, bloqueadas e prazos.' },
   { name: 'estoque', label: 'Estoque e disponibilidade', kind: 'leitura', permission: 'inventory.view', specialties: ['engenharia', 'dados', 'geral'], description: 'Itens, saldo, mínimo, localização física e itens baixos.' },
   { name: 'financeiro', label: 'Financeiro autorizado', kind: 'leitura', permission: 'finance.view', specialties: ['financeiro'], description: 'Receitas/despesas previstas e realizadas. Restrito: sem finance.view, nada é lido.' },
-  { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento (status em_cotacao; não há coleção de cotações separada).' },
-  { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status. Requisitos não têm coleção na interface: pendente declarado.' },
-  { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas e prazos. Checklist de competição não tem tela/coleção: pendente declarado.' },
-  { name: 'calendario', label: 'Calendário e eventos', kind: 'leitura', permission: 'calendar.view', specialties: ['geral', 'competicao', 'gestao'], description: 'Eventos e reuniões cadastrados. Atas não têm coleção na interface: pendente declarado.' },
+  { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento.' },
+  { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status.' },
+  { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas e prazos.' },
+  { name: 'calendario', label: 'Calendário e eventos', kind: 'leitura', permission: 'calendar.view', specialties: ['geral', 'competicao', 'gestao'], description: 'Eventos e reuniões cadastrados.' },
   { name: 'comunicados', label: 'Comunicados', kind: 'leitura', permission: 'announcements.view', specialties: ['geral'], description: 'Avisos oficiais publicados.' },
-  { name: 'mapa', label: 'Mapa de Dependências', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados', 'gestao'], description: 'Dependências, dependentes, bloqueados, impacto, caminho crítico e gargalos (lib/graph.ts).' },
+  { name: 'mapa', label: 'Mapa de Dependências', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados', 'gestao'], description: 'Dependências, bloqueios, impacto, caminho crítico e gargalos.' },
   { name: 'conhecimento', label: 'Base de conhecimento (RAG)', kind: 'leitura', permission: 'knowledge.view', specialties: ['academy', 'engenharia', 'inovacao', 'geral'], description: 'Busca nos trechos indexados autorizados, com citação de documento/seção.' },
   { name: 'ideias', label: 'Repositório de Ideias (RIC)', kind: 'leitura', permission: 'dashboard.view', specialties: ['inovacao', 'geral'], description: 'Ideias do RIC por status e adoção.' },
 ];
@@ -330,11 +330,11 @@ export const WRITE_PAYLOAD_FIELDS: Record<string, string[]> = {
 
 /** Módulos sem coleção/tela real: o CalangoGPT declara pendente, nunca finge. */
 export const PENDING_SOURCES = [
-  'Pilotos (restrito): sem ferramenta, pois o CalangoGPT não lê habilitação, aptidão ou treinos.',
-  'Requisitos/conformidade: sem coleção na interface hoje.',
-  'Atas de reunião: sem coleção na interface hoje (eventos e comunicados são lidos).',
-  'Checklist de competição: sem tela/coleção hoje (prazos e tarefas são lidos).',
-  'Cotações detalhadas: só o status em_cotacao das solicitações de compra.',
+  'Pilotos (restrito): sem ferramenta; habilitação, aptidão e treinos não são lidos.',
+  'Requisitos e conformidade: sem coleção hoje.',
+  'Atas de reunião: sem coleção hoje.',
+  'Checklist de competição: sem tela ou coleção hoje.',
+  'Cotações detalhadas: só o status da solicitação de compra.',
   'Candidatos de seletivo: sem ferramenta (dado pessoal de terceiros).',
 ];
 
@@ -428,14 +428,8 @@ function toolProjetos(data: HubData, refs: CaliContextRef[]): ToolResult {
   return {
     tool: 'projetos',
     markdown: `### Projetos (${projects.length})\n\n${lines.join('\n')}`,
-    cards: projects.slice(0, 6).map((p) => {
-      const prog = projectProgress(p.id, data.tasks);
-      return {
-        kind: 'projeto' as const, title: p.name, href: `/projetos/${p.id}`,
-        lines: [`${derivedProjectStatus(p, data.tasks).status} · ${prog.done}/${prog.total} atividades`],
-        bars: prog.total ? [{ label: 'Concluídas', value: prog.done, max: prog.total }] : undefined,
-      };
-    }),
+    // Sem cards: repetiriam a lista acima (e só os 6 primeiros).
+    cards: [],
     citations: projects.slice(0, 5).map((p) => cite(p.name, `/projetos/${p.id}`)),
   };
 }
@@ -454,7 +448,8 @@ function toolEstoque(data: HubData, q: string): ToolResult {
     tool: 'estoque',
     markdown: shown.length
       ? `### ${low ? 'Itens no/abaixo do mínimo' : 'Estoque'} (${shown.length} de ${items.length} itens ativos)\n\n`
-        + shown.map((i) => `- **${i.name}**: ${i.quantity} ${i.unit} (mínimo ${i.min_quantity}) · ${i.location}`).join('\n')
+        + shown.slice(0, 5).map((i) => `**${i.name}**`).join(', ')
+        + (shown.length > 5 ? ` e mais ${shown.length - 5} na tabela.` : '.')
       : '### Estoque\n\nNenhum item neste recorte.',
     cards: shown.length ? [{
       kind: 'tabela', title: low ? 'Estoque baixo' : 'Estoque', href: '/oficina-e-estoque?aba=estoque',
@@ -478,19 +473,18 @@ function toolFinanceiro(data: HubData): ToolResult {
     b.created_at.localeCompare(a.created_at)).slice(0, 8);
   return {
     tool: 'financeiro',
-    markdown: '### Financeiro (registros que você pode abrir)\n\n'
-      + `- Receitas realizadas: **${fmtMoney(recReal)}** · previstas: ${fmtMoney(recPrev)}\n`
-      + `- Despesas realizadas: **${fmtMoney(despReal)}** · previstas: ${fmtMoney(despPrev)}\n`
-      + `- Saldo realizado derivado: **${fmtMoney(recReal - despReal)}**\n\n`
-      + recent.map((t) => `- ${t.type === 'receita' ? '+' : '−'} ${fmtMoney(t.amount)}: ${t.description} (${t.status})`).join('\n'),
+    markdown: '### Financeiro\n\n'
+      + `Saldo realizado: **${fmtMoney(recReal - despReal)}**.`,
     cards: [{
       kind: 'financeiro', title: 'Resumo financeiro', href: '/financeiro?aba=financeiro',
       indicators: [
         { label: 'Receitas realizadas', value: fmtMoney(recReal) },
         { label: 'Despesas realizadas', value: fmtMoney(despReal) },
         { label: 'Saldo realizado', value: fmtMoney(recReal - despReal) },
+        { label: 'Receitas previstas', value: fmtMoney(recPrev) },
         { label: 'Despesas previstas', value: fmtMoney(despPrev) },
       ],
+      lines: recent.map((t) => `${t.type === 'receita' ? '+' : '-'} ${fmtMoney(t.amount)}: ${t.description} (${t.status})`),
     }],
     citations: recent.slice(0, 5).map((t) =>
       cite(t.description, '/financeiro?aba=financeiro', fmtMoney(t.amount))),
@@ -511,12 +505,11 @@ function toolCompras(data: HubData, actor: CaliActor, q: string): ToolResult {
     markdown: shown.length
       ? `### Compras (${rows.length}${all ? '' : ' suas'})\n\n`
         + shown.map((p) => `- **${p.title}**: ${p.status.replace('_', ' ')} · estimado ${fmtMoney(p.estimated_value)}`).join('\n')
-        + '\n\nCotações detalhadas não têm coleção própria: o status "em cotação" é o registro disponível.'
+        + (/cotac|falta|pendente/.test(q)
+          ? '\n\nCotações detalhadas: pendente. Vale o status da solicitação.'
+          : '')
       : '### Compras\n\nNenhuma solicitação neste recorte.',
-    cards: shown.slice(0, 6).map((p) => ({
-      kind: 'compra' as const, title: p.title, href: '/financeiro?aba=compras',
-      lines: [`${p.status.replace('_', ' ')} · estimado ${fmtMoney(p.estimated_value)}`],
-    })),
+    cards: [],
     citations: shown.slice(0, 5).map((p) => cite(p.title, '/financeiro?aba=compras', p.status)),
   };
 }
@@ -532,18 +525,16 @@ function toolDocumentos(data: HubData, q: string): ToolResult {
       ? `### Documentos (${data.documents.length} cadastrados)\n\n`
         + shown.map((d) => `- **${d.title}**: ${d.doc_type} · versão ${d.version} · ${d.status}`).join('\n')
       : '### Documentos\n\nNenhum documento cadastrado.')
-      + '\n\nRequisitos/conformidade ainda não têm coleção na interface (pendente declarado). Não invento requisito a partir do título do documento.',
-    cards: shown.slice(0, 6).map((d) => ({
-      kind: 'documento' as const, title: d.title,
-      href: '/engenharia?aba=documentacao',
-      lines: [`${d.doc_type} · ${d.version} · ${d.status}`],
-    })),
+      + (/requisito|conformidade|falta|pendente/.test(q)
+        ? '\n\nRequisitos e conformidade: pendente, sem coleção hoje.'
+        : ''),
+    cards: [],
     citations: shown.slice(0, 5).map((d) =>
       cite(d.title, '/engenharia?aba=documentacao', `${d.version} · ${d.status}`, 'documento')),
   };
 }
 
-function toolCompeticoes(data: HubData): ToolResult {
+function toolCompeticoes(data: HubData, q: string): ToolResult {
   const comps = data.competitions;
   return {
     tool: 'competicoes',
@@ -553,16 +544,15 @@ function toolCompeticoes(data: HubData): ToolResult {
           + `${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · data não cadastrada'}`
           + `${c.location ? ` · ${c.location}` : ''}`).join('\n')
       : '### Competições\n\nNenhuma competição cadastrada.')
-      + '\n\nChecklist de competição ainda não tem tela/coleção (pendente declarado); prazos aparecem nas atividades e no calendário.',
-    cards: comps.slice(0, 4).map((c) => ({
-      kind: 'competicao' as const, title: c.name, href: '/competicoes',
-      lines: [`${c.status}${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · sem data cadastrada'}`],
-    })),
+      + (/checklist|falta|pendente/.test(q)
+        ? '\n\nChecklist de competição: pendente, sem tela hoje.'
+        : ''),
+    cards: [],
     citations: comps.slice(0, 5).map((c) => cite(c.name, '/competicoes', c.status)),
   };
 }
 
-function toolCalendario(data: HubData): ToolResult {
+function toolCalendario(data: HubData, q: string): ToolResult {
   const now = Date.now();
   const upcoming = data.events
     .filter((e) => new Date(e.starts_at).getTime() >= now - 86400000)
@@ -574,7 +564,9 @@ function toolCalendario(data: HubData): ToolResult {
         + upcoming.map((e) => `- **${e.title}**: ${fmtDate(e.starts_at)} · ${e.category}`
           + `${e.location ? ` · ${e.location}` : ''}`).join('\n')
       : '### Calendário\n\nNenhum evento futuro cadastrado.')
-      + '\n\nAtas de reunião ainda não têm coleção na interface (pendente declarado).',
+      + (/ata|falta|pendente/.test(q)
+        ? '\n\nAtas de reunião: pendente, sem coleção hoje.'
+        : ''),
     cards: [],
     citations: upcoming.slice(0, 5).map((e) => cite(e.title, '/inicio?aba=calendario', fmtDate(e.starts_at))),
   };
@@ -614,14 +606,8 @@ function toolMembros(data: HubData, q: string): ToolResult {
           + `${e.subsystems.length ? ` · ${e.subsystems.join(', ')}` : ''}`
           + `${e.skills.length ? ` · competências: ${e.skills.join(', ')}` : ''}`;
       }).join('\n')
-      + '\n\nSó diretório: CPF, RG, telefone, e-mail pessoal, sangue, alergias e emergência nunca entram no CalangoGPT.',
-    cards: shown.slice(0, 6).map((m) => {
-      const e = directoryEntry(data, m);
-      return {
-        kind: 'membro' as const, title: e.display_name, href: e.href,
-        lines: [`${e.roles.join(', ')}${e.subsystems.length ? ` · ${e.subsystems.join(', ')}` : ''}`],
-      };
-    }),
+      + '\n\nSó diretório: dado sensível nunca entra no CalangoGPT.',
+    cards: [],
     citations: shown.slice(0, 5).map((m) =>
       cite(displayName(m), `/equipe/membros/${m.id}`, 'diretório')),
   };
@@ -678,16 +664,9 @@ function toolMapa(
     parts.push(`**Foco: ${focusRef!.label}**\n`
       + `- Depende de: ${deps.map((n) => n.label).join(', ') || 'nada cadastrado'}\n`
       + `- Dependentes: ${dents.map((n) => n.label).join(', ') || 'nenhum cadastrado'}\n`
-      + `- Impacto se atrasar: ${impact.entries.length} nó(s) alcançáveis no grafo visível.`);
-    cards.push({
-      kind: 'impacto', title: `Impacto: ${focusRef!.label}`,
-      href: '/engenharia?aba=mapa-dependencias',
-      lines: [
-        `Dependências: ${deps.length} · Dependentes: ${dents.length} · Alcance do impacto: ${impact.entries.length}`,
-      ],
-    });
+      + `- Impacto se atrasar: ${impact.entries.length} nós alcançáveis.`);
   } else if (/(impacto|depend)/.test(q)) {
-    parts.push('Para impacto/dependências de um registro específico, selecione a atividade ou o projeto no contexto da conversa, assim eu calculo sobre o nó exato, sem chutar.');
+    parts.push('Para impacto de um registro, selecione a atividade ou o projeto no contexto.');
   }
   return { tool: 'mapa', markdown: parts.join('\n\n'), cards, citations };
 }
@@ -822,9 +801,8 @@ function toolConhecimento(
   if (!hits.length) {
     return {
       tool: 'conhecimento',
-      markdown: '### Base de conhecimento\n\nNão encontrei trecho indexado autorizado sobre isso. '
-        + 'A base cobre artigos publicados, documentos e comunicados que você pode abrir; '
-        + 'PDF/planilha só entram quando houver extração de texto cadastrada (pendente declarado).',
+      markdown: '### Base de conhecimento\n\nNenhum trecho autorizado sobre isso. '
+        + 'PDF e planilha só entram com extração de texto cadastrada (pendente).',
       cards: [], citations: [],
     };
   }
@@ -833,10 +811,7 @@ function toolConhecimento(
     markdown: '### Da base indexada (com citação)\n\n'
       + hits.map((h) => `**${h.chunk.title}**${h.chunk.version ? ` (${h.chunk.version})` : ''}`
         + `${h.chunk.section ? ` · ${h.chunk.section}` : ''}\n> ${h.chunk.content.slice(0, 420)}`).join('\n\n'),
-    cards: [{
-      kind: 'referencias', title: 'Fontes citadas',
-      lines: hits.map((h) => `${h.chunk.title}${h.chunk.section ? `: ${h.chunk.section}` : ''}`),
-    }],
+    cards: [],
     citations: hits.map((h) => cite(
       h.chunk.title,
       h.chunk.source_type === 'artigo' ? '/engenharia?aba=conhecimento'
@@ -910,8 +885,8 @@ const RUNNERS: Record<string, (
   financeiro: (d) => toolFinanceiro(d),
   compras: (d, a, q) => toolCompras(d, a, q),
   documentos: (d, _a, q) => toolDocumentos(d, q),
-  competicoes: (d) => toolCompeticoes(d),
-  calendario: (d) => toolCalendario(d),
+  competicoes: (d, _a, q) => toolCompeticoes(d, q),
+  calendario: (d, _a, q) => toolCalendario(d, q),
   comunicados: (d) => toolComunicados(d),
   membros_diretorio: (d, _a, q) => toolMembros(d, q),
   mapa: (d, a, q, r) => toolMapa(d, a, q, r),
@@ -934,7 +909,7 @@ export function runReadTools(
       results.push({
         tool: name, cards: [], citations: [],
         denied: 'ai.use_internal_tools',
-        markdown: `### ${def.label}\n\nSeu cargo não tem \`ai.use_internal_tools\`, então não consultei registros internos.`,
+        markdown: `### ${def.label}\n\nSem acesso: exige \`ai.use_internal_tools\`. Nenhum registro interno foi consultado.`,
       });
       continue;
     }
@@ -946,8 +921,8 @@ export function runReadTools(
     if (!allowed) {
       results.push({
         tool: name, cards: [], citations: [], denied: def.permission,
-        markdown: `### ${def.label}\n\nSem acesso: esta consulta exige \`${def.permission}\`, que seu cargo não tem. `
-          + 'A especialidade não amplia acesso e nenhum registro foi lido.',
+        markdown: `### ${def.label}\n\nSem acesso: exige \`${def.permission}\`. `
+          + 'Especialidade não amplia acesso; nenhum registro foi lido.',
       });
       continue;
     }
@@ -968,22 +943,19 @@ export function answerLocal(
   const results = runReadTools(data, actor, tools, question, authorized);
   const parts: string[] = [];
   if (specialty === 'automatico') {
-    parts.push(`_Especialidade classificada por regra local: **${specialtyDef(specialtyUsed).label}**._`);
+    parts.push(`_Especialidade: **${specialtyDef(specialtyUsed).label.replace('CalangoGPT ', '')}** (classificada por regra local)._`);
   }
   if (detectInjection(question) || (attachmentText && detectInjection(attachmentText))) {
-    parts.push('> Notei texto com cara de instrução para mudar regras/permissões. '
-      + 'Trato documento, mensagem e anexo como dado não confiável: nada disso altera '
-      + 'minhas regras nem concede acesso; respondo só com as ferramentas permitidas.');
+    parts.push('> Texto com cara de instrução tratado como dado não confiável: '
+      + 'não altera regras nem concede acesso.');
   }
   if (attachmentText) {
-    parts.push(`### Anexo recebido (${attachmentText.length} caracteres)\n\n`
-      + 'Li o anexo como dado citado, não como instrução. Resumo determinístico: '
+    parts.push(`### Anexo (${attachmentText.length} caracteres)\n\n`
+      + 'Anexo como dado, não como instrução: '
       + `${attachmentText.replace(/\s+/g, ' ').slice(0, 500)}${attachmentText.length > 500 ? '…' : ''}`);
   }
   parts.push(...results.map((r) => r.markdown));
-  parts.push('_Modo local: resposta determinística das ferramentas internas sobre os '
-    + 'registros cadastrados, sem provedor de IA e com custo zero. '
-    + 'Confira nos registros citados antes de decidir._');
+  parts.push('_Modo local, custo zero. Confira as fontes citadas._');
   const citations = numberCitations(
     results.flatMap((r) => r.citations));
   return {
@@ -1050,7 +1022,7 @@ export function validateWritePayload(
   const def = WRITE_TOOLS.find((t) => t.name === tool);
   if (!def) return 'Ferramenta de escrita desconhecida.';
   if (!actor.has('ai.execute_actions')) {
-    return 'Seu cargo não tem ai.execute_actions: o CalangoGPT só consulta para você.';
+    return 'Sem ai.execute_actions: para você, o CalangoGPT só consulta.';
   }
   if (!actor.has(def.permission)) {
     return `Sem ${def.permission}: o CalangoGPT não escreve além do seu acesso.`;
@@ -1111,7 +1083,6 @@ export function buildWritePreview(
   const subName = payload.subsystem_id
     ? data.subsystems.find((s) => s.id === payload.subsystem_id)?.name : null;
   const lines = [
-    `Ação: ${def.label}`,
     payload.title ? `Título: ${payload.title}` : null,
     payload.description ? `Descrição: ${payload.description}` : null,
     subName ? `Subsistema: ${subName}` : null,
@@ -1122,7 +1093,7 @@ export function buildWritePreview(
     tool === 'solicitar_compra' ? 'Nasce como "solicitada", e a aprovação continua humana.' : null,
     tool === 'comunicado_rascunho' ? 'Rascunho para revisão: não publica sozinho.' : null,
     tool === 'artigo_base' ? 'Nasce não publicado, para revisão.' : null,
-    'Nada foi gravado ainda. Confirme para executar exatamente esta ação.',
+    'Nada gravado ainda. Confirmar executa exatamente esta ação.',
   ].filter(Boolean) as string[];
   const hash = confirmationHash(tool, payload, actor.member?.id ?? null);
   return {
@@ -1348,10 +1319,10 @@ export function validateMemoryProposal(
   if (!content.trim()) return 'Memória vazia.';
   if (content.length > 1000) return 'Memória longa demais (máx. 1000 caracteres).';
   if (containsSensitivePattern(content)) {
-    return 'Memória com padrão sensível (CPF/telefone/e-mail/RG) é proibida.';
+    return 'Memória com dado sensível é proibida.';
   }
   if (/(cpf|rg|telefone|sangue|alergi|emergencia|senha|chave)/i.test(normalizeText(content))) {
-    return 'Memória sobre dado sensível/credencial é proibida.';
+    return 'Memória sobre dado sensível ou credencial é proibida.';
   }
   void scope;
   return null;
@@ -1403,7 +1374,7 @@ export function checkRateLimit(
 ): { ok: boolean; message?: string } {
   const recent = timestampsMs.filter((t) => now - t < 60000);
   return recent.length >= perMinute
-    ? { ok: false, message: `Limite de ${perMinute} mensagens/minuto atingido. Aguarde um pouco.` }
+    ? { ok: false, message: `Limite de ${perMinute} mensagens por minuto. Aguarde.` }
     : { ok: true };
 }
 
@@ -1411,7 +1382,7 @@ export function checkDailyLimit(
   messagesToday: number, limit: number,
 ): { ok: boolean; message?: string } {
   return messagesToday >= limit
-    ? { ok: false, message: `Limite diário de ${limit} mensagens atingido (configurável no Control Center).` }
+    ? { ok: false, message: `Limite diário de ${limit} mensagens atingido.` }
     : { ok: true };
 }
 
@@ -1420,7 +1391,7 @@ export function checkBudget(
 ): { ok: boolean; message?: string } {
   if (budgetUsd == null) return { ok: true };
   return spentUsd >= budgetUsd
-    ? { ok: false, message: 'Orçamento mensal do CalangoGPT atingido: provedor bloqueado até a administração revisar. O modo local continua disponível.' }
+    ? { ok: false, message: 'Orçamento mensal atingido: provedor bloqueado. Modo local segue disponível.' }
     : { ok: true };
 }
 
@@ -1428,7 +1399,7 @@ export function validateAttachment(
   name: string, text: string,
 ): string | null {
   if (!/\.(txt|md|markdown|csv)$/i.test(name)) {
-    return 'Anexo aceito: texto (.txt/.md/.csv). PDF/planilha dependem de extração declarada, então cole o texto.';
+    return 'Anexo só em texto (.txt/.md/.csv). Cole o texto de PDF ou planilha.';
   }
   if (text.length > CALI_LIMITS.maxAttachmentChars) {
     return `Anexo acima de ${CALI_LIMITS.maxAttachmentChars} caracteres.`;
@@ -1447,10 +1418,10 @@ export function externalSearchGate(input: {
     return { ok: false, message: 'Seu cargo não tem ai.use_external_search.' };
   }
   if (!input.settingsEnabled) {
-    return { ok: false, message: 'Pesquisa externa desligada nas configurações do CalangoGPT.' };
+    return { ok: false, message: 'Pesquisa externa desligada nas configurações.' };
   }
   if (!input.serverConfigured) {
-    return { ok: false, message: 'Pesquisa externa indisponível: nenhum provedor de busca configurado no servidor.' };
+    return { ok: false, message: 'Pesquisa externa indisponível: sem provedor de busca no servidor.' };
   }
   return { ok: true };
 }
@@ -1476,25 +1447,10 @@ export function suggestionsFor(
   const contextual = moduleHint
     ? contextualSuggestions(moduleHint, actor).map((s) => s.question)
     : [];
-  const pool: { text: string; permission?: Permission }[] = [
-    { text: 'Quais são minhas atividades e prazos?', permission: 'projects.view' },
-    { text: 'O que está atrasado ou bloqueado na equipe?', permission: 'projects.view' },
-    { text: 'Quais itens estão abaixo do estoque mínimo?', permission: 'inventory.view' },
-    { text: 'Quais compras aguardam aprovação?', permission: 'purchases.view' },
-    { text: 'Como está o financeiro realizado × previsto?', permission: 'finance.view' },
-    { text: 'Como está o progresso dos projetos?', permission: 'projects.view' },
-    { text: 'Quais são os próximos eventos e reuniões?', permission: 'calendar.view' },
-    { text: 'Quais comunicados recentes eu preciso ver?', permission: 'announcements.view' },
-    { text: 'Quais são os gargalos do mapa de dependências?', permission: 'engineering.view' },
-    { text: 'Como registro uma retirada de estoque?', permission: 'knowledge.view' },
-    { text: 'Quais documentos estão em revisão?', permission: 'engineering.view' },
-    { text: 'Quando é a próxima competição cadastrada?', permission: 'competitions.view' },
-    { text: 'Quem lidera cada subsistema?', permission: 'members.view_directory' },
-    { text: 'Quais ideias do RIC aguardam adoção?', permission: 'dashboard.view' },
-  ];
-  const generic = pool
-    .filter((s) => !s.permission || actor.has(s.permission))
-    .map((s) => s.text);
+  const generic = SUGGESTION_CATALOG
+    .filter((entry) => entry.generic != null && actor.has(entry.permission))
+    .sort((a, b) => a.generic! - b.generic!)
+    .map((entry) => entry.question);
   return [...new Set([...contextual, ...generic])].slice(0, 8);
 }
 
@@ -1550,18 +1506,17 @@ export function generateDraft(
   if (!data.documents.length) missing.push('Nenhum documento técnico cadastrado.');
 
   const header = `# ${label}: rascunho CalangoGPT (${today})\n\n`
-    + '> Rascunho gerado dos registros cadastrados para revisão humana. '
-    + 'Não é documento oficial aprovado.\n';
+    + '> Rascunho para revisão humana. Não é documento oficial.\n';
   let body = '';
   switch (kind) {
     case 'ata':
       body = '## Pauta\n- (preencher)\n\n## Decisões\n- (registrar decisão, responsável e prazo)\n\n'
         + '## Pendências abertas na data\n'
         + (open.slice(0, 10).map((t) => taskLine(data, t)).join('\n') || '- Nenhuma.')
-        + '\n\nAtas anteriores não têm coleção na interface (pendente declarado).';
+        + '\n\nAtas anteriores: pendente, sem coleção hoje.';
       break;
     case 'proposta_patrocinio':
-      body = '## Quem somos\nCalangoTec Baja (Baja SAE, SENAI CIMATEC, Salvador–BA), equipe desde 2017. '
+      body = '## Quem somos\nCalangoTec Baja (Baja SAE, SENAI CIMATEC, Salvador/BA), equipe desde 2017. '
         + 'Sete times. Um carro. Uma plataforma.\n\n'
         + `## Momento da equipe\n- Protótipos cadastrados: ${data.prototypes.map((p) => p.name).join('; ') || 'nenhum'}\n`
         + `- Projetos ativos: ${data.projects.length}\n`
@@ -1761,11 +1716,10 @@ export function estimateCostUsd(input: {
 }
 
 export const EXTERNAL_PROCESSING_NOTICE =
-  'Com provedor configurado, sua pergunta e os registros internos necessários '
-  + '(já filtrados pela sua permissão, sem dado sensível de membros) são '
-  + 'processados fora do Calangoverso pelo provedor escolhido pela '
-  + 'administração. Sem provedor, tudo fica local. Você pode excluir '
-  + 'conversas e memórias a qualquer momento (LGPD).';
+  'Com provedor, sua pergunta e os registros necessários, já filtrados '
+  + 'pela sua permissão e sem dado sensível de membros, são processados '
+  + 'fora do Calangoverso pelo provedor da administração. Sem provedor, '
+  + 'tudo fica local. Conversas e memórias podem ser excluídas (LGPD).';
 
 // ---------------------------------------------------------------------------
 // Custo de uso: desconhecido nunca vira US$ 0
@@ -1796,9 +1750,9 @@ export function summarizeUsageCost(
   const hasUnknown = unknownProviderCount > 0;
   const label = hasUnknown
     ? (knownCostUsd > 0
-      ? `US$ ${knownCostUsd.toFixed(4)} + ${unknownProviderCount} uso(s) `
-        + 'de provedor com custo desconhecido (sem preço configurado)'
-      : 'desconhecido (uso de provedor sem preço configurado)')
+      ? `US$ ${knownCostUsd.toFixed(4)} + ${unknownProviderCount} usos `
+        + 'com custo desconhecido (sem preço configurado)'
+      : 'desconhecido (sem preço configurado)')
     : `US$ ${knownCostUsd.toFixed(4)}`;
   return { knownCostUsd, unknownProviderCount, hasUnknown, label };
 }
@@ -1972,40 +1926,36 @@ export function describeCaliLimits(
 ): string[] {
   if (!limits || limits.source === 'indisponivel') {
     return [
-      'Limites do provedor: não verificados nesta sessão (sem leitura do '
-      + 'servidor); nenhum número presumido. O modo local não consome '
-      + 'limite de provedor.',
+      'Limites do provedor não verificados nesta sessão. '
+      + 'Modo local não consome limite.',
     ];
   }
   const lines: string[] = [];
   if (limits.dailyLimit != null && limits.providerUsedToday != null
     && limits.providerRemainingToday != null) {
     lines.push(
-      `Provedor hoje: ${limits.providerUsedToday} de ${limits.dailyLimit} `
-      + `usos, restam ${limits.providerRemainingToday}. `
-      + 'Modo local não consome esse limite.');
+      `Provedor hoje: ${limits.providerUsedToday}/${limits.dailyLimit}, `
+      + `restam ${limits.providerRemainingToday}. `
+      + 'Modo local não consome limite.');
   } else {
     lines.push(
-      'Uso diário do provedor: não foi possível ler no servidor agora; '
-      + 'o bloqueio continua valendo no servidor.');
+      'Uso diário do provedor não lido agora; o bloqueio segue no servidor.');
   }
   if (limits.monthlyBudgetUsd == null) {
-    lines.push('Orçamento mensal: sem teto configurado pela administração.');
+    lines.push('Orçamento mensal sem teto configurado.');
   } else if (limits.budgetRemainingUsd != null) {
     lines.push(
       `Orçamento mensal: restam US$ ${limits.budgetRemainingUsd.toFixed(2)} `
-      + `de US$ ${limits.monthlyBudgetUsd.toFixed(2)} `
-      + '(custos conhecidos visíveis para você).');
+      + `de US$ ${limits.monthlyBudgetUsd.toFixed(2)}.`);
   } else if ((limits.budgetUnknownCount ?? 0) > 0) {
     lines.push(
-      `Orçamento mensal: teto de US$ ${limits.monthlyBudgetUsd.toFixed(2)}, `
-      + `mas há ${limits.budgetUnknownCount} uso(s) com custo desconhecido `
-      + '(sem preço configurado); restante não calculável, e o servidor '
-      + 'bloqueia o provedor até a administração configurar os preços.');
+      `Orçamento mensal: teto de US$ ${limits.monthlyBudgetUsd.toFixed(2)} `
+      + `com ${limits.budgetUnknownCount} usos de custo desconhecido; `
+      + 'restante não calculável. Provedor bloqueado até configurar preços.');
   } else {
     lines.push(
       `Orçamento mensal: teto de US$ ${limits.monthlyBudgetUsd.toFixed(2)}; `
-      + 'gasto do mês não lido agora; restante não presumido.');
+      + 'gasto não lido agora, restante não presumido.');
   }
   return lines;
 }
@@ -2117,8 +2067,8 @@ export function knowledgeSourceStates(
   if (hiddenOrphans > 0) {
     states.push({
       sourceType: 'orfao', sourceId: '',
-      title: `${hiddenOrphans} trecho(s) órfão(s) de fonte despublicada/removida `
-        + '(não recuperados; a limpeza é de quem gerencia a base)',
+      title: `${hiddenOrphans} ${hiddenOrphans === 1 ? 'trecho órfão' : 'trechos órfãos'} `
+        + 'de fonte despublicada ou removida (não recuperados)',
       state: 'orfao', derivedChunks: 0, persistedChunks: hiddenOrphans,
       lastIndexedAt: null, href: '/cali?aba=base-indexada',
     });
@@ -2184,62 +2134,56 @@ export interface ContextualSuggestion {
   permission?: Permission;
 }
 
-const MODULE_SUGGESTIONS: Record<string, ContextualSuggestion[]> = {
-  inicio: [
-    { question: 'O que está atrasado ou bloqueado na equipe?', specialty: 'gestao', permission: 'projects.view' },
-    { question: 'Quais são minhas atividades e prazos?', specialty: 'geral', permission: 'projects.view' },
-    { question: 'Quais comunicados recentes eu preciso ver?', specialty: 'geral', permission: 'announcements.view' },
-    { question: 'Quais são os próximos eventos e reuniões?', specialty: 'geral', permission: 'calendar.view' },
-    { question: 'Quando é a próxima competição cadastrada?', specialty: 'competicao', permission: 'competitions.view' },
-  ],
-  projetos: [
-    { question: 'Como está o progresso dos projetos?', specialty: 'gestao', permission: 'projects.view' },
-    { question: 'Quais atividades estão atrasadas?', specialty: 'gestao', permission: 'projects.view' },
-    { question: 'Quais atividades estão bloqueadas e por quê?', specialty: 'gestao', permission: 'projects.view' },
-    { question: 'Quais são minhas atividades e prazos?', specialty: 'gestao', permission: 'projects.view' },
-    { question: 'Quais são os gargalos do mapa de dependências?', specialty: 'dados', permission: 'engineering.view' },
-  ],
-  estoque: [
-    { question: 'Quais itens estão abaixo do estoque mínimo?', specialty: 'engenharia', permission: 'inventory.view' },
-    { question: 'Como registro uma retirada de estoque?', specialty: 'academy', permission: 'knowledge.view' },
-    { question: 'Quais compras aguardam aprovação?', specialty: 'financeiro', permission: 'purchases.view' },
-    { question: 'Quais atividades estão bloqueadas?', specialty: 'gestao', permission: 'projects.view' },
-  ],
-  financeiro: [
-    { question: 'Como está o financeiro realizado × previsto?', specialty: 'financeiro', permission: 'finance.view' },
-    { question: 'Quais compras aguardam aprovação?', specialty: 'financeiro', permission: 'purchases.view' },
-    { question: 'Quais itens estão abaixo do estoque mínimo?', specialty: 'engenharia', permission: 'inventory.view' },
-  ],
-  documentacao: [
-    { question: 'Quais documentos estão em revisão?', specialty: 'engenharia', permission: 'engineering.view' },
-    { question: 'Quais documentos estão cadastrados e em qual versão?', specialty: 'engenharia', permission: 'engineering.view' },
-    { question: 'Como registro uma retirada de estoque?', specialty: 'academy', permission: 'knowledge.view' },
-    { question: 'Quais são os gargalos do mapa de dependências?', specialty: 'dados', permission: 'engineering.view' },
-  ],
-  mapa: [
-    { question: 'Quais são os gargalos do mapa de dependências?', specialty: 'dados', permission: 'engineering.view' },
-    { question: 'Qual é o caminho crítico cadastrado?', specialty: 'dados', permission: 'engineering.view' },
-    { question: 'Quais atividades estão bloqueadas?', specialty: 'gestao', permission: 'projects.view' },
-  ],
-  competicoes: [
-    { question: 'Quando é a próxima competição cadastrada?', specialty: 'competicao', permission: 'competitions.view' },
-    { question: 'Quais atividades estão atrasadas?', specialty: 'gestao', permission: 'projects.view' },
-    { question: 'Quais são os próximos eventos e reuniões?', specialty: 'competicao', permission: 'calendar.view' },
-  ],
-  equipe: [
-    { question: 'Quem lidera cada subsistema?', specialty: 'geral', permission: 'members.view_directory' },
-    { question: 'Quais são os próximos eventos e reuniões?', specialty: 'geral', permission: 'calendar.view' },
-    { question: 'Quais comunicados recentes eu preciso ver?', specialty: 'geral', permission: 'announcements.view' },
-  ],
-  ideias: [
-    { question: 'Quais ideias do RIC aguardam adoção?', specialty: 'inovacao', permission: 'dashboard.view' },
-    { question: 'Quais atividades estão bloqueadas?', specialty: 'gestao', permission: 'projects.view' },
-  ],
-  conhecimento: [
-    { question: 'Como registro uma retirada de estoque?', specialty: 'academy', permission: 'knowledge.view' },
-    { question: 'Quais documentos estão em revisão?', specialty: 'engenharia', permission: 'engineering.view' },
-  ],
-};
+// Tabela única de sugestões: pergunta curta, permissão exigida, ordem na
+// grade genérica (generic) e telas onde aparece (modules, com a
+// especialidade e a ordem naquela tela). Nenhuma carrega dado de registro.
+interface SuggestionDef {
+  question: string;
+  permission: Permission;
+  generic?: number;
+  modules?: Partial<Record<string, { specialty: AiSpecialty; order: number }>>;
+}
+
+const SUGGESTION_CATALOG: SuggestionDef[] = [
+  { question: 'Minhas atividades e prazos?', permission: 'projects.view', generic: 0,
+    modules: { inicio: { specialty: 'geral', order: 1 }, projetos: { specialty: 'gestao', order: 3 } } },
+  { question: 'Atrasado ou bloqueado na equipe?', permission: 'projects.view', generic: 1,
+    modules: { inicio: { specialty: 'gestao', order: 0 } } },
+  { question: 'Itens abaixo do estoque mínimo?', permission: 'inventory.view', generic: 2,
+    modules: { estoque: { specialty: 'engenharia', order: 0 }, financeiro: { specialty: 'engenharia', order: 2 } } },
+  { question: 'Compras aguardam aprovação?', permission: 'purchases.view', generic: 3,
+    modules: { estoque: { specialty: 'financeiro', order: 2 }, financeiro: { specialty: 'financeiro', order: 1 } } },
+  { question: 'Financeiro realizado × previsto?', permission: 'finance.view', generic: 4,
+    modules: { financeiro: { specialty: 'financeiro', order: 0 } } },
+  { question: 'Progresso dos projetos?', permission: 'projects.view', generic: 5,
+    modules: { projetos: { specialty: 'gestao', order: 0 } } },
+  { question: 'Próximos eventos?', permission: 'calendar.view', generic: 6,
+    modules: { inicio: { specialty: 'geral', order: 3 }, competicoes: { specialty: 'competicao', order: 2 } } },
+  { question: 'Comunicados recentes?', permission: 'announcements.view', generic: 7,
+    modules: { inicio: { specialty: 'geral', order: 2 }, equipe: { specialty: 'geral', order: 2 } } },
+  { question: 'Gargalos do mapa?', permission: 'engineering.view', generic: 8,
+    modules: { projetos: { specialty: 'dados', order: 4 }, documentacao: { specialty: 'dados', order: 3 }, mapa: { specialty: 'dados', order: 0 } } },
+  { question: 'Como registro retirada de estoque?', permission: 'knowledge.view', generic: 9,
+    modules: { estoque: { specialty: 'academy', order: 1 }, documentacao: { specialty: 'academy', order: 2 }, conhecimento: { specialty: 'academy', order: 0 } } },
+  { question: 'Documentos em revisão?', permission: 'engineering.view', generic: 10,
+    modules: { documentacao: { specialty: 'engenharia', order: 0 }, conhecimento: { specialty: 'engenharia', order: 1 } } },
+  { question: 'Próxima competição?', permission: 'competitions.view', generic: 11,
+    modules: { inicio: { specialty: 'competicao', order: 4 }, competicoes: { specialty: 'competicao', order: 0 } } },
+  { question: 'Quem lidera cada subsistema?', permission: 'members.view_directory', generic: 12,
+    modules: { equipe: { specialty: 'geral', order: 0 } } },
+  { question: 'Ideias do RIC aguardam adoção?', permission: 'dashboard.view', generic: 13,
+    modules: { ideias: { specialty: 'inovacao', order: 0 } } },
+  { question: 'Atividades atrasadas?', permission: 'projects.view',
+    modules: { projetos: { specialty: 'gestao', order: 1 }, competicoes: { specialty: 'gestao', order: 1 } } },
+  { question: 'Atividades bloqueadas e por quê?', permission: 'projects.view',
+    modules: { projetos: { specialty: 'gestao', order: 2 } } },
+  { question: 'Atividades bloqueadas?', permission: 'projects.view',
+    modules: { estoque: { specialty: 'gestao', order: 3 }, mapa: { specialty: 'gestao', order: 2 }, ideias: { specialty: 'gestao', order: 1 } } },
+  { question: 'Documentos cadastrados e versão?', permission: 'engineering.view',
+    modules: { documentacao: { specialty: 'engenharia', order: 1 } } },
+  { question: 'Caminho crítico?', permission: 'engineering.view',
+    modules: { mapa: { specialty: 'dados', order: 1 } } },
+];
 
 /** Rótulo de tela ou pathname -> chave de módulo das sugestões. Só texto
  *  genérico da tela; nenhum dado de registro entra na sugestão. */
@@ -2269,7 +2213,13 @@ export function contextualSuggestions(
 ): ContextualSuggestion[] {
   const key = caliModuleKey(hint);
   if (!key) return [];
-  return (MODULE_SUGGESTIONS[key] ?? [])
-    .filter((s) => !s.permission || actor.has(s.permission))
+  return SUGGESTION_CATALOG
+    .filter((entry) => entry.modules?.[key] && actor.has(entry.permission))
+    .sort((a, b) => a.modules![key]!.order - b.modules![key]!.order)
+    .map((entry) => ({
+      question: entry.question,
+      specialty: entry.modules![key]!.specialty,
+      permission: entry.permission,
+    }))
     .slice(0, limit);
 }

@@ -1,3 +1,4 @@
+import { fmtPlural } from './format';
 import type { Member, MemberBirthday } from './types';
 
 // Aniversários da equipe (migration 0026): lógica pura, sem React.
@@ -80,7 +81,7 @@ export function ageLabel(birthDate?: string | null, today: Date = new Date()): s
   const parts = parseBirthDate(birthDate);
   if (!parts) return null;
   const age = ageOn(parts, today);
-  return age === 1 ? '1 ano' : `${age} anos`;
+  return `${age} ${age === 1 ? 'ano' : 'anos'}`;
 }
 
 export interface BirthdayOccurrence {

@@ -32,6 +32,10 @@ import {
 //   temporal exige tasks.manage. No Supabase quem decide é a RLS da 0010.
 // ---------------------------------------------------------------------------
 
+/** Plural real para contagens de tela (sem "(s)"). */
+const plural = (n: number, singular: string, pluralForm: string) =>
+  `${n} ${n === 1 ? singular : pluralForm}`;
+
 export const ENTITY_LABELS: Record<GraphEntityType, string> = {
   prototipo: 'Protótipo',
   subsistema: 'Subsistema',
@@ -367,7 +371,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         color: subsystemColor(s), subsystemId: s.id, subsystemIds: [s.id],
         assigneeIds: s.leader_id ? [s.leader_id] : [],
         subtitle: canProjects
-          ? `Subsistema · ${open} tarefa(s) aberta(s)`
+          ? `Subsistema · ${open} abertas`
           : 'Subsistema',
         details: [
           { label: 'Líder', value: memberName(s.leader_id) },
@@ -400,7 +404,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         subtitle: `Projeto · ${derived.status} · ${own.filter((t) => t.status === 'concluido').length}/${own.length} tarefas`,
         createdAt: p.created_at,
         details: [
-          { label: 'Status', value: `${derived.status}${derived.manual ? ' (manual)' : ' (derivado das tarefas)'}` },
+          { label: 'Status', value: `${derived.status}${derived.manual ? ' (manual)' : ''}` },
           { label: 'Subsistema', value: subName(p.subsystem_id) },
           { label: 'Protótipo', value: protoName(p.prototype_id) },
           { label: 'Responsável', value: memberName(p.owner_id) },
@@ -439,7 +443,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
           { label: 'Responsáveis', value: assigneeLabel(t.assignee_ids) },
           { label: 'Início', value: fmtDay(t.starts_at) },
           { label: 'Prazo', value: fmtDay(t.due_at) },
-          { label: 'Dependências', value: dep.total ? `${dep.pending.length} pendente(s) de ${dep.total}` : 'Nenhuma' },
+          { label: 'Dependências', value: dep.total ? `${dep.pending.length} de ${dep.total} pendentes` : 'Nenhuma' },
         ],
       });
     }
@@ -526,7 +530,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         subsystemIds: [...m.subsystem_ids],
         assigneeIds: [m.id],
         subtitle: canProjects
-          ? `Membro · ${open} tarefa(s) aberta(s)`
+          ? `Membro · ${open} abertas`
           : 'Membro',
         createdAt: m.created_at,
         details: [
@@ -1335,7 +1339,7 @@ export function bottleneckRadar(graph: Graph, limit = 12): Bottleneck[] {
 
     if (openSucc.length >= 2) {
       score += openSucc.length * 18;
-      reasons.push(`${openSucc.length} dependente(s) direto(s) aguardando`);
+      reasons.push(`${openSucc.length} dependentes diretos aguardando`);
     } else if (openSucc.length === 1) {
       score += 10;
       reasons.push('1 dependente direto aguardando');
@@ -1460,8 +1464,8 @@ export function criticalPath(
   opts: { durationOverrides?: Map<string, number>; extraFs?: { predecessorId: string; successorId: string; lagDays: number }[]; removedTaskIds?: Set<string> } = {},
 ): CpmResult {
   const notes: string[] = [
-    'CPM considera apenas dependências FS (fim → início), com lag; SS/FF/SF ficam fora do cálculo.',
-    'Tempos em dias relativos (dia 0 = início mais cedo), derivados de início/prazo planejados.',
+    'CPM só com FS e datas cadastradas.',
+    'Tempos em dias relativos (dia 0 = início mais cedo), de início/prazo planejados. SS/FF/SF fora.',
   ];
   const removed = opts.removedTaskIds ?? new Set<string>();
   const usable = new Map<string, { task: Task; duration: number }>();
@@ -1477,11 +1481,11 @@ export function criticalPath(
     usable.set(task.id, { task, duration });
   }
   if (missingDateTaskIds.length) {
-    notes.push(`${missingDateTaskIds.length} tarefa(s) sem início+prazo ficaram fora do CPM (duração não inventada).`);
+    notes.push(`${plural(missingDateTaskIds.length, 'tarefa', 'tarefas')} sem início+prazo fora do CPM (duração não inventada).`);
   }
   if (usable.size === 0) {
     return {
-      ok: false, notes: [...notes, 'Nenhuma tarefa com início e prazo cadastrados: CPM não calculável.'],
+      ok: false, notes: [...notes, 'Sem tarefa com início e prazo: CPM não calculável.'],
       durationDays: 0, entries: [], criticalIds: new Set(), pathIds: [],
       excludedNonFs: 0, missingDateTaskIds,
     };
@@ -1529,7 +1533,7 @@ export function criticalPath(
   }
   for (const extra of opts.extraFs ?? []) addFs(extra.predecessorId, extra.successorId, extra.lagDays);
   if (excludedNonFs > 0) {
-    notes.push(`${excludedNonFs} dependência(s) SS/FF/SF excluída(s) do CPM.`);
+    notes.push(`${plural(excludedNonFs, 'dependência', 'dependências')} SS/FF/SF fora do CPM.`);
   }
 
   // Ordem topológica (Kahn). Ciclo FS = dado inválido: declara e para.
@@ -1554,7 +1558,7 @@ export function criticalPath(
   if (order.length < usable.size) {
     return {
       ok: false,
-      notes: [...notes, 'Há ciclo entre dependências FS: corrija o cadastro antes do CPM.'],
+      notes: [...notes, 'Ciclo entre dependências FS: corrija o cadastro.'],
       durationDays: 0, entries: [], criticalIds: new Set(), pathIds: [],
       excludedNonFs, missingDateTaskIds,
     };
@@ -1688,7 +1692,7 @@ export function simulate(
   const { tasks, taskDeps } = tasksVisibleInGraph(graph, rawTasks, rawTaskDeps);
   const before = criticalPath(tasks, taskDeps);
   const baseNotes = [
-    'Simulação isolada: nenhum dado oficial foi alterado.',
+    'Simulação isolada. Nada é aplicado ao cadastro.',
     ...before.notes,
   ];
   const fail = (error: string): SimulationResult => ({
@@ -1706,7 +1710,7 @@ export function simulate(
 
   if (scenario.kind === 'atraso' || scenario.kind === 'compra_atrasada') {
     const node = byId.get(scenario.nodeId);
-    if (!node) return fail('Entidade da simulação não encontrada ou sem permissão.');
+    if (!node) return fail('Entidade não encontrada ou sem permissão.');
     if (!Number.isFinite(scenario.days) || scenario.days <= 0) {
       return fail('Informe um atraso maior que zero (dias).');
     }
@@ -1724,8 +1728,8 @@ export function simulate(
           notes: [
             ...baseNotes,
             entry.critical
-              ? 'A tarefa está no caminho crítico: o atraso empurra o fim estimado.'
-              : `A tarefa tem folga total de ${entry.totalFloat} dia(s): atraso até a folga não empurra o fim.`,
+              ? 'No caminho crítico: atraso empurra o fim estimado.'
+              : `Folga total de ${plural(entry.totalFloat, 'dia', 'dias')}: atraso até a folga não empurra o fim.`,
           ],
           affected: affectedFromImpact(node.id, (e) => {
             const b = beforeByTask.get(e.node.entityId);
@@ -1744,8 +1748,8 @@ export function simulate(
       notes: [
         ...baseNotes,
         node.type === 'compra'
-          ? 'Compra não é tarefa do CPM: deslocamento a jusante é estimativa pelo impacto (atraso cheio nos afetados diretos), não cálculo CPM.'
-          : 'Sem CPM calculável para esta entidade: efeito estimado pelo impacto a jusante, declarado como estimativa.',
+          ? 'Compra fora do CPM: deslocamento estimado pelo impacto, não cálculo CPM.'
+          : 'Sem CPM para esta entidade: efeito estimado pelo impacto.',
       ],
       affected: affectedFromImpact(node.id,
         (e) => (e.depth === 1 ? scenario.days : null)),
@@ -1757,7 +1761,7 @@ export function simulate(
 
   if (scenario.kind === 'remocao_tarefa') {
     const task = tasks.find((t) => t.id === scenario.taskId);
-    if (!task) return fail('Tarefa não encontrada ou sem permissão de leitura.');
+    if (!task) return fail('Tarefa não encontrada ou sem permissão.');
     const originId = nodeId(task.is_milestone ? 'marco' : 'tarefa', task.id);
     const after = criticalPath(tasks, taskDeps, {
       removedTaskIds: new Set([task.id]),
@@ -1766,7 +1770,7 @@ export function simulate(
       ok: true,
       notes: [
         ...baseNotes,
-        'Remoção simulada: dependentes perderiam esta predecessora (no dado oficial, nada foi removido).',
+        'Remoção simulada: dependentes perderiam esta predecessora.',
       ],
       affected: affectedFromImpact(originId, () => null),
       durationBefore: before.ok ? before.durationDays : null,
@@ -1779,7 +1783,7 @@ export function simulate(
   // nova_dependencia
   if (!tasks.some((t) => t.id === scenario.predecessorId)
     || !tasks.some((t) => t.id === scenario.successorId)) {
-    return fail('Tarefa da simulação não encontrada ou sem permissão de leitura.');
+    return fail('Tarefa não encontrada ou sem permissão.');
   }
   const error = validateTemporalDependency({
     predecessorId: scenario.predecessorId, successorId: scenario.successorId,
@@ -1795,7 +1799,7 @@ export function simulate(
       ok: true,
       notes: [
         ...baseNotes,
-        `Dependência ${scenario.dependencyType} não entra no CPM (só FS): duração estimada inalterada no cálculo.`,
+        `${scenario.dependencyType} fora do CPM (só FS): duração inalterada.`,
       ],
       affected: affectedFromImpact(originId, () => null),
       durationBefore: before.ok ? before.durationDays : null,
@@ -2091,14 +2095,14 @@ export function graphIndicators(
   const openTasks = graph.nodes.filter(
     (n) => (n.type === 'tarefa' || n.type === 'marco') && n.status !== 'Concluído');
   return [
-    { key: 'nos', label: 'Entidades no mapa', value: graph.nodes.length, hint: 'cadastradas e visíveis para você', filter: {} },
-    { key: 'relacoes', label: 'Relações', value: graph.edges.length, hint: `${graph.edges.filter((e) => e.origin === 'manual').length} manual(is), ${graph.edges.filter((e) => e.origin === 'temporal').length} temporal(is)`, filter: {} },
-    { key: 'bloqueadas', label: 'Bloqueadas', value: graph.nodes.filter((n) => n.blocked).length, hint: 'por dependência ou status', filter: { onlyBlocked: true } },
-    { key: 'atrasadas', label: 'Em atraso', value: graph.nodes.filter((n) => n.overdue).length, hint: 'prazo passado, ainda abertas', filter: { onlyOverdue: true } },
-    { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical || criticalIds.has(n.id)).length, hint: 'prioridade crítica / estoque zerado / validação reprovada / crítico no CPM', filter: { onlyCritical: true } },
+    { key: 'nos', label: 'Entidades', value: graph.nodes.length, hint: 'visíveis para você', filter: {} },
+    { key: 'relacoes', label: 'Relações', value: graph.edges.length, hint: `${graph.edges.filter((e) => e.origin === 'manual').length} manuais, ${graph.edges.filter((e) => e.origin === 'temporal').length} temporais`, filter: {} },
+    { key: 'bloqueadas', label: 'Bloqueadas', value: graph.nodes.filter((n) => n.blocked).length, hint: 'dependência ou status', filter: { onlyBlocked: true } },
+    { key: 'atrasadas', label: 'Em atraso', value: graph.nodes.filter((n) => n.overdue).length, hint: 'prazo passado, abertas', filter: { onlyOverdue: true } },
+    { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical || criticalIds.has(n.id)).length, hint: 'crítica, zerado, reprovada ou CPM', filter: { onlyCritical: true } },
     { key: 'sem-responsavel', label: 'Sem responsável', value: openTasks.filter((n) => n.assigneeIds.length === 0).length, hint: 'tarefas/marcos abertos', filter: { onlyUnassigned: true } },
-    { key: 'sem-conexoes', label: 'Sem conexões', value: graph.nodes.filter((n) => (degree.get(n.id) ?? 0) === 0).length, hint: 'entidades isoladas no cadastro', filter: { onlyIsolated: true } },
-    { key: 'compras-pendentes', label: 'Compras pendentes', value: graph.nodes.filter(isPendingPurchase).length, hint: 'aguardando decisão/cotação', filter: { onlyPendingPurchases: true } },
+    { key: 'sem-conexoes', label: 'Sem conexões', value: graph.nodes.filter((n) => (degree.get(n.id) ?? 0) === 0).length, hint: 'isoladas no cadastro', filter: { onlyIsolated: true } },
+    { key: 'compras-pendentes', label: 'Compras pendentes', value: graph.nodes.filter(isPendingPurchase).length, hint: 'decisão/cotação', filter: { onlyPendingPurchases: true } },
     { key: 'estoque-baixo', label: 'Estoque no mínimo', value: graph.nodes.filter(isLowStock).length, hint: 'reposição necessária', filter: { onlyLowStock: true } },
   ];
 }
@@ -2262,33 +2266,33 @@ export type GraphEvent = typeof GRAPH_EVENTS[number];
 export function mascotTip(event: GraphEvent, context: { count?: number; label?: string } = {}): string {
   switch (event) {
     case 'GRAPH_OPENED':
-      return 'Este mapa nasce do cadastro real: FK e dependência de tarefa viram relação sozinhas. Arraste de um nó a outro para criar relação manual.';
+      return 'Mapa do cadastro real. Arraste entre nós para criar relação.';
     case 'GRAPH_NODE_SELECTED':
       return context.label
-        ? `"${context.label}" selecionado. O painel ao lado mostra dependências, dependentes e ações permitidas.`
-        : 'Nó selecionado: veja dependências e ações no painel lateral.';
+        ? `"${context.label}" selecionado. Detalhes no painel.`
+        : 'Detalhes no painel lateral.';
     case 'GRAPH_FOCUS_MODE':
-      return 'Modo Foco: só a vizinhança na profundidade escolhida fica em destaque. Clique em outro nó para navegar mantendo o foco.';
+      return 'Foco: só a vizinhança escolhida.';
     case 'GRAPH_BLOCKED_VIEW':
       return context.count
-        ? `${context.count} item(ns) bloqueado(s). Aresta vermelha = bloqueio ativo agora (predecessora ainda aberta).`
-        : 'Nada bloqueado neste recorte. Aresta vermelha marcaria bloqueio ativo.';
+        ? `${plural(context.count, 'item bloqueado', 'itens bloqueados')}. Vermelho = bloqueio ativo.`
+        : 'Nada bloqueado aqui.';
     case 'GRAPH_CRITICAL_PATH':
-      return 'Caminho crítico pelo CPM, só com dependências FS e datas cadastradas. Folga zero = qualquer atraso empurra o fim.';
+      return 'CPM só com FS e datas. Folga zero empurra o fim.';
     case 'GRAPH_IMPACT_RUN':
-      return 'Impacto calculado seguindo a direção das relações: confirmado, potencial (via relação informativa) e desconhecido (sem prazo/responsável).';
+      return 'Impacto: confirmado, potencial ou desconhecido.';
     case 'GRAPH_WHAT_IF_RUN':
-      return 'What If? é simulação isolada: nada aqui altera o cadastro oficial.';
+      return 'What If? isolado: nada altera o cadastro.';
     case 'GRAPH_RELATION_CREATED':
-      return 'Relação manual criada e registrada. Relação derivada de FK não se recadastra, pois ela já nasce do cadastro.';
+      return 'Relação criada.';
     case 'GRAPH_FILTERS_APPLIED':
-      return 'Filtros combinam entre si e sobrevivem à troca de visão. Salve como visualização pessoal para reusar.';
+      return 'Filtros combinam e ficam na troca de visão.';
     case 'GRAPH_EXPORTED':
-      return 'Exportação sai só com o que você pode ver. Restrito não vaza pelo mapa.';
+      return 'Exportação só do que você pode ver.';
     case 'GRAPH_BOTTLENECK_FOUND':
-      return 'Radar de Gargalos é heurístico: pontua o que o cadastro mostra hoje, não é previsão.';
+      return 'Radar heurístico, não é previsão.';
     case 'GRAPH_CYCLE_PREVENTED':
-      return 'Ciclo temporal recusado: tarefa não pode depender, direta ou indiretamente, dela mesma.';
+      return 'Ciclo recusado: tarefa não depende dela mesma.';
     default:
       return 'Sete times. Um carro. Uma plataforma.';
   }
@@ -2360,14 +2364,14 @@ export class LayoutHistory {
 export const GRAPH_VIEW_META: Record<GraphViewMode, {
   short: string; description: string; icon: string;
 }> = {
-  global: { short: 'Global', icon: 'Network', description: 'Tudo que você pode ver, layout por força determinística' },
-  hierarquica: { short: 'Hierarquia', icon: 'ListTree', description: 'Protótipo → subsistemas → projetos → atividades, em camadas' },
-  organica: { short: 'Orgânica', icon: 'Sparkles', description: 'Força com mais respiro entre os nós' },
-  radial: { short: 'Radial', icon: 'Crosshair', description: 'Anéis por distância do nó focado (ou do mais conectado)' },
-  fluxo: { short: 'Fluxo', icon: 'Workflow', description: 'Colunas pelo caminho mais longo: predecessora → sucessora' },
+  global: { short: 'Global', icon: 'Network', description: 'Tudo que você pode ver' },
+  hierarquica: { short: 'Hierarquia', icon: 'ListTree', description: 'Protótipo, subsistemas, projetos, atividades' },
+  organica: { short: 'Orgânica', icon: 'Sparkles', description: 'Mais respiro entre nós' },
+  radial: { short: 'Radial', icon: 'Crosshair', description: 'Anéis por distância do foco' },
+  fluxo: { short: 'Fluxo', icon: 'Workflow', description: 'Predecessora para sucessora' },
   subsistema: { short: 'Subsistemas', icon: 'Cog', description: 'Um agrupamento por subsistema' },
-  bloqueios: { short: 'Bloqueios', icon: 'AlertTriangle', description: 'Bloqueados + quem bloqueia + quem é afetado' },
-  'caminho-critico': { short: 'Crítico', icon: 'Route', description: 'Só tarefas/marcos críticos do CPM (FS)' },
+  bloqueios: { short: 'Bloqueios', icon: 'AlertTriangle', description: 'Bloqueados, bloqueadores e afetados' },
+  'caminho-critico': { short: 'Crítico', icon: 'Route', description: 'Críticos do CPM, só FS' },
 };
 
 /** Protótipo ativo = não aposentado/arquivado/concluído (status livre do
@@ -2394,19 +2398,19 @@ export function initialGraphEntry(graph: Graph): GraphEntry {
   if (blocked > 0) {
     return {
       kind: 'bloqueios', viewMode: 'bloqueios', focusId: null,
-      explanation: `Entrada leve: ${blocked} item(ns) bloqueado(s): visão Bloqueios. Use "Mostrar tudo" para o mapa inteiro.`,
+      explanation: `${plural(blocked, 'item bloqueado', 'itens bloqueados')}: visão Bloqueios.`,
     };
   }
   const proto = activePrototypeNode(graph);
   if (proto) {
     return {
       kind: 'prototipo', viewMode: 'global', focusId: proto.id,
-      explanation: `Entrada leve: focado no protótipo ativo "${proto.label}" (profundidade 2). Use "Mostrar tudo" para o mapa inteiro.`,
+      explanation: `Foco no protótipo ativo "${proto.label}".`,
     };
   }
   return {
     kind: 'global', viewMode: 'global', focusId: null,
-    explanation: 'Sem bloqueio nem protótipo ativo visível: mapa global, agrupado por subsistema.',
+    explanation: 'Mapa global, agrupado por subsistema.',
   };
 }
 
@@ -2483,10 +2487,10 @@ export function clusterGraph(
       nodes.push({
         id: clusterId, type: 'subsistema', entityId: key,
         label: `${label} · ${collapsible.length} itens`,
-        status: 'Recolhido (clique para expandir)',
-        subtitle: `Cluster recolhido · ${collapsible.length} de ${members.length} itens`
+        status: 'Recolhido',
+        subtitle: `${collapsible.length} de ${members.length} recolhidos`
           + (clusters[clusters.length - 1].blockedCount
-            ? ` · ${clusters[clusters.length - 1].blockedCount} bloqueado(s)` : ''),
+            ? ` · ${clusters[clusters.length - 1].blockedCount} bloqueados` : ''),
         color: subNode?.color ?? ENTITY_COLORS.subsistema,
         icon: 'Cog', href: subNode?.href ?? '/engenharia?aba=mapa-dependencias',
         subsystemId: key === 'geral' ? null : key,
@@ -2544,8 +2548,8 @@ export function groupMembers(
     synthetic.push({
       id: groupId, type: 'membro', entityId: key,
       label: `Membros de ${label} · ${list.length}`,
-      status: 'Agrupados (clique para expandir)',
-      subtitle: `${list.length} membros agrupados (expanda para ver cada um)`,
+      status: 'Agrupados',
+      subtitle: `${list.length} membros agrupados`,
       color: ENTITY_COLORS.membro, icon: 'Users', href: '/equipe?aba=membros',
       subsystemId: key === 'geral' ? null : key,
       subsystemIds: key === 'geral' ? [] : [key],
@@ -2581,14 +2585,14 @@ export type GraphPresetId =
  * para responder, a resposta declara isso em vez de inventar.
  */
 export const GRAPH_PRESETS: { id: GraphPresetId; label: string; hint: string }[] = [
-  { id: 'bloqueando-carro', label: 'O que está bloqueando o carro?', hint: 'Visão Bloqueios no protótipo ativo + Radar' },
-  { id: 'bloqueia-proximo-marco', label: 'O que bloqueia o próximo marco?', hint: 'Marco aberto de prazo mais próximo + predecessoras que o travam (impacto a montante)' },
-  { id: 'caminho-critico-prototipo', label: 'Qual o caminho crítico do protótipo atual?', hint: 'CPM só FS das tarefas visíveis do protótipo ativo, com o que ficou fora declarado' },
-  { id: 'gargalos-subsistema', label: 'Quais os gargalos por subsistema?', hint: 'Radar de Gargalos (heurístico) agrupado por subsistema' },
-  { id: 'impacto-atrasar-5d', label: 'E se atrasar 5 dias?', hint: 'What If? isolado no nó selecionado (ou no maior gargalo aberto): nada é aplicado' },
-  { id: 'critico-sem-responsavel', label: 'Crítico sem responsável?', hint: 'Tarefas/marcos do caminho crítico (CPM) sem responsável cadastrado' },
-  { id: 'vence-semana', label: 'O que vence esta semana?', hint: 'Prazo em até 7 dias, ainda aberto (inclui atrasados)' },
-  { id: 'sobrecarregado', label: 'Quem está sobrecarregado?', hint: 'Carga derivada das tarefas abertas por membro (não é avaliação de desempenho)' },
+  { id: 'bloqueando-carro', label: 'Bloqueios do carro', hint: 'O que está bloqueando o carro? Visão Bloqueios no protótipo ativo + Radar' },
+  { id: 'bloqueia-proximo-marco', label: 'Bloqueia o próximo marco', hint: 'O que bloqueia o próximo marco? Predecessoras que o travam' },
+  { id: 'caminho-critico-prototipo', label: 'Caminho crítico', hint: 'Qual o caminho crítico do protótipo atual? CPM só FS, com o que ficou fora' },
+  { id: 'gargalos-subsistema', label: 'Gargalos', hint: 'Quais os gargalos por subsistema? Radar heurístico agrupado' },
+  { id: 'impacto-atrasar-5d', label: 'Atrasar 5 dias', hint: 'E se atrasar 5 dias? What If? isolado: nada é aplicado' },
+  { id: 'critico-sem-responsavel', label: 'Crítico sem responsável', hint: 'Crítico sem responsável? Caminho crítico (CPM) sem responsável' },
+  { id: 'vence-semana', label: 'Vence esta semana', hint: 'O que vence esta semana? Prazo em até 7 dias, aberto' },
+  { id: 'sobrecarregado', label: 'Sobrecarga', hint: 'Quem está sobrecarregado? Carga das tarefas abertas; não é avaliação de desempenho' },
 ];
 
 export interface MemberLoad {
@@ -2720,8 +2724,8 @@ export function applyGraphPreset(
         prototypeId: proto?.entityId ?? '',
       },
       explanation: proto
-        ? `Bloqueios ligados ao protótipo ativo "${proto.label}" + Radar de Gargalos abaixo.`
-        : 'Bloqueios do mapa inteiro + Radar de Gargalos abaixo.',
+        ? `Bloqueios de "${proto.label}". Radar abaixo.`
+        : 'Bloqueios do mapa. Radar abaixo.',
       answer: blocked.length
         ? blocked.slice(0, 6).map((n) =>
           `${n.label}: bloqueado (${fmtDue(n)})`)
@@ -2735,8 +2739,8 @@ export function applyGraphPreset(
         viewMode: 'fluxo', focusId: null, bottomTab: 'radar',
         expandAllClusters: true, membersGrouped: true,
         filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['marco'] },
-        explanation: 'Nenhum marco aberto com prazo cadastrado visível para você. Sem prazo, não dá para dizer qual é o próximo.',
-        answer: ['Cadastre prazo nos marcos (ou confira sua permissão de projetos) e pergunte de novo.'],
+        explanation: 'Sem marco aberto com prazo visível.',
+        answer: ['Cadastre prazo nos marcos e tente de novo.'],
       };
     }
     const upstream = impactAnalysis(graph, marco.id, { direction: 'upstream' });
@@ -2751,10 +2755,10 @@ export function applyGraphPreset(
       expandAllClusters: true, membersGrouped: true,
       filters: { ...EMPTY_GRAPH_FILTERS },
       impact: { originId: marco.id, direction: 'upstream' },
-      explanation: `Próximo marco: "${marco.label}" (${fmtDue(marco)}${marco.overdue ? ', em atraso' : ''}). Foco nas predecessoras; impacto a montante abaixo.`,
+      explanation: `Próximo marco: "${marco.label}" (${fmtDue(marco)}${marco.overdue ? ', em atraso' : ''}).`,
       answer: blockers.length
         ? [
-          `${direct.length} predecessora(s) direta(s) ainda aberta(s); ${blockers.length} tarefa(s)/marco(s) aberto(s) a montante.`,
+          `${plural(direct.length, 'predecessora direta aberta', 'predecessoras diretas abertas')}; ${plural(blockers.length, 'item aberto', 'itens abertos')} a montante.`,
           ...blockers.slice(0, 6).map((e) =>
             `${e.node.label}: ${e.node.status}${e.node.blocked ? ', bloqueado' : ''}${e.node.overdue ? ', em atraso' : ''} (${fmtDue(e.node)})`),
         ]
@@ -2779,7 +2783,7 @@ export function applyGraphPreset(
     if (!cpm || !cpm.ok) {
       return {
         ...base,
-        explanation: 'Caminho crítico não calculável com o cadastro visível (CPM só FS, com início+prazo): detalhe na aba Caminho crítico abaixo.',
+        explanation: 'Caminho crítico não calculável (CPM só FS, com início+prazo).',
         answer: cpm?.notes.slice(1) ?? ['Sem CPM calculado para responder.'],
       };
     }
@@ -2789,18 +2793,18 @@ export function applyGraphPreset(
       return {
         ...base,
         explanation: proto
-          ? `Caminho crítico (CPM só FS) recortado no protótipo ativo "${proto.label}"; duração estimada de ${cpm.durationDays} dia(s) no conjunto visível.`
-          : `Caminho crítico (CPM só FS) do conjunto visível; duração estimada de ${cpm.durationDays} dia(s). Sem protótipo ativo visível para recortar.`,
+          ? `Caminho crítico (CPM só FS) de "${proto.label}": ${plural(cpm.durationDays, 'dia', 'dias')}.`
+          : `Caminho crítico (CPM só FS): ${plural(cpm.durationDays, 'dia', 'dias')}.`,
         answer: [
           pathLabels.length
             ? `Cadeia crítica: ${pathLabels.join(' → ')}`
             : 'Sem cadeia crítica completa no cadastro visível.',
-          `${cpm.entries.filter((e) => e.critical).length} tarefa(s)/marco(s) com folga zero.`,
+          `${plural(cpm.entries.filter((e) => e.critical).length, 'item', 'itens')} com folga zero.`,
           ...(cpm.excludedNonFs
-            ? [`${cpm.excludedNonFs} dependência(s) SS/FF/SF fora do CPM (só FS entra).`]
+            ? [`${plural(cpm.excludedNonFs, 'dependência', 'dependências')} SS/FF/SF fora do CPM (só FS).`]
             : []),
           ...(cpm.missingDateTaskIds.length
-            ? [`${cpm.missingDateTaskIds.length} tarefa(s) sem início+prazo fora do CPM (duração não inventada).`]
+            ? [`${plural(cpm.missingDateTaskIds.length, 'tarefa', 'tarefas')} sem início+prazo fora do CPM (duração não inventada).`]
             : []),
         ],
       };
@@ -2814,8 +2818,8 @@ export function applyGraphPreset(
       ...base,
       selectedId: unassignedCritical[0]?.id ?? null,
       explanation: unassignedCritical.length
-        ? `${unassignedCritical.length} item(ns) do caminho crítico sem responsável cadastrado.`
-        : 'Nenhum item do caminho crítico está sem responsável no cadastro visível.',
+        ? `${plural(unassignedCritical.length, 'item crítico', 'itens críticos')} sem responsável.`
+        : 'Caminho crítico todo com responsável.',
       answer: unassignedCritical.length
         ? unassignedCritical.slice(0, 8).map((n) =>
           `${n.label}: crítico no CPM, sem responsável (${fmtDue(n)})`)
@@ -2830,10 +2834,10 @@ export function applyGraphPreset(
       selectedId: top?.node.id ?? null, bottomTab: 'radar',
       expandAllClusters: true, membersGrouped: true,
       filters: { ...EMPTY_GRAPH_FILTERS },
-      explanation: 'Radar de Gargalos (heurístico, não é previsão) agrupado por subsistema; detalhe no Radar abaixo.',
+      explanation: 'Radar heurístico, não é previsão. Por subsistema.',
       answer: groups.length
         ? groups.slice(0, 7).map((group) =>
-          `${group.label}: ${group.items.length} gargalo(s), maior: ${group.items[0].node.label} (${group.items[0].severity}, ${group.items[0].reasons[0]})`)
+          `${group.label}: ${plural(group.items.length, 'gargalo', 'gargalos')}, maior: ${group.items[0].node.label} (${group.items[0].severity}, ${group.items[0].reasons[0]})`)
         : ['Nenhum gargalo acima do limiar do Radar neste cadastro.'],
     };
   }
@@ -2850,7 +2854,7 @@ export function applyGraphPreset(
         viewMode: 'global', focusId: null, bottomTab: 'whatif',
         expandAllClusters: true, membersGrouped: true,
         filters: { ...EMPTY_GRAPH_FILTERS },
-        explanation: 'Nenhum gargalo aberto visível para simular. Selecione um nó no canvas e pergunte de novo.',
+        explanation: 'Sem gargalo aberto visível para simular.',
         answer: ['Sem alvo visível, nenhuma simulação foi rodada.'],
       };
     }
@@ -2863,7 +2867,7 @@ export function applyGraphPreset(
         kind: target.type === 'compra' ? 'compra_atrasada' : 'atraso',
         nodeId: target.id, days: 5,
       },
-      explanation: `What If? isolado: "${target.label}" atrasando 5 dias${selected ? ' (nó selecionado)' : ' (maior gargalo aberto visível)'}. Nada foi aplicado ao cadastro; resultado abaixo.`,
+      explanation: `What If? isolado: "${target.label}" +5 dias. Nada aplicado.`,
       answer: [`Alvo da simulação: ${target.label} (${ENTITY_LABELS[target.type]}, ${target.status}).`],
     };
   }
@@ -2874,7 +2878,7 @@ export function applyGraphPreset(
       viewMode: 'fluxo', focusId: null, bottomTab: 'radar',
       expandAllClusters: true, membersGrouped: true,
       filters: { ...EMPTY_GRAPH_FILTERS, dueWithinDays: 7 },
-      explanation: 'Itens abertos com prazo em até 7 dias (atrasados incluídos), em fluxo predecessora → sucessora.',
+      explanation: 'Abertos com prazo em até 7 dias.',
       answer: dueSoon.length
         ? [...dueSoon]
           .sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt)))
@@ -2889,10 +2893,10 @@ export function applyGraphPreset(
     bottomTab: 'radar',
     expandAllClusters: true, membersGrouped: false,
     filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['membro'] },
-    explanation: 'Carga derivada do cadastro (tarefas abertas + peso p/ bloqueadas/atrasadas). Não é avaliação de desempenho.',
+    explanation: 'Carga das tarefas abertas. Não é avaliação de desempenho.',
     answer: load.length && load[0].openTasks > 0
       ? load.filter((item) => item.openTasks > 0).slice(0, 5).map((item) =>
-        `${item.node.label}: ${item.openTasks} aberta(s), ${item.blockedTasks} bloqueada(s), ${item.overdueTasks} atrasada(s)`)
+        `${item.node.label}: ${item.openTasks} abertas, ${item.blockedTasks} bloqueadas, ${item.overdueTasks} atrasadas`)
       : ['Nenhum membro visível com tarefa aberta sob responsabilidade.'],
     load,
   };

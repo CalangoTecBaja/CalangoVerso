@@ -71,50 +71,46 @@ export function CaliMemoryPanel() {
     });
     if (ok) {
       setContent('');
-      toast('Memória sugerida: só vale depois da aprovação humana.');
+      toast('Memória sugerida, aguardando aprovação.');
     }
   }
 
   return (
     <div>
       <PageHeader title="Memória do CalangoGPT"
-        description="Memória por escopo com sugestão → aprovação humana. Nada permanente sozinho, nada sensível, e você pode excluir as suas (LGPD)." />
+        description="Por escopo, com aprovação humana. Nada sensível; exclua as suas (LGPD)." />
       <IndicatorStrip
-        label="Memórias visíveis para você (clique para filtrar)"
+        label="Memórias visíveis"
         items={[
           {
             label: 'Visíveis', value: visible.length,
-            hint: 'Todos os status e escopos que você pode ver',
             onClick: () => { setStatusFilter('todas'); setScopeFilter('todos'); },
           },
           {
             label: 'Pendentes', value: countByStatus('pendente'),
-            hint: 'Aguardando aprovação humana',
+            hint: 'Aguardando aprovação',
             tone: countByStatus('pendente') ? 'yellow' : 'neutral',
             onClick: () => setStatusFilter('pendente'),
           },
           {
             label: 'Aprovadas', value: countByStatus('aprovada'),
-            hint: 'Valendo nas respostas, no escopo delas',
+            hint: 'Valendo nas respostas',
             tone: 'green',
             onClick: () => setStatusFilter('aprovada'),
           },
           {
             label: 'Rejeitadas', value: countByStatus('rejeitada'),
-            hint: 'Não aprovadas; não entram nas respostas',
+            hint: 'Fora das respostas',
             onClick: () => setStatusFilter('rejeitada'),
           },
           {
             label: 'Arquivadas', value: countByStatus('arquivada'),
-            hint: 'Fora de uso, preservadas para consulta',
+            hint: 'Fora de uso',
             onClick: () => setStatusFilter('arquivada'),
           },
         ]}
       />
-      <SectionBlock
-        title="Sugerir memória"
-        subtitle="A sugestão nasce pendente: só vale depois da aprovação humana, no escopo escolhido."
-      >
+      <SectionBlock title="Sugerir memória">
         <div className="grid gap-3 md:grid-cols-3">
           <label className="block md:col-span-2">
             <span className={labelCls}>Conteúdo</span>
@@ -162,7 +158,7 @@ export function CaliMemoryPanel() {
             </label>
           )}
           <label className="block">
-            <span className={labelCls}>Validade (opcional)</span>
+            <span className={labelCls}>Validade</span>
             <input type="date" value={validUntil} className={inputCls}
               onChange={(e) => setValidUntil(e.target.value)} />
           </label>
@@ -171,22 +167,19 @@ export function CaliMemoryPanel() {
           Sugerir para aprovação
         </button>
         <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Institucional só é aprovada por Capitania/Administrador; subsistema/projeto
-          por quem tem ai.approve_memories; individual/conversa pela própria pessoa.
+          Quem aprova: institucional, Capitania ou Administrador;
+          subsistema e projeto, quem tem ai.approve_memories;
+          individual e conversa, a própria pessoa.
         </p>
       </SectionBlock>
 
-      <SectionBlock
-        title="Memórias visíveis"
-        subtitle="Somente o que o seu cargo pode ver: as suas, as institucionais, as do seu subsistema e as que você pode aprovar."
-        className="mt-4"
-      >
+      <SectionBlock title="Memórias visíveis" className="mt-4">
       <FilterBar
         query={query}
         onQuery={setQuery}
         placeholder="Buscar conteúdo, origem…"
         searchLabel="Buscar memórias"
-        count={`${filtered.length} de ${visible.length} memória(s)`}
+        count={`${filtered.length} de ${visible.length}`}
       >
         <select value={statusFilter} className={`${inputCls} sm:w-56`}
           aria-label="Filtrar por status"
@@ -210,10 +203,8 @@ export function CaliMemoryPanel() {
       </FilterBar>
       {filtered.length === 0 ? (
         <CompactEmpty
-          title={visible.length ? 'Nenhuma memória neste filtro' : 'Nenhuma memória visível para você'}
-          hint={visible.length
-            ? 'Ajuste a busca, o status ou o escopo para ver as demais.'
-            : 'Sugira a primeira memória no bloco acima; ela só vale após aprovação humana.'}
+          title={visible.length ? 'Nenhuma memória neste filtro' : 'Nenhuma memória visível'}
+          hint={visible.length ? 'Limpe a busca ou o filtro.' : 'Sugira a primeira acima.'}
         />
       ) : (
       <div className="grid items-start gap-3 md:grid-cols-2">
@@ -311,33 +302,28 @@ export function CaliDraftsPanel() {
 
   return (
     <div>
-      <PageHeader title="Rascunhos e briefings"
-        description="Gerados dos registros que você pode abrir, indicando faltas. Sempre rascunho para revisão humana, nunca aprovado oficial." />
+      <PageHeader title="Rascunhos"
+        description="Dos registros que você pode abrir, indicando faltas. Rascunho para revisão humana, nunca oficial." />
       <IndicatorStrip
-        label="Seus rascunhos salvos (clique para filtrar)"
+        label="Seus rascunhos"
         items={[
           {
             label: 'Salvos', value: mine.length,
-            hint: 'Todos os seus rascunhos e briefings salvos',
             onClick: () => setStatusFilter('todos'),
           },
           {
             label: 'Rascunhos', value: countByStatus('rascunho'),
-            hint: 'Gerados e ainda não marcados em revisão',
+            hint: 'Ainda não em revisão',
             tone: countByStatus('rascunho') ? 'yellow' : 'neutral',
             onClick: () => setStatusFilter('rascunho'),
           },
           {
             label: 'Em revisão', value: countByStatus('em_revisao'),
-            hint: 'Marcados para revisão humana',
             onClick: () => setStatusFilter('em_revisao'),
           },
         ]}
       />
-      <SectionBlock
-        title="Gerar rascunho ou briefing"
-        subtitle="A prévia é gerada dos registros que você pode abrir; salvar mantém como rascunho para revisão humana."
-      >
+      <SectionBlock title="Gerar rascunho ou briefing">
         <div className="grid gap-3 md:grid-cols-3">
           <label className="block">
             <span className={labelCls}>Tipo de rascunho</span>
@@ -372,9 +358,7 @@ export function CaliDraftsPanel() {
           </label>
         </div>
         <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Exportação em Markdown é real. PDF/DOCX/CSV: viabilidade declarada.
-          Markdown abre em qualquer editor e converte para PDF/DOCX; CSV só faz
-          sentido para tabelas (a tabela do estoque já sai na conversa).
+          Exportação em Markdown. PDF, DOCX e CSV ainda não.
         </p>
         {preview && (
           <div className="mt-4 min-w-0 rounded-xl border border-calango/50 p-4">
@@ -395,7 +379,7 @@ export function CaliDraftsPanel() {
               </button>
               <button type="button" className={btnGhost}
                 onClick={() => download(preview.title, preview.content)}>
-                <Download size={15} aria-hidden /> Exportar Markdown
+                <Download size={15} aria-hidden /> Exportar (.md)
               </button>
             </div>
             <CaliMarkdown text={preview.content} />
@@ -403,17 +387,13 @@ export function CaliDraftsPanel() {
         )}
       </SectionBlock>
 
-      <SectionBlock
-        title="Meus rascunhos salvos"
-        subtitle="Só os seus. Descartar exclui o registro; nada aqui é documento oficial aprovado."
-        className="mt-4"
-      >
+      <SectionBlock title="Meus rascunhos salvos" className="mt-4">
       <FilterBar
         query={query}
         onQuery={setQuery}
         placeholder="Buscar título ou conteúdo…"
         searchLabel="Buscar rascunhos"
-        count={`${filtered.length} de ${mine.length} rascunho(s)`}
+        count={`${filtered.length} de ${mine.length}`}
       >
         <select value={statusFilter} className={`${inputCls} sm:w-56`}
           aria-label="Filtrar por status"
@@ -427,10 +407,8 @@ export function CaliDraftsPanel() {
       </FilterBar>
       {filtered.length === 0 ? (
         <CompactEmpty
-          title={mine.length ? 'Nenhum rascunho neste filtro' : 'Nenhum rascunho salvo ainda'}
-          hint={mine.length
-            ? 'Ajuste a busca ou o status para ver os demais.'
-            : 'Gere um rascunho ou briefing no bloco acima e salve a prévia para revisar depois.'}
+          title={mine.length ? 'Nenhum rascunho neste filtro' : 'Nenhum rascunho salvo'}
+          hint={mine.length ? 'Limpe a busca ou o filtro.' : 'Gere e salve a prévia acima.'}
         />
       ) : (
       <div className="space-y-3">
@@ -511,14 +489,13 @@ export function CaliKnowledgePanel() {
   // cuja permissão o ator não tem (nunca apaga no escuro).
   async function reindex(origin: 'manual' | 'automatica') {
     if (!canManageKnowledge) {
-      toast('Sem ai.manage_knowledge para gravar o retrato do índice.', 'erro');
+      toast('Sem ai.manage_knowledge: retrato não gravado.', 'erro');
       return;
     }
     if (syncing) return;
     if (!plan.toCreate.length && !plan.toDeleteIds.length) {
-      setSyncNote('Retrato já sincronizado com as fontes publicadas que '
-        + `você pode abrir (${plan.unchanged} trecho(s) conferidos`
-        + `${plan.preserved ? `, ${plan.preserved} preservado(s) sem a sua permissão de fonte` : ''}).`);
+      setSyncNote(`Retrato sincronizado: ${plan.unchanged} trechos conferidos`
+        + `${plan.preserved ? `, ${plan.preserved} preservados sem sua permissão` : ''}.`);
       return;
     }
     setSyncing(true);
@@ -538,10 +515,9 @@ export function CaliKnowledgePanel() {
         });
         if (ok) saved += 1;
       }
-      const note = `Reindexação ${origin}: ${saved} trecho(s) gravados, `
-        + `${removed} órfão(s)/desatualizado(s) removidos, `
-        + `${plan.unchanged} já estavam certos`
-        + `${plan.preserved ? `, ${plan.preserved} preservado(s) (fonte sem a sua permissão)` : ''}.`;
+      const note = `Reindexação ${origin}: ${saved} gravados, `
+        + `${removed} removidos, ${plan.unchanged} já certos`
+        + `${plan.preserved ? `, ${plan.preserved} preservados sem sua permissão` : ''}.`;
       setSyncNote(note);
       toast(note);
       void refresh();
@@ -563,8 +539,8 @@ export function CaliKnowledgePanel() {
 
   async function semanticSearch() {
     if (!status?.embeddingsConfigured) {
-      setSemantic('Busca semântica indisponível: sem provedor/modelo de embeddings '
-        + 'configurado no servidor. A busca textual acima continua valendo.');
+      setSemantic('Busca semântica indisponível: sem embeddings no servidor. '
+        + 'A busca textual segue valendo.');
       return;
     }
     // Fronteira de confiança: o cliente envia só a consulta + ids dos
@@ -591,9 +567,7 @@ export function CaliKnowledgePanel() {
     const persisted = eligible.slice(0, 40);
     if (!persisted.length) {
       setSemantic('Busca semântica precisa do retrato gravado: reindexe a '
-        + 'base (ai.manage_knowledge) para gravar os trechos; o servidor só '
-        + 'embedda trecho autorizado carregado do banco. A busca textual '
-        + 'acima continua valendo.');
+        + 'base (ai.manage_knowledge). A busca textual segue valendo.');
       return;
     }
     try {
@@ -623,10 +597,10 @@ export function CaliKnowledgePanel() {
       setSemantic(ranked.map((r) =>
         `- ${r.chunk.title} (${r.chunk.section ?? ''}): similaridade ${r.score.toFixed(3)}`).join('\n')
         + (json.missingChunkIds?.length
-          ? `\n(${json.missingChunkIds.length} trecho(s) sem acesso/fonte despublicada não foram embeddados.)`
+          ? `\n(${json.missingChunkIds.length} trechos sem acesso não embeddados.)`
           : '')
         + (excludedStale > 0
-          ? `\n(${excludedStale} trecho(s) órfão(s) nem foram enviados: fonte despublicada/removida.)`
+          ? `\n(${excludedStale} trechos órfãos não enviados.)`
           : ''));
     } catch (err) {
       setSemantic(`Busca semântica falhou: ${err instanceof Error ? err.message : 'erro'}`);
@@ -636,63 +610,52 @@ export function CaliKnowledgePanel() {
   return (
     <div>
       <PageHeader title="Base indexada (RAG)"
-        description="Só fonte publicada que você pode abrir: artigo publicado, documento Aprovado e comunicado fora de rascunho, em trechos com documento/versão/seção. Permissão da fonte é verificada antes de recuperar; quem não vê o documento não recebe o trecho." />
+        description="Só fontes publicadas que você pode abrir, com permissão verificada antes da busca." />
       <IndicatorStrip
-        label="Base indexada em números (só o que você pode abrir)"
+        label="Base indexada"
         items={[
           {
-            label: 'Trechos derivados', value: chunks.length,
-            hint: 'Derivados agora dos registros autorizados',
+            label: 'Trechos', value: chunks.length,
           },
           {
             label: 'Retrato gravado', value: data.ai_knowledge_chunks.length,
-            hint: 'Trechos gravados para busca semântica',
+            hint: 'Para busca semântica',
           },
           {
-            label: 'Fontes distintas', value: distinctSources,
-            hint: 'Artigos, documentos e comunicados indexados',
+            label: 'Fontes', value: distinctSources,
           },
           {
             label: 'Embeddings',
             value: !status ? 'Verificando…' : status.embeddingsConfigured ? 'Ativos' : 'Sem provedor',
             hint: status?.embeddingsConfigured
-              ? 'Busca semântica disponível no servidor'
-              : 'Só busca textual; semântica indisponível',
+              ? 'Busca semântica disponível'
+              : 'Só busca textual',
             tone: status?.embeddingsConfigured ? 'green' : 'yellow',
           },
         ]}
       />
       {sourceTypes.length > 0 && (
         <IndicatorStrip
-          label="Trechos por tipo de fonte (clique para filtrar a busca)"
+          label="Por tipo de fonte"
           items={sourceTypes.map((sourceType) => ({
             label: SOURCE_LABELS[sourceType] ?? sourceType,
             value: chunks.filter((chunk) => chunk.source_type === sourceType).length,
-            hint: sourceFilter === sourceType
-              ? 'Filtro ativo. Clique para limpar'
-              : 'Clique para filtrar os resultados',
+            hint: sourceFilter === sourceType ? 'Filtro ativo' : undefined,
             onClick: () => setSourceFilter(
               sourceFilter === sourceType ? '' : sourceType),
           }))}
         />
       )}
-      <SectionBlock
-        title="Estado da indexação por fonte"
-        subtitle="Derivado (publicado + sua permissão, agora) × retrato gravado para embeddings. Órfão não é recuperado; desatualizado/não gravado converge na reindexação."
-        className="mb-4"
-      >
+      <SectionBlock title="Estado da indexação por fonte" className="mb-4">
         <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          {stateCount('indexado')} indexada(s) · {stateCount('desatualizado')} desatualizada(s)
-          {' · '}{stateCount('nao_gravado')} aguardando gravação · {stateCount('orfao')} órfã(s)
+          Indexadas {stateCount('indexado')} · Desatualizadas {stateCount('desatualizado')}
+          {' · '}Aguardando gravação {stateCount('nao_gravado')} · Órfãs {stateCount('orfao')}
           {canManageKnowledge
-            ? '. Reindexação automática ao abrir esta aba quando há diferença.'
-            : '. A reindexação é de quem tem ai.manage_knowledge.'}
+            ? '. Reindexação automática ao abrir, se houver diferença.'
+            : '. Reindexar exige ai.manage_knowledge.'}
         </p>
         {sourceStates.length === 0 ? (
-          <CompactEmpty
-            title="Nenhuma fonte publicada visível para você"
-            hint="Artigo publicado, documento Aprovado ou comunicado publicado que você pode abrir aparece aqui com o estado da indexação."
-          />
+          <CompactEmpty title="Nenhuma fonte publicada visível" />
         ) : (
           <ul className="mt-3 space-y-2">
             {sourceStates.map((st) => (
@@ -710,11 +673,10 @@ export function CaliKnowledgePanel() {
                 </span>
                 <span className="break-words text-xs text-neutral-600 dark:text-neutral-400">
                   {SOURCE_LABELS[st.sourceType] ?? st.sourceType} ·{' '}
-                  {st.derivedChunks} trecho(s) derivado(s) ·{' '}
-                  {st.persistedChunks} gravado(s)
+                  {st.derivedChunks} derivados · {st.persistedChunks} gravados
                   {st.lastIndexedAt
                     ? ` · retrato de ${fmtDate(st.lastIndexedAt)}`
-                    : ' · sem retrato gravado'}
+                    : ' · sem retrato'}
                 </span>
                 <Link href={st.href}
                   className="shrink-0 text-xs font-semibold text-yellow-800 underline dark:text-calango">
@@ -727,7 +689,6 @@ export function CaliKnowledgePanel() {
       </SectionBlock>
       <SectionBlock
         title="Buscar na base"
-        subtitle="Permissão é verificada antes de recuperar: trecho restrito nunca aparece, nem na busca semântica."
         action={(
           <>
             <CaliModeBadge status={status} />
@@ -735,21 +696,26 @@ export function CaliKnowledgePanel() {
               <button type="button" className={btnGhost} disabled={syncing}
                 onClick={() => void reindex('manual')}>
                 <RefreshCw size={15} aria-hidden />
-                {syncing ? 'Reindexando…' : 'Reindexar agora'}
+                {syncing ? 'Reindexando…' : 'Reindexar'}
               </button>
             )}
           </>
         )}
       >
         <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Publicar/despublicar, aprovar/desaprovar ou excluir a fonte muda a
-          busca derivada na hora e apaga o trecho gravado no banco
-          (migration 0024); o retrato para embeddings converge na
-          reindexação automática ao abrir esta aba (quem gerencia a base)
-          ou no botão Reindexar agora.
-          PDF/planilha só entram com extração de texto cadastrada (pendente declarado);
-          texto/markdown/atas/regulamentos entram quando cadastrados como artigo/documento.
+          Publicar ou despublicar muda a busca na hora. PDF e planilha só
+          entram com extração de texto cadastrada (pendente).
         </p>
+        <details className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+          <summary className="cursor-pointer">Detalhes técnicos</summary>
+          <p className="mt-1 break-words leading-relaxed">
+            Despublicar ou excluir a fonte apaga o trecho gravado no banco
+            (migration 0024). O retrato para embeddings converge na
+            reindexação automática ao abrir esta aba, para quem gerencia a
+            base, ou no botão Reindexar. Texto, Markdown, atas e
+            regulamentos entram como artigo ou documento cadastrado.
+          </p>
+        </details>
         {syncNote && (
           <p className="mt-2 break-words rounded-lg border border-calango/40 bg-calango/10 px-3 py-2 text-xs leading-relaxed">
             {syncNote}
@@ -761,13 +727,11 @@ export function CaliKnowledgePanel() {
           onQuery={setQuery}
           placeholder="Buscar na base indexada…"
           searchLabel="Buscar na base indexada"
-          count={query
-            ? `${hits.length} trecho(s) autorizado(s)${sourceFilter ? ' neste tipo de fonte' : ''}`
-            : undefined}
+          count={query ? `Trechos autorizados: ${hits.length}` : undefined}
           action={(
             <button type="button" className={btnGhost} disabled={!query}
               onClick={() => void semanticSearch()}>
-              Busca semântica (embeddings)
+              Busca semântica
             </button>
           )}
         >
@@ -788,17 +752,13 @@ export function CaliKnowledgePanel() {
         )}
         {!query ? (
           <CompactEmpty
-            title="Busque um termo para ver os trechos"
-            hint={chunks.length
-              ? `${chunks.length} trecho(s) derivados dos registros que você pode abrir estão prontos para busca textual.`
-              : 'Nenhum trecho derivado agora: sem artigo, documento ou comunicado autorizado cadastrado, a base fica vazia.'}
+            title={chunks.length ? 'Busque um termo' : 'Nenhum trecho autorizado ainda'}
+            hint={chunks.length ? `${chunks.length} trechos prontos para busca.` : undefined}
           />
         ) : hits.length === 0 ? (
           <CompactEmpty
             title={`Nenhum trecho autorizado para “${query}”`}
-            hint={sourceFilter
-              ? 'Limpe o filtro de tipo de fonte ou tente outro termo.'
-              : 'Tente outro termo; trecho restrito nunca aparece nesta busca.'}
+            hint={sourceFilter ? 'Limpe o filtro de fonte.' : 'Tente outro termo.'}
           />
         ) : (
         <div className="space-y-3">
@@ -974,22 +934,19 @@ export function CaliControlPanel() {
   return (
     <div>
       <PageHeader title="CalangoGPT Control Center"
-        description="Administração autorizada: provedor, ferramentas, limites, uso agregado, auditoria e retenção. Sem ler conversa privada alheia; chave só no servidor." />
+        description="Provedor, limites, uso e auditoria. Sem conversa alheia; chave só no servidor." />
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <SectionBlock
-          title="Provedor e modelos"
-          subtitle="Configuração do servidor; a chave nunca aparece nesta tela."
-        >
+        <SectionBlock title="Provedor e modelos">
           <CaliModeBadge status={status} />
           <div className="mt-3">
             <CaliLimitsStrip status={status} />
           </div>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300 [&>li]:break-words">
-            <li>Provedor/modelo definidos pela administração em variáveis de ambiente do servidor (CALI_PROVIDER, CALI_MODEL, chave do provedor).</li>
-            <li>Adaptadores: OpenAI, Gemini, Anthropic, DeepSeek, Groq e OpenAI-compatível (fetch direto, sem SDK pesado).</li>
-            <li>Fallback só entre provedores autorizados em CALI_FALLBACK_PROVIDERS.</li>
-            <li>Embeddings: {status?.embeddingsConfigured ? 'configurados' : 'não configurados (busca textual local)'}.</li>
-            <li>Pesquisa externa no servidor: {status?.externalSearchConfigured ? 'configurada' : 'não configurada (indisponível)'}.</li>
+            <li>Provedor e modelo definidos no servidor pela administração. A chave nunca aparece aqui.</li>
+            <li>Adaptadores: OpenAI, Gemini, Anthropic, DeepSeek, Groq e OpenAI-compatível.</li>
+            <li>Fallback só entre provedores autorizados no servidor.</li>
+            <li>Embeddings: {status?.embeddingsConfigured ? 'configurados' : 'não configurados (só busca textual)'}.</li>
+            <li>Pesquisa externa: {status?.externalSearchConfigured ? 'configurada' : 'não configurada (indisponível)'}.</li>
           </ul>
           {can(currentUser, 'ai.manage_models') && (
             <button type="button" className={`${btnGhost} mt-3`}
@@ -1000,17 +957,11 @@ export function CaliControlPanel() {
           {testResult && <p className="mt-2 break-words text-sm leading-relaxed">{testResult}</p>}
         </SectionBlock>
 
-        <SectionBlock
-          title="Uso agregado"
-          subtitle="Só agregados de uso/auditoria que a RLS entrega a ai.view_usage. Nenhuma conversa alheia é lida aqui."
-          className="lg:col-span-2"
-        >
+        <SectionBlock title="Uso agregado" className="lg:col-span-2">
           {!canViewUsage ? (
             <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Indicadores de uso/custo exigem a permissão{' '}
-              <code>ai.view_usage</code> (a RLS nem entrega os registros sem
-              ela). Você pode administrar limites com{' '}
-              <code>ai.manage_settings</code>, mas não ver o uso agregado.
+              Uso e custo exigem <code>ai.view_usage</code>. Limites podem
+              ser administrados com <code>ai.manage_settings</code>.
             </p>
           ) : (
             <>
@@ -1071,37 +1022,37 @@ export function CaliControlPanel() {
               {filtered.length === 0 ? (
                 <CompactEmpty
                   title="Nenhum registro de uso neste recorte"
-                  hint="Período, modelo e usuário selecionados não têm registro. Isso é ausência de registro; não é custo zero medido."
+                  hint="Ausência de registro não é custo zero."
                 />
               ) : (
                 <>
                   <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
-                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Respostas no recorte</dt><dd className="font-display text-2xl font-bold">{filtered.length}</dd></div>
-                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Locais (custo zero declarado)</dt><dd className="font-display text-2xl font-bold">{localCount}</dd></div>
+                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Respostas</dt><dd className="font-display text-2xl font-bold">{filtered.length}</dd></div>
+                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Locais (custo zero)</dt><dd className="font-display text-2xl font-bold">{localCount}</dd></div>
                     <div><dt className="break-words text-neutral-600 dark:text-neutral-400">De provedor</dt><dd className="font-display text-2xl font-bold">{providerCount}</dd></div>
-                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Falhas auditadas no período</dt><dd className="font-display text-2xl font-bold">{failures.length}</dd></div>
+                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Falhas no período</dt><dd className="font-display text-2xl font-bold">{failures.length}</dd></div>
                     <div className="col-span-2 min-w-0">
-                      <dt className="break-words text-neutral-600 dark:text-neutral-400">Custo (estimativa rotulada; desconhecido nunca vira zero)</dt>
+                      <dt className="break-words text-neutral-600 dark:text-neutral-400">Custo (desconhecido nunca é zero)</dt>
                       <dd className="break-words font-display text-lg font-bold leading-snug">{costSummary.label}</dd>
                     </div>
                     <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Memórias pendentes</dt><dd className="font-display text-2xl font-bold">{pendingMemories}</dd></div>
-                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Trechos indexados (retrato)</dt><dd className="font-display text-2xl font-bold">{data.ai_knowledge_chunks.length}</dd></div>
+                    <div><dt className="break-words text-neutral-600 dark:text-neutral-400">Trechos no retrato</dt><dd className="font-display text-2xl font-bold">{data.ai_knowledge_chunks.length}</dd></div>
                   </dl>
 
                   <h3 className="mb-1 mt-4 font-bold">Tokens e custo por origem</h3>
                   <ul className="space-y-1 text-sm">
                     {([
-                      ['real', 'Real (informado pelo provedor)'],
+                      ['real', 'Real (do provedor)'],
                       ['estimado', 'Estimado (preço configurado)'],
-                      ['desconhecido', 'Desconhecido (sem preço/tokens; não é zero)'],
-                      ['local', 'Local (sem provedor, zero declarado)'],
+                      ['desconhecido', 'Desconhecido (não é zero)'],
+                      ['local', 'Local (custo zero)'],
                     ] as const).map(([source, label]) => {
                       const records = bySource[source];
                       const tokens = tokensOf(records);
                       return (
                         <li key={source} className="flex flex-wrap gap-x-3 [&>*]:break-words">
                           <strong>{label}:</strong>
-                          <span>{records.length} resposta(s)</span>
+                          <span>Respostas: {records.length}</span>
                           {source !== 'local' && (
                             <span>
                               tokens entrada {tokens.input.toLocaleString('pt-BR')}
@@ -1125,7 +1076,7 @@ export function CaliControlPanel() {
                         {byModel.map((row) => (
                           <li key={row.key} className="flex flex-wrap gap-x-2 [&>*]:break-words">
                             <strong>{row.key === 'local' ? 'Modo local' : row.key}</strong>
-                            <span>{row.count} resposta(s)</span>
+                            <span>Respostas: {row.count}</span>
                             <span className="text-neutral-600 dark:text-neutral-400">{row.cost.label}</span>
                           </li>
                         ))}
@@ -1137,7 +1088,7 @@ export function CaliControlPanel() {
                         {byUser.map((row) => (
                           <li key={row.key} className="flex flex-wrap gap-x-2 [&>*]:break-words">
                             <strong>{userLabel(row.key)}</strong>
-                            <span>{row.count} resposta(s)</span>
+                            <span>Respostas: {row.count}</span>
                             <span className="text-neutral-600 dark:text-neutral-400">{row.cost.label}</span>
                           </li>
                         ))}
@@ -1147,10 +1098,8 @@ export function CaliControlPanel() {
                 </>
               )}
               <p className="mt-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Estatística agregada apenas: o Control Center não abre conversa
-                de outra pessoa. Token/custo nunca são inventados; estimativa
-                só com preço configurado e uso de provedor sem preço aparece
-                como desconhecido, nunca como US$ 0.
+                Só agregados. Custo sem preço aparece como desconhecido,
+                nunca US$ 0.
               </p>
             </>
           )}
@@ -1159,15 +1108,15 @@ export function CaliControlPanel() {
         <SectionBlock
           title="Limites e retenção"
           subtitle={canManageSettings
-            ? 'Alterações valem para o CalangoGPT inteiro, a partir do salvamento.'
-            : 'Somente leitura para o seu cargo: salvar exige ai.manage_settings.'}
+            ? 'Valem para o CalangoGPT inteiro ao salvar.'
+            : 'Somente leitura: salvar exige ai.manage_settings.'}
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <input type="checkbox" checked={externalEnabled}
                 disabled={!canManageSettings}
                 onChange={(e) => setExternalEnabled(e.target.checked)} />
-              Pesquisa externa liberada (ainda exige configuração no servidor e ai.use_external_search)
+              Pesquisa externa liberada (exige servidor e ai.use_external_search)
             </label>
             <label className="block">
               <span className={labelCls}>Limite diário por usuário</span>
@@ -1182,7 +1131,7 @@ export function CaliControlPanel() {
                 onChange={(e) => setRetention(Number(e.target.value))} />
             </label>
             <label className="block">
-              <span className={labelCls}>Orçamento mensal (US$, opcional)</span>
+              <span className={labelCls}>Orçamento mensal (US$)</span>
               <input type="number" min="0" step="0.01" value={budget} className={inputCls}
                 disabled={!canManageSettings}
                 placeholder="Sem teto"
@@ -1195,13 +1144,16 @@ export function CaliControlPanel() {
             Salvar limites
           </button>
           <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Rate limit de 20 mensagens/minuto e tetos de anexo/contexto/chamadas de
-            ferramenta valem sempre; no limite, o CalangoGPT bloqueia e declara.
+            Limite de 20 mensagens por minuto e tetos de anexo, contexto e
+            ferramentas valem sempre.
           </p>
         </SectionBlock>
 
-        <SectionBlock title="Especialidades e instruções">
-          <ul className="space-y-2 text-sm leading-relaxed">
+        <details className={`${cardCls} min-w-0 p-4`}>
+          <summary className="cursor-pointer font-display text-lg font-bold uppercase tracking-wide">
+            Especialidades ({SPECIALTIES.length})
+          </summary>
+          <ul className="mt-3 space-y-2 text-sm leading-relaxed">
             {SPECIALTIES.map((s) => (
               <li key={s.slug} className="break-words">
                 <strong>{s.label}</strong>: {s.instructions}
@@ -1211,10 +1163,13 @@ export function CaliControlPanel() {
               </li>
             ))}
           </ul>
-        </SectionBlock>
+        </details>
 
-        <SectionBlock title="Ferramentas registradas" className="lg:col-span-2">
-          <div className="grid gap-4 md:grid-cols-2">
+        <details className={`${cardCls} min-w-0 p-4 lg:col-span-2`}>
+          <summary className="cursor-pointer font-display text-lg font-bold uppercase tracking-wide">
+            Ferramentas ({READ_TOOLS.length + WRITE_TOOLS.length})
+          </summary>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
             <div>
               <h3 className="mb-1 font-bold">Leitura</h3>
               <ul className="space-y-1 text-sm leading-relaxed">
@@ -1232,30 +1187,35 @@ export function CaliControlPanel() {
               </ul>
             </div>
           </div>
-          <h3 className="mb-1 mt-4 font-bold">Fontes pendentes declaradas</h3>
-          <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+        </details>
+
+        <details className={`${cardCls} min-w-0 p-4 lg:col-span-2`}>
+          <summary className="cursor-pointer font-display text-lg font-bold uppercase tracking-wide">
+            Fontes pendentes ({PENDING_SOURCES.length})
+          </summary>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
             {PENDING_SOURCES.map((p) => <li key={p} className="break-words">{p}</li>)}
           </ul>
-        </SectionBlock>
+        </details>
 
         <SectionBlock
           title="Auditoria recente"
-          subtitle="Ação, ferramenta e resultado no período selecionado em Uso agregado. Nunca dado sensível nem texto integral de conversa alheia."
+          subtitle="No período de Uso agregado. Sem dado sensível nem conversa alheia."
           className="lg:col-span-2"
         >
           {!canViewUsage && (
             <p className="mb-2 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Auditoria de uso exige <code>ai.view_usage</code>; sem ela a lista
-              abaixo vem vazia da RLS, o que não significa “nada aconteceu”.
+              Auditoria exige <code>ai.view_usage</code>; lista vazia sem ela
+              não significa que nada aconteceu.
             </p>
           )}
           {data.ai_audit_logs.filter(
             (a) => inPeriod(a.created_at, filters, now)).length === 0 ? (
             <CompactEmpty
-              title="Nenhum evento auditado no período selecionado"
+              title="Nenhum evento auditado no período"
               hint={canViewUsage
-                ? 'Ajuste o período em Uso agregado para consultar outro recorte.'
-                : 'Sem ai.view_usage a lista vem vazia da RLS; isso não significa que nada aconteceu.'}
+                ? 'Ajuste o período em Uso agregado.'
+                : 'Sem ai.view_usage, lista vazia não significa que nada aconteceu.'}
             />
           ) : (
           <ul className="max-h-64 space-y-1 overflow-y-auto text-sm">

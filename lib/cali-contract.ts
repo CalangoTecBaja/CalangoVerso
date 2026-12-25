@@ -82,11 +82,9 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): CaliParseResult<T> {
   const result = schema.safeParse(body);
   if (result.success) return { ok: true, value: result.data };
   const issue = result.error.issues[0];
-  const path = issue?.path.join('.') || 'corpo';
-  return {
-    ok: false,
-    error: `Requisição inválida em ${path}: ${issue?.message ?? 'formato não aceito'}.`,
-  };
+  console.error('[cali] requisição inválida:',
+    issue?.path.join('.') || 'corpo', issue?.message ?? 'formato não aceito');
+  return { ok: false, error: 'Requisição inválida.' };
 }
 
 export const parseCaliChatRequest = (body: unknown) =>

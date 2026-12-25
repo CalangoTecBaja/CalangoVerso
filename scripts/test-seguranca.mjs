@@ -159,7 +159,7 @@ await check('store: log de consulta antes de buscar terceiro; erro visível', ()
   const logAt = fn.indexOf("rpc('log_sensitive_access'");
   const fetchAt = fn.indexOf(".eq('member_id', target)");
   assert.ok(logAt > 0 && fetchAt > logAt, 'log precisa vir antes da busca');
-  has(fn, 'setLoadError(message)');
+  has(fn, 'setLoadError(`Erro ao carregar dados sensíveis:');
 });
 
 await check('store: auditoria/uso do CalangoGPT via RPC log_ai_event', () => {

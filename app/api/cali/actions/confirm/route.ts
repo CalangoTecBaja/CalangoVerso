@@ -39,8 +39,7 @@ export async function POST(request: Request) {
 
   if (!guard.supabase || !guard.userId) {
     return NextResponse.json({
-      error: 'Confirmação no servidor exige sessão: no modo demonstração '
-        + 'a prévia é confirmada localmente na interface, sem banco.',
+      error: 'Confirmação exige sessão. No demo, confirme na interface.',
       mode: 'local',
     }, { status: 403 });
   }
@@ -56,11 +55,11 @@ export async function POST(request: Request) {
   if (runError) {
     console.error('[cali] leitura de ai_action_runs falhou:', runError.message);
     return NextResponse.json(
-      { error: 'Falha ao reler a prévia no servidor.' }, { status: 502 });
+      { error: 'Erro ao reler a prévia.' }, { status: 502 });
   }
   if (!run) {
     return NextResponse.json(
-      { error: 'Prévia não encontrada para o seu usuário.' },
+      { error: 'Prévia não encontrada.' },
       { status: 404 });
   }
 
@@ -70,7 +69,7 @@ export async function POST(request: Request) {
     try { result = run.result ? JSON.parse(run.result) : null; } catch { /* mantém null */ }
     return NextResponse.json({
       ok: true, alreadyExecuted: true, result,
-      message: 'Esta ação já foi executada (idempotência): nada duplicado.',
+      message: 'Já executada, sem duplicar.',
     });
   }
   if (run.status !== 'previa') {
@@ -94,12 +93,12 @@ export async function POST(request: Request) {
   const def = WRITE_TOOLS.find((t) => t.name === run.tool);
   if (!def) {
     return NextResponse.json(
-      { error: 'Ferramenta de escrita desconhecida na prévia.' },
+      { error: 'Ferramenta desconhecida na prévia.' },
       { status: 400 });
   }
   if (!(await guard.hasPermission(def.permission))) {
     return NextResponse.json(
-      { error: `Sem ${def.permission}: o CalangoGPT não escreve além do seu acesso.` },
+      { error: `Sem ${def.permission}: escrita fora do seu acesso.` },
       { status: 403 });
   }
 
@@ -112,9 +111,9 @@ export async function POST(request: Request) {
   }
   const payloadResult = parseWritePayload(run.tool, rawPayload);
   if (!payloadResult.ok) {
+    console.error('[cali] payload fora da allowlist:', payloadResult.error);
     return NextResponse.json(
-      { error: `Payload fora da allowlist da ferramenta: ${payloadResult.error}` },
-      { status: 400 });
+      { error: 'Prévia inválida.' }, { status: 400 });
   }
   const payload = payloadResult.value;
 
@@ -150,7 +149,7 @@ export async function POST(request: Request) {
       try { result = again.result ? JSON.parse(again.result) : null; } catch { /* null */ }
       return NextResponse.json({
         ok: true, alreadyExecuted: true, result,
-        message: 'Esta ação já foi executada (idempotência): nada duplicado.',
+        message: 'Já executada, sem duplicar.',
       });
     }
     return NextResponse.json({
@@ -200,7 +199,7 @@ export async function POST(request: Request) {
     await recordCaliAudit(supabase, userId, 'acao_falhou', run.tool,
       `${descriptor.summary} (falha na gravação; detalhe no log do servidor)`);
     return NextResponse.json({
-      error: 'A ação não foi gravada. Verifique permissão e tente pelo módulo.',
+      error: 'Ação não gravada. Tente pelo módulo.',
       summary: descriptor.summary, href: descriptor.href,
     }, { status: 502 });
   }

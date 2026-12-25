@@ -151,7 +151,7 @@ function tipMyOverdue(ctx: Ctx): MascotTip | null {
   return {
     id: 'minhas-atrasadas',
     importance: 'importante',
-    title: `Você tem ${overdue.length} ${plural(overdue.length, 'atividade atrasada', 'atividades atrasadas')}`,
+    title: `${overdue.length} ${plural(overdue.length, 'atividade sua em atraso', 'atividades suas em atraso')}`,
     detail: `A mais antiga: “${first.title}” (prazo ${fmtDate(first.due_at)}).`,
     href: myTasksHref(ctx),
     actionLabel: 'Ver minhas atividades',
@@ -253,7 +253,7 @@ function tipUnreadNotifications(ctx: Ctx): MascotTip | null {
     id: 'notificacoes-nao-lidas',
     importance: 'normal',
     title: `${unread} ${plural(unread, 'notificação não lida', 'notificações não lidas')}`,
-    detail: 'Estão no sino do cabeçalho, com atalho para a origem de cada uma.',
+    detail: 'No sino do cabeçalho.',
     href: '/inicio?aba=dashboard',
     actionLabel: 'Ir ao Dashboard',
   };
@@ -438,7 +438,7 @@ function tipMySubsystem(ctx: Ctx): MascotTip | null {
   const first = attention[0];
   const parts: string[] = [];
   if (first.overdue) parts.push(`${first.overdue} em atraso`);
-  if (first.blocked) parts.push(`${first.blocked} bloqueada(s)`);
+  if (first.blocked) parts.push(`${first.blocked} ${plural(first.blocked, 'bloqueada', 'bloqueadas')}`);
   return {
     id: 'meu-subsistema',
     importance: first.overdue > 0 ? 'importante' : 'normal',
@@ -458,8 +458,8 @@ function tipSubsystemsWithoutLeader(ctx: Ctx): MascotTip | null {
   return {
     id: 'subsistemas-sem-lider',
     importance: 'normal',
-    title: `${without.length} ${plural(without.length, 'subsistema ativo sem líder', 'subsistemas ativos sem líder')} registrado`,
-    detail: `Ex.: ${without[0].name}. A liderança é definida em Subsistemas.`,
+    title: `${without.length} ${plural(without.length, 'subsistema sem líder', 'subsistemas sem líder')}`,
+    detail: `Ex.: ${without[0].name}.`,
     href: '/subsistemas',
     actionLabel: 'Abrir Subsistemas',
   };
@@ -489,7 +489,7 @@ function tipCadDocuments(ctx: Ctx): MascotTip | null {
   return {
     id: 'cad-documentos',
     importance: 'normal',
-    title: `${cad.length} ${plural(cad.length, 'documento de modelo/CAD', 'documentos de modelo/CAD')} registrado(s)`,
+    title: `${cad.length} ${plural(cad.length, 'documento de modelo/CAD registrado', 'documentos de modelo/CAD registrados')}`,
     detail: `Mais recente: ${latest.title} (versão ${latest.version}, ${fmtDate(latest.created_at)}).`,
     href: '/engenharia?aba=modelo-cad',
     actionLabel: 'Abrir Modelo CAD',
@@ -508,16 +508,16 @@ function tipQuality(ctx: Ctx): MascotTip | null {
   ).length;
   const parts: string[] = [];
   if (openNc.length) {
-    parts.push(`${openNc.length} não conformidade(s) aberta(s)${severe ? `, ${severe} de severidade alta/crítica` : ''}`);
+    parts.push(`${openNc.length} ${plural(openNc.length, 'não conformidade aberta', 'não conformidades abertas')}${severe ? `, ${severe} de severidade alta/crítica` : ''}`);
   }
-  if (pending.length) parts.push(`${pending.length} validação(ões) pendente(s)`);
+  if (pending.length) parts.push(`${pending.length} ${plural(pending.length, 'validação pendente', 'validações pendentes')}`);
   return {
     id: 'qualidade-pendente',
     importance: severe > 0 ? 'importante' : 'normal',
-    title: 'Pendências de testes e qualidade',
+    title: 'Pendências de testes',
     detail: `${parts.join(' · ')}.`,
     href: '/engenharia?aba=testes',
-    actionLabel: 'Abrir Testes e qualidade',
+    actionLabel: 'Abrir Testes',
   };
 }
 
@@ -530,10 +530,10 @@ function tipKnowledge(ctx: Ctx): MascotTip | null {
     return {
       id: 'conhecimento-meus-rascunhos',
       importance: 'normal',
-      title: `${myDrafts.length} ${plural(myDrafts.length, 'artigo seu', 'artigos seus')} ainda não publicado(s)`,
+      title: `${myDrafts.length} ${plural(myDrafts.length, 'artigo seu ainda não publicado', 'artigos seus ainda não publicados')}`,
       detail: `Ex.: “${myDrafts[0].title}” (${myDrafts[0].category}).`,
       href: '/engenharia?aba=conhecimento',
-      actionLabel: 'Abrir Base de conhecimento',
+      actionLabel: 'Abrir Conhecimento',
     };
   }
   const published = ctx.data.knowledge_articles.filter((a) => a.is_published);
@@ -544,10 +544,10 @@ function tipKnowledge(ctx: Ctx): MascotTip | null {
   return {
     id: 'conhecimento-recente',
     importance: 'normal',
-    title: `${published.length} ${plural(published.length, 'artigo publicado', 'artigos publicados')} na Base de conhecimento`,
+    title: `${published.length} ${plural(published.length, 'artigo publicado', 'artigos publicados')} em Conhecimento`,
     detail: `Atualizado por último: “${latest.title}” (${fmtDate(latest.updated_at)}).`,
     href: '/engenharia?aba=conhecimento',
-    actionLabel: 'Abrir Base de conhecimento',
+    actionLabel: 'Abrir Conhecimento',
   };
 }
 
@@ -597,9 +597,9 @@ function tipMyWithdrawals(ctx: Ctx): MascotTip | null {
     id: 'minhas-retiradas',
     importance: 'normal',
     title: `${recent.length} ${plural(recent.length, 'retirada sua', 'retiradas suas')} de estoque nos últimos 7 dias`,
-    detail: itemName
-      ? `A mais recente: ${itemName}. Devolução é registrada na mesma aba.`
-      : 'Devolução é registrada na mesma aba do Estoque.',
+      detail: itemName
+      ? `A mais recente: ${itemName}. Devolução na mesma aba.`
+      : 'Devolução na mesma aba.',
     href: '/oficina-e-estoque?aba=estoque',
     actionLabel: 'Abrir estoque',
   };
@@ -652,8 +652,8 @@ function tipFinanceOverdue(ctx: Ctx): MascotTip | null {
     importance: 'importante',
     title: `${overdue.length} ${plural(overdue.length, 'lançamento previsto vencido', 'lançamentos previstos vencidos')}`,
     detail: despesas
-      ? `${despesas} de despesa. Valores e detalhes ficam na aba Financeiro.`
-      : 'Valores e detalhes ficam na aba Financeiro.',
+      ? `${despesas} de despesa. Valores só na aba Financeiro.`
+      : 'Valores só na aba Financeiro.',
     href: '/financeiro?aba=financeiro',
     actionLabel: 'Abrir Financeiro',
   };
@@ -684,7 +684,7 @@ function tipMembers(ctx: Ctx): MascotTip | null {
       id: 'membros-sem-subsistema',
       importance: 'normal',
       title: `${withoutSubsystem.length} ${plural(withoutSubsystem.length, 'membro ativo', 'membros ativos')} sem subsistema`,
-      detail: 'Cargo e subsistema são atribuídos no diretório da equipe.',
+      detail: 'Atribua no diretório da equipe.',
       href: '/equipe?aba=membros',
       actionLabel: 'Abrir Membros',
     };
@@ -694,7 +694,7 @@ function tipMembers(ctx: Ctx): MascotTip | null {
     id: 'equipe-ativa',
     importance: 'normal',
     title: `${active.length} ${plural(active.length, 'membro ativo', 'membros ativos')} na equipe`,
-    detail: 'Diretório, cargos e subsistemas estão em Equipe › Membros.',
+    detail: 'Diretório, cargos e subsistemas.',
     href: '/equipe?aba=membros',
     actionLabel: 'Abrir Membros',
   };
@@ -733,8 +733,8 @@ function tipDrivers(ctx: Ctx): MascotTip | null {
     importance: expired > 0 ? 'importante' : 'normal',
     title: `${expiring.length} ${plural(expiring.length, 'habilitação de piloto', 'habilitações de pilotos')} vencendo em até 60 dias`,
     detail: expired
-      ? `${expired} já vencida(s). Detalhes ficam na aba Pilotos.`
-      : 'Detalhes ficam na aba Pilotos.',
+      ? `${expired} já ${plural(expired, 'vencida', 'vencidas')}.`
+      : 'Detalhes só na aba Pilotos.',
     href: '/equipe?aba=pilotos',
     actionLabel: 'Abrir Pilotos',
   };
@@ -750,7 +750,7 @@ function tipRecruitment(ctx: Ctx): MascotTip | null {
       title: `${waiting} ${plural(waiting, 'candidato aguardando', 'candidatos aguardando')} triagem`,
       detail: 'Candidatos inscritos ainda na primeira etapa do seletivo.',
       href: '/equipe?aba=processos-seletivos',
-      actionLabel: 'Abrir Processos seletivos',
+      actionLabel: 'Abrir Seletivos',
     };
   }
   if (!ctx.loaded.has('recruitment_processes')) return null;
@@ -767,7 +767,7 @@ function tipRecruitment(ctx: Ctx): MascotTip | null {
     title: `Seletivo fechando: ${closing[0].name}`,
     detail: `Inscrições até ${fmtDate(closing[0].closes_at)}.`,
     href: '/equipe?aba=processos-seletivos',
-    actionLabel: 'Abrir Processos seletivos',
+    actionLabel: 'Abrir Seletivos',
   };
 }
 
@@ -819,7 +819,7 @@ function tipAiDrafts(ctx: Ctx): MascotTip | null {
     title: `${mine.length} ${plural(mine.length, 'rascunho seu', 'rascunhos seus')} do CalangoGPT para revisar`,
     detail: `Ex.: “${mine[0].title}”. Rascunho não é documento oficial.`,
     href: '/cali?aba=rascunhos',
-    actionLabel: 'Abrir Rascunhos e briefings',
+    actionLabel: 'Abrir Rascunhos',
   };
 }
 
@@ -836,7 +836,7 @@ function tipReports(ctx: Ctx): MascotTip | null {
     importance: overdue > 0 ? 'importante' : 'normal',
     title: `${done}/${total} atividades concluídas na equipe`,
     detail: overdue
-      ? `${overdue} aberta(s) em atraso. Exportações ficam em Relatórios.`
+      ? `${overdue} ${plural(overdue, 'aberta', 'abertas')} em atraso.`
       : 'Nenhuma atividade aberta em atraso.',
     href: '/administracao?aba=relatorios',
     actionLabel: 'Abrir Relatórios',
@@ -924,7 +924,7 @@ export function mascoteTips(input: MascotInput): MascotScreenTips {
     const resolution = resolveHubTab(hub.slug, input.aba, input.has);
     if (resolution?.state === 'ok') {
       const tab = resolution.active;
-      screenLabel = hub.tabs.length > 1
+      screenLabel = hub.tabs.length > 1 && tab.label !== hub.label
         ? `${hub.label} › ${tab.label}`
         : hub.label;
       builders = SCREEN_TIPS[`${hub.slug}/${tab.slug}`] ?? PERSONAL_TIPS;
@@ -953,7 +953,6 @@ export function mascoteTips(input: MascotInput): MascotScreenTips {
   return {
     screenLabel,
     tips: ordered,
-    emptyText: `Nada pendente por aqui em ${screenLabel} para o seu acesso. `
-      + 'Quando um registro pedir atenção, a dica aparece aqui.',
+    emptyText: `Nada pendente em ${screenLabel} para o seu acesso.`,
   };
 }

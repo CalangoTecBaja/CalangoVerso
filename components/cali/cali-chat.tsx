@@ -11,10 +11,9 @@ import {
   Search, Send, Sparkles, Square, Star, ThumbsDown, ThumbsUp, Trash2,
   Wand2, X,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CALI_LIMITS, CALI_SLOGAN, EXTERNAL_PROCESSING_NOTICE, SPECIALTIES,
+  CALI_LIMITS, EXTERNAL_PROCESSING_NOTICE, SPECIALTIES,
   WRITE_PAYLOAD_FIELDS, WRITE_TOOLS, answerLocal, buildWritePreview,
   caliActor, checkDailyLimit, checkRateLimit, describeWrite,
   detectWriteIntent, externalSearchGate,
@@ -115,7 +114,6 @@ export function CaliChat({
     .sort((a, b) => a.created_at.localeCompare(b.created_at)),
   [data.ai_messages, conversationId]);
 
-  const recent = myConversations.slice(0, 5);
   // Sugestões da tela/contexto de origem primeiro (ex.: veio de Estoque),
   // filtradas pela permissão; sem contexto conhecido, as do cargo.
   const contextHint = contextRefs
@@ -171,7 +169,7 @@ export function CaliChat({
     rateRef.current.push(Date.now());
 
     const convId = await ensureConversation(text);
-    if (!convId) { toast('Não foi possível abrir a conversa.', 'erro'); return; }
+    if (!convId) { toast('Erro ao abrir a conversa.', 'erro'); return; }
     await addRecord('ai_messages', {
       conversation_id: convId, owner_id: currentUser?.id ?? null,
       role: 'user', content: text, specialty,
@@ -214,7 +212,7 @@ export function CaliChat({
         serverConfigured: Boolean(status?.externalSearchConfigured),
       });
       if (!gate.ok) {
-        answerText += `\n\n> Pesquisa externa não usada: ${gate.message}`;
+        answerText += `\n\n> Sem pesquisa externa: ${gate.message}`;
         setMascot('warning');
       } else if (willUseProvider) {
         externalForProvider = true;
@@ -228,14 +226,14 @@ export function CaliChat({
             results?: { title: string; url: string; snippet: string }[];
             error?: string;
           };
-          if (!res.ok) throw new Error(json.error ?? 'busca externa falhou');
+          if (!res.ok) throw new Error(json.error ?? 'busca falhou');
           answerText += '\n\n### Fontes externas\n'
             + (json.results ?? []).map((r) => `- [${r.title}](${r.url}): ${r.snippet}`).join('\n');
           citations.push(...(json.results ?? []).map((r) => ({
             kind: 'externo' as const, label: r.title, href: r.url,
           })));
         } catch (err) {
-          answerText += `\n\n> Pesquisa externa falhou: ${err instanceof Error ? err.message : 'erro'}`;
+          answerText += `\n\n> Busca externa falhou: ${err instanceof Error ? err.message : 'erro'}`;
         }
       }
     }
@@ -300,14 +298,13 @@ export function CaliChat({
           answerText = streamed;
           answerMode = 'provedor';
           if (!serverSourcesOk) {
-            answerText += '\n\n> As fontes consultadas no servidor não '
-              + 'vieram nesta resposta; as citações abaixo são das '
-              + 'ferramentas locais equivalentes; confira nos registros.';
+            answerText += '\n\n> Fontes do servidor não vieram; '
+              + 'citações abaixo são das ferramentas locais.';
           }
           if (res.headers.get('x-cali-internal-context') === 'nao-incluido') {
-            answerText += '\n\n> Contexto interno não incluído nesta '
-              + 'resposta (sem ai.use_internal_tools ou demonstração sem '
-              + 'sessão): nenhum registro interno foi consultado pelo provedor.';
+            answerText += '\n\n> Contexto interno não incluído '
+              + '(sem ai.use_internal_tools ou demo sem sessão): '
+              + 'o provedor não consultou registros internos.';
           }
         }
       } catch (err) {
@@ -315,8 +312,8 @@ export function CaliChat({
           answerText = streamText || 'Resposta interrompida por você.';
           setMascot('warning');
         } else {
-          answerText = `${local.markdown}\n\n> Provedor indisponível (${err instanceof Error ? err.message : 'erro'}): `
-            + 'respondi em modo local com as ferramentas internas.';
+          answerText = `${local.markdown}\n\n> Provedor indisponível `
+            + `(${err instanceof Error ? err.message : 'erro'}): resposta local.`;
           setMascot('warning');
         }
       } finally {
@@ -406,13 +403,13 @@ export function CaliChat({
               owner_id: currentUser?.id ?? null,
               role: 'assistant', mode: 'local', specialty,
               content: json.alreadyExecuted
-                ? `Esta ação já tinha sido executada (idempotência): ${summary} [Abrir registro](${href})`
+                ? `Já executada, sem duplicar: ${summary} [Abrir registro](${href})`
                 : `✅ ${summary} [Abrir registro](${href})`,
               tools_used: JSON.stringify([preview.tool]),
             });
           }
           toast(json.alreadyExecuted
-            ? 'Esta ação já foi executada (idempotência): nada duplicado.'
+            ? 'Já executada, sem duplicar.'
             : summary);
           setMascot('celebration');
           void refresh();
@@ -428,7 +425,7 @@ export function CaliChat({
       const existing = findIdempotentResult(
         data.ai_action_runs, preview.idempotencyKey);
       if (existing) {
-        toast('Esta ação já foi executada (idempotência): nada duplicado.');
+        toast('Já executada, sem duplicar.');
         return;
       }
       const error = validateConfirmation({
@@ -454,7 +451,7 @@ export function CaliChat({
           role: 'assistant', mode: 'local', specialty,
           content: ok
             ? `✅ ${descriptor.summary} [Abrir registro](${descriptor.href})`
-            : `Não consegui executar: ${descriptor.summary} Verifique permissão e tente pelo módulo.`,
+            : `Não executado: ${descriptor.summary} Tente pelo módulo.`,
           tools_used: JSON.stringify([preview.tool]),
         });
       }
@@ -500,7 +497,7 @@ export function CaliChat({
 
   function addContext() {
     if (contextRefs.length >= CALI_LIMITS.maxContextRefs) {
-      toast(`Máximo de ${CALI_LIMITS.maxContextRefs} referências de contexto.`, 'erro');
+      toast(`Máximo de ${CALI_LIMITS.maxContextRefs} contextos.`, 'erro');
       return;
     }
     const kindLabel = CONTEXT_KINDS.find((k) => k.slug === contextKind)?.label ?? contextKind;
@@ -516,7 +513,7 @@ export function CaliChat({
     const md = `# Conversa com o CalangoGPT\n\n${messages.map((m) => {
       const cites = parseJson<AiCitation[]>(m.citations, []);
       const fontes = cites.length
-        ? `\n\nFontes consultadas:\n${cites.map((c, i) =>
+        ? `\n\nFontes:\n${cites.map((c, i) =>
           `${i + 1}. ${c.label}${c.href ? `: ${c.href}` : ''}`).join('\n')}`
         : '';
       const modo = m.role === 'user' ? 'você'
@@ -594,7 +591,7 @@ export function CaliChat({
                   onClick={async () => {
                     if (await removeRecord('ai_conversations', c.id)) {
                       if (conversationId === c.id) setConversationId(null);
-                      toast('Conversa excluída com as mensagens.');
+                      toast('Conversa excluída.');
                     }
                   }}>
                   <Trash2 size={13} />
@@ -606,22 +603,11 @@ export function CaliChat({
             <li>
               <CompactEmpty
                 title={historyQuery ? 'Nenhuma conversa nesta busca' : 'Nenhuma conversa ainda'}
-                hint={historyQuery
-                  ? 'Limpe a busca ou mostre as arquivadas.'
-                  : 'Pergunte algo ao CalangoGPT para começar.'}
+                hint={historyQuery ? 'Limpe a busca.' : 'Pergunte para começar.'}
               />
             </li>
           )}
         </ul>
-        <div className="mt-3 space-y-1.5 border-t border-neutral-200 pt-3 text-sm dark:border-carbon-700">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-500">Atalhos</p>
-          <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=rascunhos">Briefings e rascunhos</Link>
-          <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=memoria">Memória aprovada</Link>
-          <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=base-indexada">Base indexada (RAG)</Link>
-          {(can(currentUser, 'ai.manage_settings') || can(currentUser, 'ai.view_usage')) && (
-            <Link className="block break-words py-1 hover:text-yellow-800 dark:hover:text-calango" href="/cali?aba=controle">Control Center</Link>
-          )}
-        </div>
       </aside>
 
       {/* Conversa */}
@@ -633,13 +619,9 @@ export function CaliChat({
               <h1 className="break-words font-display text-2xl font-bold uppercase leading-tight tracking-wide sm:text-3xl">
                 CalangoGPT
               </h1>
-              <p className="break-words text-sm font-semibold leading-snug text-yellow-800 dark:text-calango">
-                {CALI_SLOGAN}
-              </p>
               <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Olá{currentUser ? `, ${displayName(currentUser)}` : ''}. Pergunte sobre
-                projetos, estoque, prazos, documentos e o mapa. Respondo só com o que
-                você já pode abrir{mode === 'demo' ? ', sobre os dados [DEMO]' : ''}.
+                Olá{currentUser ? `, ${displayName(currentUser)}` : ''}.
+                Só respondo com o que você pode abrir{mode === 'demo' ? ', nos dados [DEMO]' : ''}.
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <CaliModeBadge status={status} />
@@ -652,7 +634,7 @@ export function CaliChat({
                   <label className="flex items-center gap-1.5 text-xs text-neutral-500">
                     <input type="checkbox" checked={useProvider}
                       onChange={(e) => setUseProvider(e.target.checked)} />
-                    Usar provedor (desligado = só modo local)
+                    Usar provedor
                   </label>
                 )}
               </div>
@@ -663,24 +645,17 @@ export function CaliChat({
               {EXTERNAL_PROCESSING_NOTICE}
             </p>
           )}
-          <p className="mt-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            {status == null
-              ? 'Verificando o modo no servidor… até confirmar, nenhuma '
-                + 'resposta é presumida de provedor.'
-              : status.mode === 'local'
-                ? 'Nesta conversa: modo local identificado, com respostas '
-                  + 'determinísticas das ferramentas internas, sem provedor '
-                  + 'e com custo zero. Cada afirmação cita o registro [n].'
-                : useProvider
-                  ? `Nesta conversa: provedor ${status.provider ?? ''} · `
-                    + `${status.model ?? ''} (processamento externo declarado `
-                    + 'acima), com fontes [n] dos registros consultados no '
-                    + 'servidor. Se o provedor falhar, a resposta local é '
-                    + 'identificada como local.'
-                  : 'Nesta conversa: modo local por sua escolha (provedor '
-                    + 'configurado, mas desligado acima): custo zero e '
-                    + 'nenhum dado sai do Calangoverso.'}
-          </p>
+          {status == null ? (
+            <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
+              Verificando modo no servidor…
+            </p>
+          ) : status.mode === 'provedor' ? (
+            <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
+              {useProvider
+                ? 'Se o provedor falhar, a resposta local vem identificada.'
+                : 'Modo local por sua escolha: nenhum dado sai.'}
+            </p>
+          ) : null}
           <div className="mt-2">
             <CaliLimitsStrip
               status={status}
@@ -692,12 +667,12 @@ export function CaliChat({
           {!conversationId && (
             <div className="mt-4">
               <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-                Sugestões para o seu cargo
+                Sugestões
               </p>
               {suggestions.length === 0 ? (
                 <CompactEmpty
                   title="Sem sugestões para o seu cargo"
-                  hint="Pergunte livremente no campo abaixo. Respondo só com o que você já pode abrir."
+                  hint="Pergunte no campo abaixo."
                 />
               ) : (
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -711,11 +686,6 @@ export function CaliChat({
                 ))}
               </div>
               )}
-              {recent.length > 0 && (
-                <p className="mt-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  Recentes: {recent.map((c) => c.title).join(' · ')}
-                </p>
-              )}
             </div>
           )}
 
@@ -727,16 +697,19 @@ export function CaliChat({
                 onChange={(e) => setSpecialty(e.target.value as AiSpecialty)}
                 className={inputCls}>
                 {SPECIALTIES.map((s) => (
-                  <option key={s.slug} value={s.slug}>{s.label}: {s.description}</option>
+                  <option key={s.slug} value={s.slug}>
+                    {s.label.replace('CalangoGPT ', '')}
+                  </option>
                 ))}
               </select>
               <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                {SPECIALTIES.find((s) => s.slug === specialty)?.description}{' '}
                 Fontes: {SPECIALTIES.find((s) => s.slug === specialty)?.sources.join(', ')}.
-                Especialidade não amplia seu acesso.
+                Não amplia seu acesso.
               </span>
             </label>
             <div>
-              <span className={labelCls}>Contexto (referências autorizadas)</span>
+              <span className={labelCls} title="Referências autorizadas">Contexto</span>
               <div className="flex flex-wrap gap-1.5">
                 <select value={contextKind} aria-label="Tipo de contexto"
                   onChange={(e) => { setContextKind(e.target.value as CaliContextKind); setContextEntity(''); }}
@@ -780,13 +753,13 @@ export function CaliChat({
           {busy && streamText && (
             <div className={`${cardCls} p-4`}>
               <p className="mb-1 break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
-                CalangoGPT escrevendo (streaming do provedor)…
+                Escrevendo…
               </p>
               <CaliMarkdown text={streamText} />
             </div>
           )}
           {busy && !streamText && (
-            <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">CalangoGPT consultando as ferramentas permitidas…</p>
+            <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">Consultando…</p>
           )}
           <div ref={bottomRef} />
         </div>
@@ -801,8 +774,8 @@ export function CaliChat({
               {preview.summaryLines.map((line) => <li key={line} className="break-words">{line}</li>)}
             </ul>
             <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Confirmação vinculada a esta ação exata (hash {preview.hash}),
-              válida por {CALI_LIMITS.previewTtlMinutes} min, com idempotência e auditoria.
+              Válida por {CALI_LIMITS.previewTtlMinutes} min. Confirmar
+              executa exatamente esta ação, com auditoria e sem duplicar.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className={btnPrimary} disabled={busy}
@@ -820,7 +793,7 @@ export function CaliChat({
         {can(currentUser, 'ai.execute_actions') && (
           <details className={`${cardCls} mt-4 p-4`}>
             <summary className="cursor-pointer font-display text-lg font-bold uppercase tracking-wide">
-              <Wand2 size={16} className="mr-1 inline" /> Pedir uma ação (com prévia)
+              <Wand2 size={16} className="mr-1 inline" /> Pedir ação (com prévia)
             </summary>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
               <label className="block">
@@ -829,7 +802,7 @@ export function CaliChat({
                   onChange={(e) => setActionTool(e.target.value)} className={inputCls}>
                   <option value="">Escolher…</option>
                   {WRITE_TOOLS.filter((t) => can(currentUser, t.permission)).map((t) => (
-                    <option key={t.name} value={t.name}>{t.label}: {t.description}</option>
+                    <option key={t.name} value={t.name} title={t.description}>{t.label}</option>
                   ))}
                 </select>
               </label>
@@ -942,7 +915,7 @@ export function CaliChat({
               Gerar prévia
             </button>
             <p className="mt-2 text-xs text-neutral-500">
-              O CalangoGPT nunca altera cargo, privilégio, credencial, segurança ou pagamento.
+              Nunca altera cargo, privilégio, credencial, segurança ou pagamento.
             </p>
           </details>
         )}
@@ -969,14 +942,14 @@ export function CaliChat({
                 });
                 if (ok) {
                   setMemorySuggestion('');
-                  toast('Memória sugerida: aprove na aba Memória para valer.');
+                  toast('Memória sugerida, aguardando aprovação.');
                 }
               }}>
               Sugerir
             </button>
           </div>
           <p className="mt-2 text-xs text-neutral-500">
-            Nada vira memória permanente sozinho; dado sensível nunca entra.
+            Dado sensível nunca entra.
           </p>
         </details>
 
@@ -985,7 +958,7 @@ export function CaliChat({
           {attachment && (
             <p className="mb-2 flex flex-wrap items-center gap-2 text-xs">
               <Paperclip size={14} aria-hidden className="shrink-0" />
-              <span className="min-w-0 break-all">{attachment.name} ({attachment.text.length} caracteres, tratado como dado)</span>
+              <span className="min-w-0 break-all">{attachment.name} ({attachment.text.length} caracteres, como dado)</span>
               <button type="button" aria-label="Remover anexo" className="grid h-8 w-8 shrink-0 place-items-center" onClick={() => setAttachment(null)}>
                 <X size={14} aria-hidden />
               </button>
@@ -1041,25 +1014,25 @@ export function CaliChat({
                 onChange={(e) => setUseExternal(e.target.checked)} />
               <Globe size={13} /> Pesquisa externa
               {(!settings?.external_search_enabled || !status?.externalSearchConfigured)
-                && ' (indisponível: desligada/sem configuração)'}
+                && ' (indisponível)'}
             </label>
             {lastUserQuestion && !busy && (
               <button type="button" className="inline-flex items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
                 onClick={() => void ask(lastUserQuestion)}>
-                <RefreshCw size={13} /> Regenerar última resposta
+                <RefreshCw size={13} /> Regenerar
               </button>
             )}
             {conversationId && (
               <button type="button" className="inline-flex items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
                 onClick={exportConversation}>
-                <Download size={13} /> Exportar conversa (Markdown)
+                <Download size={13} /> Exportar (.md)
               </button>
             )}
             <span className="break-words">
               Anexo até {CALI_LIMITS.maxAttachmentChars} caracteres ·{' '}
               {status?.mode === 'provedor' && useProvider
-                ? 'próxima resposta: provedor'
-                : 'próxima resposta: modo local'}
+                ? 'próxima: provedor'
+                : 'próxima: local'}
             </span>
           </div>
         </div>
@@ -1106,17 +1079,17 @@ function MessageBubble({
   return (
     <article className={`${cardCls} min-w-0 p-4 ${isUser ? 'border-calango/40 bg-calango/5' : ''}`}>
       <header className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
-        <span>{isUser ? 'Você' : 'CalangoGPT'}</span>
+        {isUser && <span>Você</span>}
         {!isUser && (
           <span className={message.mode === 'provedor'
             ? 'text-emerald-600 dark:text-emerald-300' : 'text-yellow-800 dark:text-calango'}>
             {message.mode === 'provedor'
-              ? `provedor ${message.provider ?? '(nome não registrado)'}`
+              ? `Provedor ${message.provider ?? '(nome não registrado)'}`
                 + `${message.model ? ` · ${message.model}` : ''}`
-              : 'modo local · sem provedor · custo zero'}
+              : 'Local · custo zero'}
           </span>
         )}
-        {tools.length > 0 && <span className="min-w-0 break-all">ferramentas: {tools.join(', ')}</span>}
+        {tools.length > 0 && <span className="min-w-0 break-all">{tools.join(', ')}</span>}
       </header>
       <CaliMarkdown text={message.content} citations={citations} />
       {!isUser && <CaliCards cards={cards} />}

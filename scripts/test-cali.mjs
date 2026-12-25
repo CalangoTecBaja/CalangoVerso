@@ -247,7 +247,7 @@ check('rate limit, limite diário e orçamento bloqueiam declarando', () => {
 });
 check('anexo só texto com limite', () => {
   assert.equal(cali.validateAttachment('nota.md', 'texto'), null);
-  assert.match(cali.validateAttachment('foto.png', 'x'), /Anexo aceito/);
+  assert.match(cali.validateAttachment('foto.png', 'x'), /Anexo só em texto/);
   assert.match(cali.validateAttachment('a.txt', 'x'.repeat(20001)), /acima/);
 });
 check('pesquisa externa desligada/sem config é indisponível declarada', () => {

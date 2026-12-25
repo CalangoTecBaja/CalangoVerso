@@ -58,6 +58,12 @@ function groupLabel(component: CadComponent): string {
     : CAD_SUBSYSTEM_BY_SLUG[component.groupKey].name;
 }
 
+/** Nome curto só de exibição (demo): sem prefixo do subsistema nem [DEMO].
+ *  Dado, busca e reconhecimento seguem com o nome completo. */
+function shortDemoName(name: string): string {
+  return name.replace(/\s*\[DEMO\]\s*$/, '').split(/\s+[–-]\s+/).slice(-1)[0];
+}
+
 function groupColor(component: CadComponent): string {
   return component.groupKey === CAD_UNGROUPED
     ? CAD_UNGROUPED_COLOR
@@ -163,7 +169,7 @@ export function CadTreePanel({
     if (!supabase) {
       setLinks([]);
       setLinksState('erro');
-      setLinksError('Sessão Supabase indisponível para ler as associações.');
+      setLinksError('sessão indisponível');
       return undefined;
     }
     setLinksState('carregando');
@@ -210,7 +216,7 @@ export function CadTreePanel({
   const recordLabel = (link: CadComponentLink): string => (
     recordsByType[link.linkType].find((record) => record.id === link.targetId)
       ?.label
-    ?? `Registro não encontrado na lista atual (${link.targetId.slice(0, 8)}…)`
+    ?? `Registro não encontrado (${link.targetId.slice(0, 8)}…)`
   );
   const availableTargets = recordsByType[linkType].filter(
     (record) => !selectedLinks.some(
@@ -221,7 +227,7 @@ export function CadTreePanel({
   const addLink = async () => {
     if (!selectedComponent || !linkTargetId || savingLink) return;
     if (!canManage) {
-      toast('Associar componente exige a permissão de gerenciar engenharia.', 'erro');
+      toast('Sem permissão para associar.', 'erro');
       return;
     }
     const draft: CadComponentLink = {
@@ -239,12 +245,12 @@ export function CadTreePanel({
       localLinksRef.current.set(modelVersionId, next);
       setLinks(next);
       setLinkTargetId('');
-      toast('Associação criada só nesta sessão demo (sem Supabase não persiste).');
+      toast('Associação criada (sessão demo).');
       return;
     }
     const supabase = getSupabaseBrowserClient();
     if (!supabase || !currentUserId) {
-      toast('Sessão Supabase indisponível para associar.', 'erro');
+      toast('Sessão indisponível para associar.', 'erro');
       return;
     }
     setSavingLink(true);
@@ -266,9 +272,8 @@ export function CadTreePanel({
       if (isMissingCadLinksTable(error.message)) setLinksState('falta-migration');
       toast(
         isMissingCadLinksTable(error.message)
-          ? 'A associação não gravou: rode a migration '
-            + '0021_cad_associacoes.sql no Supabase e tente de novo.'
-          : `Não foi possível associar: ${error.message}`,
+          ? 'Não gravou: rode a migration 0021_cad_associacoes.sql e tente de novo.'
+          : `Não associou: ${error.message}`,
         'erro',
       );
       return;
@@ -276,12 +281,12 @@ export function CadTreePanel({
     const saved = cadLinkFromRow(inserted as Record<string, unknown>);
     if (saved) setLinks((prev) => [...prev, saved]);
     setLinkTargetId('');
-    toast('Componente associado ao registro.');
+    toast('Associado.');
   };
 
   const removeLink = async (link: CadComponentLink) => {
     if (!canManage) {
-      toast('Remover associação exige a permissão de gerenciar engenharia.', 'erro');
+      toast('Sem permissão para remover associação.', 'erro');
       return;
     }
     if (mode === 'demo') {
@@ -298,7 +303,7 @@ export function CadTreePanel({
       .delete()
       .eq('id', link.id);
     if (error) {
-      toast(`Não foi possível remover a associação: ${error.message}`, 'erro');
+      toast(`Não removeu: ${error.message}`, 'erro');
       return;
     }
     setLinks((prev) => prev.filter((entry) => entry.id !== link.id));
@@ -359,6 +364,8 @@ export function CadTreePanel({
               node.kind === 'subsistema' ? 'font-bold' : ''
             } ${isSelected ? 'font-bold' : ''}`}
             aria-pressed={node.kind === 'peca' ? isSelected : undefined}
+            aria-label={node.kind === 'peca' ? node.label : undefined}
+            title={node.kind === 'peca' && modelKind === 'demo' ? node.label : undefined}
             onClick={() => {
               if (node.kind === 'peca' && node.component) {
                 onSelect(isSelected ? null : {
@@ -373,7 +380,8 @@ export function CadTreePanel({
               }
             }}
           >
-            {node.label}
+            {node.kind === 'peca' && modelKind === 'demo'
+              ? shortDemoName(node.label) : node.label}
           </button>
           {linkCount > 0 && (
             <Pill tone="yellow">
@@ -394,34 +402,28 @@ export function CadTreePanel({
   };
 
   const linksBlockedReason = linksState === 'falta-migration'
-    ? 'Associações indisponíveis: rode a migration 0021_cad_associacoes.sql '
-      + 'no Supabase (depois da 0020, na ordem do README). Árvore, busca e '
-      + 'modos visuais funcionam sem ela; nada é gravado até lá.'
+    ? 'Associações indisponíveis até a migration 0021. Árvore e busca funcionam.'
     : linksState === 'sem-modelo-real'
-      ? 'Associações pertencem a uma versão real do modelo: envie o arquivo '
-        + 'do carro para associar componentes a tarefas, compras, documentos, '
-        + 'estoque e subsistemas. O demo procedural não grava associação.'
+      ? 'Associação só em versão real. Demo não grava.'
       : linksState === 'erro'
-        ? `Não foi possível ler as associações (${linksError ?? 'erro desconhecido'}).`
+        ? `Associações indisponíveis (${linksError ?? 'erro desconhecido'}).`
         : null;
 
   return (
     <SectionBlock
       title="Árvore de montagem e associações"
-      subtitle="Subsistema › conjunto › peça do modelo carregado. Selecione na árvore ou clique na peça no 3D: a seleção é a mesma."
+      subtitle="Subsistema, conjunto e peça. Seleção igual no 3D."
       action={components
-        ? <Pill>{components.length} componentes</Pill>
+        ? <Pill>{components.length} {components.length === 1 ? 'componente' : 'componentes'}</Pill>
         : undefined}
     >
       {components == null ? (
         <CompactEmpty
-          title="Carregando o inventário de componentes…"
-          hint="A árvore aparece quando o visualizador termina de ler o modelo."
+          title="Carregando componentes…"
         />
       ) : components.length === 0 ? (
         <CompactEmpty
-          title="Nenhum componente na cena"
-          hint="O modelo carregado não trouxe peças reconhecíveis para montar a árvore."
+          title="Sem peças reconhecíveis neste modelo."
         />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -432,8 +434,8 @@ export function CadTreePanel({
                 <input
                   className={inputCls}
                   type="search"
-                  placeholder="Buscar componente, conjunto ou subsistema…"
-                  aria-label="Buscar componente na árvore de montagem"
+                  placeholder="Buscar componente…"
+                  aria-label="Buscar componente"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
@@ -456,20 +458,17 @@ export function CadTreePanel({
             {searching && (
               <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400"
                 role="status">
-                {search.matchIds.length} componente
-                {search.matchIds.length === 1 ? '' : 's'} encontrado
-                {search.matchIds.length === 1 ? '' : 's'} para “{query.trim()}”.
+                {search.matchIds.length} {search.matchIds.length === 1 ? 'componente encontrado' : 'componentes encontrados'} para “{query.trim()}”.
               </p>
             )}
             {searching && search.tree.length === 0 ? (
               <CompactEmpty
-                title="Nenhum componente casa com a busca"
-                hint="Confira o nome da peça no arquivo CAD ou limpe a busca para ver a árvore inteira."
+                title="Nenhum componente nesta busca."
               />
             ) : (
               <ul
                 className="max-h-[480px] overflow-y-auto pr-1"
-                aria-label="Árvore de montagem do modelo"
+                aria-label="Árvore de montagem"
               >
                 {search.tree.map((node) => renderNode(node, 0))}
               </ul>
@@ -479,8 +478,7 @@ export function CadTreePanel({
           <div className="min-w-0 space-y-3">
             {!selectedComponent ? (
               <CompactEmpty
-                title="Nenhum componente selecionado"
-                hint="Clique numa peça da árvore ou direto no modelo 3D para ver nome, subsistema, dimensões e associações."
+                title="Selecione uma peça."
               />
             ) : (
               <div className="rounded-xl border border-calango/50 bg-calango/10 p-3">
@@ -490,8 +488,11 @@ export function CadTreePanel({
                     style={{ backgroundColor: groupColor(selectedComponent) }}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-bold">
-                      {selectedComponent.name}
+                    <p className="flex flex-wrap items-center gap-1.5 break-words text-sm font-bold"
+                      title={selectedComponent.name}>
+                      {selectedComponent.name.replace(/\s*\[DEMO\]\s*$/, '')}
+                      {selectedComponent.name.includes('[DEMO]')
+                        && <Pill tone="yellow">[DEMO]</Pill>}
                     </p>
                     <p className="text-xs text-neutral-600 dark:text-neutral-400">
                       {groupLabel(selectedComponent)}
@@ -500,7 +501,7 @@ export function CadTreePanel({
                     </p>
                   </div>
                   <button type="button" className={btnGhost}
-                    aria-label="Limpar seleção do componente"
+                    aria-label="Limpar seleção"
                     onClick={() => onSelect(null)}>
                     <X size={15} />
                   </button>
@@ -514,7 +515,7 @@ export function CadTreePanel({
                   </div>
                   <div className="flex justify-between gap-3">
                     <dt className="text-neutral-600 dark:text-neutral-400">
-                      Dimensões (caixa da peça, aprox.)
+                      Dimensões aprox.
                     </dt>
                     <dd className="text-right font-semibold">
                       {selectedComponent.dimensions
@@ -527,9 +528,8 @@ export function CadTreePanel({
                 </dl>
                 {unit === 'desconhecida' && selectedComponent.dimensions && (
                   <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                    Unidade desconhecida: são coordenadas do arquivo, não
-                    dimensão física confiável. Declare a unidade da versão
-                    para ler em mm/cm/m.
+                    Unidade desconhecida: coordenadas do arquivo, não medida
+                    física confiável.
                   </p>
                 )}
               </div>
@@ -537,7 +537,7 @@ export function CadTreePanel({
 
             <div>
               <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold">
-                <Link2 size={15} /> Associações do componente
+                <Link2 size={15} /> Associações
                 {linksState === 'demo-local' && (
                   <Pill tone="yellow">só nesta sessão demo</Pill>
                 )}
@@ -548,16 +548,15 @@ export function CadTreePanel({
                 </p>
               ) : !selectedComponent ? (
                 <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                  Selecione um componente para ver e criar associações com
-                  tarefa, compra, documento, item de estoque ou subsistema.
+                  Selecione um componente.
                   {links.length > 0
-                    && ` Esta versão já tem ${links.length} associação(ões) no total.`}
+                    && ` ${links.length} ${links.length === 1 ? 'associação' : 'associações'} nesta versão.`}
                 </p>
               ) : (
                 <>
                   {selectedLinks.length === 0 ? (
                     <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                      Nenhuma associação ainda para este componente.
+                      Sem associações.
                     </p>
                   ) : (
                     <ul className="space-y-1.5">
@@ -587,7 +586,7 @@ export function CadTreePanel({
                       <div className="grid grid-cols-[130px_minmax(0,1fr)] gap-2">
                         <select
                           className={inputCls}
-                          aria-label="Tipo de registro associado"
+                          aria-label="Tipo de registro"
                           value={linkType}
                           onChange={(event) => {
                             setLinkType(event.target.value as CadLinkType);
@@ -600,7 +599,7 @@ export function CadTreePanel({
                         </select>
                         <select
                           className={inputCls}
-                          aria-label="Registro para associar ao componente"
+                          aria-label="Registro"
                           value={linkTargetId}
                           onChange={(event) => setLinkTargetId(event.target.value)}
                         >
@@ -624,19 +623,17 @@ export function CadTreePanel({
                         onClick={() => void addLink()}
                       >
                         <Link2 size={15} />
-                        {savingLink ? 'Associando…' : 'Associar ao componente'}
+                        {savingLink ? 'Associando…' : 'Associar'}
                       </button>
                       {availableTargets.length === 0 && (
                         <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                          Não há registro deste tipo disponível para associar
-                          (ou todos já estão associados a este componente).
+                          Sem registro deste tipo disponível.
                         </p>
                       )}
                     </div>
                   ) : (
                     <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                      Criar/remover associação exige a permissão de gerenciar
-                      engenharia; a lista acima é só leitura para você.
+                      Sem permissão para associar. Lista em leitura.
                     </p>
                   )}
                 </>

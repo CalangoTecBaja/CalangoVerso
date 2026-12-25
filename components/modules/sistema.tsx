@@ -50,7 +50,7 @@ export function RelatoriosModule() {
       .reduce((sum, t) => sum + t.amount, 0);
   const exports: { label: string; count: number; run: () => void }[] = [
     {
-      label: 'Tarefas (CSV)',
+      label: 'Tarefas',
       count: data.tasks.length,
       run: () => downloadCsv('calangoverso-tarefas.csv', 'titulo;status;prioridade;prazo',
         data.tasks.map((t) => `"${t.title.replaceAll('"', '""')}";${t.status};${t.priority};${t.due_at ?? ''}`)),
@@ -58,13 +58,13 @@ export function RelatoriosModule() {
     {
       // Sem e-mail/documento: exportação de membros com campos e auditoria
       // vive em Equipe › Membros › Exportar (0012).
-      label: 'Membros: institucional (CSV)',
+      label: 'Membros: institucional',
       count: data.members.length,
       run: () => downloadCsv('calangoverso-membros.csv', 'nome;status;cargos',
         data.members.map((m) => `"${(m.display_name ?? m.full_name).replaceAll('"', '""')}";${m.status};"${m.roles.join(', ')}"`)),
     },
     {
-      label: 'Movimentações de estoque (CSV)',
+      label: 'Movimentações de estoque',
       count: data.inventory_transactions.length,
       run: () => downloadCsv('calangoverso-movimentacoes.csv', 'item;tipo;quantidade;saldo_apos;data',
         data.inventory_transactions.map((tx) => {
@@ -75,7 +75,7 @@ export function RelatoriosModule() {
   ];
   if (canSeeFinance) {
     exports.push({
-      label: 'Financeiro (CSV)',
+      label: 'Financeiro',
       count: data.financial_transactions.length,
       run: () => downloadCsv('calangoverso-financeiro.csv', 'descricao;categoria;tipo;valor;status',
         data.financial_transactions.map((t) => `"${t.description.replaceAll('"', '""')}";${t.category};${t.type};${t.amount};${t.status}`)),
@@ -85,25 +85,24 @@ export function RelatoriosModule() {
   return (
     <div>
       <PageHeader title="Relatórios"
-        description={`Resumos derivados dos registros${mode === 'demo' ? ' de demonstração [DEMO]' : ''} e exportações CSV. Relatórios por período com gráficos são evolução planejada.`} />
+        description={`Resumos e exportações CSV dos registros atuais${mode === 'demo' ? ' [DEMO]' : ''}.`} />
       <IndicatorStrip
-        label="Totais por área (clique para abrir a origem)"
+        label="Totais por área"
         items={[
           {
             label: 'Membros ativos', value: activeMembers,
-            hint: `${data.members.length} membro(s) cadastrado(s) no total`,
+            hint: `${data.members.length} ${data.members.length === 1 ? 'membro cadastrado' : 'membros cadastrados'} no total`,
             href: can(currentUser, 'members.view_directory')
               ? '/equipe?aba=membros' : undefined,
           },
           {
             label: 'Tarefas concluídas / total',
             value: `${doneTasks}/${data.tasks.length}`,
-            hint: `${data.tasks.length - doneTasks} tarefa(s) ainda aberta(s)`,
+            hint: `${data.tasks.length - doneTasks} ${data.tasks.length - doneTasks === 1 ? 'tarefa ainda aberta' : 'tarefas ainda abertas'}`,
             href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
           },
           {
             label: 'Projetos', value: data.projects.length,
-            hint: 'Projetos cadastrados em Projetos',
             href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
           },
           {
@@ -122,13 +121,9 @@ export function RelatoriosModule() {
       />
       <SectionBlock
         title="Por subsistema"
-        subtitle="Membros ativos, projetos e tarefas de cada subsistema, derivados dos registros cadastrados."
       >
         {data.subsystems.length === 0 ? (
-          <CompactEmpty
-            title="Nenhum subsistema cadastrado"
-            hint="Sem subsistema registrado, não há linha para resumir aqui."
-          />
+          <CompactEmpty title="Nenhum subsistema cadastrado" />
         ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-sm">
@@ -158,14 +153,14 @@ export function RelatoriosModule() {
       </SectionBlock>
       <SectionBlock
         title="Exportar"
-        subtitle="CSV gerado na hora, dos registros atuais. O número ao lado é a quantidade de linhas de dados exportadas."
+        subtitle="CSV dos registros atuais."
         className="mt-4"
       >
         <div className="flex flex-wrap gap-2">
           {exports.map((e) => (
             <button key={e.label} type="button" className={btnGhost}
               onClick={() => { e.run(); toast('Exportação gerada.'); }}>
-              <Download size={15} aria-hidden /> {e.label} · {e.count} linha(s)
+              <Download size={15} aria-hidden /> {e.label} · {e.count} {e.count === 1 ? 'linha' : 'linhas'}
             </button>
           ))}
         </div>
@@ -193,7 +188,7 @@ export function ConfiguracoesModule() {
   const changePassword = async () => {
     if (mode === 'demo') { toast('Demo não tem senha: a entrada é por perfil fictício.', 'erro'); return; }
     if (password.length < 8) { toast('Use ao menos 8 caracteres.', 'erro'); return; }
-    if (password !== confirmPassword) { toast('As senhas não conferem. Digite a mesma senha nos dois campos.', 'erro'); return; }
+    if (password !== confirmPassword) { toast('As senhas não conferem.', 'erro'); return; }
     const { error } = await getSupabaseBrowserClient()!.auth.updateUser({ password });
     if (error) toast(error.message, 'erro');
     else { toast('Senha atualizada.'); setPassword(''); setConfirmPassword(''); }
@@ -211,11 +206,11 @@ export function ConfiguracoesModule() {
   return (
     <div>
       <PageHeader title="Configurações"
-        description="Seu perfil, senha, tema e preferências. Configurações da equipe (temporadas, subsistemas) ficam em Administração." />
+        description="Perfil, senha e tema. Equipe fica em Administração." />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Perfil"
-          subtitle="Nome e curso que aparecem para a equipe. Cargos e subsistemas são alterados pela capitania/administrador em Membros."
+          subtitle="Cargos e subsistemas: só Capitania ou administrador, em Membros."
         >
           <div className="space-y-3">
             <Field label="Nome completo">
@@ -239,7 +234,7 @@ export function ConfiguracoesModule() {
         <div className="space-y-4">
           <SectionBlock
             title="Tema e preferências"
-            subtitle="Aparência deste navegador; não altera nada para o restante da equipe."
+            subtitle="Tema, densidade e sidebar ficam neste navegador. Visões do dashboard são por usuário, sem ir ao servidor."
           >
             <button type="button" className={btnGhost} onClick={toggle}>
               Tema atual: {dark ? 'escuro (padrão)' : 'claro'} (trocar)
@@ -250,23 +245,17 @@ export function ConfiguracoesModule() {
               </p>
               <DensityControl idPrefix="configuracoes-densidade" />
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Tema e densidade são deste navegador. As visões do dashboard e a
-              sidebar (favoritos, recentes, recolhido) são salvas por usuário,
-              também só neste navegador. Nada disso vai para o servidor.
-            </p>
           </SectionBlock>
           <SectionBlock
             title="Mascote companheiro"
-            subtitle="Dicas contextuais da tela atual, derivadas dos registros que você pode abrir."
+            subtitle="Dicas da tela atual."
           >
             <MascotePrefsControls userId={currentUser.id} />
           </SectionBlock>
           <SectionBlock title="Senha">
             {mode === 'demo' ? (
               <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Modo demonstração: não há senha. Com Supabase, a troca de senha funciona aqui e a
-                recuperação por e-mail fica na tela de entrada.
+                Demo sem senha. Com Supabase, troque aqui; recuperação fica na entrada.
               </p>
             ) : (
               <div className="space-y-3">
@@ -278,7 +267,7 @@ export function ConfiguracoesModule() {
                   <input type="password" autoComplete="new-password" className={inputCls}
                     value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
                   {confirmPassword && password !== confirmPassword && (
-                    <span className="mt-1 block text-xs font-semibold text-red-700 dark:text-red-300" role="alert">As senhas não conferem. Digite a mesma senha nos dois campos.</span>
+                    <span className="mt-1 block text-xs font-semibold text-red-700 dark:text-red-300" role="alert">As senhas não conferem.</span>
                   )}
                 </Field>
                 <button type="button" className={btnPrimary} onClick={changePassword}>Trocar senha</button>
@@ -287,8 +276,7 @@ export function ConfiguracoesModule() {
           </SectionBlock>
           <SectionBlock title="Desativar conta" className="border-red-500/40">
             <p className="mb-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Arquiva seu perfil e encerra o acesso, preservando o histórico (tarefas, movimentações).
-              Um administrador pode reativar.
+              Arquiva o perfil, encerra o acesso e preserva o histórico. Um administrador pode reativar.
             </p>
             {!confirmDeactivate ? (
               <button type="button" className="inline-flex min-h-10 max-w-full items-center justify-center rounded-lg border border-red-500 px-4 py-2 text-center text-sm font-bold leading-snug text-red-600 dark:text-red-400"
@@ -362,21 +350,19 @@ export function AdministracaoModule() {
   return (
     <div>
       <PageHeader title="Administração"
-        description="Aprovações, convites, temporadas e matriz de permissões. Auditoria detalhada (audit_logs) é registrada no banco; a tela de consulta é evolução planejada." />
+        description="Aprovações, convites, temporadas e permissões." />
       <IndicatorStrip
-        label="Administração em números (registros reais)"
+        label="Administração em números"
         items={[
           {
             label: 'Cadastros pendentes', value: pending.length,
-            hint: pending.length
-              ? 'Aguardando aprovação: perfil só nasce ao aprovar'
-              : 'Ninguém aguardando aprovação',
+            hint: pending.length ? 'Aguardando aprovação na Administração' : undefined,
             tone: pending.length ? 'yellow' : 'green',
             onClick: () => scrollToBlock('cadastros-pendentes'),
           },
           {
             label: 'Membros ativos', value: activeMembers,
-            hint: `${data.members.length} membro(s) cadastrado(s) no total`,
+            hint: `${data.members.length} ${data.members.length === 1 ? 'membro cadastrado' : 'membros cadastrados'} no total`,
             href: can(currentUser, 'members.view_directory')
               ? '/equipe?aba=membros' : undefined,
           },
@@ -389,7 +375,6 @@ export function AdministracaoModule() {
           },
           {
             label: 'Cargos', value: Object.keys(ROLE_LABELS).length,
-            hint: 'Matriz de cargos × permissões abaixo',
             onClick: () => scrollToBlock('matriz-cargos'),
           },
         ]}
@@ -397,14 +382,11 @@ export function AdministracaoModule() {
       <SectionBlock
         id="cadastros-pendentes"
         title={`Cadastros pendentes (${pending.length})`}
-        subtitle="Fila de aprovação: quem se cadastrou ainda não tem perfil. O perfil de membro só é criado na aprovação, já com cargo e subsistema."
+        subtitle="Perfil só nasce na aprovação, já com cargo e subsistema."
         className={pending.length ? 'border-calango/60' : ''}
       >
           {pending.length === 0 ? (
-            <CompactEmpty
-              title="Ninguém aguardando aprovação"
-              hint="Novos cadastros e convites aceitos aparecem nesta fila antes de qualquer perfil existir."
-            />
+            <CompactEmpty title="Ninguém aguardando aprovação" />
           ) : (
             <ul className="grid items-start gap-3 text-sm xl:grid-cols-2">
               {pending.map((m) => {
@@ -413,9 +395,6 @@ export function AdministracaoModule() {
                   <li key={m.id} className="min-w-0 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
                     <p className="break-words leading-snug"><strong>{m.full_name || 'Sem nome'}</strong>{' '}
                       <span className="break-all text-neutral-600 dark:text-neutral-400">{m.email}</span></p>
-                    <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      Sem perfil ainda: o perfil de membro é criado na aprovação, já com cargo.
-                    </p>
                     <div className="mt-2 grid gap-2 sm:grid-cols-2">
                       <Field label="Cargo">
                         <select className={inputCls} value={choice.role}
@@ -425,7 +404,7 @@ export function AdministracaoModule() {
                           ))}
                         </select>
                       </Field>
-                      <Field label="Subsistema (opcional)">
+                      <Field label="Subsistema">
                         <select className={inputCls} value={choice.subsystemId}
                           onChange={(e) => setApproval({ ...approval, [m.id]: { ...choice, subsystemId: e.target.value } })}>
                           <option value="">Sem subsistema</option>
@@ -463,7 +442,7 @@ export function AdministracaoModule() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Convidar membro"
-          subtitle="Convite por e-mail via Supabase Auth. Não há registro de convites enviados para contar aqui. Quem aceita entra na fila de cadastros pendentes."
+          subtitle="Quem aceita entra na fila de aprovação. Perfil só após aprovar."
         >
           <div className="space-y-3">
             <Field label="Nome">
@@ -475,20 +454,18 @@ export function AdministracaoModule() {
             <button type="button" className={btnPrimary} disabled={inviting || !invite.email} onClick={sendInvite}>
               <Mail size={16} aria-hidden /> {inviting ? 'Enviando…' : 'Enviar convite'}
             </button>
-            <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              O convite usa o Supabase Auth (server action com permissão conferida no servidor).
-              Quem aceita entra na fila de cadastros pendentes acima; o perfil
-              de membro só é criado após a aprovação, já com cargo.
-            </p>
+            <details className="text-xs text-neutral-600 dark:text-neutral-400">
+              <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
+              <p className="mt-1 break-words leading-relaxed">
+                Convite via Supabase Auth, com permissão conferida no servidor.
+              </p>
+            </details>
           </div>
         </SectionBlock>
         <div className="space-y-4">
         <SectionBlock id="temporadas" title="Temporadas">
           {data.seasons.length === 0 ? (
-            <CompactEmpty
-              title="Nenhuma temporada cadastrada"
-              hint="Crie a primeira temporada no campo abaixo."
-            />
+            <CompactEmpty title="Nenhuma temporada cadastrada" />
           ) : (
           <ul className="space-y-2 text-sm">
             {data.seasons.map((s) => (
@@ -527,21 +504,39 @@ export function AdministracaoModule() {
           </div>
         </SectionBlock>
         <SectionBlock title="Ambiente">
-          <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Modo atual: <strong>{mode === 'demo' ? 'demonstração (sem Supabase)' : 'Supabase conectado'}</strong>.
-            {mode === 'demo'
-              ? ' Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY para login real e dados compartilhados (passo a passo no README).'
-              : ' Permissões são aplicadas por RLS e server actions, não só pela interface.'}
-          </p>
+          {mode === 'demo' ? (
+            <>
+              <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Sem Supabase: demo [DEMO], sem login real.
+              </p>
+              <details className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
+                <p className="mt-1 break-words leading-relaxed">
+                  Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY
+                  para login real e dados compartilhados (README).
+                </p>
+              </details>
+            </>
+          ) : (
+            <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+              <strong>Supabase conectado.</strong> Permissões por RLS e server actions.
+            </p>
+          )}
         </SectionBlock>
         </div>
       </div>
       <SectionBlock
         id="matriz-cargos"
         title="Matriz de cargos × permissões"
-        subtitle="A mesma matriz semeada no banco (roles/permissions/role_permissions) e aplicada por RLS."
         className="mt-4"
       >
+        <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
+          <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
+          <p className="mt-1 break-words leading-relaxed">
+            Mesma matriz semeada no banco (roles/permissions/role_permissions),
+            aplicada por RLS.
+          </p>
+        </details>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-sm">
             <thead>
@@ -603,19 +598,19 @@ type CaliStatusState =
 const PLATFORM_HISTORY: { date: string; text: string }[] = [
   {
     date: '2026-12-23',
-    text: 'R1: navegação reorganizada em 12 hubs por frequência de uso (Dia a dia, Carro, Gestão), com permissão por aba e rotas antigas redirecionando.',
+    text: '12 hubs por frequência de uso, permissão por aba.',
   },
   {
     date: '2026-12-23',
-    text: 'Membros (“Nossa equipe”), Mapa de Dependências, Modelo CAD, RIC e CalangoGPT incorporados ao pacote (migrations 0010–0013).',
+    text: 'Membros, Mapa, CAD, RIC e CalangoGPT incorporados.',
   },
   {
     date: '2026-12-24',
-    text: 'Otimização automática de GLB/GLTF no navegador e preparação da homologação R2 (baseline, auditoria de permissões e remoção de [DEMO] testada).',
+    text: 'Otimização de GLB no navegador e preparação da homologação R2.',
   },
   {
     date: 'Atual',
-    text: 'Layout P1: abas compactas com “Mais”, sidebar com favoritos/recentes, busca global Ctrl+K, temporada consistente e esta página de status (selos fora do uso cotidiano).',
+    text: 'Abas compactas, busca Ctrl+K e esta página de status.',
   },
 ];
 
@@ -660,7 +655,7 @@ export function StatusPlataformaModule() {
   if (!can(currentUser, 'admin.access')) {
     return (
       <div>
-        <PageHeader title="Status da Plataforma" />
+        <PageHeader title="Status" />
         <RestrictedNotice what="ver o status da plataforma" />
       </div>
     );
@@ -688,22 +683,22 @@ export function StatusPlataformaModule() {
       detail: mode === 'supabase'
         ? (loadError
           ? `Conectado, mas a última carga relatou: ${loadError}`
-          : 'Sessão e dados vêm do Supabase; permissões decididas por RLS e server actions.')
-        : 'Sem NEXT_PUBLIC_SUPABASE_URL/ANON_KEY o app roda em demonstração isolada [DEMO], sem login real nem dado compartilhado.',
+          : 'Permissões por RLS e server actions.')
+        : 'Demonstração isolada [DEMO], sem login real nem dado compartilhado. Configure NEXT_PUBLIC_SUPABASE_URL/ANON_KEY.',
     },
     {
       name: 'CalangoGPT: provedor de IA',
       state: caliLabel,
       detail: cali.state === 'ok' && cali.mode === 'provedor'
-        ? 'Chave e modelo vivem só no servidor; esta página nunca mostra a chave.'
-        : 'Para provedor real, a administração configura provedor, modelo e chave nas variáveis do servidor. Sem isso, o modo local identificado continua funcionando.',
+        ? 'Chave só no servidor, nunca exibida aqui.'
+        : 'Configure provedor, modelo e chave no servidor. Sem isso, modo local identificado.',
     },
     {
       name: 'CalangoGPT: embeddings / base indexada',
       state: cali.state === 'ok'
         ? (cali.embeddingsConfigured ? 'Configurado' : 'Não configurado')
         : caliLabel,
-      detail: 'Sem embeddings, a base indexada não faz busca semântica; o restante do CalangoGPT não depende disso.',
+      detail: 'Sem embeddings, sem busca semântica na base indexada.',
     },
     {
       name: 'CalangoGPT: pesquisa externa',
@@ -714,7 +709,7 @@ export function StatusPlataformaModule() {
             : 'Configurada no servidor, desligada no Control Center')
           : 'Não configurada no servidor')
         : caliLabel,
-      detail: 'Exige configuração do servidor, o interruptor do Control Center e a permissão ai.use_external_search de quem pergunta.',
+      detail: 'Exige servidor, interruptor do Control Center e permissão ai.use_external_search de quem pergunta.',
     },
     {
       name: 'Convites por e-mail',
@@ -722,13 +717,13 @@ export function StatusPlataformaModule() {
         ? 'Indisponível na demonstração'
         : 'Depende da chave de serviço no servidor',
       detail: mode === 'demo'
-        ? 'Convite real exige Supabase; na demo a fila de aprovação usa os perfis fictícios.'
-        : 'O navegador não consegue verificar a chave de serviço (e não deve): a server action confirma ao enviar o convite.',
+        ? 'Convite real exige Supabase. Na demo, a fila usa perfis fictícios.'
+        : 'Chave de serviço não é verificável no navegador. A server action confirma ao enviar.',
     },
     {
       name: 'Modelo CAD real',
       state: 'Depende de upload da equipe',
-      detail: 'Nasce com modelo [DEMO]; o modelo real entra por upload para o bucket privado de documentos, ligado ao protótipo.',
+      detail: 'Modelo [DEMO] até o upload real da equipe.',
     },
   ];
 
@@ -750,10 +745,7 @@ export function StatusPlataformaModule() {
   }
 
   const tabList = (rows: typeof tabs) => rows.length === 0 ? (
-    <CompactEmpty
-      title="Nenhuma aba nesta categoria"
-      hint="A contagem deriva do status declarado na fonte de navegação (lib/nav.ts)."
-    />
+    <CompactEmpty title="Nenhuma aba nesta categoria" />
   ) : (
     <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
       {rows.map(({ hub, tab }) => (
@@ -779,8 +771,8 @@ export function StatusPlataformaModule() {
   return (
     <div>
       <PageHeader
-        title="Status da Plataforma"
-        description="Estado real das funcionalidades, dependências de configuração e serviços, derivado da navegação, do ambiente e do servidor, sem selo repetido no uso cotidiano."
+        title="Status"
+        description="Funcionalidades, dependências e serviços."
       />
 
       <IndicatorStrip
@@ -788,7 +780,6 @@ export function StatusPlataformaModule() {
         items={[
           {
             label: 'Versão da aplicação', value: packageJson.version,
-            hint: 'Versão do pacote (package.json)',
           },
           {
             label: 'Ambiente', value: mode === 'demo' ? 'Demo [DEMO]' : 'Supabase',
@@ -797,13 +788,13 @@ export function StatusPlataformaModule() {
           },
           {
             label: 'Funcionalidades disponíveis', value: available.length,
-            hint: `de ${tabs.length} abas em ${HUBS.length} hubs: lista abaixo`,
+            hint: `${tabs.length} abas em ${HUBS.length} hubs`,
             tone: 'green',
           },
           {
             label: 'Em evolução / experimentais',
             value: evolving.length + planned.length,
-            hint: `${evolving.length} parcial(is) e ${planned.length} planejada(s), listadas abaixo`,
+            hint: `${evolving.length} ${evolving.length === 1 ? 'parcial' : 'parciais'} e ${planned.length} ${planned.length === 1 ? 'planejada' : 'planejadas'}`,
             tone: 'yellow',
           },
         ]}
@@ -812,7 +803,7 @@ export function StatusPlataformaModule() {
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <StatusSection
           title="Disponíveis"
-          hint="Abas marcadas como completas na fonte de navegação: fluxo fechado de ponta a ponta no pacote atual."
+          hint="Fluxo fechado no pacote atual."
         >
           {tabList(available)}
         </StatusSection>
@@ -820,7 +811,7 @@ export function StatusPlataformaModule() {
         <div className="space-y-4">
           <StatusSection
             title="Experimentais / em evolução"
-            hint="Abas parciais: funcionam, mas com limite declarado na descrição (ex.: modo local sem provedor, modelo CAD demo até o upload real). Avisos DEMO/erro/experimental continuam aparecendo na própria tela quando importam."
+            hint="Parciais funcionam com limite declarado na descrição. Avisos de DEMO e erro seguem na própria tela."
           >
             {tabList(evolving)}
             {planned.length > 0 && (
@@ -835,7 +826,7 @@ export function StatusPlataformaModule() {
 
           <StatusSection
             title="Dependências de configuração"
-            hint="O que depende de ambiente/servidor para funcionar por completo. Nenhum segredo é exibido aqui."
+            hint="Nenhum segredo é exibido aqui."
           >
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
               {dependencies.map((dep) => (
@@ -856,10 +847,7 @@ export function StatusPlataformaModule() {
 
           <StatusSection title="Serviços indisponíveis agora">
             {unavailable.length === 0 ? (
-              <CompactEmpty
-                title="Nenhuma indisponibilidade detectada"
-                hint="Neste ambiente: Supabase conectado, provedor do CalangoGPT respondendo ao status e sem erro de carga relatado."
-              />
+              <CompactEmpty title="Nenhuma indisponibilidade detectada" />
             ) : (
               <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                 {unavailable.map((item) => (
@@ -869,11 +857,10 @@ export function StatusPlataformaModule() {
             )}
           </StatusSection>
 
-          <StatusSection
-            title="Histórico de atualizações"
-            hint="Resumo dos marcos registrados no pacote (README e fonte de navegação), do mais antigo ao atual."
-          >
-            <ol className="space-y-3">
+          <StatusSection title="Histórico de atualizações">
+            <details>
+              <summary className="cursor-pointer text-sm font-bold">Ver histórico</summary>
+              <ol className="mt-3 space-y-3">
               {PLATFORM_HISTORY.map((entry) => (
                 <li key={`${entry.date}-${entry.text}`} className="flex gap-3">
                   <span className="w-24 shrink-0 break-words text-xs font-bold leading-snug text-yellow-800 dark:text-calango">
@@ -884,7 +871,8 @@ export function StatusPlataformaModule() {
                   </span>
                 </li>
               ))}
-            </ol>
+              </ol>
+            </details>
           </StatusSection>
         </div>
       </div>

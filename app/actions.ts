@@ -11,11 +11,11 @@ import type { Permission } from '@/lib/types';
 
 async function requirePermission(permission: Permission) {
   const supabase = await getSupabaseServerClient();
-  if (!supabase) return { error: 'Modo demonstração: ação de servidor indisponível sem Supabase.' as const };
+  if (!supabase) return { error: 'Demo: ação indisponível sem Supabase.' as const };
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: 'Sessão expirada. Entre novamente.' as const };
   const { data: allowed, error } = await supabase.rpc('has_permission', { p_permission: permission });
-  if (error) return { error: `Falha ao verificar permissão: ${error.message}` as const };
+  if (error) return { error: `Erro ao verificar permissão: ${error.message}` as const };
   if (!allowed) return { error: 'Sem permissão para esta ação.' as const };
   return { supabase, user };
 }
@@ -29,11 +29,13 @@ export async function inviteMember(email: string, fullName: string) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!serviceKey || !url) {
+    // Nome da variável fica no log do servidor, não na tela.
+    console.error('inviteMember: SUPABASE_SERVICE_ROLE_KEY ou NEXT_PUBLIC_SUPABASE_URL não configurada.');
     return {
       ok: false as const,
       message:
-        'SUPABASE_SERVICE_ROLE_KEY não configurada no servidor. Configure na Vercel/.env.local ' +
-        '(nunca como NEXT_PUBLIC_) ou convide pelo painel do Supabase (Authentication → Users → Invite).',
+        'Convite por e-mail não configurado no servidor. Configure a chave de serviço ' +
+        'na Vercel ou convide pelo painel do Supabase (Authentication → Users → Invite).',
     };
   }
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
@@ -46,7 +48,7 @@ export async function inviteMember(email: string, fullName: string) {
   return {
     ok: true as const,
     userId: data.user?.id ?? '',
-    message: `Convite enviado para ${email}. Quem aceitar entra na fila de aprovação; o perfil só é criado ao aprovar na Administração.`,
+    message: `Convite enviado para ${email}. Novo membro aguarda aprovação na Administração.`,
   };
 }
 

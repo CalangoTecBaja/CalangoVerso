@@ -50,7 +50,7 @@ export function TaskCounts({ task, commentCounts, checklistCounts }: {
     <>
       {comments > 0 && (
         <span className="inline-flex items-center gap-1 rounded-full bg-neutral-500/15 px-2 py-0.5 text-[11px] font-bold text-neutral-600 dark:text-neutral-300"
-          title={`${comments} comentário(s)`}>
+          title={`${comments} ${comments === 1 ? 'comentário' : 'comentários'}`}>
           <MessageSquare size={11} /> {comments}
         </span>
       )}
@@ -159,8 +159,7 @@ export function TaskTreeView(props: TaskViewProps) {
   if (props.tasks.length === 0) {
     return (
       <CompactEmpty
-        title="Nenhuma tarefa nesta visão"
-        hint="Nada com os filtros atuais. Ajuste a busca/filtros ou crie uma tarefa."
+        title="Nenhuma tarefa neste filtro."
       />
     );
   }
@@ -188,9 +187,9 @@ export function TaskTreeView(props: TaskViewProps) {
                 {subsystem?.name ?? 'Geral'}
               </span>
               {overdue > 0 && <Pill tone="red">{overdue} em atraso</Pill>}
-              {blocked > 0 && <Pill tone="yellow">{blocked} bloqueada(s)</Pill>}
+              {blocked > 0 && <Pill tone="yellow">{blocked} {blocked === 1 ? 'bloqueada' : 'bloqueadas'}</Pill>}
               <span className="ml-auto text-xs text-neutral-600 dark:text-neutral-400">
-                {done}/{tasks.length} concluída(s)
+                {done}/{tasks.length} concluídas
               </span>
             </button>
             {!isCollapsed && (
@@ -287,7 +286,6 @@ export function TaskCalendarView(props: TaskViewProps) {
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
       <SectionBlock
         title={base.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
-        subtitle="Fração concluída/total por dia do prazo; ponto na cor do subsistema, bandeira é marco."
         action={(
           <>
             <button type="button" className={btnGhost} onClick={() => { setMonthOffset((m) => m - 1); setSelectedDay(null); }}>
@@ -299,6 +297,10 @@ export function TaskCalendarView(props: TaskViewProps) {
           </>
         )}
       >
+        <div className="mb-2 flex flex-wrap gap-1.5" title="Fração concluída/total por dia do prazo; ponto na cor do subsistema.">
+          <span className="inline-flex items-center gap-1 rounded-full bg-neutral-500/15 px-2 py-0.5 text-[11px] font-bold"><Flag size={11} /> Marco</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-calango/20 px-2 py-0.5 text-[11px] font-bold">Hoje</span>
+        </div>
         <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
           {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => <span key={d} className="py-1">{d}</span>)}
         </div>
@@ -349,7 +351,7 @@ export function TaskCalendarView(props: TaskViewProps) {
         {selectedStats && selectedDay && (
           <div className="mt-4 border-t border-neutral-100 pt-3 dark:border-carbon-800">
             <h3 className="mb-2 font-display text-lg font-bold uppercase tracking-wide">
-              {fmtDate(new Date(year, month, selectedDay).toISOString())}: {selectedStats.done}/{selectedStats.total} concluída(s)
+              {fmtDate(new Date(year, month, selectedDay).toISOString())}: {selectedStats.done}/{selectedStats.total} concluídas
             </h3>
             {selectedStats.tasks.length === 0
               ? <CompactEmpty title="Nenhuma tarefa com prazo neste dia" />
@@ -360,7 +362,7 @@ export function TaskCalendarView(props: TaskViewProps) {
 
       <SectionBlock
         title="Hoje"
-        subtitle={`${todayStats.done}/${todayStats.total} tarefa(s) com prazo hoje concluída(s) · ${overdue.length} em atraso no total.`}
+        subtitle={`${todayStats.done}/${todayStats.total} de hoje · ${overdue.length} em atraso`}
       >
         <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Atalho de tarefas">
           {([['hoje', 'Hoje'], ['pendentes', `Pendentes (${pending.length})`], ['atrasadas', `Em atraso (${overdue.length})`]] as const).map(([key, label]) => (
@@ -380,7 +382,7 @@ export function TaskCalendarView(props: TaskViewProps) {
           ))}
         </div>
         {panelTasks.length === 0
-          ? <CompactEmpty title="Nada aqui. Pista livre." />
+          ? <CompactEmpty title="Pista livre." />
           : (
             <ul className="max-h-[480px] space-y-2 overflow-y-auto pr-1">
               {panelTasks.map(taskLine)}
@@ -450,15 +452,14 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
   if (dated.length === 0) {
     return (
       <CompactEmpty
-        title="Nenhuma tarefa com prazo"
-        hint="Defina prazos nas tarefas para vê-las na linha do tempo."
+        title="Nenhuma tarefa com prazo."
       />
     );
   }
   return (
     <SectionBlock
       title="Linha do tempo"
-      subtitle={`Barra = início (ou criação) até o prazo, na cor do subsistema. Marco é o losango amarelo. Linha amarela = hoje${props.deadline ? `; linha vermelha = próximo prazo (${props.deadline.title}, ${fmtDate(props.deadline.at)})` : ''}.${undated > 0 ? ` ${undated} tarefa(s) sem prazo fora da linha do tempo.` : ''}`}
+      subtitle={undated > 0 ? `${undated} sem prazo, fora da vista.` : undefined}
       action={(
         <div className="flex overflow-hidden rounded-lg border border-neutral-300 dark:border-carbon-700" role="group" aria-label="Zoom da linha do tempo">
           {([['semana', 'Semana'], ['mes', 'Mês'], ['trimestre', 'Trimestre']] as [GanttScale, string][]).map(([key, label]) => (
@@ -475,6 +476,16 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
         </div>
       )}
     >
+      <div className="mb-2 flex flex-wrap gap-1.5" title="Barra: início (ou criação) até o prazo, na cor do subsistema.">
+        <span className="inline-flex items-center gap-1 rounded-full bg-calango/20 px-2 py-0.5 text-[11px] font-bold"><span aria-hidden className="inline-block h-2.5 w-2.5 rotate-45 bg-calango" /> Marco</span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-calango/20 px-2 py-0.5 text-[11px] font-bold"><span aria-hidden className="inline-block h-3 w-0.5 bg-calango" /> Hoje</span>
+        {props.deadline && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-bold"
+            title={`${props.deadline.title}, ${fmtDate(props.deadline.at)}`}>
+            <span aria-hidden className="inline-block h-3 w-0.5 bg-red-500" /> Próximo prazo
+          </span>
+        )}
+      </div>
       <div className="overflow-x-auto pb-2">
         <div className="relative" style={{ width }}>
           <div className="relative mb-1 h-5 border-b border-neutral-200 dark:border-carbon-800">

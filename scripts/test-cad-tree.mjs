@@ -54,7 +54,7 @@ check('chave estável: caminho+nome normalizados, duplicado ganha ocorrência', 
     inventory[0].id,
     'freios:conjunto dianteiro:pinca dianteira esquerda',
   );
-  assert.equal(inventory[5].id, 'calculo-estrutural:conjunto nao nomeado no arquivo:cinto de seguranca');
+  assert.equal(inventory[5].id, 'calculo-estrutural:conjunto sem nome:cinto de seguranca');
   assert.equal(inventory[6].id, `${inventory[5].id}#2`);
   assert.equal(new Set(inventory.map((c) => c.id)).size, inventory.length);
 });

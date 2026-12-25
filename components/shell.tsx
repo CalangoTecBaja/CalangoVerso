@@ -15,9 +15,9 @@
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
-  Bell, ChevronDown, ChevronRight, Clock, LayoutGrid, LogOut, Menu, Moon,
+  Bell, ChevronDown, Clock, LayoutGrid, LogOut, Menu, Moon,
   Package, PanelLeftClose, PanelLeftOpen, Settings, Star, Sun, X,
 } from 'lucide-react';
 import {
@@ -76,51 +76,6 @@ const MascoteCompanheiro = dynamic(
   { ssr: false },
 );
 
-function BreadcrumbTrail({
-  hubLabel, hubHref, tabLabel,
-}: {
-  hubLabel?: string;
-  hubHref?: string;
-  tabLabel?: string;
-}) {
-  return (
-    <nav aria-label="Trilha de navegação" className="mb-3 flex flex-wrap items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">
-      <Link href="/inicio?aba=dashboard" className="break-words hover:text-yellow-800 dark:hover:text-calango">Calangoverso</Link>
-      {hubLabel && (
-        <>
-          <ChevronRight size={12} aria-hidden className="shrink-0" />
-          {tabLabel && hubHref ? (
-            <Link href={hubHref} title={hubLabel} className="break-words hover:text-yellow-800 dark:hover:text-calango">{hubLabel}</Link>
-          ) : (
-            <span aria-current="page" title={hubLabel} className="break-words font-semibold text-neutral-800 dark:text-neutral-200">{hubLabel}</span>
-          )}
-        </>
-      )}
-      {tabLabel && (
-        <>
-          <ChevronRight size={12} aria-hidden className="shrink-0" />
-          <span aria-current="page" title={tabLabel} className="break-words font-semibold text-neutral-800 dark:text-neutral-200">{tabLabel}</span>
-        </>
-      )}
-    </nav>
-  );
-}
-
-function Breadcrumb({ currentUser }: { currentUser: Parameters<typeof can>[0] }) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const has = (permission: Parameters<typeof can>[1]) => can(currentUser, permission);
-  const found = findHubTab(pathname, searchParams.get('aba'), has);
-  if (!found) return <BreadcrumbTrail />;
-  return (
-    <BreadcrumbTrail
-      hubLabel={found.hub.label}
-      hubHref={hubEntryHref(found.hub, has) ?? found.hub.href}
-      tabLabel={found.tab?.label}
-    />
-  );
-}
-
 interface ShellPrefs {
   collapsed: boolean;
   favorites: string[];
@@ -151,10 +106,15 @@ function loadPrefs(userId: string): ShellPrefs {
       collapsed: raw.collapsed === true,
       favorites: Array.isArray(raw.favorites)
         ? raw.favorites.filter((x): x is string => typeof x === 'string').slice(0, 12) : [],
-      recents: Array.isArray(raw.recents)
+        recents: Array.isArray(raw.recents)
         ? raw.recents.filter((r): r is { href: string; label: string } =>
           Boolean(r) && typeof r.href === 'string' && typeof r.label === 'string'
-          && r.href.startsWith('/') && !r.href.startsWith('//')).slice(0, 5) : [],
+          && r.href.startsWith('/') && !r.href.startsWith('//'))
+          // Recente antigo "Financeiro › Financeiro" vira um rótulo só.
+          .map((r) => {
+            const [hubLabel, tabLabel] = r.label.split(' › ');
+            return tabLabel && tabLabel === hubLabel ? { ...r, label: hubLabel } : r;
+          }).slice(0, 5) : [],
       closedGroups: Array.isArray(raw.closedGroups)
         ? raw.closedGroups.filter((g): g is NavGroup =>
           g === 'Dia a dia' || g === 'Carro' || g === 'Gestão') : [],
@@ -270,7 +230,8 @@ export default function Shell({ children }: { children: ReactNode }) {
     if (!found) return;
     if (aba && found.hub.tabs.length > 1 && !found.tab) return; // restrita/inválida
     const href = `${pathname}${search}`;
-    const label = found.tab ? `${found.hub.label} › ${found.tab.label}` : found.hub.label;
+    const label = found.tab && found.tab.label !== found.hub.label
+      ? `${found.hub.label} › ${found.tab.label}` : found.hub.label;
     setPrefs((prev) => {
       if (prev.recents[0]?.href === href) return prev;
       return {
@@ -302,7 +263,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     if (unread > 0) {
       map.set('inicio', {
         count: unread,
-        label: `${unread} notificação(ões) não lida(s)`,
+        label: `${unread} ${unread === 1 ? 'notificação não lida' : 'notificações não lidas'}`,
       });
     }
     const myPending = data.tasks.filter((t) =>
@@ -313,7 +274,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     if (myPending > 0) {
       map.set('projetos', {
         count: myPending,
-        label: `${myPending} atividade(s) sua(s) atrasada(s) ou bloqueada(s)`,
+        label: `${myPending} ${myPending === 1 ? 'atividade sua atrasada ou bloqueada' : 'atividades suas atrasadas ou bloqueadas'}`,
       });
     }
     if (has('admin.access')) {
@@ -323,7 +284,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       if (pending > 0) {
         map.set('administracao', {
           count: pending,
-          label: `${pending} cadastro(s) aguardando aprovação`,
+          label: `${pending} ${pending === 1 ? 'cadastro aguardando' : 'cadastros aguardando'} aprovação`,
         });
       }
     }
@@ -346,7 +307,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-neutral-100 px-4 dark:bg-carbon-950">
         <EmptyState
           title="Acesso aguardando aprovação"
-          hint="Seu cadastro foi recebido e está na fila da Administração. O perfil de membro só é criado após a aprovação, já com cargo e subsistema: cadastro público não concede acesso. Peça a um administrador ou à capitania para aprovar em Administração."
+          hint="Cadastro na fila da Administração. Sem acesso até a aprovação, com cargo e subsistema. Peça a aprovação à capitania ou a um administrador."
         />
         <button type="button"
           className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
@@ -387,7 +348,6 @@ export default function Shell({ children }: { children: ReactNode }) {
           onClick={() => setMobileOpen(false)}
           aria-current={active ? 'page' : undefined}
           aria-label={ariaLabel}
-          title={compact ? undefined : ariaLabel}
           onMouseEnter={compact ? showTooltip(ariaLabel) : undefined}
           onMouseLeave={compact ? () => setTooltip(null) : undefined}
           onFocus={compact ? showTooltip(ariaLabel) : undefined}
@@ -430,7 +390,6 @@ export default function Shell({ children }: { children: ReactNode }) {
             aria-pressed={isFavorite}
             aria-label={isFavorite
               ? `Desfavoritar ${hub.label}` : `Favoritar ${hub.label}`}
-            title={isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
             className={`density-target grid min-w-10 shrink-0 place-items-center rounded-lg transition ${
               isFavorite
                 ? 'text-calango'
@@ -450,7 +409,6 @@ export default function Shell({ children }: { children: ReactNode }) {
         href="/inicio?aba=dashboard"
         onClick={() => setMobileOpen(false)}
         aria-label="Calangoverso: Sete times. Um carro. Uma plataforma."
-        title="Calangoverso: Sete times. Um carro. Uma plataforma."
         className={`flex items-center gap-3 px-4 py-4 ${compact ? 'justify-center px-2' : ''}`}
       >
         <Image
@@ -508,7 +466,6 @@ export default function Shell({ children }: { children: ReactNode }) {
                   <Link
                     href={recent.href}
                     onClick={() => setMobileOpen(false)}
-                    title={recent.label}
                     className="density-target flex min-h-10 items-center rounded-lg px-2.5 py-1.5 text-[13px] text-neutral-400 transition hover:bg-carbon-800 hover:text-white"
                   >
                     <span className="min-w-0 break-words leading-tight">{recent.label}</span>
@@ -571,7 +528,6 @@ export default function Shell({ children }: { children: ReactNode }) {
           }`}
           aria-label={compact ? 'Expandir menu' : 'Recolher menu'}
           aria-expanded={!compact}
-          title={compact ? 'Expandir menu' : 'Recolher menu'}
           onMouseEnter={compact ? showTooltip('Expandir menu') : undefined}
           onMouseLeave={compact ? () => setTooltip(null) : undefined}
           onFocus={compact ? showTooltip('Expandir menu') : undefined}
@@ -714,7 +670,6 @@ export default function Shell({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   aria-label="Limpar temporada e protótipo selecionados"
-                  title="Limpar temporada e protótipo"
                   onClick={() => { setSelectedSeasonId(null); setSelectedPrototypeId(null); }}
                   className="density-target grid min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-300"
                 >
@@ -728,7 +683,6 @@ export default function Shell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={toggle}
                 aria-label={dark ? 'Tema claro' : 'Tema escuro'}
-                title={dark ? 'Tema claro' : 'Tema escuro'}
                 className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
               >
                 {dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
@@ -764,7 +718,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                             }
                           }}
                         >
-                          Marcar todas como lidas
+                          Marcar lidas
                         </button>
                       )}
                     </div>
@@ -776,7 +730,6 @@ export default function Shell({ children }: { children: ReactNode }) {
                         <li key={n.id}>
                           <button
                             type="button"
-                            title={n.title}
                             className="block min-h-10 w-full px-3 py-2.5 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                             onClick={() => {
                               void updateRecord('notifications', n.id, { is_read: true });
@@ -807,7 +760,6 @@ export default function Shell({ children }: { children: ReactNode }) {
                   aria-label={`Menu de perfil de ${currentUser.full_name}`}
                   aria-haspopup="true"
                   aria-expanded={showProfile}
-                  title={currentUser.full_name}
                   className="density-target flex min-h-10 items-center gap-2 rounded-lg border border-neutral-300 px-2 py-1.5 dark:border-carbon-700"
                 >
                   <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-calango font-display text-sm font-bold text-black">
@@ -820,10 +772,10 @@ export default function Shell({ children }: { children: ReactNode }) {
                 {showProfile && (
                   <div className="absolute right-0 top-full z-40 mt-1 w-72 max-w-[90vw] overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
                     <div className="border-b border-neutral-200 px-3 py-2.5 dark:border-carbon-700">
-                      <p title={currentUser.full_name} className="break-words text-sm font-bold leading-snug">
+                      <p className="break-words text-sm font-bold leading-snug">
                         {currentUser.full_name}
                       </p>
-                      <p title={currentUser.email} className="break-all text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                      <p className="break-all text-xs leading-snug text-neutral-600 dark:text-neutral-400">
                         {currentUser.email}
                       </p>
                       <p className="mt-1 break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
@@ -837,7 +789,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                       onClick={() => setShowProfile(false)}
                       className="flex min-h-10 items-center gap-2 px-3 py-2.5 text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                     >
-                      <Settings size={16} aria-hidden className="shrink-0" /> Configurações e perfil
+                      <Settings size={16} aria-hidden className="shrink-0" /> Configurações
                     </Link>
                     <button
                       type="button"
@@ -845,7 +797,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                       onClick={async () => { await signOut(); router.replace('/login'); }}
                     >
                       <LogOut size={16} aria-hidden className="shrink-0" />
-                      Sair{mode === 'demo' ? ' (trocar de perfil demo)' : ''}
+                      {mode === 'demo' ? 'Trocar perfil [DEMO]' : 'Sair'}
                     </button>
                   </div>
                 )}
@@ -856,9 +808,6 @@ export default function Shell({ children }: { children: ReactNode }) {
 
         <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-calango focus:px-3 focus:py-2 focus:font-bold focus:text-black">Pular para o conteúdo</a>
         <main id="conteudo" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl px-3 pb-24 pt-5 sm:px-5 lg:pb-5">
-          <Suspense fallback={<BreadcrumbTrail hubLabel={currentHub?.label} />}>
-            <Breadcrumb currentUser={currentUser} />
-          </Suspense>
           {loadError && (
             <div className="mb-4 break-words rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-800 dark:bg-red-950 dark:text-red-100" role="alert">
               Falha ao carregar dados: {loadError}
@@ -867,20 +816,19 @@ export default function Shell({ children }: { children: ReactNode }) {
           {currentUser.status === 'pendente' || currentUser.roles.length === 0 ? (
             <EmptyState
               title="Acesso aguardando aprovação"
-              hint="Seu perfil ainda não tem cargo na equipe. Cadastro público não concede acesso. Peça a um administrador ou à capitania para atribuir seu cargo e subsistema em Administração."
+              hint="Perfil sem cargo: sem acesso. Peça cargo e subsistema à capitania ou a um administrador, em Administração."
             />
           ) : currentUser.status === 'arquivado' ? (
             <EmptyState
               title="Conta arquivada"
-              hint="Este perfil foi arquivado e não tem acesso aos módulos. O histórico foi preservado. Fale com a capitania se isso for um engano."
+              hint="Perfil arquivado, sem acesso. Histórico preservado. Fale com a capitania se for engano."
             />
           ) : (
             children
           )}
           <footer className="mt-10 break-words border-t border-neutral-200 pt-4 text-xs leading-relaxed text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
-            Calangoverso: plataforma interna da CalangoTec Baja (SENAI CIMATEC, Salvador–BA), equipe desde 2017.
-            Sete times. Um carro. Uma plataforma.
-            {mode === 'demo' && ' Ambiente de demonstração: nenhum dado aqui é oficial.'}
+            Calangoverso · CalangoTec Baja (SENAI CIMATEC), desde 2017.
+            {mode === 'demo' && ' Demonstração: nenhum dado aqui é oficial.'}
           </footer>
         </main>
       </div>
@@ -911,7 +859,6 @@ export default function Shell({ children }: { children: ReactNode }) {
                   href={hubEntryHref(hub, has) ?? hub.href}
                   aria-current={active ? 'page' : undefined}
                   aria-label={badge ? `${hub.label}: ${badge.label}` : hub.label}
-                  title={hub.label}
                   className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[10px] font-medium leading-tight ${
                     active ? 'font-bold text-calango' : 'text-neutral-400'
                   }`}

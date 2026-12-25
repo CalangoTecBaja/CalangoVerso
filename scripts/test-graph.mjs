@@ -490,7 +490,7 @@ check('M1 entrada leve: Bloqueios com bloqueio, senão protótipo ativo', () => 
   assert.ok(demoGraph.nodes.some((n) => n.blocked));
   assert.equal(entry.kind, 'bloqueios');
   assert.equal(entry.viewMode, 'bloqueios');
-  assert.match(entry.explanation, /Mostrar tudo/);
+  assert.match(entry.explanation, /visão Bloqueios/);
   const calm = graph.getGraph(emptyData({
     prototypes: [{ id: 'p1', name: 'Carro', status: 'Em construção', created_at: iso(-9) }],
     tasks: [task({ id: 'a', status: 'concluido' })],
@@ -516,7 +516,7 @@ check('M3 presets de pergunta aplicam visão+filtros; carga é derivada', () => 
   const sobre = graph.applyGraphPreset('sobrecarregado', demoGraph);
   assert.deepEqual(sobre.filters.entityTypes, ['membro']);
   assert.equal(sobre.membersGrouped, false);
-  assert.match(sobre.explanation, /derivada|não é avaliação/);
+  assert.match(sobre.explanation, /Não é avaliação de desempenho/);
   assert.ok(sobre.load.length > 0);
   assert.ok(sobre.load.every((item, i, arr) => i === 0 || arr[i - 1].score >= item.score));
   assert.equal(sobre.selectedId, sobre.load[0].node.id);

@@ -23,16 +23,16 @@ const EngenhariaModule = dynamic(
 );
 const TestesModule = dynamic(
   () => import('@/components/modules/engenharia').then((m) => m.TestesModule),
-  { loading: () => <ModuleLoading label="Testes e qualidade" /> },
+  { loading: () => <ModuleLoading label="Testes" /> },
 );
 const ConhecimentoModule = dynamic(
   () => import('@/components/modules/equipe').then((m) => m.ConhecimentoModule),
-  { loading: () => <ModuleLoading label="Base de conhecimento" /> },
+  { loading: () => <ModuleLoading label="Conhecimento" /> },
 );
 const MapaDependenciasModule = dynamic(
   () => import('@/components/modules/mapa-dependencias')
     .then((m) => m.MapaDependenciasModule),
-  { loading: () => <ModuleLoading label="Mapa de Dependências" /> },
+  { loading: () => <ModuleLoading label="Mapa" /> },
 );
 const ModeloCadModule = dynamic(
   () => import('@/components/modules/modelo-cad').then((m) => m.ModeloCadModule),

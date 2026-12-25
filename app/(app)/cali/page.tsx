@@ -24,7 +24,7 @@ const CaliMemoryPanel = dynamic(
 );
 const CaliDraftsPanel = dynamic(
   () => import('@/components/cali/cali-panels').then((m) => m.CaliDraftsPanel),
-  { loading: () => <ModuleLoading label="Rascunhos e briefings" /> },
+  { loading: () => <ModuleLoading label="Rascunhos" /> },
 );
 const CaliKnowledgePanel = dynamic(
   () => import('@/components/cali/cali-panels').then((m) => m.CaliKnowledgePanel),

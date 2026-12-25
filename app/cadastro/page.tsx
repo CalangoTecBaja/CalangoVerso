@@ -16,7 +16,7 @@ const schema = z.object({
   password: z.string().min(8, 'Use ao menos 8 caracteres.'),
   confirm_password: z.string().min(1, 'Digite a senha novamente.'),
 }).refine((values) => values.password === values.confirm_password, {
-  message: 'As senhas não conferem. Digite a mesma senha nos dois campos.',
+  message: 'As senhas não conferem.',
   path: ['confirm_password'],
 });
 type FormValues = z.infer<typeof schema>;
@@ -32,9 +32,7 @@ export default function CadastroPage() {
     return (
       <AuthFrame title="Cadastro">
         <p className="text-sm text-neutral-300">
-          No modo demonstração não há cadastro real: use um dos perfis fictícios da tela de
-          entrada. Com o Supabase configurado, o cadastro cria a conta e entra{' '}
-          <strong>na fila de aprovação</strong>: o perfil de membro só é criado após a aprovação da capitania/administrador, já com cargo.
+          Sem cadastro real no demo: use um perfil fictício na entrada.
         </p>
         <Link href="/login" className={`${btnPrimary} mt-5`}>Ir para a entrada demo</Link>
       </AuthFrame>
@@ -60,8 +58,7 @@ export default function CadastroPage() {
       return;
     }
     setMessage(
-      'Cadastro recebido. Confirme o e-mail (se a confirmação estiver ativa no Supabase) e ' +
-      'aguarde a aprovação na Administração: seu perfil de membro só é criado depois de aprovado, sem acesso aos módulos até lá.',
+      'Cadastro recebido. Confirme o e-mail, se pedido, e aguarde aprovação: sem acesso até lá.',
     );
     form.reset();
   };
@@ -96,7 +93,7 @@ export default function CadastroPage() {
         {error && <p className="rounded-lg border border-red-500/50 bg-red-950 px-3 py-2 text-sm text-red-100" role="alert">{error}</p>}
         {message && <p className="rounded-lg border border-emerald-500/50 bg-emerald-950 px-3 py-2 text-sm text-emerald-100" role="status">{message}</p>}
         <button type="submit" disabled={submitting} className={`${btnPrimary} w-full justify-center`}>
-          {submitting ? 'Enviando…' : 'Criar conta (pendente de aprovação)'}
+          {submitting ? 'Enviando…' : 'Solicitar cadastro'}
         </button>
       </form>
       <p className="mt-5 text-sm">

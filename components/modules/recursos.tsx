@@ -104,7 +104,7 @@ export function EstoqueModule() {
     a.download = 'calangoverso-estoque.csv';
     a.click();
     URL.revokeObjectURL(url);
-    toast(`CSV exportado com ${items.length} item(ns).`);
+    toast(`CSV exportado com ${items.length} ${items.length === 1 ? 'item' : 'itens'}.`);
   };
 
   const openNewItem = () => {
@@ -221,7 +221,7 @@ export function EstoqueModule() {
     <div>
       <PageHeader
         title="Estoque" status="completo"
-        description="Peças e materiais internos (sem vendas). Saldo nunca fica negativo; toda movimentação registra responsável, data e hora."
+        description="Saldo nunca negativo. Movimentação registra responsável e data/hora."
         actions={(
           <>
             <AskCaliButton contextKind="geral" contextLabel="Estoque"
@@ -240,32 +240,32 @@ export function EstoqueModule() {
       <IndicatorStrip label="Estoque em números" items={[
         {
           label: 'Itens ativos', value: activeItems.length,
-          hint: `${new Set(activeItems.map((i) => i.category)).size} categoria(s) em uso · toque para limpar filtros`,
+          hint: `${new Set(activeItems.map((i) => i.category)).size} ${new Set(activeItems.map((i) => i.category)).size === 1 ? 'categoria' : 'categorias'} em uso`,
           onClick: clearFilters,
         },
         {
           label: 'No/abaixo do mínimo', value: lowCount,
-          hint: 'Alerta de reposição · toque para filtrar',
+          hint: 'Alerta de reposição',
           tone: lowCount ? 'red' : 'green',
           onClick: () => { setStatus(status === 'low' ? '' : 'low'); setOnlyMineOpen(false); },
         },
         {
           label: 'Minhas retiradas em aberto', value: myOpenItemIds.size,
-          hint: 'Itens com retirada sua ainda não devolvida · toque para filtrar',
+          hint: 'Retirada sua ainda não devolvida',
           tone: myOpenItemIds.size ? 'yellow' : 'neutral',
           onClick: () => { setOnlyMineOpen(!onlyMineOpen); setStatus(''); },
         },
         {
           label: 'Retiradas em aberto (equipe)', value: openWithdrawals,
-          hint: `${data.inventory_transactions.length} movimentação(ões) no histórico`,
+          hint: `${data.inventory_transactions.length} ${data.inventory_transactions.length === 1 ? 'movimentação' : 'movimentações'} no histórico`,
         },
       ]} />
-      <SectionBlock title="Itens" subtitle="Busque, confira a localização física e movimente. No celular, retirar fica a poucos toques.">
+      <SectionBlock title="Itens" subtitle="Confira a localização física antes de movimentar.">
       <FilterBar
         query={query} onQuery={setQuery}
         placeholder="Buscar nome, SKU, localização…"
         searchLabel="Buscar no estoque"
-        count={`${items.length} item(ns)`}
+        count={`${items.length} ${items.length === 1 ? 'item' : 'itens'}`}
       >
         <select aria-label="Filtrar categoria" value={category} onChange={(e) => setCategory(e.target.value)}
           className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
@@ -294,7 +294,6 @@ export function EstoqueModule() {
 
       {items.length === 0 ? (
         <CompactEmpty title="Nenhum item encontrado"
-          hint="Ajuste a busca/filtros ou cadastre o primeiro item com sua localização física."
           action={(
             <>
               <button type="button" className={btnGhost} onClick={clearFilters}>Limpar filtros</button>
@@ -462,7 +461,7 @@ export function EstoqueModule() {
                 onChange={(e) => setMoveForm({ ...moveForm, reason: e.target.value })} />
             </Field>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              Retirada maior que o saldo é bloqueada. Reserva registra a intenção sem baixar o saldo físico.
+              Retirada acima do saldo é bloqueada. Reserva não baixa o saldo.
             </p>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" className={btnGhost} onClick={() => setMoveItem(null)}>Cancelar</button>
@@ -507,7 +506,7 @@ export function EstoqueModule() {
           <Field label="Observações">
             <textarea rows={2} className={inputCls} value={itemForm.notes} onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })} />
           </Field>
-          {!editing && <p className="text-xs text-neutral-600 dark:text-neutral-400">O item nasce com saldo zero; dê entrada pela movimentação para ficar o histórico.</p>}
+          {!editing && <p className="text-xs text-neutral-600 dark:text-neutral-400">Saldo inicial zero. Dê entrada por movimentação.</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setItemOpen(false)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submitItem}>Salvar</button>
@@ -517,7 +516,7 @@ export function EstoqueModule() {
 
       <Modal open={historyItem !== null} onClose={() => setHistoryItem(null)} title={`Histórico: ${historyItem?.name ?? ''}`} wide>
         {history.length === 0 ? (
-          <CompactEmpty title="Nenhuma movimentação registrada" hint="Entradas, retiradas e devoluções deste item aparecem aqui com responsável e data/hora." />
+          <CompactEmpty title="Sem movimentações neste item" />
         ) : (
           <ul className="space-y-2.5 text-sm">
             {history.map((tx) => (
@@ -555,8 +554,8 @@ export function EstoqueModule() {
               ).map((line) => <li key={line}>{line}</li>)}
             </ul>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              Necessidades e compras ligadas sobrevivem desvinculadas; a exclusão
-              fica registrada na auditoria com quem excluiu.
+              Necessidades e compras ligadas ficam desvinculadas. Exclusão
+              registrada em auditoria, com quem excluiu.
             </p>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" className={btnGhost} disabled={deleting}
@@ -582,19 +581,18 @@ export function FerramentasModule() {
   return (
     <div>
       <PageHeader title="Ferramentas" status="parcial"
-        description="Ferramental da oficina, localização e situação. A rotina de uso fica em Oficina." />
+        description="Localização e situação. Rotina de uso fica em Oficina." />
       <IndicatorStrip label="Ferramental em números" items={[
-        { label: 'Ferramentas', value: data.tools.length, hint: `${new Set(data.tools.map((t) => t.category)).size} categoria(s) cadastrada(s)` },
+        { label: 'Ferramentas', value: data.tools.length, hint: `${new Set(data.tools.map((t) => t.category)).size} ${new Set(data.tools.map((t) => t.category)).size === 1 ? 'categoria cadastrada' : 'categorias cadastradas'}` },
         { label: 'Disponíveis', value: data.tools.filter((t) => t.status === 'disponivel').length, tone: 'green' },
         { label: 'Em uso', value: data.tools.filter((t) => t.status === 'em_uso').length, tone: 'yellow' },
         {
           label: 'Manutenção/indisponíveis',
           value: data.tools.filter((t) => t.status === 'manutencao' || t.status === 'indisponivel').length,
-          hint: 'Fora de uso no momento',
           tone: data.tools.some((t) => t.status === 'manutencao' || t.status === 'indisponivel') ? 'red' : 'neutral',
         },
       ]} />
-      <SectionBlock title="Ferramental" subtitle="Localização e situação de cada ferramenta; busque por nome, categoria ou localização.">
+      <SectionBlock title="Ferramental">
       <SimpleCrud
         collection="tools"
         rows={data.tools as unknown as Rec[]}
@@ -705,7 +703,7 @@ export function ComprasModule() {
   return (
     <div>
       <PageHeader title="Compras" status="parcial"
-        description="Agrupadas por subsistema (cor fixa), com total estimado derivado. Fluxo solicitação → cotação → aprovação → compra → recebimento; cotações detalhadas por fornecedor são evolução planejada."
+        description="Por subsistema. Solicitação, cotação, aprovação, compra e recebimento."
         actions={canRequest && (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> Nova solicitação
@@ -714,24 +712,24 @@ export function ComprasModule() {
       <IndicatorStrip label="Compras em números" items={[
         {
           label: 'Total estimado', value: fmtMoney(grandTotal),
-          hint: 'Soma das solicitações visíveis, exceto rejeitadas',
+          hint: 'Exceto rejeitadas',
         },
         {
           label: 'Aguardando aprovação', value: openCount,
-          hint: 'Solicitadas ou em cotação · toque para filtrar',
+          hint: 'Solicitadas ou em cotação',
           tone: openCount ? 'yellow' : 'neutral',
           onClick: () => setStatusFilter(statusFilter === 'aguardando' ? '' : 'aguardando'),
         },
         {
           label: 'Aprovadas',
           value: data.purchase_requests.filter((r) => r.status === 'aprovada').length,
-          hint: 'Liberadas, ainda não compradas · toque para filtrar',
+          hint: 'Liberadas, ainda não compradas',
           onClick: () => setStatusFilter(statusFilter === 'aprovada' ? '' : 'aprovada'),
         },
         {
           label: 'Compradas/recebidas',
           value: data.purchase_requests.filter((r) => r.status === 'comprada' || r.status === 'recebida').length,
-          hint: `${groups.length} subsistema(s) com compras visíveis · toque para filtrar`,
+          hint: `${groups.length} ${groups.length === 1 ? 'subsistema' : 'subsistemas'} com compras visíveis`,
           tone: 'green',
           onClick: () => setStatusFilter(statusFilter === 'compradas' ? '' : 'compradas'),
         },
@@ -739,7 +737,7 @@ export function ComprasModule() {
       <FilterBar
         query={query} onQuery={setQuery}
         placeholder="Buscar solicitação…" searchLabel="Buscar compras"
-        count={`${visible.length} solicitação(ões)`}
+        count={`${visible.length} ${visible.length === 1 ? 'solicitação' : 'solicitações'}`}
       >
         <select aria-label="Filtrar situação da compra" value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
@@ -753,7 +751,6 @@ export function ComprasModule() {
       </FilterBar>
       {groups.length === 0 ? (
         <CompactEmpty title="Nenhuma solicitação de compra"
-          hint="Ajuste a busca/filtro ou solicite a primeira compra indicando o subsistema e o valor estimado."
           action={(
             <>
               <button type="button" className={btnGhost}
@@ -778,7 +775,7 @@ export function ComprasModule() {
                   {group.subsystem?.name ?? 'Geral'}
                 </h2>
                 <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                  {group.items.length} item(ns)
+                  {group.items.length} {group.items.length === 1 ? 'item' : 'itens'}
                 </span>
                 <span className="ml-auto font-display text-2xl font-bold" style={{ color: group.color }}>
                   {fmtMoney(group.total)}
@@ -814,9 +811,10 @@ export function ComprasModule() {
                       </Pill>
                     )}
                     {row.material_need_id && (
-                      <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                        ligada a necessidade · decida em Oficina e estoque › Estoque › Integração operacional
-                      </span>
+                      <a href="/oficina-e-estoque?aba=estoque"
+                        className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
+                        Decidir na Integração operacional
+                      </a>
                     )}
                     {canApprove && !row.material_need_id && (row.status === 'solicitada' || row.status === 'em_cotacao') && (
                       <>
@@ -904,9 +902,6 @@ export function ComprasModule() {
         </div>
       </Modal>
       <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir solicitação?">
-        <p className="text-sm text-neutral-600 dark:text-neutral-300">
-          Esta ação remove a solicitação de compra.
-        </p>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"
@@ -931,7 +926,7 @@ export function FinanceiroModule() {
   if (!can(currentUser, 'finance.view')) {
     return (
       <div>
-        <PageHeader title="Financeiro" status="parcial" description="Acesso restrito por permissão." />
+        <PageHeader title="Financeiro" status="parcial" />
         <RestrictedNotice what="ver o financeiro da equipe" />
       </div>
     );
@@ -943,7 +938,7 @@ export function FinanceiroModule() {
   return (
     <div>
       <PageHeader title="Financeiro" status="parcial"
-        description="Lançamentos de receita e despesa (acesso restrito). Saldo = receitas realizadas − despesas realizadas; previstos não entram no saldo."
+        description="Saldo só com realizados. Acesso restrito."
         actions={<AskCaliButton contextKind="geral" contextLabel="Financeiro"
           question="Como está o financeiro realizado × previsto?" specialty="financeiro" />} />
       <IndicatorStrip label="Financeiro em números" items={[
@@ -951,16 +946,15 @@ export function FinanceiroModule() {
         { label: 'Despesas realizadas', value: fmtMoney(despesas), tone: despesas ? 'red' : 'neutral' },
         {
           label: 'Saldo realizado', value: fmtMoney(receitas - despesas),
-          hint: 'Receitas − despesas realizadas',
           tone: receitas - despesas < 0 ? 'red' : 'green',
         },
         {
           label: 'Lançamentos previstos', value: previsto.length,
-          hint: `Saldo previsto ${fmtMoney(previsto.reduce((sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0))} · não entra no saldo`,
+          hint: `${fmtMoney(previsto.reduce((sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0))} previsto, fora do saldo`,
           tone: previsto.length ? 'yellow' : 'neutral',
         },
       ]} />
-      <SectionBlock title="Lançamentos" subtitle="Receitas e despesas com categoria, subsistema e vencimento; previstos ficam fora do saldo realizado.">
+      <SectionBlock title="Lançamentos">
       <SimpleCrud
         collection="financial_transactions"
         rows={data.financial_transactions as unknown as Rec[]}
@@ -1015,8 +1009,7 @@ export function PatrociniosModule() {
   }
   return (
     <div>
-      <PageHeader title="Patrocínios" status="parcial"
-        description="Funil de patrocinadores. Interações detalhadas e contrapartidas são evolução planejada." />
+      <PageHeader title="Patrocínios" status="parcial" />
       <IndicatorStrip label="Funil por etapa" items={SPONSOR_STAGES.map((stage) => {
         const rows = data.sponsors.filter((sp) => sp.stage === stage.value);
         return {
@@ -1025,7 +1018,7 @@ export function PatrociniosModule() {
           tone: stage.value === 'fechado' && rows.length ? 'green' as const : 'neutral' as const,
         };
       })} />
-      <SectionBlock title="Patrocinadores" subtitle="Empresa, segmento, etapa e valor estimado; avance a etapa pelo botão da linha.">
+      <SectionBlock title="Patrocinadores">
       <SimpleCrud
         collection="sponsors"
         rows={data.sponsors as unknown as Rec[]}

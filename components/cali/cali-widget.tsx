@@ -95,16 +95,9 @@ export function CaliWidget() {
             <CaliMascot state={mascot} size={52} reducedMotion={reducedMotion} />
             <div className="min-w-0 flex-1">
               <p className="font-display text-lg font-bold uppercase leading-none">CalangoGPT</p>
-              <p className="truncate text-xs text-neutral-500">
-                A inteligência por trás de cada conquista.
-              </p>
               <CaliModeBadge status={status} />
               <p className="mt-1 break-words text-[11px] leading-snug text-neutral-500">
-                Painel rápido responde em modo local identificado
-                (ferramentas internas, custo zero)
-                {status?.mode === 'provedor'
-                  ? '; o provedor é usado na conversa completa.'
-                  : '.'}
+                Aqui, só modo local. Provedor na conversa completa.
               </p>
             </div>
             <Link href="/cali" className={btnGhost} aria-label="Abrir CalangoGPT completa" title="Abrir CalangoGPT completa">
@@ -118,7 +111,7 @@ export function CaliWidget() {
           {screenSuggestions.length > 0 && (
             <div className="mt-3">
               <p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-500">
-                Sugestões desta tela, para o seu acesso
+                Sugestões desta tela
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {screenSuggestions.map((s) => (
@@ -134,7 +127,7 @@ export function CaliWidget() {
           {answer && (
             <div className="mt-3 max-h-[42vh] overflow-y-auto pr-1">
               <p className="mb-1 text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-calango">
-                Modo local · ferramentas: {answer.toolsUsed.join(', ') || 'nenhuma'}
+                Local · custo zero · {answer.toolsUsed.join(', ') || 'sem ferramentas'}
                 {answer.deniedTools.length
                   ? ` · sem acesso: ${answer.deniedTools.join(', ')}` : ''}
               </p>
@@ -172,10 +165,10 @@ export function CaliWidget() {
                 setOpen(false);
                 savePrefs({ hidden: true, reducedMotion });
               }}>
-              Ocultar CalangoGPT
+              Ocultar
             </button>
             <Link href="/cali" className="font-semibold text-yellow-800 underline dark:text-calango">
-              Conversa completa, memória e ações
+              Conversa completa
             </Link>
           </div>
         </section>

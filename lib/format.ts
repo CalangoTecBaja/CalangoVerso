@@ -24,6 +24,12 @@ export function daysUntil(iso?: string | null): number | null {
   return Math.ceil((target - Date.now()) / (24 * 60 * 60 * 1000));
 }
 
+/** Pluralização real: fmtPlural(1, 'tarefa', 'tarefas') = '1 tarefa';
+ *  fmtPlural(3, 'tarefa', 'tarefas') = '3 tarefas'. Sem '(s)' na tela. */
+export function fmtPlural(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 export function isOverdue(iso?: string | null): boolean {
   if (!iso) return false;
   return new Date(iso).getTime() < Date.now();

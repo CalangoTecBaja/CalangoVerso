@@ -83,9 +83,8 @@ export async function guardCaliRoute(
       return {
         ok: false,
         response: jsonError(
-          'Modo demonstração sem sessão de servidor: provedor desligado '
-          + 'até CALI_ALLOW_DEMO_PROVIDER=true ou Supabase configurado. '
-          + 'O CalangoGPT segue em modo local.', 403, { mode: 'local' }),
+          'Demo sem sessão: provedor desligado, modo local.',
+          403, { mode: 'local' }),
       };
     }
     const secretConfigured = Boolean(
@@ -95,9 +94,7 @@ export async function guardCaliRoute(
       return {
         ok: false,
         response: jsonError(
-          'Rota indisponível sem autenticação: no modo demonstração ela '
-          + 'exige CALI_DEMO_PROVIDER_SECRET no servidor e o header '
-          + 'x-cali-demo-secret. Faça login (Supabase) para usar.', 403,
+          'Rota indisponível sem autenticação. Faça login para usar.', 403,
           { mode: 'local' }),
       };
     }
@@ -195,6 +192,5 @@ export async function readJsonBody(
 export function caliServerError(context: string, err: unknown): NextResponse {
   console.error(`[cali] ${context}:`, err);
   return jsonError(
-    'Falha interna do CalangoGPT. Tente de novo; o modo local continua '
-    + 'disponível.', 502);
+    'Erro interno do CalangoGPT. Tente de novo; modo local disponível.', 502);
 }

@@ -275,6 +275,9 @@ export function validateReservation(
 // devolve o resultado original sem reaplicar efeito (0020).
 // ---------------------------------------------------------------------------
 
+/** Toast de replay idempotente (2.16 item 11): conceito mantido, sem jargão. */
+export const IDEMPOTENT_REPLAY_MESSAGE = 'Já executada, sem duplicar.';
+
 export function isValidIdempotencyKey(key: unknown): key is string {
   return typeof key === 'string' && key.trim().length >= 8 && key.length <= 128;
 }
@@ -354,10 +357,10 @@ export function unlockReview(
       ? 'Material atendido e dependências concluídas: pronta para revisão de desbloqueio.'
       : [
           pendingNeeds.length
-            ? `${pendingNeeds.length} necessidade(s) de material pendente(s)`
+            ? `${pendingNeeds.length} ${pendingNeeds.length === 1 ? 'necessidade de material pendente' : 'necessidades de material pendentes'}`
             : null,
           pendingDependencyIds.length
-            ? `${pendingDependencyIds.length} dependência(s) pendente(s)`
+            ? `${pendingDependencyIds.length} ${pendingDependencyIds.length === 1 ? 'dependência pendente' : 'dependências pendentes'}`
             : null,
         ].filter(Boolean).join(' · ') + '.';
   return {

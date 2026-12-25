@@ -43,7 +43,7 @@ export function buildDemoData(): HubData {
     ],
     subsystems: DEMO_SUBSYSTEMS.map((s, i) => ({
       ...s,
-      description: `Subsistema de ${s.name.toLowerCase()} [DEMO]. Nome configurável em Administração.`,
+      description: 'Nome editável em Administração [DEMO].',
       leader_id: i === 0 ? 'm-lider' : undefined,
       sort_order: i,
       is_active: true,
@@ -113,24 +113,24 @@ export function buildDemoData(): HubData {
       {
         id: 'proto-4x4', name: 'Protótipo 4x4 (em construção) [DEMO]', season_id: 'season-atual',
         status: 'Em construção',
-        description: 'Registro de demonstração derivado do site institucional: o próximo protótipo da CalangoTec é o primeiro 4x4 da equipe, em construção. Detalhes técnicos reais devem ser cadastrados pela equipe.',
+        description: 'Primeiro 4x4 da equipe, em construção [DEMO]. Detalhes reais a cadastrar.',
         started_at: iso(-120), created_at: iso(-120),
       },
       {
         id: 'proto-anterior', name: 'Protótipo anterior [DEMO]', season_id: 'season-anterior',
-        status: 'Aposentado', description: 'Exemplo fictício para demonstrar o histórico por temporada.',
+        status: 'Aposentado', description: 'Histórico por temporada [DEMO].',
         started_at: iso(-480), created_at: iso(-480),
       },
     ],
     projects: [
       // Status gravado legado de propósito: a tela mostra o DERIVADO das
       // tarefas (só Pausado/Arquivado manuais vencem — lib/projects.ts).
-      { id: 'proj-chassi', name: 'Chassi do 4x4 [DEMO]', description: 'Projeto e fabricação do chassi do primeiro 4x4 [DEMO].', subsystem_id: 'sub-estrutura', prototype_id: 'proto-4x4', status: 'Em andamento', owner_id: 'm-lider', starts_at: iso(-40), ends_at: iso(30), created_at: iso(-40) },
-      { id: 'proj-freio', name: 'Dimensionamento de freios [DEMO]', description: 'Cálculo, seleção e montagem do sistema de freios [DEMO].', subsystem_id: 'sub-freios', prototype_id: 'proto-4x4', status: 'Em andamento', owner_id: 'm-membro', starts_at: iso(-35), ends_at: iso(21), created_at: iso(-35) },
-      { id: 'proj-gestao', name: 'Captação de patrocínio [DEMO]', description: 'Prospecção e material para patrocinadores [DEMO] (sem protótipo ligado de propósito: some quando o filtro de protótipo está ativo).', subsystem_id: 'sub-gestao', status: 'Em andamento', owner_id: 'm-gerente', starts_at: iso(-25), ends_at: iso(45), created_at: iso(-25) },
+      { id: 'proj-chassi', name: 'Chassi do 4x4 [DEMO]', description: 'Fabricação do chassi do 4x4 [DEMO].', subsystem_id: 'sub-estrutura', prototype_id: 'proto-4x4', status: 'Em andamento', owner_id: 'm-lider', starts_at: iso(-40), ends_at: iso(30), created_at: iso(-40) },
+      { id: 'proj-freio', name: 'Dimensionamento de freios [DEMO]', description: 'Cálculo e montagem dos freios [DEMO].', subsystem_id: 'sub-freios', prototype_id: 'proto-4x4', status: 'Em andamento', owner_id: 'm-membro', starts_at: iso(-35), ends_at: iso(21), created_at: iso(-35) },
+      { id: 'proj-gestao', name: 'Captação de patrocínio [DEMO]', description: 'Prospecção e material para patrocinadores [DEMO].', subsystem_id: 'sub-gestao', status: 'Em andamento', owner_id: 'm-gerente', starts_at: iso(-25), ends_at: iso(45), created_at: iso(-25) },
     ],
     tasks: [
-      { id: 't-1', title: 'Finalizar gabarito de soldagem do chassi [DEMO]', description: 'Gabarito de soldagem dos nós principais; conferir esquadro antes do marco do chassi [DEMO].', project_id: 'proj-chassi', subsystem_id: 'sub-estrutura', status: 'em_andamento', priority: 'alta', assignee_ids: ['m-lider'], starts_at: iso(-6), due_at: iso(3), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-6) },
+      { id: 't-1', title: 'Finalizar gabarito de soldagem do chassi [DEMO]', description: 'Conferir esquadro antes do marco do chassi [DEMO].', project_id: 'proj-chassi', subsystem_id: 'sub-estrutura', status: 'em_andamento', priority: 'alta', assignee_ids: ['m-lider'], starts_at: iso(-6), due_at: iso(3), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-6) },
       { id: 't-2', title: 'Revisar cálculo de bias de frenagem [DEMO]', project_id: 'proj-freio', subsystem_id: 'sub-freios', status: 'em_revisao', priority: 'media', assignee_ids: ['m-membro'], starts_at: iso(-9), due_at: iso(2), is_milestone: false, depends_on_ids: [], created_by: 'm-lider', created_at: iso(-9) },
       { id: 't-3', title: 'Montar apresentação para patrocinador [DEMO]', project_id: 'proj-gestao', subsystem_id: 'sub-gestao', status: 'a_fazer', priority: 'alta', assignee_ids: ['m-gerente', 'm-capitania'], starts_at: iso(1), due_at: iso(7), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-4) },
       { id: 't-4', title: 'Testar telemetria básica em bancada [DEMO]', subsystem_id: 'sub-eletronica', status: 'backlog', priority: 'baixa', assignee_ids: ['m-trainee'], starts_at: iso(14), due_at: iso(20), is_milestone: false, depends_on_ids: [], created_by: 'm-lider', created_at: iso(-3) },
@@ -176,7 +176,7 @@ export function buildDemoData(): HubData {
       { id: 'hist-4', task_id: 't-6', actor_id: 'm-admin', event_type: 'concluida', detail: 'Status: Em andamento → Concluído.', created_at: iso(-5) },
     ],
     announcements: [
-      { id: 'a-1', title: 'Bem-vindo ao Calangoverso [DEMO]', body: 'Este é o ambiente de demonstração: dados fictícios marcados [DEMO], entrada por seleção de perfil (não é login real). Sete times. Um carro. Uma plataforma.', category: 'Geral', audience: 'Toda a equipe', is_pinned: true, author_id: 'm-admin', created_at: iso(-1) },
+      { id: 'a-1', title: 'Bem-vindo ao Calangoverso [DEMO]', body: 'Demonstração com dados fictícios [DEMO] e entrada por perfil, sem login real.', category: 'Geral', audience: 'Toda a equipe', is_pinned: true, author_id: 'm-admin', created_at: iso(-1) },
       { id: 'a-2', title: 'Mutirão de oficina no sábado [DEMO]', body: 'Organização das bancadas e conferência do estoque. Tragam EPI.', category: 'Oficina', audience: 'Toda a equipe', is_pinned: false, author_id: 'm-capitania', created_at: iso(-3) },
     ],
     events: [
@@ -208,7 +208,7 @@ export function buildDemoData(): HubData {
       { id: 'pr-4', title: 'Mangueiras aeroquip de freio [DEMO]', subsystem_id: 'sub-freios', project_id: 'proj-freio', estimated_value: 540, status: 'solicitada', requested_by: 'm-membro', created_at: iso(-1) },
       { id: 'pr-5', title: 'Sensores de rotação e temperatura [DEMO]', subsystem_id: 'sub-eletronica', estimated_value: 460, status: 'em_cotacao', requested_by: 'm-trainee', created_at: iso(-3) },
       { id: 'pr-6', title: 'Correia e polias do CVT [DEMO]', subsystem_id: 'sub-powertrain', estimated_value: 890, status: 'comprada', requested_by: 'm-gerente', created_at: iso(-8) },
-      { id: 'pr-7', title: 'Item recusado de exemplo [DEMO]', subsystem_id: 'sub-gestao', estimated_value: 150, status: 'rejeitada', requested_by: 'm-gerente', created_at: iso(-9) },
+      { id: 'pr-7', title: 'Item recusado [DEMO]', subsystem_id: 'sub-gestao', estimated_value: 150, status: 'rejeitada', requested_by: 'm-gerente', created_at: iso(-9) },
     ],
     financial_transactions: [
       { id: 'fin-1', description: 'Patrocínio recebido [DEMO]', category: 'Patrocínio', type: 'receita', amount: 5000, status: 'realizado', paid_at: iso(-15), created_at: iso(-15) },
@@ -216,18 +216,18 @@ export function buildDemoData(): HubData {
       { id: 'fin-3', description: 'Inscrição em competição [DEMO]', category: 'Competição', type: 'despesa', amount: 3200, status: 'previsto', due_at: iso(40), created_at: iso(-7) },
     ],
     sponsors: [
-      { id: 'sp-1', name: 'Empresa exemplo A [DEMO]', segment: 'Indústria', stage: 'proposta', estimated_value: 8000, created_at: iso(-20) },
-      { id: 'sp-2', name: 'Empresa exemplo B [DEMO]', segment: 'Varejo', stage: 'contato', estimated_value: 3000, created_at: iso(-12) },
-      { id: 'sp-3', name: 'Empresa exemplo C [DEMO]', segment: 'Serviços', stage: 'fechado', estimated_value: 5000, created_at: iso(-40) },
+      { id: 'sp-1', name: 'Empresa A [DEMO]', segment: 'Indústria', stage: 'proposta', estimated_value: 8000, created_at: iso(-20) },
+      { id: 'sp-2', name: 'Empresa B [DEMO]', segment: 'Varejo', stage: 'contato', estimated_value: 3000, created_at: iso(-12) },
+      { id: 'sp-3', name: 'Empresa C [DEMO]', segment: 'Serviços', stage: 'fechado', estimated_value: 5000, created_at: iso(-40) },
     ],
     competitions: [
-      { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data fictícia de demonstração. Cadastre a data oficial quando confirmada.', created_at: iso(-10) },
+      { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data a confirmar [DEMO].', created_at: iso(-10) },
     ],
     driver_records: [
       { id: 'drv-1', member_id: 'm-piloto', name: 'Piloto Demo', license_category: 'B [DEMO]', license_expires_at: iso(300), medical_clearance_at: iso(-30), training_hours: 12, created_at: iso(-50) },
     ],
     recruitment_processes: [
-      { id: 'rec-1', name: 'Seletivo de novos membros [DEMO]', status: 'Aberto', opens_at: iso(-5), closes_at: iso(25), description: 'Processo fictício. O banco de talentos do site institucional é independente.', created_at: iso(-5) },
+      { id: 'rec-1', name: 'Seletivo de novos membros [DEMO]', status: 'Aberto', opens_at: iso(-5), closes_at: iso(25), description: 'Banco de talentos do site é independente [DEMO].', created_at: iso(-5) },
     ],
     candidates: [
       { id: 'cand-1', process_id: 'rec-1', name: 'Candidata Demo', course: 'Engenharia [DEMO]', subsystem_interest: 'Eletrônica', stage: 'entrevista', created_at: iso(-3) },
@@ -246,7 +246,7 @@ export function buildDemoData(): HubData {
       { id: 'val-2', title: 'Inspeção de soldas do chassi [DEMO]', subsystem_id: 'sub-estrutura', prototype_id: 'proto-4x4', result: 'parcial', scheduled_at: iso(-6), notes: 'Reinspecionar nós críticos [DEMO].', created_at: iso(-7) },
     ],
     nonconformities: [
-      { id: 'nc-1', title: 'Solda com porosidade em nó do chassi [DEMO]', subsystem_id: 'sub-estrutura', severity: 'alta', status: 'em_tratamento', description: 'Registro fictício de demonstração.', created_at: iso(-6) },
+      { id: 'nc-1', title: 'Solda com porosidade em nó do chassi [DEMO]', subsystem_id: 'sub-estrutura', severity: 'alta', status: 'em_tratamento', description: 'Nó do chassi a reinspecionar [DEMO].', created_at: iso(-6) },
     ],
     // RIC [DEMO]: uma ideia em cada status, datas RELATIVAS. A Nº 5 está
     // gravada "em_espera" há 45 dias de propósito: aparece como "Velha"
@@ -256,7 +256,7 @@ export function buildDemoData(): HubData {
       { id: 'idea-2', ric_number: 2, title: 'Bancada de teste de freios com registro digital [DEMO]', description: 'Registrar pressão e temperatura de cada teste na base de conhecimento, ligado à tarefa do subsistema.', subsystem_id: 'sub-freios', author_id: 'm-membro', author_name: 'Membro Demo', author_role: 'membro', status: 'desenvolvimento', waiting_since: iso(-10), adopter_name: 'Líder Demo', adopter_role: 'lider', adopted_at: iso(-6), created_at: iso(-10), updated_at: iso(-6) },
       { id: 'idea-3', ric_number: 3, title: 'Simulador simples de relação do CVT [DEMO]', description: 'Ferramenta interna para comparar relações antes de comprar polias; aprovada em reunião e em prática com acompanhamento da Capitania.', subsystem_id: 'sub-powertrain', author_id: 'm-gerente', author_name: 'Gerente Demo', author_role: 'gerente', status: 'execucao', waiting_since: iso(-20), adopter_name: 'Gerente Demo', adopter_role: 'gerente', adopted_at: iso(-14), created_at: iso(-20), updated_at: iso(-5) },
       { id: 'idea-4', ric_number: 4, title: 'Quadro de ferramentas com sombra pintada [DEMO]', description: 'Silhueta de cada ferramenta no painel para conferir devolução no fim do turno.', subsystem_id: 'sub-estrutura', author_id: 'm-lider', author_name: 'Líder Demo', author_role: 'lider', status: 'implementada', waiting_since: iso(-80), adopter_name: 'Membro Demo', adopter_role: 'membro', adopted_at: iso(-70), created_at: iso(-80), updated_at: iso(-40) },
-      { id: 'idea-5', ric_number: 5, title: 'Etiquetas QR nas caixas de parafusos [DEMO]', description: 'Exemplo da regra dos 30 dias: em espera há mais de 30 dias sem evoluir, aparece como Velha e pode ser adotada.', subsystem_id: 'sub-eletronica', author_id: 'm-trainee', author_name: 'Trainee Demo', author_role: 'trainee', status: 'em_espera', waiting_since: iso(-45), created_at: iso(-45), updated_at: iso(-45) },
+      { id: 'idea-5', ric_number: 5, title: 'Etiquetas QR nas caixas de parafusos [DEMO]', description: 'Em espera há mais de 30 dias: aparece como Velha [DEMO].', subsystem_id: 'sub-eletronica', author_id: 'm-trainee', author_name: 'Trainee Demo', author_role: 'trainee', status: 'em_espera', waiting_since: iso(-45), created_at: iso(-45), updated_at: iso(-45) },
       { id: 'idea-6', ric_number: 6, title: 'Registro de treinos de pilotagem em planilha única [DEMO]', description: 'Consolidar horas e condições de cada treino para acompanhar a evolução dos pilotos.', author_id: 'm-piloto', author_name: 'Piloto Demo', author_role: 'membro', status: 'em_espera', waiting_since: iso(-1), created_at: iso(-1), updated_at: iso(-1) },
     ],
     idea_votes: [
@@ -268,8 +268,8 @@ export function buildDemoData(): HubData {
     reminders: [
       { id: 'rem-1', title: 'Cobrar cotação dos tubos de aço [DEMO]', notes: 'Fornecedor prometeu retorno; ligar de manhã.', due_at: iso(1, 9), assignee_id: 'm-lider', created_by: 'm-gerente', task_id: 't-5', is_done: false, created_at: iso(-2) },
       { id: 'rem-2', title: 'Revisar documentos da próxima competição [DEMO]', due_at: iso(12, 18), assignee_id: 'm-capitania', created_by: 'm-capitania', competition_id: 'comp-1', is_done: false, created_at: iso(-1) },
-      { id: 'rem-3', title: 'Lembrete vencido de exemplo [DEMO]', due_at: iso(-2, 18), assignee_id: 'm-membro', created_by: 'm-lider', is_done: false, created_at: iso(-6) },
-      { id: 'rem-4', title: 'Lembrete já feito de exemplo [DEMO]', due_at: iso(-4, 18), assignee_id: 'm-admin', created_by: 'm-admin', is_done: true, done_at: iso(-4, 17), created_at: iso(-7) },
+      { id: 'rem-3', title: 'Lembrete vencido [DEMO]', due_at: iso(-2, 18), assignee_id: 'm-membro', created_by: 'm-lider', is_done: false, created_at: iso(-6) },
+      { id: 'rem-4', title: 'Lembrete feito [DEMO]', due_at: iso(-4, 18), assignee_id: 'm-admin', created_by: 'm-admin', is_done: true, done_at: iso(-4, 17), created_at: iso(-7) },
     ],
     // Mapa de Dependências [DEMO]: relações MANUAIS de exemplo (as derivadas
     // de FK/depends_on_ids não são recadastradas) e metadados temporais de
@@ -295,7 +295,7 @@ export function buildDemoData(): HubData {
     ],
     ai_messages: [
       { id: 'ai-msg-1', conversation_id: 'ai-conv-demo', owner_id: 'm-capitania', role: 'user', content: 'O que está bloqueado na equipe? [DEMO]', specialty: 'gestao', created_at: iso(-1) },
-      { id: 'ai-msg-2', conversation_id: 'ai-conv-demo', owner_id: 'm-capitania', role: 'assistant', content: 'Resposta de demonstração em modo local: consulte as atividades bloqueadas em Projetos. [DEMO]', specialty: 'gestao', mode: 'local', tools_used: '["tarefas","mapa"]', created_at: iso(-1) },
+      { id: 'ai-msg-2', conversation_id: 'ai-conv-demo', owner_id: 'm-capitania', role: 'assistant', content: 'Modo local: atividades bloqueadas estão em Projetos [DEMO].', specialty: 'gestao', mode: 'local', tools_used: '["tarefas","mapa"]', created_at: iso(-1) },
     ],
     ai_memories: [
       { id: 'ai-mem-1', scope: 'institucional', content: 'Reunião geral semanal é o ponto de sincronização da equipe [DEMO].', status: 'aprovada', origin: 'sugestão aprovada [DEMO]', owner_id: 'm-capitania', proposed_by: 'm-capitania', approved_by: 'm-capitania', created_at: iso(-10), updated_at: iso(-9) },

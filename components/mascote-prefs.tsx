@@ -120,7 +120,7 @@ export function MascotePrefsFields({
             ),
           )}
         </select>
-        {!compact && (
+        {!compact && MASCOT_FREQUENCY_HINTS[prefs.frequency] && (
           <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
             {MASCOT_FREQUENCY_HINTS[prefs.frequency]}
           </p>
@@ -153,11 +153,8 @@ export function MascotePrefsControls({ userId }: { userId: string }) {
     <div className="space-y-3">
       <MascotePrefsFields prefs={prefs} onChange={updatePrefs} />
       <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        O companheiro fica no canto inferior esquerdo, com dicas da tela
-        atual derivadas dos registros que você pode abrir. A preferência
-        é só deste navegador e da sua conta. Não altera nada para a
-        equipe. Ele não substitui o CalangoGPT (canto inferior direito),
-        que continua sendo a conversa.
+        Dicas da tela, só dos registros que você pode abrir.
+        Preferência só deste navegador e da sua conta.
       </p>
     </div>
   );

@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   const cfg = providerConfig();
   if (!cfg?.embeddingModel) {
     return NextResponse.json({
-      error: 'Busca semântica indisponível: CALI_EMBEDDING_MODEL não configurado.',
+      error: 'Busca semântica indisponível: sem embeddings no servidor.',
       mode: 'local',
     }, { status: 409 });
   }
@@ -47,8 +47,7 @@ export async function POST(request: Request) {
     // Sem banco não há trecho autorizado a carregar: texto arbitrário do
     // cliente nunca é embeddado.
     return NextResponse.json({
-      error: 'Embeddings exigem sessão: os trechos são carregados do '
-        + 'banco com a sua permissão.',
+      error: 'Busca semântica exige sessão.',
       mode: 'local',
     }, { status: 403 });
   }
@@ -122,8 +121,7 @@ export async function POST(request: Request) {
   const missingChunkIds = chunkIds.filter((id) => !authorized.includes(id));
   if (!authorized.length) {
     return NextResponse.json({
-      error: 'Nenhum trecho autorizado encontrado para os ids enviados '
-        + '(reindexe a base ou verifique a permissão dos trechos).',
+      error: 'Nenhum trecho autorizado. Reindexe a base.',
     }, { status: 404 });
   }
 
@@ -150,9 +148,9 @@ export async function POST(request: Request) {
       outputPricePerMillion: null,
       action: 'embeddings',
       tool: 'conhecimento',
-      detail: `${authorized.length} trecho(s) autorizado(s) embeddado(s)`
+      detail: `Trechos embeddados: ${authorized.length}`
         + `${missingChunkIds.length
-          ? `; ${missingChunkIds.length} id(s) sem acesso/inexistente(s)` : ''}.`,
+          ? `; sem acesso: ${missingChunkIds.length}` : ''}.`,
     });
     return NextResponse.json({
       queryEmbedding,

@@ -20,9 +20,7 @@ export default function RecuperarSenhaPage() {
     return (
       <AuthFrame title="Recuperar senha">
         <p className="text-sm text-neutral-300">
-          No modo demonstração não há senha: a entrada é por seleção de perfil fictício.
-          Com o Supabase configurado, esta tela envia o e-mail de recuperação e permite
-          definir a nova senha pelo link recebido.
+          Sem senha no demo: a entrada é por perfil fictício.
         </p>
         <Link href="/login" className={`${btnPrimary} mt-5`}>Voltar à entrada demo</Link>
       </AuthFrame>
@@ -37,13 +35,13 @@ export default function RecuperarSenhaPage() {
     });
     setBusy(false);
     if (err) setError(err.message);
-    else setMessage('Se o e-mail tiver conta, o link de recuperação foi enviado. Abra o link e defina a nova senha abaixo.');
+    else setMessage('Se o e-mail tiver conta, o link foi enviado. Abra o link e defina a nova senha abaixo.');
   };
 
   const updatePassword = async () => {
     if (newPassword !== confirmPassword) {
       setMessage(null);
-      setError('As senhas não conferem. Digite a mesma senha nos dois campos.');
+      setError('As senhas não conferem.');
       return;
     }
     setBusy(true); setError(null); setMessage(null);
@@ -51,26 +49,28 @@ export default function RecuperarSenhaPage() {
     const { error: err } = await supabase.auth.updateUser({ password: newPassword });
     setBusy(false);
     if (err) setError(`Não foi possível trocar a senha (abra esta página pelo link do e-mail): ${err.message}`);
-    else setMessage('Senha atualizada. Você já pode entrar com a nova senha.');
+    else setMessage('Senha atualizada. Já pode entrar.');
   };
 
   return (
     <AuthFrame title="Recuperar senha">
       <div className="space-y-4">
+        <p className="text-sm font-bold">1. Enviar o link</p>
         <Field label="E-mail da conta">
           <input type="email" autoComplete="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <button type="button" disabled={busy || !email} onClick={requestReset} className={`${btnPrimary} w-full justify-center`}>
-          Enviar link de recuperação
+          Enviar link
         </button>
         <hr className="border-carbon-700" />
-        <Field label="Nova senha (após abrir o link do e-mail)">
+        <p className="text-sm font-bold">2. Definir a nova senha pelo link do e-mail</p>
+        <Field label="Nova senha">
           <input type="password" autoComplete="new-password" className={inputCls} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
         </Field>
         <Field label="Confirmar nova senha">
           <input type="password" autoComplete="new-password" className={inputCls} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
           {confirmPassword && newPassword !== confirmPassword && (
-            <span className="mt-1 block text-xs text-red-400" role="alert">As senhas não conferem. Digite a mesma senha nos dois campos.</span>
+            <span className="mt-1 block text-xs text-red-400" role="alert">As senhas não conferem.</span>
           )}
         </Field>
         <button type="button" disabled={busy || newPassword.length < 8 || !confirmPassword} onClick={updatePassword} className={`${btnPrimary} w-full justify-center`}>

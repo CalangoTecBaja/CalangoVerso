@@ -184,7 +184,7 @@ export function validateTaskDates(input: {
   if (input.startsAt && Number.isNaN(start)) return 'Data de início inválida.';
   if (input.dueAt && Number.isNaN(due)) return 'Data de prazo inválida.';
   if (input.isMilestone && !input.dueAt) {
-    return 'Marco precisa de data (é o prazo que libera os dependentes).';
+    return 'Marco precisa de data.';
   }
   if (!Number.isNaN(start) && !Number.isNaN(due) && start > due) {
     return 'O início não pode ser depois do prazo.';
@@ -329,15 +329,15 @@ export function checklistTogglePatch(
 
 /** Link de evidência: rótulo obrigatório e URL http(s) válida. */
 export function validateEvidenceLink(label: string, url: string): string | null {
-  if (!label.trim()) return 'Informe um rótulo para o link (ex.: foto do teste).';
+  if (!label.trim()) return 'Informe o rótulo do link.';
   let parsed: URL;
   try {
     parsed = new URL(url.trim());
   } catch {
-    return 'URL inválida. Cole o endereço completo, começando com https://';
+    return 'URL inválida: comece com https://';
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return 'Só links http:// ou https:// são aceitos como evidência.';
+    return 'Só links http:// ou https://.';
   }
   return null;
 }

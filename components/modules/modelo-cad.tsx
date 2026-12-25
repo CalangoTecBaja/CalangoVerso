@@ -183,10 +183,8 @@ export function ModeloCadModule() {
       .order('created_at', { ascending: false });
     if (error) {
       setVersionsError(
-        `Não foi possível ler as versões do modelo CAD (${error.message}). `
-        + 'Se a migration 0008_modelo_cad.sql ainda não rodou neste projeto '
-        + 'Supabase, rode-a depois da 0007 (ordem no README). Enquanto isso, '
-        + 'a pré-visualização abaixo é o modelo demo [DEMO].',
+        `Versões indisponíveis (${error.message}). Rode a migration `
+        + '0008_modelo_cad.sql após a 0007. Prévia: modelo demo [DEMO].',
       );
       return;
     }
@@ -243,7 +241,7 @@ export function ModeloCadModule() {
       .then(({ data: signed, error }) => {
         if (cancelled) return;
         if (error || !signed?.signedUrl) {
-          toast(`Não foi possível abrir o modelo: ${error?.message ?? 'sem URL assinada'}`, 'erro');
+          toast(`Não abriu o modelo: ${error?.message ?? 'sem URL assinada'}`, 'erro');
           return;
         }
         setSignedUrls((prev) => ({ ...prev, [previewVersion.id]: signed.signedUrl }));
@@ -293,7 +291,7 @@ export function ModeloCadModule() {
     if (version.kind === 'demo') {
       if (previewVersion.id !== version.id) {
         previewVersionById(version.id === currentVersion.id ? null : version.id);
-        toast('Pré-visualizando o modelo demo: clique em baixar de novo para gerar o STL [DEMO].');
+        toast('Prévia demo: baixe de novo para gerar o STL [DEMO].');
         return;
       }
       const blob = viewerRef.current?.exportStl();
@@ -301,13 +299,13 @@ export function ModeloCadModule() {
       const url = URL.createObjectURL(blob);
       downloadUrl(url, CAD_DEMO_STL_FILENAME);
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast('STL do modelo demo [DEMO] gerado da cena. Não é o CAD oficial.');
+      toast('STL [DEMO] gerado. Não é o CAD oficial.');
       return;
     }
     if (version.externalUrl) {
       // Arquivo completo mora no Drive; o Storage guarda a prévia otimizada.
       window.open(version.externalUrl, '_blank', 'noopener,noreferrer');
-      toast('Abrindo o arquivo completo no Google Drive (a prévia do site é a versão otimizada).');
+      toast('Abrindo o completo no Drive. Prévia aqui é otimizada.');
       return;
     }
     if (version.objectUrl) {
@@ -323,7 +321,7 @@ export function ModeloCadModule() {
       .from(version.bucket)
       .createSignedUrl(version.storagePath, 300, { download: version.name });
     if (error || !signed?.signedUrl) {
-      toast(`Não foi possível gerar o download: ${error?.message ?? 'sem URL assinada'}`, 'erro');
+      toast(`Download indisponível: ${error?.message ?? 'sem URL assinada'}`, 'erro');
       return;
     }
     downloadUrl(signed.signedUrl, version.name);
@@ -331,13 +329,13 @@ export function ModeloCadModule() {
 
   const makeCurrent = async (version: CadVersion) => {
     if (!canManage) {
-      toast('Trocar o modelo atual exige a permissão de gerenciar engenharia.', 'erro');
+      toast('Sem permissão para trocar o modelo atual.', 'erro');
       return;
     }
     if (mode === 'demo') {
       setVersions((prev) => prev.map((v) => ({ ...v, isCurrent: v.id === version.id })));
       previewVersionById(null);
-      toast(`Modelo atual agora é “${version.name}” (só nesta sessão demo).`);
+      toast(`Atual: “${version.name}” (sessão demo).`);
       return;
     }
     const supabase = getSupabaseBrowserClient();
@@ -345,12 +343,12 @@ export function ModeloCadModule() {
     // RPC transacional da migration 0008: desmarca o anterior e marca este.
     const { error } = await supabase.rpc('set_current_cad_model', { p_id: version.id });
     if (error) {
-      toast(`Não foi possível trocar o modelo atual: ${error.message}`, 'erro');
+      toast(`Não trocou o atual: ${error.message}`, 'erro');
       return;
     }
     previewVersionById(null);
     await loadVersions();
-    toast(`Modelo atual agora é “${version.name}”.`);
+    toast(`Atual: “${version.name}”.`);
   };
 
   /** Corrige a unidade declarada de uma versão (engineering.manage).
@@ -361,7 +359,7 @@ export function ModeloCadModule() {
       setVersions((prev) => prev.map(
         (v) => (v.id === version.id ? { ...v, unit } : v),
       ));
-      toast(`Unidade de “${version.name}” agora é ${cadUnitLabel(unit)} (só nesta sessão demo).`);
+      toast(`Unidade: ${cadUnitLabel(unit)} (sessão demo).`);
       return;
     }
     const supabase = getSupabaseBrowserClient();
@@ -373,9 +371,8 @@ export function ModeloCadModule() {
     if (error) {
       toast(
         /unit/.test(error.message)
-          ? 'A unidade não gravou: rode a migration 0019_cad_unidade.sql no '
-            + 'Supabase e tente de novo. Até lá ela aparece como desconhecida.'
-          : `Não foi possível salvar a unidade: ${error.message}`,
+          ? 'Unidade não gravou: rode a migration 0019_cad_unidade.sql. Segue desconhecida.'
+          : `Não salvou a unidade: ${error.message}`,
         'erro',
       );
       return;
@@ -383,12 +380,12 @@ export function ModeloCadModule() {
     setVersions((prev) => prev.map(
       (v) => (v.id === version.id ? { ...v, unit } : v),
     ));
-    toast(`Unidade de “${version.name}” agora é ${cadUnitLabel(unit)}.`);
+    toast(`Unidade: ${cadUnitLabel(unit)}.`);
   };
 
   const handleUpload = async (file: File) => {
     if (!canManage) {
-      toast('Enviar modelo exige a permissão de gerenciar engenharia.', 'erro');
+      toast('Sem permissão para enviar modelo.', 'erro');
       return;
     }
     const format = cadFileFormat(file.name);
@@ -407,7 +404,7 @@ export function ModeloCadModule() {
     }
     const externalUrl = uploadExternalUrl.trim();
     if (externalUrl && !isValidCadExternalUrl(externalUrl)) {
-      toast('Link do arquivo completo inválido: use um link https do Google Drive (drive.google.com).', 'erro');
+      toast('Link inválido: use https do Google Drive.', 'erro');
       return;
     }
     const subsystemSlug = (uploadSubsystem || null) as CadSubsystemSlug | null;
@@ -427,10 +424,10 @@ export function ModeloCadModule() {
         uploadFormat = 'glb';
         originalSizeBytes = optimized.originalBytes;
         toast(
-          `Modelo otimizado para a prévia: ${formatCadBytes(optimized.originalBytes)}`
+          `Prévia otimizada: ${formatCadBytes(optimized.originalBytes)}`
           + ` → ${formatCadBytes(optimized.optimizedBytes)}`
           + (optimized.passes === 2 ? ' (simplificação agressiva)' : '')
-          + '. O arquivo completo continua sendo o do Drive/CAD.',
+          + '. Completo segue no Drive/CAD.',
         );
       }
       setUploadStage('Enviando…');
@@ -463,8 +460,8 @@ export function ModeloCadModule() {
         previewVersionById(null);
         toast(
           kind === 'preview'
-            ? 'Modelo enviado e pré-visualizado. Demo local: fica só nesta sessão do navegador, sem Supabase não persiste.'
-            : 'Arquivo guardado nesta sessão para download. Sem pré-visualização neste formato (exporte GLB/STL/OBJ para ver) e sem persistência sem Supabase.',
+            ? 'Modelo enviado. Demo: só nesta sessão.'
+            : 'Guardado nesta sessão, sem prévia neste formato. Exporte GLB/STL/OBJ para ver.',
         );
         return;
       }
@@ -537,12 +534,9 @@ export function ModeloCadModule() {
         ];
         toast(
           'Versão registrada, mas nem tudo gravou: rode '
-          + `${migrations.join(' e ')} no Supabase. `
-          + (dropped.includes('unit')
-            ? 'Até lá a unidade aparece como desconhecida e pode ser '
-              + 'declarada depois na lista de versões. '
-            : '')
-          + 'O modelo em si foi enviado normalmente.',
+          + `${migrations.join(' e ')}. `
+          + (dropped.includes('unit') ? 'Unidade segue desconhecida. ' : '')
+          + 'Modelo enviado.',
           'erro',
         );
       }
@@ -555,15 +549,14 @@ export function ModeloCadModule() {
       });
       if (rpcError) {
         toast(
-          `Arquivo enviado e registrado, mas não virou o atual: ${rpcError.message}. `
-          + 'Use “Tornar atual” na lista de versões.',
+          `Enviado, mas não virou atual: ${rpcError.message}. Use “Tornar atual” em Versões.`, 
           'erro',
         );
       } else {
         toast(
           kind === 'preview'
-            ? 'Modelo atual atualizado e pré-visualizado.'
-            : 'Arquivo enviado como modelo atual (download). Sem pré-visualização neste formato: exporte GLB/STL/OBJ para ver no site.',
+            ? 'Modelo atual atualizado.'
+            : 'Atual para download, sem prévia neste formato. Exporte GLB/STL/OBJ para ver.',
         );
       }
       previewVersionById(null);
@@ -603,7 +596,7 @@ export function ModeloCadModule() {
       <PageHeader
         title="Modelo CAD"
         status="parcial"
-        description="Download do modelo atual e pré-visualização 3D/2D, normal e explodida, completa ou por subsistema. Sem CAD oficial cadastrado, a cena é o modelo demo procedural [DEMO]."
+        description="Modelo atual em 3D/2D, normal ou explodido."
         actions={(
           <button type="button" className={btnPrimary}
             onClick={() => void downloadVersion(currentVersion)}>
@@ -618,7 +611,7 @@ export function ModeloCadModule() {
           Dimensão só vira medida física com unidade declarada; desconhecida
           aparece como coordenada do arquivo, sem conversão fingida. */}
       <IndicatorStrip
-        label="Modelo em pré-visualização"
+        label="Modelo em prévia"
         items={[
           {
             label: 'Versão atual',
@@ -631,13 +624,13 @@ export function ModeloCadModule() {
             label: 'Peças na cena',
             value: modelInfo ? modelInfo.partCount : '–',
             hint: !modelInfo
-              ? 'carregando o visualizador'
+              ? 'carregando'
               : grouped
-                ? `${Object.values(counts).filter((c) => c > 0).length} grupo(s) com peças`
-                : 'sem agrupamento por subsistema neste arquivo',
+                ? `${Object.values(counts).filter((c) => c > 0).length} ${Object.values(counts).filter((c) => c > 0).length === 1 ? 'grupo' : 'grupos'} com peças`
+                : 'sem agrupamento por subsistema',
           },
           {
-            label: 'Comprimento (caixa envolvente)',
+            label: 'Comprimento',
             value: readings
               ? (readings.unitUnknown
                 ? String(readings.original.length)
@@ -645,27 +638,25 @@ export function ModeloCadModule() {
               : '–',
             hint: readings
               ? (readings.unitUnknown
-                ? 'coordenada do arquivo: unidade desconhecida, sem medida física confiável'
+                ? 'unidade desconhecida'
                 : `Largura ${formatCadMeasure(readings.original.width, readings.original.unit)} × Altura ${formatCadMeasure(readings.original.height, readings.original.unit)}`)
-              : 'dimensões aparecem quando a cena carrega',
+              : 'carregando',
             tone: readings?.unitUnknown ? 'yellow' : 'neutral',
           },
           {
-            label: 'Unidade declarada',
+            label: 'Unidade',
             value: cadUnitLabel(previewVersion.unit),
             hint: previewVersion.unit === 'desconhecida'
-              ? (previewVersion.kind === 'demo'
-                ? 'o demo é esquemático e não declara unidade'
-                : 'declare na lista de versões para ler em mm/cm/m')
-              : 'unidade original do arquivo em prévia',
+              ? 'sem medida física confiável'
+              : undefined,
             tone: previewVersion.unit === 'desconhecida' ? 'yellow' : 'neutral',
           },
           {
             label: 'Versões na lista',
             value: versions.length,
             hint: currentVersion.kind === 'demo'
-              ? 'nenhuma versão real enviada ainda'
-              : `${versions.filter((v) => v.kind === 'upload').length} envio(s) no histórico`,
+              ? 'nenhuma real ainda'
+              : `${versions.filter((v) => v.kind === 'upload').length} ${versions.filter((v) => v.kind === 'upload').length === 1 ? 'envio' : 'envios'}`, 
           },
         ]}
       />
@@ -681,12 +672,8 @@ export function ModeloCadModule() {
         <div className="mb-4 flex gap-2 rounded-xl border border-calango/50 bg-calango/10 p-4 text-sm text-neutral-800 dark:text-neutral-100">
           <Info size={18} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
           <p>
-            <strong>Nenhum modelo CAD real foi enviado ainda.</strong> A cena abaixo é o{' '}
-            <strong>modelo demo procedural [DEMO]</strong> (montagem esquemática tipo Baja,
-            não é o carro oficial) e o download gera um STL dessa cena, nomeado como demo.
-            {canManage
-              ? ' Para publicar o modelo atual de verdade, envie o arquivo em “Enviar novo modelo” abaixo (GLB é o formato preferido).'
-              : ' Quem tem a permissão de gerenciar engenharia pode enviar o modelo atual de verdade.'}
+            Sem modelo real ainda. Cena e download são <strong>[DEMO]</strong>, não o
+            carro oficial.{canManage ? ' Envie em “Enviar novo modelo”.' : ''}
           </p>
         </div>
       )}
@@ -695,11 +682,10 @@ export function ModeloCadModule() {
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-neutral-300 p-4 text-sm dark:border-carbon-700">
           <History size={18} className="shrink-0" />
           <p className="min-w-0 flex-1">
-            Pré-visualizando a versão <strong>{previewVersion.name}</strong>. O modelo
-            atual continua sendo <strong>{currentVersion.name}</strong>.
+            Prévia de <strong>{previewVersion.name}</strong>. Atual: <strong>{currentVersion.name}</strong>.
           </p>
           <button type="button" className={btnGhost} onClick={() => previewVersionById(null)}>
-            Voltar ao modelo atual
+            Voltar ao atual
           </button>
         </div>
       )}
@@ -708,23 +694,17 @@ export function ModeloCadModule() {
         <div className="mb-4 flex gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <p>
-            <strong>{previewVersion.name}</strong> (.{previewVersion.format}) está guardado
-            para <strong>download</strong>, mas <strong>não tem pré-visualização no
-            navegador</strong>, pois STEP/STP e outros formatos CAD nativos não são lidos aqui.
-            Para ver no site, exporte <strong>GLB, STL ou OBJ</strong> do software CAD e
-            envie essa versão. A cena abaixo continua sendo{' '}
-            {showingDemoScene ? 'o modelo demo [DEMO]' : 'a última pré-visualização'}.
+            <strong>{previewVersion.name}</strong> (.{previewVersion.format}): só
+            download, <strong>STEP/STP sem prévia</strong> no navegador. Exporte GLB,
+            STL ou OBJ para ver. Cena: {showingDemoScene ? '[DEMO]' : 'última prévia'}.
           </p>
         </div>
       )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <SectionBlock
-          title="Pré-visualização"
-          subtitle={showingDemoScene
-            ? 'Cena do modelo demo procedural [DEMO]. Não é o carro oficial.'
-            : `Pré-visualizando ${previewVersion.name}.`}
-          action={showingDemoScene ? <Pill tone="yellow">[DEMO] não é o carro oficial</Pill> : undefined}
+          title="Prévia"
+          action={showingDemoScene ? <Pill tone="yellow">[DEMO]</Pill> : undefined}
         >
           <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Vista</span>
@@ -792,11 +772,8 @@ export function ModeloCadModule() {
           </label>
           {!grouped && (
             <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-              Separação por subsistema indisponível neste arquivo: nenhuma peça ou grupo
-              traz o nome de um subsistema reconhecível, então o modelo é tratado como
-              completo (sem agrupamento inventado) e a explosão não se aplica. Nomeie
-              peças/grupos no CAD contendo o subsistema (ex.: “Estrutura – gaiola”,
-              “Freios – pinça”) e exporte de novo para separar.
+              Sem subsistema reconhecível nos nomes: modelo completo, sem explosão.
+              Nomeie peças com o subsistema (ex.: “Estrutura – gaiola”) e reexporte.
             </p>
           )}
 
@@ -818,13 +795,12 @@ export function ModeloCadModule() {
           <div className="mt-3 space-y-1.5 text-sm text-neutral-600 dark:text-neutral-300">
             {dims && readings && (
               <>
-                <p>
-                  <strong>Caixa envolvente (modelo montado)</strong>: dimensão
-                  original do arquivo:{' '}
+                <p title="Caixa envolvente do modelo montado, na unidade declarada.">
+                  <strong>Medidas</strong> (largura × altura × comprimento):{' '}
                   <strong>
-                    Largura {formatCadMeasure(readings.original.width, readings.original.unit)}
-                    {' × '}Altura {formatCadMeasure(readings.original.height, readings.original.unit)}
-                    {' × '}Comprimento {formatCadMeasure(readings.original.length, readings.original.unit)}
+                    {formatCadMeasure(readings.original.width, readings.original.unit)}
+                    {' × '}{formatCadMeasure(readings.original.height, readings.original.unit)}
+                    {' × '}{formatCadMeasure(readings.original.length, readings.original.unit)}
                   </strong>
                   {viewDims && (
                     <>
@@ -837,44 +813,35 @@ export function ModeloCadModule() {
                 </p>
                 {readings.converted && readings.converted.unit !== readings.original.unit && (
                   <p>
-                    Convertida para leitura:{' '}
+                    Convertida:{' '}
                     <strong>
                       {formatCadMeasure(readings.converted.width, readings.converted.unit)}
                       {' × '}{formatCadMeasure(readings.converted.height, readings.converted.unit)}
                       {' × '}{formatCadMeasure(readings.converted.length, readings.converted.unit)}
                     </strong>{' '}
-                    (conversão aritmética da unidade declarada; a escala
-                    original do arquivo não muda)
+                    <span title="Conversão da unidade declarada; escala do arquivo não muda.">(só leitura)</span>
                   </p>
                 )}
                 {readings.unitUnknown && (
                   <p className="flex gap-1.5 text-amber-700 dark:text-amber-300">
                     <AlertTriangle size={15} className="mt-0.5 shrink-0" />
                     <span>
-                      <strong>Unidade desconhecida:</strong> estes números são
-                      as coordenadas do arquivo, <strong>não</strong> uma
-                      dimensão física confiável.
-                      {previewVersion.kind === 'demo'
-                        ? ' O modelo demo é esquemático e não declara unidade.'
-                        : canManage
-                          ? ' Declare a unidade na lista de versões para converter e ler em mm/cm/m.'
-                          : ' Quem gerencia engenharia pode declarar a unidade do modelo.'}
+                      <strong>Unidade desconhecida:</strong> coordenadas do
+                      arquivo, não medida física confiável.
                     </span>
                   </p>
                 )}
                 <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                  Medição aproximada da caixa envolvente da malha
-                  (simplificação da prévia pode deslocar milímetros). Não é
-                  certificação técnica nem substitui a cota do desenho CAD.
+                  Medição aproximada. Não é certificação técnica.
                 </p>
               </>
             )}
-            <p className="flex flex-wrap gap-x-4">
-              {modelInfo && <span>{modelInfo.partCount} peças na cena</span>}
-              <span className="text-neutral-600 dark:text-neutral-400">
-                {view === '3d'
+            <p>
+              <span className="text-neutral-600 dark:text-neutral-400" tabIndex={0}
+                title={view === '3d'
                   ? 'Arraste para girar, role/aperte para zoom, botão direito ou dois dedos para mover. Clique numa peça para identificar e medir (aprox.).'
-                  : 'Vista ortográfica: role/aperte para zoom e arraste para mover. Clique numa peça para identificar e medir (aprox.).'}
+                  : 'Vista ortográfica: role/aperte para zoom e arraste para mover. Clique numa peça para identificar e medir (aprox.).'}>
+                <Info size={14} className="inline" aria-label="Como navegar na prévia" /> Navegação
               </span>
             </p>
           </div>
@@ -883,13 +850,16 @@ export function ModeloCadModule() {
             <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
               <span className="inline-block h-3 w-3 rounded-sm"
                 style={{ backgroundColor: groupColor(selected.groupKey) }} />
-              <strong className="min-w-0 break-words">{selected.name}</strong>
+              <strong className="min-w-0 break-words" title={selected.name}>
+                {selected.name.replace(/\s*\[DEMO\]\s*$/, '').split(/\s+[–-]\s+/).slice(-1)[0]}
+              </strong>
+              {selected.name.includes('[DEMO]') && <Pill tone="yellow">[DEMO]</Pill>}
               <span className="text-neutral-600 dark:text-neutral-400">
-                Subsistema: {groupLabel(selected.groupKey)}
+                {groupLabel(selected.groupKey)}
               </span>
               {selected.dimensions && (
                 <span>
-                  Medição aproximada (caixa da peça):{' '}
+                  Medida aprox.:{' '}
                   <strong>
                     {formatCadMeasure(selected.dimensions.width, previewVersion.unit)}
                     {' × '}{formatCadMeasure(selected.dimensions.height, previewVersion.unit)}
@@ -897,7 +867,7 @@ export function ModeloCadModule() {
                   </strong>
                 </span>
               )}
-              <span className="text-xs text-neutral-600 dark:text-neutral-400">Clique no fundo para limpar.</span>
+              
             </div>
           )}
         </SectionBlock>
@@ -905,7 +875,6 @@ export function ModeloCadModule() {
         <div className="min-w-0 space-y-4">
           <SectionBlock
             title="Subsistemas"
-            subtitle="Mostrar, ocultar ou isolar cada grupo do modelo."
             action={(
               <button type="button" className={btnGhost} onClick={resetVisibility}>
                 Modelo completo
@@ -928,7 +897,7 @@ export function ModeloCadModule() {
                         {count > 0
                           ? `${count} peça${count > 1 ? 's' : ''}`
                           : subsystem.slug === 'gestao'
-                            ? 'sem peça física no modelo (declarado)'
+                            ? 'sem peça física (declarado)'
                             : 'sem peça neste modelo'}
                       </span>
                     </span>
@@ -947,7 +916,7 @@ export function ModeloCadModule() {
                       disabled={count === 0}
                       aria-pressed={isIsolated}
                       aria-label={`Isolar ${subsystem.name}`}
-                      title="Isolar (mostrar só este)"
+                      title="Isolar"
                       onClick={() => setIsolated(isIsolated ? null : subsystem.slug)}>
                       <Crosshair size={15} />
                     </button>
@@ -985,7 +954,7 @@ export function ModeloCadModule() {
             )}
           </SectionBlock>
 
-          <SectionBlock title="Modelo atual" subtitle="Arquivo vigente, unidade declarada e download.">
+          <SectionBlock title="Modelo atual">
             <dl className="space-y-1.5 text-sm">
               <div className="flex justify-between gap-3">
                 <dt className="text-neutral-600 dark:text-neutral-400">Arquivo</dt>
@@ -1017,11 +986,11 @@ export function ModeloCadModule() {
                 <dd className="text-right">{uploaderName(currentVersion)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-neutral-600 dark:text-neutral-400">Unidade original</dt>
+                <dt className="text-neutral-600 dark:text-neutral-400">Unidade</dt>
                 <dd>
                   {canManage && currentVersion.kind === 'upload' ? (
                     <select className={inputCls} value={currentVersion.unit}
-                      aria-label="Unidade original declarada do modelo atual"
+                      aria-label="Unidade do modelo atual"
                       onChange={(event) => void saveUnit(
                         currentVersion, event.target.value as CadUnit,
                       )}>
@@ -1061,8 +1030,7 @@ export function ModeloCadModule() {
             </button>
             {mode === 'demo' && currentVersion.kind === 'upload' && (
               <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-                Demo local sem Supabase: este arquivo vive só nesta sessão do navegador
-                e some ao recarregar. Com Supabase, ele fica no Storage privado da equipe.
+                Demo: só nesta sessão.
               </p>
             )}
           </SectionBlock>
@@ -1088,15 +1056,19 @@ export function ModeloCadModule() {
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Enviar novo modelo"
-          subtitle="O envio vira o modelo atual; GLB/GLTF é otimizado para a prévia."
         >
+          <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
+            GLB é o preferido. STEP/STP fica sem prévia. Limite:{' '}
+            {formatCadBytes(CAD_MAX_UPLOAD_BYTES)} por arquivo. Sem certeza da
+            unidade, deixe Desconhecida.
+          </p>
           {canManage ? (
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Escopo do arquivo">
+                <Field label="Escopo">
                   <select className={inputCls} value={uploadSubsystem}
                     onChange={(event) => setUploadSubsystem(event.target.value)}>
-                    <option value="">Modelo completo (agrupar por nome)</option>
+                    <option value="">Modelo completo</option>
                     {CAD_SUBSYSTEMS.map((subsystem) => (
                       <option key={subsystem.slug} value={subsystem.slug}>
                         Só {subsystem.name}
@@ -1104,7 +1076,7 @@ export function ModeloCadModule() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Protótipo (opcional)">
+                <Field label="Protótipo">
                   <select className={inputCls} value={uploadPrototype}
                     onChange={(event) => setUploadPrototype(event.target.value)}>
                     <option value="">Não vincular</option>
@@ -1116,7 +1088,7 @@ export function ModeloCadModule() {
                   </select>
                 </Field>
               </div>
-              <Field label="Unidade original do arquivo">
+              <Field label="Unidade">
                 <select className={inputCls} value={uploadUnit}
                   onChange={(event) => setUploadUnit(event.target.value as CadUnit)}>
                   {CAD_UNITS.map(({ unit, label }) => (
@@ -1124,15 +1096,7 @@ export function ModeloCadModule() {
                   ))}
                 </select>
               </Field>
-              <p className="-mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                Declare a unidade em que o modelo foi exportado: é ela que
-                torna as medidas da tela legíveis em mm/cm/m. STL/OBJ não
-                declaram unidade; GLB segue a especificação em metros, mas
-                confira a exportação. Sem certeza, deixe
-                “Desconhecida”: a tela avisa em vez de fingir medida, e dá
-                para corrigir depois sem reenviar o arquivo.
-              </p>
-              <Field label="Link do arquivo completo no Google Drive (opcional)">
+              <Field label="Link do Drive (opcional)">
                 <input className={inputCls} type="url" inputMode="url"
                   placeholder="https://drive.google.com/…"
                   value={uploadExternalUrl}
@@ -1152,65 +1116,50 @@ export function ModeloCadModule() {
               <button type="button" className={btnPrimary} disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}>
                 <Upload size={16} />
-                {uploading ? (uploadStage ?? 'Enviando…') : 'Escolher arquivo e tornar atual'}
+                {uploading ? (uploadStage ?? 'Enviando…') : 'Enviar e tornar atual'}
               </button>
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                <strong>GLB/GLTF</strong> são <strong>otimizados/simplificados
-                automaticamente no navegador</strong> antes de subir (meta abaixo de
-                45 MB, teto de 50 MB do Storage): a prévia é a versão leve e o arquivo
-                completo fica no Google Drive, pelo link acima, e o botão de download
-                baixa dele. <strong>STL e OBJ</strong> têm pré-visualização imediata.{' '}
-                <strong>STEP/STP</strong> e outros CAD nativos são aceitos para guardar e
-                baixar, <strong>sem pré-visualização</strong> no navegador. Limite de{' '}
-                {formatCadBytes(CAD_MAX_UPLOAD_BYTES)} por arquivo enviado.
-                {mode === 'demo'
-                  ? ' No demo local, o upload fica só nesta sessão (não persiste sem Supabase).'
-                  : ' O arquivo vai para o bucket privado do Supabase e o download usa URL assinada.'}
-              </p>
             </div>
           ) : (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Seu cargo pode ver e baixar o modelo, mas enviar ou trocar o atual exige a
-              permissão de <strong>gerenciar engenharia</strong> (gerente, líder de
-              subsistema, capitania ou administrador). Peça a quem tem a permissão para
-              publicar a nova versão.
+              Enviar ou trocar o atual exige <strong>gerenciar engenharia</strong>.
             </p>
           )}
-          <h3 className="mb-2 mt-5 font-display text-lg font-bold uppercase tracking-wide">
-            Como exportar do CAD
-          </h3>
-          <ol className="list-decimal space-y-1.5 pl-5 text-sm text-neutral-600 dark:text-neutral-300">
-            <li>
-              <strong>GLB</strong> é o preferido: arquivo único e preserva nomes de
-              peças/grupos, que é o que separa por subsistema aqui. (GLTF com arquivos
-              externos pode não abrir; prefira GLB.)
-            </li>
-            <li>
-              Nomeie peças ou grupos contendo o subsistema, ex.: “Estrutura – gaiola”,
-              “Powertrain – motor”, “Freios – pinça”. Sem nome reconhecível, o modelo
-              entra como completo, sem separação.
-            </li>
-            <li>
-              <strong>STL</strong> é malha única (sem grupos): serve para ver/baixar, e a
-              separação só acontece se o nome do arquivo trouxer o subsistema.
-              <strong> OBJ</strong> separa quando os grupos são exportados.
-            </li>
-            <li>
-              <strong>STEP/STP</strong> continua sendo o arquivo de engenharia para
-              arquivar e baixar aqui, mas a pré-visualização pede a exportação
-              GLB/STL/OBJ ao lado.
-            </li>
-          </ol>
+          <details className="mt-4">
+            <summary className="min-h-10 cursor-pointer text-sm font-bold">
+              Como exportar e enviar
+            </summary>
+            <div className="mt-2 space-y-2 text-sm text-neutral-600 dark:text-neutral-300">
+              <p>
+                Unidade: declare a da exportação para ler em mm/cm/m. STL/OBJ não
+                declaram; GLB segue metros, confira. Sem certeza, deixe
+                Desconhecida: a tela avisa em vez de fingir medida, e dá para
+                corrigir depois sem reenviar.
+              </p>
+              <p>
+                GLB/GLTF é otimizado no navegador (meta abaixo de 45 MB, teto de
+                50 MB): prévia leve aqui, completo no Drive pelo link, e o
+                download baixa dele. STL/OBJ têm prévia imediata.
+                {mode === 'demo'
+                  ? ' Demo: upload só nesta sessão.'
+                  : ' Arquivo em armazenamento privado; download por URL assinada.'}
+              </p>
+              <ol className="list-decimal space-y-1.5 pl-5">
+                <li><strong>GLB</strong> preferido: arquivo único, preserva nomes de peças/grupos. GLTF com externos pode não abrir.</li>
+                <li>Nomeie peças/grupos com o subsistema: “Estrutura – gaiola”, “Powertrain – motor”, “Freios – pinça”. Sem nome reconhecível, entra completo.</li>
+                <li><strong>STL</strong>: malha única, separa só pelo nome do arquivo. <strong>OBJ</strong>: separa com grupos exportados.</li>
+                <li><strong>STEP/STP</strong>: arquivo de engenharia para arquivar/baixar; prévia pede GLB/STL/OBJ ao lado.</li>
+              </ol>
+            </div>
+          </details>
         </SectionBlock>
 
         <SectionBlock
           title="Versões"
-          subtitle="Histórico de envios, com download e unidade declarada de cada um."
         >
           {versions.length === 0 ? (
             <CompactEmpty
-              title="Nenhuma versão enviada ainda"
-              hint="A pré-visualização é o modelo demo procedural [DEMO]; a primeira versão real enviada vira o modelo atual e as seguintes entram aqui como histórico."
+              title="Nenhuma versão ainda."
+              hint="A primeira versão real vira o modelo atual."
             />
           ) : (
             <ul className="space-y-2">
@@ -1227,7 +1176,7 @@ export function ModeloCadModule() {
                       </strong>
                       {version.isCurrent && <Pill tone="green">atual</Pill>}
                       {version.kind === 'demo' && <Pill tone="yellow">[DEMO]</Pill>}
-                      {kind === 'storage-only' && <Pill>sem preview</Pill>}
+                      {kind === 'storage-only' && <Pill>sem prévia</Pill>}
                     </div>
                     <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                       {version.format.toUpperCase()}
@@ -1245,7 +1194,7 @@ export function ModeloCadModule() {
                     </p>
                     {canManage && version.kind === 'upload' && (
                       <label className="mt-2 flex items-center gap-2 text-xs">
-                        <span className="font-semibold">Unidade declarada</span>
+                        <span className="font-semibold">Unidade</span>
                         <select className={inputCls} value={version.unit}
                           aria-label={`Unidade declarada de ${version.name}`}
                           onChange={(event) => void saveUnit(
@@ -1267,7 +1216,7 @@ export function ModeloCadModule() {
                           onClick={() => previewVersionById(
                             version.id === currentVersion.id ? null : version.id,
                           )}>
-                          <Eye size={14} /> Pré-visualizar
+                          <Eye size={14} /> Prévia
                         </button>
                       )}
                       {!version.isCurrent && canManage && (
@@ -1283,10 +1232,8 @@ export function ModeloCadModule() {
             </ul>
           )}
           <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
-            Trocar o modelo atual exige a permissão de gerenciar engenharia
-            {mode === 'supabase'
-              ? ' e é transacional no banco (RPC da migration 0008): nunca ficam dois “atuais”.'
-              : ' (no demo local, vale só nesta sessão).'}
+            Trocar o atual exige gerenciar engenharia
+            {mode === 'supabase' ? '; nunca ficam dois atuais.' : ' (demo: só nesta sessão).'}
           </p>
         </SectionBlock>
       </div>

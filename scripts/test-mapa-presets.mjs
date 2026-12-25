@@ -108,7 +108,7 @@ check('preset próximo marco: marco certo, bloqueadores e impacto a montante', (
   assert.equal(graph.nextMilestoneNode(baseGraph)?.entityId, 'marco1');
   const semMarco = graph.applyGraphPreset('bloqueia-proximo-marco',
     graph.getGraph(emptyData({ tasks: [task({ id: 'x' })] }), { has: admin, now }), { now });
-  assert.match(semMarco.explanation, /Nenhum marco aberto com prazo/);
+  assert.match(semMarco.explanation, /Sem marco aberto com prazo/);
 });
 
 check('preset caminho crítico do protótipo + crítico sem responsável', () => {

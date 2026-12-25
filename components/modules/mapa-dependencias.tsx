@@ -220,6 +220,12 @@ export function MapaDependenciasModule() {
     if (mascotOff) return;
     try {
       if (localStorage.getItem('calangoverso-mapa-mascote-off') === '1') return;
+      const seen = JSON.parse(
+        localStorage.getItem('calangoverso-mapa-mascote-vistos') ?? '[]',
+      ) as string[];
+      if (seen.includes(event)) return;
+      localStorage.setItem(
+        'calangoverso-mapa-mascote-vistos', JSON.stringify([...seen, event]));
     } catch { /* sem localStorage: mostra */ }
     setMascot({ event, text: mascotTip(event, context) });
   }, [mascotOff]);
@@ -274,7 +280,7 @@ export function MapaDependenciasModule() {
       const focus = resolveNodeId(state.focusId);
       if (focus) setFocusId(focus);
       else if (state.focusId) {
-        toast('Entidade do link não encontrada ou sem permissão de leitura no mapa.', 'erro');
+        toast('Entidade do link não encontrada ou sem permissão.', 'erro');
       }
       if (state.focusDepth) setFocusDepth(state.focusDepth);
       if (state.focusDirection) setFocusDirection(state.focusDirection);
@@ -288,7 +294,7 @@ export function MapaDependenciasModule() {
       if (state.expandedClusters) setExpandedClusters(new Set(state.expandedClusters));
       if (state.membersGrouped === false) setMembersGrouped(false);
       if (state.showAll) setShowAll(true);
-      setEntryNote('Estado restaurado do link compartilhado (visão/filtros/foco/seleção/zoom).');
+      setEntryNote('Estado do link restaurado.');
       return;
     }
     const entry = initialGraphEntry(fullGraph);
@@ -511,12 +517,12 @@ export function MapaDependenciasModule() {
   const selectNode = useCallback((node: GraphNode, additive = false) => {
     if (node.clusterKey) {
       setExpandedClusters((prev) => new Set([...prev, node.clusterKey as string]));
-      toast(`Cluster "${node.label}" expandido: ${node.clusterCount ?? 0} itens visíveis.`);
+      toast(`"${node.label}" expandido: ${node.clusterCount ?? 0} itens.`);
       return;
     }
     if (node.memberGroupKey) {
       setMembersGrouped(false);
-      toast('Membros expandidos individualmente (reagrupe no menu ⋯).');
+      toast('Membros expandidos.');
       return;
     }
     setSelectedEdgeId(null);
@@ -755,7 +761,7 @@ export function MapaDependenciasModule() {
     const next = { ...positions, ...fresh };
     setPositions(next);
     pushHistory(next, pinnedIds);
-    toast('Layout automático aplicado (nós fixados não se moveram).');
+    toast('Layout aplicado. Fixados ficam.');
   };
 
   const togglePin = (nodeId: string) => {
@@ -775,7 +781,7 @@ export function MapaDependenciasModule() {
       for (const id of ids) next.delete(id);
       return next;
     });
-    toast(`${ids.length} vizinho(s) expandido(s).`);
+    toast(`${ids.length} ${ids.length === 1 ? 'vizinho expandido' : 'vizinhos expandidos'}.`);
   };
 
   const collapseNeighbors = (nodeId: string) => {
@@ -788,7 +794,7 @@ export function MapaDependenciasModule() {
       for (const id of ids) next.delete(id);
       return next;
     });
-    toast('Vizinhos recolhidos (limpar filtros/expansão traz de volta).');
+    toast('Vizinhos recolhidos.');
   };
 
   const toggleFullscreen = async () => {
@@ -856,7 +862,7 @@ export function MapaDependenciasModule() {
 
     if (wantsTemporal || relationForm.mode === 'temporal') {
       if (!has('tasks.manage')) {
-        toast('Dependência temporal exige permissão de gestão de tarefas (tasks.manage).', 'erro');
+        toast('Sem permissão para dependência temporal.', 'erro');
         return;
       }
       const error = validateTemporalDependency({
@@ -899,7 +905,7 @@ export function MapaDependenciasModule() {
     }
 
     if (!canManageRelation(has, source.type, target.type)) {
-      toast('Criar/editar relação manual exige gestão de pelo menos uma das áreas envolvidas.', 'erro');
+      toast('Sem permissão para relação manual.', 'erro');
       return;
     }
     if (relationForm.mode === 'criar') {
@@ -919,7 +925,7 @@ export function MapaDependenciasModule() {
         created_by: currentUser?.id,
       });
       if (!ok) return;
-      toast('Relação manual criada e registrada.');
+      toast('Relação criada.');
       showMascot('GRAPH_RELATION_CREATED');
     } else if (relationForm.manualId) {
       const graphWithoutSelf: Graph = {
@@ -954,7 +960,7 @@ export function MapaDependenciasModule() {
       return;
     }
     if (!canManageRelation(has, source.type, target.type)) {
-      toast('Criar relação manual exige gestão de pelo menos uma das áreas envolvidas.', 'erro');
+      toast('Sem permissão para relação manual.', 'erro');
       return;
     }
     const error = validateManualRelation(fullGraph, { sourceId, targetId, type });
@@ -969,7 +975,7 @@ export function MapaDependenciasModule() {
       relation_type: type, notes: null, created_by: currentUser?.id,
     });
     if (!ok) return;
-    toast(`Relação ${type} criada e registrada.`);
+    toast(`Relação ${type} criada.`);
     showMascot('GRAPH_RELATION_CREATED');
   };
 
@@ -980,7 +986,7 @@ export function MapaDependenciasModule() {
         deleted_at: new Date().toISOString(),
         deleted_by: currentUser?.id ?? null,
       });
-      if (ok) toast('Relação manual excluída (exclusão registrada).');
+      if (ok) toast('Relação excluída.');
     } else if (edge.origin === 'temporal') {
       const source = fullById.get(edge.source);
       const target = fullById.get(edge.target);
@@ -994,7 +1000,7 @@ export function MapaDependenciasModule() {
           depends_on_ids: successor.depends_on_ids.filter((id) => id !== source.entityId),
         });
       }
-      toast('Dependência temporal removida (metadados e depends_on_ids).');
+      toast('Dependência removida.');
     }
     setConfirmDeleteRelation(null);
     setSelectedEdgeId(null);
@@ -1003,7 +1009,7 @@ export function MapaDependenciasModule() {
   // ---- impacto, what if, exportação, visualizações salvas -------------------
   const runImpact = (originId?: string) => {
     const id = originId ?? selectedNode?.id;
-    if (!id) { toast('Selecione um nó para analisar o impacto.', 'erro'); return; }
+    if (!id) { toast('Selecione um nó.', 'erro'); return; }
     const result = impactAnalysis(fullGraph, id, {
       direction: impactDirection, algorithm: impactAlgorithm,
     });
@@ -1021,7 +1027,7 @@ export function MapaDependenciasModule() {
     } else if (simKind === 'remocao_tarefa') {
       const taskId = fullById.get(simNodeId)?.entityId
         ?? (selectedNode && isTaskNode(selectedNode.id) ? selectedNode.entityId : '');
-      if (!taskId) { toast('Escolha a tarefa a remover na simulação.', 'erro'); return; }
+      if (!taskId) { toast('Escolha a tarefa.', 'erro'); return; }
       scenario = { kind: 'remocao_tarefa', taskId };
     } else {
       if (!simPredId || !simSuccId) {
@@ -1053,7 +1059,7 @@ export function MapaDependenciasModule() {
         affected: simulation.affected.map((a) => a.node.id),
       }),
     });
-    if (ok) toast('Simulação salva (isolada; nada foi aplicado ao cadastro).');
+    if (ok) toast('Simulação salva. Nada aplicado.');
   };
 
   const applyPreset = (preset: GraphPresetId) => {
@@ -1120,7 +1126,7 @@ export function MapaDependenciasModule() {
     setPresetNote(null);
     setPresetAnswer([]);
     setShowAll(true);
-    setEntryNote('Mostrando tudo: mapa global agrupado por subsistema. Clique num cluster para expandir (a contagem mostra o que está recolhido).');
+    setEntryNote('Mapa global, agrupado por subsistema.');
     centeredFocusRef.current = null;
   };
 
@@ -1134,9 +1140,9 @@ export function MapaDependenciasModule() {
     const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
     try {
       await navigator.clipboard.writeText(url);
-      toast('Link do estado exato do mapa copiado (visão/filtros/foco/seleção/zoom).');
+      toast('Link copiado.');
     } catch {
-      toast('Não consegui copiar automaticamente. Copie a URL da barra de endereços.', 'erro');
+      toast('Não copiou. Copie a URL da barra de endereços.', 'erro');
     }
   };
 
@@ -1155,7 +1161,7 @@ export function MapaDependenciasModule() {
     if (filters.onlyIsolated) parts.push('só sem conexões');
     if (filters.onlyPendingPurchases) parts.push('só compras pendentes');
     if (filters.onlyLowStock) parts.push('só estoque no mínimo');
-    if (filters.dueWithinDays > 0) parts.push(`vence em até ${filters.dueWithinDays} dia(s)`);
+    if (filters.dueWithinDays > 0) parts.push(`vence em até ${filters.dueWithinDays} dias`);
     if (focusId) parts.push(`foco ${fullById.get(focusId)?.label ?? focusId} profundidade ${focusDepth === Infinity ? 'todos' : focusDepth}`);
     return parts.join('; ');
   };
@@ -1172,7 +1178,7 @@ export function MapaDependenciasModule() {
     downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
       'calangoverso-mapa-dependencias.svg');
     showMascot('GRAPH_EXPORTED');
-    toast(`SVG exportado com ${limitedGraph.nodes.length} nó(s) visível(is).`);
+    toast(`SVG exportado: ${limitedGraph.nodes.length} nós.`);
   };
 
   const exportPng = () => {
@@ -1204,7 +1210,7 @@ export function MapaDependenciasModule() {
     downloadBlob(new Blob([graphToCsv(limitedGraph)], { type: 'text/csv;charset=utf-8' }),
       'calangoverso-mapa-dependencias.csv');
     showMascot('GRAPH_EXPORTED');
-    toast(`CSV exportado com ${limitedGraph.edges.length} relação(ões) visível(is).`);
+    toast(`CSV exportado: ${limitedGraph.edges.length} relações.`);
   };
 
   const exportJson = () => {
@@ -1249,9 +1255,9 @@ export function MapaDependenciasModule() {
 
   const saveView = async () => {
     const name = (saveViewName ?? '').trim();
-    if (!name) { toast('Dê um nome à visualização.', 'erro'); return; }
+    if (!name) { toast('Dê um nome à visão.', 'erro'); return; }
     if (saveScope === 'equipe' && !canCreateTeamGraphView(has)) {
-      toast('Visualização da equipe exige engineering.manage.', 'erro');
+      toast('Visão da equipe exige gerenciar engenharia.', 'erro');
       return;
     }
     const config = serializeGraphView({
@@ -1268,15 +1274,15 @@ export function MapaDependenciasModule() {
     // graph_node_positions (0010) fica para posição por nó em evolução.
     setSaveViewName(null);
     toast(saveScope === 'equipe'
-      ? 'Visualização da equipe salva (quem tem engineering.view lê; só você edita/exclui).'
-      : 'Visualização pessoal salva (filtros, visão, viewport, posições e fixados).');
+      ? 'Visão da equipe salva.'
+      : 'Visão pessoal salva.');
   };
 
   const applySavedView = (viewId: string) => {
     const view = data.graph_views.find((v) => v.id === viewId);
     if (!view) return;
     const config = parseGraphView(view.config);
-    if (!config) { toast('Visualização salva inválida.', 'erro'); return; }
+    if (!config) { toast('Visão salva inválida.', 'erro'); return; }
     setFilters(config.filters);
     setSearchInput(config.filters.q);
     setViewMode(config.viewMode);
@@ -1288,7 +1294,7 @@ export function MapaDependenciasModule() {
     setFocusDepth(config.focusDepth);
     setExpandedClusters(new Set(config.expandedClusters ?? []));
     setMembersGrouped(config.membersGrouped !== false);
-    toast(`Visualização "${view.name}" aplicada${view.scope === 'equipe' ? ' (da equipe)' : ''}.`);
+    toast(`Visão "${view.name}" aplicada.`);
   };
 
   const statusOptions = useMemo(
@@ -1411,7 +1417,7 @@ export function MapaDependenciasModule() {
           <Focus size={15} /> Foco{focusId ? ' ●' : ''}
         </button>
         <button type="button" className={btnGhost} onClick={showEverything}
-          title="Mapa global agrupado por subsistema, sem recorte inicial">
+          title="Mapa global, sem recorte">
           Mostrar tudo
         </button>
         <div className="relative">
@@ -1423,21 +1429,21 @@ export function MapaDependenciasModule() {
           {menuOpen && (
             <div className="absolute right-0 top-full z-40 mt-1 max-h-[70dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
               role="menu" aria-label="Ações do mapa">
-              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Exportar recorte visível</p>
-              {menuItem('Exportar PNG', exportPng)}
-              {menuItem('Exportar SVG', exportSvg)}
-              {menuItem('Exportar CSV', exportCsv)}
-              {menuItem('Exportar JSON', exportJson)}
-              {menuItem('Exportar PDF (impressão do navegador)', exportPdfPrint)}
-              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Estado e visualizações</p>
-              {menuItem('Copiar link deste estado', () => void copyMapLink())}
-              {menuItem('Salvar visualização…', () => setSaveViewName(''))}
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Exportar</p>
+              {menuItem('PNG', exportPng)}
+              {menuItem('SVG', exportSvg)}
+              {menuItem('CSV', exportCsv)}
+              {menuItem('JSON', exportJson)}
+              {menuItem('PDF', exportPdfPrint)}
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Estado e visões</p>
+              {menuItem('Copiar link', () => void copyMapLink())}
+              {menuItem('Salvar visão', () => setSaveViewName(''))}
               {menuItem(listMode ? 'Ver canvas' : 'Lista/árvore', () => setListMode((v) => !v))}
               {menuItem(detailed ? 'Nós compactos' : 'Nós detalhados', () => setDetailed((v) => !v))}
-              {menuItem(showLabels ? 'Ocultar rótulos das relações' : 'Mostrar rótulos das relações', () => setShowLabels((v) => !v))}
+              {menuItem(`Rótulos das relações: ${showLabels ? 'ligados' : 'desligados'}`, () => setShowLabels((v) => !v))}
               {menuItem(membersGrouped ? 'Expandir membros' : 'Agrupar membros', () => setMembersGrouped((v) => !v))}
-              {menuItem('Expandir todos os clusters', () => setExpandedClusters(new Set(clustered.clusters.map((c) => c.key))))}
-              {menuItem('Recolher todos os clusters', () => setExpandedClusters(new Set()))}
+              {menuItem('Expandir agrupados', () => setExpandedClusters(new Set(clustered.clusters.map((c) => c.key))))}
+              {menuItem('Recolher agrupados', () => setExpandedClusters(new Set()))}
               <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Layout</p>
               {menuItem('Layout automático', autoLayout)}
               {menuItem('Desfazer layout (Ctrl+Z)', undoLayout, !historyRef.current.canUndo)}
@@ -1446,8 +1452,8 @@ export function MapaDependenciasModule() {
               {menuItem('Atalhos de teclado (?)', () => setShortcutsOpen(true))}
               {(myViews.length > 0 || teamViews.length > 0) && (
                 <label className="block px-2.5 py-1.5 text-sm">
-                  Visualização salva
-                  <select aria-label="Aplicar visualização salva" className={`${selectCls} mt-1 w-full`}
+                  Visão salva
+                  <select aria-label="Aplicar visão salva" className={`${selectCls} mt-1 w-full`}
                     defaultValue="" onChange={(e) => { if (e.target.value) { applySavedView(e.target.value); setMenuOpen(false); } }}>
                     <option value="">Escolher…</option>
                     {myViews.length > 0 && (
@@ -1472,9 +1478,9 @@ export function MapaDependenciasModule() {
           <HelpCircle size={15} />
         </button>
         <span className="hidden w-full px-1 text-[11px] text-neutral-600 dark:text-neutral-400 sm:block sm:w-auto" aria-live="polite">
-          {limitedGraph.nodes.length} nó(s) no canvas · {visibleGraph.nodes.length} no recorte
-          {' · '}{limitedGraph.edges.length} relação(ões)
-          {hiddenCount > 0 && ` · ${hiddenCount} recolhido(s) em clusters/membros (contagem no nó)`}
+          {limitedGraph.nodes.length} nós · {visibleGraph.nodes.length} no recorte
+          {' · '}{limitedGraph.edges.length} relações
+          {hiddenCount > 0 && ` · ${hiddenCount} recolhidos`}
         </span>
         {hasActiveGraphFilters(filters) && (
           <button type="button" className={btnGhost} onClick={() => {
@@ -1645,7 +1651,7 @@ export function MapaDependenciasModule() {
             </>
           ) : (
             <span className="text-neutral-600 dark:text-neutral-400">
-              Selecione um nó e use “Focar” (ou o menu de contexto / atalho “Ver no mapa”).
+              Selecione um nó e use “Focar”.
               {selectedNode && (
                 <button type="button" className={`${chipCls(false)} ml-2`}
                   onClick={() => {
@@ -1681,17 +1687,15 @@ export function MapaDependenciasModule() {
   return (
     <div ref={wrapRef} className="min-w-0 max-w-full overflow-x-clip bg-transparent">
       <PageHeader
-        title="Mapa de Dependências" status="parcial"
-        description="Grafo das entidades reais cadastradas (demo = [DEMO]). Clique num indicador para filtrar; Ctrl+K busca agrupada. Financeiro/pilotos não viram nós, para não vazar pelo mapa."
+        title="Mapa" status="parcial"
+        description="Entidades e relações do cadastro; financeiro e pilotos fora do mapa."
         actions={<AskCaliButton contextKind="geral" contextLabel="Mapa de Dependências"
           question="Quais são os gargalos e o caminho crítico do mapa?" specialty="dados" />}
       />
 
       {mode === 'demo' && (
         <p className="mb-3 rounded-xl border border-calango/50 bg-calango/10 px-3 py-2 text-xs">
-          Modo demonstração: dados [DEMO] locais, entrada por seleção de perfil
-          (não é login real). Permissões aqui refletem o perfil demo; com
-          Supabase, quem decide é a RLS da migration 0010.
+          Demonstração: dados [DEMO], sem login real.
         </p>
       )}
 
@@ -1703,7 +1707,7 @@ export function MapaDependenciasModule() {
         items={indicators.map((indicator) => ({
           label: indicator.label,
           value: indicator.value,
-          hint: `${indicator.hint} (clique para filtrar)`,
+          hint: indicator.hint,
           tone: indicator.value === 0
             ? 'neutral' as const
             : indicator.key === 'bloqueadas' || indicator.key === 'atrasadas'
@@ -1737,16 +1741,17 @@ export function MapaDependenciasModule() {
             width={54} height={80} className="h-16 w-auto shrink-0 object-contain" />
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-              Dica do mascote · {mascot.event}
+              Dica
             </p>
             <p className="text-sm">{mascot.text}</p>
-            <button type="button" className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400 hover:underline"
+            <button type="button" aria-label="Não mostrar dicas do mascote"
+              className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400 hover:underline"
               onClick={() => {
                 setMascotOff(true);
                 setMascot(null);
                 try { localStorage.setItem('calangoverso-mapa-mascote-off', '1'); } catch { /* ignora */ }
               }}>
-              Não mostrar dicas do mascote
+              Não mostrar
             </button>
           </div>
           <button type="button" aria-label="Fechar dica" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
@@ -1764,8 +1769,7 @@ export function MapaDependenciasModule() {
             <div className={`${cardCls} max-h-[82dvh] overflow-y-auto p-3 pt-48 sm:pt-36`}
               aria-label="Lista/árvore de entidades do mapa">
               <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-                Alternativa em lista/árvore (celular e teclado): agrupado por
-                subsistema, mesmos filtros do canvas.
+                Lista por subsistema, mesmos filtros.
               </p>
               {graphListGroups(limitedGraph, (id) =>
                 subsystemName(id)).map((group) => (
@@ -1798,8 +1802,7 @@ export function MapaDependenciasModule() {
               ))}
               {limitedGraph.nodes.length === 0 && (
                 <CompactEmpty
-                  title="Nada neste recorte"
-                  hint="Ajuste filtros/visão ou cadastre entidades nos módulos."
+                  title="Nada neste recorte."
                   action={(
                     <button type="button" className={btnGhost}
                       onClick={() => { setFilters(EMPTY_GRAPH_FILTERS); setSearchInput(''); }}>
@@ -1913,7 +1916,7 @@ export function MapaDependenciasModule() {
                             setSelectedIds(new Set());
                             setSideTab('detalhes');
                           }}>
-                          <title>{`${visibleById.get(edge.source)?.label ?? fullById.get(edge.source)?.label} → ${visibleById.get(edge.target)?.label ?? fullById.get(edge.target)?.label}: ${edge.label}${edge.origin === 'derivada' ? ' (derivada do cadastro, não editável)' : edge.origin === 'manual' ? ' (manual: clique para editar/excluir)' : ' (temporal: clique para editar/excluir)'}`}</title>
+                          <title>{`${visibleById.get(edge.source)?.label ?? fullById.get(edge.source)?.label} → ${visibleById.get(edge.target)?.label ?? fullById.get(edge.target)?.label}: ${edge.label}${edge.origin === 'derivada' ? ' (derivada do cadastro)' : edge.origin === 'manual' ? ' (manual)' : ' (temporal)'}`}</title>
                         </path>
                         <path d={curve.d} fill="none"
                           stroke={stroke}
@@ -2022,11 +2025,6 @@ export function MapaDependenciasModule() {
                               {node.subtitle}
                             </span>
                           )}
-                          {(node.clusterKey || node.memberGroupKey) && (
-                            <span className="mt-0.5 block text-[11px] font-bold text-yellow-800 dark:text-calango">
-                              {node.clusterCount} recolhido(s) (clique p/ expandir)
-                            </span>
-                          )}
                           {showDetailed && (
                             <span className="mt-1 flex flex-wrap gap-1">
                               <Pill tone={node.blocked || node.overdue ? 'red' : 'neutral'}>
@@ -2065,10 +2063,10 @@ export function MapaDependenciasModule() {
                 <div className="absolute inset-0 flex items-center justify-center p-6">
                   <div className="w-full max-w-md">
                     <CompactEmpty
-                      title="Nada neste recorte"
+                      title="Nada neste recorte."
                       hint={viewMode === 'caminho-critico'
-                        ? 'Sem caminho crítico calculável neste recorte. Confira datas e dependências FS na aba CPM.'
-                        : 'Ajuste filtros/visão ou cadastre entidades nos módulos. O mapa não inventa entidade nem relação.'}
+                        ? 'Sem caminho crítico calculável. Confira datas e FS.'
+                        : undefined}
                       action={(
                         <button type="button" className={btnGhost}
                           onClick={() => { setFilters(EMPTY_GRAPH_FILTERS); setSearchInput(''); }}>
@@ -2085,7 +2083,7 @@ export function MapaDependenciasModule() {
                 <div className="absolute bottom-3 right-3 hidden rounded-xl border border-neutral-300 bg-white/90 p-1 shadow dark:border-carbon-700 dark:bg-carbon-850/90 sm:block"
                   aria-label="Minimapa">
                   <svg width="168" height="112" className="block cursor-pointer"
-                      role="button" aria-label="Minimapa: clique para saltar para a região"
+                      role="button" aria-label="Minimapa"
                       onClick={(e) => {
                         const rectSvg = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
                         const placedNow = limitedGraph.nodes
@@ -2169,7 +2167,7 @@ export function MapaDependenciasModule() {
                     </p>
                     <p>━━ estrutural · ╌ temporal (FS/SS/FF/SF) · ┈ informativa</p>
                     <p><span className="font-bold text-red-600 dark:text-red-400">━━ ⚠</span> bloqueio ativo · <span className="font-bold text-yellow-800 dark:text-calango">anel amarelo</span> selecionado</p>
-                    <p>Tracejado no cartão = cluster/membros recolhidos (contagem no nó).</p>
+                    <p>Tracejado = agrupado recolhido.</p>
                     <p className="text-neutral-600 dark:text-neutral-400">
                       Arraste o fundo · roda/pinça = zoom · Shift+clique = vários ·
                       + do nó = conectar · botão direito = menu · duplo clique = foco.
@@ -2359,8 +2357,7 @@ export function MapaDependenciasModule() {
 
           {(sideTab === 'relacoes' || sideTab === 'historico') && !selectedNode && !selectedEdge && (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Selecione um nó no canvas (ou com Ctrl+K) para ver{' '}
-              {sideTab === 'relacoes' ? 'as relações dele' : 'o histórico dele'}.
+              Selecione um nó.
             </p>
           )}
 
@@ -2377,7 +2374,7 @@ export function MapaDependenciasModule() {
                   <dl className="mt-2 space-y-1 text-sm">
                     <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Tipo</dt><dd className="font-semibold">{selectedEdge.type} · {RELATION_LABELS[selectedEdge.type]}</dd></div>
                     <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Categoria</dt><dd>{selectedEdge.category}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Origem</dt><dd>{selectedEdge.origin === 'derivada' ? 'derivada do cadastro (FK)' : selectedEdge.origin === 'temporal' ? 'dependência temporal' : 'manual'}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Origem</dt><dd>{selectedEdge.origin === 'derivada' ? 'derivada do cadastro' : selectedEdge.origin === 'temporal' ? 'dependência temporal' : 'manual'}</dd></div>
                     {selectedEdge.temporalType && (
                       <div className="flex justify-between gap-2"><dt className="text-neutral-600 dark:text-neutral-400">Temporal</dt><dd>{TEMPORAL_LABELS[selectedEdge.temporalType]} · lag {selectedEdge.lagDays ?? 0}d</dd></div>
                     )}
@@ -2391,8 +2388,7 @@ export function MapaDependenciasModule() {
                   </dl>
                   {selectedEdge.origin === 'derivada' && (
                     <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                      Relação derivada não é editável aqui: ela nasce do cadastro
-                      (FK). Para mudar, edite o registro original.
+                      Derivada do cadastro: edite o registro original.
                     </p>
                   )}
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -2410,7 +2406,7 @@ export function MapaDependenciasModule() {
                     )}
                     {!canEditEdge(selectedEdge) && selectedEdge.origin !== 'derivada' && (
                       <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                        Sem permissão de gestão da área para editar/excluir esta relação.
+                        Sem permissão para editar esta relação.
                       </p>
                     )}
                   </div>
@@ -2421,10 +2417,6 @@ export function MapaDependenciasModule() {
                 <div className="text-sm text-neutral-600 dark:text-neutral-400">
                   <p className="font-semibold text-neutral-700 dark:text-neutral-200">
                     Selecione um nó ou uma relação.
-                  </p>
-                  <p className="mt-1">
-                    Aqui aparecem dependências diretas e indiretas, dependentes,
-                    bloqueios, documentos ligados, histórico e ações permitidas.
                   </p>
                   <button type="button" className={`${btnPrimary} mt-3`}
                     onClick={() => {
@@ -2439,8 +2431,7 @@ export function MapaDependenciasModule() {
 
               {sideTab === 'detalhes' && selectedIds.size > 1 && (
                 <p className="mb-3 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
-                  {selectedIds.size} nós selecionados (Shift+clique). Setas do
-                  teclado movem todos; clique simples volta a um só.
+                  {selectedIds.size} nós selecionados.
                 </p>
               )}
 
@@ -2468,7 +2459,9 @@ export function MapaDependenciasModule() {
                       </span>
                       <div className="min-w-0">
                         <h3 className="font-bold leading-tight">{node.label}</h3>
-                        <p className="text-xs text-neutral-600 dark:text-neutral-400">{node.subtitle}</p>
+                        {(sideTab !== 'detalhes' || node.details.length === 0) && (
+                          <p className="text-xs text-neutral-600 dark:text-neutral-400">{node.subtitle}</p>
+                        )}
                         <p className="mt-1 flex flex-wrap gap-1">
                           {node.demo && <Pill tone="yellow">[DEMO]</Pill>}
                           {node.blocked && <Pill tone="red">bloqueado</Pill>}
@@ -2524,7 +2517,7 @@ export function MapaDependenciasModule() {
                       Dependências diretas ({directDeps.length})
                     </h4>
                     {directDeps.length === 0
-                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhuma predecessora temporal.</p>
+                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem predecessora.</p>
                       : (
                         <ul className="space-y-1 text-sm">
                           {directDeps.map((dep) => (
@@ -2543,7 +2536,7 @@ export function MapaDependenciasModule() {
                       Dependentes diretos ({directDependents.length})
                     </h4>
                     {directDependents.length === 0
-                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Ninguém espera temporalmente por este nó.</p>
+                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem dependentes.</p>
                       : (
                         <ul className="space-y-1 text-sm">
                           {directDependents.map((dep) => (
@@ -2559,17 +2552,17 @@ export function MapaDependenciasModule() {
                       )}
 
                     <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-                      Impacto indireto a jusante: {indirect.indirect.length} item(ns)
-                      {' '}({indirect.entries.filter((e) => e.classification === 'confirmado').length} confirmado(s),{' '}
-                      {indirect.entries.filter((e) => e.classification === 'potencial').length} potencial(is),{' '}
-                      {indirect.unknown.length} desconhecido(s) sem prazo/responsável).
+                      Impacto indireto: {indirect.indirect.length} itens
+                      {' '}({indirect.entries.filter((e) => e.classification === 'confirmado').length} confirmados,{' '}
+                      {indirect.entries.filter((e) => e.classification === 'potencial').length} potenciais,{' '}
+                      {indirect.unknown.length} desconhecidos).
                     </p>
 
                     <h4 className="mb-1 mt-4 font-display text-lg font-bold uppercase tracking-wide">
                       Documentos ligados ({documents.length})
                     </h4>
                     {documents.length === 0
-                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum documento ligado no cadastro.</p>
+                      ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem documento ligado.</p>
                       : (
                         <ul className="space-y-1 text-sm">
                           {documents.map((doc) => (
@@ -2607,13 +2600,13 @@ export function MapaDependenciasModule() {
                       ))}
                       {nodeNeighbors.length > 14 && (
                         <li className="text-xs text-neutral-600 dark:text-neutral-400">
-                          + {nodeNeighbors.length - 14} relação(ões). Use filtros/foco para recortar.
+                          + {nodeNeighbors.length - 14} relações.
                         </li>
                       )}
                     </ul>
                     {manualRelations.length > 0 && (
                       <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                        {manualRelations.length} relação(ões) manual(is). Clique no tipo para editar/excluir se tiver gestão da área.
+                        {manualRelations.length} {manualRelations.length === 1 ? 'relação manual' : 'relações manuais'}.
                       </p>
                     )}
 
@@ -2634,8 +2627,8 @@ export function MapaDependenciasModule() {
                     ) : (
                       <p className="text-sm text-neutral-600 dark:text-neutral-400">
                         {node.createdAt
-                          ? `Cadastrado em ${new Date(node.createdAt).toLocaleDateString('pt-BR')}. Histórico detalhado existe para tarefas (task_history); relações manuais ficam auditadas no banco.`
-                          : 'Sem histórico cadastrado para esta entidade.'}
+                          ? `Cadastrado em ${new Date(node.createdAt).toLocaleDateString('pt-BR')}.`
+                          : 'Sem histórico.'}
                       </p>
                     )}
                     </>)}
@@ -2652,7 +2645,7 @@ export function MapaDependenciasModule() {
       <section className={`${cardCls} mt-3 p-3`} aria-label="Análises do Mapa de Dependências">
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-            Perguntas prontas
+            Presets
           </span>
           {GRAPH_PRESETS.map((preset) => (
             <button key={preset.id} type="button" className={chipCls(false)}
@@ -2668,19 +2661,16 @@ export function MapaDependenciasModule() {
             <ul className="space-y-1 text-sm">
               {presetAnswer.map((line, i) => <li key={`${i}-${line}`}>• {line}</li>)}
             </ul>
-            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-              Resposta derivada só do cadastro visível para você.
-            </p>
           </div>
         )}
         {filters.entityTypes.includes('membro') && loadRanking.length > 0 && (
           <div className="mb-3 rounded-xl border border-calango/50 bg-calango/10 p-3">
             <h3 className="font-display text-lg font-bold uppercase tracking-wide">
-              Carga derivada por membro
+              Carga por membro
             </h3>
-            <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-              Derivada do cadastro: tarefas abertas sob responsabilidade
-              (+ peso para bloqueadas/atrasadas). Não é avaliação de desempenho.
+            <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400"
+              title="Tarefas abertas, com peso para bloqueadas e atrasadas.">
+              Não é avaliação de desempenho.
             </p>
             <ol className="grid gap-1 text-sm sm:grid-cols-2 xl:grid-cols-4">
               {loadRanking.slice(0, 8).map((item) => (
@@ -2690,7 +2680,7 @@ export function MapaDependenciasModule() {
                     {item.node.label}
                   </button>{' '}
                   <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                    {item.openTasks} aberta(s) · {item.blockedTasks} bloqueada(s) · {item.overdueTasks} atrasada(s) · carga {item.score}
+                    {item.openTasks} abertas · {item.blockedTasks} bloqueadas · {item.overdueTasks} atrasadas · carga {item.score}
                   </span>
                 </li>
               ))}
@@ -2714,13 +2704,15 @@ export function MapaDependenciasModule() {
               <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
                 <Gauge size={18} /> Radar de Gargalos
               </h3>
-              <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-                Heurístico (não é previsão nem IA): pontua dependentes travados,
-                atraso, estoque no mínimo, compra pendente, sobrecarga e marco
-                liberador, a partir do cadastro atual. Clique para centrar.
+              <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
+                Heurístico, não é previsão.
               </p>
+              <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
+                <summary className="min-h-10 cursor-pointer font-bold">Como pontua</summary>
+                <p>Dependentes travados, atraso, estoque no mínimo, compra pendente, sobrecarga e marco liberador, do cadastro atual.</p>
+              </details>
               {bottlenecks.length === 0
-                ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum gargalo acima do limiar neste cadastro.</p>
+                ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem gargalo acima do limiar.</p>
                 : (
                   <ul className="space-y-2">
                     {bottlenecks.map((item) => (
@@ -2743,7 +2735,7 @@ export function MapaDependenciasModule() {
                             {item.reasons.join(' · ')}
                           </span>
                           <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                            {item.affectedCount} afetado(s) a jusante
+                            {item.affectedCount} afetados a jusante
                             {item.dueAt ? ` · prazo ${new Date(item.dueAt).toLocaleDateString('pt-BR')}` : ''}
                             {item.assigneeIds.length
                               ? ` · ${item.assigneeIds.map(memberLabel).join(', ')}`
@@ -2762,13 +2754,15 @@ export function MapaDependenciasModule() {
               <h3 className="flex items-center gap-2 font-display text-xl font-bold uppercase tracking-wide">
                 <Route size={18} /> Análise de Impacto
               </h3>
-              <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-                BFS/DFS respeitando direção e significado das relações.
-                Confirmado = existe caminho estrutural/temporal; potencial =
-                só por relação informativa; desconhecido = afetado sem prazo
-                nem responsável. Profundidade é sempre o menor caminho
-                (DFS muda o caminho destacado, não direto × indireto).
-              </p>
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold" title="Caminho estrutural ou temporal">Confirmado</span>
+                <span className="rounded-full bg-yellow-500/15 px-2 py-0.5 text-[11px] font-bold" title="Só relação informativa">Potencial</span>
+                <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-bold" title="Sem prazo nem responsável">Desconhecido</span>
+              </div>
+              <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
+                <summary className="min-h-10 cursor-pointer font-bold">Método</summary>
+                <p>BFS/DFS pela direção das relações. Profundidade é o menor caminho; DFS muda o caminho destacado, não direto e indireto.</p>
+              </details>
               <div className="space-y-2 text-sm">
                 <label className="block">Origem
                   <select aria-label="Origem do impacto" className={`${selectCls} mt-1 w-full`}
@@ -2790,7 +2784,7 @@ export function MapaDependenciasModule() {
                     <button key={dir} type="button" className={chipCls(impactDirection === dir)}
                       aria-pressed={impactDirection === dir}
                       onClick={() => setImpactDirection(dir)}>
-                      {dir === 'downstream' ? 'A jusante (afetados)' : dir === 'upstream' ? 'A montante (depende de)' : 'Ambos'}
+                      {dir === 'downstream' ? 'A jusante' : dir === 'upstream' ? 'A montante' : 'Ambos'}
                     </button>
                   ))}
                   {(['bfs', 'dfs'] as const).map((algo) => (
@@ -2810,7 +2804,7 @@ export function MapaDependenciasModule() {
                 <div className="mt-4 space-y-3 text-sm">
                   <p>
                     Origem: <strong>{impact.origin.label}</strong> ·{' '}
-                    {impact.direct.length} direto(s), {impact.indirect.length} indireto(s)
+                    {impact.direct.length} diretos, {impact.indirect.length} indiretos
                   </p>
                   <dl className="space-y-1">
                     <div className="flex justify-between gap-2">
@@ -2852,7 +2846,7 @@ export function MapaDependenciasModule() {
                           </li>
                         ))}
                         {impact[group].length > 30 && (
-                          <li className="text-xs text-neutral-600 dark:text-neutral-400">+ {impact[group].length - 30} item(ns)…</li>
+                          <li className="text-xs text-neutral-600 dark:text-neutral-400">+ {impact[group].length - 30} itens…</li>
                         )}
                         {impact[group].length === 0 && (
                           <li className="text-neutral-600 dark:text-neutral-400">Nenhum.</li>
@@ -2861,7 +2855,7 @@ export function MapaDependenciasModule() {
                     </div>
                   ))}
                   <button type="button" className={btnGhost} onClick={() => setImpact(null)}>
-                    Limpar destaque do impacto
+                    Limpar impacto
                   </button>
                 </div>
               )}
@@ -2871,21 +2865,22 @@ export function MapaDependenciasModule() {
           {bottomTab === 'whatif' && (
             <div>
               <h3 className="font-display text-xl font-bold uppercase tracking-wide">What If?</h3>
-              <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-                Simulação isolada: atraso, compra atrasada, remoção de tarefa ou
-                dependência nova: atual × simulado, sem tocar o dado oficial.
-                Nada é aplicado sem confirmação explícita e permissão (aplicar
-                continua sendo editar o cadastro nos módulos).
+              <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
+                Simulação isolada. Nada é aplicado ao cadastro.
               </p>
+              <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
+                <summary className="min-h-10 cursor-pointer font-bold">Cenários</summary>
+                <p>Atraso, compra atrasada, remoção ou dependência nova: atual e simulado. Aplicar é editar o cadastro nos módulos.</p>
+              </details>
               <div className="space-y-2 text-sm">
                 <label className="block">Cenário
                   <select aria-label="Cenário What If" className={`${selectCls} mt-1 w-full`}
                     value={simKind}
                     onChange={(e) => setSimKind(e.target.value as SimulationScenario['kind'])}>
-                    <option value="atraso">Atraso de tarefa/marco/entidade (dias)</option>
-                    <option value="compra_atrasada">Compra atrasada (dias)</option>
+                    <option value="atraso">Atraso (dias)</option>
+                    <option value="compra_atrasada">Compra atrasada</option>
                     <option value="remocao_tarefa">Remoção de tarefa</option>
-                    <option value="nova_dependencia">Dependência nova entre tarefas</option>
+                    <option value="nova_dependencia">Dependência nova</option>
                   </select>
                 </label>
                 {(simKind === 'atraso' || simKind === 'compra_atrasada' || simKind === 'remocao_tarefa') && (
@@ -2959,15 +2954,15 @@ export function MapaDependenciasModule() {
                   <dl className="space-y-1">
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Duração CPM atual</dt>
-                      <dd className="font-bold">{simulation.durationBefore === null ? 'não calculável' : `${simulation.durationBefore} dia(s)`}</dd>
+                      <dd className="font-bold">{simulation.durationBefore === null ? 'não calculável' : `${simulation.durationBefore} ${simulation.durationBefore === 1 ? 'dia' : 'dias'}`}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Duração simulada</dt>
-                      <dd className="font-bold">{simulation.durationAfter === null ? 'estimativa sem CPM' : `${simulation.durationAfter} dia(s)`}</dd>
+                      <dd className="font-bold">{simulation.durationAfter === null ? 'estimativa sem CPM' : `${simulation.durationAfter} ${simulation.durationAfter === 1 ? 'dia' : 'dias'}`}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Diferença</dt>
-                      <dd className="font-bold">{simulation.deltaDays === null ? '–' : `${simulation.deltaDays > 0 ? '+' : ''}${simulation.deltaDays} dia(s)`}</dd>
+                      <dd className="font-bold">{simulation.deltaDays === null ? '–' : `${simulation.deltaDays > 0 ? '+' : ''}${simulation.deltaDays} ${Math.abs(simulation.deltaDays) === 1 ? 'dia' : 'dias'}`}</dd>
                     </div>
                   </dl>
                   <h4 className="font-display text-lg font-bold uppercase tracking-wide">
@@ -2986,19 +2981,19 @@ export function MapaDependenciasModule() {
                         <span className="text-xs text-neutral-600 dark:text-neutral-400">
                           {item.shiftDays === null
                             ? 'deslocamento não estimável'
-                            : `desloca +${item.shiftDays} dia(s)`}
+                            : `desloca +${item.shiftDays} ${item.shiftDays === 1 ? 'dia' : 'dias'}`}
                         </span>
                       </li>
                     ))}
                     {simulation.affected.length === 0 && (
-                      <li className="text-neutral-600 dark:text-neutral-400">Nenhum afetado a jusante neste cadastro.</li>
+                      <li className="text-neutral-600 dark:text-neutral-400">Sem afetados a jusante.</li>
                     )}
                   </ul>
                   <ul className="space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
                     {simulation.notes.map((note) => <li key={note}>• {note}</li>)}
                   </ul>
                   <button type="button" className={btnGhost} onClick={saveSimulation}>
-                    <Save size={14} /> Salvar simulação (isolada)
+                    <Save size={14} /> Salvar simulação
                   </button>
                 </div>
               )}
@@ -3034,19 +3029,26 @@ export function MapaDependenciasModule() {
               <h3 className="font-display text-xl font-bold uppercase tracking-wide">
                 Caminho crítico (CPM)
               </h3>
-              <ul className="mb-3 space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
-                {cpm.notes.map((note) => <li key={note}>• {note}</li>)}
-              </ul>
+              <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
+                {cpm.notes[0]}
+              </p>
+              {cpm.notes.length > 1 && (
+                <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
+                  <summary className="min-h-10 cursor-pointer font-bold">O que ficou fora</summary>
+                  <ul className="space-y-1">
+                    {cpm.notes.slice(1).map((note) => <li key={note}>• {note}</li>)}
+                  </ul>
+                </details>
+              )}
               {!cpm.ok ? (
                 <p className="rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
-                  CPM não calculável com o cadastro atual, sem inventar duração.
-                  Cadastre início e prazo nas tarefas e dependências FS.
+                  CPM não calculável, sem inventar duração. Cadastre início, prazo e FS.
                 </p>
               ) : (
                 <>
                   <p className="text-sm">
-                    Duração estimada: <strong>{cpm.durationDays} dia(s)</strong> ·{' '}
-                    {cpm.entries.filter((e) => e.critical).length} tarefa(s)/marco(s) crítico(s)
+                    Duração estimada: <strong>{cpm.durationDays} {cpm.durationDays === 1 ? 'dia' : 'dias'}</strong> ·{' '}
+                    {cpm.entries.filter((e) => e.critical).length} críticos
                   </p>
                   {cpm.pathIds.length > 0 && (
                     <p className="mt-2 text-sm">
@@ -3128,7 +3130,7 @@ export function MapaDependenciasModule() {
           return (
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Origem (predecessora, se temporal)">
+                <Field label="Origem">
                   <select className={inputCls} value={relationForm.sourceId}
                     disabled={relationForm.mode !== 'criar'}
                     onChange={(e) => setRelationForm({ ...relationForm, sourceId: e.target.value })}>
@@ -3139,7 +3141,7 @@ export function MapaDependenciasModule() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Destino (sucessora, se temporal)">
+                <Field label="Destino">
                   <select className={inputCls} value={relationForm.targetId}
                     disabled={relationForm.mode !== 'criar'}
                     onChange={(e) => setRelationForm({ ...relationForm, targetId: e.target.value })}>
@@ -3165,10 +3167,7 @@ export function MapaDependenciasModule() {
               {temporal ? (
                 <>
                   <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-xs">
-                    Dependência temporal entre tarefas: grava tipo/lag/justificativa
-                    em task_dependencies e sincroniza depends_on_ids (fonte da
-                    verdade da membresia) sem duplicar aresta. Ciclo temporal é
-                    recusado aqui e no banco.
+                    Dependência temporal entre tarefas. Ciclo é recusado.
                   </p>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Field label="Tipo temporal">
@@ -3182,7 +3181,7 @@ export function MapaDependenciasModule() {
                         ))}
                       </select>
                     </Field>
-                    <Field label="Lag (dias, pode ser negativo)">
+                    <Field label="Lag (dias)">
                       <input type="number" className={inputCls} value={relationForm.lagDays}
                         onChange={(e) => setRelationForm({ ...relationForm, lagDays: e.target.value })} />
                     </Field>
@@ -3214,8 +3213,8 @@ export function MapaDependenciasModule() {
               {!permitted && (
                 <p className="rounded-lg border border-red-400 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
                   Sem permissão: {temporal
-                    ? 'dependência temporal exige tasks.manage.'
-                    : 'relação manual exige gestão de pelo menos uma das áreas envolvidas.'}
+                    ? 'dependência temporal exige gerenciar tarefas.'
+                    : 'relação manual exige gestão de uma das áreas.'}
                 </p>
               )}
               <div className="flex justify-end gap-2 pt-1">
@@ -3237,8 +3236,8 @@ export function MapaDependenciasModule() {
         title="Excluir relação?">
         <p className="text-sm text-neutral-600 dark:text-neutral-300">
           {confirmDeleteRelation?.origin === 'temporal'
-            ? 'A dependência temporal sai de task_dependencies e de depends_on_ids. A sucessora deixa de esperar pela predecessora.'
-            : 'A relação manual é excluída logicamente e a exclusão fica registrada (quem/quando + auditoria).'}
+            ? 'A sucessora deixa de esperar pela predecessora.'
+            : 'A exclusão fica registrada em auditoria.'}
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost}
@@ -3254,28 +3253,25 @@ export function MapaDependenciasModule() {
       </Modal>
 
       <Modal open={saveViewName !== null} onClose={() => setSaveViewName(null)}
-        title="Salvar visualização">
+        title="Salvar visão">
         <div className="space-y-3">
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            Salva filtros, visão, viewport, posições, fixados, clusters
-            expandidos e agrupamento de membros (graph_views, migration 0011).
-            Pessoal: só você vê. Equipe: quem tem engineering.view lê, só você
-            edita/exclui, mas criar exige engineering.manage. Nó restrito não
-            vaza pela visualização: o grafo é filtrado por permissão ao aplicar.
+            Salva filtros, visão e posições. Pessoal: só você. Equipe: a equipe
+            lê, só você edita. Restrito não vaza: permissão vale ao aplicar.
           </p>
-          <div className="flex gap-1.5" role="group" aria-label="Escopo da visualização">
+          <div className="flex gap-1.5" role="group" aria-label="Escopo da visão">
             {(['pessoal', 'equipe'] as GraphViewScope[]).map((scope) => (
               <button key={scope} type="button" aria-pressed={saveScope === scope}
                 className={chipCls(saveScope === scope)}
                 disabled={scope === 'equipe' && !canCreateTeamGraphView(has)}
                 title={scope === 'equipe' && !canCreateTeamGraphView(has)
-                  ? 'Exige engineering.manage' : undefined}
+                  ? 'Sem permissão' : undefined}
                 onClick={() => setSaveScope(scope)}>
-                {scope === 'pessoal' ? 'Pessoal (só eu)' : 'Da equipe'}
+                {scope === 'pessoal' ? 'Pessoal' : 'Da equipe'}
               </button>
             ))}
           </div>
-          <Field label="Nome da visualização">
+          <Field label="Nome">
             <input className={inputCls} value={saveViewName ?? ''}
               placeholder="Ex.: Bloqueios do chassi"
               onChange={(e) => setSaveViewName(e.target.value)} />
@@ -3283,7 +3279,7 @@ export function MapaDependenciasModule() {
           {(myViews.length > 0 || teamViews.length > 0) && (
             <div>
               <p className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                Salvas (pessoais e da equipe)
+                Visões salvas
               </p>
               <ul className="space-y-1 text-sm">
                 {[...myViews, ...teamViews].map((view) => (
@@ -3296,11 +3292,11 @@ export function MapaDependenciasModule() {
                       </Pill>
                     </button>
                     {canEditGraphView(view, currentUser?.id) && (
-                      <button type="button" aria-label={`Excluir visualização ${view.name}`}
+                      <button type="button" aria-label={`Excluir visão ${view.name}`}
                         className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
                         onClick={async () => {
                           if (await removeRecord('graph_views', view.id)) {
-                            toast('Visualização excluída.');
+                            toast('Visão excluída.');
                           }
                         }}>
                         <Trash2 size={13} />
@@ -3328,7 +3324,7 @@ export function MapaDependenciasModule() {
         <div className="space-y-2">
           <input autoFocus value={paletteQuery}
             onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIndex(0); }}
-            placeholder="Nome, tipo, status… (só o que você pode ver)"
+            placeholder="Nome, tipo, status…"
             aria-label="Buscar entidade agrupada por tipo"
             className={inputCls}
             onKeyDown={(e) => {
@@ -3349,12 +3345,12 @@ export function MapaDependenciasModule() {
               }
             }} />
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            ↑↓ navega · Enter seleciona e centra · Esc fecha. Agrupado por tipo.
+            ↑↓ navega · Enter seleciona · Esc fecha.
           </p>
           <div className="max-h-[50dvh] overflow-y-auto">
             {paletteQuery.trim() && paletteGroups.length === 0 && (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Nada encontrado neste cadastro/permissão.
+                Nada encontrado.
               </p>
             )}
             {paletteGroups.map((group) => (
@@ -3398,7 +3394,7 @@ export function MapaDependenciasModule() {
             ['Ctrl+K / Cmd+K', 'Busca agrupada por tipo (↑↓ + Enter)'],
             ['?', 'Esta lista de atalhos'],
             ['Alt+← / Alt+→', 'Voltar/avançar entre nós selecionados'],
-            ['Setas (canvas focado)', 'Movem o(s) nó(s) selecionado(s); Shift = passo maior'],
+            ['Setas (canvas focado)', 'Movem os nós selecionados; Shift = passo maior'],
             ['+ / − (canvas focado)', 'Zoom in/out'],
             ['0 (canvas focado)', 'Ajustar o mapa à tela'],
             ['Esc (canvas focado)', 'Limpa seleção e fecha menu de contexto'],

@@ -116,7 +116,7 @@ export const CAD_SUBSYSTEM_BY_SLUG: Record<CadSubsystemSlug, CadSubsystem> =
 /** Grupo das peças sem subsistema reconhecível ("modelo completo"). */
 export const CAD_UNGROUPED = 'completo' as const;
 export type CadGroupKey = CadSubsystemSlug | typeof CAD_UNGROUPED;
-export const CAD_UNGROUPED_LABEL = 'Modelo completo (sem subsistema reconhecido)';
+export const CAD_UNGROUPED_LABEL = 'Sem subsistema reconhecido';
 /** Cinza neutro: amarelo é a cor da Gestão, não do "sem subsistema". */
 export const CAD_UNGROUPED_COLOR = '#A3A3A3';
 
@@ -300,11 +300,11 @@ export function formatCadDimension(value: number): string {
 export type CadUnit = 'mm' | 'cm' | 'm' | 'in' | 'desconhecida';
 
 export const CAD_UNITS: { unit: CadUnit; label: string; symbol: string }[] = [
-  { unit: 'mm', label: 'Milímetros (mm)', symbol: 'mm' },
-  { unit: 'cm', label: 'Centímetros (cm)', symbol: 'cm' },
-  { unit: 'm', label: 'Metros (m)', symbol: 'm' },
-  { unit: 'in', label: 'Polegadas (in)', symbol: 'in' },
-  { unit: 'desconhecida', label: 'Desconhecida (não declarada)', symbol: '' },
+  { unit: 'mm', label: 'mm', symbol: 'mm' },
+  { unit: 'cm', label: 'cm', symbol: 'cm' },
+  { unit: 'm', label: 'm', symbol: 'm' },
+  { unit: 'in', label: 'in', symbol: 'in' },
+  { unit: 'desconhecida', label: 'Desconhecida', symbol: '' },
 ];
 
 /** Fator para milímetros; null = unidade desconhecida, sem conversão. */
@@ -456,18 +456,14 @@ export function cadLoadProgress(
 export function cadLoadErrorMessage(error: unknown, format?: string): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
   if (/HTTP \d+/.test(raw) || /failed to fetch|network/i.test(raw)) {
-    return `Não foi possível baixar o arquivo do modelo (${raw}). `
-      + 'Confira a conexão e tente de novo; se persistir, reenvie o arquivo.';
+    return `Não baixou o modelo (${raw}). Confira a conexão e tente de novo.`;
   }
   if (/não contém malhas|sem malhas/i.test(raw)) {
-    return 'O arquivo abriu, mas não contém peças (malhas) reconhecíveis. '
-      + 'Exporte de novo do software CAD incluindo os sólidos e reenvie.';
+    return 'Sem peças reconhecíveis. Reexporte com os sólidos e reenvie.';
   }
   if (/não tem pré-visualização/i.test(raw)) return raw;
-  return `Arquivo incompatível ou corrompido${format ? ` (.${format})` : ''}: `
-    + 'o navegador não conseguiu ler o modelo. Exporte GLB (preferido), STL '
-    + 'ou OBJ do software CAD e envie essa versão; o arquivo atual continua '
-    + 'guardado para download.';
+  return `Arquivo ilegível${format ? ` (.${format})` : ''}. Exporte GLB, STL `
+    + 'ou OBJ e envie; o atual segue para download.';
 }
 
 // ---------------------------------------------------------------------------

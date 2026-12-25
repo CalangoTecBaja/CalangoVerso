@@ -48,7 +48,7 @@ export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
 };
 
 export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
-  indicadores: 'Suas atividades e os números da equipe, clicáveis.',
+  indicadores: 'Suas atividades e os números da equipe.',
   marco: 'Contagem regressiva do próximo marco ou competição cadastrado.',
   radar: 'Subsistemas, gargalos, estoque, aprovações e pendências.',
   agenda: 'Eventos, prazos, lembretes, competições e comunicados.',
@@ -624,19 +624,19 @@ export function greetingContext(input: DashboardInput): GreetingContext {
   if (has('projects.view')) {
     const overdue = mine.filter((t) => isTaskOverdue(t, now)).length;
     const blocked = mine.filter((t) => isTaskBlocked(t, data.tasks)).length;
-    if (overdue) pending.push({ label: 'tarefa(s) sua(s) em atraso', count: overdue, href: '/inicio?aba=minhas-atividades', tone: 'red' });
-    if (blocked) pending.push({ label: 'tarefa(s) sua(s) bloqueada(s)', count: blocked, href: '/inicio?aba=minhas-atividades', tone: 'yellow' });
+    if (overdue) pending.push({ label: overdue === 1 ? 'tarefa sua em atraso' : 'tarefas suas em atraso', count: overdue, href: '/inicio?aba=minhas-atividades', tone: 'red' });
+    if (blocked) pending.push({ label: blocked === 1 ? 'tarefa sua bloqueada' : 'tarefas suas bloqueadas', count: blocked, href: '/inicio?aba=minhas-atividades', tone: 'yellow' });
   }
   const lateReminders = data.reminders.filter(
     (r) => !r.is_done && r.assignee_id === user.id && time(r.due_at) < now,
   ).length;
   if (lateReminders) {
-    pending.push({ label: 'lembrete(s) seu(s) vencido(s)', count: lateReminders, href: '/inicio?aba=lembretes', tone: 'red' });
+    pending.push({ label: lateReminders === 1 ? 'lembrete seu vencido' : 'lembretes seus vencidos', count: lateReminders, href: '/inicio?aba=lembretes', tone: 'red' });
   }
   const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
   if (unread.length) {
     pending.push({
-      label: 'notificação(ões) não lida(s)', count: unread.length,
+      label: unread.length === 1 ? 'notificação não lida' : 'notificações não lidas', count: unread.length,
       href: safeInternalHref(unread[0].href) ?? '/inicio?aba=comunicados', tone: 'neutral',
     });
   }
@@ -688,7 +688,8 @@ export interface Indicator {
   id: string;
   label: string;
   value: number;
-  hint: string;
+  /** Só critério ou número novo; sem hint, o cartão mostra label e valor. */
+  hint?: string;
   href: string;
   tone: 'neutral' | 'red' | 'yellow' | 'green';
 }
@@ -723,12 +724,12 @@ export function indicators(input: DashboardInput): IndicatorGroups {
       },
       {
         id: 'andamento', label: 'Em andamento', value: inProgress.length,
-        hint: inReview ? `suas · ${inReview} em revisão` : 'suas, em execução',
+        hint: inReview ? `suas · ${inReview} em revisão` : 'suas',
         href: '/inicio?aba=minhas-atividades', tone: 'neutral',
       },
       {
         id: 'atrasadas', label: 'Atrasadas', value: overdue.length,
-        hint: 'suas, prazo vencido', href: '/inicio?aba=minhas-atividades',
+        hint: 'suas', href: '/inicio?aba=minhas-atividades',
         tone: overdue.length ? 'red' : 'green',
       },
       {
@@ -752,17 +753,17 @@ export function indicators(input: DashboardInput): IndicatorGroups {
     institutional.push(
       {
         id: 'equipe-abertas', label: 'Abertas da equipe', value: open.length,
-        hint: `${done}/${data.tasks.length} tarefa(s) concluída(s) no total`,
+        hint: `${done}/${data.tasks.length} ${done === 1 ? 'concluída' : 'concluídas'} no total`,
         href: '/projetos', tone: 'neutral',
       },
       {
         id: 'equipe-atrasadas', label: 'Atrasadas da equipe', value: teamOverdue,
-        hint: 'prazo vencido, ainda abertas', href: '/projetos',
+        href: '/projetos',
         tone: teamOverdue ? 'red' : 'green',
       },
       {
         id: 'equipe-bloqueadas', label: 'Bloqueadas da equipe', value: teamBlocked,
-        hint: 'aguardando dependência ou travadas', href: '/projetos',
+        href: '/projetos',
         tone: teamBlocked ? 'yellow' : 'green',
       },
     );
@@ -771,7 +772,7 @@ export function indicators(input: DashboardInput): IndicatorGroups {
   const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
   personal.push({
     id: 'notificacoes', label: 'Notificações', value: unread.length,
-    hint: unread.length ? `não lidas · última: ${unread[0].title}` : 'nenhuma não lida',
+    hint: unread.length ? `não lidas · última: ${unread[0].title}` : undefined,
     href: safeInternalHref(unread[0]?.href) ?? '/inicio?aba=comunicados',
     tone: unread.length ? 'yellow' : 'neutral',
   });
@@ -780,7 +781,7 @@ export function indicators(input: DashboardInput): IndicatorGroups {
     const active = data.members.filter((m) => m.status === 'ativo').length;
     institutional.push({
       id: 'membros', label: 'Membros ativos', value: active,
-      hint: 'no diretório da equipe', href: '/equipe?aba=membros', tone: 'neutral',
+      href: '/equipe?aba=membros', tone: 'neutral',
     });
   }
 
@@ -1092,7 +1093,7 @@ export function radar(input: DashboardInput): Radar {
   if (has('admin.access') && (input.pendingRegistrationsCount ?? 0) > 0) {
     adminItems.push({
       id: 'cadastros-pendentes',
-      title: `${input.pendingRegistrationsCount} cadastro(s) aguardando aprovação`,
+      title: `${input.pendingRegistrationsCount} ${input.pendingRegistrationsCount === 1 ? 'cadastro aguardando' : 'cadastros aguardando'} aprovação`,
       detail: 'perfil só nasce após aprovação na Administração',
       href: '/administracao?aba=administracao',
       tone: 'yellow',
@@ -1103,7 +1104,7 @@ export function radar(input: DashboardInput): Radar {
     if (requests) {
       adminItems.push({
         id: 'solicitacoes-dados',
-        title: `${requests} solicitação(ões) de dados de membro aberta(s)`,
+        title: `${requests} ${requests === 1 ? 'solicitação' : 'solicitações'} de dados de membro ${requests === 1 ? 'aberta' : 'abertas'}`,
         detail: 'atualização/correção/exclusão pedida pelo membro',
         href: '/equipe?aba=membros',
         tone: 'yellow',
@@ -1115,8 +1116,8 @@ export function radar(input: DashboardInput): Radar {
     if (waiting) {
       adminItems.push({
         id: 'candidatos-triagem',
-        title: `${waiting} candidato(s) aguardando triagem`,
-        detail: 'processos seletivos em andamento',
+        title: `${waiting} ${waiting === 1 ? 'candidato aguardando' : 'candidatos aguardando'} triagem`,
+        detail: 'seletivos em andamento',
         href: '/equipe?aba=processos-seletivos',
         tone: 'neutral',
       });
@@ -1127,7 +1128,7 @@ export function radar(input: DashboardInput): Radar {
     if (openNc.length) {
       adminItems.push({
         id: 'nao-conformidades',
-        title: `${openNc.length} não conformidade(s) aberta(s)`,
+        title: `${openNc.length} ${openNc.length === 1 ? 'não conformidade aberta' : 'não conformidades abertas'}`,
         detail: openNc.slice(0, 2).map((n) => n.title).join('; '),
         href: '/engenharia?aba=testes',
         tone: openNc.some((n) => n.severity === 'critica' || n.severity === 'alta')
@@ -1138,7 +1139,7 @@ export function radar(input: DashboardInput): Radar {
     if (pendingValidations.length) {
       adminItems.push({
         id: 'validacoes-pendentes',
-        title: `${pendingValidations.length} validação(ões) pendente(s)`,
+        title: `${pendingValidations.length} ${pendingValidations.length === 1 ? 'validação pendente' : 'validações pendentes'}`,
         detail: pendingValidations.slice(0, 2).map((v) => v.title).join('; '),
         href: '/engenharia?aba=testes',
         tone: 'neutral',
@@ -1167,7 +1168,7 @@ export function radar(input: DashboardInput): Radar {
       items: following.map((d) => ({
         id: d.id,
         title: d.title,
-        detail: `${d.kind === 'marco' ? 'Marco' : 'Competição'} · em ${calendarDaysUntil(d.at, now)} dia(s)`,
+        detail: `${d.kind === 'marco' ? 'Marco' : 'Competição'} · em ${calendarDaysUntil(d.at, now)} ${calendarDaysUntil(d.at, now) === 1 ? 'dia' : 'dias'}`,
         href: d.kind === 'marco' ? `/projetos?tarefa=${d.id}` : '/competicoes',
         tone: 'neutral',
         subsystemId: d.task?.subsystem_id,
@@ -1521,7 +1522,7 @@ export function recentActivity(input: DashboardInput, limit = 8): ActivityItem[]
       if (!article.is_published) continue;
       push({
         id: `kb-${article.id}`,
-        kind: 'Base de conhecimento',
+        kind: 'Conhecimento',
         title: article.title,
         detail: article.category,
         at: article.updated_at,

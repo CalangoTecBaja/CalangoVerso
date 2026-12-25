@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       outputPricePerMillion: cfg?.outputPricePerMillion ?? null,
       action: 'teste_conexao',
       tool: 'provedor',
-      detail: 'Teste de conexão real com o provedor respondeu.',
+      detail: 'Teste de conexão respondeu.',
     });
   } else {
     await recordCaliAudit(guard.supabase, guard.userId,

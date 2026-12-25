@@ -165,7 +165,7 @@ export function IdeiasModule() {
             Repositório de Ideias
           </h1>
           <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-            RIC da CalangoTec: submeta, adote e acompanhe ideias até a implementação.
+            Submeta, adote e acompanhe ideias.
           </p>
         </div>
         {currentUser && (
@@ -258,28 +258,24 @@ export function IdeiasModule() {
           lista) no padrão do Dashboard; botões/formulários/fluxo acima
           intactos. */}
       <IndicatorStrip
-        label="Ideias por status: clique para filtrar a lista interna"
+        label="Ideias por status"
         items={[
           {
             label: 'Ativas', value: active.length,
-            hint: 'Na lista ativa do RIC',
             onClick: () => { setTab('ativas'); setStatusFilter(''); },
           },
           {
             label: 'Em espera', value: countByStatus('em_espera'),
             tone: countByStatus('em_espera') ? 'yellow' : 'neutral',
-            hint: 'Aguardando adoção ou evolução',
             onClick: () => { setTab('ativas'); setStatusFilter('em_espera'); },
           },
           {
             label: 'Desenvolvimento', value: countByStatus('desenvolvimento'),
-            hint: 'Adotadas, em desenvolvimento',
             onClick: () => { setTab('ativas'); setStatusFilter('desenvolvimento'); },
           },
           {
             label: 'Execução', value: countByStatus('execucao'),
             tone: countByStatus('execucao') ? 'green' : 'neutral',
-            hint: 'Em execução pela equipe',
             onClick: () => { setTab('ativas'); setStatusFilter('execucao'); },
           },
           {
@@ -291,26 +287,17 @@ export function IdeiasModule() {
           {
             label: 'Implementadas', value: implemented.length,
             tone: implemented.length ? 'green' : 'neutral',
-            hint: 'Concluídas, fora da lista ativa',
             onClick: () => { setTab('implementadas'); setStatusFilter(''); },
           },
         ]}
       />
-      <SectionBlock
-        title="Lista interna do RIC"
-        subtitle="Nº sequencial, autor, status e adoção de cada ideia registrada aqui."
-      >
+      <SectionBlock title="Lista interna do RIC">
       <FilterBar
         query={query}
         onQuery={setQuery}
         placeholder="Buscar por Nº, título, autor…"
         searchLabel="Buscar ideias do RIC"
-        count={`${rows.length} ideia(s)`}
-        action={currentUser ? (
-          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
-            <Plus size={16} aria-hidden /> Nova ideia
-          </button>
-        ) : undefined}
+        count={`${rows.length} ${rows.length === 1 ? 'ideia' : 'ideias'}`}
       >
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lista do RIC">
           {([['ativas', `Ativas (${active.length})`],
@@ -342,9 +329,6 @@ export function IdeiasModule() {
       {rows.length === 0 ? (
         <CompactEmpty
           title={tab === 'implementadas' ? 'Nenhuma ideia implementada ainda' : 'Nenhuma ideia encontrada'}
-          hint={tab === 'implementadas'
-            ? 'Ideia concluída sai da lista ativa e vem para cá, como no fluxo do RIC.'
-            : 'Submeta pelo formulário acima, registre uma nova ideia ou ajuste os filtros.'}
           action={query || statusFilter || subsystemFilter ? (
             <button
               type="button" className={btnGhost}
@@ -391,7 +375,7 @@ export function IdeiasModule() {
                 </div>
                 {status === 'em_espera' && (
                   <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Em espera há {waitingDays} dia(s). Vira Velha aos 30 dias sem evoluir.
+                    Em espera há {waitingDays} {waitingDays === 1 ? 'dia' : 'dias'}. Vira Velha aos 30 dias sem evoluir.
                   </p>
                 )}
                 {status === 'velha' && idea.status === 'em_espera' && (
@@ -663,35 +647,32 @@ export function LembretesModule() {
     <div>
       <PageHeader title="Lembretes" status="completo" />
       <IndicatorStrip
-        label="Lembretes: clique para filtrar"
+        label="Lembretes"
         items={[
           {
             label: 'Pendentes', value: pending.length,
-            hint: 'Abertos, por data',
+            hint: 'Por data',
             onClick: () => { setFilter('pendentes'); setFocus(''); },
           },
           {
             label: 'Em atraso', value: overdue.length,
             tone: overdue.length ? 'red' : 'neutral',
-            hint: 'Vencidos sem fazer, derivado da data',
+            hint: 'Vencidos sem fazer',
             onClick: () => { setFilter('pendentes'); setFocus('atraso'); },
           },
           {
             label: 'Para mim', value: mine.length,
             tone: mine.length ? 'yellow' : 'neutral',
-            hint: 'Pendentes com você como responsável',
             onClick: () => { setFilter('pendentes'); setFocus('meus'); },
           },
           {
             label: 'Vencem em 7 dias', value: dueSoon.length,
             tone: dueSoon.length ? 'yellow' : 'neutral',
-            hint: 'Pendentes a partir de agora',
             onClick: () => { setFilter('pendentes'); setFocus('semana'); },
           },
           {
             label: 'Feitos', value: doneCount,
             tone: doneCount ? 'green' : 'neutral',
-            hint: 'Já marcados como feitos',
             onClick: () => { setFilter('feitos'); setFocus(''); },
           },
         ]}
@@ -701,7 +682,7 @@ export function LembretesModule() {
         onQuery={setQuery}
         placeholder="Buscar lembrete, responsável…"
         searchLabel="Buscar lembretes"
-        count={`${rows.length} lembrete(s)`}
+        count={`${rows.length} ${rows.length === 1 ? 'lembrete' : 'lembretes'}`}
         action={currentUser ? (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} aria-hidden /> Novo lembrete
@@ -735,14 +716,10 @@ export function LembretesModule() {
 
       <SectionBlock
         title={focus ? focusLabel[focus] : filter === 'feitos' ? 'Feitos' : filter === 'todos' ? 'Todos os lembretes' : 'Pendentes'}
-        subtitle="Com data e responsável; os próximos aparecem no dashboard."
       >
       {rows.length === 0 ? (
         <CompactEmpty
           title="Nenhum lembrete aqui"
-          hint={query || focus || filter !== 'pendentes'
-            ? 'Zero honesto neste recorte. Ajuste a busca ou o filtro.'
-            : 'Crie um lembrete com data e responsável para ele aparecer no dashboard.'}
           action={query || focus || filter !== 'pendentes' ? (
             <button
               type="button" className={btnGhost}
@@ -852,14 +829,14 @@ export function LembretesModule() {
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Tarefa ligada (opcional)">
+            <Field label="Tarefa ligada">
               <select className={inputCls} value={form.task_id}
                 onChange={(e) => setForm({ ...form, task_id: e.target.value })}>
                 <option value="">Nenhuma</option>
                 {data.tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
               </select>
             </Field>
-            <Field label="Competição ligada (opcional)">
+            <Field label="Competição ligada">
               <select className={inputCls} value={form.competition_id}
                 onChange={(e) => setForm({ ...form, competition_id: e.target.value })}>
                 <option value="">Nenhuma</option>
@@ -878,7 +855,6 @@ export function LembretesModule() {
         </div>
       </Modal>
       <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir lembrete?">
-        <p className="text-sm text-neutral-600 dark:text-neutral-300">Esta ação remove o lembrete.</p>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"

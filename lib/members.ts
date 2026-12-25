@@ -129,7 +129,7 @@ export const BLOOD_TYPES: { value: BloodType; label: string }[] = [
 ];
 
 export const ALLERGY_STATUSES: { value: AllergyStatus; label: string }[] = [
-  { value: 'possui', label: 'Possui alergia(s)' },
+  { value: 'possui', label: 'Possui alergias' },
   { value: 'nao_possui_conhecidas', label: 'Não possui alergias conhecidas' },
   { value: 'nao_sabe', label: 'Não sabe' },
   { value: 'prefere_nao_informar', label: 'Prefere não informar' },
@@ -626,12 +626,11 @@ export interface ImportField {
 export const IMPORT_FIELDS: ImportField[] = [
   { key: 'nome_completo', label: 'Nome completo', required: true },
   { key: 'nome_exibicao', label: 'Nome de exibição' },
-  { key: 'email_autenticacao', label: 'E-mail de autenticação', required: true, hint: 'login; único' },
+  { key: 'email_autenticacao', label: 'E-mail de login', required: true, hint: 'único' },
   { key: 'email_contato', label: 'E-mail de contato', sensitive: 'dados_pessoais' },
   { key: 'telefone', label: 'Telefone', sensitive: 'dados_pessoais', hint: '(71) 90000-0000' },
   { key: 'cpf', label: 'CPF', sensitive: 'dados_pessoais', hint: '000.000.000-00' },
   { key: 'rg', label: 'RG', sensitive: 'dados_pessoais' },
-  { key: 'data_nascimento', label: 'Data de nascimento', sensitive: 'dados_pessoais' },
   { key: 'rg_orgao', label: 'Órgão emissor do RG', sensitive: 'dados_pessoais' },
   { key: 'rg_uf', label: 'UF do RG', sensitive: 'dados_pessoais', hint: 'BA' },
   { key: 'data_nascimento', label: 'Data de nascimento', sensitive: 'dados_pessoais', hint: 'AAAA-MM-DD' },
@@ -691,8 +690,8 @@ export function validateImportRows(
     const get = (k: string) => (values[k] ?? '').trim();
     if (!get('nome_completo')) errors.push('Nome completo é obrigatório.');
     const email = get('email_autenticacao').toLowerCase();
-    if (!email) errors.push('E-mail de autenticação é obrigatório.');
-    else if (!isValidEmail(email)) errors.push('E-mail de autenticação inválido.');
+    if (!email) errors.push('E-mail de login é obrigatório.');
+    else if (!isValidEmail(email)) errors.push('E-mail de login inválido.');
     if (get('email_contato') && !isValidEmail(get('email_contato'))) {
       errors.push('E-mail de contato inválido.');
     }
@@ -788,7 +787,7 @@ export const EXPORT_FIELDS: ExportField[] = [
   { key: 'curso', label: 'Curso' },
   { key: 'competencias', label: 'Competências' },
   { key: 'completude', label: 'Completude' },
-  { key: 'email_autenticacao', label: 'E-mail de autenticação', sensitive: 'dados_pessoais' },
+  { key: 'email_autenticacao', label: 'E-mail de login', sensitive: 'dados_pessoais' },
   { key: 'email_contato', label: 'E-mail de contato', sensitive: 'dados_pessoais' },
   { key: 'telefone', label: 'Telefone', sensitive: 'dados_pessoais' },
   { key: 'cpf', label: 'CPF', sensitive: 'dados_pessoais' },

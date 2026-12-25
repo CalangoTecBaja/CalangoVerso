@@ -506,7 +506,7 @@ check('calendarItems reúne evento, tarefa com prazo e marco sem duplicar', () =
 check('Status da Plataforma é aba da Administração só com admin.access', () => {
   const adm = findHub('administracao');
   const status = adm.tabs.find((t) => t.slug === 'status');
-  assert.equal(status.label, 'Status da Plataforma');
+  assert.equal(status.label, 'Status');
   assert.equal(tabHref(adm, status), '/administracao?aba=status');
   assert.equal(resolveHubTab('administracao', 'status', admin).state, 'ok');
   // Capitania/gerente/membro não ganham a aba (admin.access é do administrador).

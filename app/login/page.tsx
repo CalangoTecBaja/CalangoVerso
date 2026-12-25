@@ -42,8 +42,7 @@ export default function LoginPage() {
     return (
       <AuthFrame title="Entrar (demonstração)">
         <p className="mb-4 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm text-calango-light">
-          Isto <strong>não é login real</strong>: escolha um perfil fictício [DEMO] para testar
-          as permissões de cada cargo. Com o Supabase configurado, esta tela vira login de verdade.
+          <strong>Não é login real</strong>: escolha um perfil [DEMO] para testar cada cargo.
         </p>
         {loading ? (
           <p className="text-sm text-neutral-400">Carregando perfis…</p>
@@ -98,7 +97,7 @@ export default function LoginPage() {
     const { error: err } = await supabase.auth.signInWithPassword(values);
     setSubmitting(false);
     if (err) {
-      setError('Não foi possível entrar. Confira e-mail e senha, ou recupere a senha.');
+      setError('Não foi possível entrar. Confira e-mail e senha.');
       return;
     }
     router.push('/inicio?aba=dashboard');
@@ -130,8 +129,7 @@ export default function LoginPage() {
         <Link href="/cadastro" className="font-semibold text-calango hover:underline">Solicitar cadastro</Link>
       </div>
       <p className="mt-4 text-xs text-neutral-400">
-        Acesso restrito à equipe. Cadastro novo entra na fila de aprovação; o perfil de membro só é criado após aprovação da
-        capitania ou de um administrador.
+        Acesso restrito. Cadastro novo só entra após aprovação da capitania ou de um administrador.
       </p>
     </AuthFrame>
   );

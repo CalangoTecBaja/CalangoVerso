@@ -32,8 +32,7 @@ export async function POST(request: Request) {
   const searchCfg = externalSearchConfig();
   if (!searchCfg) {
     return NextResponse.json({
-      error: 'Pesquisa externa indisponível: desligada ou sem provedor de '
-        + 'busca configurado no servidor.',
+      error: 'Pesquisa externa indisponível no servidor.',
     }, { status: 409 });
   }
 
@@ -41,8 +40,7 @@ export async function POST(request: Request) {
     const settings = await loadCaliSettings(guard.supabase);
     if (!settings.external_search_enabled) {
       return NextResponse.json({
-        error: 'Pesquisa externa desligada nas configurações do CalangoGPT '
-          + '(ai_settings.external_search_enabled).',
+        error: 'Pesquisa externa desligada nas configurações.',
       }, { status: 403 });
     }
     const limits = await checkCaliLimits({
@@ -68,7 +66,7 @@ export async function POST(request: Request) {
       outputPricePerMillion: null,
       action: 'busca_externa',
       tool: 'pesquisa_externa',
-      detail: `${results.length} resultado(s) externo(s) retornado(s) `
+      detail: `Resultados externos: ${results.length} `
         + '(termo sanitizado, sem dado interno).',
     });
     return NextResponse.json({ results },

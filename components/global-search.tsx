@@ -117,7 +117,8 @@ export function GlobalSearch() {
     } else {
       for (const { hub, tab, href } of searchableTabs(has)) {
         push('Módulos', `${hub.slug}:${tab.slug}`,
-          hub.tabs.length > 1 ? `${hub.label} › ${tab.label}` : tab.label,
+          hub.tabs.length > 1 && tab.label !== hub.label
+            ? `${hub.label} › ${tab.label}` : tab.label,
           href, tab.description);
       }
 
@@ -179,7 +180,7 @@ export function GlobalSearch() {
           if (!article.is_published) continue;
           push('Documentos', `artigo:${article.id}`, article.title,
             `/engenharia?aba=conhecimento&foco=${encodeURIComponent(article.id)}`,
-            `Base de conhecimento · ${article.category}`);
+            `Conhecimento · ${article.category}`);
         }
       }
       if (has('members.view_directory')) {
@@ -347,7 +348,6 @@ export function GlobalSearch() {
                           data-search-index={index}
                           role="option"
                           aria-selected={active}
-                          title={hit.subtitle ? `${hit.label}: ${hit.subtitle}` : hit.label}
                           onMouseEnter={() => setActiveIndex(index)}
                           onClick={() => go(hit)}
                           className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left ${
@@ -373,7 +373,7 @@ export function GlobalSearch() {
             ))}
           </div>
           <p className="border-t border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
-            ↑↓ navegar · Enter abrir · Esc fechar · só aparece o que seu cargo pode acessar
+            ↑↓ · Enter · Esc · só o que seu cargo pode acessar
           </p>
         </div>
       )}

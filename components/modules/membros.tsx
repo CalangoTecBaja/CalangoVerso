@@ -376,7 +376,7 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
           {memberId ? 'Minhas solicitações de dados' : 'Solicitações de dados da equipe'}
         </h2>
         <Pill tone={openCount ? 'yellow' : 'neutral'}>
-          {openCount} aberta(s)
+          {openCount} {openCount === 1 ? 'aberta' : 'abertas'}
         </Pill>
         {!memberId && (
           <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm">
@@ -387,16 +387,11 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
         )}
       </div>
       <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-        Correção/exclusão pedidas pelo titular são tratadas aqui com decisão
-        registrada (justificativa, autor e data). Atender uma exclusão
-        registra a decisão. A remoção do dado é ato separado da Capitania,
-        nunca automática. Decisão de exclusão é só da Capitania.
+        Decisão registrada com justificativa, autor e data. Exclusão só
+        pela Capitania, nunca automática.
       </p>
       {requests.length === 0 ? (
-        <CompactEmpty title="Nenhuma solicitação"
-          hint={memberId
-            ? 'Correções e exclusões que você solicitar aparecem aqui com o desfecho.'
-            : 'Solicitações de correção/exclusão/atualização aparecem aqui.'} />
+        <CompactEmpty title="Nenhuma solicitação" />
       ) : (
         <ul className="space-y-2">
           {requests.map((req) => {
@@ -869,7 +864,7 @@ export function MembrosModule() {
               Nossa <span className="text-calango">equipe</span>
             </h1>
             <p className="mt-1.5 text-sm text-neutral-300">
-              As pessoas que fazem a CalangoTec acontecer: sete times, um carro, uma plataforma.
+              Sete times, um carro, uma plataforma.
               {mode === 'demo' && ' Dados de demonstração [DEMO], fictícios.'}
             </p>
           </div>
@@ -911,27 +906,24 @@ export function MembrosModule() {
       <IndicatorStrip label="Equipe em números" items={[
         {
           label: 'Total', value: stats.total,
-          hint: `${stats.subsistemas} subsistema(s) · toque para limpar situação/cargo`,
+          hint: `${stats.subsistemas} ${stats.subsistemas === 1 ? 'subsistema' : 'subsistemas'}`,
           onClick: () => setFilters({ ...filters, situation: '', leadership: '', trainee: '' }),
         },
         {
           label: 'Ativos', value: stats.ativos, tone: 'green',
-          hint: 'Toque para filtrar',
           onClick: () => setFilters({ ...filters, situation: filters.situation === 'ativo' ? '' : 'ativo' }),
         },
         {
           label: 'Inativos', value: stats.inativos,
-          hint: 'Arquivados, histórico preservado · toque para filtrar',
+          hint: 'Arquivados, histórico preservado',
           onClick: () => setFilters({ ...filters, situation: filters.situation === 'arquivado' ? '' : 'arquivado' }),
         },
         {
           label: 'Trainees', value: stats.trainees, tone: 'yellow',
-          hint: 'Toque para filtrar',
           onClick: () => setFilters({ ...filters, trainee: filters.trainee === 'trainees' ? '' : 'trainees' }),
         },
         {
           label: 'Lideranças', value: stats.liderancas,
-          hint: 'Toque para filtrar',
           onClick: () => setFilters({ ...filters, leadership: filters.leadership === 'liderancas' ? '' : 'liderancas' }),
         },
         {
@@ -970,7 +962,7 @@ export function MembrosModule() {
         onQuery={(query) => setFilters({ ...filters, query })}
         placeholder="Buscar nome, cargo, subsistema…"
         searchLabel="Buscar membros por nome, cargo ou subsistema"
-        count={`${filtered.length} pessoa(s)`}
+        count={`${filtered.length} ${filtered.length === 1 ? 'pessoa' : 'pessoas'}`}
       >
         <div className="flex rounded-lg border border-neutral-300 p-0.5 dark:border-carbon-700"
           role="tablist" aria-label="Visão do diretório">
@@ -1011,14 +1003,12 @@ export function MembrosModule() {
           ) : view === 'organograma' ? (
             <div className={`${cardCls} p-4`}>
               <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-                Estrutura real derivada de cargos e subsistemas. Expanda os ramos
-                e clique numa pessoa para abrir o perfil.
+                Estrutura derivada de cargos e subsistemas.
               </p>
               <OrgTree node={org} profileHref={profileHref} />
             </div>
           ) : filtered.length === 0 ? (
             <CompactEmpty title="Ninguém por aqui ainda"
-              hint="O mascote procurou e não achou: ajuste a busca/filtros ou cadastre o primeiro membro da equipe."
               action={(
                 <>
                   <button type="button" className={btnGhost}
@@ -1074,7 +1064,7 @@ export function MembrosModule() {
                         ? <SubsystemChip subsystemId={primary} />
                         : <Pill>Sem subsistema</Pill>}
                       {m.subsystem_ids.length > 1 && (
-                        <Pill>+{m.subsystem_ids.length - 1} subsistema(s)</Pill>
+                        <Pill>+{m.subsystem_ids.length - 1} {m.subsystem_ids.length - 1 === 1 ? 'subsistema' : 'subsistemas'}</Pill>
                       )}
                       {m.roles.filter((r) => r !== primaryRole(m)).map((r) => (
                         <Pill key={r} tone="yellow">{ROLE_LABELS[r]}</Pill>
@@ -1101,7 +1091,7 @@ export function MembrosModule() {
             <div className={`${cardCls} overflow-hidden`}>
               <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-4 py-3 dark:border-carbon-700">
                 <span className="text-sm text-neutral-600 dark:text-neutral-400">
-                  {selected.size} selecionado(s)
+                  {selected.size} {selected.size === 1 ? 'selecionado' : 'selecionados'}
                 </span>
                 {canManage && selected.size > 0 && (
                   <button type="button" className={btnGhost}
@@ -1246,7 +1236,7 @@ export function MembrosModule() {
                   </select>
                 </label>
                 <span className="text-neutral-600 dark:text-neutral-400">
-                  Página {page} de {pageCount} · {sorted.length} pessoa(s)
+                  Página {page} de {pageCount} · {sorted.length} {sorted.length === 1 ? 'pessoa' : 'pessoas'}
                 </span>
                 <div className="ml-auto flex gap-2">
                   <button type="button" className={btnGhost} disabled={page <= 1}
@@ -1277,7 +1267,7 @@ export function MembrosModule() {
             {filterControls}
             <button type="button" className={`${btnPrimary} mt-4 w-full justify-center`}
               onClick={() => setShowFilters(false)}>
-              Ver {filtered.length} pessoa(s)
+              Ver {filtered.length} {filtered.length === 1 ? 'pessoa' : 'pessoas'}
             </button>
           </div>
         </div>
@@ -1354,7 +1344,7 @@ function OrgTree({ node, profileHref, depth = 0 }: {
             {node.label}
             {typeof node.count === 'number' && (
               <span className="ml-2 text-sm font-normal normal-case text-neutral-600 dark:text-neutral-400">
-                {node.count} pessoa(s)
+                {node.count} {node.count === 1 ? 'pessoa' : 'pessoas'}
               </span>
             )}
           </span>
@@ -1467,7 +1457,7 @@ export function MemberFormModal({ member, onClose }: {
     if (index === 0) {
       if (!values.full_name.trim()) e.full_name = 'Nome completo é obrigatório.';
       if (!member && !isValidEmail(values.auth_email)) {
-        e.auth_email = 'E-mail de autenticação válido é obrigatório (login).';
+        e.auth_email = 'E-mail de login válido é obrigatório.';
       }
       if (values.cpf && !isValidCpf(values.cpf)) {
         e.cpf = 'CPF inválido: confira os dígitos verificadores.';
@@ -1488,7 +1478,7 @@ export function MemberFormModal({ member, onClose }: {
     }
     if (index === 2) {
       if (values.allergy_status === 'possui' && !values.allergy_description.trim()) {
-        e.allergy_description = 'Descreva a(s) alergia(s).';
+        e.allergy_description = 'Descreva as alergias.';
       }
     }
     if (index === 3) {
@@ -1721,7 +1711,7 @@ export function MemberFormModal({ member, onClose }: {
           </Field>
           <Field label="Nome de exibição">
             <input className={inputCls} value={values.display_name}
-              placeholder="Como aparece no diretório e na carteirinha"
+              placeholder="Como aparece no diretório"
               onChange={(e) => set('display_name', e.target.value)} />
           </Field>
           <Field label="Foto (URL ou arquivo)">
@@ -1730,7 +1720,7 @@ export function MemberFormModal({ member, onClose }: {
                 ? <MemberAvatar member={{ photo_url: values.photo_url, full_name: values.full_name || '?' } as Member} size={40} />
                 : null}
               <input className={inputCls} value={values.photo_url.startsWith('data:') ? '' : values.photo_url}
-                placeholder="https://… (ou escolha um arquivo)"
+                placeholder="https://…"
                 onChange={(e) => set('photo_url', e.target.value)} />
               <label className={`${btnGhost} cursor-pointer whitespace-nowrap`}>
                 Arquivo
@@ -1749,7 +1739,7 @@ export function MemberFormModal({ member, onClose }: {
               </label>
             </div>
           </Field>
-          <Field label={member ? 'E-mail de autenticação (login)' : 'E-mail de autenticação (login) *'}>
+          <Field label={member ? 'E-mail de login' : 'E-mail de login *'}>
             <input className={inputCls} type="email" value={values.auth_email}
               disabled={Boolean(member)} autoComplete="email"
               placeholder="login@exemplo.com"
@@ -1763,7 +1753,7 @@ export function MemberFormModal({ member, onClose }: {
           </Field>
           {canEditCategory('dados_pessoais') ? (
             <>
-              <Field label="CPF (opcional, sensível)">
+              <Field label="CPF (sensível)">
                 <input className={inputCls} inputMode="numeric" value={values.cpf}
                   placeholder="000.000.000-00"
                   onChange={(e) => set('cpf', cpfInputMask(e.target.value))} />
@@ -1773,7 +1763,7 @@ export function MemberFormModal({ member, onClose }: {
                 </span>
               </Field>
               <div className="grid grid-cols-[1fr_auto_auto] gap-2">
-                <Field label="RG (opcional, sensível)">
+                <Field label="RG (sensível)">
                   <input className={inputCls} value={values.rg}
                     onChange={(e) => set('rg', e.target.value)} />
                 </Field>
@@ -1788,7 +1778,7 @@ export function MemberFormModal({ member, onClose }: {
                   {fieldError('rg_uf')}
                 </Field>
               </div>
-              <Field label="Data de nascimento (opcional)">
+              <Field label="Data de nascimento">
                 <div className="flex items-center gap-2">
                   <input type="date" className={inputCls} value={values.birth_date}
                     max={new Date().toISOString().slice(0, 10)}
@@ -1801,8 +1791,7 @@ export function MemberFormModal({ member, onClose }: {
                 </div>
                 {fieldError('birth_date')}
                 <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                  A equipe vê só o dia e o mês do aniversário, no calendário
-                  e no dashboard. O ano e a idade ficam nos dados pessoais.
+                  A equipe vê só dia e mês. Ano e idade ficam nos dados pessoais.
                 </span>
               </Field>
             </>
@@ -1813,16 +1802,16 @@ export function MemberFormModal({ member, onClose }: {
       {step === 1 && (
         canEditCategory('dados_pessoais') ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Telefone de contato (opcional)">
+            <Field label="Telefone de contato">
               <input className={inputCls} type="tel" inputMode="tel"
                 value={values.phone} placeholder="(71) 90000-0000" autoComplete="tel"
                 onChange={(e) => set('phone', phoneInputMask(e.target.value))} />
               {fieldError('phone')}
               <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                Normalizado com +55 ao salvar. Não aparece no diretório.
+                Não aparece no diretório.
               </span>
             </Field>
-            <Field label="E-mail de contato (opcional)">
+            <Field label="E-mail de contato">
               <input className={inputCls} type="email" value={values.contact_email}
                 placeholder="Pode ser diferente do e-mail de login"
                 onChange={(e) => set('contact_email', e.target.value)} />
@@ -1832,7 +1821,7 @@ export function MemberFormModal({ member, onClose }: {
               <input className={inputCls} value={values.course}
                 onChange={(e) => set('course', e.target.value)} />
             </Field>
-            <Field label="Competências (separadas por vírgula)">
+            <Field label="Competências">
               <input className={inputCls} value={values.skills}
                 placeholder="Soldagem, CAD, telemetria"
                 onChange={(e) => set('skills', e.target.value)} />
@@ -1982,8 +1971,8 @@ export function MemberFormModal({ member, onClose }: {
                 <select className={inputCls} value={values.situation}
                   onChange={(e) => set('situation', e.target.value)}>
                   <option value="ativo">Ativo</option>
-                  <option value="pendente">Pendente (aguardando aprovação)</option>
-                  <option value="arquivado">Inativo (arquivado)</option>
+                  <option value="pendente">Pendente</option>
+                  <option value="arquivado">Inativo</option>
                 </select>
               </Field>
               <Field label="Data de ingresso">
@@ -2051,7 +2040,7 @@ export function MemberFormModal({ member, onClose }: {
           </div>
           <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
             <div><dt className="font-bold">Nome completo</dt><dd>{values.full_name || 'Não informado'}</dd></div>
-            <div><dt className="font-bold">E-mail de autenticação</dt><dd>{values.auth_email || 'Não informado'}</dd></div>
+            <div><dt className="font-bold">E-mail de login</dt><dd>{values.auth_email || 'Não informado'}</dd></div>
             <div><dt className="font-bold">CPF</dt><dd>{values.cpf ? maskCpf(values.cpf) : 'Não informado'}</dd></div>
             <div><dt className="font-bold">RG</dt><dd>{values.rg ? 'Informado (mascarado)' : 'Não informado'}</dd></div>
             <div>
@@ -2066,7 +2055,7 @@ export function MemberFormModal({ member, onClose }: {
               <dt className="font-bold">Saúde</dt>
               <dd>{values.blood_type || values.allergy_status
                 ? 'Informada (autodeclarada, acesso restrito)'
-                : 'Não informada (opcional)'}</dd>
+                : 'Não informada'}</dd>
             </div>
             <div>
               <dt className="font-bold">Emergência</dt>
@@ -2287,8 +2276,9 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
     const skippedDup = validation.filter((r) => r.duplicate).length;
     const skippedErr = validation.filter((r) => r.errors.length).length;
     setResult(
-      `Importação concluída: ${created} criado(s), ${skippedDup} duplicado(s) `
-      + `pulado(s) sem sobrescrever, ${skippedErr} linha(s) com erro pulada(s).`
+      `Importação concluída: ${created} ${created === 1 ? 'criado' : 'criados'}, `
+      + `${skippedDup} ${skippedDup === 1 ? 'duplicado pulado' : 'duplicados pulados'} `
+      + `sem sobrescrever, ${skippedErr} ${skippedErr === 1 ? 'linha com erro pulada' : 'linhas com erro puladas'}.`
       + (failures.length ? ` Falhas: ${failures.join(' ')}` : ''),
     );
     // Arquivo não é retido: limpa o estado da importação.
@@ -2299,11 +2289,9 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
     <Modal open onClose={onClose} wide title="Importar membros (CSV)">
       <div className="space-y-4 text-sm">
         <p className="text-neutral-600 dark:text-neutral-400">
-          Modelo com os campos do cadastro (sensível só entra se você tiver a
-          permissão da categoria). Duplicidade por e-mail/CPF é pulada e
-          reportada. Nada é sobrescrito em silêncio. O arquivo é lido em
-          memória e <strong>não é retido</strong>. XLSX é pendente declarado
-          (biblioteca pesada): salve a planilha como CSV.
+          Sensível só com permissão da categoria. Duplicidade por e-mail/CPF
+          é pulada, sem sobrescrever. Arquivo <strong>não é retido</strong>.
+          XLSX pendente: importe CSV.
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btnGhost}
@@ -2367,9 +2355,11 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
 
             <div>
               <p className="mb-2 font-bold">
-                Prévia e validação: {validation.length} linha(s) ·{' '}
-                {importable.length} pronta(s) ·{' '}
-                {validation.filter((r) => r.duplicate).length} duplicada(s) ·{' '}
+                Prévia e validação: {validation.length}{' '}
+                {validation.length === 1 ? 'linha' : 'linhas'} ·{' '}
+                {importable.length} {importable.length === 1 ? 'pronta' : 'prontas'} ·{' '}
+                {validation.filter((r) => r.duplicate).length}{' '}
+                {validation.filter((r) => r.duplicate).length === 1 ? 'duplicada' : 'duplicadas'} ·{' '}
                 {validation.filter((r) => r.errors.length).length} com erro
               </p>
               <div className="max-h-64 overflow-auto rounded-xl border border-neutral-200 dark:border-carbon-700">
@@ -2502,7 +2492,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
         action: 'exportacao',
         purpose: `${purpose.trim()}${sensitiveSelected.length
           ? ` [com campos sensíveis: ${sensitiveSelected.map((f) => f.key).join(', ')}]`
-          : ' [sem campos sensíveis]'} · escopo ${scope} · ${members.length} registro(s)`,
+          : ' [sem campos sensíveis]'} · escopo ${scope} · ${members.length} ${members.length === 1 ? 'registro' : 'registros'}`,
       });
       if (!logged) return;
       // Sensíveis sob demanda (0018): carrega depois de auditar a
@@ -2517,7 +2507,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
         toast(`Campos omitidos por falta de permissão: ${omitted.map((f) => f.label).join(', ')}.`, 'erro');
       }
       run(csv);
-      toast(`Exportação registrada e gerada com ${members.length} registro(s).`);
+      toast(`Exportação registrada e gerada com ${members.length} ${members.length === 1 ? 'registro' : 'registros'}.`);
       onClose();
     } finally {
       setExporting(false);
@@ -2537,7 +2527,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
         th,td{border:1px solid #999;padding:4px 6px;text-align:left}
         th{background:#0a0a0a;color:#ffcc00}</style></head><body>
         <h1>CalangoTec Baja: membros (exportação interna)</h1>
-        <p>Finalidade: ${esc(purpose)} · ${members.length} registro(s)</p>
+        <p>Finalidade: ${esc(purpose)} · ${members.length} ${members.length === 1 ? 'registro' : 'registros'}</p>
         <table>${rows.map((r, i) => `<tr>${r.map((c) => i === 0
           ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}
         </table></body></html>`);
@@ -2591,7 +2581,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
         </div>
         <fieldset>
           <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-            Campos ({members.length} registro(s) no escopo)
+            Campos ({members.length} {members.length === 1 ? 'registro' : 'registros'} no escopo)
           </legend>
           <div className="grid max-h-56 gap-1 overflow-y-auto pr-1 sm:grid-cols-2">
             {EXPORT_FIELDS.map((field) => {
@@ -2618,17 +2608,15 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
             })}
           </div>
           <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-            Por padrão nenhum campo sensível é exportado. XLSX é pendente
-            declarado (biblioteca pesada): CSV abre em qualquer planilha;
-            PDF sai pela impressão do navegador.
+            Nenhum campo sensível por padrão. CSV, ou PDF pela impressão do navegador.
           </p>
         </fieldset>
         <Field label="Finalidade da exportação *">
           <input className={inputCls} value={purpose}
-            placeholder="Ex.: lista para inscrição na competição"
+            placeholder="Ex.: inscrição em competição"
             onChange={(e) => setPurpose(e.target.value)} />
           <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-            A finalidade entra no log de auditoria (sem nenhum valor exportado).
+            Finalidade registrada em auditoria, sem valores.
           </span>
         </Field>
         <div className="flex flex-wrap justify-end gap-2">

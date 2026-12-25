@@ -92,7 +92,7 @@ export function HubView({
         collectionsFailed ? (
           <div role="alert" className="rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-100">
             <p className="break-words">
-              Não foi possível carregar os dados de {resolution.active.label}.
+              Erro ao carregar {resolution.active.label}.
               Nada foi apagado. Confira a conexão e tente de novo.
             </p>
             <button
@@ -118,7 +118,7 @@ export function HubView({
       {resolution.state === 'invalid-tab' && (
         <EmptyState
           title="Aba não encontrada"
-          hint={`Não existe a aba “${resolution.requestedSlug}” em ${hub.label}. Escolha uma das abas acima.`}
+          hint={`Aba “${resolution.requestedSlug}” não existe em ${hub.label}. Escolha uma acima.`}
         />
       )}
     </div>
@@ -343,7 +343,7 @@ function TabBar({
                   href={tabHref(hub, tab)}
                   aria-current={active ? 'page' : undefined}
                   aria-label={tab.label}
-                  title={`${tab.label}: ${tab.description}`}
+                  title={tab.description}
                   className={tabClass(active)}
                 >
                   <Icon size={16} className="shrink-0" aria-hidden />

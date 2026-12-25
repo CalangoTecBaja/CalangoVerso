@@ -104,8 +104,7 @@ export function DensityControl({ idPrefix = 'densidade' }: { idPrefix?: string }
         })}
       </div>
       <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        {DENSITY_DESCRIPTIONS[density]} Vale para o dashboard, as listas e os
-        cartões compartilhados, neste navegador.
+        {DENSITY_DESCRIPTIONS[density]} Vale neste navegador.
       </p>
     </div>
   );

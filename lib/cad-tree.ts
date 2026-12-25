@@ -29,7 +29,7 @@ export interface CadComponent {
   dimensions: { width: number; height: number; length: number } | null;
 }
 
-export const CAD_UNNAMED_ASSEMBLY = 'Conjunto não nomeado no arquivo';
+export const CAD_UNNAMED_ASSEMBLY = 'Conjunto sem nome';
 
 /** Segmentos de caminho que não são conjunto: raiz genérica do exportador,
  *  nome do subsistema (já é o nível de cima) e repetição do nome da peça. */

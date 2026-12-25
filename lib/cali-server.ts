@@ -333,7 +333,7 @@ export async function testProviderConnection(
   if (!cfg) {
     return {
       ok: false, mode: 'local',
-      message: 'Nenhum provedor configurado no servidor (CALI_PROVIDER/CALI_MODEL/chave): CalangoGPT em modo local.',
+      message: 'Sem provedor no servidor: modo local.',
     };
   }
   try {
@@ -355,8 +355,7 @@ export async function testProviderConnection(
     console.error('[cali] teste de conexão falhou:', err);
     return {
       ok: false, mode: 'provedor', provider: cfg.slug, model: cfg.model,
-      message: 'O provedor configurado não respondeu ao teste. '
-        + 'Detalhe registrado no log do servidor.',
+      message: 'Provedor não respondeu ao teste. Detalhe no log.',
     };
   }
 }
@@ -368,7 +367,7 @@ export async function embedTexts(
   cfg: ProviderConfig, texts: string[],
 ): Promise<{ embeddings: number[][]; usage: ProviderUsage }> {
   if (!cfg.embeddingModel) {
-    throw new Error('CALI_EMBEDDING_MODEL não configurado: busca semântica indisponível.');
+    throw new Error('Busca semântica indisponível: sem embeddings no servidor.');
   }
   const safe = texts.map((t) => redactSensitive(t).slice(0, 4000));
   if (cfg.slug === 'gemini') {
@@ -396,7 +395,7 @@ export async function embedTexts(
     };
   }
   if (cfg.slug === 'anthropic') {
-    throw new Error('Provedor anthropic não oferece embeddings nesta integração; use busca textual ou outro provedor para embeddings.');
+    throw new Error('Este provedor não oferece embeddings: use a busca textual.');
   }
   const res = await fetch(`${cfg.baseUrl}/embeddings`, {
     method: 'POST', headers: headers(cfg),

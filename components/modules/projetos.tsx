@@ -338,9 +338,9 @@ function TaskDetailModal({ task, actions, onClose }: {
     ['Responsáveis', task.assignee_ids.map((id) => names.member(id)).join(', ') || 'Sem responsável'],
     ['Início', fmtDate(task.starts_at)],
     ['Prazo', task.due_at
-      ? `${fmtDate(task.due_at)}${overdueDays ? `, em atraso há ${overdueDays} dia(s)` : ''}`
+      ? `${fmtDate(task.due_at)}${overdueDays ? `, em atraso há ${overdueDays} ${overdueDays === 1 ? 'dia' : 'dias'}` : ''}`
       : 'Sem prazo'],
-    ['Marco', task.is_milestone ? 'Sim: concluir libera os dependentes' : 'Não'],
+    ['Marco', task.is_milestone ? 'Sim' : 'Não'],
     ['Criada por', `${names.member(task.created_by)} · ${fmtDateTime(task.created_at)}`],
     ...(task.status === 'concluido'
       ? [['Concluída', task.completed_at
@@ -437,8 +437,7 @@ function TaskDetailModal({ task, actions, onClose }: {
           )}
           {!editable && (
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              Você pode ver e comentar; editar/mover é de quem gerencia tarefas
-              ou é responsável por esta.
+              Só leitura e comentários para você.
             </p>
           )}
         </div>
@@ -451,11 +450,12 @@ function TaskDetailModal({ task, actions, onClose }: {
             </h4>
             {deps.total > 0 && (
               <>
-                <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">
-                  {deps.blocked
-                    ? 'Bloqueada: só conclui quando todas as dependências estiverem concluídas.'
-                    : 'Liberada: todas as dependências concluídas.'}
-                </p>
+                {deps.blocked && (
+                  <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">
+                    Bloqueada por {deps.pending.length + deps.missingIds.length}{' '}
+                    {deps.pending.length + deps.missingIds.length === 1 ? 'dependência' : 'dependências'}.
+                  </p>
+                )}
                 <ul className="space-y-1.5 text-sm">
                   {task.depends_on_ids.map((id) => {
                     const dep = data.tasks.find((t) => t.id === id);
@@ -514,7 +514,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             </div>
           )}
           {checklist.length === 0
-            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum item ainda.</p>
+            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem itens.</p>
             : (
               <ul className="space-y-1.5">
                 {checklist.map((item) => (
@@ -565,7 +565,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             Evidências (links)
           </h4>
           {links.length === 0
-            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum link ainda: foto, vídeo, planilha ou documento do teste.</p>
+            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem links.</p>
             : (
               <ul className="space-y-1.5 text-sm">
                 {links.map((link) => (
@@ -604,7 +604,7 @@ function TaskDetailModal({ task, actions, onClose }: {
             Comentários ({comments.length})
           </h4>
           {comments.length === 0
-            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Nenhum comentário ainda.</p>
+            ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem comentários.</p>
             : (
               <ul className="space-y-3">
                 {comments.map((comment) => (
@@ -653,10 +653,9 @@ function TaskDetailModal({ task, actions, onClose }: {
           </h4>
           {history.length === 0
             ? (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Sem eventos registrados ainda. O histórico passa a registrar
-                mudanças a partir de agora (migration 0009). Criação e
-                conclusão acima vêm dos campos da tarefa, sem passado inventado.
+              <p className="text-sm text-neutral-600 dark:text-neutral-400"
+                title="Criação e conclusão acima vêm dos campos da tarefa, sem passado inventado.">
+                Sem eventos ainda. Registro a partir de agora.
               </p>
             )
             : (
@@ -827,7 +826,7 @@ function TaskFormModal({ request, actions, onClose }: {
               ))}
             </select>
           </Field>
-          <Field label="Início (linha do tempo)">
+          <Field label="Início">
             <input type="date" className={inputCls} value={form.starts_at}
               max={form.due_at || undefined}
               onChange={(e) => setForm({ ...form, starts_at: e.target.value })} />
@@ -844,20 +843,15 @@ function TaskFormModal({ request, actions, onClose }: {
           <span>
             <strong className="flex items-center gap-1"><Flag size={14} /> É um marco</strong>
             <span className="text-neutral-600 dark:text-neutral-400">
-              Marco tem data e, ao ser concluído, libera as tarefas que dependem dele.
-              Entra na contagem regressiva do dashboard.
+              Com data. Concluir libera dependentes.
             </span>
           </span>
         </label>
 
         <fieldset>
           <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-            Depende de (inclusive outro subsistema)
+            Depende de
           </legend>
-          <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-            Abertas do mesmo projeto/subsistema primeiro. Enquanto a dependência
-            não estiver concluída, esta tarefa fica <strong>bloqueada</strong>.
-          </p>
           {selectedDeps.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5">
               {selectedDeps.map((t) => (
@@ -1038,7 +1032,7 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
               {data.prototypes.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
-          <Field label="Responsável pelo projeto">
+          <Field label="Responsável">
             <select className={inputCls} value={form.owner_id}
               onChange={(e) => setForm({ ...form, owner_id: e.target.value })}>
               <option value="">Sem responsável definido</option>
@@ -1051,9 +1045,9 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
             <select className={inputCls} value={form.manual}
               onChange={(e) => setForm({ ...form, manual: e.target.value })}>
               <option value="automatico">
-                Automático, derivado das tarefas{derived && !derived.manual ? ` (hoje: ${derived.status})` : ''}
+                Automático{derived && !derived.manual ? ` (hoje: ${derived.status})` : ''}
               </option>
-              <option value="pausado">Pausado (decisão manual)</option>
+              <option value="pausado">Pausado</option>
             </select>
           </Field>
           <Field label="Início">
@@ -1068,9 +1062,7 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
           </Field>
         </div>
         <p className="text-xs text-neutral-600 dark:text-neutral-400">
-          Progresso e status (Planejado/Em andamento/Concluído) são derivados
-          das tarefas do projeto. Só <strong>Pausado</strong> e{' '}
-          <strong>Arquivado</strong> são decisões manuais.
+          Status e progresso derivados das tarefas. Pausado e arquivado são manuais.
         </p>
         <div className="flex flex-wrap justify-between gap-2 pt-1">
           {editing ? (
@@ -1337,7 +1329,7 @@ export function ProjetosModule() {
     <div>
       <PageHeader
         title="Projetos e atividades" status="completo"
-        description="Kanban, lista, calendário e linha do tempo, com cor fixa por subsistema; atraso, bloqueio e status do projeto são derivados. Tarefa bloqueada não conclui até a dependência (ou o marco) ser concluída."
+        description="Kanban, lista, calendário e linha do tempo; status e bloqueio derivados, e bloqueada só conclui após as dependências."
         actions={(
           <AskCaliButton contextKind="geral" contextLabel="Projetos"
             question="Como está o progresso dos projetos e o que está bloqueado?" specialty="gestao" />
@@ -1347,18 +1339,17 @@ export function ProjetosModule() {
       {/* Indicadores derivados dos registros (escopo do protótipo do topo);
           clicar aplica o filtro existente correspondente. */}
       <IndicatorStrip
-        label="Indicadores: clique para filtrar"
+        label="Indicadores"
         items={[
           {
             label: 'Projetos ativos',
             value: activeProjects.length,
-            hint: `de ${scopedProjects.length} projeto(s) no escopo · clique vê a lista`,
+            hint: `de ${scopedProjects.length} ${scopedProjects.length === 1 ? 'projeto' : 'projetos'} no escopo`,
             onClick: () => scrollToBlock('projetos-lista'),
           },
           {
             label: 'Tarefas abertas',
             value: openTasks.length,
-            hint: 'clique abre o Kanban com Concluído recolhido',
             tone: openTasks.length ? 'yellow' : 'neutral',
             onClick: () => {
               setCollapsedColumns((prev) => ({ ...prev, concluido: true }));
@@ -1368,27 +1359,26 @@ export function ProjetosModule() {
           {
             label: 'Em andamento',
             value: scopedTasks.filter((t) => t.status === 'em_andamento').length,
-            hint: 'clique filtra por status',
             onClick: () => applyIndicator({ status: 'em_andamento' }),
           },
           {
             label: 'Em atraso',
             value: overdueTasks.length,
-            hint: 'prazo vencido e não concluída · clique filtra',
+            hint: 'prazo vencido, não concluída',
             tone: overdueTasks.length ? 'red' : 'green',
             onClick: () => applyIndicator({ onlyOverdue: true }),
           },
           {
             label: 'Bloqueadas',
             value: blockedTasks.length,
-            hint: 'dependência aberta · clique filtra',
+            hint: 'dependência aberta',
             tone: blockedTasks.length ? 'yellow' : 'neutral',
             onClick: () => applyIndicator({ onlyBlocked: true }),
           },
           {
             label: 'Concluídas (30 dias)',
             value: doneLast30d.length,
-            hint: `${doneTotal} concluída(s) no total · clique vê todas`,
+            hint: `${doneTotal} ${doneTotal === 1 ? 'concluída' : 'concluídas'} no total`,
             tone: 'green',
             onClick: () => applyIndicator({ status: 'concluido' }),
           },
@@ -1398,8 +1388,7 @@ export function ProjetosModule() {
       {prototypeName && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
           <span>
-            Protótipo do topo: <strong>{prototypeName}</strong>, mostrando só
-            tarefas de projetos desse protótipo (tarefas sem projeto ficam fora).
+            Só tarefas de projetos de <strong>{prototypeName}</strong>. Sem projeto: fora.
           </span>
           <button type="button"
             className="rounded-full border border-calango-dark px-2.5 py-0.5 text-xs font-bold text-yellow-800 dark:border-calango dark:text-calango"
@@ -1417,7 +1406,7 @@ export function ProjetosModule() {
         onQuery={(value) => setFilter('q', value)}
         placeholder="Buscar no título ou descrição…"
         searchLabel="Buscar tarefa"
-        count={`${filtered.length} de ${scopedTasks.length} tarefa(s)`}
+        count={`${filtered.length} de ${scopedTasks.length}`}
         action={(
           <>
             <div className="flex flex-wrap overflow-hidden rounded-lg border border-neutral-300 dark:border-carbon-700" role="group" aria-label="Visão">
@@ -1541,7 +1530,7 @@ export function ProjetosModule() {
       <SectionBlock
         id="projetos-lista"
         title="Projetos"
-        subtitle={`${visibleProjects.length} projeto(s) visível(is)${prototypeName ? ` do protótipo ${prototypeName}` : ''}. Status e progresso derivados das tarefas.`}
+        subtitle={prototypeName ? `Protótipo ${prototypeName}` : undefined}
         className="mb-5 scroll-mt-4"
         action={archivedCount > 0 ? (
           <label className="flex min-h-10 items-center gap-1.5 text-xs">
@@ -1553,12 +1542,10 @@ export function ProjetosModule() {
       >
         {visibleProjects.length === 0 ? (
           <CompactEmpty
-            title="Nenhum projeto visível"
-            hint={prototypeName
-              ? 'Nenhum projeto deste protótipo (ou todos arquivados). Limpe o protótipo do topo ou mostre os arquivados.'
-              : archivedCount > 0 && !filters.showArchivedProjects
-                ? 'Só há projetos arquivados. Mostre os arquivados acima ou crie um novo.'
-                : 'Crie o primeiro projeto para agrupar tarefas, marcos, compras e documentos.'}
+            title={prototypeName ? 'Nenhum projeto neste protótipo.' : 'Nenhum projeto visível.'}
+            hint={archivedCount > 0 && !filters.showArchivedProjects
+              ? 'Só arquivados: mostre acima.'
+              : undefined}
             action={canManageProjects ? (
               <button type="button" className={btnPrimary}
                 onClick={() => setProjectForm({ editing: null, nonce: Date.now() })}>
@@ -1613,11 +1600,8 @@ export function ProjetosModule() {
         <div className="mb-4">
           <CompactEmpty
             title={hasActiveTaskFilters(filters)
-              ? 'Nenhuma tarefa com esses filtros'
-              : 'Nenhuma tarefa cadastrada'}
-            hint={hasActiveTaskFilters(filters)
-              ? 'Ajuste a busca ou limpe os filtros para ver tudo de novo.'
-              : 'Crie a primeira tarefa: ela nasce na coluna que você escolher.'}
+              ? 'Nenhuma tarefa neste filtro.'
+              : 'Nenhuma tarefa cadastrada.'}
             action={hasActiveTaskFilters(filters) ? (
               <button type="button" className={btnGhost}
                 onClick={() => setFilters((prev) => ({
@@ -1730,7 +1714,7 @@ export function ProjetosModule() {
         open={confirmDeleteProject !== null}
         title="Excluir projeto?"
         body={confirmDeleteProject
-          ? `"${confirmDeleteProject.name}" será excluído. Tarefas, compras e documentos ligados são desvinculados, não apagados. Para só tirar da frente, prefira arquivar na página do projeto.`
+          ? `"${confirmDeleteProject.name}" será excluído. Ligados são desvinculados, não apagados. Prefira arquivar.`
           : ''}
         confirmLabel="Excluir projeto"
         onCancel={() => setConfirmDeleteProject(null)}
@@ -1779,7 +1763,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
       <div>
         <PageHeader title="Projeto" status="completo" />
         <EmptyState title="Projeto não encontrado"
-          hint="Ele pode ter sido excluído. Volte à lista de projetos." />
+          />
         <Link href={backHref} className={`${btnPrimary} mt-4`}>
           <ChevronLeft size={16} /> Voltar aos projetos
         </Link>
@@ -1824,7 +1808,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
     <div>
       <Link href={backHref}
         className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-yellow-800 hover:underline dark:text-calango">
-        <ChevronLeft size={16} /> Voltar aos projetos (filtros preservados)
+        <ChevronLeft size={16} /> Voltar aos projetos
       </Link>
       <PageHeader
         title={project.name}
@@ -1872,46 +1856,44 @@ export function ProjetoDetalheModule({ id, voltar }: {
           <>
             <Pill tone={derived.status === 'Concluído' ? 'green'
               : derived.manual ? 'neutral' : 'yellow'}>
-              {derived.status}{derived.manual ? ' (decisão manual)' : ' (derivado das tarefas)'}
+              {derived.status}{derived.manual ? ' (manual)' : ''}
             </Pill>
             <SubsystemChip subsystemId={project.subsystem_id} />
           </>
         )}
       >
         <IndicatorStrip
-          label="Indicadores do projeto: clique para recortar a lista"
+          label="Indicadores do projeto"
           items={[
             {
-              label: 'Progresso derivado',
+              label: 'Progresso',
               value: `${progress.done}/${progress.total}`,
-              hint: `${Math.round(progress.ratio * 100)}% das tarefas concluídas · clique vê todas`,
+              hint: `${Math.round(progress.ratio * 100)}% concluídas`,
               onClick: () => applyScope('todas'),
             },
             {
               label: 'Abertas',
               value: progress.open,
-              hint: 'clique recorta a lista para as abertas',
               tone: progress.open ? 'yellow' : 'neutral',
               onClick: () => applyScope('abertas'),
             },
             {
               label: 'Bloqueadas',
               value: progress.blocked,
-              hint: 'dependência aberta · clique recorta a lista',
+              hint: 'dependência aberta',
               tone: progress.blocked ? 'yellow' : 'neutral',
               onClick: () => applyScope('bloqueadas'),
             },
             {
               label: 'Em atraso',
               value: progress.overdue,
-              hint: 'derivado do prazo · clique recorta a lista',
               tone: progress.overdue ? 'red' : 'green',
               onClick: () => applyScope('atrasadas'),
             },
             {
               label: 'Marcos',
               value: milestones.length,
-              hint: `${milestones.filter((t) => t.status === 'concluido').length} concluído(s) · clique vê a lista`,
+              hint: `${milestones.filter((t) => t.status === 'concluido').length} de ${milestones.length} concluídos`,
               onClick: () => document.getElementById('projeto-marcos')
                 ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
             },
@@ -1937,9 +1919,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
         <SectionBlock
           id="projeto-tarefas"
           title={`Tarefas do projeto (${tasks.length})`}
-          subtitle={taskScope === 'todas'
-            ? 'Clique numa tarefa para o detalhe.'
-            : `Mostrando só as ${taskScope} (${visibleTasks.length}).`}
+          subtitle={taskScope === 'todas' ? undefined : `Só as ${taskScope}: ${visibleTasks.length}`}
           className="scroll-mt-4"
           action={(
             <>
@@ -1963,11 +1943,8 @@ export function ProjetoDetalheModule({ id, voltar }: {
             ? (
               <CompactEmpty
                 title={tasks.length === 0
-                  ? 'Nenhuma tarefa neste projeto ainda'
-                  : 'Nenhuma tarefa neste recorte'}
-                hint={tasks.length === 0
-                  ? 'Crie a primeira tarefa deste projeto.'
-                  : 'Limpe a busca ou volte para todas as tarefas.'}
+                  ? 'Nenhuma tarefa neste projeto.'
+                  : 'Nenhuma tarefa neste recorte.'}
                 action={tasks.length === 0
                   ? (actions.canManageTasks && !archived ? (
                     <button type="button" className={btnPrimary}
@@ -2027,14 +2004,14 @@ export function ProjetoDetalheModule({ id, voltar }: {
           <SectionBlock
             id="projeto-marcos"
             title={`Marcos (${milestones.length})`}
-            subtitle="Tarefas marcadas como marco: concluir libera quem depende delas."
+            subtitle="Concluir libera dependentes."
             className="scroll-mt-4"
           >
             {milestones.length === 0
               ? (
                 <CompactEmpty
-                  title="Nenhum marco neste projeto"
-                  hint="Crie ou edite uma tarefa marcando “É um marco” com a data dele."
+                  title="Nenhum marco neste projeto."
+                  hint="Marque “É um marco” numa tarefa com data."
                 />
               )
               : (
@@ -2062,7 +2039,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
 
           <SectionBlock
             title="Compras ligadas"
-            subtitle={`Total estimado ${fmtMoney(purchases.total)} (rejeitadas fora do total). Sem orçamento do projeto cadastrado. O total é só das compras ligadas.`}
+            subtitle={`Total ligado: ${fmtMoney(purchases.total)}. Rejeitadas fora. Sem orçamento.`}
             action={(
               <Link href="/financeiro?aba=compras" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
                 Abrir Compras
@@ -2073,7 +2050,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
               ? (
                 <CompactEmpty
                   title="Nenhuma compra ligada"
-                  hint="Ligue pelo formulário em Compras (campo Projeto)."
+                  hint="Ligue em Compras, campo Projeto."
                 />
               )
               : (
@@ -2103,7 +2080,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
               ? (
                 <CompactEmpty
                   title="Nenhum documento ligado"
-                  hint="Ligue em Engenharia → Documentação (campo Projeto)."
+                  hint="Ligue em Documentação, campo Projeto."
                 />
               )
               : (
@@ -2135,7 +2112,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
         open={confirmDelete !== null}
         title="Excluir projeto?"
         body={confirmDelete
-          ? `"${confirmDelete.name}" será excluído. Tarefas, compras e documentos ligados são desvinculados, não apagados. Para só tirar da frente, prefira arquivar.`
+          ? `"${confirmDelete.name}" será excluído. Ligados são desvinculados, não apagados. Prefira arquivar.`
           : ''}
         confirmLabel="Excluir projeto"
         onCancel={() => setConfirmDelete(null)}

@@ -127,7 +127,7 @@ check('telas: ficha com idade, calendário e widget com permissão', () => {
   assert.match(perfil, /Data de nascimento/);
   assert.match(perfil, /ageLabel\(personal\.birth_date\)/);
   const form = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
-  assert.match(form, /Data de nascimento \(opcional\)/);
+  assert.match(form, /Data de nascimento/);
   assert.match(form, /validateBirthDate/);
   const central = readFileSync(join(root, 'components/modules/central.tsx'), 'utf8');
   assert.match(central, /aniversario/);
@@ -137,7 +137,7 @@ check('telas: ficha com idade, calendário e widget com permissão', () => {
   assert.match(dash, /case 'aniversarios': return has\('members\.view_directory'\)/);
   const widget = readFileSync(join(root, 'components/modules/inicio-dashboard.tsx'), 'utf8');
   assert.match(widget, /case 'aniversarios'/);
-  assert.match(widget, /Nenhum aniversário cadastrado neste mês/);
+  assert.match(widget, /Nenhum aniversário neste mês/);
 });
 
 console.log(`\n${passed} verificações de aniversários passaram.`);

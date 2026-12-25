@@ -25,7 +25,7 @@ const PilotosModule = dynamic(
 );
 const SeletivosModule = dynamic(
   () => import('@/components/modules/equipe').then((m) => m.SeletivosModule),
-  { loading: () => <ModuleLoading label="Processos seletivos" /> },
+  { loading: () => <ModuleLoading label="Seletivos" /> },
 );
 
 function Hub() {

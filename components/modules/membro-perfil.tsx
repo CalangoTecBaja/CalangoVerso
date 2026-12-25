@@ -149,7 +149,6 @@ export function MembroPerfilModule({ id, voltar }: {
   if (!member) {
     return (
       <CompactEmpty title="Membro não encontrado"
-        hint="O mascote não achou esse cadastro. Volte ao diretório e tente pela busca."
         action={(
           <Link href="/equipe?aba=membros" className={btnPrimary}>
             Voltar para Nossa equipe
@@ -318,7 +317,7 @@ export function MembroPerfilModule({ id, voltar }: {
             {
               label: 'Tarefas concluídas',
               value: memberTasks.filter((t) => t.status === 'concluido').length,
-              hint: `De ${memberTasks.length} atribuída(s) · toque para ver o histórico`,
+              hint: `De ${memberTasks.length} ${memberTasks.length === 1 ? 'atribuída' : 'atribuídas'}`,
               onClick: () => setTab('historico'),
             },
             {
@@ -332,7 +331,7 @@ export function MembroPerfilModule({ id, voltar }: {
             }] : []),
           ]} />
           <div className="grid gap-4 lg:grid-cols-2">
-            <SectionBlock title="Na equipe" subtitle="Dados institucionais do cadastro.">
+            <SectionBlock title="Na equipe">
               <dl>
                 {infoRow('Cargos', member.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo')}
                 {infoRow('Subsistema principal',
@@ -349,10 +348,9 @@ export function MembroPerfilModule({ id, voltar }: {
                   `${COMPLETENESS_LABELS[detail.status]} · ${detail.percent}%`)}
               </dl>
             </SectionBlock>
-            <SectionBlock title="Projetos e tarefas" subtitle="Vínculos derivados de projetos e tarefas atribuídas.">
+            <SectionBlock title="Projetos e tarefas">
               {projects.length === 0 && memberTasks.length === 0 ? (
-                <CompactEmpty title="Nenhum projeto ou tarefa ligado"
-                  hint="Projetos e tarefas atribuídos a esta pessoa aparecem aqui automaticamente." />
+                <CompactEmpty title="Nenhum projeto ou tarefa ligado" />
               ) : (
                 <>
                   {projects.map((project) => (
@@ -365,8 +363,10 @@ export function MembroPerfilModule({ id, voltar }: {
                     </p>
                   ))}
                   <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-                    {memberTasks.filter((t) => t.status === 'concluido').length} tarefa(s)
-                    concluída(s) de {memberTasks.length} atribuída(s).
+                    {memberTasks.filter((t) => t.status === 'concluido').length}{' '}
+                    {memberTasks.filter((t) => t.status === 'concluido').length === 1
+                      ? 'tarefa concluída' : 'tarefas concluídas'} de {memberTasks.length}{' '}
+                    {memberTasks.length === 1 ? 'atribuída' : 'atribuídas'}.
                   </p>
                 </>
               )}
@@ -383,8 +383,7 @@ export function MembroPerfilModule({ id, voltar }: {
             </h2>
             <p className="mb-3 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
               <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
-              Documentos mascarados por padrão. Revelar exige finalidade e
-              fica no log de auditoria (sem gravar o valor).
+              Documentos mascarados. Revelar exige finalidade e fica em auditoria, sem o valor.
             </p>
             <dl>
               {infoRow('CPF', personal?.cpf ? (
@@ -426,7 +425,7 @@ export function MembroPerfilModule({ id, voltar }: {
               {infoRow('Telefone de contato',
                 personal?.phone ? formatPhoneBR(personal.phone) : 'Não informado')}
               {infoRow('E-mail de contato', personal?.contact_email ?? 'Não informado')}
-              {infoRow('E-mail de autenticação (login)', member.email)}
+              {infoRow('E-mail de login', member.email)}
               {infoRow('Última atualização', fmtDate(personal?.updated_at))}
             </dl>
           </section>
@@ -439,12 +438,10 @@ export function MembroPerfilModule({ id, voltar }: {
         canView('saude') ? (
           <section className={`${cardCls} max-w-2xl p-4`} aria-label="Saúde">
             <h2 className="mb-1 break-words font-display text-lg font-bold uppercase leading-tight tracking-wide">
-              Saúde (autodeclarada)
+              Saúde
             </h2>
             <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-              Informação autodeclarada, não validada clinicamente e sem
-              diagnóstico. Acesso restrito à Capitania, ao Orientador
-              (consulta) e à própria pessoa (acesso auditado).
+              Autodeclarada, sem validação clínica. Acesso: Capitania, Orientador e você, com auditoria.
             </p>
             <dl>
               {infoRow('Tipo sanguíneo', bloodTypeLabel(health?.blood_type))}
@@ -528,10 +525,11 @@ export function MembroPerfilModule({ id, voltar }: {
             </li>
           </ol>
           <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-            <p><strong>{projects.length}</strong> projeto(s) ligado(s)</p>
+            <p><strong>{projects.length}</strong> {projects.length === 1 ? 'projeto ligado' : 'projetos ligados'}</p>
             <p>
               <strong>{memberTasks.filter((t) => t.status === 'concluido').length}</strong>
-              {' '}tarefa(s) concluída(s)
+              {' '}{memberTasks.filter((t) => t.status === 'concluido').length === 1
+                ? 'tarefa concluída' : 'tarefas concluídas'}
             </p>
             <p>
               {driverRecord && (can(currentUser, 'drivers.view') || isSelf)
@@ -540,9 +538,7 @@ export function MembroPerfilModule({ id, voltar }: {
             </p>
           </div>
           <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
-            Mudanças de cargo/subsistema/situação são registradas
-            automaticamente a partir desta versão; passado anterior não é
-            inventado.
+            Mudanças são registradas a partir desta versão. Passado não é inventado.
           </p>
         </section>
       )}
@@ -604,8 +600,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 Acessos aos dados sensíveis
               </h2>
               {accessLogs.length === 0 ? (
-                <CompactEmpty title="Nenhum acesso registrado"
-                  hint="Acessos a dados sensíveis desta pessoa aparecem aqui, sem o valor acessado." />
+                <CompactEmpty title="Nenhum acesso registrado" />
               ) : (
                 <ul className="space-y-2 text-sm">
                   {accessLogs.slice(0, 20).map((log) => (
@@ -656,7 +651,7 @@ export function MembroPerfilModule({ id, voltar }: {
             </p>
             <Field label="Finalidade *">
               <input className={inputCls} value={reveal.purpose}
-                placeholder="Ex.: conferência para inscrição em competição"
+                placeholder="Ex.: inscrição em competição"
                 onChange={(e) => setReveal({ ...reveal, purpose: e.target.value })} />
             </Field>
             <div className="flex justify-end gap-2">

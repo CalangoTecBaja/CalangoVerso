@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   const cfg = providerConfig();
   if (!cfg) {
     return NextResponse.json({
-      error: 'Nenhum provedor configurado no servidor: CalangoGPT em modo local.',
+      error: 'Sem provedor no servidor: modo local.',
       mode: 'local',
     }, { status: 409 });
   }
@@ -64,14 +64,12 @@ export async function POST(request: Request) {
     }
     if (!settings.external_search_enabled) {
       return NextResponse.json({
-        error: 'Pesquisa externa desligada nas configurações do CalangoGPT '
-          + '(ai_settings.external_search_enabled).',
+        error: 'Pesquisa externa desligada nas configurações.',
       }, { status: 403 });
     }
     if (!externalSearchConfig()) {
       return NextResponse.json({
-        error: 'Pesquisa externa indisponível: sem provedor de busca '
-          + 'configurado no servidor.',
+        error: 'Pesquisa externa indisponível: sem provedor de busca.',
       }, { status: 409 });
     }
     try {
@@ -139,8 +137,7 @@ export async function POST(request: Request) {
       + 'respondeu (detalhe no log do servidor).');
     void lastError;
     return NextResponse.json({
-      error: 'Provedor indisponível no momento. Respondi em modo local '
-        + 'com as ferramentas internas.',
+      error: 'Provedor indisponível: resposta local.',
       mode: 'local',
     }, { status: 502 });
   }

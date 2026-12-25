@@ -103,8 +103,8 @@ export function PwaUpdate() {
       className="fixed inset-x-3 bottom-20 z-[95] mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-xl border border-calango/60 bg-carbon-900 px-4 py-3 text-sm text-neutral-100 shadow-2xl lg:bottom-4"
     >
       <p className="min-w-0 flex-1 break-words leading-snug">
-        <strong className="font-bold text-calango">Nova versão do Calangoverso.</strong>{' '}
-        Recarregue quando terminar o que está fazendo. Nada recarrega sozinho.
+        <strong className="font-bold text-calango">Nova versão disponível.</strong>{' '}
+        Recarregue ao terminar; nada recarrega sozinho.
       </p>
       <button
         type="button"

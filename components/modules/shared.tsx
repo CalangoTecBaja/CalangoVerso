@@ -31,8 +31,8 @@ export function StatCard({ label, value, hint, href }: {
 }) {
   const inner = (
     <>
-      <p title={label} className="break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">{label}</p>
-      <p title={typeof value === 'string' || typeof value === 'number' ? String(value) : undefined} className="mt-1 break-words font-display text-3xl font-bold leading-none text-neutral-900 dark:text-neutral-50 sm:text-4xl">{value}</p>
+      <p className="break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">{label}</p>
+      <p className="mt-1 break-words font-display text-3xl font-bold leading-none text-neutral-900 dark:text-neutral-50 sm:text-4xl">{value}</p>
       {hint && <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
     </>
   );
@@ -57,9 +57,21 @@ export interface IndicatorItem {
   href?: string;
   onClick?: () => void;
   tone?: 'neutral' | 'red' | 'yellow' | 'green';
+  /**
+   * Filtro atualmente aplicado por este cartão (opcional). Com active, o
+   * cartão ganha destaque visual e aria-pressed (botão) ou aria-current
+   * (link), dispensando chips de filtro duplicados na aba. Sem active,
+   * comportamento anterior intacto.
+   */
+  active?: boolean;
 }
 
-/** Faixa de indicadores compactos no topo da aba (padrão do dashboard). */
+/**
+ * Faixa de indicadores compactos no topo da aba (padrão do dashboard).
+ * Convenção de texto (ondas T1/T2): hint só com critério ou número novo,
+ * sem instrução de clique e sem repetir o label; o nome acessível do
+ * cartão já diz label, valor e hint.
+ */
 export function IndicatorStrip({ items, label }: {
   items: IndicatorItem[]; label?: string;
 }) {
@@ -88,7 +100,7 @@ export function IndicatorStrip({ items, label }: {
         {items.map((item) => {
           const inner = (
             <>
-              <span title={item.label} className="block break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
+              <span className="block break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
                 {item.label}
               </span>
               <span className={`mt-0.5 block break-words font-display text-3xl font-bold leading-none ${toneCls[item.tone ?? 'neutral']}`}>
@@ -101,19 +113,23 @@ export function IndicatorStrip({ items, label }: {
               )}
             </>
           );
-          const cls = 'density-indicator block min-w-0 rounded-lg border border-neutral-200 bg-white px-3 text-left shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
+          const cls = `density-indicator block min-w-0 rounded-lg border px-3 text-left shadow-sm dark:shadow-none ${
+            item.active
+              ? 'border-calango bg-calango/15 ring-1 ring-calango dark:border-calango dark:bg-calango/10'
+              : 'border-neutral-200 bg-white dark:border-carbon-700 dark:bg-carbon-850'
+          }`;
           const interactive = 'transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:border-calango dark:focus-visible:ring-calango/50';
           const aria = `${item.label}: ${typeof item.value === 'string' || typeof item.value === 'number' ? item.value : ''}${item.hint ? `. ${item.hint}` : ''}`;
           if (item.href) {
             return (
-              <Link key={item.label} href={item.href} aria-label={aria} className={`${cls} ${interactive}`}>
+              <Link key={item.label} href={item.href} aria-label={aria} aria-current={item.active ? 'true' : undefined} className={`${cls} ${interactive}`}>
                 {inner}
               </Link>
             );
           }
           if (item.onClick) {
             return (
-              <button key={item.label} type="button" onClick={item.onClick} aria-label={aria} className={`${cls} ${interactive}`}>
+              <button key={item.label} type="button" onClick={item.onClick} aria-label={aria} aria-pressed={item.active} className={`${cls} ${interactive}`}>
                 {inner}
               </button>
             );
@@ -136,7 +152,7 @@ export function SectionBlock({
     <section id={id} aria-label={title} className={`${cardCls} density-card min-w-0 ${className}`}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 title={title} className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
+          <h2 className="break-words font-display text-lg font-bold uppercase leading-tight tracking-wide text-neutral-900 dark:text-neutral-50">
             {title}
           </h2>
           {subtitle && (
@@ -377,7 +393,7 @@ export function SimpleCrud({
       <FilterBar
         query={query}
         onQuery={setQuery}
-        count={`${filteredTotal} registro(s)`}
+        count={`${filteredTotal} ${filteredTotal === 1 ? 'registro' : 'registros'}`}
         action={canManage ? (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> {newLabel}
@@ -388,7 +404,6 @@ export function SimpleCrud({
       {filteredGroups ? (
         filteredTotal === 0 && query.trim() ? (
           <CompactEmpty title="Nada encontrado para a busca"
-            hint="Ajuste o termo ou limpe a busca para ver todos os registros."
             action={<button type="button" className={btnGhost} onClick={() => setQuery('')}>Limpar busca</button>} />
         ) : (
           <div className="space-y-4">
@@ -451,7 +466,7 @@ export function SimpleCrud({
 
       <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir registro?">
         <p className="text-sm text-neutral-600 dark:text-neutral-300">
-          Esta ação remove o registro. Para membros e itens com histórico, prefira arquivar.
+          Remove o registro. Com histórico, prefira arquivar.
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
@@ -514,7 +529,6 @@ export function SubsystemChip({ subsystemId }: { subsystemId?: string | null }) 
   const color = names.subsystemColor(subsystemId);
   return (
     <span
-      title={subsystemId ? names.subsystem(subsystemId) : 'Geral'}
       className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border px-2 py-0.5 text-left text-[11px] font-bold leading-snug text-neutral-800 dark:text-neutral-100"
       style={{ borderColor: color }}
     >
@@ -525,7 +539,7 @@ export function SubsystemChip({ subsystemId }: { subsystemId?: string | null }) 
 }
 
 /**
- * Atalho "Ver no mapa" (Mapa de Dependências): abre Engenharia › Mapa
+ * Atalho "Ver no mapa": abre Engenharia › Mapa
  * centrado/focado na entidade via ?foco=tipo:id. Só aparece para quem tem
  * engineering.view (a aba do mapa exige essa permissão; atalho para tela
  * restrita seria botão morto).
@@ -538,8 +552,7 @@ export function ViewInMapLink({ type, id, compact }: {
   return (
     <Link
       href={mapHref(type, id)}
-      title="Ver no Mapa de Dependências"
-      aria-label="Ver no mapa de dependências"
+      aria-label="Ver no mapa"
       className={compact
         ? 'density-target inline-flex min-h-10 items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white'
         : btnGhost}

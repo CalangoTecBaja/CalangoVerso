@@ -114,22 +114,33 @@ export function CaliLimitsStrip({
   dailyMessageLimit?: number;
 }) {
   const lines = describeCaliLimits(status?.limits);
+  const summary = [
+    messagesToday != null && dailyMessageLimit != null
+      ? `hoje ${messagesToday}/${dailyMessageLimit}, restam ${Math.max(0, dailyMessageLimit - messagesToday)}`
+      : null,
+    lines.some((line) => line.includes('não verificados'))
+      ? 'provedor não verificado' : null,
+    lines.some((line) => line.includes('não calculável'))
+      ? 'custo desconhecido' : null,
+  ].filter(Boolean).join(' · ');
   return (
-    <div className="rounded-lg border border-neutral-300 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
-      <p className="font-bold uppercase tracking-widest">Limites</p>
-      <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+    <details className="rounded-lg border border-neutral-300 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-carbon-700 dark:text-neutral-300">
+      <summary className="cursor-pointer break-words">
+        <span className="font-bold uppercase tracking-widest">Limites</span>
+        {summary ? ` · ${summary}` : ''}
+      </summary>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4">
         {messagesToday != null && dailyMessageLimit != null && (
           <li className="break-words">
-            Suas mensagens hoje nesta conta: {messagesToday} de{' '}
-            {dailyMessageLimit} (teto diário configurado; restam{' '}
-            {Math.max(0, dailyMessageLimit - messagesToday)}).
+            Suas mensagens hoje: {messagesToday}/{dailyMessageLimit},
+            restam {Math.max(0, dailyMessageLimit - messagesToday)}.
           </li>
         )}
         {lines.map((line) => (
           <li key={line} className="break-words">{line}</li>
         ))}
       </ul>
-    </div>
+    </details>
   );
 }
 
@@ -173,13 +184,14 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
   return (
     <div className="mt-3 border-t border-neutral-200 pt-2 dark:border-carbon-700">
       <p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-        Fontes consultadas (clique para abrir o registro)
+        Fontes
       </p>
       <ol className="flex flex-wrap gap-1.5">
         {citations.map((c, i) => {
           const inner = (
             <>
-              <span className="font-bold">[{i + 1}] {SOURCE_LABELS[c.kind]}:</span> {c.label}
+              <span className="font-bold">[{i + 1}]</span>{' '}
+              {c.kind !== 'interno' && <>{SOURCE_LABELS[c.kind]}: </>}{c.label}
               {c.detail ? <span className="text-neutral-600 dark:text-neutral-400"> · {c.detail}</span> : null}
             </>
           );
@@ -312,7 +324,7 @@ export function AskCaliButton({
         className={btnCls}
         title={`Perguntar ao CalangoGPT sobre ${contextLabel}`}
       >
-        <Bot size={16} aria-hidden className="shrink-0" /> Perguntar ao CalangoGPT
+        <Bot size={16} aria-hidden className="shrink-0" /> Perguntar
       </Link>
       {suggestions.length > 0 && (
         <button
@@ -322,13 +334,13 @@ export function AskCaliButton({
           aria-label={`Sugestões de pergunta sobre ${contextLabel}`}
           onClick={() => setOpen((o) => !o)}
         >
-          Sugestões da tela <ChevronDown size={14} aria-hidden className="shrink-0" />
+          Sugestões <ChevronDown size={14} aria-hidden className="shrink-0" />
         </button>
       )}
       {open && suggestions.length > 0 && (
         <span className="block w-full basis-full rounded-xl border border-calango/50 bg-white p-2 shadow-lg dark:bg-carbon-850">
           <span className="block px-1.5 pb-1 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-            Perguntas sobre {contextLabel} (seu acesso)
+            Sobre {contextLabel}
           </span>
           {suggestions.map((s) => (
             <Link

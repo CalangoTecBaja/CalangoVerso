@@ -49,20 +49,19 @@ export function PrototiposModule() {
     <div>
       <PageHeader
         title="Protótipos" status="completo"
-        description="Carros da equipe por temporada. Histórico real deve ser cadastrado pela equipe. Registros [DEMO] são fictícios."
+        description="[DEMO] é fictício; cadastre o histórico real."
       />
       <IndicatorStrip
         label="Protótipos cadastrados"
         items={[
           {
             label: 'Carros cadastrados', value: data.prototypes.length,
-            hint: statusFilter ? `filtrando: ${statusFilter}, clique para limpar` : 'clique para ver todos',
+            hint: statusFilter ? `filtrando: ${statusFilter}` : undefined,
             onClick: () => setStatusFilter(null),
           },
           {
             label: 'Em projeto / construção',
             value: byStatus(['Em projeto', 'Em construção']),
-            hint: 'clique para filtrar a lista',
             tone: 'yellow',
             onClick: () => setStatusFilter(
               data.prototypes.some((p) => p.status === 'Em construção') ? 'Em construção' : 'Em projeto',
@@ -71,7 +70,6 @@ export function PrototiposModule() {
           {
             label: 'Em testes / competindo',
             value: byStatus(['Em testes', 'Competindo']),
-            hint: 'clique para filtrar a lista',
             tone: 'green',
             onClick: () => setStatusFilter(
               data.prototypes.some((p) => p.status === 'Competindo') ? 'Competindo' : 'Em testes',
@@ -79,7 +77,6 @@ export function PrototiposModule() {
           },
           {
             label: 'Aposentados', value: byStatus(['Aposentado']),
-            hint: 'clique para filtrar a lista',
             onClick: () => setStatusFilter('Aposentado'),
           },
           {
@@ -92,16 +89,13 @@ export function PrototiposModule() {
           {
             label: 'Projetos ligados',
             value: data.projects.filter((p) => p.prototype_id).length,
-            hint: 'projetos com protótipo vinculado',
             href: '/projetos',
           },
         ]}
       />
       <SectionBlock
         title="Carros cadastrados"
-        subtitle={statusFilter
-          ? `Mostrando só “${statusFilter}” (${rows.length} de ${data.prototypes.length}).`
-          : 'Todos os carros, de todas as temporadas.'}
+        subtitle={statusFilter ? `${rows.length} de ${data.prototypes.length}` : undefined}
         action={statusFilter ? (
           <button type="button" className={btnGhost} onClick={() => setStatusFilter(null)}>
             Limpar filtro
@@ -115,9 +109,7 @@ export function PrototiposModule() {
           canManage={canManage}
           newLabel="Novo protótipo"
           emptyTitle={statusFilter ? `Nenhum protótipo em “${statusFilter}”` : 'Nenhum protótipo cadastrado'}
-          emptyHint={statusFilter
-            ? 'Limpe o filtro de status para ver os demais carros.'
-            : 'Cadastre o carro da temporada para ligar projetos, documentos e testes a ele.'}
+          emptyHint={statusFilter ? undefined : 'Cadastre o carro da temporada.'}
           columns={[
             {
               key: 'name', label: 'Protótipo',
@@ -194,7 +186,7 @@ export function SubsistemasModule() {
     <div>
       <PageHeader
         title="Subsistemas" status="completo"
-        description="Os sete times da CalangoTec. Nomes são configuráveis: ajuste para os nomes oficiais da equipe."
+        description="Sete times; nomes editáveis."
       />
       <IndicatorStrip
         label="Subsistemas e carga de trabalho"
@@ -202,33 +194,32 @@ export function SubsistemasModule() {
           {
             label: 'Subsistemas ativos',
             value: data.subsystems.filter((s) => s.is_active).length,
-            hint: `de ${data.subsystems.length} cadastrado(s)`,
+            hint: `de ${data.subsystems.length} ${data.subsystems.length === 1 ? 'cadastrado' : 'cadastrados'}`,
           },
           {
             label: 'Membros ativos ligados', value: activeMembers,
-            hint: 'membros ativos em ao menos um subsistema',
+            hint: 'em ao menos um subsistema',
           },
           {
             label: 'Tarefas abertas', value: openTasks.length,
-            hint: `${data.tasks.length - openTasks.length} concluída(s) no total`,
+            hint: `${data.tasks.length - openTasks.length} concluídas no total`,
             href: '/projetos',
           },
           {
             label: 'Em atraso', value: overdue,
-            hint: 'tarefas abertas com prazo passado',
+            hint: 'prazo passado',
             tone: overdue > 0 ? 'red' : 'green',
             href: '/projetos',
           },
           {
             label: 'Bloqueadas', value: blocked,
-            hint: 'aguardando predecessora concluir',
+            hint: 'esperando dependências',
             tone: blocked > 0 ? 'yellow' : 'green',
             href: '/engenharia?aba=mapa-dependencias',
           },
           {
             label: 'Projetos ligados',
             value: data.projects.filter((p) => p.subsystem_id).length,
-            hint: 'projetos com subsistema vinculado',
             href: '/projetos',
           },
         ]}
@@ -238,17 +229,16 @@ export function SubsistemasModule() {
         onQuery={setQuery}
         placeholder="Buscar subsistema ou líder…"
         searchLabel="Buscar subsistema"
-        count={`${visible.length} de ${sorted.length} subsistema(s)`}
+        count={`${visible.length} de ${sorted.length}`}
       />
       {sorted.length === 0 ? (
         <CompactEmpty
           title="Nenhum subsistema"
-          hint="Rode o seed ou cadastre os subsistemas em Administração."
+          hint="Cadastre em Administração."
         />
       ) : visible.length === 0 ? (
         <CompactEmpty
-          title="Nenhum subsistema nesta busca"
-          hint={`Nada casa com “${query.trim()}” em nome, descrição ou líder.`}
+          title="Nenhum subsistema nesta busca."
           action={(
             <button type="button" className={btnGhost} onClick={() => setQuery('')}>
               Limpar busca
@@ -273,9 +263,11 @@ export function SubsistemasModule() {
                   </h2>
                   {!s.is_active && <Pill>Inativo</Pill>}
                 </div>
-                <p className="mt-1 flex-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {s.description ?? 'Sem descrição.'}
-                </p>
+                {s.description && (
+                  <p className="mt-1 flex-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {s.description}
+                  </p>
+                )}
                 <dl className="mt-3 grid grid-cols-3 gap-2 text-center text-sm">
                   <div className="min-w-0"><dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">Membros</dt><dd className="font-display text-2xl font-bold leading-none">{members.length}</dd></div>
                   <div className="min-w-0"><dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">Tarefas abertas</dt><dd className="font-display text-2xl font-bold leading-none">{open.length}</dd></div>
@@ -289,12 +281,12 @@ export function SubsistemasModule() {
                   }} />
                 </div>
                 <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {done}/{tasks.length} tarefa(s) concluída(s) · Líder: {names.member(s.leader_id)}
+                  {done}/{tasks.length} concluídas · Líder: {names.member(s.leader_id)}
                 </p>
                 {(subOverdue > 0 || subBlocked > 0) && (
                   <p className="mt-1.5 flex flex-wrap gap-1.5">
                     {subOverdue > 0 && <Pill tone="red">{subOverdue} em atraso</Pill>}
-                    {subBlocked > 0 && <Pill tone="yellow">{subBlocked} bloqueada(s)</Pill>}
+                    {subBlocked > 0 && <Pill tone="yellow">{subBlocked} {subBlocked === 1 ? 'bloqueada' : 'bloqueadas'}</Pill>}
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -317,7 +309,7 @@ export function SubsistemasModule() {
           <Field label="Descrição">
             <textarea rows={3} className={inputCls} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
-          <Field label="Cor fixa do subsistema">
+          <Field label="Cor">
             <span className="flex items-center gap-2">
               <input type="color" aria-label="Cor do subsistema" className="h-10 w-14 shrink-0 cursor-pointer rounded-lg border border-neutral-300 bg-white p-1 dark:border-carbon-700 dark:bg-carbon-900"
                 value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} />
@@ -360,8 +352,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
       <div>
         <PageHeader title="Subsistema" status="completo" />
         <CompactEmpty
-          title="Subsistema não encontrado"
-          hint="Ele pode ter sido removido. Volte à lista de subsistemas."
+          title="Subsistema não encontrado."
           action={<Link href="/subsistemas" className={btnPrimary}>Voltar aos subsistemas</Link>}
         />
       </div>
@@ -395,15 +386,15 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
             value: members.filter((m) => m.status === 'ativo').length,
             hint: `Líder: ${names.member(s.leader_id)}`,
           },
-          { label: 'Projetos', value: projects.length, hint: 'ligados a este subsistema', href: '/projetos' },
+          { label: 'Projetos', value: projects.length, href: '/projetos' },
           {
             label: 'Tarefas abertas', value: openTasks.length,
-            hint: `${tasks.length - openTasks.length} concluída(s) de ${tasks.length}`,
+            hint: `${tasks.length - openTasks.length} de ${tasks.length} concluídas`,
             href: '/projetos',
           },
           {
             label: 'Em atraso / bloqueadas', value: `${overdue} / ${blocked}`,
-            hint: 'prazo passado / aguardando predecessora',
+            hint: 'prazo passado / esperando dependências',
             tone: overdue > 0 ? 'red' : blocked > 0 ? 'yellow' : 'green',
             href: '/engenharia?aba=mapa-dependencias',
           },
@@ -421,7 +412,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
         ]}
       />
       <div className="grid gap-4 lg:grid-cols-2">
-        <SectionBlock title="Membros" subtitle={`${members.length} pessoa(s) ligada(s) ao subsistema.`}>
+        <SectionBlock title={`Membros (${members.length})`}>
           {members.length === 0 ? (
             <CompactEmpty title="Nenhum membro ligado a este subsistema" />
           ) : (
@@ -439,12 +430,11 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
           )}
         </SectionBlock>
         <SectionBlock
-          title="Projetos e tarefas"
-          subtitle={`${projects.length} projeto(s) · ${openTasks.length} tarefa(s) aberta(s).`}
+          title={`Projetos e tarefas (${projects.length + tasks.length})`}
           action={<Link href="/projetos" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">Abrir Projetos</Link>}
         >
           {projects.length === 0 && tasks.length === 0 ? (
-            <CompactEmpty title="Nada cadastrado ainda" hint="Projetos e tarefas deste subsistema aparecem aqui." />
+            <CompactEmpty title="Nada cadastrado ainda." />
           ) : (
             <ul className="space-y-2 text-sm">
               {projects.map((p) => (
@@ -470,7 +460,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
               ))}
               {tasks.length > 8 && (
                 <li className="text-xs text-neutral-600 dark:text-neutral-400">
-                  +{tasks.length - 8} tarefa(s), lista completa em{' '}
+                  +{tasks.length - 8} {tasks.length - 8 === 1 ? 'tarefa' : 'tarefas'}, lista completa em{' '}
                   <Link href="/projetos" className="font-bold text-yellow-800 hover:underline dark:text-calango">Projetos</Link>.
                 </li>
               )}
@@ -479,7 +469,6 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
         </SectionBlock>
         <SectionBlock
           title="Estoque ligado"
-          subtitle="Itens vinculados a este subsistema."
           action={<Link href="/oficina-e-estoque?aba=estoque" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">Abrir estoque</Link>}
         >
           {items.length === 0 ? (
@@ -500,7 +489,6 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
         </SectionBlock>
         <SectionBlock
           title="Documentos"
-          subtitle="Documentos técnicos vinculados ao subsistema."
           action={<Link href="/engenharia?aba=documentacao" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">Abrir documentação</Link>}
         >
           {docs.length === 0 ? (
@@ -537,7 +525,7 @@ export function EngenhariaModule() {
     <div>
       <PageHeader
         title="Documentação" status="parcial"
-        description="Registro de documentos técnicos com versão e status. Upload de arquivos e PDM completo são evolução planejada (buckets privados já previstos nas migrations)."
+        description="Versão e status; upload e PDM planejados."
         actions={<AskCaliButton contextKind="geral" contextLabel="Documentação"
           question="Quais documentos estão em revisão?" specialty="engenharia" />}
       />
@@ -546,41 +534,35 @@ export function EngenhariaModule() {
         items={[
           {
             label: 'Documentos', value: data.documents.length,
-            hint: statusFilter ? `filtrando: ${statusFilter}, clique para limpar` : 'clique para ver todos',
+            hint: statusFilter ? `filtrando: ${statusFilter}` : undefined,
             onClick: () => setStatusFilter(null),
           },
           {
-            label: 'Em revisão', value: byStatus('Em revisão'),
-            hint: 'aguardando aprovação', tone: 'yellow',
+            label: 'Em revisão', value: byStatus('Em revisão'), tone: 'yellow',
             onClick: () => setStatusFilter('Em revisão'),
           },
           {
-            label: 'Aprovados', value: byStatus('Aprovado'),
-            hint: 'clique para filtrar a lista', tone: 'green',
+            label: 'Aprovados', value: byStatus('Aprovado'), tone: 'green',
             onClick: () => setStatusFilter('Aprovado'),
           },
           {
             label: 'Rascunhos', value: byStatus('Rascunho'),
-            hint: 'clique para filtrar a lista',
             onClick: () => setStatusFilter('Rascunho'),
           },
           {
             label: 'Obsoletos', value: byStatus('Obsoleto'),
-            hint: 'clique para filtrar a lista',
             onClick: () => setStatusFilter('Obsoleto'),
           },
           {
             label: 'Sem subsistema',
             value: data.documents.filter((d) => !d.subsystem_id).length,
-            hint: 'documentos ainda não vinculados',
+            hint: 'sem vínculo',
           },
         ]}
       />
       <SectionBlock
         title="Documentos técnicos"
-        subtitle={statusFilter
-          ? `Mostrando só “${statusFilter}” (${rows.length} de ${data.documents.length}).`
-          : 'Versão e status de cada documento registrado.'}
+        subtitle={statusFilter ? `${rows.length} de ${data.documents.length}` : undefined}
         action={statusFilter ? (
           <button type="button" className={btnGhost} onClick={() => setStatusFilter(null)}>
             Limpar filtro
@@ -594,8 +576,7 @@ export function EngenhariaModule() {
           canManage={can(currentUser, 'engineering.manage')}
           newLabel="Novo documento"
           emptyTitle={statusFilter ? `Nenhum documento em “${statusFilter}”` : 'Nenhum documento registrado'}
-          emptyHint={statusFilter ? 'Limpe o filtro de status para ver os demais documentos.' : undefined}
-          columns={[
+                    columns={[
             { key: 'title', label: 'Documento', render: (r) => <span className="font-semibold">{String(r.title)}</span> },
             { key: 'doc_type', label: 'Tipo' },
             {
@@ -646,43 +627,39 @@ export function TestesModule() {
   return (
     <div>
       <PageHeader
-        title="Testes e qualidade" status="parcial"
-        description="Validações planejadas/executadas, requisitos do regulamento e não conformidades."
+        title="Testes" status="parcial"
       />
       <IndicatorStrip
         label="Validações e não conformidades"
         items={[
           {
             label: 'Validações', value: validations.length,
-            hint: resultFilter ? `filtrando: ${resultFilter}, clique para limpar` : 'clique para ver todas',
+            hint: resultFilter ? `filtrando: ${resultFilter}` : undefined,
             onClick: () => setResultFilter(null),
           },
           {
-            label: 'Pendentes', value: validations.filter((v) => v.result === 'pendente').length,
-            hint: 'ainda sem resultado', tone: 'yellow',
+            label: 'Pendentes', value: validations.filter((v) => v.result === 'pendente').length, tone: 'yellow',
             onClick: () => setResultFilter('pendente'),
           },
           {
-            label: 'Aprovadas', value: validations.filter((v) => v.result === 'aprovado').length,
-            hint: 'clique para filtrar a lista', tone: 'green',
+            label: 'Aprovadas', value: validations.filter((v) => v.result === 'aprovado').length, tone: 'green',
             onClick: () => setResultFilter('aprovado'),
           },
           {
             label: 'Reprovadas / parciais',
             value: validations.filter((v) => v.result === 'reprovado' || v.result === 'parcial').length,
-            hint: 'clique para filtrar as reprovadas',
             tone: validations.some((v) => v.result === 'reprovado') ? 'red' : 'yellow',
             onClick: () => setResultFilter('reprovado'),
           },
           {
             label: 'Não conformidades abertas', value: ncOpen.length,
-            hint: `${ncs.length - ncOpen.length} fechada(s) de ${ncs.length}`,
+            hint: `${ncs.length - ncOpen.length} de ${ncs.length} fechadas`,
             tone: ncOpen.length > 0 ? 'yellow' : 'green',
             onClick: () => setNcFilter('abertas'),
           },
           {
             label: 'NC altas / críticas abertas', value: ncCritical.length,
-            hint: 'severidade alta ou crítica, ainda abertas',
+            hint: 'ainda abertas',
             tone: ncCritical.length > 0 ? 'red' : 'green',
             onClick: () => setNcFilter('criticas'),
           },
@@ -691,9 +668,7 @@ export function TestesModule() {
       <div className="space-y-4">
         <SectionBlock
           title="Validações"
-          subtitle={resultFilter
-            ? `Mostrando só resultado “${resultFilter}” (${validationRows.length} de ${validations.length}).`
-            : 'Validações planejadas e executadas, por subsistema.'}
+          subtitle={resultFilter ? `${validationRows.length} de ${validations.length}` : undefined}
           action={resultFilter ? (
             <button type="button" className={btnGhost} onClick={() => setResultFilter(null)}>
               Limpar filtro
@@ -707,8 +682,7 @@ export function TestesModule() {
             canManage={canManage}
             newLabel="Nova validação"
             emptyTitle={resultFilter ? `Nenhuma validação “${resultFilter}”` : 'Nenhuma validação registrada'}
-            emptyHint={resultFilter ? 'Limpe o filtro de resultado para ver as demais validações.' : undefined}
-            columns={[
+                        columns={[
               { key: 'title', label: 'Validação', render: (r) => <span className="font-semibold">{String(r.title)}</span> },
               {
                 key: 'subsystem_id', label: 'Subsistema',
@@ -733,9 +707,7 @@ export function TestesModule() {
         </SectionBlock>
         <SectionBlock
           title="Não conformidades"
-          subtitle={ncFilter
-            ? `Mostrando só ${ncFilter === 'abertas' ? 'abertas/em tratamento' : 'altas/críticas abertas'} (${ncRows.length} de ${ncs.length}).`
-            : 'Registros de não conformidade e seu tratamento.'}
+          subtitle={ncFilter ? `${ncRows.length} de ${ncs.length}` : undefined}
           action={ncFilter ? (
             <button type="button" className={btnGhost} onClick={() => setNcFilter(null)}>
               Limpar filtro
@@ -749,8 +721,7 @@ export function TestesModule() {
             canManage={canManage}
             newLabel="Nova não conformidade"
             emptyTitle={ncFilter ? 'Nenhuma não conformidade neste filtro' : 'Nenhuma não conformidade aberta'}
-            emptyHint={ncFilter ? 'Limpe o filtro para ver todos os registros.' : undefined}
-            columns={[
+                        columns={[
               { key: 'title', label: 'Registro', render: (r) => <span className="font-semibold">{String(r.title)}</span> },
               {
                 key: 'subsystem_id', label: 'Subsistema',
@@ -797,41 +768,36 @@ export function OficinaModule() {
     <div>
       <PageHeader
         title="Oficina" status="parcial"
-        description="Situação do ferramental e da rotina da oficina. Reserva de bancadas com agenda é evolução planejada; aqui você marca uso e manutenção."
+        description="Uso e manutenção do ferramental; agenda de bancadas planejada."
       />
       <IndicatorStrip
         label="Ferramental por situação"
         items={[
           {
             label: 'Ferramentas', value: data.tools.length,
-            hint: statusFilter ? 'clique para ver todas as situações' : 'cadastro completo em Ferramentas',
+            hint: statusFilter ? undefined : 'cadastro em Ferramentas',
             onClick: () => setStatusFilter(null),
           },
           {
-            label: 'Disponíveis', value: byStatus('disponivel'),
-            hint: 'clique para filtrar a lista', tone: 'green',
+            label: 'Disponíveis', value: byStatus('disponivel'), tone: 'green',
             onClick: () => setStatusFilter('disponivel'),
           },
           {
-            label: 'Em uso', value: byStatus('em_uso'),
-            hint: 'clique para filtrar a lista', tone: 'yellow',
+            label: 'Em uso', value: byStatus('em_uso'), tone: 'yellow',
             onClick: () => setStatusFilter('em_uso'),
           },
           {
             label: 'Em manutenção', value: byStatus('manutencao'),
-            hint: 'clique para filtrar a lista',
             tone: byStatus('manutencao') > 0 ? 'red' : 'neutral',
             onClick: () => setStatusFilter('manutencao'),
           },
           {
             label: 'Indisponíveis', value: byStatus('indisponivel'),
-            hint: 'clique para filtrar a lista',
             onClick: () => setStatusFilter('indisponivel'),
           },
           {
             label: 'Categorias',
             value: new Set(data.tools.map((t) => t.category)).size,
-            hint: 'categorias de ferramental cadastradas',
             href: '/oficina-e-estoque?aba=ferramentas',
           },
         ]}
@@ -841,7 +807,7 @@ export function OficinaModule() {
         onQuery={setQuery}
         placeholder="Buscar ferramenta, categoria ou local…"
         searchLabel="Buscar ferramenta"
-        count={`${visible.length} de ${data.tools.length} ferramenta(s)`}
+        count={`${visible.length} de ${data.tools.length}`}
         action={statusFilter ? (
           <button type="button" className={btnGhost} onClick={() => setStatusFilter(null)}>
             Limpar filtro: {statusFilter.replace('_', ' ')}
@@ -850,14 +816,12 @@ export function OficinaModule() {
       />
       <SectionBlock
         title="Ferramental"
-        subtitle={statusFilter
-          ? `Mostrando só “${statusFilter.replace('_', ' ')}”. Marque uso e manutenção em cada cartão.`
-          : 'Marque uso e manutenção em cada cartão.'}
+        subtitle={statusFilter ? `${visible.length} de ${data.tools.length}` : undefined}
       >
         {data.tools.length === 0 ? (
           <CompactEmpty
-            title="Nenhuma ferramenta cadastrada"
-            hint="Cadastre o ferramental em Ferramentas para acompanhar uso e manutenção aqui."
+            title="Nenhuma ferramenta cadastrada."
+            hint="Cadastre em Ferramentas."
             action={(
               <Link href="/oficina-e-estoque?aba=ferramentas" className={btnPrimary}>
                 Abrir Ferramentas
@@ -866,8 +830,7 @@ export function OficinaModule() {
           />
         ) : visible.length === 0 ? (
           <CompactEmpty
-            title="Nenhuma ferramenta neste recorte"
-            hint="Ajuste a busca ou limpe o filtro de situação."
+            title="Nenhuma ferramenta neste recorte."
             action={(
               <button type="button" className={btnGhost}
                 onClick={() => { setQuery(''); setStatusFilter(null); }}>

@@ -145,8 +145,7 @@ export function MascoteCompanheiro({
                 Companheiro
               </p>
               <p className="mt-1 break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
-                Dicas de {screen.screenLabel}, dos registros que você
-                pode abrir.
+                {screen.screenLabel}
               </p>
             </div>
             <button
@@ -166,8 +165,7 @@ export function MascoteCompanheiro({
           {prefs.frequency === 'desligado' ? (
             <div className="mt-3">
               <p className="break-words text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                As dicas estão desligadas nas suas preferências, então o
-                companheiro não mostra selo nem dicas.
+                Dicas desligadas.
               </p>
               <button
                 type="button"
@@ -202,9 +200,12 @@ export function MascoteCompanheiro({
                   <Link
                     href={tip.href}
                     onClick={() => setOpen(false)}
+                    aria-label={tip.actionLabel}
                     className="mt-1 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-yellow-800 underline-offset-2 hover:underline dark:text-calango"
                   >
-                    {tip.actionLabel}
+                    {tip.actionLabel
+                      .replace(/^(Abrir|Ver|Ir ao|Ir à) /, '')
+                      .replace(/^./, (c) => c.toUpperCase())}
                     <ArrowRight size={14} aria-hidden className="shrink-0" />
                   </Link>
                 </li>
@@ -239,7 +240,7 @@ export function MascoteCompanheiro({
               }}
             />
             <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Ocultou sem querer? Mostre de novo em{' '}
+              Reative em{' '}
               <Link
                 href="/administracao?aba=configuracoes"
                 onClick={() => setOpen(false)}
@@ -247,8 +248,7 @@ export function MascoteCompanheiro({
               >
                 Administração › Configurações
               </Link>
-              . Conversa continua sendo com o CalangoGPT, no canto
-              inferior direito.
+              .
             </p>
           </div>
         </section>
@@ -257,7 +257,6 @@ export function MascoteCompanheiro({
         ref={toggleRef}
         type="button"
         aria-label={toggleLabel}
-        title={toggleLabel}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls="mascote-companheiro-painel"
