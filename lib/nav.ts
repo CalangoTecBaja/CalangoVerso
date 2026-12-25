@@ -87,11 +87,11 @@ export const HUBS: Hub[] = [
   {
     slug: 'cali', href: '/cali', label: 'CalangoGPT', icon: 'Bot', group: 'Dia a dia', defaultTab: 'conversa',
     tabs: [
-      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'Modo local identificado sem provedor; com chave, provedor real.' },
-      { slug: 'memoria', label: 'Memória', icon: 'Brain', status: 'parcial', permission: 'ai.use', description: 'Memórias com aprovação humana; nada sensível.' },
-      { slug: 'rascunhos', label: 'Rascunhos', icon: 'FileText', status: 'parcial', permission: 'ai.use', description: 'Relatórios e atas em rascunho, para revisão humana.' },
-      { slug: 'base-indexada', label: 'Base indexada', icon: 'BookOpen', status: 'parcial', permission: 'ai.use', description: 'Documentos com citação, conforme sua permissão.' },
-      { slug: 'controle', label: 'Control Center', icon: 'Gauge', status: 'parcial', permission: ['ai.manage_settings', 'ai.view_usage'], description: 'Provedores, limites, uso e auditoria do CalangoGPT.' },
+      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'Sem provedor da equipe: modo local identificado.' },
+      { slug: 'memoria', label: 'Memória', icon: 'Brain', status: 'parcial', permission: 'ai.use', description: 'Aprovação humana. Provedor pendente; nada sensível.' },
+      { slug: 'rascunhos', label: 'Rascunhos', icon: 'FileText', status: 'parcial', permission: 'ai.use', description: 'Rascunhos para revisão humana. Provedor pendente.' },
+      { slug: 'base-indexada', label: 'Base indexada', icon: 'BookOpen', status: 'parcial', permission: 'ai.use', description: 'Sem embeddings: busca por termos, com citação.' },
+      { slug: 'controle', label: 'Control Center', icon: 'Gauge', status: 'parcial', permission: ['ai.manage_settings', 'ai.view_usage'], description: 'Uso e limites. Provedor e preços pendentes.' },
     ],
   },
   {
@@ -115,11 +115,11 @@ export const HUBS: Hub[] = [
   {
     slug: 'engenharia', href: '/engenharia', label: 'Engenharia', icon: 'FileCog', group: 'Carro', defaultTab: 'documentacao',
     tabs: [
-      { slug: 'modelo-cad', label: 'Modelo CAD', icon: 'Box', status: 'parcial', permission: 'engineering.view', legacyHref: '/modelo-cad', description: 'Modelo 3D/2D e download, por subsistema. Nasce [DEMO]; o real entra por upload.' },
-      { slug: 'documentacao', label: 'Documentação', icon: 'FileCog', status: 'parcial', permission: 'engineering.view', description: 'Documentos técnicos, versões e revisões.' },
-      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'parcial', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'Dependências, bloqueios, impacto e caminho crítico.' },
-      { slug: 'testes', label: 'Testes', icon: 'FlaskConical', status: 'parcial', permission: 'quality.view', legacyHref: '/testes', description: 'Validações, requisitos e não conformidades.' },
-      { slug: 'conhecimento', label: 'Conhecimento', icon: 'BookOpen', status: 'parcial', permission: 'knowledge.view', legacyHref: '/conhecimento', description: 'Wiki interna: guias, procedimentos e lições.' },
+      { slug: 'modelo-cad', label: 'Modelo CAD', icon: 'Box', status: 'completo', permission: 'engineering.view', legacyHref: '/modelo-cad', description: 'Modelo atual em 3D/2D, normal ou explodido, por subsistema.' },
+      { slug: 'documentacao', label: 'Documentação', icon: 'FileCog', status: 'completo', permission: 'engineering.view', description: 'Documentos técnicos, versões e revisões.' },
+      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'completo', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'Dependências, bloqueios, impacto e caminho crítico.' },
+      { slug: 'testes', label: 'Testes', icon: 'FlaskConical', status: 'completo', permission: 'quality.view', legacyHref: '/testes', description: 'Validações, requisitos e não conformidades.' },
+      { slug: 'conhecimento', label: 'Conhecimento', icon: 'BookOpen', status: 'completo', permission: 'knowledge.view', legacyHref: '/conhecimento', description: 'Wiki interna: guias, procedimentos e lições.' },
     ],
   },
   {
@@ -127,49 +127,49 @@ export const HUBS: Hub[] = [
     // os três na mesma visita física), permissões por aba preservadas.
     slug: 'oficina-estoque', href: '/oficina-e-estoque', label: 'Oficina e estoque', shortLabel: 'Oficina', icon: 'Wrench', group: 'Carro', defaultTab: 'oficina',
     tabs: [
-      { slug: 'oficina', label: 'Oficina', icon: 'Wrench', status: 'parcial', permission: 'workshop.view', legacyHref: '/oficina', description: 'Bancadas, reservas e rotina da oficina.' },
-      { slug: 'ferramentas', label: 'Ferramentas', icon: 'Hammer', status: 'parcial', permission: 'tools.view', legacyHref: '/ferramentas', description: 'Ferramental da oficina e responsáveis.' },
+      { slug: 'oficina', label: 'Oficina', icon: 'Wrench', status: 'completo', permission: 'workshop.view', legacyHref: '/oficina', description: 'Bancadas, reservas e rotina da oficina.' },
+      { slug: 'ferramentas', label: 'Ferramentas', icon: 'Hammer', status: 'completo', permission: 'tools.view', legacyHref: '/ferramentas', description: 'Ferramental da oficina e responsáveis.' },
       { slug: 'estoque', label: 'Estoque', icon: 'Package', status: 'completo', permission: 'inventory.view', legacyHref: '/estoque', description: 'Peças e materiais com localização física e histórico.' },
     ],
   },
   {
     slug: 'financeiro', href: '/financeiro', label: 'Financeiro', icon: 'Wallet', group: 'Gestão', defaultTab: 'financeiro',
     tabs: [
-      { slug: 'financeiro', label: 'Financeiro', icon: 'Wallet', status: 'parcial', permission: 'finance.view', description: 'Receitas, despesas e orçamento (acesso restrito).' },
+      { slug: 'financeiro', label: 'Financeiro', icon: 'Wallet', status: 'completo', permission: 'finance.view', description: 'Receitas, despesas e orçamento (acesso restrito).' },
       // R1: Compras era hub próprio (/compras); compra é fluxo financeiro
       // com aprovação. Permissão por aba: quem só compra não ganha a aba
       // Financeiro, e quem só vê financeiro não ganha Compras. O módulo já
       // aceitava quem só solicita (purchases.request); a aba reflete isso
       // para não esconder função existente de membro com solicitação.
-      { slug: 'compras', label: 'Compras', icon: 'ShoppingCart', status: 'parcial', permission: ['purchases.view', 'purchases.request', 'purchases.approve'], legacyHref: '/compras', description: 'Por subsistema, com total estimado e aprovação.' },
-      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'parcial', permission: 'sponsors.view', legacyHref: '/patrocinios', description: 'Funil de patrocinadores e interações.' },
+      { slug: 'compras', label: 'Compras', icon: 'ShoppingCart', status: 'completo', permission: ['purchases.view', 'purchases.request', 'purchases.approve'], legacyHref: '/compras', description: 'Por subsistema, com total estimado e aprovação.' },
+      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'sponsors.view', legacyHref: '/patrocinios', description: 'Funil de patrocinadores e interações.' },
     ],
   },
   {
     slug: 'equipe', href: '/equipe', label: 'Equipe', icon: 'Users', group: 'Gestão', defaultTab: 'membros',
     tabs: [
       { slug: 'membros', label: 'Membros', icon: 'Users', status: 'completo', permission: 'members.view_directory', legacyHref: '/membros', description: 'Diretório, cargos e organograma.' },
-      { slug: 'pilotos', label: 'Pilotos', icon: 'Flag', status: 'parcial', permission: 'drivers.view', legacyHref: '/pilotos', description: 'Habilitação, aptidão e treinos (acesso restrito).' },
-      { slug: 'processos-seletivos', label: 'Seletivos', icon: 'UserPlus', status: 'parcial', permission: 'recruitment.view', legacyHref: '/processos-seletivos', description: 'Candidatos por etapa.' },
+      { slug: 'pilotos', label: 'Pilotos', icon: 'Flag', status: 'completo', permission: 'drivers.view', legacyHref: '/pilotos', description: 'Habilitação, aptidão e treinos (acesso restrito).' },
+      { slug: 'processos-seletivos', label: 'Seletivos', icon: 'UserPlus', status: 'completo', permission: 'recruitment.view', legacyHref: '/processos-seletivos', description: 'Candidatos por etapa.' },
     ],
   },
   {
     slug: 'competicoes', href: '/competicoes', label: 'Competições', icon: 'Trophy', group: 'Gestão', defaultTab: 'competicoes',
     tabs: [
-      { slug: 'competicoes', label: 'Competições', icon: 'Trophy', status: 'parcial', permission: 'competitions.view', description: 'Etapas Baja SAE, prazos e checklists.' },
+      { slug: 'competicoes', label: 'Competições', icon: 'Trophy', status: 'completo', permission: 'competitions.view', description: 'Etapas Baja SAE, prazos e checklists.' },
     ],
   },
   {
     slug: 'administracao', href: '/administracao', label: 'Administração', icon: 'ShieldCheck', group: 'Gestão', defaultTab: 'administracao',
     tabs: [
-      { slug: 'relatorios', label: 'Relatórios', icon: 'BarChart3', status: 'parcial', permission: 'reports.view', legacyHref: '/relatorios', description: 'Resumos dos registros, com exportação.' },
-      { slug: 'configuracoes', label: 'Configurações', icon: 'Settings', status: 'parcial', legacyHref: '/configuracoes', description: 'Perfil, senha, tema e preferências.' },
-      { slug: 'administracao', label: 'Administração', icon: 'ShieldCheck', status: 'parcial', permission: 'admin.access', description: 'Aprovações, cargos, convites e auditoria.' },
+      { slug: 'relatorios', label: 'Relatórios', icon: 'BarChart3', status: 'completo', permission: 'reports.view', legacyHref: '/relatorios', description: 'Resumos dos registros, com exportação.' },
+      { slug: 'configuracoes', label: 'Configurações', icon: 'Settings', status: 'completo', legacyHref: '/configuracoes', description: 'Perfil, senha, tema e preferências.' },
+      { slug: 'administracao', label: 'Administração', icon: 'ShieldCheck', status: 'completo', permission: 'admin.access', description: 'Aprovações, cargos, convites e auditoria.' },
       // P1 (seções 9–11): os selos COMPLETO/PARCIAL saíram das abas e dos
       // títulos cotidianos; o estado de cada funcionalidade vive aqui,
       // derivado de `status` desta fonte + modo demo/Supabase + status do
       // CalangoGPT. Só admin.access: é área administrativa, não vitrine.
-      { slug: 'status', label: 'Status', icon: 'Activity', status: 'parcial', permission: 'admin.access', description: 'Funcionalidades, serviços, versão e histórico.' },
+      { slug: 'status', label: 'Status', icon: 'Activity', status: 'completo', permission: 'admin.access', description: 'Ambiente, esquema, serviços e decisões pendentes.' },
       // R1: a aba "Em breve" saiu — as 3 prévias superadas (Telemetria,
       // Radar de conformidade, Passaporte do bajeiro) foram removidas e
       // não restou prévia legítima. Nenhuma função real foi removida.

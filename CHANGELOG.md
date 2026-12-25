@@ -4,6 +4,15 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (madrugada, ajuste) — Aba Status revisada contra a realidade
+
+- Status das 33 abas revisado: 28 completas, parciais só as 5 do
+  CalangoGPT, sem provedor da equipe, com o limite na descrição.
+- Aba sem lista repetida, versão sem significado e histórico manual:
+  resumo por hub, esquema até a migration 0028, Modelo CAD lendo o
+  modelo atual cadastrado, SMTP e backup declarados como pendência e
+  lista curta de decisões da equipe. Sem migration.
+
 ## 2026-12-25 (madrugada) — Assistente único: Dicas dentro do CalangoGPT
 
 - Um launcher só na tela, com o mascote oficial e selo de dica

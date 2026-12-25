@@ -2,11 +2,13 @@
 
 import { Download, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import packageJson from '@/package.json';
 import { inviteMember } from '@/app/actions';
 import { DensityControl, useTheme } from '@/components/preferences';
-import { fmtMoney } from '@/lib/format';
-import { HUBS, tabHref, type ModuleStatus } from '@/lib/nav';
+import { fmtDate, fmtMoney } from '@/lib/format';
+import { HUBS, tabHref } from '@/lib/nav';
+import {
+  PENDING_DECISIONS, SCHEMA_MIGRATION, hubStatusSummary, partialTabs,
+} from '@/lib/platform-status';
 import {
   ASSISTENTE_PREFS_EVENT, DICAS_FREQUENCY_HINTS, DICAS_FREQUENCY_LABELS,
   assistenteStorageKey, launcherState, parseAssistentePrefs,
@@ -712,13 +714,13 @@ export function AdministracaoModule() {
 
 
 // ---------------------------------------------------------------------------
-// Status da Plataforma (P1, seções 9–11): o estado de cada funcionalidade
-// saiu das abas/títulos cotidianos e vive aqui, só para admin.access.
-// Nada é inventado: "disponível/experimental" deriva de `status` em
-// lib/nav.ts (completo = disponível; parcial = em evolução/experimental,
-// com a descrição da própria aba), o ambiente deriva de mode/loadError do
-// store e o CalangoGPT do endpoint /api/cali/status (nome/modelo, nunca
-// chave). O que o navegador não consegue verificar é dito como tal.
+// Status da Plataforma: estado real para admin.access, sem segredos.
+// Revisado em 2026-12-25 contra a realidade: status das abas vem de
+// lib/nav.ts (parcial só o hub CalangoGPT, sem provedor da equipe), o
+// ambiente de mode/loadError, o CalangoGPT de /api/cali/status e o Modelo
+// CAD da linha atual de cad_models. O que o navegador não verifica
+// (SMTP, backup) entra como pendência conhecida declarada, nunca como
+// estado inventado. Histórico vive no CHANGELOG, não duplicado aqui.
 // ---------------------------------------------------------------------------
 
 type CaliStatusState =
@@ -733,31 +735,18 @@ type CaliStatusState =
       embeddingsConfigured: boolean;
     };
 
-const PLATFORM_HISTORY: { date: string; text: string }[] = [
-  {
-    date: '2026-12-23',
-    text: '12 hubs por frequência de uso, permissão por aba.',
-  },
-  {
-    date: '2026-12-23',
-    text: 'Membros, Mapa, CAD, RIC e CalangoGPT incorporados.',
-  },
-  {
-    date: '2026-12-24',
-    text: 'Otimização de GLB no navegador e preparação da homologação R2.',
-  },
-  {
-    date: 'Atual',
-    text: 'Abas compactas, busca Ctrl+K e esta página de status.',
-  },
-];
+type CadStatusState =
+  | { state: 'demo' }
+  | { state: 'carregando' }
+  | { state: 'erro'; message: string }
+  | { state: 'sem-modelo' }
+  | { state: 'atual'; name: string; createdAt: string | null };
 
 function StatusSection({
   title, hint, children,
 }: {
   title: string; hint?: string; children: React.ReactNode;
 }) {
-  // Mesmo bloco padrão das demais abas (SectionBlock do shared).
   return (
     <SectionBlock title={title} subtitle={hint}>
       {children}
@@ -765,9 +754,32 @@ function StatusSection({
   );
 }
 
+function StatusRows({ rows }: { rows: { name: string; state: string; detail: string }[] }) {
+  return (
+    <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
+      {rows.map((row) => (
+        <li key={row.name} className="py-2.5">
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <strong className="break-words text-sm leading-snug">{row.name}</strong>
+            <span className="break-words text-xs font-bold leading-snug text-yellow-800 dark:text-calango">
+              {row.state}
+            </span>
+          </p>
+          <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {row.detail}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function StatusPlataformaModule() {
   const { data, currentUser, mode, loadError } = useHub();
   const [cali, setCali] = useState<CaliStatusState>({ state: 'carregando' });
+  const [cad, setCad] = useState<CadStatusState>(
+    mode === 'demo' ? { state: 'demo' } : { state: 'carregando' },
+  );
 
   useEffect(() => {
     let alive = true;
@@ -790,6 +802,43 @@ export function StatusPlataformaModule() {
     return () => { alive = false; };
   }, []);
 
+  // Modelo CAD atual lido de cad_models (RLS engineering.view): nome e
+  // data reais, ou a ausência declarada. Sem permissão ou com erro, diz
+  // que não verificou, nunca que falta upload.
+  useEffect(() => {
+    if (mode === 'demo') {
+      setCad({ state: 'demo' });
+      return;
+    }
+    let alive = true;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setCad({ state: 'erro', message: 'cliente Supabase indisponível' });
+      return;
+    }
+    supabase
+      .from('cad_models')
+      .select('name, original_filename, created_at, is_current')
+      .eq('is_current', true)
+      .maybeSingle()
+      .then(({ data: row, error }) => {
+        if (!alive) return;
+        if (error) {
+          setCad({ state: 'erro', message: error.message });
+        } else if (!row) {
+          setCad({ state: 'sem-modelo' });
+        } else {
+          const record = row as Record<string, unknown>;
+          setCad({
+            state: 'atual',
+            name: (record.original_filename as string) || (record.name as string) || 'Modelo atual',
+            createdAt: (record.created_at as string) ?? null,
+          });
+        }
+      });
+    return () => { alive = false; };
+  }, [mode]);
+
   if (!can(currentUser, 'admin.access')) {
     return (
       <div>
@@ -799,11 +848,10 @@ export function StatusPlataformaModule() {
     );
   }
 
-  const tabs = HUBS.flatMap((hub) => hub.tabs.map((tab) => ({ hub, tab })));
-  const byStatus = (status: ModuleStatus) => tabs.filter(({ tab }) => tab.status === status);
-  const available = byStatus('completo');
-  const evolving = byStatus('parcial');
-  const planned = byStatus('planejado');
+  const summaries = hubStatusSummary();
+  const partial = partialTabs();
+  const totalTabs = summaries.reduce((sum, s) => sum + s.total, 0);
+  const completeTabs = summaries.reduce((sum, s) => sum + s.completo, 0);
   const aiSettings = data.ai_settings[0];
 
   const caliLabel = cali.state === 'carregando'
@@ -812,56 +860,77 @@ export function StatusPlataformaModule() {
       ? `Não verificado (${cali.message})`
       : cali.mode === 'provedor'
         ? `Provedor configurado: ${cali.provider ?? 'provedor'} · ${cali.model ?? 'modelo não informado'}`
-        : 'Modo local (sem provedor): ferramentas internas, custo zero';
+        : 'Modo local, sem provedor da equipe';
+
+  const cadRow = cad.state === 'demo'
+    ? {
+        name: 'Modelo CAD',
+        state: 'Modelo [DEMO] da demonstração',
+        detail: 'Na demonstração o modelo é fictício e declarado na tela.',
+      }
+    : cad.state === 'carregando'
+      ? { name: 'Modelo CAD', state: 'Verificando…', detail: 'Lendo o modelo atual cadastrado.' }
+      : cad.state === 'erro'
+        ? {
+            name: 'Modelo CAD',
+            state: `Não verificado (${cad.message})`,
+            detail: 'A leitura exige engineering.view. Confira na aba Modelo CAD.',
+          }
+        : cad.state === 'sem-modelo'
+          ? {
+              name: 'Modelo CAD',
+              state: 'Nenhum modelo atual cadastrado',
+              detail: 'A prévia mostra o modelo [DEMO] até o upload da equipe.',
+            }
+          : {
+              name: 'Modelo CAD',
+              state: `Atual: ${cad.name}`,
+              detail: cad.createdAt
+                ? `Cadastrado em ${fmtDate(cad.createdAt)}.`
+                : 'Modelo real cadastrado pela equipe.',
+            };
 
   const dependencies: { name: string; state: string; detail: string }[] = [
     {
-      name: 'Supabase (login, banco, RLS)',
+      name: 'Supabase: login, banco e RLS',
       state: mode === 'supabase' ? 'Conectado' : 'Não configurado neste ambiente',
       detail: mode === 'supabase'
         ? (loadError
           ? `Conectado, mas a última carga relatou: ${loadError}`
           : 'Permissões por RLS e server actions.')
-        : 'Demonstração isolada [DEMO], sem login real nem dado compartilhado. Configure NEXT_PUBLIC_SUPABASE_URL/ANON_KEY.',
+        : 'Demonstração isolada [DEMO], sem login real nem dado compartilhado.',
+    },
+    {
+      name: 'Esquema do banco',
+      state: `Migrations até ${SCHEMA_MIGRATION}`,
+      detail: 'Código e banco andam juntos. Migration nova entra nesta constante ao ser aplicada.',
+    },
+    {
+      name: 'E-mail: SMTP próprio',
+      state: 'Pendente de configuração',
+      detail: 'Sem SMTP, recuperação de senha e convites usam o mailer embutido, limitado a 2 e-mails por hora no projeto. A confirmação de cadastro está desligada e a fila de aprovação é o controle.',
     },
     {
       name: 'CalangoGPT: provedor de IA',
       state: caliLabel,
       detail: cali.state === 'ok' && cali.mode === 'provedor'
         ? 'Chave só no servidor, nunca exibida aqui.'
-        : 'Configure provedor, modelo e chave no servidor. Sem isso, modo local identificado.',
+        : 'Modo local é o oficial declarado. Provedor é decisão de conta e custo da equipe.',
     },
     {
-      name: 'CalangoGPT: embeddings / base indexada',
+      name: 'CalangoGPT: embeddings e pesquisa externa',
       state: cali.state === 'ok'
-        ? (cali.embeddingsConfigured ? 'Configurado' : 'Não configurado')
+        ? `Embeddings ${cali.embeddingsConfigured ? 'configurados' : 'não configurados'}; pesquisa externa ${cali.externalSearchConfigured
+          ? (aiSettings?.external_search_enabled ? 'configurada e ligada' : 'configurada e desligada no Control Center')
+          : 'não configurada'}`
         : caliLabel,
-      detail: 'Sem embeddings, sem busca semântica na base indexada.',
+      detail: 'Sem embeddings, a base indexada busca por termos, sem busca semântica.',
     },
+    cadRow,
     {
-      name: 'CalangoGPT: pesquisa externa',
-      state: cali.state === 'ok'
-        ? (cali.externalSearchConfigured
-          ? (aiSettings?.external_search_enabled
-            ? 'Configurada e ligada no Control Center'
-            : 'Configurada no servidor, desligada no Control Center')
-          : 'Não configurada no servidor')
-        : caliLabel,
-      detail: 'Exige servidor, interruptor do Control Center e permissão ai.use_external_search de quem pergunta.',
-    },
-    {
-      name: 'Convites por e-mail',
-      state: mode === 'demo'
-        ? 'Indisponível na demonstração'
-        : 'Depende da chave de serviço no servidor',
-      detail: mode === 'demo'
-        ? 'Convite real exige Supabase. Na demo, a fila usa perfis fictícios.'
-        : 'Chave de serviço não é verificável no navegador. A server action confirma ao enviar.',
-    },
-    {
-      name: 'Modelo CAD real',
-      state: 'Depende de upload da equipe',
-      detail: 'Modelo [DEMO] até o upload real da equipe.',
+      name: 'Backup e monitoramento',
+      state: 'Pendência operacional',
+      detail: 'Sem rotina de cópia fora do plano gratuito nem captura de erro em produção. Definir responsável e frequência.',
     },
   ];
 
@@ -882,105 +951,106 @@ export function StatusPlataformaModule() {
     unavailable.push(`Carga de dados com erro relatado: ${loadError}`);
   }
 
-  const tabList = (rows: typeof tabs) => rows.length === 0 ? (
-    <CompactEmpty title="Nenhuma aba nesta categoria" />
-  ) : (
-    <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
-      {rows.map(({ hub, tab }) => (
-        <li key={`${hub.slug}:${tab.slug}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2.5">
-          <div className="min-w-0 flex-1 basis-56">
-            <a
-              href={tabHref(hub, tab)}
-              title={`${hub.label} › ${tab.label}`}
-              className="break-words text-sm font-bold leading-snug text-yellow-800 hover:underline dark:text-calango"
-            >
-              {hub.tabs.length > 1 ? `${hub.label} › ${tab.label}` : tab.label}
-            </a>
-            <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              {tab.description}
-            </p>
-          </div>
-          <StatusBadge status={tab.status} />
-        </li>
-      ))}
-    </ul>
-  );
-
   return (
     <div>
       <PageHeader
         title="Status"
-        description="Disponível, experimental e indisponível, sem segredos."
+        description="Ambiente, esquema, serviços e decisões pendentes, sem segredos."
       />
 
       <IndicatorStrip
         label="Plataforma em números"
         items={[
           {
-            label: 'Versão da aplicação', value: packageJson.version,
-          },
-          {
             label: 'Ambiente', value: mode === 'demo' ? 'Demo [DEMO]' : 'Supabase',
             hint: mode === 'demo' ? 'Dados fictícios neste navegador' : 'Login e dados reais',
             tone: mode === 'demo' ? 'yellow' : 'green',
           },
           {
-            label: 'Funcionalidades disponíveis', value: available.length,
-            hint: `${tabs.length} abas em ${HUBS.length} hubs`,
+            label: 'Esquema', value: `até ${SCHEMA_MIGRATION}`,
+            hint: 'Última migration aplicada',
+          },
+          {
+            label: 'Abas completas', value: `${completeTabs} de ${totalTabs}`,
+            hint: `${HUBS.length} hubs; parciais só no CalangoGPT`,
             tone: 'green',
           },
           {
-            label: 'Em evolução / experimentais',
-            value: evolving.length + planned.length,
-            hint: `${evolving.length} ${evolving.length === 1 ? 'parcial' : 'parciais'} e ${planned.length} ${planned.length === 1 ? 'planejada' : 'planejadas'}`,
-            tone: 'yellow',
+            label: 'CalangoGPT',
+            value: cali.state === 'ok'
+              ? (cali.mode === 'provedor' ? 'Provedor' : 'Modo local')
+              : 'Verificando',
+            hint: cali.state === 'ok' && cali.mode === 'local'
+              ? 'Sem provedor da equipe'
+              : undefined,
+            tone: cali.state === 'ok' && cali.mode === 'provedor' ? 'green' : 'yellow',
           },
         ]}
       />
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <StatusSection
-          title="Disponíveis"
-          hint="Fluxo fechado."
-        >
-          {tabList(available)}
-        </StatusSection>
-
         <div className="space-y-4">
-          <StatusSection
-            title="Experimentais / em evolução"
-            hint="Limite declarado na descrição. Avisos de DEMO e erro na própria tela."
-          >
-            {tabList(evolving)}
-            {planned.length > 0 && (
-              <>
-                <h3 className="mt-4 font-display text-lg font-bold uppercase tracking-wide">
-                  Planejadas
-                </h3>
-                {tabList(planned)}
-              </>
-            )}
-          </StatusSection>
-
-          <StatusSection
-            title="Dependências de configuração"
-            hint="Nenhum segredo é exibido aqui."
-          >
+          <StatusSection title="Funcionalidades por hub">
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
-              {dependencies.map((dep) => (
-                <li key={dep.name} className="py-2.5">
-                  <p className="flex flex-wrap items-baseline gap-x-2">
-                    <strong className="break-words text-sm leading-snug">{dep.name}</strong>
-                    <span className="break-words text-xs font-bold leading-snug text-yellow-800 dark:text-calango">
-                      {dep.state}
-                    </span>
-                  </p>
-                  <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    {dep.detail}
-                  </p>
+              {summaries.map(({ hub, total, completo, parcial }) => (
+                <li key={hub.slug} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5">
+                  <a
+                    href={hub.href}
+                    className="min-w-0 flex-1 basis-40 break-words text-sm font-bold leading-snug text-yellow-800 hover:underline dark:text-calango"
+                  >
+                    {hub.label}
+                  </a>
+                  <span className="text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                    {completo} de {total} {total === 1 ? 'aba completa' : 'abas completas'}
+                    {parcial > 0 ? `, ${parcial} ${parcial === 1 ? 'parcial' : 'parciais'}` : ''}
+                  </span>
                 </li>
               ))}
             </ul>
+          </StatusSection>
+
+          <StatusSection
+            title="Parciais, com o limite"
+            hint="Só o CalangoGPT, sem provedor da equipe."
+          >
+            <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
+              {partial.map(({ hub, tab }) => (
+                <li key={`${hub.slug}:${tab.slug}`} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2.5">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <a
+                      href={tabHref(hub, tab)}
+                      title={`${hub.label} › ${tab.label}`}
+                      className="break-words text-sm font-bold leading-snug text-yellow-800 hover:underline dark:text-calango"
+                    >
+                      {hub.label} › {tab.label}
+                    </a>
+                    <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                      {tab.description}
+                    </p>
+                  </div>
+                  <StatusBadge status={tab.status} />
+                </li>
+              ))}
+            </ul>
+          </StatusSection>
+        </div>
+
+        <div className="space-y-4">
+          <StatusSection
+            title="Dependências e configuração"
+            hint="Nenhum segredo é exibido aqui."
+          >
+            <StatusRows rows={dependencies} />
+          </StatusSection>
+
+          <StatusSection
+            title="Decisões pendentes da equipe"
+            hint="Decisão registrada, não defeito."
+          >
+            <StatusRows rows={PENDING_DECISIONS.map((d) => ({
+              name: d.title, state: 'A decidir', detail: d.detail,
+            }))}
+            />
           </StatusSection>
 
           <StatusSection title="Serviços indisponíveis agora">
@@ -993,24 +1063,6 @@ export function StatusPlataformaModule() {
                 ))}
               </ul>
             )}
-          </StatusSection>
-
-          <StatusSection title="Histórico de atualizações">
-            <details>
-              <summary className="cursor-pointer text-sm font-bold">Ver histórico</summary>
-              <ol className="mt-3 space-y-3">
-              {PLATFORM_HISTORY.map((entry) => (
-                <li key={`${entry.date}-${entry.text}`} className="flex gap-3">
-                  <span className="w-24 shrink-0 break-words text-xs font-bold leading-snug text-yellow-800 dark:text-calango">
-                    {entry.date}
-                  </span>
-                  <span className="min-w-0 break-words text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
-                    {entry.text}
-                  </span>
-                </li>
-              ))}
-              </ol>
-            </details>
           </StatusSection>
         </div>
       </div>

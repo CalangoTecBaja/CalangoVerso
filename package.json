@@ -66,7 +66,8 @@
     "test:textos": "node scripts/test-textos.mjs",
     "test:competicoes": "node scripts/test-competicoes.mjs",
     "test:aniversarios": "node scripts/test-aniversarios.mjs",
-    "test:assistente-prefs": "node scripts/test-assistente-prefs.mjs"
+    "test:assistente-prefs": "node scripts/test-assistente-prefs.mjs",
+    "test:status": "node scripts/test-status.mjs"
   },
   "version": "0.1.0"
 }
