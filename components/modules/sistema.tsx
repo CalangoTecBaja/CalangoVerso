@@ -4,16 +4,21 @@ import { Download, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import packageJson from '@/package.json';
 import { inviteMember } from '@/app/actions';
-import { MascotePrefsControls } from '@/components/mascote-prefs';
 import { DensityControl, useTheme } from '@/components/preferences';
 import { fmtMoney } from '@/lib/format';
 import { HUBS, tabHref, type ModuleStatus } from '@/lib/nav';
+import {
+  ASSISTENTE_PREFS_EVENT, DICAS_FREQUENCY_HINTS, DICAS_FREQUENCY_LABELS,
+  assistenteStorageKey, parseAssistentePrefs, readAssistentePrefs,
+  writeAssistentePrefs, type AssistentePrefs,
+  type AssistentePrefsEventDetail, type DicasFrequency,
+} from '@/lib/preferences';
 import { can, ROLE_PERMISSIONS } from '@/lib/permissions';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, Field, inputCls, PageHeader,
+  btnGhost, btnPrimary, Field, inputCls, labelCls, PageHeader,
   RestrictedNotice, StatusBadge,
 } from '../ui';
 import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
@@ -168,6 +173,122 @@ export function RelatoriosModule() {
   );
 }
 
+/**
+ * Mascote e CalangoGPT num lugar só (ondas A+B): presenças, quais dicas
+ * mostrar, silêncio para os dois e movimento reduzido, por usuário
+ * neste navegador. A fonte é lib/preferences.ts (chave unificada com
+ * migração das antigas); mascote, widget e mapa leem de lá.
+ */
+function AssistentePrefsControls({ userId }: { userId: string }) {
+  const [prefs, setPrefs] = useState<AssistentePrefs | null>(null);
+
+  useEffect(() => {
+    setPrefs(readAssistentePrefs(userId));
+    const onEvent = (event: Event) => {
+      const detail = (event as CustomEvent<AssistentePrefsEventDetail>).detail;
+      if (detail?.userId === userId) setPrefs(detail.prefs);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === assistenteStorageKey(userId)) {
+        setPrefs(parseAssistentePrefs(event.newValue));
+      }
+    };
+    window.addEventListener(ASSISTENTE_PREFS_EVENT, onEvent);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(ASSISTENTE_PREFS_EVENT, onEvent);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [userId]);
+
+  if (!prefs) {
+    return (
+      <p className="text-sm text-neutral-600 dark:text-neutral-400" role="status">
+        Carregando preferências…
+      </p>
+    );
+  }
+
+  const update = (patch: Partial<AssistentePrefs>) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    writeAssistentePrefs(userId, next);
+  };
+
+  const toggle = (
+    key: 'mascoteVisivel' | 'calangoGptVisivel' | 'dicasMapaVisiveis'
+      | 'silencio' | 'movimentoReduzido',
+    label: string,
+    hint?: string,
+  ) => (
+    <div key={key}>
+      <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+        <input
+          type="checkbox"
+          className="h-5 w-5 shrink-0 accent-yellow-500"
+          checked={prefs[key]}
+          onChange={(e) => update({ [key]: e.target.checked })}
+        />
+        {label}
+      </label>
+      {hint && (
+        <p className="ml-7 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+        O mascote mostra dicas dos registros que você pode abrir, sem
+        conversa e sem provedor. O CalangoGPT responde o que você
+        perguntar. Ocultar um botão não desliga a função: a conversa
+        completa continua no hub CalangoGPT.
+      </p>
+      {toggle('mascoteVisivel', 'Mostrar o botão de dicas do mascote')}
+      {toggle('calangoGptVisivel', 'Mostrar o botão do CalangoGPT')}
+      {toggle('dicasMapaVisiveis', 'Mostrar dicas do mascote no Mapa de Dependências')}
+      <div>
+        <label htmlFor="assistente-quais-dicas" className={labelCls}>
+          Quais dicas mostrar
+        </label>
+        <select
+          id="assistente-quais-dicas"
+          className={inputCls}
+          value={prefs.quaisDicas}
+          disabled={prefs.silencio}
+          onChange={(e) => update({ quaisDicas: e.target.value as DicasFrequency })}
+        >
+          {(Object.keys(DICAS_FREQUENCY_LABELS) as DicasFrequency[]).map((value) => (
+            <option key={value} value={value}>{DICAS_FREQUENCY_LABELS[value]}</option>
+          ))}
+        </select>
+        <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          {prefs.silencio
+            ? 'Em silêncio, nenhuma dica aparece. A escolha acima volta a valer ao sair do silêncio.'
+            : DICAS_FREQUENCY_HINTS[prefs.quaisDicas]}
+        </p>
+      </div>
+      {toggle(
+        'silencio',
+        'Silêncio para os dois',
+        'Sem selo, sem dicas e sem sugestões do CalangoGPT. Os botões ficam onde estão e perguntar continua liberado.',
+      )}
+      {toggle(
+        'movimentoReduzido',
+        'Movimento reduzido',
+        'Vale para o mascote e para o CalangoGPT. O ajuste do sistema operacional continua valendo por cima.',
+      )}
+      <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        Preferência só deste navegador e da sua conta. Nada aqui é
+        gravado no servidor nem muda o que outra pessoa vê.
+      </p>
+    </div>
+  );
+}
+
 export function ConfiguracoesModule() {
   const { data, currentUser, mode, updateRecord, resetDemo, signOut, toast } = useHub();
   const { dark, toggle } = useTheme();
@@ -244,8 +365,11 @@ export function ConfiguracoesModule() {
               <DensityControl idPrefix="configuracoes-densidade" />
             </div>
           </SectionBlock>
-          <SectionBlock title="Mascote companheiro">
-            <MascotePrefsControls userId={currentUser.id} />
+          <SectionBlock
+            title="Mascote e CalangoGPT"
+            subtitle="Presenças, dicas e silêncio, só para você neste navegador."
+          >
+            <AssistentePrefsControls userId={currentUser.id} />
           </SectionBlock>
           <SectionBlock title="Senha">
             {mode === 'demo' ? (

@@ -110,3 +110,235 @@ export function announcePreferenceChange(): void {
     window.dispatchEvent(new Event(PREFERENCES_EVENT));
   } catch { /* ambiente sem window */ }
 }
+
+// --- Mascote e CalangoGPT: preferência unificada por usuário --------------
+//
+// Fonte única das presenças flutuantes (revisão mascote/CalangoGPT, ondas
+// A+B). Antes eram três sistemas: companheiro por usuário
+// (lib/mascote-prefs.ts), widget do CalangoGPT global por navegador e
+// dicas do Mapa de Dependências globais por navegador. Trocar de conta
+// no mesmo navegador misturava a escolha de outra pessoa nos dois
+// últimos, e silenciar um não silenciava os outros.
+//
+// Contrato para quem consome (mascote, widget, mapa, painel):
+// * Chave: `calangoverso-assistente-v1:<userId>`, JSON de AssistentePrefs.
+// * Leitura: readAssistentePrefs(userId), sempre em efeito (nunca na
+//   renderização: a primeira leitura migra as chaves antigas e grava a
+//   unificada). Escrita: writeAssistentePrefs(userId, prefs).
+// * Sincronia na mesma aba: evento ASSISTENTE_PREFS_EVENT com
+//   detail { userId, prefs }; entre abas, o evento `storage` na chave
+//   acima. PREFERENCES_EVENT também é disparado, como nas demais áreas.
+// * silencio vale para os dois: sem selo e sem dicas do companheiro e
+//   sem sugestões proativas do widget. Não oculta botão nenhum e não
+//   bloqueia perguntar. frequenciaEfetiva() resume silencio + quaisDicas
+//   no vocabulário antigo ('sempre' | 'importantes' | 'desligado').
+// * Ocultar presença não desliga a função: a conversa completa em /cali
+//   e as dicas em Configurações continuam acessíveis.
+// * Migração sem ressuscitar: presença ocultada numa chave antiga nasce
+//   oculta na unificada. Havendo unificada válida, ela vence e as
+//   antigas são ignoradas na leitura.
+// * Espelho transitório: enquanto alguma superfície ainda lê a chave
+//   antiga, writeAssistentePrefs também grava nela (mesmos valores), para
+//   Configurações valer na hora em todo lugar. Quando mascote, widget e
+//   mapa lerem só daqui, apagar o espelho (mirrorLegacyAssistentePrefs)
+//   e as chaves antigas. Até lá, mudar pelo painel antigo grava só a
+//   chave antiga e a unificada continua vencendo na próxima leitura.
+
+/** Quais dicas o companheiro mostra. Mesmos valores do vocabulário
+ *  antigo (MascotFrequency em lib/mascote-prefs.ts), de propósito. */
+export type DicasFrequency = 'sempre' | 'importantes' | 'desligado';
+
+export interface AssistentePrefs {
+  /** Botão flutuante de dicas do mascote companheiro. */
+  mascoteVisivel: boolean;
+  /** Botão flutuante do CalangoGPT (a conversa em /cali não depende disto). */
+  calangoGptVisivel: boolean;
+  /** Dicas do mascote dentro do Mapa de Dependências. */
+  dicasMapaVisiveis: boolean;
+  /** Quais dicas mostrar, quando não está em silêncio. */
+  quaisDicas: DicasFrequency;
+  /** Silêncio para os dois: sem selo, sem dicas e sem sugestões
+   *  proativas. Os botões continuam onde a pessoa os deixou. */
+  silencio: boolean;
+  /** Movimento reduzido compartilhado pelas duas presenças. O ajuste do
+   *  sistema operacional continua valendo por cima, em cada superfície. */
+  movimentoReduzido: boolean;
+}
+
+export const DEFAULT_ASSISTENTE_PREFS: AssistentePrefs = {
+  mascoteVisivel: true,
+  calangoGptVisivel: true,
+  dicasMapaVisiveis: true,
+  quaisDicas: 'sempre',
+  silencio: false,
+  movimentoReduzido: false,
+};
+
+export const DICAS_FREQUENCY_LABELS: Record<DicasFrequency, string> = {
+  sempre: 'Todas as dicas',
+  importantes: 'Só as importantes',
+  desligado: 'Nenhuma dica',
+};
+
+export const DICAS_FREQUENCY_HINTS: Record<DicasFrequency, string> = {
+  sempre: 'Inclui avisos informativos da tela, como estoque baixo e eventos próximos.',
+  importantes: 'Só atraso, bloqueio e aprovação aguardando você.',
+  desligado: 'O botão continua visível, sem selo e sem dicas. Silêncio faz o mesmo e também cala as sugestões do CalangoGPT.',
+};
+
+export const assistenteStorageKey = (userId: string): string =>
+  prefKey('assistente', userId);
+
+/** Chaves antigas, só para migração e espelho transitório. Nunca são a
+ *  fonte depois que a unificada existe. */
+export const legacyMascotePrefsKey = (userId: string): string =>
+  `calangoverso-mascote-v1:${userId}`;
+export const legacyCaliWidgetPrefsKey = (): string =>
+  'calangoverso-cali-widget-v1';
+export const legacyMapaMascoteOffKey = (): string =>
+  'calangoverso-mapa-mascote-off';
+
+export const ASSISTENTE_PREFS_EVENT = 'calangoverso:assistente-prefs';
+
+export interface AssistentePrefsEventDetail {
+  userId: string;
+  prefs: AssistentePrefs;
+}
+
+/** Evento antigo do painel do mascote, disparado no espelho transitório
+ *  para o painel atual refletir a mudança sem recarregar. */
+const LEGACY_MASCOTE_PREFS_EVENT = 'calangoverso:mascote-prefs';
+
+function parseJsonObject(raw: string | null | undefined): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseDicasFrequency(value: unknown): DicasFrequency {
+  return value === 'importantes' || value === 'desligado' ? value : 'sempre';
+}
+
+const ASSISTENTE_KEYS: (keyof AssistentePrefs)[] = [
+  'mascoteVisivel', 'calangoGptVisivel', 'dicasMapaVisiveis',
+  'quaisDicas', 'silencio', 'movimentoReduzido',
+];
+
+/** Normaliza um objeto qualquer para AssistentePrefs. Campo ausente ou
+ *  inválido cai no padrão; false explícito nunca vira true. */
+export function parseAssistentePrefs(raw: string | null | undefined): AssistentePrefs {
+  const obj = parseJsonObject(raw) ?? {};
+  return {
+    mascoteVisivel: obj.mascoteVisivel !== false,
+    calangoGptVisivel: obj.calangoGptVisivel !== false,
+    dicasMapaVisiveis: obj.dicasMapaVisiveis !== false,
+    quaisDicas: parseDicasFrequency(obj.quaisDicas),
+    silencio: obj.silencio === true,
+    movimentoReduzido: obj.movimentoReduzido === true,
+  };
+}
+
+export interface AssistenteLegacyRaw {
+  /** Conteúdo bruto da chave unificada, se já existir. */
+  unificado?: string | null;
+  /** Chave antiga do companheiro: { visible, frequency }. */
+  mascote?: string | null;
+  /** Chave antiga global do widget: { hidden, reducedMotion }. */
+  widget?: string | null;
+  /** Chave antiga global do mapa: '1' quando as dicas foram desligadas. */
+  mapaOff?: string | null;
+}
+
+/**
+ * Resolve a preferência a partir dos conteúdos brutos (função pura).
+ * Unificada válida com pelo menos um campo conhecido vence. Sem ela,
+ * migra das antigas sem ressuscitar presença ocultada: hidden, visible
+ * false e mapa desligado nascem ocultos. Unificada ilegível ou vazia
+ * não apaga o que as antigas diziam.
+ */
+export function resolveAssistentePrefs(raw: AssistenteLegacyRaw): AssistentePrefs {
+  const unificado = parseJsonObject(raw.unificado);
+  if (unificado && ASSISTENTE_KEYS.some((key) => key in unificado)) {
+    return parseAssistentePrefs(raw.unificado);
+  }
+  const mascote = parseJsonObject(raw.mascote);
+  const widget = parseJsonObject(raw.widget);
+  return {
+    mascoteVisivel: mascote?.visible !== false,
+    calangoGptVisivel: widget?.hidden !== true,
+    dicasMapaVisiveis: raw.mapaOff !== '1',
+    quaisDicas: parseDicasFrequency(mascote?.frequency),
+    silencio: false,
+    movimentoReduzido: widget?.reducedMotion === true,
+  };
+}
+
+/** Frequência que o companheiro deve aplicar: silêncio desliga as dicas
+ *  sem apagar a escolha guardada em quaisDicas. */
+export function frequenciaEfetiva(prefs: AssistentePrefs): DicasFrequency {
+  return prefs.silencio ? 'desligado' : prefs.quaisDicas;
+}
+
+/** Há dica ou sugestão proativa para mostrar? Silêncio e "nenhuma dica"
+ *  calam o companheiro; o widget usa só o silêncio para as sugestões. */
+export function dicasAtivas(prefs: AssistentePrefs): boolean {
+  return frequenciaEfetiva(prefs) !== 'desligado';
+}
+
+function mirrorLegacyAssistentePrefs(userId: string, prefs: AssistentePrefs): void {
+  writePref(legacyMascotePrefsKey(userId), JSON.stringify({
+    visible: prefs.mascoteVisivel,
+    frequency: frequenciaEfetiva(prefs),
+  }));
+  writePref(legacyCaliWidgetPrefsKey(), JSON.stringify({
+    hidden: !prefs.calangoGptVisivel,
+    reducedMotion: prefs.movimentoReduzido,
+  }));
+  if (prefs.dicasMapaVisiveis) removePref(legacyMapaMascoteOffKey());
+  else writePref(legacyMapaMascoteOffKey(), '1');
+}
+
+/**
+ * Lê a preferência do usuário, migrando das chaves antigas na primeira
+ * vez (grava a unificada e o espelho). Chamar em efeito, nunca durante
+ * a renderização.
+ */
+export function readAssistentePrefs(userId: string): AssistentePrefs {
+  const unificado = readPref(assistenteStorageKey(userId));
+  const prefs = resolveAssistentePrefs({
+    unificado,
+    mascote: readPref(legacyMascotePrefsKey(userId)),
+    widget: readPref(legacyCaliWidgetPrefsKey()),
+    mapaOff: readPref(legacyMapaMascoteOffKey()),
+  });
+  const obj = parseJsonObject(unificado);
+  if (!obj || !ASSISTENTE_KEYS.some((key) => key in obj)) {
+    writePref(assistenteStorageKey(userId), JSON.stringify(prefs));
+    mirrorLegacyAssistentePrefs(userId, prefs);
+  }
+  return prefs;
+}
+
+/** Grava a unificada, o espelho transitório e avisa a própria aba. */
+export function writeAssistentePrefs(userId: string, prefs: AssistentePrefs): void {
+  writePref(assistenteStorageKey(userId), JSON.stringify(prefs));
+  mirrorLegacyAssistentePrefs(userId, prefs);
+  try {
+    window.dispatchEvent(new CustomEvent<AssistentePrefsEventDetail>(
+      ASSISTENTE_PREFS_EVENT, { detail: { userId, prefs } },
+    ));
+    window.dispatchEvent(new CustomEvent(LEGACY_MASCOTE_PREFS_EVENT, {
+      detail: {
+        userId,
+        prefs: { visible: prefs.mascoteVisivel, frequency: frequenciaEfetiva(prefs) },
+      },
+    }));
+  } catch { /* ambiente sem window */ }
+  announcePreferenceChange();
+}

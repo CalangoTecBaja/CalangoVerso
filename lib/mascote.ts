@@ -1,7 +1,10 @@
-import { calendarDaysUntil, isTaskBlocked, nextMilestone } from './dashboard';
-import type { MascotFrequency } from './mascote-prefs';
+import { observedBirthday } from './birthdays';
+import { screenContext } from './contexto-tela';
+import { calendarDaysUntil, nextMilestone } from './dashboard';
 import { fmtDate } from './format';
-import { findHubByPathname, resolveHubTab } from './nav';
+import {
+  isTipSilenced, type MascotFrequency, type TipDismissal,
+} from './mascote-prefs';
 import { effectiveRicStatus } from './ric';
 import { isTaskOverdue, subsystemProgress } from './schedule';
 import type { Collection, HubData, Member, Permission, Task } from './types';
@@ -43,6 +46,19 @@ export type MascotImportance = 'importante' | 'normal';
 export interface MascotTip {
   id: string;
   importance: MascotImportance;
+  /**
+   * Pede ação ou decisão da pessoa (atraso, bloqueio, aprovação,
+   * vencimento). Dica só informativa (existência/recência de registro)
+   * aparece no painel, mas nunca acende o selo.
+   */
+  actionable: boolean;
+  /**
+   * Impressão de contagem para dispensar/adiar: quanto maior, pior.
+   * Só o número é guardado localmente, nunca título ou detalhe.
+   */
+  count: number;
+  /** Mesmo fato por dois construtores: só o primeiro entra. */
+  dedupeKey?: string;
   title: string;
   detail: string;
   href: string;
@@ -62,12 +78,27 @@ export function filterTipsByFrequency(
   return tips;
 }
 
-/** Número do selo no botão: o que a frequência escolhida deixa passar. */
+/** Número do selo no botão: só dica acionável que a frequência deixa
+ *  passar. Informativa nunca acende o selo. Quem chama passa a lista já
+ *  sem as dispensadas/adiadas, então o selo é sinal de novidade. */
 export function mascotBadgeCount(
   tips: MascotTip[],
   frequency: MascotFrequency,
 ): number {
-  return filterTipsByFrequency(tips, frequency).length;
+  return filterTipsByFrequency(tips, frequency)
+    .filter((t) => t.actionable).length;
+}
+
+/** Teto de dicas exibidas no painel; o total real vai à parte. */
+export const MASCOT_MAX_TIPS = 3;
+
+/** Remove dispensadas/adiadas vigentes (lib/mascote-prefs.ts). */
+export function applyTipDismissals(
+  tips: MascotTip[],
+  dismissals: readonly TipDismissal[],
+  now: number,
+): MascotTip[] {
+  return tips.filter((tip) => !isTipSilenced(tip, dismissals, now));
 }
 
 export interface MascotInput {
@@ -83,19 +114,29 @@ export interface MascotInput {
   pendingRegistrationsCount?: number;
   /** Coleções preguiçosas já carregadas (store.loadedCollections). */
   loadedCollections?: readonly Collection[];
+  /** Store ainda carregando (store.loading): vazio não afirma nada. */
+  loading?: boolean;
+  /** Erro de leitura no store (store.loadError): idem. */
+  loadError?: boolean;
 }
+
+export type MascotDataState = 'pronto' | 'carregando' | 'erro' | 'parcial';
 
 export interface MascotScreenTips {
   /** Rótulo da tela atual (hub › aba), p/ o cabeçalho do painel. */
   screenLabel: string;
-  /** 0–3 dicas reais, importantes primeiro. */
+  /** Todas as dicas reais da tela, importantes primeiro. O painel
+   *  mostra até MASCOT_MAX_TIPS depois de frequência e dispensas. */
   tips: MascotTip[];
+  /** Total real de dicas da tela, antes de qualquer corte. */
+  totalTips: number;
+  /** Estado de leitura: fora de 'pronto', vazio nunca afirma pendência. */
+  dataState: MascotDataState;
   /** Fallback honesto quando não há dica: nada inventado. */
   emptyText: string;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
-const MAX_TIPS = 3;
 
 interface Ctx {
   data: HubData;
@@ -104,6 +145,35 @@ interface Ctx {
   now: number;
   pendingCount: number;
   loaded: ReadonlySet<Collection>;
+  /** Bloqueadas pré-calculadas uma vez por recálculo (preguiçoso). */
+  blockedIds?: ReadonlySet<string>;
+}
+
+/**
+ * Conjunto de tarefas bloqueadas numa passada só, com a mesma regra de
+ * isTaskBlocked (lib/dashboard.ts): dependência pendente/removida ou
+ * status manual 'bloqueado'. Antes o conjunto era remontado por tarefa.
+ */
+function blockedTaskIds(ctx: Ctx): ReadonlySet<string> {
+  if (ctx.blockedIds) return ctx.blockedIds;
+  const byId = new Map(ctx.data.tasks.map((t) => [t.id, t]));
+  const blocked = new Set<string>();
+  for (const task of ctx.data.tasks) {
+    if (!isOpen(task)) continue;
+    const waiting = (task.depends_on_ids ?? []).some((id) => {
+      const dep = byId.get(id);
+      return !dep || dep.status !== 'concluido';
+    });
+    if (waiting || task.status === 'bloqueado') blocked.add(task.id);
+  }
+  ctx.blockedIds = blocked;
+  return blocked;
+}
+
+function startOfDay(now: number): number {
+  const date = new Date(now);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
 }
 
 function time(iso?: string | null): number {
@@ -150,6 +220,8 @@ function tipMyOverdue(ctx: Ctx): MascotTip | null {
   const first = overdue[0];
   return {
     id: 'minhas-atrasadas',
+    actionable: true,
+    count: overdue.length,
     importance: 'importante',
     title: `${overdue.length} ${plural(overdue.length, 'atividade sua em atraso', 'atividades suas em atraso')}`,
     detail: `A mais antiga: “${first.title}” (prazo ${fmtDate(first.due_at)}).`,
@@ -160,12 +232,15 @@ function tipMyOverdue(ctx: Ctx): MascotTip | null {
 
 function tipMyBlocked(ctx: Ctx): MascotTip | null {
   if (!ctx.has('projects.view')) return null;
+  const blockedIds = blockedTaskIds(ctx);
   const blocked = myOpenTasks(ctx).filter(
-    (t) => !isTaskOverdue(t, ctx.now) && isTaskBlocked(t, ctx.data.tasks),
+    (t) => !isTaskOverdue(t, ctx.now) && blockedIds.has(t.id),
   );
   if (!blocked.length) return null;
   return {
     id: 'minhas-bloqueadas',
+    actionable: true,
+    count: blocked.length,
     importance: 'importante',
     title: `${blocked.length} ${plural(blocked.length, 'atividade sua está bloqueada', 'atividades suas estão bloqueadas')}`,
     detail: `Ex.: “${blocked[0].title}” aguarda dependência ou está marcada como bloqueada.`,
@@ -187,6 +262,8 @@ function tipMyDueSoon(ctx: Ctx): MascotTip | null {
   const days = calendarDaysUntil(first.due_at as string, ctx.now);
   return {
     id: 'meus-prazos-semana',
+    actionable: true,
+    count: soon.length,
     importance: days <= 2 ? 'importante' : 'normal',
     title: `${soon.length} ${plural(soon.length, 'prazo seu', 'prazos seus')} nos próximos 7 dias`,
     detail: `O mais próximo: “${first.title}”, ${days === 0 ? 'hoje' : `em ${days} ${plural(days, 'dia', 'dias')}`} (${fmtDate(first.due_at)}).`,
@@ -206,6 +283,9 @@ function tipNextMilestone(ctx: Ctx): MascotTip | null {
     : '';
   return {
     id: 'proximo-marco',
+    dedupeKey: milestone.kind === 'competicao' ? 'competicao' : undefined,
+    actionable: milestone.days <= 7,
+    count: 100 - milestone.days,
     importance: milestone.days <= 7 ? 'importante' : 'normal',
     title: `${kind}: ${milestone.title}`,
     detail: `${milestone.days === 0 ? 'É hoje' : `Em ${milestone.days} ${plural(milestone.days, 'dia', 'dias')}`} (${fmtDate(milestone.at)})${milestone.detail ? ` · ${milestone.detail}` : ''}${progress}.`,
@@ -225,6 +305,8 @@ function tipLowStock(ctx: Ctx): MascotTip | null {
   const first = low[0];
   return {
     id: 'estoque-minimo',
+    actionable: true,
+    count: low.length,
     importance: zeroed > 0 ? 'importante' : 'normal',
     title: `${low.length} ${plural(low.length, 'item', 'itens')} no/abaixo do mínimo${zeroed ? ` (${zeroed} zerado${zeroed === 1 ? '' : 's'})` : ''}`,
     detail: `Ex.: ${first.name}: ${first.quantity}/${first.min_quantity} ${first.unit} em ${first.location}.`,
@@ -237,6 +319,8 @@ function tipPendingRegistrations(ctx: Ctx): MascotTip | null {
   if (!ctx.has('admin.access') || ctx.pendingCount <= 0) return null;
   return {
     id: 'cadastros-pendentes',
+    actionable: true,
+    count: ctx.pendingCount,
     importance: 'importante',
     title: `${ctx.pendingCount} ${plural(ctx.pendingCount, 'cadastro aguardando', 'cadastros aguardando')} aprovação`,
     detail: 'O perfil de membro só nasce após a aprovação, já com cargo e subsistema.',
@@ -247,10 +331,17 @@ function tipPendingRegistrations(ctx: Ctx): MascotTip | null {
 
 function tipUnreadNotifications(ctx: Ctx): MascotTip | null {
   if (!ctx.has('dashboard.view')) return null;
-  const unread = ctx.data.notifications.filter((n) => !n.is_read).length;
+  // Só as minhas ou avisos gerais: no demo a coleção traz as de todo
+  // mundo e contar sem destinatário inflava o número (o sino tem o
+  // mesmo defeito, fora desta frente).
+  const unread = ctx.data.notifications.filter(
+    (n) => !n.is_read && (!n.user_id || n.user_id === ctx.user.id),
+  ).length;
   if (!unread) return null;
   return {
     id: 'notificacoes-nao-lidas',
+    actionable: true,
+    count: unread,
     importance: 'normal',
     title: `${unread} ${plural(unread, 'notificação não lida', 'notificações não lidas')}`,
     detail: 'No sino do cabeçalho.',
@@ -270,6 +361,8 @@ function tipMyReminders(ctx: Ctx): MascotTip | null {
   if (overdue.length) {
     return {
       id: 'meus-lembretes-vencidos',
+      actionable: true,
+      count: overdue.length,
       importance: 'importante',
       title: `${overdue.length} ${plural(overdue.length, 'lembrete seu vencido', 'lembretes seus vencidos')}`,
       detail: `O mais antigo: “${overdue[0].title}” (${fmtDate(overdue[0].due_at)}).`,
@@ -286,6 +379,8 @@ function tipMyReminders(ctx: Ctx): MascotTip | null {
   if (!soon.length) return null;
   return {
     id: 'meus-lembretes-semana',
+    actionable: true,
+    count: soon.length,
     importance: 'normal',
     title: `${soon.length} ${plural(soon.length, 'lembrete seu', 'lembretes seus')} nos próximos 7 dias`,
     detail: `O próximo: “${soon[0].title}” (${fmtDate(soon[0].due_at)}).`,
@@ -297,7 +392,7 @@ function tipMyReminders(ctx: Ctx): MascotTip | null {
 function tipNextEvent(ctx: Ctx): MascotTip | null {
   if (!ctx.has('calendar.view')) return null;
   const upcoming = ctx.data.events
-    .filter((e) => time(e.starts_at) >= ctx.now - DAY)
+    .filter((e) => time(e.starts_at) >= startOfDay(ctx.now))
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   if (!upcoming.length) return null;
   const next = upcoming[0];
@@ -307,9 +402,11 @@ function tipNextEvent(ctx: Ctx): MascotTip | null {
   const days = calendarDaysUntil(next.starts_at, ctx.now);
   return {
     id: 'proximo-evento',
+    actionable: days <= 1,
+    count: 100 - days,
     importance: days <= 1 ? 'importante' : 'normal',
     title: `Próximo evento: ${next.title}`,
-    detail: `${days === 0 ? 'Hoje' : `Em ${days} ${plural(days, 'dia', 'dias')}`} (${fmtDate(next.starts_at)})${next.location ? ` · ${next.location}` : ''}${inWeek > 1 ? ` · ${inWeek} eventos nos próximos 7 dias` : ''}.`,
+    detail: `${days === 0 ? 'Hoje' : days === 1 ? 'Amanhã' : `Em ${days} dias`} (${fmtDate(next.starts_at)})${next.location ? ` · ${next.location}` : ''}${inWeek > 1 ? ` · ${inWeek} eventos nos próximos 7 dias` : ''}.`,
     href: '/inicio?aba=calendario',
     actionLabel: 'Abrir calendário',
   };
@@ -325,6 +422,8 @@ function tipLatestAnnouncement(ctx: Ctx): MascotTip | null {
   const first = recent[0];
   return {
     id: 'comunicado-recente',
+    actionable: false,
+    count: recent.length,
     importance: 'normal',
     title: first.is_pinned ? `Comunicado fixado: ${first.title}` : `Comunicado recente: ${first.title}`,
     detail: `${first.category} · ${fmtDate(first.created_at)}${recent.length > 1 ? ` · ${recent.length} comunicados fixados/recentes` : ''}.`,
@@ -335,13 +434,14 @@ function tipLatestAnnouncement(ctx: Ctx): MascotTip | null {
 
 function tipTeamBlocked(ctx: Ctx): MascotTip | null {
   if (!ctx.has('projects.view')) return null;
-  const blocked = ctx.data.tasks.filter(
-    (t) => isTaskBlocked(t, ctx.data.tasks),
-  );
+  const blockedIds = blockedTaskIds(ctx);
+  const blocked = ctx.data.tasks.filter((t) => blockedIds.has(t.id));
   if (!blocked.length) return null;
   const overdue = blocked.filter((t) => isTaskOverdue(t, ctx.now)).length;
   return {
     id: 'gargalos-equipe',
+    actionable: true,
+    count: blocked.length,
     importance: overdue > 0 ? 'importante' : 'normal',
     title: `${blocked.length} ${plural(blocked.length, 'atividade bloqueada', 'atividades bloqueadas')} na equipe`,
     detail: overdue
@@ -368,6 +468,8 @@ function tipIdeasWaiting(ctx: Ctx): MascotTip | null {
   if (old.length) parts.push(`${old.length} há 30 dias ou mais (velha)`);
   return {
     id: 'ric-espera',
+    actionable: true,
+    count: waiting.length + old.length,
     importance: old.length > 0 ? 'importante' : 'normal',
     title: 'Ideias do RIC aguardando adoção',
     detail: `${parts.join(' · ')}. Adotar move a ideia para Desenvolvimento.`,
@@ -385,6 +487,8 @@ function tipMyIdeas(ctx: Ctx): MascotTip | null {
   if (!mine.length) return null;
   return {
     id: 'ric-minhas',
+    actionable: false,
+    count: mine.length,
     importance: 'normal',
     title: `${mine.length} ${plural(mine.length, 'ideia sua', 'ideias suas')} em andamento no RIC`,
     detail: `Ex.: “${mine[0].title}”.`,
@@ -416,6 +520,8 @@ function tipPrototype(ctx: Ctx): MascotTip | null {
   }
   return {
     id: 'prototipo-recente',
+    actionable: false,
+    count: ctx.data.prototypes.length,
     importance: 'normal',
     title: `${ctx.data.prototypes.length} ${plural(ctx.data.prototypes.length, 'protótipo cadastrado', 'protótipos cadastrados')}`,
     detail: `${detail}.`,
@@ -441,6 +547,8 @@ function tipMySubsystem(ctx: Ctx): MascotTip | null {
   if (first.blocked) parts.push(`${first.blocked} ${plural(first.blocked, 'bloqueada', 'bloqueadas')}`);
   return {
     id: 'meu-subsistema',
+    actionable: true,
+    count: first.overdue + first.blocked,
     importance: first.overdue > 0 ? 'importante' : 'normal',
     title: `${first.subsystem.name} pede atenção`,
     detail: `${parts.join(' · ')} de ${first.total} ${plural(first.total, 'atividade', 'atividades')} do subsistema.`,
@@ -457,6 +565,8 @@ function tipSubsystemsWithoutLeader(ctx: Ctx): MascotTip | null {
   if (!without.length) return null;
   return {
     id: 'subsistemas-sem-lider',
+    actionable: true,
+    count: without.length,
     importance: 'normal',
     title: `${without.length} ${plural(without.length, 'subsistema sem líder', 'subsistemas sem líder')}`,
     detail: `Ex.: ${without[0].name}.`,
@@ -471,6 +581,8 @@ function tipDocuments(ctx: Ctx): MascotTip | null {
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   return {
     id: 'documentacao-recente',
+    actionable: false,
+    count: ctx.data.documents.length,
     importance: 'normal',
     title: `${ctx.data.documents.length} ${plural(ctx.data.documents.length, 'documento técnico', 'documentos técnicos')} na Documentação`,
     detail: `Mais recente: ${latest.title} (${latest.doc_type}, versão ${latest.version}, ${fmtDate(latest.created_at)}).`,
@@ -488,6 +600,8 @@ function tipCadDocuments(ctx: Ctx): MascotTip | null {
   )[0];
   return {
     id: 'cad-documentos',
+    actionable: false,
+    count: cad.length,
     importance: 'normal',
     title: `${cad.length} ${plural(cad.length, 'documento de modelo/CAD registrado', 'documentos de modelo/CAD registrados')}`,
     detail: `Mais recente: ${latest.title} (versão ${latest.version}, ${fmtDate(latest.created_at)}).`,
@@ -513,6 +627,8 @@ function tipQuality(ctx: Ctx): MascotTip | null {
   if (pending.length) parts.push(`${pending.length} ${plural(pending.length, 'validação pendente', 'validações pendentes')}`);
   return {
     id: 'qualidade-pendente',
+    actionable: true,
+    count: openNc.length + pending.length,
     importance: severe > 0 ? 'importante' : 'normal',
     title: 'Pendências de testes',
     detail: `${parts.join(' · ')}.`,
@@ -529,6 +645,8 @@ function tipKnowledge(ctx: Ctx): MascotTip | null {
   if (myDrafts.length) {
     return {
       id: 'conhecimento-meus-rascunhos',
+      actionable: true,
+      count: myDrafts.length,
       importance: 'normal',
       title: `${myDrafts.length} ${plural(myDrafts.length, 'artigo seu ainda não publicado', 'artigos seus ainda não publicados')}`,
       detail: `Ex.: “${myDrafts[0].title}” (${myDrafts[0].category}).`,
@@ -543,6 +661,8 @@ function tipKnowledge(ctx: Ctx): MascotTip | null {
   )[0];
   return {
     id: 'conhecimento-recente',
+    actionable: false,
+    count: published.length,
     importance: 'normal',
     title: `${published.length} ${plural(published.length, 'artigo publicado', 'artigos publicados')} em Conhecimento`,
     detail: `Atualizado por último: “${latest.title}” (${fmtDate(latest.updated_at)}).`,
@@ -563,6 +683,8 @@ function tipTools(ctx: Ctx): MascotTip | null {
   if (maintenance.length) {
     return {
       id: 'ferramentas-manutencao',
+      actionable: true,
+      count: maintenance.length,
       importance: 'normal',
       title: `${maintenance.length} ${plural(maintenance.length, 'ferramenta', 'ferramentas')} em manutenção/indisponível`,
       detail: `Ex.: ${maintenance[0].name} em ${maintenance[0].location}${mine.length ? ` · ${mine.length} em uso com você` : ''}.`,
@@ -573,6 +695,8 @@ function tipTools(ctx: Ctx): MascotTip | null {
   if (mine.length) {
     return {
       id: 'ferramentas-comigo',
+      actionable: false,
+      count: mine.length,
       importance: 'normal',
       title: `${mine.length} ${plural(mine.length, 'ferramenta em uso', 'ferramentas em uso')} sob sua responsabilidade`,
       detail: `Ex.: ${mine[0].name} (${mine[0].location}).`,
@@ -585,21 +709,42 @@ function tipTools(ctx: Ctx): MascotTip | null {
 
 function tipMyWithdrawals(ctx: Ctx): MascotTip | null {
   if (!ctx.has('inventory.view')) return null;
-  const recent = ctx.data.inventory_transactions.filter(
-    (t) => t.type === 'retirada' && t.performed_by === ctx.user.id
-      && time(t.created_at) >= ctx.now - 7 * DAY,
-  );
-  if (!recent.length) return null;
+  // Saldo líquido da janela: retirada menos devolução da própria
+  // pessoa, por item. Quem já devolveu tudo não recebe dica.
+  const since = ctx.now - 7 * DAY;
+  const netByItem = new Map<string, number>();
+  let latestItemId: string | null = null;
+  let latestAt = Number.NEGATIVE_INFINITY;
+  for (const move of ctx.data.inventory_transactions) {
+    if (move.performed_by !== ctx.user.id || time(move.created_at) < since) {
+      continue;
+    }
+    if (move.type !== 'retirada' && move.type !== 'devolucao') continue;
+    const delta = move.type === 'retirada' ? move.quantity : -move.quantity;
+    netByItem.set(move.item_id, (netByItem.get(move.item_id) ?? 0) + delta);
+    if (move.type === 'retirada' && time(move.created_at) > latestAt) {
+      latestAt = time(move.created_at);
+      latestItemId = move.item_id;
+    }
+  }
+  const totalNet = [...netByItem.values()]
+    .reduce((sum, net) => sum + Math.max(0, net), 0);
+  if (totalNet <= 0) return null;
+  const exampleId = latestItemId && (netByItem.get(latestItemId) ?? 0) > 0
+    ? latestItemId
+    : [...netByItem.entries()].find(([, net]) => net > 0)?.[0];
   const itemName = ctx.data.inventory_items.find(
-    (i) => i.id === recent[0].item_id,
+    (i) => i.id === exampleId,
   )?.name;
   return {
     id: 'minhas-retiradas',
+    actionable: true,
+    count: totalNet,
     importance: 'normal',
-    title: `${recent.length} ${plural(recent.length, 'retirada sua', 'retiradas suas')} de estoque nos últimos 7 dias`,
-      detail: itemName
-      ? `A mais recente: ${itemName}. Devolução na mesma aba.`
-      : 'Devolução na mesma aba.',
+    title: `${totalNet} ${plural(totalNet, 'unidade de estoque retirada', 'unidades de estoque retiradas')} por você nos últimos 7 dias`,
+    detail: itemName
+      ? `Já descontadas as devoluções. Ex.: ${itemName}. Devolução na mesma aba.`
+      : 'Já descontadas as devoluções. Devolução na mesma aba.',
     href: '/oficina-e-estoque?aba=estoque',
     actionLabel: 'Abrir estoque',
   };
@@ -614,6 +759,8 @@ function tipPurchasesAwaiting(ctx: Ctx): MascotTip | null {
   const name = subsystemName(ctx, open[0].subsystem_id);
   return {
     id: 'compras-aprovacao',
+    actionable: true,
+    count: open.length,
     importance: 'importante',
     title: `${open.length} ${plural(open.length, 'compra aguardando', 'compras aguardando')} decisão`,
     detail: `A mais antiga: “${open[0].title}”${name ? ` (${name})` : ''}, desde ${fmtDate(open[0].created_at)}.`,
@@ -631,6 +778,8 @@ function tipMyPurchases(ctx: Ctx): MascotTip | null {
   if (!mine.length) return null;
   return {
     id: 'minhas-compras',
+    actionable: false,
+    count: mine.length,
     importance: 'normal',
     title: `${mine.length} ${plural(mine.length, 'solicitação sua', 'solicitações suas')} de compra em aberto`,
     detail: `Ex.: “${mine[0].title}” (${mine[0].status === 'solicitada' ? 'solicitada' : 'em cotação'}).`,
@@ -649,6 +798,8 @@ function tipFinanceOverdue(ctx: Ctx): MascotTip | null {
   const despesas = overdue.filter((t) => t.type === 'despesa').length;
   return {
     id: 'financeiro-previstos-vencidos',
+    actionable: true,
+    count: overdue.length,
     importance: 'importante',
     title: `${overdue.length} ${plural(overdue.length, 'lançamento previsto vencido', 'lançamentos previstos vencidos')}`,
     detail: despesas
@@ -667,6 +818,8 @@ function tipSponsors(ctx: Ctx): MascotTip | null {
   if (!negotiating.length) return null;
   return {
     id: 'patrocinios-funil',
+    actionable: false,
+    count: negotiating.length,
     importance: 'normal',
     title: `${negotiating.length} ${plural(negotiating.length, 'patrocinador', 'patrocinadores')} em proposta/negociação`,
     detail: `Ex.: ${negotiating[0].name}${negotiating[0].segment ? ` (${negotiating[0].segment})` : ''}.`,
@@ -682,6 +835,8 @@ function tipMembers(ctx: Ctx): MascotTip | null {
   if (withoutSubsystem.length && ctx.has('members.manage')) {
     return {
       id: 'membros-sem-subsistema',
+      actionable: true,
+      count: withoutSubsystem.length,
       importance: 'normal',
       title: `${withoutSubsystem.length} ${plural(withoutSubsystem.length, 'membro ativo', 'membros ativos')} sem subsistema`,
       detail: 'Atribua no diretório da equipe.',
@@ -692,6 +847,8 @@ function tipMembers(ctx: Ctx): MascotTip | null {
   if (!active.length) return null;
   return {
     id: 'equipe-ativa',
+    actionable: false,
+    count: active.length,
     importance: 'normal',
     title: `${active.length} ${plural(active.length, 'membro ativo', 'membros ativos')} na equipe`,
     detail: 'Diretório, cargos e subsistemas.',
@@ -708,6 +865,8 @@ function tipDataRequests(ctx: Ctx): MascotTip | null {
   if (!open) return null;
   return {
     id: 'solicitacoes-dados',
+    actionable: true,
+    count: open,
     importance: 'importante',
     title: `${open} ${plural(open, 'solicitação', 'solicitações')} de dados de membro em aberto`,
     detail: 'Atualização/correção/exclusão pedida pelo próprio membro.',
@@ -728,12 +887,17 @@ function tipDrivers(ctx: Ctx): MascotTip | null {
   const expired = expiring.filter(
     (d) => time(d.license_expires_at) < ctx.now,
   ).length;
+  const expiringSoon = expiring.length - expired;
   return {
     id: 'pilotos-habilitacao',
+    actionable: true,
+    count: expiring.length,
     importance: expired > 0 ? 'importante' : 'normal',
-    title: `${expiring.length} ${plural(expiring.length, 'habilitação de piloto', 'habilitações de pilotos')} vencendo em até 60 dias`,
-    detail: expired
-      ? `${expired} já ${plural(expired, 'vencida', 'vencidas')}.`
+    title: expired
+      ? `${expired} ${plural(expired, 'habilitação de piloto já vencida', 'habilitações de pilotos já vencidas')}`
+      : `${expiring.length} ${plural(expiring.length, 'habilitação de piloto', 'habilitações de pilotos')} vencendo em até 60 dias`,
+    detail: expired && expiringSoon
+      ? `Outras ${expiringSoon} vencendo em até 60 dias. Detalhes só na aba Pilotos.`
       : 'Detalhes só na aba Pilotos.',
     href: '/equipe?aba=pilotos',
     actionLabel: 'Abrir Pilotos',
@@ -746,6 +910,8 @@ function tipRecruitment(ctx: Ctx): MascotTip | null {
   if (waiting) {
     return {
       id: 'candidatos-triagem',
+      actionable: true,
+      count: waiting,
       importance: 'normal',
       title: `${waiting} ${plural(waiting, 'candidato aguardando', 'candidatos aguardando')} triagem`,
       detail: 'Candidatos inscritos ainda na primeira etapa do seletivo.',
@@ -763,6 +929,8 @@ function tipRecruitment(ctx: Ctx): MascotTip | null {
   if (!closing.length) return null;
   return {
     id: 'seletivo-fechando',
+    actionable: true,
+    count: closing.length,
     importance: 'normal',
     title: `Seletivo fechando: ${closing[0].name}`,
     detail: `Inscrições até ${fmtDate(closing[0].closes_at)}.`,
@@ -773,19 +941,123 @@ function tipRecruitment(ctx: Ctx): MascotTip | null {
 
 function tipCompetition(ctx: Ctx): MascotTip | null {
   if (!ctx.has('competitions.view')) return null;
-  const upcoming = ctx.data.competitions
-    .filter((c) => time(c.starts_at) >= ctx.now - DAY)
+  const today = startOfDay(ctx.now);
+  const candidates = ctx.data.competitions
+    .filter((c) => {
+      const starts = time(c.starts_at);
+      if (Number.isNaN(starts)) return false;
+      // Começou antes de hoje e já terminou: não é próxima competição.
+      return starts >= today || time(c.ends_at) >= today;
+    })
     .sort((a, b) => (a.starts_at ?? '').localeCompare(b.starts_at ?? ''));
-  if (!upcoming.length) return null;
-  const next = upcoming[0];
-  const days = calendarDaysUntil(next.starts_at as string, ctx.now);
+  if (!candidates.length) return null;
+  const next = candidates[0];
+  const ongoing = time(next.starts_at) < today;
+  const days = ongoing ? 0 : calendarDaysUntil(next.starts_at as string, ctx.now);
   return {
     id: 'proxima-competicao',
-    importance: days <= 14 ? 'importante' : 'normal',
-    title: `Próxima competição: ${next.name}`,
-    detail: `${days === 0 ? 'Começa hoje' : `Em ${days} ${plural(days, 'dia', 'dias')}`} (${fmtDate(next.starts_at)})${next.location ? ` · ${next.location}` : ''} · ${next.status}.`,
+    dedupeKey: 'competicao',
+    actionable: ongoing || days <= 14,
+    count: 100 - days,
+    importance: ongoing || days <= 14 ? 'importante' : 'normal',
+    title: ongoing
+      ? `Competição em andamento: ${next.name}`
+      : `Próxima competição: ${next.name}`,
+    detail: ongoing
+      ? `${next.ends_at ? `Termina em ${fmtDate(next.ends_at)}` : 'Em andamento'}${next.location ? ` · ${next.location}` : ''} · ${next.status}.`
+      : `${days === 0 ? 'Começa hoje' : days === 1 ? 'Começa amanhã' : `Em ${days} dias`} (${fmtDate(next.starts_at)})${next.location ? ` · ${next.location}` : ''} · ${next.status}.`,
     href: '/competicoes',
     actionLabel: 'Abrir Competições',
+  };
+}
+
+// Aniversários: só nome e dia/mês da view member_birthdays, com
+// permissão de diretório. Ano de nascimento nunca é lido aqui.
+interface BirthdayPerson {
+  name: string;
+  day: number;
+  month: number;
+  daysUntil: number;
+}
+
+function birthdayPeople(ctx: Ctx): BirthdayPerson[] {
+  if (!ctx.has('members.view_directory')) return [];
+  const today = new Date(ctx.now);
+  const startToday = startOfDay(ctx.now);
+  const membersById = new Map(ctx.data.members.map((m) => [m.id, m]));
+  const people: BirthdayPerson[] = [];
+  for (const birthday of ctx.data.member_birthdays ?? []) {
+    const member = membersById.get(birthday.member_id);
+    if (!member || member.status !== 'ativo') continue;
+    if (birthday.birth_month < 1 || birthday.birth_month > 12
+      || birthday.birth_day < 1 || birthday.birth_day > 31) continue;
+    let best: BirthdayPerson | null = null;
+    for (const year of [today.getFullYear(), today.getFullYear() + 1]) {
+      const observed = observedBirthday(
+        birthday.birth_day, birthday.birth_month, year,
+      );
+      const at = new Date(year, observed.month - 1, observed.day).getTime();
+      const daysUntil = Math.round((at - startToday) / DAY);
+      if (daysUntil >= 0 && (!best || daysUntil < best.daysUntil)) {
+        best = {
+          name: member.display_name?.trim() || member.full_name,
+          day: observed.day,
+          month: observed.month,
+          daysUntil,
+        };
+      }
+    }
+    if (best) people.push(best);
+  }
+  return people.sort((a, b) => a.daysUntil - b.daysUntil
+    || a.name.localeCompare(b.name, 'pt-BR'));
+}
+
+function birthdayNames(people: BirthdayPerson[]): string {
+  const shown = people.slice(0, 3).map((person) => {
+    const day = String(person.day).padStart(2, '0');
+    const month = String(person.month).padStart(2, '0');
+    return `${person.name} (${day}/${month})`;
+  });
+  const rest = people.length - shown.length;
+  return rest > 0 ? `${shown.join(', ')} e mais ${rest}` : shown.join(', ');
+}
+
+function tipBirthdayToday(ctx: Ctx): MascotTip | null {
+  const people = birthdayPeople(ctx).filter((p) => p.daysUntil === 0);
+  if (!people.length) return null;
+  return {
+    id: 'aniversario-hoje',
+    actionable: true,
+    count: people.length,
+    importance: 'importante',
+    title: people.length === 1
+      ? `Aniversário hoje: ${people[0].name}`
+      : `${people.length} aniversários hoje`,
+    detail: `${birthdayNames(people)}. Só dia e mês, como no calendário.`,
+    href: ctx.has('calendar.view')
+      ? '/inicio?aba=calendario'
+      : '/equipe?aba=membros',
+    actionLabel: 'Abrir calendário',
+  };
+}
+
+function tipBirthdayWeek(ctx: Ctx): MascotTip | null {
+  const people = birthdayPeople(ctx)
+    .filter((p) => p.daysUntil >= 1 && p.daysUntil <= 7);
+  if (!people.length) return null;
+  const next = people[0];
+  return {
+    id: 'aniversario-semana',
+    actionable: false,
+    count: people.length,
+    importance: 'normal',
+    title: `${people.length} ${plural(people.length, 'aniversário', 'aniversários')} nos próximos 7 dias`,
+    detail: `O próximo: ${next.name}, ${next.daysUntil === 1 ? 'amanhã' : `em ${next.daysUntil} dias`}. ${birthdayNames(people)}.`,
+    href: ctx.has('calendar.view')
+      ? '/inicio?aba=calendario'
+      : '/equipe?aba=membros',
+    actionLabel: 'Abrir calendário',
   };
 }
 
@@ -799,6 +1071,8 @@ function tipAiMemories(ctx: Ctx): MascotTip | null {
   if (!pending) return null;
   return {
     id: 'cali-memorias-pendentes',
+    actionable: true,
+    count: pending,
     importance: 'normal',
     title: `${pending} ${plural(pending, 'memória do CalangoGPT aguardando', 'memórias do CalangoGPT aguardando')} aprovação`,
     detail: 'Nada vira memória permanente sem revisão humana.',
@@ -815,6 +1089,8 @@ function tipAiDrafts(ctx: Ctx): MascotTip | null {
   if (!mine.length) return null;
   return {
     id: 'cali-meus-rascunhos',
+    actionable: true,
+    count: mine.length,
     importance: 'normal',
     title: `${mine.length} ${plural(mine.length, 'rascunho seu', 'rascunhos seus')} do CalangoGPT para revisar`,
     detail: `Ex.: “${mine[0].title}”. Rascunho não é documento oficial.`,
@@ -833,6 +1109,8 @@ function tipReports(ctx: Ctx): MascotTip | null {
   ).length;
   return {
     id: 'relatorios-tarefas',
+    actionable: overdue > 0,
+    count: overdue,
     importance: overdue > 0 ? 'importante' : 'normal',
     title: `${done}/${total} atividades concluídas na equipe`,
     detail: overdue
@@ -853,19 +1131,24 @@ type TipBuilder = (ctx: Ctx) => MascotTip | null;
 
 const PERSONAL_TIPS: TipBuilder[] = [
   tipMyOverdue, tipMyBlocked, tipMyReminders, tipMyDueSoon,
-  tipNextMilestone, tipUnreadNotifications,
+  tipNextMilestone, tipCompetition, tipBirthdayToday,
+  tipUnreadNotifications,
 ];
 
 const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'inicio/dashboard': [
     tipMyOverdue, tipPendingRegistrations, tipNextMilestone,
+    tipCompetition, tipBirthdayToday, tipBirthdayWeek,
     tipLowStock, tipMyReminders, tipUnreadNotifications,
   ],
   'inicio/minhas-atividades': [
     tipMyOverdue, tipMyBlocked, tipMyDueSoon, tipMyReminders,
     tipMyWithdrawals,
   ],
-  'inicio/calendario': [tipNextEvent, tipNextMilestone, tipMyDueSoon],
+  'inicio/calendario': [
+    tipNextEvent, tipBirthdayToday, tipBirthdayWeek, tipNextMilestone,
+    tipCompetition, tipMyDueSoon,
+  ],
   'inicio/comunicados': [tipLatestAnnouncement, tipUnreadNotifications],
   'inicio/lembretes': [tipMyReminders, tipNextMilestone],
   'projetos/projetos': [
@@ -896,7 +1179,10 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
     tipPurchasesAwaiting, tipMyPurchases, tipLowStock,
   ],
   'financeiro/patrocinios': [tipSponsors, tipFinanceOverdue],
-  'equipe/membros': [tipDataRequests, tipMembers, tipPendingRegistrations],
+  'equipe/membros': [
+    tipDataRequests, tipBirthdayToday, tipBirthdayWeek, tipMembers,
+    tipPendingRegistrations,
+  ],
   'equipe/pilotos': [tipDrivers, tipCompetition],
   'equipe/processos-seletivos': [tipRecruitment, tipMembers],
   'competicoes/competicoes': [tipCompetition, tipNextMilestone, tipMyReminders],
@@ -908,6 +1194,21 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'administracao/status': [tipPendingRegistrations, tipAiMemories],
 };
 
+/**
+ * Coleções preguiçosas que alimentam dicas de cada tela. Sem carregar,
+ * a tela não afirma vazio: dataState 'parcial'.
+ */
+const SCREEN_LAZY_COLLECTIONS: Record<string, Collection[]> = {
+  'oficina-estoque/oficina': ['tools'],
+  'oficina-estoque/ferramentas': ['tools'],
+  'financeiro/patrocinios': ['sponsors'],
+  'equipe/pilotos': ['driver_records'],
+  'equipe/processos-seletivos': ['recruitment_processes'],
+  'cali/memoria': ['ai_memories'],
+  'cali/rascunhos': ['ai_drafts'],
+  'administracao/status': ['ai_memories'],
+};
+
 export function mascoteTips(input: MascotInput): MascotScreenTips {
   const ctx: Ctx = {
     data: input.data,
@@ -917,42 +1218,113 @@ export function mascoteTips(input: MascotInput): MascotScreenTips {
     pendingCount: input.pendingRegistrationsCount ?? 0,
     loaded: new Set(input.loadedCollections ?? []),
   };
-  const hub = findHubByPathname(input.pathname);
-  let screenLabel = 'Calangoverso';
-  let builders = PERSONAL_TIPS;
-  if (hub) {
-    const resolution = resolveHubTab(hub.slug, input.aba, input.has);
-    if (resolution?.state === 'ok') {
-      const tab = resolution.active;
-      screenLabel = hub.tabs.length > 1 && tab.label !== hub.label
-        ? `${hub.label} › ${tab.label}`
-        : hub.label;
-      builders = SCREEN_TIPS[`${hub.slug}/${tab.slug}`] ?? PERSONAL_TIPS;
-    } else {
-      // Aba restrita/oculta/inválida: só dicas pessoais, sem ler nem
-      // anunciar dado do módulo que a pessoa não pode abrir.
-      screenLabel = hub.label;
-    }
-  }
+  // Contexto de tela único (lib/contexto-tela.ts): aba restrita/oculta
+  // cai nas dicas pessoais, sem ler nem anunciar dado do módulo que a
+  // pessoa não pode abrir.
+  const screen = screenContext({
+    pathname: input.pathname, aba: input.aba, has: input.has,
+  });
+  const screenKey = screen.permitted && screen.hubSlug && screen.tabSlug
+    ? `${screen.hubSlug}/${screen.tabSlug}`
+    : null;
+  const builders = (screenKey && SCREEN_TIPS[screenKey]) || PERSONAL_TIPS;
   const seen = new Set<string>();
   const tips: MascotTip[] = [];
   for (const build of builders) {
     const tip = build(ctx);
-    if (tip && !seen.has(tip.id)) {
-      seen.add(tip.id);
-      tips.push(tip);
-    }
+    if (!tip || seen.has(tip.id)) continue;
+    if (tip.dedupeKey && seen.has(`dedupe:${tip.dedupeKey}`)) continue;
+    seen.add(tip.id);
+    if (tip.dedupeKey) seen.add(`dedupe:${tip.dedupeKey}`);
+    tips.push(tip);
   }
   // Importantes primeiro, ordem dos construtores preservada no empate.
+  // Sem corte aqui: o painel corta depois de frequência e dispensas e
+  // declara o total real quando houver mais.
   const ordered = tips
     .map((tip, index) => ({ tip, index }))
     .sort((a, b) => Number(b.tip.importance === 'importante')
       - Number(a.tip.importance === 'importante') || a.index - b.index)
-    .map(({ tip }) => tip)
-    .slice(0, MAX_TIPS);
+    .map(({ tip }) => tip);
+
+  const lazyMissing = screenKey
+    ? (SCREEN_LAZY_COLLECTIONS[screenKey] ?? [])
+      .some((collection) => !ctx.loaded.has(collection))
+    : false;
+  const dataState: MascotDataState = input.loading
+    ? 'carregando'
+    : input.loadError
+      ? 'erro'
+      : lazyMissing
+        ? 'parcial'
+        : 'pronto';
+  const emptyText = dataState === 'carregando'
+    ? `Ainda carregando os registros de ${screen.screenLabel}. Sem afirmar o que há pendente.`
+    : dataState === 'erro'
+      ? `Não consegui ler todos os registros de ${screen.screenLabel} agora. Confira a própria tela antes de concluir que está tudo certo.`
+      : dataState === 'parcial'
+        ? `Parte dos registros de ${screen.screenLabel} ainda não foi carregada nesta sessão. Sem afirmar o que há pendente.`
+        : `Nada pendente em ${screen.screenLabel} para o seu acesso.`;
   return {
-    screenLabel,
+    screenLabel: screen.screenLabel,
     tips: ordered,
-    emptyText: `Nada pendente em ${screenLabel} para o seu acesso.`,
+    totalTips: ordered.length,
+    dataState,
+    emptyText,
   };
+}
+
+// ---------------------------------------------------------------------------
+// "Perguntar sobre esta dica": catálogo fixo por id de dica. A pergunta
+// NUNCA usa título ou detalhe da dica, porque eles carregam nome de
+// tarefa, item e pessoa e iriam para histórico, log e provedor.
+// ---------------------------------------------------------------------------
+
+export const TIP_QUESTIONS: Record<string, string> = {
+  'minhas-atrasadas': 'Quais atividades minhas estão em atraso e qual é a mais antiga?',
+  'minhas-bloqueadas': 'Quais atividades minhas estão bloqueadas e o que falta para destravar?',
+  'meus-prazos-semana': 'Quais são os meus prazos nos próximos 7 dias?',
+  'proximo-marco': 'Qual é o próximo marco ou competição e o que falta até lá?',
+  'estoque-minimo': 'Quais itens estão no estoque mínimo ou abaixo dele?',
+  'cadastros-pendentes': 'Quantos cadastros aguardam aprovação?',
+  'notificacoes-nao-lidas': 'Quantas notificações não lidas eu tenho?',
+  'meus-lembretes-vencidos': 'Quais lembretes meus estão vencidos?',
+  'meus-lembretes-semana': 'Quais lembretes meus vencem nos próximos 7 dias?',
+  'proximo-evento': 'Qual é o próximo evento do calendário?',
+  'comunicado-recente': 'Qual é o comunicado mais recente?',
+  'gargalos-equipe': 'Quais atividades da equipe estão bloqueadas?',
+  'ric-espera': 'Quais ideias do RIC aguardam adoção?',
+  'ric-minhas': 'Quais ideias minhas estão em andamento no RIC?',
+  'prototipo-recente': 'Qual é o protótipo mais recente e como ele está?',
+  'meu-subsistema': 'Como está o meu subsistema em prazos e bloqueios?',
+  'subsistemas-sem-lider': 'Quais subsistemas estão sem líder?',
+  'documentacao-recente': 'Qual é o documento técnico mais recente?',
+  'cad-documentos': 'Quais documentos de modelo CAD existem?',
+  'qualidade-pendente': 'Quais pendências de testes e validações existem?',
+  'conhecimento-meus-rascunhos': 'Quais artigos meus ainda não foram publicados?',
+  'conhecimento-recente': 'Qual é o artigo de conhecimento atualizado por último?',
+  'ferramentas-manutencao': 'Quais ferramentas estão em manutenção ou indisponíveis?',
+  'ferramentas-comigo': 'Quais ferramentas estão sob minha responsabilidade?',
+  'minhas-retiradas': 'O que eu retirei do estoque recentemente e ainda não devolvi?',
+  'compras-aprovacao': 'Quais compras aguardam decisão?',
+  'minhas-compras': 'Como estão as minhas solicitações de compra em aberto?',
+  'financeiro-previstos-vencidos': 'Quantos lançamentos previstos estão vencidos?',
+  'patrocinios-funil': 'Quais patrocinadores estão em proposta ou negociação?',
+  'membros-sem-subsistema': 'Quais membros ativos estão sem subsistema?',
+  'equipe-ativa': 'Quantos membros ativos a equipe tem?',
+  'solicitacoes-dados': 'Quantas solicitações de dados de membro estão em aberto?',
+  'pilotos-habilitacao': 'Quantas habilitações de pilotos vencem em até 60 dias?',
+  'candidatos-triagem': 'Quantos candidatos aguardam triagem?',
+  'seletivo-fechando': 'Qual processo seletivo está fechando?',
+  'proxima-competicao': 'Qual é a próxima competição e o que falta até lá?',
+  'aniversario-hoje': 'Quem faz aniversário hoje?',
+  'aniversario-semana': 'Quem faz aniversário nos próximos 7 dias?',
+  'cali-memorias-pendentes': 'Quantas memórias do CalangoGPT aguardam aprovação?',
+  'cali-meus-rascunhos': 'Quais rascunhos meus do CalangoGPT posso revisar?',
+  'relatorios-tarefas': 'Como está o andamento das atividades da equipe?',
+};
+
+export function questionForTip(tipId: string): string {
+  return TIP_QUESTIONS[tipId]
+    ?? 'Quais são as minhas pendências mais importantes agora?';
 }

@@ -1,13 +1,13 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 26 (0001_core.sql … 0027_calculo_estrutural.sql)
+Migrations: 27 (0001_core.sql … 0028_memoria_auditoria_calangogpt.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
 | tabelas | 78 | 78 | idêntico |
-| policies | 149 | 149 | idêntico |
-| funcoes | 72 | 72 | idêntico |
-| triggers | 48 | 48 | idêntico |
+| policies | 152 | 152 | idêntico |
+| funcoes | 75 | 75 | idêntico |
+| triggers | 49 | 49 | idêntico |
 | indices | 76 | 76 | idêntico |
 | rls | 81 | 81 | idêntico |
 | tipos | 0 | 0 | idêntico |

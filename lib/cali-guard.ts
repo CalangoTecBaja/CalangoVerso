@@ -18,12 +18,13 @@ export function canApproveAiMemory(
   member: Member | null,
   memory: Pick<AiMemory, 'scope' | 'owner_id' | 'proposed_by'>,
 ): boolean {
-  if (memory.scope === 'conversa' || memory.scope === 'individual') {
-    return member?.id === memory.owner_id;
-  }
+  // 0028: ninguém aprova a própria, em qualquer escopo.
+  const proposer = memory.proposed_by ?? memory.owner_id;
+  if (!member?.id || proposer === member.id) return false;
+  if (!memberPermissions(member).has('ai.approve_memories')) return false;
   if (memory.scope === 'institucional') {
-    return Boolean(member?.roles.some(
+    return Boolean(member.roles.some(
       (r) => r === 'capitania' || r === 'administrador'));
   }
-  return memberPermissions(member).has('ai.approve_memories');
+  return true;
 }

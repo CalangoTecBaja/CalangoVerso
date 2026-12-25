@@ -1,108 +1,239 @@
 'use client';
 
-// Preferências do mascote companheiro (P3, Fase 9): hook de leitura/
-// escrita em localStorage por usuário + campos reutilizados no painel
-// flutuante e em Administração › Configurações. Painel e Configurações
-// se sincronizam na hora (evento próprio na mesma aba, `storage` nas
-// outras) — mudar num lugar reflete no outro sem recarregar.
+// Preferências unificadas do mascote e do CalangoGPT (ondas A+B): a
+// fonte única é AssistentePrefs em lib/preferences.ts, por usuário,
+// com migração das chaves antigas sem ressuscitar presença ocultada.
+// Este hook adapta essa fonte para a visão dos painéis flutuantes e
+// sincroniza painel, widget e Configurações na hora (evento próprio na
+// mesma aba, `storage` nas outras), sem recarregar. Dispensas de dica
+// seguem o mesmo padrão, em chave própria por usuário.
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   DEFAULT_MASCOT_PREFS, MASCOT_FREQUENCY_HINTS, MASCOT_FREQUENCY_LABELS,
-  MASCOTE_PREFS_EVENT, mascotePrefsKey, parseMascotPrefs,
-  type MascotFrequency, type MascotPrefs,
+  TIP_DISMISSALS_EVENT, parseTipDismissals, tipDismissalsKey,
+  withTipDismissal,
+  type MascotFrequency, type MascotPrefs, type TipDismissal,
 } from '@/lib/mascote-prefs';
+import {
+  ASSISTENTE_PREFS_EVENT, assistenteStorageKey, frequenciaEfetiva,
+  parseAssistentePrefs, readAssistentePrefs, writeAssistentePrefs,
+  type AssistentePrefs, type AssistentePrefsEventDetail,
+} from '@/lib/preferences';
 import { inputCls, labelCls } from './ui';
 
-interface PrefsEventDetail {
-  userId: string;
-  prefs: MascotPrefs;
+/** AssistentePrefs (fonte única) na visão dos painéis flutuantes. */
+function toMascotPrefs(prefs: AssistentePrefs): MascotPrefs {
+  return {
+    visible: prefs.mascoteVisivel,
+    widgetVisible: prefs.calangoGptVisivel,
+    frequency: frequenciaEfetiva(prefs),
+    silenced: prefs.silencio,
+    reducedMotion: prefs.movimentoReduzido,
+  };
 }
 
 export function useMascotePrefs(userId: string | null | undefined) {
   const [prefs, setPrefs] = useState<MascotPrefs>(DEFAULT_MASCOT_PREFS);
   const [loaded, setLoaded] = useState(false);
-  const prefsRef = useRef(prefs);
-  prefsRef.current = prefs;
+  const assistenteRef = useRef<AssistentePrefs | null>(null);
 
   useEffect(() => {
     if (!userId) {
       setLoaded(false);
       return;
     }
-    try {
-      setPrefs(parseMascotPrefs(localStorage.getItem(mascotePrefsKey(userId))));
-    } catch {
-      setPrefs(DEFAULT_MASCOT_PREFS);
-    }
+    // Primeira leitura migra as chaves antigas sem ressuscitar
+    // presença ocultada (lib/preferences.ts).
+    const assistente = readAssistentePrefs(userId);
+    assistenteRef.current = assistente;
+    setPrefs(toMascotPrefs(assistente));
     setLoaded(true);
   }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
+    const apply = (assistente: AssistentePrefs) => {
+      assistenteRef.current = assistente;
+      setPrefs(toMascotPrefs(assistente));
+    };
     const onPrefsEvent = (event: Event) => {
-      const detail = (event as CustomEvent<PrefsEventDetail>).detail;
-      if (detail?.userId === userId) setPrefs(detail.prefs);
+      const detail = (event as CustomEvent<AssistentePrefsEventDetail>).detail;
+      if (detail?.userId === userId) apply(detail.prefs);
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.key === mascotePrefsKey(userId)) {
-        setPrefs(parseMascotPrefs(event.newValue));
+      if (event.key === assistenteStorageKey(userId)) {
+        apply(parseAssistentePrefs(event.newValue));
       }
     };
-    window.addEventListener(MASCOTE_PREFS_EVENT, onPrefsEvent);
+    window.addEventListener(ASSISTENTE_PREFS_EVENT, onPrefsEvent);
     window.addEventListener('storage', onStorage);
     return () => {
-      window.removeEventListener(MASCOTE_PREFS_EVENT, onPrefsEvent);
+      window.removeEventListener(ASSISTENTE_PREFS_EVENT, onPrefsEvent);
       window.removeEventListener('storage', onStorage);
     };
   }, [userId]);
 
   const updatePrefs = useCallback((patch: Partial<MascotPrefs>) => {
     if (!userId) return;
-    const next = { ...prefsRef.current, ...patch };
-    setPrefs(next);
-    try {
-      localStorage.setItem(mascotePrefsKey(userId), JSON.stringify(next));
-    } catch { /* preferência não salva: vale nesta sessão */ }
-    window.dispatchEvent(new CustomEvent<PrefsEventDetail>(
-      MASCOTE_PREFS_EVENT, { detail: { userId, prefs: next } },
-    ));
+    const current = assistenteRef.current ?? readAssistentePrefs(userId);
+    const next: AssistentePrefs = { ...current };
+    if (patch.visible !== undefined) next.mascoteVisivel = patch.visible;
+    if (patch.widgetVisible !== undefined) {
+      next.calangoGptVisivel = patch.widgetVisible;
+    }
+    if (patch.reducedMotion !== undefined) {
+      next.movimentoReduzido = patch.reducedMotion;
+    }
+    if (patch.silenced !== undefined) next.silencio = patch.silenced;
+    if (patch.frequency !== undefined) {
+      if (patch.frequency === 'desligado') {
+        // Desligar pelo painel é o silêncio compartilhado, sem apagar
+        // a escolha guardada em quaisDicas.
+        next.silencio = true;
+      } else {
+        next.silencio = false;
+        next.quaisDicas = patch.frequency;
+      }
+    }
+    assistenteRef.current = next;
+    setPrefs(toMascotPrefs(next));
+    // Grava a unificada, o espelho transitório e avisa a própria aba
+    // (o evento volta para este hook com os mesmos valores).
+    writeAssistentePrefs(userId, next);
   }, [userId]);
 
   return { prefs, prefsLoaded: loaded, updatePrefs };
 }
 
+interface DismissalsEventDetail {
+  userId: string;
+  dismissals: TipDismissal[];
+}
+
+/** Dispensar/adiar dica por usuário, só ids, datas e contagem. */
+export function useTipDismissals(userId: string | null | undefined) {
+  const [dismissals, setDismissals] = useState<TipDismissal[]>([]);
+  const dismissalsRef = useRef(dismissals);
+  dismissalsRef.current = dismissals;
+
+  useEffect(() => {
+    if (!userId) {
+      setDismissals([]);
+      return;
+    }
+    try {
+      setDismissals(parseTipDismissals(
+        localStorage.getItem(tipDismissalsKey(userId)),
+      ));
+    } catch {
+      setDismissals([]);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const onEvent = (event: Event) => {
+      const detail = (event as CustomEvent<DismissalsEventDetail>).detail;
+      if (detail?.userId === userId) setDismissals(detail.dismissals);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === tipDismissalsKey(userId)) {
+        setDismissals(parseTipDismissals(event.newValue));
+      }
+    };
+    window.addEventListener(TIP_DISMISSALS_EVENT, onEvent);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(TIP_DISMISSALS_EVENT, onEvent);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [userId]);
+
+  const saveDismissal = useCallback((next: TipDismissal) => {
+    if (!userId) return;
+    const updated = withTipDismissal(dismissalsRef.current, next);
+    setDismissals(updated);
+    try {
+      localStorage.setItem(tipDismissalsKey(userId), JSON.stringify(updated));
+    } catch { /* dispensa não salva: vale nesta sessão */ }
+    window.dispatchEvent(new CustomEvent<DismissalsEventDetail>(
+      TIP_DISMISSALS_EVENT, { detail: { userId, dismissals: updated } },
+    ));
+  }, [userId]);
+
+  return { dismissals, saveDismissal };
+}
+
 /**
  * Campos de preferência. `compact` é a versão do painel flutuante
- * (frequência + ocultar); a versão completa, com explicação de cada
- * frequência, vive em Configurações.
+ * (quais dicas mostrar + ocultar); a versão completa, com as duas
+ * presenças, movimento reduzido e explicação de cada escolha, vive em
+ * Configurações.
  */
 export function MascotePrefsFields({
-  prefs, onChange, compact = false,
+  prefs, onChange, compact = false, compactHideLabel = 'Ocultar botão de Dicas',
 }: {
   prefs: MascotPrefs;
   onChange: (patch: Partial<MascotPrefs>) => void;
   compact?: boolean;
+  /** Rótulo do ocultar no compacto: cada painel oculta a si mesmo. */
+  compactHideLabel?: string;
 }) {
   const frequencyId = useId();
   const visibleId = useId();
+  const widgetId = useId();
+  const motionId = useId();
+  const silenceId = useId();
   return (
     <div className="space-y-3">
       {!compact && (
-        <label htmlFor={visibleId} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
-          <input
-            id={visibleId}
-            type="checkbox"
-            className="h-5 w-5 shrink-0 accent-yellow-500"
-            checked={prefs.visible}
-            onChange={(e) => onChange({ visible: e.target.checked })}
-          />
-          Mostrar o mascote companheiro
-        </label>
+        <>
+          <label htmlFor={visibleId} className="density-target flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              id={visibleId}
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-yellow-500"
+              checked={prefs.visible}
+              onChange={(e) => onChange({ visible: e.target.checked })}
+            />
+            Mostrar o botão de Dicas do mascote
+          </label>
+          <label htmlFor={widgetId} className="density-target flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              id={widgetId}
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-yellow-500"
+              checked={prefs.widgetVisible}
+              onChange={(e) => onChange({ widgetVisible: e.target.checked })}
+            />
+            Mostrar o botão do CalangoGPT
+          </label>
+          <label htmlFor={silenceId} className="density-target flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              id={silenceId}
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-yellow-500"
+              checked={prefs.silenced}
+              onChange={(e) => onChange({ silenced: e.target.checked })}
+            />
+            Silêncio: sem dicas, sem selo e sem sugestões do CalangoGPT
+          </label>
+          <label htmlFor={motionId} className="density-target flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              id={motionId}
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-yellow-500"
+              checked={prefs.reducedMotion}
+              onChange={(e) => onChange({ reducedMotion: e.target.checked })}
+            />
+            Movimento reduzido do mascote e do CalangoGPT
+          </label>
+        </>
       )}
       <div>
         <label htmlFor={frequencyId} className={labelCls}>
-          Frequência das dicas
+          Quais dicas mostrar
         </label>
         <select
           id={frequencyId}
@@ -120,19 +251,17 @@ export function MascotePrefsFields({
             ),
           )}
         </select>
-        {!compact && MASCOT_FREQUENCY_HINTS[prefs.frequency] && (
-          <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            {MASCOT_FREQUENCY_HINTS[prefs.frequency]}
-          </p>
-        )}
+        <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          {MASCOT_FREQUENCY_HINTS[prefs.frequency]}
+        </p>
       </div>
       {compact && (
         <button
           type="button"
-          className="inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-medium text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-400"
+          className="density-target inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-medium text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-400"
           onClick={() => onChange({ visible: false })}
         >
-          Ocultar companheiro
+          {compactHideLabel}
         </button>
       )}
     </div>
@@ -153,7 +282,8 @@ export function MascotePrefsControls({ userId }: { userId: string }) {
     <div className="space-y-3">
       <MascotePrefsFields prefs={prefs} onChange={updatePrefs} />
       <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        Dicas da tela, só dos registros que você pode abrir.
+        Dicas da tela, só dos registros que você pode abrir. O silêncio
+        vale para o mascote e para as sugestões do CalangoGPT.
         Preferência só deste navegador e da sua conta.
       </p>
     </div>

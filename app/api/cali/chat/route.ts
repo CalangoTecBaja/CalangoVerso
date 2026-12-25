@@ -3,7 +3,8 @@ import { sanitizeExternalQuery } from '@/lib/cali';
 import { guardCaliRoute, readJsonBody } from '@/lib/cali-api-guard';
 import { parseCaliChatRequest } from '@/lib/cali-contract';
 import {
-  buildCaliChatContext, checkCaliLimits, loadCaliSettings,
+  buildCaliChatContext, buildCaliLocalAnswer,
+  caliUsageRecordingConfigured, checkCaliLimits, loadCaliSettings,
   recordCaliAudit, recordCaliUsage,
 } from '@/lib/cali-context-server';
 import {
@@ -18,7 +19,11 @@ import {
 // messages/role/system são rejeitados). O servidor constrói o system
 // prompt, lê histórico/memórias e executa as ferramentas internas com a
 // RLS de quem pergunta; conteúdo recuperado vai como dado delimitado.
-// Uso/auditoria são gravados aqui. Sem provedor: 409 modo local declarado.
+// Uso/auditoria são gravados aqui. Com mode 'local', a resposta
+// determinística é montada no servidor (ferramentas com RLS, memórias
+// aprovadas citadas, uso local custo zero e ferramenta negada
+// registrados) e limite diário/orçamento de provedor não se aplicam.
+// Sem mode e sem provedor: 409 modo local declarado.
 export async function POST(request: Request) {
   const guard = await guardCaliRoute(request, {
     route: 'chat', permissions: ['ai.use'], perMinute: 20,
@@ -32,6 +37,58 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
   const input = parsed.value;
+
+  if (input.mode === 'local') {
+    if (input.externalSearch) {
+      return NextResponse.json({
+        error: 'Pesquisa externa no modo local usa a rota '
+          + '/api/cali/external-search.',
+        mode: 'local',
+      }, { status: 400 });
+    }
+    if (!guard.supabase || !guard.userId) {
+      return NextResponse.json({
+        error: 'Modo local do servidor exige sessão. No demo, a resposta '
+          + 'local segue no cliente, sem memória do banco e sem registro.',
+        mode: 'local',
+      }, { status: 403 });
+    }
+    const local = await buildCaliLocalAnswer({
+      supabase: guard.supabase,
+      userId: guard.userId,
+      hasPermission: guard.hasPermission,
+      request: input,
+    });
+    if ('error' in local) {
+      return NextResponse.json(
+        { error: local.error, mode: 'local' }, { status: local.status });
+    }
+    const usageRecorded = await recordCaliUsage(
+      guard.supabase, guard.userId, {
+        mode: 'local',
+        provider: null,
+        model: null,
+        usage: { inputTokens: 0, outputTokens: 0 },
+        action: 'consulta_local',
+        tool: local.toolsUsed.join(',') || 'nenhuma',
+        detail: `Especialidade ${local.specialtyUsed}; ferramentas `
+          + `${local.toolsUsed.join(', ') || 'nenhuma'}`
+          + `${local.deniedTools.length
+            ? `; negadas: ${local.deniedTools.join(', ')}` : ''}`
+          + `; memórias aprovadas: ${local.memoriesUsed}`
+          + `${local.internalContextIncluded
+            ? '' : '; sem contexto interno'}`,
+      });
+    if (local.deniedTools.length) {
+      await recordCaliAudit(guard.supabase, guard.userId,
+        'ferramenta_negada', local.deniedTools.join(','),
+        'Ferramenta fora do acesso de quem perguntou; nenhum registro '
+        + 'foi lido por ela.');
+    }
+    return NextResponse.json(
+      { ...local, usageRecorded },
+      { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
+  }
 
   const cfg = providerConfig();
   if (!cfg) {
@@ -47,6 +104,10 @@ export async function POST(request: Request) {
     countDaily: true,
   });
   if (!limits.ok) {
+    await recordCaliAudit(guard.supabase, guard.userId,
+      'limite_excedido', 'provedor',
+      'Provedor bloqueado por limite diário ou orçamento; modo local '
+      + 'segue disponível.');
     return NextResponse.json(
       { error: limits.error, mode: 'local' }, { status: limits.status });
   }
@@ -190,8 +251,15 @@ export async function POST(request: Request) {
             ? `; negadas: ${context.deniedTools.join(', ')}` : ''}`
           + `${externalResults ? '; com pesquisa externa' : ''}`
           + `${context.internalContextIncluded
-            ? '' : '; sem contexto interno'}`,
+            ? '' : '; sem contexto interno'}`
+          + `; memórias aprovadas: ${context.memoriesUsed}`,
       });
+      if (context.deniedTools.length) {
+        await recordCaliAudit(guard.supabase, guard.userId,
+          'ferramenta_negada', context.deniedTools.join(','),
+          'Ferramenta fora do acesso de quem perguntou; nenhum registro '
+          + 'foi lido por ela.');
+      }
       controller.close();
     },
   });
@@ -224,7 +292,9 @@ export async function POST(request: Request) {
       ...(citationsTruncated
         ? { 'x-cali-citations-truncated': 'sim' } : {}),
       'x-cali-rate-limit': guard.rateLimitMode,
-      'x-cali-usage-recorded': guard.supabase ? 'servidor' : 'demo-sem-banco',
+      'x-cali-usage-recorded': !guard.supabase
+        ? 'demo-sem-banco'
+        : caliUsageRecordingConfigured() ? 'servidor' : 'nao-configurado',
       'cache-control': 'no-store',
     },
   });

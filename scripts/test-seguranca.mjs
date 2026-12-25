@@ -162,9 +162,10 @@ await check('store: log de consulta antes de buscar terceiro; erro visível', ()
   has(fn, 'setLoadError(`Erro ao carregar dados sensíveis:');
 });
 
-await check('store: auditoria/uso do CalangoGPT via RPC log_ai_event', () => {
-  has(store, "supabase.rpc('log_ai_event'");
-  has(store, 'p_record_audit: isAudit');
+await check('store: cliente nao grava auditoria/uso do CalangoGPT (0028)', () => {
+  assert.ok(!store.includes("supabase.rpc('log_ai_event'"),
+    'cliente nao pode chamar log_ai_event');
+  has(store, 'são gravados pelo servidor');
 });
 
 await check('telas: Equipe/perfil/exportação/emergência carregam sob demanda', () => {

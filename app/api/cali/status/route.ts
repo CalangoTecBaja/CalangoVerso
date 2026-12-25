@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { CALI_LIMITS_UNAVAILABLE } from '@/lib/cali';
 import { guardCaliRoute } from '@/lib/cali-api-guard';
 import {
-  loadCaliLimitsStatus, loadCaliSettings,
+  caliUsageRecordingConfigured, loadCaliLimitsStatus, loadCaliSettings,
 } from '@/lib/cali-context-server';
 import { caliStatus } from '@/lib/cali-server';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
@@ -13,7 +13,10 @@ import { getSupabaseServerClient } from '@/lib/supabase/server';
 // presumido). Com Supabase configurado exige sessão + ai.use. No demo sem
 // sessão, só declara provedor se a administração ligou
 // CALI_ALLOW_DEMO_PROVIDER=true; sem isso, modo local declarado e limites
-// indisponíveis (sem banco não há número para mostrar).
+// indisponíveis (sem banco não há número para mostrar). Também declara
+// o contrato vigente: limite diário só para provedor, resposta local do
+// servidor com memória aprovada e se uso/auditoria têm caminho de
+// gravação fechado configurado (0028).
 export async function GET(request: Request) {
   const supabase = await getSupabaseServerClient();
   if (!supabase) {
@@ -23,10 +26,16 @@ export async function GET(request: Request) {
         externalSearchConfigured: false,
         embeddingsConfigured: false,
         limits: CALI_LIMITS_UNAVAILABLE,
+        dailyLimitAppliesTo: 'provedor',
+        localServerAnswer: false,
+        usageRecording: 'demo-sem-banco',
       });
     }
     return NextResponse.json({
       ...caliStatus(), limits: CALI_LIMITS_UNAVAILABLE,
+      dailyLimitAppliesTo: 'provedor',
+      localServerAnswer: false,
+      usageRecording: 'demo-sem-banco',
     });
   }
   const guard = await guardCaliRoute(request, {
@@ -37,6 +46,13 @@ export async function GET(request: Request) {
   const limits = await loadCaliLimitsStatus(
     guard.supabase, guard.userId, settings);
   return NextResponse.json(
-    { ...caliStatus(), limits },
+    {
+      ...caliStatus(), limits,
+      dailyLimitAppliesTo: 'provedor',
+      localServerAnswer: true,
+      localApprovedMemories: true,
+      usageRecording: caliUsageRecordingConfigured()
+        ? 'servidor' : 'nao-configurado',
+    },
     { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
 }

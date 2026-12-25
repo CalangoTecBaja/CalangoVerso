@@ -29,6 +29,7 @@ import {
   visibleHubs, type Hub, type NavGroup,
 } from '@/lib/nav';
 import { NAV_ICONS } from './nav-icons';
+import { notificationsForUser } from '@/lib/notifications';
 import { can } from '@/lib/permissions';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
@@ -219,7 +220,10 @@ export default function Shell({ children }: { children: ReactNode }) {
   const currentHub = findHubByPathname(pathname);
   const hubs = visibleHubs(has);
   const mobilePrimary = mobilePrimaryHubs(has);
-  const unread = data.notifications.filter((n) => !n.is_read).length;
+  // Só as minhas (aviso geral conta para todos): no demo a coleção vem
+  // inteira, e notificação de outra pessoa não entra no sino nem no selo.
+  const myNotifications = notificationsForUser(data.notifications, currentUser?.id);
+  const unread = myNotifications.filter((n) => !n.is_read).length;
 
   // Recentes: registra hub+aba visitados (só o que a pessoa pode abrir).
   useEffect(() => {
@@ -256,7 +260,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   // Indicadores discretos de pendência, derivados e sem vazar restrito:
   // cadastros só para admin.access, tarefas só as minhas, notificações
-  // só as minhas (a coleção já vem filtrada pela RLS/demo).
+  // só as minhas (lib/notifications.ts; no demo a coleção vem inteira).
   const badges = useMemo(() => {
     const map = new Map<string, HubBadge>();
     if (!currentUser) return map;
@@ -713,7 +717,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                           type="button"
                           className="min-h-8 rounded-lg px-2 text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
                           onClick={() => {
-                            for (const n of data.notifications.filter((x) => !x.is_read)) {
+                            for (const n of myNotifications.filter((x) => !x.is_read)) {
                               void updateRecord('notifications', n.id, { is_read: true });
                             }
                           }}
@@ -722,11 +726,11 @@ export default function Shell({ children }: { children: ReactNode }) {
                         </button>
                       )}
                     </div>
-                    {data.notifications.length === 0 && (
+                    {myNotifications.length === 0 && (
                       <p className="px-3 py-4 text-sm text-neutral-600 dark:text-neutral-400">Nenhuma notificação.</p>
                     )}
                     <ul className="max-h-80 overflow-y-auto">
-                      {data.notifications.slice(0, 10).map((n) => (
+                      {myNotifications.slice(0, 10).map((n) => (
                         <li key={n.id}>
                           <button
                             type="button"

@@ -9,6 +9,7 @@ import {
 import {
   buildCaliActor, loadCaliMember, loadCaliToolData, recordCaliAudit,
 } from '@/lib/cali-context-server';
+import { dependencyState } from '@/lib/schedule';
 
 // Confirmação de ação de escrita do CalangoGPT, revalidada no SERVIDOR
 // (P0 §4+§6). O cliente envia só {runId}: ferramenta e payload são
@@ -20,6 +21,12 @@ import {
 // Idempotência: segunda confirmação de ação já executada devolve o
 // resultado gravado sem duplicar o alvo. Todas as 10 ferramentas de
 // escrita cabem aqui (mesmo descritor de lib/cali.ts que a UI usava).
+// Prévia exata revalidada aqui: expiração obrigatória, evento exige a
+// data confirmada (nunca nasce hoje em silêncio), subsistema/projeto e
+// entidades da relação precisam existir nos registros visíveis,
+// concluir tarefa com predecessora aberta é recusado e reabrir limpa
+// a conclusão anterior. Recusa relevante vira auditoria acao_recusada,
+// sem conteúdo do payload no detalhe.
 export async function POST(request: Request) {
   const guard = await guardCaliRoute(request, {
     route: 'actions-confirm',
@@ -79,7 +86,14 @@ export async function POST(request: Request) {
         : 'Esta prévia já foi resolvida.',
     }, { status: 409 });
   }
-  if (run.expires_at && new Date(run.expires_at).getTime() < Date.now()) {
+  if (!run.expires_at) {
+    await recordCaliAudit(supabase, userId, 'acao_recusada', run.tool,
+      'Prévia sem expiração recusada; nada executado.');
+    return NextResponse.json({
+      error: 'Prévia sem expiração: gere uma nova para confirmar.',
+    }, { status: 409 });
+  }
+  if (new Date(run.expires_at).getTime() < Date.now()) {
     await supabase.from('ai_action_runs')
       .update({ status: 'expirada' })
       .eq('id', runId).eq('owner_id', userId).eq('status', 'previa');
@@ -126,7 +140,64 @@ export async function POST(request: Request) {
   const data = await loadCaliToolData(supabase);
   const payloadError = validateWritePayload(run.tool, payload, actor, data);
   if (payloadError) {
+    await recordCaliAudit(supabase, userId, 'acao_recusada', run.tool,
+      'Prévia recusada na revalidação do servidor; nada executado.');
     return NextResponse.json({ error: payloadError }, { status: 403 });
+  }
+  if (!actor.member) {
+    return NextResponse.json(
+      { error: 'Perfil de membro necessário para confirmar.' },
+      { status: 403 });
+  }
+  // Alvos nomeados na prévia precisam existir nos registros visíveis
+  // para quem confirma: id inventado ou fora do acesso não executa.
+  const exactError = ((): string | null => {
+    if (payload.subsystem_id
+      && !data.subsystems.some((x) => x.id === payload.subsystem_id)) {
+      return 'Subsistema da prévia não encontrado nos registros visíveis.';
+    }
+    if (payload.project_id
+      && !data.projects.some((x) => x.id === payload.project_id)) {
+      return 'Projeto da prévia não encontrado nos registros visíveis.';
+    }
+    if (run.tool === 'criar_evento' && !payload.starts_at) {
+      return 'Informe a data e a hora do evento na prévia.';
+    }
+    if (run.tool === 'sugerir_relacao_mapa') {
+      const collections: Record<string, { id: string }[]> = {
+        prototipo: data.prototypes,
+        subsistema: data.subsystems,
+        projeto: data.projects,
+        tarefa: data.tasks,
+        marco: data.tasks.filter((t) => t.is_milestone),
+        item_estoque: data.inventory_items,
+        documento: data.documents,
+        compra: data.purchase_requests,
+        membro: data.members,
+        competicao: data.competitions,
+        validacao: data.validation_records,
+      };
+      const source = collections[String(payload.source_type)] ?? [];
+      const target = collections[String(payload.target_type)] ?? [];
+      if (!source.some((x) => x.id === payload.source_id)
+        || !target.some((x) => x.id === payload.target_id)) {
+        return 'Entidade da relação não encontrada nos registros visíveis.';
+      }
+    }
+    if (run.tool === 'atualizar_atividade'
+      && payload.status === 'concluido') {
+      const task = data.tasks.find((t) => t.id === payload.task_id);
+      if (task && dependencyState(task, data.tasks).blocked) {
+        return 'Atividade bloqueada por predecessora aberta: conclua a '
+          + 'predecessora antes de concluir esta.';
+      }
+    }
+    return null;
+  })();
+  if (exactError) {
+    await recordCaliAudit(supabase, userId, 'acao_recusada', run.tool,
+      'Prévia recusada na validação exata do servidor; nada executado.');
+    return NextResponse.json({ error: exactError }, { status: 409 });
   }
 
   // Claim atômico: só uma confirmação sai de 'previa'.
@@ -158,6 +229,14 @@ export async function POST(request: Request) {
   }
 
   const descriptor = describeWrite(run.tool, payload, actor);
+  // Reabrir limpa a conclusão anterior: status diferente de concluido
+  // não pode manter completed_at/completed_by de uma conclusão antiga.
+  if (run.tool === 'atualizar_atividade' && payload.status
+    && payload.status !== 'concluido' && descriptor.patch) {
+    descriptor.patch = {
+      ...descriptor.patch, completed_at: null, completed_by: null,
+    };
+  }
   const clean = (record: Record<string, unknown>) =>
     Object.fromEntries(
       Object.entries(record).filter(([, v]) => v !== undefined));

@@ -25,7 +25,7 @@
 //    idempotência → auditoria → resultado real. Nunca cargo, privilégio,
 //    credencial, segurança ou pagamento.
 
-import { fmtDate, fmtMoney } from './format';
+import { fmtDate, fmtDateTime, fmtMoney } from './format';
 import {
   blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents,
   getGraph, impactAnalysis, nodeId,
@@ -247,6 +247,150 @@ export function authorizedContext(
   }).slice(0, CALI_LIMITS.maxContextRefs);
 }
 
+/** Resolve referências tipadas contra os registros reais: o rótulo
+ *  exibido nasce do registro, nunca do texto livre de quem chamou
+ *  (botão Perguntar, dica do mascote ou URL). Referência de registro
+ *  inexistente ou sem permissão do módulo dono é descartada. */
+export function resolveContextRefs(
+  data: HubData, actor: CaliActor, refs: CaliContextRef[],
+): CaliContextRef[] {
+  const out: CaliContextRef[] = [];
+  for (const ref of refs.slice(0, CALI_LIMITS.maxContextRefs)) {
+    switch (ref.kind) {
+      case 'geral':
+        out.push({ kind: 'geral', label: 'Geral' });
+        break;
+      case 'minha_area':
+        out.push({ kind: 'minha_area', label: 'Minha área' });
+        break;
+      case 'meu_subsistema':
+        out.push({ kind: 'meu_subsistema', label: 'Meu subsistema' });
+        break;
+      case 'subsistema': {
+        const sub = actor.has('subsystems.view')
+          ? data.subsystems.find((x) => x.id === ref.id) : undefined;
+        if (sub) out.push({ kind: 'subsistema', id: sub.id, label: `Subsistema: ${sub.name}` });
+        break;
+      }
+      case 'projeto': {
+        const project = actor.has('projects.view')
+          ? data.projects.find((x) => x.id === ref.id) : undefined;
+        if (project) out.push({ kind: 'projeto', id: project.id, label: `Projeto: ${project.name}` });
+        break;
+      }
+      case 'prototipo': {
+        const proto = actor.has('prototypes.view')
+          ? data.prototypes.find((x) => x.id === ref.id) : undefined;
+        if (proto) out.push({ kind: 'prototipo', id: proto.id, label: `Protótipo: ${proto.name}` });
+        break;
+      }
+      case 'temporada': {
+        const season = data.seasons.find((x) => x.id === ref.id);
+        if (season) out.push({ kind: 'temporada', id: season.id, label: `Temporada: ${season.name}` });
+        break;
+      }
+      case 'competicao': {
+        const comp = actor.has('competitions.view')
+          ? data.competitions.find((x) => x.id === ref.id) : undefined;
+        if (comp) out.push({ kind: 'competicao', id: comp.id, label: `Competição: ${comp.name}` });
+        break;
+      }
+      case 'documento': {
+        const doc = actor.has('engineering.view')
+          ? data.documents.find((x) => x.id === ref.id) : undefined;
+        if (doc) out.push({ kind: 'documento', id: doc.id, label: `Documento: ${doc.title}` });
+        break;
+      }
+      case 'atividade': {
+        const task = actor.has('projects.view')
+          ? data.tasks.find((x) => x.id === ref.id) : undefined;
+        if (task) out.push({ kind: 'atividade', id: task.id, label: `Atividade: ${task.title}` });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return out.length ? out : [{ kind: 'geral', label: 'Geral' }];
+}
+
+// ---------------------------------------------------------------------------
+// Pergunta pronta (dica do mascote -> CalangoGPT): contrato entre frentes
+// ---------------------------------------------------------------------------
+//
+// Quem produz (mascote companheiro, fora deste arquivo):
+//   sessionStorage.setItem('calango:pergunta-pronta', JSON.stringify({
+//     question: 'Pergunta fixa de catálogo, sem nome de registro',
+//     specialty: 'gestao',            // opcional, slug de AiSpecialty
+//     contextRefs: [{ kind: 'projeto', id: '<uuid>' }], // opcional, só
+//                                     // kind + id; rótulo é resolvido
+//                                     // aqui contra o registro real
+//     autoSend: false,                // opcional; só true quando o botão
+//                                     // da dica diz que envia ao clicar
+//   }));
+//   window.dispatchEvent(new Event('calango:abrir-cali'));
+//   e navega para /cali?aba=conversa (se já estiver em /cali, o evento
+//   basta: a conversa consome na hora).
+// Quem consome (components/cali/cali-chat.tsx): lê uma única vez,
+// remove a chave, preenche o campo e NÃO envia, salvo autoSend true
+// explícito. Sem autoSend, o envio é o clique em Perguntar, declarado
+// na tela. Título ou detalhe da dica nunca viram pergunta: eles carregam
+// nome de tarefa, item e pessoa.
+
+export const CALI_READY_QUESTION_KEY = 'calango:pergunta-pronta';
+export const CALI_OPEN_EVENT = 'calango:abrir-cali';
+
+export interface CaliReadyQuestion {
+  question: string;
+  specialty?: AiSpecialty;
+  contextRefs?: CaliContextRef[];
+  autoSend?: boolean;
+}
+
+const CONTEXT_KINDS: CaliContextKind[] = [
+  'geral', 'minha_area', 'meu_subsistema', 'subsistema', 'projeto',
+  'prototipo', 'temporada', 'competicao', 'documento', 'atividade',
+];
+
+/** Valida a pergunta pronta vinda do sessionStorage/evento. Qualquer
+ *  campo fora do contrato é descartado; pergunta vazia ou longa demais
+ *  invalida o pacote inteiro. Rótulo de referência é ignorado aqui e
+ *  resolvido depois contra o registro (resolveContextRefs). */
+export function parseReadyQuestion(
+  raw: string | null | undefined,
+): CaliReadyQuestion | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const obj = parsed as Record<string, unknown>;
+  const question = typeof obj.question === 'string'
+    ? obj.question.trim() : '';
+  if (!question || question.length > CALI_LIMITS.maxQuestionChars) {
+    return null;
+  }
+  const specialty = SPECIALTIES.some((x) => x.slug === obj.specialty)
+    ? obj.specialty as AiSpecialty : undefined;
+  const contextRefs = Array.isArray(obj.contextRefs)
+    ? obj.contextRefs
+      .filter((r): r is Record<string, unknown> =>
+        Boolean(r) && typeof r === 'object')
+      .filter((r) => CONTEXT_KINDS.includes(r.kind as CaliContextKind))
+      .slice(0, CALI_LIMITS.maxContextRefs)
+      .map((r) => ({
+        kind: r.kind as CaliContextKind,
+        id: typeof r.id === 'string' ? r.id : undefined,
+        label: '',
+      }))
+    : undefined;
+  return {
+    question,
+    specialty,
+    contextRefs: contextRefs?.length ? contextRefs : undefined,
+    autoSend: obj.autoSend === true,
+  };
+}
+
 function contextSubsystemIds(
   actor: CaliActor, refs: CaliContextRef[],
 ): string[] | null {
@@ -355,11 +499,53 @@ const cite = (
   kind: AiCitation['kind'] = 'interno',
 ): AiCitation => ({ kind, label, href, detail });
 
-function taskLine(data: HubData, t: Task): string {
-  const sub = data.subsystems.find((s) => s.id === t.subsystem_id)?.name;
-  const who = t.assignee_ids
-    .map((id) => data.members.find((m) => m.id === id))
-    .filter(Boolean).map((m) => displayName(m!)).join(', ');
+/** Teto de leitura por coleção (store e servidor leem no máximo 500
+ *  linhas por tabela). Contagem que bate no teto é declarada truncada:
+ *  pode haver registro fora da leitura, então o número não é total. */
+export const COLLECTION_READ_CAP = 500;
+
+export function capNote(count: number, label: string): string {
+  return count >= COLLECTION_READ_CAP
+    ? `\n\nContagem truncada: a leitura de ${label} para em `
+      + `${COLLECTION_READ_CAP} registros; pode haver mais fora dela.`
+    : '';
+}
+
+const SEARCH_STOPWORDS = new Set([
+  'a', 'o', 'e', 'de', 'da', 'do', 'das', 'dos', 'em', 'no', 'na', 'nos',
+  'nas', 'para', 'por', 'com', 'sem', 'que', 'qual', 'quais', 'quanto',
+  'quantos', 'quantas', 'tem', 'ha', 'existe', 'existem', 'esta', 'estao',
+  'onde', 'como', 'me', 'mostra', 'mostrar', 'lista', 'listar', 'ver',
+  'sobre', 'algum', 'alguma', 'alguns', 'algumas', 'hoje', 'agora',
+  'cada', 'quem', 'todo', 'toda', 'todos', 'todas', 'esse', 'essa', 'isso',
+]);
+
+/** Termos de busca por nome extraídos da pergunta já normalizada,
+ *  removendo palavras genéricas da ferramenta. Termo restante é busca
+ *  real: sem correspondência, o resultado honesto é nenhum. */
+export function searchTerms(q: string, generic: string[] = []): string[] {
+  const stop = new Set([...SEARCH_STOPWORDS, ...generic]);
+  return [...new Set(q.split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2 && !stop.has(w))
+    // Plural simples: parafusos casa com parafuso, freios com freio.
+    .map((w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w)))];
+}
+
+function matchesTerms(haystack: string, terms: string[]): boolean {
+  const hay = normalizeText(haystack);
+  return terms.every((t) => hay.includes(t));
+}
+
+function taskLine(data: HubData, t: Task, actor?: CaliActor): string {
+  // Nome de subsistema e de responsável só com a permissão do módulo
+  // dono: projects.view sozinho não libera diretório nem subsistemas.
+  const sub = !actor || actor.has('subsystems.view')
+    ? data.subsystems.find((s) => s.id === t.subsystem_id)?.name : undefined;
+  const who = !actor || actor.has('members.view_directory')
+    ? t.assignee_ids
+      .map((id) => data.members.find((m) => m.id === id))
+      .filter(Boolean).map((m) => displayName(m!)).join(', ')
+    : '';
   return `- **${t.title}**: ${TASK_STATUS_LABELS[t.status]}`
     + `${t.due_at ? `, prazo ${fmtDate(t.due_at)}` : ''}`
     + `${isTaskOverdue(t) ? ' (**em atraso**)' : ''}`
@@ -391,10 +577,14 @@ function toolTarefas(
     .slice(0, 12);
   const label = mine ? 'Suas atividades' : late ? 'Atividades em atraso'
     : blocked ? 'Atividades bloqueadas' : 'Atividades abertas';
-  const md = shown.length
+  const md = (shown.length
     ? `### ${label} (${open.length} de ${tasks.length} no recorte)\n\n`
-      + shown.map((t) => taskLine(data, t)).join('\n')
-    : `### ${label}\n\nNenhuma atividade encontrada neste recorte nos registros cadastrados.`;
+      + shown.map((t) => taskLine(data, t, actor)).join('\n')
+      + (open.length > shown.length
+        ? `\n\nMostrando ${shown.length} de ${open.length} abertas no recorte.`
+        : '')
+    : `### ${label}\n\nNenhuma atividade encontrada neste recorte nos registros cadastrados.`)
+    + capNote(data.tasks.length, 'atividades');
   return {
     tool: 'tarefas', markdown: md,
     cards: [{
@@ -427,7 +617,8 @@ function toolProjetos(data: HubData, refs: CaliContextRef[]): ToolResult {
   });
   return {
     tool: 'projetos',
-    markdown: `### Projetos (${projects.length})\n\n${lines.join('\n')}`,
+    markdown: `### Projetos (${projects.length})\n\n${lines.join('\n')}`
+      + capNote(data.projects.length, 'projetos'),
     // Sem cards: repetiriam a lista acima (e só os 6 primeiros).
     cards: [],
     citations: projects.slice(0, 5).map((p) => cite(p.name, `/projetos/${p.id}`)),
@@ -436,23 +627,43 @@ function toolProjetos(data: HubData, refs: CaliContextRef[]): ToolResult {
 
 function toolEstoque(data: HubData, q: string): ToolResult {
   const low = /(baixo|abaixo|minimo|faltando|acabando|zerad)/.test(q);
+  // Busca por nome: termo da pergunta filtra nome, código, categoria e
+  // localização ANTES de cortar. Sem correspondência, nenhum resultado
+  // honesto (nunca a lista genérica como se fosse a busca).
+  const terms = searchTerms(q, [
+    'estoque', 'item', 'itens', 'peca', 'pecas', 'baixo', 'abaixo',
+    'minimo', 'faltando', 'acabando', 'zerado', 'zerada', 'saldo',
+    'disponivel', 'disponiveis', 'quantidade', 'localizacao', 'guardado',
+    'guardada', 'oficina',
+  ]);
   const items = data.inventory_items.filter((i) => i.is_active);
-  const shown = (low
-    ? items.filter((i) => i.quantity <= i.min_quantity)
-    : [...items].sort((a, b) => a.name.localeCompare(b.name))).slice(0, 14);
+  const matched = items.filter((i) =>
+    (!low || i.quantity <= i.min_quantity)
+    && (!terms.length || matchesTerms(
+      `${i.name} ${i.sku ?? ''} ${i.category} ${i.location}`, terms)));
+  const shown = [...matched]
+    .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 14);
   const rows = shown.map((i) => [
     i.name, `${i.quantity} ${i.unit}`, `${i.min_quantity} ${i.unit}`,
     i.location, i.quantity <= i.min_quantity ? 'abaixo/no mínimo' : 'ok',
   ]);
+  const title = terms.length
+    ? `Estoque: busca por "${terms.join(' ')}"`
+    : low ? 'Itens no/abaixo do mínimo' : 'Estoque';
   return {
     tool: 'estoque',
-    markdown: shown.length
-      ? `### ${low ? 'Itens no/abaixo do mínimo' : 'Estoque'} (${shown.length} de ${items.length} itens ativos)\n\n`
+    markdown: (shown.length
+      ? `### ${title} (${matched.length} de ${items.length} itens ativos)\n\n`
         + shown.slice(0, 5).map((i) => `**${i.name}**`).join(', ')
         + (shown.length > 5 ? ` e mais ${shown.length - 5} na tabela.` : '.')
-      : '### Estoque\n\nNenhum item neste recorte.',
+        + (matched.length > shown.length
+          ? ` Mostrando ${shown.length} de ${matched.length} correspondências.`
+          : '')
+      : `### ${title}\n\nNenhum item corresponde a esta busca `
+        + 'nos registros cadastrados.')
+      + capNote(data.inventory_items.length, 'itens de estoque'),
     cards: shown.length ? [{
-      kind: 'tabela', title: low ? 'Estoque baixo' : 'Estoque', href: '/oficina-e-estoque?aba=estoque',
+      kind: 'tabela', title: low && !terms.length ? 'Estoque baixo' : 'Estoque', href: '/oficina-e-estoque?aba=estoque',
       table: { headers: ['Item', 'Saldo', 'Mínimo', 'Localização', 'Situação'], rows },
     }] : [],
     citations: shown.slice(0, 5).map((i) =>
@@ -474,7 +685,8 @@ function toolFinanceiro(data: HubData): ToolResult {
   return {
     tool: 'financeiro',
     markdown: '### Financeiro\n\n'
-      + `Saldo realizado: **${fmtMoney(recReal - despReal)}**.`,
+      + `Saldo realizado: **${fmtMoney(recReal - despReal)}**.`
+      + capNote(tx.length, 'lançamentos financeiros'),
     cards: [{
       kind: 'financeiro', title: 'Resumo financeiro', href: '/financeiro?aba=financeiro',
       indicators: [
@@ -502,32 +714,52 @@ function toolCompras(data: HubData, actor: CaliActor, q: string): ToolResult {
   const shown = rows.slice(0, 12);
   return {
     tool: 'compras',
-    markdown: shown.length
+    markdown: (shown.length
       ? `### Compras (${rows.length}${all ? '' : ' suas'})\n\n`
         + shown.map((p) => `- **${p.title}**: ${p.status.replace('_', ' ')} · estimado ${fmtMoney(p.estimated_value)}`).join('\n')
         + (/cotac|falta|pendente/.test(q)
           ? '\n\nCotações detalhadas: pendente. Vale o status da solicitação.'
           : '')
-      : '### Compras\n\nNenhuma solicitação neste recorte.',
+      : '### Compras\n\nNenhuma solicitação neste recorte.')
+      + capNote(data.purchase_requests.length, 'solicitações de compra'),
     cards: [],
     citations: shown.slice(0, 5).map((p) => cite(p.title, '/financeiro?aba=compras', p.status)),
   };
 }
 
 function toolDocumentos(data: HubData, q: string): ToolResult {
-  const docs = data.documents.slice(0, 12);
-  const revisao = /(revisao|revisar|pendente)/.test(q)
-    ? docs.filter((d) => /revis/i.test(d.status)) : docs;
-  const shown = revisao.length ? revisao : docs;
+  const revisao = /(revisao|revisar|pendente)/.test(q);
+  // Filtra por termo e por revisão ANTES de cortar: documento além dos
+  // 12 primeiros continua encontrável pelo nome. Sem correspondência,
+  // nenhum resultado honesto (nunca cai para a lista genérica).
+  const terms = searchTerms(q, [
+    'documento', 'documentos', 'desenho', 'desenhos', 'relatorio',
+    'tecnico', 'tecnica', 'revisao', 'revisar', 'pendente', 'pendentes',
+    'versao', 'versoes', 'cadastrado', 'cadastrados', 'requisito',
+    'requisitos', 'conformidade', 'falta', 'faltam',
+  ]);
+  const matched = data.documents.filter((d) =>
+    (!revisao || /revis/i.test(d.status))
+    && (!terms.length || matchesTerms(
+      `${d.title} ${d.doc_type} ${d.status} ${d.version}`, terms)));
+  const shown = matched.slice(0, 12);
+  const title = terms.length
+    ? `Documentos: busca por "${terms.join(' ')}"`
+    : revisao ? 'Documentos em revisão' : 'Documentos';
   return {
     tool: 'documentos',
     markdown: (shown.length
-      ? `### Documentos (${data.documents.length} cadastrados)\n\n`
+      ? `### ${title} (${matched.length} de ${data.documents.length} cadastrados)\n\n`
         + shown.map((d) => `- **${d.title}**: ${d.doc_type} · versão ${d.version} · ${d.status}`).join('\n')
-      : '### Documentos\n\nNenhum documento cadastrado.')
+        + (matched.length > shown.length
+          ? `\n\nMostrando ${shown.length} de ${matched.length} correspondências.`
+          : '')
+      : `### ${title}\n\nNenhum documento corresponde a esta busca `
+        + 'nos registros cadastrados.')
       + (/requisito|conformidade|falta|pendente/.test(q)
         ? '\n\nRequisitos e conformidade: pendente, sem coleção hoje.'
-        : ''),
+        : '')
+      + capNote(data.documents.length, 'documentos'),
     cards: [],
     citations: shown.slice(0, 5).map((d) =>
       cite(d.title, '/engenharia?aba=documentacao', `${d.version} · ${d.status}`, 'documento')),
@@ -546,7 +778,8 @@ function toolCompeticoes(data: HubData, q: string): ToolResult {
       : '### Competições\n\nNenhuma competição cadastrada.')
       + (/checklist|falta|pendente/.test(q)
         ? '\n\nChecklist de competição: pendente, sem tela hoje.'
-        : ''),
+        : '')
+      + capNote(data.competitions.length, 'competições'),
     cards: [],
     citations: comps.slice(0, 5).map((c) => cite(c.name, '/competicoes', c.status)),
   };
@@ -566,21 +799,31 @@ function toolCalendario(data: HubData, q: string): ToolResult {
       : '### Calendário\n\nNenhum evento futuro cadastrado.')
       + (/ata|falta|pendente/.test(q)
         ? '\n\nAtas de reunião: pendente, sem coleção hoje.'
-        : ''),
+        : '')
+      + capNote(data.events.length, 'eventos'),
     cards: [],
     citations: upcoming.slice(0, 5).map((e) => cite(e.title, '/inicio?aba=calendario', fmtDate(e.starts_at))),
   };
 }
 
 function toolComunicados(data: HubData): ToolResult {
-  const rows = [...data.announcements]
+  // Só publicados: comunicado em rascunho (categoria do rascunho
+  // CalangoGPT) nunca aparece aqui como publicado, nem para quem tem
+  // announcements.view. A base indexada já excluía; a ferramenta também.
+  const published = data.announcements.filter(
+    (a) => a.category !== ANNOUNCEMENT_DRAFT_CATEGORY);
+  const rows = [...published]
     .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
   return {
     tool: 'comunicados',
-    markdown: rows.length
-      ? `### Comunicados recentes\n\n`
+    markdown: (rows.length
+      ? `### Comunicados publicados recentes (${published.length} no total)\n\n`
         + rows.map((a) => `- **${a.title}** (${fmtDate(a.created_at)}): ${a.body.slice(0, 160)}`).join('\n')
-      : '### Comunicados\n\nNenhum comunicado publicado.',
+        + (published.length > rows.length
+          ? `\n\nMostrando ${rows.length} de ${published.length} publicados.`
+          : '')
+      : '### Comunicados\n\nNenhum comunicado publicado.')
+      + capNote(data.announcements.length, 'comunicados'),
     cards: [],
     citations: rows.slice(0, 5).map((a) =>
       cite(a.title, '/inicio?aba=comunicados', fmtDate(a.created_at))),
@@ -589,24 +832,45 @@ function toolComunicados(data: HubData): ToolResult {
 
 function toolMembros(data: HubData, q: string): ToolResult {
   const active = data.members.filter((m) => m.status === 'ativo');
-  const terms = q.split(/\s+/).filter((w) => w.length > 3);
-  const matched = active.filter((m) => {
-    const entry = directoryEntry(data, m);
-    const hay = normalizeText(
-      `${entry.display_name} ${entry.roles.join(' ')} ${entry.subsystems.join(' ')} ${entry.skills.join(' ')}`);
-    return terms.some((t) => hay.includes(t));
-  });
-  const shown = (matched.length ? matched : active).slice(0, 10);
+  // Busca por nome/cargo/subsistema/competência: termo sem
+  // correspondência devolve nenhum resultado honesto, nunca a lista
+  // genérica da equipe como se fosse a busca. Pergunta genérica (sem
+  // termo) lista o diretório, declarada como diretório.
+  const terms = searchTerms(q, [
+    'membro', 'membros', 'equipe', 'lidera', 'lideram', 'responsavel',
+    'competencia', 'competencias', 'sabe', 'sabem', 'cargo', 'cargos',
+    'subsistema', 'subsistemas', 'diretorio',
+  ]);
+  const matched = terms.length
+    ? active.filter((m) => {
+      const entry = directoryEntry(data, m);
+      return matchesTerms(
+        `${entry.display_name} ${entry.roles.join(' ')} `
+        + `${entry.subsystems.join(' ')} ${entry.skills.join(' ')} `
+        + `${entry.responsibilities.join(' ')}`, terms);
+    })
+    : active;
+  const shown = matched.slice(0, 10);
+  const title = terms.length
+    ? `Diretório: busca por "${terms.join(' ')}"`
+    : 'Diretório da equipe';
   return {
     tool: 'membros_diretorio',
-    markdown: `### Diretório da equipe (${active.length} membros ativos)\n\n`
-      + shown.map((m) => {
-        const e = directoryEntry(data, m);
-        return `- **${e.display_name}**: ${e.roles.join(', ') || 'sem cargo'}`
-          + `${e.subsystems.length ? ` · ${e.subsystems.join(', ')}` : ''}`
-          + `${e.skills.length ? ` · competências: ${e.skills.join(', ')}` : ''}`;
-      }).join('\n')
-      + '\n\nSó diretório: dado sensível nunca entra no CalangoGPT.',
+    markdown: (shown.length
+      ? `### ${title} (${matched.length} de ${active.length} membros ativos)\n\n`
+        + shown.map((m) => {
+          const e = directoryEntry(data, m);
+          return `- **${e.display_name}**: ${e.roles.join(', ') || 'sem cargo'}`
+            + `${e.subsystems.length ? ` · ${e.subsystems.join(', ')}` : ''}`
+            + `${e.skills.length ? ` · competências: ${e.skills.join(', ')}` : ''}`;
+        }).join('\n')
+        + (matched.length > shown.length
+          ? `\n\nMostrando ${shown.length} de ${matched.length} correspondências.`
+          : '')
+      : `### ${title}\n\nNenhum membro ativo corresponde a esta busca `
+        + 'no diretório.')
+      + '\n\nSó diretório: dado sensível nunca entra no CalangoGPT.'
+      + capNote(data.members.length, 'membros'),
     cards: [],
     citations: shown.slice(0, 5).map((m) =>
       cite(displayName(m), `/equipe/membros/${m.id}`, 'diretório')),
@@ -678,11 +942,12 @@ function toolIdeias(data: HubData): ToolResult {
     .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 8);
   return {
     tool: 'ideias',
-    markdown: data.ideas.length
+    markdown: (data.ideas.length
       ? `### Repositório de Ideias (${data.ideas.length})\n\n`
         + [...byStatus.entries()].map(([s, n]) => `- ${s.replace('_', ' ')}: ${n}`).join('\n')
         + '\n\n' + shown.map((i) => `- **#${i.ric_number ?? 's/n'} ${i.title}**: ${i.status.replace('_', ' ')}`).join('\n')
-      : '### Repositório de Ideias\n\nNenhuma ideia cadastrada.',
+      : '### Repositório de Ideias\n\nNenhuma ideia cadastrada.')
+      + capNote(data.ideas.length, 'ideias do RIC'),
     cards: [],
     citations: shown.slice(0, 5).map((i) => cite(i.title, '/ideias', `RIC #${i.ric_number ?? 's/n'}`)),
   };
@@ -1016,6 +1281,23 @@ export function confirmationHash(
 
 const FORBIDDEN_WRITE = /(cargo|permiss|privileg|senha|credencial|chave|pagamento|pagar|transferir|admin)/i;
 
+/** Nome real da entidade de uma relação do mapa, ou null se o tipo não
+ *  é suportado ou o registro não existe. Tipos espelham o grafo. */
+export function relationEntityName(
+  data: HubData, type: string | undefined, id: string | undefined,
+): string | null {
+  if (!type || !id) return null;
+  switch (type) {
+    case 'tarefa': return data.tasks.find((t) => t.id === id)?.title ?? null;
+    case 'projeto': return data.projects.find((x) => x.id === id)?.name ?? null;
+    case 'documento': return data.documents.find((x) => x.id === id)?.title ?? null;
+    case 'subsistema': return data.subsystems.find((x) => x.id === id)?.name ?? null;
+    case 'prototipo': return data.prototypes.find((x) => x.id === id)?.name ?? null;
+    case 'competicao': return data.competitions.find((x) => x.id === id)?.name ?? null;
+    default: return null;
+  }
+}
+
 export function validateWritePayload(
   tool: string, payload: WritePayload, actor: CaliActor, data: HubData,
 ): string | null {
@@ -1038,6 +1320,31 @@ export function validateWritePayload(
     && !String(payload.title ?? '').trim()) {
     return 'Informe um título para a prévia.';
   }
+  // Alvo citado precisa existir: prévia nunca promete registro fantasma.
+  if (payload.subsystem_id
+    && !data.subsystems.some((x) => x.id === payload.subsystem_id)) {
+    return 'Subsistema não encontrado.';
+  }
+  if (payload.project_id
+    && !data.projects.some((x) => x.id === payload.project_id)) {
+    return 'Projeto não encontrado.';
+  }
+  for (const field of ['due_at', 'starts_at'] as const) {
+    const value = payload[field];
+    if (value != null && value !== ''
+      && Number.isNaN(new Date(String(value)).getTime())) {
+      return `Data inválida em ${field === 'due_at' ? 'prazo' : 'início'}.`;
+    }
+  }
+  if (payload.priority
+    && !['baixa', 'media', 'alta', 'critica'].includes(String(payload.priority))) {
+    return 'Prioridade inválida (baixa, media, alta ou critica).';
+  }
+  if (tool === 'criar_evento' && !payload.starts_at) {
+    // Evento sem data não nasce hoje em silêncio: pede a data e nada grava.
+    return 'Informe a data e a hora do evento. Sem data, nenhum evento '
+      + 'é criado: ele não nasce hoje automaticamente.';
+  }
   if (tool === 'atualizar_atividade') {
     const task = data.tasks.find((t) => t.id === payload.task_id);
     if (!task) return 'Atividade não encontrada.';
@@ -1045,10 +1352,42 @@ export function validateWritePayload(
     if (!mine && !actor.has('projects.manage')) {
       return 'Você só atualiza atividade sua ou com projects.manage.';
     }
+    if (payload.status && !Object.keys(TASK_STATUS_LABELS)
+      .includes(String(payload.status))) {
+      return 'Status inválido para a atividade.';
+    }
+    if (!payload.status && !payload.priority
+      && payload.due_at === undefined) {
+      return 'Informe o que muda: status, prioridade ou prazo.';
+    }
+    if (payload.status === 'concluido') {
+      // Mesma regra do cronograma (migration 0016 no banco): predecessora
+      // aberta recusa a conclusão. Recusado já na prévia e revalidado na
+      // confirmação, porque a rota do servidor chama esta mesma função.
+      const dep = dependencyState(task, data.tasks);
+      if (dep.blocked) {
+        const names = actor.has('projects.view')
+          ? dep.pending.map((t) => `"${t.title}"`).join(', ')
+          : '';
+        return 'Conclusão recusada: predecessora ainda aberta'
+          + `${names ? ` (${names})` : ''}`
+          + `${dep.missingIds.length
+            ? ` e ${dep.missingIds.length} dependência(s) removida(s)` : ''}. `
+          + 'Conclua a predecessora antes.';
+      }
+    }
   }
   if (tool === 'sugerir_relacao_mapa') {
     if (!payload.source_id || !payload.target_id) {
       return 'Escolha as duas entidades da relação.';
+    }
+    for (const [type, id] of [
+      [payload.source_type, payload.source_id],
+      [payload.target_type, payload.target_id],
+    ] as const) {
+      if (!relationEntityName(data, type, id)) {
+        return 'Entidade da relação não encontrada ou tipo não suportado.';
+      }
     }
     if (payload.source_type === payload.target_type
       && payload.source_id === payload.target_id) {
@@ -1056,7 +1395,8 @@ export function validateWritePayload(
     }
   }
   if (tool === 'solicitar_compra'
-    && !(Number(payload.estimated_value) > 0)) {
+    && !(Number.isFinite(Number(payload.estimated_value))
+      && Number(payload.estimated_value) > 0)) {
     return 'Informe o valor estimado da solicitação.';
   }
   return null;
@@ -1080,21 +1420,137 @@ export function buildWritePreview(
   const error = validateWritePayload(tool, payload, actor, data);
   if (error) return { error };
   const def = WRITE_TOOLS.find((t) => t.name === tool)!;
+  // Prévia exata: TODOS os campos que serão gravados aparecem, incluindo
+  // padrão aplicado, alvo, responsável e data. Campo ausente é declarado
+  // ausente, nunca preenchido em silêncio na confirmação.
   const subName = payload.subsystem_id
-    ? data.subsystems.find((s) => s.id === payload.subsystem_id)?.name : null;
-  const lines = [
-    payload.title ? `Título: ${payload.title}` : null,
-    payload.description ? `Descrição: ${payload.description}` : null,
-    subName ? `Subsistema: ${subName}` : null,
-    payload.due_at ? `Prazo: ${fmtDate(String(payload.due_at))}` : null,
-    payload.starts_at ? `Início: ${fmtDate(String(payload.starts_at))}` : null,
-    payload.estimated_value ? `Valor estimado: ${fmtMoney(Number(payload.estimated_value))}` : null,
-    payload.status ? `Novo status: ${payload.status}` : null,
-    tool === 'solicitar_compra' ? 'Nasce como "solicitada", e a aprovação continua humana.' : null,
-    tool === 'comunicado_rascunho' ? 'Rascunho para revisão: não publica sozinho.' : null,
-    tool === 'artigo_base' ? 'Nasce não publicado, para revisão.' : null,
-    'Nada gravado ainda. Confirmar executa exatamente esta ação.',
-  ].filter(Boolean) as string[];
+    ? data.subsystems.find((x) => x.id === payload.subsystem_id)?.name
+    : null;
+  const projectName = payload.project_id
+    ? data.projects.find((x) => x.id === payload.project_id)?.name
+    : null;
+  const author = actor.member ? displayName(actor.member) : 'você';
+  const lines: string[] = [
+    `Ação: ${def.label}`,
+    `Quem executa ao confirmar: ${author}`,
+  ];
+  if (tool === 'atualizar_atividade') {
+    const task = data.tasks.find((t) => t.id === payload.task_id)!;
+    const dep = dependencyState(task, data.tasks);
+    const who = actor.has('members.view_directory')
+      ? task.assignee_ids
+        .map((id) => data.members.find((m) => m.id === id))
+        .filter(Boolean).map((m) => displayName(m!)).join(', ')
+      : '';
+    lines.push(
+      `Atividade alvo: "${task.title}"`,
+      `Status: ${TASK_STATUS_LABELS[task.status]}`
+        + (payload.status
+          ? ` para ${TASK_STATUS_LABELS[payload.status as Task['status']] ?? payload.status}`
+          : ' (mantém)'),
+      `Prioridade: ${task.priority}`
+        + (payload.priority ? ` para ${payload.priority}` : ' (mantém)'),
+      `Prazo: ${task.due_at ? fmtDateTime(task.due_at) : 'sem prazo'}`
+        + (payload.due_at !== undefined
+          ? ` para ${payload.due_at ? fmtDateTime(String(payload.due_at)) : 'sem prazo'}`
+          : ' (mantém)'),
+      `Responsáveis atuais: ${who || 'não exibidos ou nenhum'} (não mudam nesta ação)`,
+      dep.total
+        ? `Predecessoras: ${dep.total - dep.pending.length - dep.missingIds.length}`
+          + ` de ${dep.total} concluídas`
+        : 'Predecessoras: nenhuma cadastrada',
+    );
+    if (payload.status === 'concluido') {
+      lines.push(`Conclusão: grava data/hora da confirmação e concluída por ${author}.`);
+    } else if (payload.status && task.status === 'concluido') {
+      lines.push('Reabertura: limpa a data e o autor da conclusão anterior.');
+    }
+  } else if (tool === 'sugerir_relacao_mapa') {
+    lines.push(
+      `Origem: ${payload.source_type} "${relationEntityName(data, payload.source_type, payload.source_id)}"`,
+      `Destino: ${payload.target_type} "${relationEntityName(data, payload.target_type, payload.target_id)}"`,
+      `Tipo da relação: ${payload.relation_type ?? 'RELACIONADO_A (padrão)'}`,
+      `Observação: ${payload.description
+        ?? 'Relação sugerida via CalangoGPT, confirmada por humano. (padrão)'}`,
+    );
+  } else {
+    lines.push(`Título: ${payload.title}`);
+    const bodyText = payload.body ?? payload.description;
+    lines.push(bodyText
+      ? `${payload.body ? 'Corpo' : 'Descrição'}: ${bodyText}`
+      : 'Descrição/corpo: vazio');
+    if ('subsystem_id' in payload || tool !== 'comunicado_rascunho') {
+      lines.push(`Subsistema: ${subName ?? 'Geral (sem subsistema)'}`);
+    }
+    if (['criar_atividade', 'solicitar_compra', 'documento_rascunho']
+      .includes(tool)) {
+      lines.push(`Projeto: ${projectName ?? 'nenhum vinculado'}`);
+    }
+  }
+  switch (tool) {
+    case 'criar_atividade':
+      lines.push(
+        'Status inicial: A fazer',
+        `Prioridade: ${payload.priority ?? 'media (padrão)'}`,
+        `Responsável: ${author} (quem confirma)`,
+        `Prazo: ${payload.due_at ? fmtDateTime(String(payload.due_at)) : 'sem prazo'}`,
+        `Início: ${payload.starts_at ? fmtDateTime(String(payload.starts_at)) : 'sem início cadastrado'}`,
+        'Marco: não. Dependências: nenhuma.',
+      );
+      break;
+    case 'criar_projeto':
+      lines.push(
+        'Status inicial: Planejado',
+        `Responsável pelo projeto: ${author}`,
+        `Término previsto: ${payload.due_at ? fmtDateTime(String(payload.due_at)) : 'sem data'}`,
+      );
+      break;
+    case 'solicitar_compra':
+      lines.push(
+        `Valor estimado: ${fmtMoney(Number(payload.estimated_value))}`,
+        `Solicitante: ${author}`,
+        'Nasce como "solicitada", e a aprovação continua humana.',
+      );
+      break;
+    case 'criar_evento':
+      lines.push(
+        `Data e hora: ${fmtDateTime(String(payload.starts_at))}`,
+        `Categoria: ${payload.category ?? 'Reunião (padrão)'}`,
+        `Criado por: ${author}`,
+        'Local: não informado nesta ação.',
+      );
+      break;
+    case 'comunicado_rascunho':
+      lines.push(
+        'Categoria gravada: Rascunho CalangoGPT (não é comunicado publicado)',
+        `Audiência: ${payload.audience ?? 'Toda a equipe (padrão)'}`,
+        `Autor: ${author}`,
+        'Fixado: não. Rascunho para revisão: não publica sozinho.',
+      );
+      break;
+    case 'documento_rascunho':
+      lines.push(
+        `Tipo: ${payload.category ?? 'Relatório (padrão)'}`,
+        'Versão inicial: v0.1. Status: Rascunho.',
+      );
+      break;
+    case 'proposta_ric':
+      lines.push(
+        `Autor: ${author}`,
+        'Status inicial no RIC: em espera.',
+      );
+      break;
+    case 'artigo_base':
+      lines.push(
+        `Categoria: ${payload.category ?? 'Procedimentos (padrão)'}`,
+        `Autor: ${author}`,
+        'Nasce não publicado, para revisão.',
+      );
+      break;
+    default:
+      break;
+  }
+  lines.push('Nada gravado ainda. Confirmar executa exatamente esta ação.');
   const hash = confirmationHash(tool, payload, actor.member?.id ?? null);
   return {
     tool, label: def.label, payload,
@@ -1173,6 +1629,11 @@ export function describeWrite(
       if (payload.status === 'concluido') {
         patch.completed_at = new Date().toISOString();
         patch.completed_by = me ?? null;
+      } else if (payload.status) {
+        // Reabrir (ou qualquer status aberto) limpa a conclusão anterior
+        // com null explícito: undefined seria removido e não limparia.
+        patch.completed_at = null;
+        patch.completed_by = null;
       }
       return {
         collection: 'tasks', kind: 'update', id: payload.task_id, patch,
@@ -1202,18 +1663,27 @@ export function describeWrite(
           status: 'solicitada', requested_by: me ?? undefined,
         },
       };
-    case 'criar_evento':
+    case 'criar_evento': {
+      // Sem data não há evento: nunca nasce hoje em silêncio. A prévia e
+      // a confirmação no servidor recusam antes (validateWritePayload);
+      // aqui é a última trava para prévia antiga sem data.
+      if (!payload.starts_at
+        || Number.isNaN(new Date(String(payload.starts_at)).getTime())) {
+        throw new Error(
+          'Evento sem data e hora: nada foi criado. Gere uma nova prévia com a data.');
+      }
       return {
         collection: 'events', kind: 'add', href: '/inicio?aba=calendario',
-        summary: `Evento "${payload.title}" criado.`,
+        summary: `Evento "${payload.title}" criado para ${fmtDateTime(String(payload.starts_at))}.`,
         record: {
           title: payload.title, description: payload.description ?? undefined,
           category: payload.category ?? 'Reunião',
-          starts_at: payload.starts_at ?? new Date().toISOString(),
+          starts_at: payload.starts_at,
           subsystem_id: payload.subsystem_id ?? undefined,
           created_by: me ?? undefined,
         },
       };
+    }
     case 'comunicado_rascunho':
       return {
         collection: 'announcements', kind: 'add',
@@ -1328,17 +1798,94 @@ export function validateMemoryProposal(
   return null;
 }
 
+/** Regra vigente do banco (migration 0028), espelhada na interface:
+ *  ninguém aprova a própria memória; aprovar/rejeitar exige
+ *  ai.approve_memories de outra pessoa, em qualquer escopo, inclusive
+ *  individual/conversa. Pendente individual é visível para aprovadores
+ *  até a decisão; aprovada, volta a ser só do dono e entra nas
+ *  respostas locais do servidor e no contexto do provedor.
+ *  Institucional exige ainda Capitania ou Administrador. */
 export function canApproveMemory(
-  actor: CaliActor, memory: Pick<AiMemory, 'scope' | 'owner_id' | 'proposed_by'>,
+  actor: CaliActor,
+  memory: Pick<AiMemory, 'scope' | 'owner_id' | 'proposed_by'>
+    & Partial<Pick<AiMemory, 'status'>>,
 ): boolean {
-  if (memory.scope === 'conversa' || memory.scope === 'individual') {
-    return actor.member?.id === memory.owner_id;
-  }
+  const me = actor.member?.id;
+  if (!me) return false;
+  if (memory.status && memory.status !== 'pendente') return false;
+  const proposer = memory.proposed_by ?? memory.owner_id;
+  if (proposer === me) return false;
+  if (!actor.has('ai.approve_memories')) return false;
   if (memory.scope === 'institucional') {
     return Boolean(actor.member?.roles.some(
       (r) => r === 'capitania' || r === 'administrador'));
   }
-  return actor.has('ai.approve_memories');
+  return true;
+}
+
+/** Arquivar segundo a 0028: dono de individual/conversa ou da própria
+ *  proposta pendente; aprovador que não propôs encerra pendente de
+ *  qualquer escopo ou coletiva aprovada. */
+export function canArchiveMemory(
+  actor: CaliActor,
+  memory: Pick<AiMemory, 'scope' | 'owner_id' | 'proposed_by' | 'status'>,
+): boolean {
+  const me = actor.member?.id;
+  if (!me || memory.status === 'arquivada') return false;
+  if (memory.owner_id === me
+    && (memory.scope === 'individual' || memory.scope === 'conversa'
+      || memory.status === 'pendente')) {
+    return true;
+  }
+  const proposer = memory.proposed_by ?? memory.owner_id;
+  return proposer !== me && actor.has('ai.approve_memories')
+    && (memory.status === 'pendente' || memory.status === 'aprovada');
+}
+
+/** Excluir segundo a 0028: só o dono, e só individual/conversa ou
+ *  coletiva ainda pendente. Coletiva aprovada não some pela mão de quem
+ *  propôs nem do aprovador. */
+export function canDeleteMemory(
+  actor: CaliActor,
+  memory: Pick<AiMemory, 'scope' | 'owner_id' | 'status'>,
+): boolean {
+  const me = actor.member?.id;
+  if (!me || memory.owner_id !== me) return false;
+  return memory.scope === 'individual' || memory.scope === 'conversa'
+    || memory.status === 'pendente';
+}
+
+/** Visibilidade da lista de memórias, espelho da policy da 0028: a
+ *  própria; pendente de qualquer escopo para quem aprova (nunca a
+ *  própria proposta por esse caminho); coletiva aprovada para membro
+ *  do escopo. Individual aprovada alheia nunca. */
+export function memoryVisibleInPanel(
+  data: HubData, actor: CaliActor, memory: AiMemory,
+): boolean {
+  const me = actor.member?.id;
+  if (!me || !actor.has('ai.use')) return false;
+  if (memory.owner_id === me) return true;
+  if (memory.status === 'pendente') {
+    return memory.proposed_by !== me && actor.has('ai.approve_memories');
+  }
+  const collective = memory.scope !== 'individual'
+    && memory.scope !== 'conversa';
+  if (!collective) return false;
+  if (memory.status !== 'aprovada') return false;
+  switch (memory.scope) {
+    case 'subsistema':
+      return Boolean(memory.scope_id
+        && actor.member?.subsystem_ids.includes(memory.scope_id));
+    case 'projeto': {
+      const project = data.projects.find((x) => x.id === memory.scope_id);
+      return Boolean(project && (project.owner_id === me
+        || !project.subsystem_id
+        || actor.member?.subsystem_ids.includes(project.subsystem_id)));
+    }
+    case 'prototipo': case 'institucional':
+      return actor.member?.status === 'ativo';
+    default: return false;
+  }
 }
 
 /** Memórias aprovadas visíveis para o ator no contexto atual. */
@@ -1477,86 +2024,304 @@ export type BriefingScope =
   | 'diario' | 'semanal' | 'subsistema' | 'projeto' | 'temporada' | 'competicao';
 
 function missingSection(items: string[]): string {
-  return items.length
-    ? `\n\n## Faltas e lacunas (não inventadas)\n${items.map((i) => `- ${i}`).join('\n')}`
+  const unique = [...new Set(items)];
+  return unique.length
+    ? `\n\n## Faltas e lacunas (não inventadas)\n${unique.map((i) => `- ${i}`).join('\n')}`
     : '';
 }
 
-/** Gera rascunho determinístico dos registros que o ator pode abrir.
- *  Financeiro só entra com finance.view. Nunca "aprovado oficial". */
-export function generateDraft(
-  kind: DraftKind, data: HubData, actor: CaliActor,
-  refs: CaliContextRef[] = [],
-): { title: string; content: string } {
-  const label = DRAFT_KINDS.find((d) => d.slug === kind)?.label ?? kind;
-  const today = fmtDate(new Date().toISOString());
-  const missing: string[] = [];
-  const open = data.tasks.filter((t) => t.status !== 'concluido');
-  const late = open.filter((t) => isTaskOverdue(t));
+/** Seção de rascunho/briefing com permissão do módulo dono: sem a
+ *  permissão, a seção sai só com a declaração da falta. Nenhum dado da
+ *  seção é lido para montar o texto de quem não pode abrir o módulo. */
+function gatedSection(
+  actor: CaliActor, missing: string[], title: string,
+  permission: Permission, body: () => string,
+): string {
+  if (!actor.has(permission)) {
+    missing.push(`${title} não incluído: sem ${permission} para quem gerou.`);
+    return `## ${title}\nNão incluído: sem ${permission} para quem gerou. `
+      + 'Nenhum dado desta seção foi lido.';
+  }
+  return `## ${title}\n${body()}`;
+}
+
+/** Pilotos nunca entram, nem com drivers.view: não há ferramenta de
+ *  pilotos e habilitação/aptidão são restritas. Sempre declarado. */
+function pilotsSection(missing: string[]): string {
+  missing.push('Pilotos não incluídos: restrito, sem ferramenta no CalangoGPT.');
+  return '## Pilotos\nNão incluído: dado restrito, sem ferramenta no '
+    + 'CalangoGPT, mesmo para quem tem acesso ao módulo.';
+}
+
+interface DraftScope {
+  subIds: string[] | null;
+  projIds: string[] | null;
+  /** Linha de escopo já resolvida com permissão (nome só de quem pode ver). */
+  label: string | null;
+  /** Declarações de escopo pedido e não aplicado (sem seleção/permissão). */
+  declarations: string[];
+}
+
+function resolveDraftScope(
+  data: HubData, actor: CaliActor, refs: CaliContextRef[],
+): DraftScope {
+  const declarations: string[] = [];
+  let subIds: string[] | null = null;
+  let projIds: string[] | null = null;
+  let label: string | null = null;
+  for (const ref of refs) {
+    if (ref.kind === 'subsistema' && ref.id) {
+      const sub = data.subsystems.find((x) => x.id === ref.id);
+      if (!actor.has('subsystems.view') || !sub) {
+        declarations.push('Escopo de subsistema não aplicado: '
+          + 'sem subsystems.view ou subsistema não encontrado.');
+      } else {
+        subIds = [ref.id];
+        label = `Escopo: subsistema ${sub.name}.`;
+      }
+    }
+    if ((ref.kind === 'meu_subsistema' || ref.kind === 'minha_area')
+      && actor.member?.subsystem_ids.length) {
+      subIds = actor.member.subsystem_ids;
+      label = actor.has('subsystems.view')
+        ? `Escopo: seu(s) subsistema(s) (${subIds
+          .map((id) => data.subsystems.find((x) => x.id === id)?.name ?? id)
+          .join(', ')}).`
+        : 'Escopo: seu(s) subsistema(s).';
+    }
+    if (ref.kind === 'projeto' && ref.id) {
+      const project = data.projects.find((x) => x.id === ref.id);
+      if (!actor.has('projects.view') || !project) {
+        declarations.push('Escopo de projeto não aplicado: '
+          + 'sem projects.view ou projeto não encontrado.');
+      } else {
+        projIds = [ref.id];
+        label = `Escopo: projeto ${project.name}.`;
+      }
+    }
+  }
+  return { subIds, projIds, label, declarations };
+}
+
+const inScope = (
+  scope: DraftScope,
+  row: { subsystem_id?: string | null; project_id?: string | null },
+) => (!scope.subIds || Boolean(row.subsystem_id
+    && scope.subIds.includes(row.subsystem_id)))
+  && (!scope.projIds || Boolean(row.project_id
+    && scope.projIds.includes(row.project_id)));
+
+function draftSections(
+  data: HubData, actor: CaliActor, scope: DraftScope, missing: string[],
+  opts: { periodDays?: number; now?: number } = {},
+): string[] {
+  const now = opts.now ?? Date.now();
+  const tasks = data.tasks.filter((t) => inScope(scope, t));
+  const open = tasks.filter((t) => t.status !== 'concluido');
+  const late = open.filter((t) => isTaskOverdue(t, now));
   const blocked = open.filter((t) => t.status === 'bloqueado'
     || dependencyState(t, data.tasks).blocked);
-  const lowStock = data.inventory_items.filter(
-    (i) => i.is_active && i.quantity <= i.min_quantity);
-  if (!data.competitions.some((c) => c.starts_at)) {
-    missing.push('Data oficial da próxima competição não cadastrada.');
-  }
-  if (!actor.has('finance.view')) {
-    missing.push('Financeiro não incluído: sem finance.view para quem gerou.');
-  }
-  if (!data.documents.length) missing.push('Nenhum documento técnico cadastrado.');
+  const sections: string[] = [];
+  sections.push(gatedSection(actor, missing, 'Atividades', 'projects.view', () => {
+    const period = opts.periodDays
+      ? tasks.filter((t) => t.completed_at
+        && now - new Date(t.completed_at).getTime()
+          <= opts.periodDays! * 86400000).length
+      : null;
+    return `- Abertas: ${open.length} (atrasadas: ${late.length}, `
+      + `bloqueadas: ${blocked.length})`
+      + (period != null
+        ? `\n- Concluídas nos últimos ${opts.periodDays} dias: ${period}`
+        : '')
+      + '\n\n### Atenção imediata\n'
+      + ([...late, ...blocked].slice(0, 10)
+        .map((t) => taskLine(data, t, actor)).join('\n')
+        || '- Nada atrasado ou bloqueado nos registros do escopo.')
+      + capNote(data.tasks.length, 'atividades');
+  }));
+  sections.push(gatedSection(actor, missing, 'Projetos', 'projects.view', () => {
+    const projects = data.projects.filter((x) => inScope(scope, x));
+    return projects.length
+      ? projects.map((x) => {
+        const prog = projectProgress(x.id, data.tasks);
+        return `- ${x.name}: ${derivedProjectStatus(x, data.tasks).status}; `
+          + `${prog.done}/${prog.total} atividades concluídas`;
+      }).join('\n') + capNote(data.projects.length, 'projetos')
+      : '- Nenhum projeto neste escopo.';
+  }));
+  sections.push(gatedSection(actor, missing, 'Estoque', 'inventory.view', () => {
+    const low = data.inventory_items.filter((x) => x.is_active
+      && x.quantity <= x.min_quantity && inScope(scope, x));
+    return (low.length
+      ? `- Itens no/abaixo do mínimo: ${low.length}\n`
+        + low.slice(0, 10).map((x) =>
+          `- ${x.name}: ${x.quantity} ${x.unit} (mínimo ${x.min_quantity}) · ${x.location}`).join('\n')
+      : '- Nenhum item no/abaixo do mínimo neste escopo.')
+      + capNote(data.inventory_items.length, 'itens de estoque');
+  }));
+  sections.push(gatedSection(actor, missing, 'Documentos', 'engineering.view', () => {
+    const docs = data.documents.filter((x) => inScope(scope, x));
+    const review = docs.filter((d) => /revis/i.test(d.status));
+    return `- Cadastrados no escopo: ${docs.length}; em revisão: ${review.length}`
+      + (review.length
+        ? `\n${review.slice(0, 8).map((d) => `- ${d.title}: versão ${d.version} · ${d.status}`).join('\n')}`
+        : '')
+      + capNote(data.documents.length, 'documentos');
+  }));
+  sections.push((() => {
+    const all = actor.has('purchases.view') || actor.has('purchases.approve');
+    if (!all && !actor.has('purchases.request')) {
+      missing.push('Compras não incluídas: sem purchases.view nem purchases.request.');
+      return '## Compras\nNão incluído: sem purchases.view nem '
+        + 'purchases.request para quem gerou. Nenhum dado foi lido.';
+    }
+    const rows = data.purchase_requests.filter((x) => inScope(scope, x)
+      && (all || x.requested_by === actor.member?.id)
+      && (x.status === 'solicitada' || x.status === 'em_cotacao'));
+    return `## Compras\n- Aguardando aprovação ou cotação`
+      + `${all ? '' : ' (só as suas)'}: ${rows.length}`
+      + (rows.length
+        ? `\n${rows.slice(0, 8).map((x) =>
+          `- ${x.title}: ${x.status.replace('_', ' ')} · estimado ${fmtMoney(x.estimated_value)}`).join('\n')}`
+        : '')
+      + capNote(data.purchase_requests.length, 'solicitações de compra');
+  })());
+  sections.push(gatedSection(actor, missing, 'Financeiro', 'finance.view', () => {
+    const tx = data.financial_transactions.filter((x) => inScope(scope, x));
+    const sum = (type: string) => tx
+      .filter((t) => t.type === type && t.status === 'realizado')
+      .reduce((acc, t) => acc + t.amount, 0);
+    return `- Realizado: receitas ${fmtMoney(sum('receita'))} `
+      + `e despesas ${fmtMoney(sum('despesa'))} `
+      + `(saldo ${fmtMoney(sum('receita') - sum('despesa'))})`
+      + capNote(data.financial_transactions.length, 'lançamentos financeiros');
+  }));
+  sections.push(gatedSection(
+    actor, missing, 'Membros', 'members.view_directory', () => {
+      const active = data.members.filter((m) => m.status === 'ativo'
+        && (!scope.subIds
+          || m.subsystem_ids.some((id) => scope.subIds!.includes(id))));
+      return `- Membros ativos${scope.subIds ? ' no subsistema' : ''}: `
+        + `${active.length} (só contagem do diretório, sem dado sensível)`
+        + capNote(data.members.length, 'membros');
+    }));
+  sections.push(gatedSection(
+    actor, missing, 'Competições', 'competitions.view', () => {
+      if (!data.competitions.some((c) => c.starts_at)) {
+        missing.push('Data oficial da próxima competição não cadastrada.');
+      }
+      return data.competitions.length
+        ? data.competitions.map((c) => `- ${c.name}: ${c.status}`
+          + `${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · data não cadastrada'}`).join('\n')
+        : '- Nenhuma competição cadastrada.';
+    }));
+  sections.push(pilotsSection(missing));
+  return sections;
+}
+
+/** Gera rascunho determinístico só dos registros que o ator pode abrir,
+ *  seção a seção: seção sem permissão sai com declaração, nunca com
+ *  dado. Nunca "aprovado oficial". */
+export function generateDraft(
+  kind: DraftKind, data: HubData, actor: CaliActor,
+  refs: CaliContextRef[] = [], now = Date.now(),
+): { title: string; content: string } {
+  const label = DRAFT_KINDS.find((d) => d.slug === kind)?.label ?? kind;
+  const today = fmtDate(new Date(now).toISOString());
+  const missing: string[] = [];
+  const scope = resolveDraftScope(data, actor, refs);
+  missing.push(...scope.declarations);
+  const tasks = data.tasks.filter((t) => inScope(scope, t));
+  const open = tasks.filter((t) => t.status !== 'concluido');
 
   const header = `# ${label}: rascunho CalangoGPT (${today})\n\n`
-    + '> Rascunho para revisão humana. Não é documento oficial.\n';
+    + '> Rascunho para revisão humana. Não é documento oficial.\n'
+    + (scope.label ? `\n${scope.label}\n` : '');
   let body = '';
   switch (kind) {
     case 'ata':
-      body = '## Pauta\n- (preencher)\n\n## Decisões\n- (registrar decisão, responsável e prazo)\n\n'
-        + '## Pendências abertas na data\n'
-        + (open.slice(0, 10).map((t) => taskLine(data, t)).join('\n') || '- Nenhuma.')
+      body = '## Pauta\n- (preencher)\n\n## Decisões\n'
+        + '- (registrar decisão, responsável e prazo)\n\n'
+        + gatedSection(actor, missing, 'Pendências abertas na data',
+          'projects.view', () => open.slice(0, 10)
+            .map((t) => taskLine(data, t, actor)).join('\n') || '- Nenhuma.')
         + '\n\nAtas anteriores: pendente, sem coleção hoje.';
       break;
     case 'proposta_patrocinio':
-      body = '## Quem somos\nCalangoTec Baja (Baja SAE, SENAI CIMATEC, Salvador/BA), equipe desde 2017. '
+      body = '## Quem somos\nCalangoTec Baja (Baja SAE, SENAI CIMATEC, '
+        + 'Salvador/BA), equipe desde 2017. '
         + 'Sete times. Um carro. Uma plataforma.\n\n'
-        + `## Momento da equipe\n- Protótipos cadastrados: ${data.prototypes.map((p) => p.name).join('; ') || 'nenhum'}\n`
-        + `- Projetos ativos: ${data.projects.length}\n`
-        + '- Contrapartidas, valores e prazos: (definir com a capitania; não inventados aqui).';
+        + gatedSection(actor, missing, 'Momento da equipe',
+          'prototypes.view', () => '- Protótipos cadastrados: '
+            + `${data.prototypes.map((x) => x.name).join('; ') || 'nenhum'}`)
+        + '\n\n'
+        + gatedSection(actor, missing, 'Projetos ativos', 'projects.view',
+          () => `- Projetos cadastrados: ${data.projects.length}`)
+        + '\n\n'
+        + gatedSection(actor, missing, 'Membros', 'members.view_directory',
+          () => `- Membros ativos: ${data.members
+            .filter((m) => m.status === 'ativo').length} (só contagem)`)
+        + '\n\n## Contrapartidas e valores\n'
+        + '- (definir com a capitania; valores e prazos não são inventados aqui).';
       missing.push('Valores de cota e contrapartidas não cadastrados.');
       break;
-    case 'proposta_melhoria':
-      body = '## Problema observado nos registros\n'
-        + `- Atividades em atraso: ${late.length}; bloqueadas: ${blocked.length}; itens no/abaixo do mínimo: ${lowStock.length}.\n\n`
-        + '## Proposta\n- (descrever a melhoria e o ganho esperado)\n\n'
-        + `## Ideias relacionadas no RIC\n${data.ideas.slice(0, 5).map((i) => `- #${i.ric_number ?? 's/n'} ${i.title}`).join('\n') || '- Nenhuma.'}`;
+    case 'proposta_melhoria': {
+      const late = open.filter((t) => isTaskOverdue(t, now));
+      const blocked = open.filter((t) => t.status === 'bloqueado'
+        || dependencyState(t, data.tasks).blocked);
+      body = gatedSection(actor, missing, 'Problema observado nas atividades',
+        'projects.view',
+        () => `- Em atraso: ${late.length}; bloqueadas: ${blocked.length}.`)
+        + '\n\n'
+        + gatedSection(actor, missing, 'Problema observado no estoque',
+          'inventory.view', () => '- Itens no/abaixo do mínimo: '
+            + `${data.inventory_items.filter((x) => x.is_active
+              && x.quantity <= x.min_quantity).length}.`)
+        + '\n\n## Proposta\n- (descrever a melhoria e o ganho esperado)\n\n'
+        + gatedSection(actor, missing, 'Ideias relacionadas no RIC',
+          'dashboard.view', () => data.ideas.slice(0, 5)
+            .map((x) => `- #${x.ric_number ?? 's/n'} ${x.title}`).join('\n')
+            || '- Nenhuma.');
       break;
+    }
     case 'resumo_tecnico':
-      body = '## Documentos e versões\n'
-        + (data.documents.map((d) => `- ${d.title}: ${d.version} · ${d.status}`).join('\n')
-          || '- Nenhum documento cadastrado.')
-        + '\n\n## Validações\n'
-        + (data.validation_records.map((v) => `- ${v.title}: ${v.result}`).join('\n')
-          || '- Nenhuma validação cadastrada.');
+      body = gatedSection(actor, missing, 'Documentos e versões',
+        'engineering.view', () => data.documents
+          .filter((d) => inScope(scope, d))
+          .map((d) => `- ${d.title}: ${d.version} · ${d.status}`).join('\n')
+          || '- Nenhum documento cadastrado neste escopo.')
+        + '\n\n'
+        + gatedSection(actor, missing, 'Validações', 'quality.view',
+          () => data.validation_records
+            .filter((v) => inScope(scope, v))
+            .map((v) => `- ${v.title}: ${v.result}`).join('\n')
+            || '- Nenhuma validação cadastrada neste escopo.');
+      if (actor.has('engineering.view') && !data.documents.length) {
+        missing.push('Nenhum documento técnico cadastrado.');
+      }
       break;
     case 'plano':
-      body = '## Objetivo\n- (definir)\n\n## Próximas atividades por prazo\n'
-        + (open.sort((a, b) => String(a.due_at ?? '9999').localeCompare(String(b.due_at ?? '9999')))
-          .slice(0, 12).map((t) => taskLine(data, t)).join('\n') || '- Nenhuma.');
+      body = '## Objetivo\n- (definir)\n\n'
+        + gatedSection(actor, missing, 'Próximas atividades por prazo',
+          'projects.view', () => [...open]
+            .sort((a, b) => String(a.due_at ?? '9999')
+              .localeCompare(String(b.due_at ?? '9999')))
+            .slice(0, 12).map((t) => taskLine(data, t, actor)).join('\n')
+            || '- Nenhuma.')
+        + '\n\n'
+        + gatedSection(actor, missing, 'Estoque', 'inventory.view',
+          () => '- Itens no/abaixo do mínimo: '
+            + `${data.inventory_items.filter((x) => x.is_active
+              && x.quantity <= x.min_quantity && inScope(scope, x)).length}.`);
       break;
-    default: {
-      const subIds = contextSubsystemIds(actor, refs);
-      const scoped = subIds
-        ? open.filter((t) => t.subsystem_id && subIds.includes(t.subsystem_id))
-        : open;
-      body = `## Resumo\n- Atividades abertas: ${scoped.length} (atrasadas: ${late.length}, bloqueadas: ${blocked.length})\n`
-        + `- Projetos: ${data.projects.length} · Itens no/abaixo do mínimo: ${lowStock.length}\n`
-        + (actor.has('finance.view')
-          ? `- Financeiro realizado: receitas ${fmtMoney(data.financial_transactions.filter((t) => t.type === 'receita' && t.status === 'realizado').reduce((a, t) => a + t.amount, 0))}`
-            + ` × despesas ${fmtMoney(data.financial_transactions.filter((t) => t.type === 'despesa' && t.status === 'realizado').reduce((a, t) => a + t.amount, 0))}\n`
-          : '')
-        + '\n## Atenção imediata\n'
-        + ([...late, ...blocked].slice(0, 10).map((t) => taskLine(data, t)).join('\n')
-          || '- Nada atrasado/bloqueado nos registros.');
-    }
+    default:
+      // Relatório semanal e mensal se diferenciam pelo período das
+      // conclusões contadas; briefing genérico não promete período.
+      body = draftSections(data, actor, scope, missing, {
+        periodDays: kind === 'relatorio_semanal' ? 7
+          : kind === 'relatorio_mensal' ? 30 : undefined,
+        now,
+      }).join('\n\n');
   }
   return {
     title: `${label} (${today})`,
@@ -1565,28 +2330,125 @@ export function generateDraft(
 }
 
 export function generateBriefing(
-  scope: BriefingScope, data: HubData, actor: CaliActor,
-  refs: CaliContextRef[] = [],
+  scopeKind: BriefingScope, data: HubData, actor: CaliActor,
+  refs: CaliContextRef[] = [], now = Date.now(),
 ): { title: string; content: string } {
   const labels: Record<BriefingScope, string> = {
     diario: 'Briefing diário', semanal: 'Briefing semanal',
     subsistema: 'Briefing do subsistema', projeto: 'Briefing do projeto',
     temporada: 'Briefing da temporada', competicao: 'Briefing da competição',
   };
-  const draft = generateDraft('briefing', data, actor, refs);
-  let extra = '';
-  if (scope === 'competicao') {
-    extra = '\n\n## Competições cadastradas\n'
-      + (data.competitions.map((c) => `- ${c.name}: ${c.status}${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · sem data'}`).join('\n')
-        || '- Nenhuma.');
+  const today = fmtDate(new Date(now).toISOString());
+  const missing: string[] = [];
+  const scope = resolveDraftScope(data, actor, refs);
+  missing.push(...scope.declarations);
+  const dayMs = 86400000;
+  const startToday = new Date(now);
+  startToday.setHours(0, 0, 0, 0);
+  const dueBetween = (t: Task, from: number, to: number) => Boolean(t.due_at)
+    && new Date(t.due_at!).getTime() >= from
+    && new Date(t.due_at!).getTime() < to;
+  const sections: string[] = [];
+
+  if (scopeKind === 'diario') {
+    // Diário é pessoal e do dia: suas atividades de hoje e atrasadas,
+    // eventos de hoje e o que foi concluído nas últimas 24 horas.
+    sections.push(gatedSection(actor, missing, 'Seu dia', 'projects.view', () => {
+      const mine = data.tasks.filter((t) => actor.member
+        && t.assignee_ids.includes(actor.member.id));
+      const dueToday = mine.filter((t) => t.status !== 'concluido'
+        && dueBetween(t, startToday.getTime(), startToday.getTime() + dayMs));
+      const lateMine = mine.filter((t) => isTaskOverdue(t, now));
+      const doneDay = data.tasks.filter((t) => t.completed_at
+        && now - new Date(t.completed_at).getTime() <= dayMs);
+      return `- Suas atividades com prazo hoje: ${dueToday.length}\n`
+        + `- Suas atividades em atraso: ${lateMine.length}\n`
+        + `- Concluídas na equipe nas últimas 24 horas: ${doneDay.length}`
+        + ([...dueToday, ...lateMine].length
+          ? `\n\n${[...new Map([...dueToday, ...lateMine]
+            .map((t) => [t.id, t])).values()].slice(0, 10)
+            .map((t) => taskLine(data, t, actor)).join('\n')}`
+          : '\n\n- Nada seu vencendo hoje ou em atraso nos registros.');
+    }));
+    sections.push(gatedSection(actor, missing, 'Eventos de hoje',
+      'calendar.view', () => {
+        const events = data.events.filter((e) => {
+          const at = new Date(e.starts_at).getTime();
+          return at >= startToday.getTime() && at < startToday.getTime() + dayMs;
+        });
+        return events.length
+          ? events.map((e) => `- ${e.title}: ${fmtDateTime(e.starts_at)}`).join('\n')
+          : '- Nenhum evento cadastrado para hoje.';
+      }));
+  } else if (scopeKind === 'semanal') {
+    // Semanal é da equipe e dos próximos 7 dias, com o fechamento da
+    // semana anterior. Não é o diário com outro título.
+    sections.push(gatedSection(actor, missing, 'Próximos 7 dias',
+      'projects.view', () => {
+        const open = data.tasks.filter((t) => t.status !== 'concluido');
+        const dueWeek = open.filter((t) => dueBetween(
+          t, startToday.getTime(), startToday.getTime() + 7 * dayMs));
+        const late = open.filter((t) => isTaskOverdue(t, now));
+        const doneWeek = data.tasks.filter((t) => t.completed_at
+          && now - new Date(t.completed_at).getTime() <= 7 * dayMs);
+        return `- Atividades vencendo em 7 dias: ${dueWeek.length}\n`
+          + `- Em atraso agora: ${late.length}\n`
+          + `- Concluídas nos últimos 7 dias: ${doneWeek.length}`
+          + (dueWeek.length
+            ? `\n\n${dueWeek.slice(0, 10)
+              .map((t) => taskLine(data, t, actor)).join('\n')}`
+            : '');
+      }));
+    sections.push(gatedSection(actor, missing, 'Eventos da semana',
+      'calendar.view', () => {
+        const events = data.events.filter((e) => {
+          const at = new Date(e.starts_at).getTime();
+          return at >= startToday.getTime()
+            && at < startToday.getTime() + 7 * dayMs;
+        }).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+        return events.length
+          ? events.slice(0, 10)
+            .map((e) => `- ${e.title}: ${fmtDateTime(e.starts_at)}`).join('\n')
+          : '- Nenhum evento cadastrado nos próximos 7 dias.';
+      }));
+  } else if (scopeKind === 'subsistema' && !scope.subIds) {
+    missing.push('Nenhum subsistema selecionado: briefing de subsistema '
+      + 'exige escolher o subsistema no seletor.');
+    sections.push('## Escopo\nNenhum subsistema selecionado. Escolha o '
+      + 'subsistema no seletor para gerar este briefing com escopo real; '
+      + 'sem seleção, nenhum dado de subsistema é resumido como se fosse dele.');
+  } else if (scopeKind === 'projeto' && !scope.projIds) {
+    missing.push('Nenhum projeto selecionado: briefing de projeto exige '
+      + 'escolher o projeto no seletor.');
+    sections.push('## Escopo\nNenhum projeto selecionado. Escolha o '
+      + 'projeto no seletor para gerar este briefing com escopo real; '
+      + 'sem seleção, nenhum dado de projeto é resumido como se fosse dele.');
+  } else if (scopeKind === 'temporada') {
+    sections.push(gatedSection(actor, missing, 'Temporadas',
+      'competitions.view', () => data.seasons.length
+        ? data.seasons.map((x) => `- ${x.name}${x.is_current ? ' (atual)' : ''}`).join('\n')
+        : '- Nenhuma temporada cadastrada.'));
+    sections.push(gatedSection(actor, missing, 'Protótipos',
+      'prototypes.view', () => data.prototypes.length
+        ? data.prototypes.map((x) => `- ${x.name}: ${x.status}`).join('\n')
+        : '- Nenhum protótipo cadastrado.'));
+    sections.push(...draftSections(data, actor, scope, missing, { now }));
+  } else {
+    // Subsistema, projeto e competição: seções completas já filtradas
+    // pelo escopo real (competições entram na seção própria).
+    sections.push(...draftSections(data, actor, scope, missing, { now }));
   }
-  if (scope === 'temporada') {
-    extra = '\n\n## Temporadas\n'
-      + data.seasons.map((s) => `- ${s.name}${s.is_current ? ' (atual)' : ''}`).join('\n');
+  if (scopeKind === 'diario' || scopeKind === 'semanal') {
+    sections.push(...draftSections(data, actor, scope, missing, { now }));
   }
+
+  const header = `# ${labels[scopeKind]}: rascunho CalangoGPT (${today})\n\n`
+    + '> Rascunho para revisão humana. Não é documento oficial.\n'
+    + (scope.label ? `\n${scope.label}\n` : '');
   return {
-    title: `${labels[scope]} (${fmtDate(new Date().toISOString())})`,
-    content: draft.content.replace('# Briefing', `# ${labels[scope]}`) + extra,
+    title: `${labels[scopeKind]} (${today})`,
+    content: redactSensitive(
+      header + '\n' + sections.join('\n\n') + missingSection(missing)),
   };
 }
 

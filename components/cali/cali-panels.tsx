@@ -10,8 +10,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DRAFT_KINDS, KNOWLEDGE_SOURCE_PERMISSION, PENDING_SOURCES, READ_TOOLS,
   SPECIALTIES, WRITE_TOOLS, buildKnowledgeIndex, caliActor,
-  canApproveMemory, cosineSimilarity, generateBriefing, generateDraft,
-  isChunkSourceIndexable, knowledgeSourceStates, planKnowledgeReindex,
+  canApproveMemory, canArchiveMemory, canDeleteMemory, cosineSimilarity,
+  generateBriefing, generateDraft, isChunkSourceIndexable,
+  knowledgeSourceStates, memoryVisibleInPanel, planKnowledgeReindex,
   searchChunks, summarizeUsageCost, validateMemoryProposal,
   type BriefingScope, type DraftKind, type KnowledgeIndexStateKind,
 } from '@/lib/cali';
@@ -46,11 +47,10 @@ export function CaliMemoryPanel() {
   const [statusFilter, setStatusFilter] = useState<'todas' | AiMemory['status']>('todas');
   const [scopeFilter, setScopeFilter] = useState<'todos' | AiMemoryScope>('todos');
 
-  const visible = data.ai_memories.filter((m) =>
-    m.owner_id === currentUser?.id
-    || m.scope === 'institucional'
-    || canApproveMemory(actor, m)
-    || (m.scope === 'subsistema' && currentUser?.subsystem_ids.includes(m.scope_id ?? '')));
+  // Espelho da policy de leitura da migration 0028: a própria, pendente
+  // de qualquer escopo para quem aprova e coletiva aprovada do escopo.
+  const visible = data.ai_memories.filter(
+    (m) => memoryVisibleInPanel(data, actor, m));
   const countByStatus = (status: AiMemory['status']) =>
     visible.filter((m) => m.status === status).length;
   const filtered = visible.filter((m) =>
@@ -63,6 +63,10 @@ export function CaliMemoryPanel() {
   async function propose() {
     const error = validateMemoryProposal(content, scope);
     if (error) { toast(error, 'erro'); return; }
+    if (['subsistema', 'projeto', 'prototipo'].includes(scope) && !scopeId) {
+      toast('Escolha o registro do escopo: o banco exige scope_id.', 'erro');
+      return;
+    }
     const ok = await addRecord('ai_memories', {
       scope, scope_id: scopeId || null, content: content.trim(),
       status: 'pendente', origin: 'manual',
@@ -78,7 +82,7 @@ export function CaliMemoryPanel() {
   return (
     <div>
       <PageHeader title="Memória do CalangoGPT"
-        description="Aprovação humana por escopo. Nada sensível; exclua as suas (LGPD)." />
+        description="Aprovação humana por escopo, nunca pela própria pessoa. Nada sensível; exclua as suas quando o banco permite (LGPD)." />
       <IndicatorStrip
         label="Memórias visíveis"
         items={[
@@ -93,7 +97,7 @@ export function CaliMemoryPanel() {
           },
           {
             label: 'Aprovadas', value: countByStatus('aprovada'),
-            hint: 'Valendo nas respostas',
+            hint: 'No contexto do provedor',
             tone: 'green',
             onClick: () => setStatusFilter('aprovada'),
           },
@@ -131,7 +135,9 @@ export function CaliMemoryPanel() {
               <select value={scopeId} className={inputCls} aria-label="Subsistema da memória"
                 onChange={(e) => setScopeId(e.target.value)}>
                 <option value="">Escolher…</option>
-                {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {data.subsystems
+                  .filter((s) => currentUser?.subsystem_ids.includes(s.id))
+                  .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </label>
           )}
@@ -165,10 +171,24 @@ export function CaliMemoryPanel() {
           Sugerir para aprovação
         </button>
         <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Quem aprova: institucional, Capitania ou Administrador;
-          subsistema e projeto, quem tem ai.approve_memories;
-          individual e conversa, a própria pessoa.
+          Quem aprova: sempre outra pessoa com ai.approve_memories,
+          nunca quem propôs. Institucional exige ainda Capitania ou
+          Administrador. Memória aprovada entra nas respostas locais do
+          servidor e no contexto do provedor.
         </p>
+        {(scope === 'individual' || scope === 'conversa') && (
+          <p className="mt-2 break-words rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-xs leading-relaxed">
+            Atenção: memória {scope} nasce pendente e fica visível para
+            quem aprova memórias até a decisão de outra pessoa. Você não
+            aprova a própria. Depois de aprovada, ela volta a ser só sua
+            e entra nas suas respostas.
+          </p>
+        )}
+        {scope === 'subsistema' && (
+          <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Só subsistema do qual você faz parte, como exige o banco.
+          </p>
+        )}
       </SectionBlock>
 
       <SectionBlock title="Memórias visíveis" className="mt-4">
@@ -208,6 +228,8 @@ export function CaliMemoryPanel() {
         {filtered.map((m) => (
           <MemoryCard key={m.id} memory={m}
             canApprove={canApproveMemory(actor, m)}
+            canArchive={canArchiveMemory(actor, m)}
+            canDelete={canDeleteMemory(actor, m)}
             mine={m.owner_id === currentUser?.id}
             onStatus={(status) => void updateRecord('ai_memories', m.id, {
               status, approved_by: status === 'aprovada' ? currentUser?.id : undefined,
@@ -224,10 +246,12 @@ export function CaliMemoryPanel() {
 }
 
 function MemoryCard({
-  memory, canApprove, mine, onStatus, onDelete,
+  memory, canApprove, canArchive, canDelete, mine, onStatus, onDelete,
 }: {
   memory: AiMemory;
   canApprove: boolean;
+  canArchive: boolean;
+  canDelete: boolean;
   mine: boolean;
   onStatus: (status: AiMemory['status']) => void;
   onDelete: () => void;
@@ -244,6 +268,20 @@ function MemoryCard({
         {memory.valid_until && <span>válida até {fmtDate(memory.valid_until)}</span>}
       </div>
       <p className="mt-2 break-words text-sm leading-relaxed">{memory.content}</p>
+      {mine && memory.status === 'pendente'
+        && (memory.scope === 'individual' || memory.scope === 'conversa') && (
+        <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Aguardando aprovação de outra pessoa com ai.approve_memories.
+          Quem propôs não aprova a própria memória.
+        </p>
+      )}
+      {mine && memory.status === 'pendente'
+        && memory.scope !== 'individual' && memory.scope !== 'conversa' && (
+        <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Aguardando aprovação de outra pessoa com ai.approve_memories.
+          Quem propôs não aprova a própria memória.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-1.5">
         {memory.status === 'pendente' && canApprove && (
           <>
@@ -255,12 +293,12 @@ function MemoryCard({
             </button>
           </>
         )}
-        {memory.status === 'aprovada' && (canApprove || mine) && (
+        {canArchive && (
           <button type="button" className={btnGhost} onClick={() => onStatus('arquivada')}>
             Arquivar
           </button>
         )}
-        {(mine || canApprove) && (
+        {canDelete && (
           <button type="button" className={btnGhost} onClick={onDelete}>
             <Trash2 size={14} aria-hidden /> Excluir
           </button>
@@ -275,7 +313,11 @@ export function CaliDraftsPanel() {
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
   const [kind, setKind] = useState<DraftKind>('relatorio_semanal');
   const [briefingScope, setBriefingScope] = useState<BriefingScope>('diario');
-  const [preview, setPreview] = useState<{ title: string; content: string } | null>(null);
+  const [briefingSubsystemId, setBriefingSubsystemId] = useState('');
+  const [briefingProjectId, setBriefingProjectId] = useState('');
+  const [preview, setPreview] = useState<{
+    title: string; content: string; kind: string;
+  } | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'todos' | 'rascunho' | 'em_revisao' | 'descartado'>('todos');
 
@@ -331,7 +373,9 @@ export function CaliDraftsPanel() {
           </label>
           <div className="flex items-end">
             <button type="button" className={btnPrimary}
-              onClick={() => setPreview(generateDraft(kind, data, actor))}>
+              onClick={() => setPreview({
+                ...generateDraft(kind, data, actor), kind,
+              })}>
               Gerar rascunho
             </button>
           </div>
@@ -348,13 +392,63 @@ export function CaliDraftsPanel() {
                 <option value="competicao">Competição</option>
               </select>
               <button type="button" className={btnGhost}
-                onClick={() => setPreview(generateBriefing(briefingScope, data, actor))}>
+                onClick={() => setPreview({
+                  ...generateBriefing(briefingScope, data, actor,
+                    briefingScope === 'subsistema' && briefingSubsystemId
+                      ? [{ kind: 'subsistema', id: briefingSubsystemId, label: '' }]
+                      : briefingScope === 'projeto' && briefingProjectId
+                        ? [{ kind: 'projeto', id: briefingProjectId, label: '' }]
+                        : []),
+                  kind: `briefing_${briefingScope}`,
+                })}>
                 Gerar
               </button>
             </div>
           </label>
         </div>
+        {briefingScope === 'subsistema' && (
+          <label className="mt-3 block max-w-md">
+            <span className={labelCls}>Subsistema do briefing</span>
+            {can(currentUser, 'subsystems.view') ? (
+              <select value={briefingSubsystemId} className={inputCls}
+                aria-label="Subsistema do briefing"
+                onChange={(e) => setBriefingSubsystemId(e.target.value)}>
+                <option value="">Escolher o subsistema…</option>
+                {data.subsystems.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            ) : (
+              <span className="block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Sem subsystems.view: o briefing sai com a declaração da
+                falta, sem dado de subsistema.
+              </span>
+            )}
+          </label>
+        )}
+        {briefingScope === 'projeto' && (
+          <label className="mt-3 block max-w-md">
+            <span className={labelCls}>Projeto do briefing</span>
+            {can(currentUser, 'projects.view') ? (
+              <select value={briefingProjectId} className={inputCls}
+                aria-label="Projeto do briefing"
+                onChange={(e) => setBriefingProjectId(e.target.value)}>
+                <option value="">Escolher o projeto…</option>
+                {data.projects.map((x) => (
+                  <option key={x.id} value={x.id}>{x.name}</option>
+                ))}
+              </select>
+            ) : (
+              <span className="block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Sem projects.view: o briefing sai com a declaração da
+                falta, sem dado de projeto.
+              </span>
+            )}
+          </label>
+        )}
         <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Diário é o seu dia; semanal é a equipe nos próximos 7 dias.
+          Seção sem a sua permissão sai só com a declaração da falta.
           Exportação em Markdown. PDF, DOCX e CSV ainda não.
         </p>
         {preview && (
@@ -366,7 +460,7 @@ export function CaliDraftsPanel() {
               <button type="button" className={btnPrimary}
                 onClick={async () => {
                   const ok = await addRecord('ai_drafts', {
-                    owner_id: currentUser?.id ?? null, kind,
+                    owner_id: currentUser?.id ?? null, kind: preview.kind,
                     title: preview.title, content: preview.content,
                     status: 'rascunho',
                   });

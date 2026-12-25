@@ -157,6 +157,12 @@ export interface PendingRegistration {
   created_at: string;
 }
 
+/** Estado de leitura de uma coleção nesta sessão. Ausente no mapa =
+ *  ainda não buscada (preguiçosa esperando o hub, ou carga inicial em
+ *  andamento). 'erro' = a leitura falhou e a coleção pode estar vazia
+ *  ou obsoleta por isso, nunca prova de "nenhum registro". */
+export type CollectionLoadState = 'carregada' | 'erro';
+
 interface HubContextValue {
   mode: 'demo' | 'supabase';
   data: HubData;
@@ -227,6 +233,15 @@ interface HubContextValue {
    *  (banner loadError) e NÃO marca como carregada — a próxima
    *  entrada tenta de novo. Devolve false se algo falhou. */
   ensureCollections: (collections: readonly Collection[]) => Promise<boolean>;
+  /** Sinal honesto por coleção (carga inicial e preguiçosas), para
+   *  ninguém afirmar "nada pendente" sobre coleção não lida ou com erro
+   *  de leitura (vazio honesto do mascote). Quem consome só deve olhar
+   *  as coleções cuja permissão a pessoa tem: tabela restrita pode
+   *  voltar 'erro' por RLS para quem não pode abri-la, e isso não é
+   *  pendência nem falha para essa pessoa. Demo: tudo 'carregada',
+   *  o seed inteiro está em memória. Sensíveis de terceiro seguem fora:
+   *  carga própria em loadSensitiveCollections, sem sinal aqui. */
+  collectionLoadState: Readonly<Partial<Record<Collection, CollectionLoadState>>>;
 }
 
 const HubContext = createContext<HubContextValue | null>(null);
@@ -478,6 +493,22 @@ export function HubProvider({ children }: { children: ReactNode }) {
     new Set(mode === 'demo' ? LAZY_COLLECTIONS : []));
   const lazyInFlightRef = useRef(new Map<Collection, Promise<boolean>>());
   const lazyOwnerRef = useRef<string | null>(null);
+  const [collectionLoadState, setCollectionLoadState] = useState<
+    Readonly<Partial<Record<Collection, CollectionLoadState>>>
+  >(() => (mode === 'demo'
+    ? Object.fromEntries(
+      (Object.keys(EMPTY) as Collection[]).map((c) => [c, 'carregada' as const]),
+    )
+    : {}));
+  const markCollectionState = useCallback((
+    entries: Partial<Record<Collection, CollectionLoadState>>,
+  ) => {
+    setCollectionLoadState((prev) => {
+      const changed = (Object.entries(entries) as [Collection, CollectionLoadState][])
+        .some(([collection, state]) => prev[collection] !== state);
+      return changed ? { ...prev, ...entries } : prev;
+    });
+  }, []);
   const markLazyLoaded = useCallback((collections: readonly Collection[]) => {
     let changed = false;
     for (const c of collections) {
@@ -493,6 +524,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
     lazyInFlightRef.current.clear();
     lazyOwnerRef.current = null;
     setLoadedCollections([]);
+    // Sinal de leitura é da sessão de quem leu: troca de conta ou saída
+    // apaga, para o próximo login não herdar "carregada" de outro.
+    setCollectionLoadState({});
   }, []);
 
   const toast = useCallback((message: string, kind: 'ok' | 'erro' = 'ok') => {
@@ -556,8 +590,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
       setPendingRegistrations((pendingRows ?? []) as PendingRegistration[]);
 
       const next: HubData = { ...EMPTY };
+      const loadState: Partial<Record<Collection, CollectionLoadState>> = {};
       // Membros: profiles + cargos (user_roles) + subsistemas (subsystem_members)
-      const [{ data: profiles }, { data: userRoles }, { data: subMembers }] = await Promise.all([
+      const [
+        { data: profiles, error: profilesError },
+        { data: userRoles, error: userRolesError },
+        { data: subMembers, error: subMembersError },
+      ] = await Promise.all([
         supabase.from('profiles').select('*').order('full_name'),
         supabase.from('user_roles').select('user_id, roles(slug)'),
         supabase.from('subsystem_members').select('user_id, subsystem_id, is_primary'),
@@ -573,6 +612,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
         subsByUser.set(row.user_id, [...(subsByUser.get(row.user_id) ?? []), row.subsystem_id]);
         if (row.is_primary) primaryByUser.set(row.user_id, row.subsystem_id);
       }
+      loadState.members = profilesError || userRolesError || subMembersError
+        ? 'erro' : 'carregada';
       next.members = ((profiles ?? []) as Record<string, unknown>[]).map((p) => ({
         ...(p as unknown as Member),
         roles: rolesByUser.get(p.id as string) ?? [],
@@ -592,11 +633,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
             && (!isLazyCollection(collection) || lazyToRefetch.has(collection)))
           .map(async ([collection, table]) => {
             const { data: rows, error } = await supabase.from(table).select('*').limit(500);
+            loadState[collection] = error ? 'erro' : 'carregada';
             if (!error && rows) {
               (next[collection] as unknown[]) = rows as unknown[];
             }
             // Erro de permissão (RLS) numa tabela restrita = coleção vazia na UI,
             // não falha geral: ex.: financeiro para quem não tem finance.view.
+            // O sinal 'erro' fica registrado, mas quem consome só olha as
+            // coleções cuja permissão a pessoa tem (collectionLoadState).
           }),
       );
       // Sensível inicial: SÓ a própria linha de cada categoria
@@ -610,6 +654,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
             .from(TABLE_OF[collection]!)
             .select('*')
             .eq('member_id', uidAuth);
+          loadState[collection] = error ? 'erro' : 'carregada';
           if (error) {
             loadErrors.push(
               `Seus dados (${collection}): ${error.message}`);
@@ -627,13 +672,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
         }
       }
       setData(normalizeData(next));
+      markCollectionState(loadState);
       setLoadError(loadErrors.length ? loadErrors.join(' | ') : null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
     } finally {
       setLoading(false);
     }
-  }, [clearLazyLoaded]);
+  }, [clearLazyLoaded, markCollectionState]);
 
   // ---- carga sob demanda por módulo (Fase 10) ------------------------------
   // A casca do hub pede as coleções da aba antes de renderizar o módulo.
@@ -658,6 +704,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
             if (error) {
               // Só o banner (loadError): toast duplicaria o mesmo erro.
               setLoadError(`Erro ao carregar ${collection}: ${error.message}`);
+              if (userRef.current === owner) {
+                markCollectionState({ [collection]: 'erro' });
+              }
               return false;
             }
             // Trocou de conta no meio da busca: descarta, não mistura.
@@ -667,6 +716,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
               [collection]: (rows ?? []) as unknown[],
             } as HubData));
             markLazyLoaded([collection]);
+            markCollectionState({ [collection]: 'carregada' });
             return true;
           } finally {
             lazyInFlightRef.current.delete(collection);
@@ -677,7 +727,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
       const results = await Promise.all(jobs);
       return results.every(Boolean);
-    }, [mode, applyData, markLazyLoaded]);
+    }, [mode, applyData, markLazyLoaded, markCollectionState]);
 
   useEffect(() => {
     // Preferências (temporada/protótipo selecionados) — não são dado sensível.
@@ -913,39 +963,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
       if (collection === 'ai_audit_logs' || collection === 'ai_usage_records') {
-        // 0018: insert direto revogado (forjável). A escrita passa pela
-        // RPC log_ai_event (ator = auth.uid(), ação de lista fechada,
-        // detalhe <= 300, tokens/custo >= 0). Quem chama addRecord não
-        // muda; auditoria e uso continuam registros separados.
-        const isAudit = collection === 'ai_audit_logs';
-        const str = (v: unknown) => (typeof v === 'string' ? v : null);
-        const num = (v: unknown) => (typeof v === 'number' ? v : null);
-        const { data: result, error } = await supabase.rpc('log_ai_event', {
-          p_action: isAudit
-            ? String(input.action ?? '')
-            : (input.mode === 'local' ? 'consulta_local' : 'consulta_provedor'),
-          p_tool: str(input.tool),
-          p_detail: str(input.detail)?.slice(0, 300) ?? null,
-          p_mode: isAudit ? null : str(input.mode),
-          p_provider: str(input.provider),
-          p_model: str(input.model),
-          p_input_tokens: num(input.input_tokens),
-          p_output_tokens: num(input.output_tokens),
-          p_estimated_cost_usd: num(input.estimated_cost_usd),
-          p_usage_source: str(input.usage_source)
-            ?? (input.mode === 'local' ? 'local' : 'desconhecido'),
-          p_record_audit: isAudit,
-          p_record_usage: !isAudit,
-        });
-        if (error) { toast(`Erro ao salvar: ${error.message}`, 'erro'); return null; }
-        const row = (result as { audit?: Rec; usage?: Rec } | null)
-          ?.[isAudit ? 'audit' : 'usage'];
-        if (!row) { toast('Registro de auditoria/uso não retornou do servidor.', 'erro'); return null; }
-        applyData({
-          ...dataRef.current,
-          [collection]: [row, ...(dataRef.current[collection] as unknown as Rec[])],
-        } as HubData);
-        return String(row.id);
+        // 0028: auditoria e uso só o servidor grava, com ator da sessão
+        // validada. O cliente nunca grava token, custo ou ação: a
+        // consulta local e a de provedor já registram pela rota.
+        toast('Auditoria e uso do CalangoGPT são gravados pelo servidor.', 'erro');
+        return null;
       }
       const table = TABLE_OF[collection];
       if (!table) { toast('Coleção sem tabela correspondente.', 'erro'); return null; }
@@ -1587,7 +1609,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles,
     logSensitiveAccess, loadSensitiveCollections,
     toast, refresh: loadSupabase,
-    loadedCollections, ensureCollections,
+    loadedCollections, ensureCollections, collectionLoadState,
   };
 
   return (

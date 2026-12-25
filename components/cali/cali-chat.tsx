@@ -13,11 +13,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CALI_LIMITS, EXTERNAL_PROCESSING_NOTICE, SPECIALTIES,
+  CALI_LIMITS, CALI_OPEN_EVENT, CALI_READY_QUESTION_KEY,
+  EXTERNAL_PROCESSING_NOTICE, SPECIALTIES,
   WRITE_PAYLOAD_FIELDS, WRITE_TOOLS, answerLocal, buildWritePreview,
   caliActor, checkDailyLimit, checkRateLimit, describeWrite,
   detectWriteIntent, externalSearchGate,
-  findIdempotentResult, parseContext, sanitizeExternalQuery,
+  findIdempotentResult, parseContext, parseReadyQuestion,
+  resolveContextRefs, sanitizeExternalQuery,
   suggestionsFor, validateAttachment, validateConfirmation,
   validateMemoryProposal,
   type CaliContextKind, type CaliContextRef, type WritePayload,
@@ -26,8 +28,10 @@ import {
 import { displayName } from '@/lib/members';
 import { can } from '@/lib/permissions';
 import { useHub } from '@/lib/store';
-import type {
-  AiCard, AiCitation, AiConversation, AiMessage, AiSpecialty,
+import {
+  TASK_STATUS_LABELS,
+  type AiCard, type AiCitation, type AiConversation, type AiMessage,
+  type AiMemoryScope, type AiSpecialty,
 } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, inputCls, labelCls, Modal } from '../ui';
 import { CompactEmpty } from '../modules/shared';
@@ -63,8 +67,8 @@ export function CaliChat({
   initialSpecialty?: string | null;
 }) {
   const {
-    data, currentUser, mode, addRecord, addRecordReturning, updateRecord,
-    removeRecord, toast, refresh,
+    data, currentUser, mode, loading, addRecord, addRecordReturning,
+    updateRecord, removeRecord, toast, refresh,
   } = useHub();
   const { status, refresh: refreshStatus } = useCaliStatus();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
@@ -91,6 +95,9 @@ export function CaliChat({
   const [renameTarget, setRenameTarget] = useState<AiConversation | null>(null);
   const [renameTitle, setRenameTitle] = useState('');
   const [memorySuggestion, setMemorySuggestion] = useState('');
+  const [memoryScope, setMemoryScope] = useState<AiMemoryScope>('individual');
+  const [readyNotice, setReadyNotice] = useState<string | null>(null);
+  const [actionOpen, setActionOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const rateRef = useRef<number[]>([]);
   const askedInitial = useRef(false);
@@ -136,12 +143,16 @@ export function CaliChat({
     bottomRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
   }, [messages.length, streamText, reducedMotion]);
 
-  async function ensureConversation(title: string): Promise<string | null> {
+  async function ensureConversation(
+    title: string,
+    spec: AiSpecialty = specialty,
+    refs: CaliContextRef[] = contextRefs,
+  ): Promise<string | null> {
     if (conversationId) return conversationId;
     const id = await addRecordReturning('ai_conversations', {
       owner_id: currentUser?.id ?? null,
       title: title.slice(0, 80) || 'Conversa com o CalangoGPT',
-      specialty, context: JSON.stringify(contextRefs),
+      specialty: spec, context: JSON.stringify(refs),
       is_archived: false, is_favorite: false,
     });
     if (id) setConversationId(id);
@@ -151,7 +162,12 @@ export function CaliChat({
   // Uso/auditoria NÃO são gravados pelo cliente: as rotas /api/cali/*
   // gravam no servidor com provedor/modelo/tokens reais (ou null).
 
-  async function ask(rawQuestion: string) {
+  async function ask(
+    rawQuestion: string,
+    overrides?: { specialty?: AiSpecialty; refs?: CaliContextRef[] },
+  ) {
+    const askSpecialty = overrides?.specialty ?? specialty;
+    const askRefs = overrides?.refs ?? contextRefs;
     const text = rawQuestion.trim();
     if (!text || busy) return;
     if (text.length > CALI_LIMITS.maxQuestionChars) {
@@ -164,15 +180,19 @@ export function CaliChat({
     const sentToday = data.ai_messages.filter((m) =>
       m.owner_id === currentUser?.id && m.role === 'user'
       && new Date(m.created_at).toDateString() === today).length;
-    const daily = checkDailyLimit(sentToday, dailyLimit);
-    if (!daily.ok) { toast(daily.message!, 'erro'); setMascot('warning'); return; }
+    // Limite diário é só do provedor: modo local não consome e nunca
+    // é bloqueado por ele.
+    if (status?.mode === 'provedor' && useProvider) {
+      const daily = checkDailyLimit(sentToday, dailyLimit);
+      if (!daily.ok) { toast(daily.message!, 'erro'); setMascot('warning'); return; }
+    }
     rateRef.current.push(Date.now());
 
-    const convId = await ensureConversation(text);
+    const convId = await ensureConversation(text, askSpecialty, askRefs);
     if (!convId) { toast('Erro ao abrir a conversa.', 'erro'); return; }
     await addRecord('ai_messages', {
       conversation_id: convId, owner_id: currentUser?.id ?? null,
-      role: 'user', content: text, specialty,
+      role: 'user', content: text, specialty: askSpecialty,
     });
     setQuestion('');
     setBusy(true);
@@ -182,6 +202,28 @@ export function CaliChat({
     const writeIntent = detectWriteIntent(text);
     if (writeIntent && can(currentUser, 'ai.execute_actions')) {
       setMascot('analyzing');
+      if (writeIntent.tool === 'criar_evento'
+        || writeIntent.tool === 'solicitar_compra') {
+        // Falta campo obrigatório (data do evento, valor da compra):
+        // abre o formulário preenchido e declara. Nada nasce com data
+        // de hoje nem valor presumido.
+        setActionTool(writeIntent.tool);
+        setActionForm({ title: writeIntent.title });
+        setActionOpen(true);
+        const missingField = writeIntent.tool === 'criar_evento'
+          ? 'a data e a hora do evento. Sem data, nenhum evento é criado'
+          : 'o valor estimado da solicitação';
+        await addRecord('ai_messages', {
+          conversation_id: convId, owner_id: currentUser?.id ?? null,
+          role: 'assistant', mode: 'local', specialty: askSpecialty,
+          content: `Para gerar a prévia de "${writeIntent.title}", `
+            + `informe ${missingField} no formulário "Pedir ação" abaixo `
+            + 'e toque em Gerar prévia. Nada foi gravado ainda.',
+          tools_used: JSON.stringify([writeIntent.tool]),
+        });
+        setBusy(false);
+        return;
+      }
       await openPreview(writeIntent.tool, { title: writeIntent.title }, convId);
       setBusy(false);
       return;
@@ -189,7 +231,7 @@ export function CaliChat({
 
     setMascot('thinking');
     const local = answerLocal(
-      data, actor, text, specialty, contextRefs, attachment?.text);
+      data, actor, text, askSpecialty, askRefs, attachment?.text);
     let answerText = local.markdown;
     let answerMode: 'local' | 'provedor' = 'local';
     let providerName: string | undefined;
@@ -203,6 +245,37 @@ export function CaliChat({
     // /external-search devolve as fontes para anexar à resposta local.
     // Nos dois casos permissão + ai_settings são conferidos no servidor.
     const willUseProvider = status?.mode === 'provedor' && useProvider;
+    // Modo local com sessão real: resposta montada no servidor com a
+    // RLS de quem pergunta, memórias aprovadas citadas e uso/auditoria
+    // gravados pelo servidor. Demo segue local no cliente, declarado.
+    if (!willUseProvider && mode === 'supabase' && !useExternal) {
+      try {
+        const res = await fetch('/api/cali/chat', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'local', conversationId: convId, question: text,
+            specialty: askSpecialty, contextRefs: askRefs,
+            ...(attachment?.text ? { attachmentText: attachment.text } : {}),
+          }),
+        });
+        const json = await res.json().catch(() => ({})) as {
+          markdown?: string; citations?: AiCitation[]; cards?: AiCard[];
+          toolsUsed?: string[]; usageRecorded?: boolean; error?: string;
+        };
+        if (res.ok && json.markdown) {
+          answerText = json.markdown;
+          citations.length = 0;
+          citations.push(...(json.citations ?? []));
+          cards.length = 0;
+          cards.push(...(json.cards ?? []));
+          local.toolsUsed = json.toolsUsed ?? local.toolsUsed;
+          if (json.usageRecorded === false) {
+            answerText += '\n\n> Uso desta consulta não foi gravado: '
+              + 'registro no servidor não configurado.';
+          }
+        }
+      } catch { /* mantém a resposta local do cliente, sem fingir registro */ }
+    }
     let externalForProvider = false;
     if (useExternal) {
       setMascot('searching');
@@ -254,8 +327,8 @@ export function CaliChat({
           body: JSON.stringify({
             ...(mode === 'supabase' ? { conversationId: convId } : {}),
             question: text,
-            specialty,
-            contextRefs,
+            specialty: askSpecialty,
+            contextRefs: askRefs,
             ...(attachment?.text ? { attachmentText: attachment.text } : {}),
             ...(externalForProvider ? { externalSearch: true } : {}),
           }),
@@ -346,6 +419,62 @@ export function CaliChat({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuestion]);
+
+  // Contexto vindo da URL (botão Perguntar): só kind + id valem. O
+  // rótulo é resolvido contra o registro real quando os dados carregam;
+  // texto livre de quem chamou nunca vira autoridade nem exibição.
+  const resolvedInitialContext = useRef(false);
+  useEffect(() => {
+    if (loading || resolvedInitialContext.current) return;
+    resolvedInitialContext.current = true;
+    if (initialContext) {
+      setContextRefs(resolveContextRefs(
+        data, actor, parseContext(initialContext)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+
+  // Pergunta pronta da dica do mascote (contrato em lib/cali.ts):
+  // sessionStorage 'calango:pergunta-pronta' + evento
+  // 'calango:abrir-cali'. Consome uma vez, preenche o campo e só envia
+  // com autoSend explícito no pacote; sem isso, o envio é o clique em
+  // Perguntar, declarado no aviso.
+  const consumeReadyQuestion = () => {
+    let raw: string | null = null;
+    try {
+      raw = window.sessionStorage.getItem(CALI_READY_QUESTION_KEY);
+      if (raw) window.sessionStorage.removeItem(CALI_READY_QUESTION_KEY);
+    } catch { raw = null; }
+    const ready = parseReadyQuestion(raw);
+    if (!ready) return;
+    const refs = ready.contextRefs
+      ? resolveContextRefs(data, actor, ready.contextRefs)
+      : undefined;
+    if (refs) setContextRefs(refs);
+    if (ready.specialty) setSpecialty(ready.specialty);
+    if (ready.autoSend) {
+      setReadyNotice('Pergunta da dica enviada ao clicar nela, '
+        + 'como o botão da dica declarava.');
+      void ask(ready.question, { specialty: ready.specialty, refs });
+    } else {
+      setQuestion(ready.question);
+      setReadyNotice('Pergunta pronta da dica preenchida abaixo. '
+        + 'Confira e toque em Perguntar para enviar: nada foi enviado ainda.');
+    }
+  };
+  const consumeReadyRef = useRef(consumeReadyQuestion);
+  consumeReadyRef.current = consumeReadyQuestion;
+  const consumedReadyOnMount = useRef(false);
+  useEffect(() => {
+    if (loading || consumedReadyOnMount.current) return;
+    consumedReadyOnMount.current = true;
+    consumeReadyRef.current();
+  }, [loading]);
+  useEffect(() => {
+    const onOpen = () => consumeReadyRef.current();
+    window.addEventListener(CALI_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(CALI_OPEN_EVENT, onOpen);
+  }, []);
 
   async function openPreview(
     tool: string, rawPayload: WritePayload, convId?: string,
@@ -479,15 +608,21 @@ export function CaliChat({
   }
 
   function contextOptions(kind: CaliContextKind): { id: string; label: string }[] {
+    // Só registro que a pessoa pode abrir vira referência de contexto.
     switch (kind) {
-      case 'subsistema': return data.subsystems.map((s) => ({ id: s.id, label: s.name }));
-      case 'projeto': return data.projects.map((p) => ({ id: p.id, label: p.name }));
-      case 'prototipo': return data.prototypes.map((p) => ({ id: p.id, label: p.name }));
+      case 'subsistema': return can(currentUser, 'subsystems.view')
+        ? data.subsystems.map((s) => ({ id: s.id, label: s.name })) : [];
+      case 'projeto': return can(currentUser, 'projects.view')
+        ? data.projects.map((p) => ({ id: p.id, label: p.name })) : [];
+      case 'prototipo': return can(currentUser, 'prototypes.view')
+        ? data.prototypes.map((p) => ({ id: p.id, label: p.name })) : [];
       case 'temporada': return data.seasons.map((s) => ({ id: s.id, label: s.name }));
-      case 'competicao': return data.competitions.map((c) => ({ id: c.id, label: c.name }));
+      case 'competicao': return can(currentUser, 'competitions.view')
+        ? data.competitions.map((c) => ({ id: c.id, label: c.name })) : [];
       case 'documento': return can(currentUser, 'engineering.view')
         ? data.documents.map((d) => ({ id: d.id, label: d.title })) : [];
-      case 'atividade': return data.tasks.slice(0, 60).map((t) => ({ id: t.id, label: t.title }));
+      case 'atividade': return can(currentUser, 'projects.view')
+        ? data.tasks.slice(0, 60).map((t) => ({ id: t.id, label: t.title })) : [];
       default: return [];
     }
   }
@@ -787,7 +922,9 @@ export function CaliChat({
 
         {/* Ação estruturada */}
         {can(currentUser, 'ai.execute_actions') && (
-          <details className={`${cardCls} mt-4 p-4`}>
+          <details className={`${cardCls} mt-4 p-4`} open={actionOpen}
+            onToggle={(e) => setActionOpen(
+              (e.target as HTMLDetailsElement).open)}>
             <summary className="cursor-pointer font-display text-lg font-bold uppercase tracking-wide">
               <Wand2 size={16} className="mr-1 inline" /> Pedir ação (com prévia)
             </summary>
@@ -807,10 +944,15 @@ export function CaliChat({
                   <label className="block">
                     <span className={labelCls}>Atividade</span>
                     <select className={inputCls} aria-label="Atividade"
+                      value={String(actionForm.task_id ?? '')}
                       onChange={(e) => setActionForm((f) => ({ ...f, task_id: e.target.value }))}>
                       <option value="">Escolher…</option>
-                      {data.tasks.filter((t) => t.status !== 'concluido').slice(0, 60)
-                        .map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+                      {data.tasks.slice(0, 60)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.title} ({TASK_STATUS_LABELS[t.status]})
+                          </option>
+                        ))}
                     </select>
                   </label>
                   <label className="block">
@@ -818,12 +960,46 @@ export function CaliChat({
                     <select className={inputCls} aria-label="Novo status"
                       onChange={(e) => setActionForm((f) => ({ ...f, status: e.target.value }))}>
                       <option value="">Manter</option>
+                      <option value="backlog">Backlog</option>
                       <option value="a_fazer">A fazer</option>
                       <option value="em_andamento">Em andamento</option>
                       <option value="em_revisao">Em revisão</option>
                       <option value="bloqueado">Bloqueado</option>
                       <option value="concluido">Concluído</option>
                     </select>
+                    <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                      Concluir com predecessora aberta é recusado na
+                      prévia. Reabrir limpa a conclusão anterior.
+                    </span>
+                  </label>
+                  <label className="block">
+                    <span className={labelCls}>Nova prioridade</span>
+                    <select className={inputCls} aria-label="Nova prioridade"
+                      onChange={(e) => setActionForm((f) => ({ ...f, priority: e.target.value }))}>
+                      <option value="">Manter</option>
+                      <option value="baixa">Baixa</option>
+                      <option value="media">Média</option>
+                      <option value="alta">Alta</option>
+                      <option value="critica">Crítica</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={labelCls}>Novo prazo</span>
+                    <input type="datetime-local" className={inputCls}
+                      aria-label="Novo prazo"
+                      onChange={(e) => setActionForm((f) => ({
+                        ...f,
+                        due_at: e.target.value
+                          ? new Date(e.target.value).toISOString() : undefined,
+                      }))} />
+                    <label className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                      <input type="checkbox"
+                        checked={actionForm.due_at === null}
+                        onChange={(e) => setActionForm((f) => ({
+                          ...f, due_at: e.target.checked ? null : undefined,
+                        }))} />
+                      Remover o prazo
+                    </label>
                   </label>
                 </>
               ) : actionTool === 'sugerir_relacao_mapa' ? (
@@ -870,8 +1046,69 @@ export function CaliChat({
                         <option key={s.id} value={s.id}>{s.name}</option>))}
                     </select>
                   </label>
+                  {['criar_atividade', 'solicitar_compra', 'documento_rascunho']
+                    .includes(actionTool) && (
+                    <label className="block">
+                      <span className={labelCls}>Projeto vinculado</span>
+                      <select className={inputCls} aria-label="Projeto vinculado"
+                        onChange={(e) => setActionForm((f) => ({
+                          ...f, project_id: e.target.value || null,
+                        }))}>
+                        <option value="">Nenhum</option>
+                        {data.projects.map((x) => (
+                          <option key={x.id} value={x.id}>{x.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {actionTool === 'criar_atividade' && (
+                    <label className="block">
+                      <span className={labelCls}>Prioridade</span>
+                      <select className={inputCls} aria-label="Prioridade"
+                        onChange={(e) => setActionForm((f) => ({
+                          ...f, priority: e.target.value,
+                        }))}>
+                        <option value="">Média (padrão declarado na prévia)</option>
+                        <option value="baixa">Baixa</option>
+                        <option value="media">Média</option>
+                        <option value="alta">Alta</option>
+                        <option value="critica">Crítica</option>
+                      </select>
+                    </label>
+                  )}
+                  {['criar_evento', 'documento_rascunho', 'artigo_base']
+                    .includes(actionTool) && (
+                    <label className="block">
+                      <span className={labelCls}>
+                        {actionTool === 'documento_rascunho' ? 'Tipo' : 'Categoria'}
+                      </span>
+                      <input className={inputCls}
+                        value={String(actionForm.category ?? '')}
+                        placeholder={actionTool === 'criar_evento'
+                          ? 'Reunião (padrão)'
+                          : actionTool === 'artigo_base'
+                            ? 'Procedimentos (padrão)' : 'Relatório (padrão)'}
+                        onChange={(e) => setActionForm((f) => ({
+                          ...f, category: e.target.value,
+                        }))} />
+                    </label>
+                  )}
+                  {actionTool === 'comunicado_rascunho' && (
+                    <label className="block">
+                      <span className={labelCls}>Audiência</span>
+                      <input className={inputCls}
+                        value={String(actionForm.audience ?? '')}
+                        placeholder="Toda a equipe (padrão)"
+                        onChange={(e) => setActionForm((f) => ({
+                          ...f, audience: e.target.value,
+                        }))} />
+                    </label>
+                  )}
                   <label className="block md:col-span-2">
-                    <span className={labelCls}>Descrição</span>
+                    <span className={labelCls}>
+                      {['comunicado_rascunho', 'artigo_base'].includes(actionTool)
+                        ? 'Corpo do texto' : 'Descrição'}
+                    </span>
                     <textarea className={inputCls} rows={3}
                       value={String(actionForm.description ?? '')}
                       onChange={(e) => setActionForm((f) => ({
@@ -887,15 +1124,50 @@ export function CaliChat({
                         }))} />
                     </label>
                   )}
-                  {(actionTool === 'criar_atividade' || actionTool === 'criar_evento') && (
+                  {(actionTool === 'criar_atividade' || actionTool === 'criar_evento'
+                    || actionTool === 'criar_projeto') && (
                     <label className="block">
-                      <span className={labelCls}>{actionTool === 'criar_evento' ? 'Quando' : 'Prazo'}</span>
+                      <span className={labelCls}>
+                        {actionTool === 'criar_evento'
+                          ? 'Data e hora (obrigatória)'
+                          : actionTool === 'criar_projeto'
+                            ? 'Término previsto' : 'Prazo'}
+                      </span>
                       <input type="datetime-local" className={inputCls}
+                        aria-label={actionTool === 'criar_evento'
+                          ? 'Data e hora do evento' : 'Prazo'}
                         onChange={(e) => setActionForm((f) => ({
                           ...f,
                           ...(actionTool === 'criar_evento'
-                            ? { starts_at: new Date(e.target.value).toISOString() }
-                            : { due_at: new Date(e.target.value).toISOString() }),
+                            ? {
+                              starts_at: e.target.value
+                                ? new Date(e.target.value).toISOString()
+                                : undefined,
+                            }
+                            : {
+                              due_at: e.target.value
+                                ? new Date(e.target.value).toISOString()
+                                : undefined,
+                            }),
+                        }))} />
+                      {actionTool === 'criar_evento' && (
+                        <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                          Sem data, nenhum evento é criado: ele não nasce
+                          hoje automaticamente.
+                        </span>
+                      )}
+                    </label>
+                  )}
+                  {actionTool === 'criar_atividade' && (
+                    <label className="block">
+                      <span className={labelCls}>Início</span>
+                      <input type="datetime-local" className={inputCls}
+                        aria-label="Início da atividade"
+                        onChange={(e) => setActionForm((f) => ({
+                          ...f,
+                          starts_at: e.target.value
+                            ? new Date(e.target.value).toISOString()
+                            : undefined,
                         }))} />
                     </label>
                   )}
@@ -926,31 +1198,55 @@ export function CaliChat({
               placeholder="Ex.: mutirão de oficina é aos sábados de manhã"
               aria-label="Texto da memória sugerida"
               onChange={(e) => setMemorySuggestion(e.target.value)} />
+            <select value={memoryScope} className={`${inputCls} sm:w-52`}
+              aria-label="Escopo da memória sugerida"
+              onChange={(e) => setMemoryScope(e.target.value as AiMemoryScope)}>
+              <option value="individual">Individual</option>
+              <option value="institucional">Institucional (equipe)</option>
+            </select>
             <button type="button" className={btnGhost}
               onClick={async () => {
-                const error = validateMemoryProposal(memorySuggestion, 'individual');
+                const error = validateMemoryProposal(memorySuggestion, memoryScope);
                 if (error) { toast(error, 'erro'); return; }
                 const ok = await addRecord('ai_memories', {
-                  scope: 'individual', content: memorySuggestion.trim(),
+                  scope: memoryScope, content: memorySuggestion.trim(),
                   status: 'pendente', origin: 'sugestão na conversa',
                   owner_id: currentUser?.id ?? null,
                   proposed_by: currentUser?.id ?? null,
                 });
                 if (ok) {
                   setMemorySuggestion('');
-                  toast('Memória sugerida, aguardando aprovação.');
+                  toast(memoryScope === 'individual'
+                    ? 'Memória individual sugerida, aguardando aprovação de outra pessoa.'
+                    : 'Memória sugerida, aguardando aprovação de outra pessoa.');
                 }
               }}>
               Sugerir
             </button>
           </div>
-          <p className="mt-2 text-xs text-neutral-500">
-            Dado sensível nunca entra.
+          <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Ninguém aprova a própria memória. Individual nasce pendente,
+            visível para quem aprova até a decisão, e aprovada entra nas
+            suas respostas. Institucional é
+            aprovada por Capitania ou Administrador com
+            ai.approve_memories. Outros escopos coletivos ficam na aba
+            Memória. Dado sensível nunca entra.
           </p>
         </details>
 
         {/* Campo de pergunta */}
         <div className={`${cardCls} sticky bottom-20 mt-4 p-3 lg:bottom-4`}>
+          {readyNotice && (
+            <p className="mb-2 flex flex-wrap items-center gap-2 break-words rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-xs leading-relaxed"
+              role="status">
+              <span className="min-w-0 flex-1">{readyNotice}</span>
+              <button type="button" aria-label="Fechar aviso da pergunta pronta"
+                className="grid h-8 w-8 shrink-0 place-items-center"
+                onClick={() => setReadyNotice(null)}>
+                <X size={14} aria-hidden />
+              </button>
+            </p>
+          )}
           {attachment && (
             <p className="mb-2 flex flex-wrap items-center gap-2 text-xs">
               <Paperclip size={14} aria-hidden className="shrink-0" />

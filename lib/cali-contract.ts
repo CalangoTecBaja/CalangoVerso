@@ -15,7 +15,7 @@ import {
   CALI_LIMITS, CALI_NAME, CALI_SLOGAN, WRITE_PAYLOAD_FIELDS,
   redactSensitive, specialtyDef, type WritePayload,
 } from './cali';
-import type { AiSpecialty } from './types';
+import type { AiCard, AiCitation, AiSpecialty } from './types';
 
 export const CALI_SPECIALTIES = [
   'geral', 'engenharia', 'gestao', 'financeiro', 'competicao', 'academy',
@@ -41,6 +41,12 @@ export const caliContextRefSchema = z.object({
 /** Contrato do chat. `.strict()` rejeita `messages`, `role`, `system` e
  *  qualquer campo extra — não há caminho para o cliente injetar papel. */
 export const caliChatRequestSchema = z.object({
+  // 'local': resposta determinística montada NO SERVIDOR (ferramentas com
+  // RLS, memórias aprovadas visíveis, uso local custo zero e auditoria
+  // gravados pelo servidor, limite diário de provedor não se aplica).
+  // 'provedor' ou ausente: comportamento histórico da rota (provedor ou
+  // 409 modo local declarado). O cliente nunca envia system em nenhum.
+  mode: z.enum(['local', 'provedor']).optional(),
   conversationId: uuid.optional(),
   question: z.string().trim().min(1).max(CALI_LIMITS.maxQuestionChars),
   specialty: z.enum(CALI_SPECIALTIES),
@@ -50,6 +56,46 @@ export const caliChatRequestSchema = z.object({
   externalSearch: z.boolean().optional(),
 }).strict();
 export type CaliChatRequest = z.infer<typeof caliChatRequestSchema>;
+
+/** Resposta do modo local do servidor (POST /api/cali/chat com
+ *  mode 'local'). É o caminho em que memória aprovada vale sem provedor:
+ *  memoriesUsed conta as memórias aprovadas visíveis que entraram na
+ *  resposta, citadas no markdown. estimatedCostUsd é sempre 0 declarado.
+ *  usageRecorded false significa que o servidor não conseguiu gravar
+ *  uso/auditoria (ex.: chave de serviço ausente após a migration 0028):
+ *  a resposta continua válida, mas o Control Center não conta esta
+ *  consulta, e a interface deve declarar isso em vez de fingir registro.
+ *  Demo sem sessão não tem este caminho: lá o local segue no cliente,
+ *  sem memória do banco e sem registro de uso. */
+export interface CaliLocalChatResponse {
+  mode: 'local';
+  markdown: string;
+  cards: AiCard[];
+  citations: AiCitation[];
+  toolsUsed: string[];
+  deniedTools: string[];
+  specialtyUsed: AiSpecialty;
+  memoriesUsed: number;
+  internalContextIncluded: boolean;
+  estimatedCostUsd: 0;
+  usageRecorded: boolean;
+}
+
+/** Regra de memória vigente (migration 0028), para a interface alinhar
+ *  botões e textos sem reinterpretar: aprovar/rejeitar exige
+ *  ai.approve_memories de outra pessoa em qualquer escopo, inclusive
+ *  individual/conversa, nunca o proponente; institucional só
+ *  Capitania/Administrador. Memória individual pendente é visível para
+ *  aprovadores até a decisão, e a proposta deve avisar isso. Dono
+ *  arquiva/exclui as próprias individual/conversa e retira a própria
+ *  coletiva pendente; coletiva aprovada só se arquiva, por aprovador
+ *  que não é o proponente. Aprovada não é editável. */
+export const CALI_MEMORY_RULES = {
+  approveRequires: 'ai.approve_memories de outra pessoa',
+  selfApproval: false,
+  pendingIndividualVisibleToApprovers: true,
+  approvedEditable: false,
+} as const;
 
 /** Embeddings: só a consulta + ids de trechos. O texto dos trechos é
  *  carregado no servidor de ai_knowledge_chunks com a RLS do usuário —
@@ -193,7 +239,7 @@ const REQUIRED_WRITE_FIELDS: Record<string, WriteField[]> = {
   atualizar_atividade: ['task_id'],
   criar_projeto: ['title'],
   solicitar_compra: ['title', 'estimated_value'],
-  criar_evento: ['title'],
+  criar_evento: ['title', 'starts_at'],
   comunicado_rascunho: ['title'],
   documento_rascunho: ['title'],
   proposta_ric: ['title'],
@@ -224,6 +270,11 @@ export function parseWritePayload(
     && payload.status === undefined && payload.priority === undefined
     && payload.due_at === undefined) {
     return { ok: false, error: 'Atualização sem nenhum campo a alterar.' };
+  }
+  // Evento sem data não nasce "hoje" em silêncio: a prévia exata exige a
+  // data que a pessoa confirmou.
+  if (tool === 'criar_evento' && !payload.starts_at) {
+    return { ok: false, error: 'Informe a data e a hora do evento na prévia.' };
   }
   return { ok: true, value: payload };
 }

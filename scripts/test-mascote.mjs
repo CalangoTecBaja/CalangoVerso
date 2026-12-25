@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'mascote-test-'));
 
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'nav', 'birthdays',
-  'dashboard', 'permissions', 'mascote-prefs', 'mascote',
+  'dashboard', 'permissions', 'mascote-prefs', 'contexto-tela', 'mascote',
 ];
 
 async function loadTs(name) {
@@ -34,9 +34,14 @@ async function loadTs(name) {
   return import(pathToFileURL(out).href);
 }
 
-for (const name of MODULES.slice(0, -2)) await loadTs(name);
+const loadedModules = {};
+for (const name of MODULES.slice(0, -3)) {
+  loadedModules[name] = await loadTs(name);
+}
+const preferences = loadedModules.preferences;
 const perms = await loadTs('permissions');
 const prefsLib = await loadTs('mascote-prefs');
+const contexto = await loadTs('contexto-tela');
 const mascote = await loadTs('mascote');
 
 let passed = 0;
@@ -70,7 +75,8 @@ const emptyData = (over = {}) => ({
   member_personal_data: [], member_health_data: [],
   member_emergency_contacts: [], member_history: [],
   sensitive_access_logs: [], member_data_requests: [],
-  member_completeness: [], ai_conversations: [], ai_messages: [],
+  member_completeness: [], member_birthdays: [],
+  ai_conversations: [], ai_messages: [],
   ai_memories: [], ai_action_runs: [], ai_audit_logs: [],
   ai_usage_records: [], ai_knowledge_chunks: [], ai_drafts: [],
   ai_settings: [], ...over,
@@ -122,45 +128,50 @@ const richData = emptyData({
   }],
 });
 
-check('preferências: padrão, parse tolerante e chave por usuário', () => {
-  assert.deepEqual(prefsLib.parseMascotPrefs(null),
-    { visible: true, frequency: 'sempre' });
-  assert.deepEqual(prefsLib.parseMascotPrefs('lixo'),
-    { visible: true, frequency: 'sempre' });
+check('preferências unificadas: padrão, parse tolerante e chave por usuário', () => {
+  const padrao = {
+    visible: true, widgetVisible: true, frequency: 'sempre',
+    silenced: false, reducedMotion: false,
+  };
+  assert.deepEqual(prefsLib.parseMascotPrefs(null), padrao);
+  assert.deepEqual(prefsLib.parseMascotPrefs('lixo'), padrao);
   assert.deepEqual(
     prefsLib.parseMascotPrefs('{"visible":false,"frequency":"importantes"}'),
-    { visible: false, frequency: 'importantes' });
+    { ...padrao, visible: false, frequency: 'importantes' });
   assert.deepEqual(
-    prefsLib.parseMascotPrefs('{"frequency":"toda-hora"}'),
-    { visible: true, frequency: 'sempre' });
+    prefsLib.parseMascotPrefs('{"frequency":"toda-hora"}'), padrao);
   // Mesmo padrão das demais preferências P3 (lib/preferences.ts).
   assert.equal(prefsLib.mascotePrefsKey('u1'), 'calangoverso-mascote-v1:u1');
   assert.notEqual(prefsLib.mascotePrefsKey('u1'), prefsLib.mascotePrefsKey('u2'));
 });
 
-check('frequência filtra dicas e selo; desligado esvazia', () => {
+check('frequência filtra dicas; selo só acionável; desligado esvazia', () => {
   const tips = [
-    { id: 'a', importance: 'importante' },
-    { id: 'b', importance: 'normal' },
+    { id: 'a', importance: 'importante', actionable: true, count: 1 },
+    { id: 'b', importance: 'normal', actionable: false, count: 1 },
+    { id: 'c', importance: 'normal', actionable: true, count: 1 },
   ];
-  assert.equal(mascote.filterTipsByFrequency(tips, 'sempre').length, 2);
+  assert.equal(mascote.filterTipsByFrequency(tips, 'sempre').length, 3);
   assert.deepEqual(
     mascote.filterTipsByFrequency(tips, 'importantes').map((t) => t.id),
     ['a']);
   assert.equal(mascote.filterTipsByFrequency(tips, 'desligado').length, 0);
+  // Informativa nunca acende o selo, mesmo em "todas as dicas".
   assert.equal(mascote.mascotBadgeCount(tips, 'sempre'), 2);
   assert.equal(mascote.mascotBadgeCount(tips, 'importantes'), 1);
   assert.equal(mascote.mascotBadgeCount(tips, 'desligado'), 0);
 });
 
-check('dashboard: dicas reais, importantes primeiro, teto de 3', () => {
+check('dashboard: dicas reais, importantes primeiro, total real', () => {
   const user = member({ roles: ['administrador'] });
   const result = tipsFor(richData, user, '/inicio', {
     aba: 'dashboard', pendingRegistrationsCount: 2,
   });
   assert.equal(result.screenLabel, 'Início › Dashboard');
-  assert.equal(result.tips.length, 3);
-  assert.deepEqual(ids(result),
+  // Lista completa com total real; o painel corta em MASCOT_MAX_TIPS.
+  assert.equal(result.totalTips, result.tips.length);
+  assert.ok(result.totalTips > mascote.MASCOT_MAX_TIPS);
+  assert.deepEqual(ids(result).slice(0, mascote.MASCOT_MAX_TIPS),
     ['minhas-atrasadas', 'cadastros-pendentes', 'proximo-marco']);
   assert.match(result.tips[0].title, /1 atividade sua em atraso/);
   assert.match(result.tips[0].detail, /Trocar pastilha/);
@@ -280,7 +291,7 @@ check('RIC: espera e velha derivadas da regra dos 30 dias', () => {
   assert.match(tip.detail, /1 em espera.*1 há 30 dias ou mais/);
 });
 
-check('todas as telas mapeadas respondem sem erro e com teto de 3', () => {
+check('todas as telas mapeadas respondem sem erro e com total real', () => {
   const admin = member({ roles: ['administrador', 'capitania'] });
   const loaded = [
     'tools', 'sponsors', 'driver_records', 'recruitment_processes',
@@ -307,11 +318,17 @@ check('todas as telas mapeadas respondem sem erro e com teto de 3', () => {
     const result = tipsFor(richData, admin, pathname, {
       aba, loadedCollections: loaded, pendingRegistrationsCount: 1,
     });
-    assert.ok(result.tips.length <= 3, `${pathname}?aba=${aba} teto de 3`);
+    assert.equal(result.totalTips, result.tips.length);
+    assert.equal(new Set(ids(result)).size, result.tips.length,
+      `${pathname}?aba=${aba} sem dica duplicada`);
     assert.ok(result.screenLabel.length > 0);
     for (const tip of result.tips) {
       assert.ok(tip.href.startsWith('/'), `${tip.id} href interno`);
       assert.ok(tip.title && tip.detail && tip.actionLabel);
+      assert.equal(typeof tip.actionable, 'boolean', `${tip.id} acionável`);
+      assert.equal(typeof tip.count, 'number', `${tip.id} contagem`);
+      assert.ok(mascote.TIP_QUESTIONS[tip.id],
+        `${tip.id} tem pergunta de catálogo`);
     }
   }
   // Rota desconhecida: dicas pessoais, sem quebrar.
@@ -357,8 +374,10 @@ check('painel: posição oposta ao CalangoGPT, z menor, a11y e toque', () => {
   assert.match(panel, /motion-reduce:hover:scale-100/);
   assert.doesNotMatch(panel, /animate-|cali-bob|cali-pulse/,
     'sem animação própria');
-  assert.match(panel, /w-\[min\(92vw,340px\)\]/, 'painel cabe no celular');
-  assert.match(panel, /max-h-\[min\(70dvh,560px\)\]/);
+  assert.match(panel, /w-\[min\(calc\(100vw-1\.5rem\),340px\)\]/,
+    'painel cabe no celular');
+  assert.match(panel, /max-h-\[min\(560px,calc\(100dvh-10rem/,
+    'altura limitada pela área segura');
   assert.match(panel, /overflow-y-auto/);
 });
 
@@ -369,13 +388,328 @@ check('montagem dinâmica no shell e seção em Configurações', () => {
   assert.match(shell, /<CaliWidget \/>/, 'CalangoGPT continua montado');
   const sistema = readFileSync(
     join(root, 'components/modules/sistema.tsx'), 'utf8');
-  assert.match(sistema, /title="Mascote companheiro"/);
-  assert.match(sistema, /<MascotePrefsControls userId=\{currentUser\.id\} \/>/);
+  assert.match(sistema, /title="Mascote e CalangoGPT"/);
+  assert.match(sistema, /<AssistentePrefsControls userId=\{currentUser\.id\} \/>/);
   const prefsUi = readFileSync(
     join(root, 'components/mascote-prefs.tsx'), 'utf8');
-  assert.match(prefsUi, /mascotePrefsKey\(userId\)/);
-  assert.match(prefsUi, /MASCOTE_PREFS_EVENT/, 'sincroniza painel × configurações');
+  assert.match(prefsUi, /assistenteStorageKey\(userId\)/);
+  assert.match(prefsUi, /ASSISTENTE_PREFS_EVENT/,
+    'sincroniza painel × configurações');
   assert.match(prefsUi, /'storage'/, 'sincroniza entre abas');
 });
+
+check('migração unificada sem ressuscitar ocultada (AssistentePrefs)', () => {
+  // Fonte única em lib/preferences.ts: as três chaves antigas migram
+  // sem ressuscitar presença ocultada, incluindo as dicas do mapa.
+  const migrado = preferences.resolveAssistentePrefs({
+    mascote: '{"visible":false,"frequency":"importantes"}',
+    widget: '{"hidden":true,"reducedMotion":true}',
+    mapaOff: '1',
+  });
+  assert.equal(migrado.mascoteVisivel, false);
+  assert.equal(migrado.calangoGptVisivel, false);
+  assert.equal(migrado.dicasMapaVisiveis, false);
+  assert.equal(migrado.quaisDicas, 'importantes');
+  assert.equal(migrado.movimentoReduzido, true);
+  // Unificada válida vence: antiga não ressuscita nem oculta.
+  const unificado = preferences.resolveAssistentePrefs({
+    unificado: '{"mascoteVisivel":true,"calangoGptVisivel":true}',
+    widget: '{"hidden":true}',
+  });
+  assert.equal(unificado.calangoGptVisivel, true);
+  // Silêncio desliga a frequência efetiva sem apagar a escolha.
+  assert.equal(preferences.frequenciaEfetiva(
+    { ...migrado, silencio: true }), 'desligado');
+  assert.equal(preferences.frequenciaEfetiva(migrado), 'importantes');
+  // O hook dos painéis lê e escreve nessa fonte, não numa paralela.
+  const prefsUi = readFileSync(
+    join(root, 'components/mascote-prefs.tsx'), 'utf8');
+  assert.match(prefsUi, /readAssistentePrefs\(userId\)/);
+  assert.match(prefsUi, /writeAssistentePrefs\(userId, next\)/);
+  assert.match(prefsUi, /ASSISTENTE_PREFS_EVENT/);
+});
+
+check('vazio honesto: carregando, erro e coleção não carregada', () => {
+  const carregando = tipsFor(emptyData(), member(), '/projetos',
+    { loading: true });
+  assert.equal(carregando.dataState, 'carregando');
+  assert.doesNotMatch(carregando.emptyText, /Nada pendente/);
+  const erro = tipsFor(emptyData(), member(), '/projetos',
+    { loadError: true });
+  assert.equal(erro.dataState, 'erro');
+  assert.doesNotMatch(erro.emptyText, /Nada pendente/);
+  const parcial = tipsFor(emptyData(), member({ roles: ['gerente'] }),
+    '/oficina-e-estoque', { aba: 'ferramentas' });
+  assert.equal(parcial.dataState, 'parcial');
+  assert.doesNotMatch(parcial.emptyText, /Nada pendente/);
+  const pronto = tipsFor(emptyData(), member(), '/projetos');
+  assert.equal(pronto.dataState, 'pronto');
+  assert.match(pronto.emptyText, /Nada pendente/);
+});
+
+check('notificações contam só as do destinatário ou gerais', () => {
+  const data = emptyData({
+    notifications: [
+      { id: 'n1', title: 'Minha', user_id: 'u1', is_read: false, created_at: iso(-1) },
+      { id: 'n2', title: 'De outra pessoa', user_id: 'u2', is_read: false, created_at: iso(-1) },
+      { id: 'n3', title: 'Geral', is_read: false, created_at: iso(-1) },
+      { id: 'n4', title: 'Lida', user_id: 'u1', is_read: true, created_at: iso(-1) },
+    ],
+  });
+  const result = tipsFor(data, member(), '/inicio', { aba: 'comunicados' });
+  const tip = result.tips.find((t) => t.id === 'notificacoes-nao-lidas');
+  assert.ok(tip);
+  assert.match(tip.title, /2 notificações não lidas/);
+});
+
+check('retiradas descontam devolução da própria pessoa', () => {
+  const item = {
+    id: 'inv-1', name: 'Chave de boca', category: 'Ferramentas',
+    unit: 'un', quantity: 3, min_quantity: 1, location: 'Gaveta 2',
+    is_active: true, created_at: iso(-30),
+  };
+  const move = (over) => ({
+    id: 'm', item_id: 'inv-1', quantity: 1, balance_after: 0,
+    performed_by: 'u1', created_at: iso(-1), ...over,
+  });
+  const devolvido = emptyData({
+    inventory_items: [item],
+    inventory_transactions: [
+      move({ id: 'm1', type: 'retirada', quantity: 5 }),
+      move({ id: 'm2', type: 'devolucao', quantity: 5 }),
+    ],
+  });
+  const semDica = tipsFor(devolvido, member(), '/oficina-e-estoque',
+    { aba: 'estoque' });
+  assert.ok(!ids(semDica).includes('minhas-retiradas'),
+    'devolveu tudo: sem dica');
+  const parcial = emptyData({
+    inventory_items: [item],
+    inventory_transactions: [
+      move({ id: 'm1', type: 'retirada', quantity: 5 }),
+      move({ id: 'm2', type: 'devolucao', quantity: 2 }),
+      move({ id: 'm3', type: 'retirada', quantity: 4, performed_by: 'u2' }),
+    ],
+  });
+  const result = tipsFor(parcial, member(), '/oficina-e-estoque',
+    { aba: 'estoque' });
+  const tip = result.tips.find((t) => t.id === 'minhas-retiradas');
+  assert.ok(tip);
+  assert.equal(tip.count, 3);
+  assert.match(tip.title, /3 unidades/);
+  assert.match(tip.detail, /descontadas as devoluções/);
+});
+
+check('evento de ontem não aparece como próximo; o de hoje aparece', () => {
+  const ontem = emptyData({
+    events: [{
+      id: 'e1', title: 'Reunião de ontem', starts_at: iso(-1),
+      created_at: iso(-5),
+    }],
+  });
+  const sem = tipsFor(ontem, member(), '/inicio', { aba: 'calendario' });
+  assert.ok(!ids(sem).includes('proximo-evento'));
+  const hoje = emptyData({
+    events: [{
+      id: 'e2', title: 'Reunião de hoje', starts_at: iso(0),
+      created_at: iso(-5),
+    }],
+  });
+  const com = tipsFor(hoje, member(), '/inicio', { aba: 'calendario' });
+  const tip = com.tips.find((t) => t.id === 'proximo-evento');
+  assert.ok(tip);
+  assert.match(tip.detail, /Hoje/);
+});
+
+check('habilitação vencida fora do título de vencendo', () => {
+  const data = emptyData({
+    driver_records: [
+      { id: 'd1', name: 'Piloto A', license_expires_at: iso(-10), created_at: iso(-60) },
+      { id: 'd2', name: 'Piloto B', license_expires_at: iso(30), created_at: iso(-60) },
+    ],
+  });
+  const result = tipsFor(data, member({ roles: ['piloto'] }), '/equipe',
+    { aba: 'pilotos', loadedCollections: ['driver_records'] });
+  const tip = result.tips.find((t) => t.id === 'pilotos-habilitacao');
+  assert.ok(tip);
+  assert.match(tip.title, /1 habilitação de piloto já vencida/);
+  assert.doesNotMatch(tip.title, /vencendo/);
+  assert.match(tip.detail, /Outras 1 vencendo/);
+  assert.doesNotMatch(`${tip.title} ${tip.detail}`, /Piloto [AB]/);
+});
+
+check('aniversário hoje e semana: nome e dia/mês, nunca ano', () => {
+  const data = emptyData({
+    members: [
+      member({ id: 'u1' }),
+      member({ id: 'u2', full_name: 'Bia Aniversariante' }),
+      member({ id: 'u3', full_name: 'Caio Semana' }),
+      member({ id: 'u4', full_name: 'Duda Arquivada', status: 'arquivado' }),
+    ],
+    member_birthdays: [
+      { member_id: 'u2', birth_day: 24, birth_month: 12 },
+      { member_id: 'u3', birth_day: 27, birth_month: 12 },
+      { member_id: 'u4', birth_day: 24, birth_month: 12 },
+    ],
+  });
+  const result = tipsFor(data, member(), '/inicio', { aba: 'dashboard' });
+  const hoje = result.tips.find((t) => t.id === 'aniversario-hoje');
+  assert.ok(hoje);
+  assert.match(hoje.title, /Bia Aniversariante/);
+  assert.match(hoje.detail, /24\/12/);
+  assert.doesNotMatch(`${hoje.title} ${hoje.detail}`, /2026|Duda/);
+  const semana = result.tips.find((t) => t.id === 'aniversario-semana');
+  assert.ok(semana);
+  assert.match(semana.detail, /Caio Semana/);
+  assert.equal(semana.actionable, false);
+  // Sem permissão de diretório, nenhum aniversário.
+  const semPermissao = mascote.mascoteTips({
+    data, user: member(), pathname: '/inicio', aba: 'dashboard', now,
+    has: (p) => p !== 'members.view_directory',
+  });
+  assert.ok(!ids(semPermissao).includes('aniversario-hoje'));
+  assert.ok(!ids(semPermissao).includes('aniversario-semana'));
+});
+
+check('competição próxima, em andamento e encerrada; sem duplicar marco', () => {
+  const comp = (over) => ({
+    id: 'c1', name: 'Baja SAE Brasil', location: 'Piracicaba',
+    status: 'confirmada', created_at: iso(-90), ...over,
+  });
+  const proxima = tipsFor(
+    emptyData({ competitions: [comp({ starts_at: iso(10) })] }),
+    member(), '/competicoes');
+  const tip = proxima.tips.find((t) => t.id === 'proxima-competicao');
+  assert.ok(tip);
+  assert.equal(tip.importance, 'importante');
+  assert.match(tip.detail, /Em 10 dias/);
+  // Mesmo fato não entra duas vezes (marco de competição + competição).
+  assert.equal(
+    proxima.tips.filter((t) => /competição/i.test(t.title)).length, 1);
+  const andamento = tipsFor(
+    emptyData({
+      competitions: [comp({ starts_at: iso(-2), ends_at: iso(1) })],
+    }),
+    member(), '/competicoes');
+  assert.match(
+    andamento.tips.find((t) => t.id === 'proxima-competicao').title,
+    /em andamento/);
+  const encerrada = tipsFor(
+    emptyData({
+      competitions: [comp({ starts_at: iso(-5), ends_at: iso(-3) })],
+    }),
+    member(), '/competicoes');
+  assert.ok(!ids(encerrada).includes('proxima-competicao'));
+  // Sem competitions.view, nada.
+  const semPermissao = mascote.mascoteTips({
+    data: emptyData({ competitions: [comp({ starts_at: iso(3) })] }),
+    user: member(), pathname: '/competicoes', now,
+    has: (p) => p !== 'competitions.view',
+  });
+  assert.ok(!ids(semPermissao).includes('proxima-competicao'));
+});
+
+check('dispensar e adiar: prazo, piora e parse tolerante', () => {
+  const tip = { id: 'estoque-minimo', count: 2 };
+  const adiada = [{ id: tip.id, dismissedAt: now, count: 2, snoozeUntil: now + 3 * DAY }];
+  assert.equal(prefsLib.isTipSilenced(tip, adiada, now + DAY), true);
+  assert.equal(prefsLib.isTipSilenced(tip, adiada, now + 4 * DAY), false);
+  const dispensada = [{ id: tip.id, dismissedAt: now, count: 2 }];
+  assert.equal(prefsLib.isTipSilenced(tip, dispensada, now + DAY), true);
+  // Piorou: volta antes do prazo.
+  assert.equal(
+    prefsLib.isTipSilenced({ ...tip, count: 5 }, dispensada, now + DAY),
+    false);
+  // Prazo de volta vencido: reaparece mesmo sem piorar.
+  assert.equal(
+    prefsLib.isTipSilenced(tip, dispensada, now + 31 * DAY), false);
+  assert.deepEqual(prefsLib.parseTipDismissals('lixo'), []);
+  assert.deepEqual(
+    prefsLib.parseTipDismissals('[{"id":"x","dismissedAt":1,"count":2,"titulo":"segredo"}]'),
+    [{ id: 'x', dismissedAt: 1, count: 2 }]);
+  assert.equal(
+    prefsLib.tipDismissalsKey('u1'), 'calangoverso-dicas-dispensadas-v1:u1');
+  // applyTipDismissals remove só a calada.
+  const tips = [
+    { id: 'estoque-minimo', count: 2 }, { id: 'outra', count: 1 },
+  ];
+  assert.deepEqual(
+    mascote.applyTipDismissals(tips, dispensada, now).map((t) => t.id),
+    ['outra']);
+});
+
+check('pergunta sobre a dica é de catálogo, nunca do título', () => {
+  for (const [id, question] of Object.entries(mascote.TIP_QUESTIONS)) {
+    assert.ok(question.length > 10, id);
+    assert.doesNotMatch(question, /—/, `${id} sem travessão`);
+  }
+  assert.equal(mascote.questionForTip('estoque-minimo'),
+    mascote.TIP_QUESTIONS['estoque-minimo']);
+  assert.match(mascote.questionForTip('id-desconhecido'), /pendências/);
+  // Contrato de integração documentado nas constantes.
+  assert.equal(prefsLib.PERGUNTA_DICA_STORAGE_KEY,
+    'calango:pergunta-pronta');
+  assert.deepEqual(
+    prefsLib.parsePerguntaDica('{"question":"Oi?","tipId":"x","createdAt":1}'),
+    { question: 'Oi?', tipId: 'x', createdAt: 1 });
+  assert.equal(prefsLib.parsePerguntaDica('lixo'), null);
+});
+
+check('contexto de tela: permissão manda e especialidade é sugestão', () => {
+  const membro = member();
+  const has = hasFor(membro);
+  const estoque = contexto.screenContext({
+    pathname: '/oficina-e-estoque', aba: 'estoque', has,
+  });
+  assert.equal(estoque.screenLabel, 'Oficina e estoque › Estoque');
+  assert.equal(estoque.suggestedSpecialty, 'engenharia');
+  assert.deepEqual(estoque.references, []);
+  const trainee = member({ roles: ['trainee'] });
+  const restrita = contexto.screenContext({
+    pathname: '/financeiro', aba: 'financeiro', has: hasFor(trainee),
+  });
+  assert.equal(restrita.permitted, false);
+  assert.equal(restrita.tabSlug, null);
+  assert.equal(restrita.suggestedSpecialty, null);
+  assert.equal(restrita.screenLabel, 'Financeiro');
+  const fora = contexto.screenContext({
+    pathname: '/rota-que-nao-existe', has,
+  });
+  assert.equal(fora.hubSlug, null);
+  assert.equal(fora.screenLabel, 'Calangoverso');
+});
+
+check('convivência: exclusão mútua, rótulos, print e /cali', () => {
+  const panel = readFileSync(
+    join(root, 'components/mascote-companheiro.tsx'), 'utf8');
+  const widget = readFileSync(
+    join(root, 'components/cali/cali-widget.tsx'), 'utf8');
+  for (const source of [panel, widget]) {
+    assert.match(source, /PAINEL_FLUTUANTE_EVENT/, 'exclusão mútua');
+    assert.match(source, /print:hidden/, 'fora da impressão');
+    assert.match(source, /e\.key !== 'Escape'/, 'Esc fecha');
+    assert.match(source, /focusInside/, 'clique fora preserva foco');
+    assert.match(source, /focusMain/, 'ocultar preserva foco');
+    assert.match(source, /density-card/, 'densidade confortável');
+    assert.match(source, /safe-area-inset-bottom/, 'área segura');
+  }
+  assert.match(panel, />\s*Dicas\s*</, 'micro-rótulo Dicas');
+  assert.match(widget, />\s*CalangoGPT\s*</, 'micro-rótulo CalangoGPT');
+  assert.match(panel, /inCali/, 'companheiro some em /cali');
+  assert.match(panel, /frequency !== 'desligado'/,
+    'sem cálculo desligado');
+  assert.match(panel, /Perguntar sobre esta dica/);
+  assert.match(panel, /questionForTip\(tip\.id\)/,
+    'pergunta só do catálogo');
+  assert.doesNotMatch(panel, /question: tip\.(title|detail)/,
+    'título/detalhe nunca viram pergunta');
+  assert.match(widget, /PERGUNTAR_DICA_EVENT/);
+  assert.match(widget, /setAnswer\(null\)/, 'limpa ao trocar de tela');
+  assert.match(widget, /widgetVisible/, 'preferência unificada');
+  assert.doesNotMatch(widget, /calangoverso-cali-widget-v1/,
+    'chave global antiga fora do widget');
+  assert.match(widget, /silenced/, 'silêncio vale para sugestões');
+});
+
 
 console.log(`test-mascote: ${passed} verificações OK`);
