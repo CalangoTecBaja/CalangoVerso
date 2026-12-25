@@ -154,7 +154,7 @@ export function SectionBlock({
     <section id={id} aria-label={title} className={`${cardCls} density-card min-w-0 ${className}`}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="break-words font-title text-xl leading-tight text-neutral-900 dark:text-neutral-50">
+          <h2 className="font-title text-xl leading-tight text-neutral-900 dark:text-neutral-50">
             {title}
           </h2>
           {subtitle && (
@@ -391,7 +391,7 @@ export function SimpleCrud({
         <article key={row.id}
           className="density-card min-w-0 rounded-xl border-2 border-calango/70 bg-white shadow-sm dark:bg-carbon-850 dark:shadow-none">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="min-w-0 break-words font-title text-3xl leading-tight text-neutral-900 dark:text-neutral-50">
+            <h3 className="min-w-0 font-title text-[clamp(1.4rem,5.5vw,1.875rem)] leading-tight text-neutral-900 dark:text-neutral-50">
               {columns[0]?.render ? columns[0].render(row) : String(row[columns[0]?.key] ?? '')}
             </h3>
             {rowActions(row)}

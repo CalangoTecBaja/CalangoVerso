@@ -24,7 +24,7 @@ export default function AuthFrame({ title, children }: { title: string; children
             priority
             className="mx-auto h-32 w-auto lg:mx-0"
           />
-          <h1 className="mt-4 font-title text-5xl leading-none ">
+          <h1 className="mt-4 whitespace-nowrap font-title text-[clamp(2.25rem,12vw,3rem)] leading-none">
             Calango<span className="text-calango">verso</span>
           </h1>
           <p className="mt-2 font-display text-xl font-semibold uppercase tracking-widest text-calango">
@@ -42,7 +42,7 @@ export default function AuthFrame({ title, children }: { title: string; children
           />
         </section>
         <section className="w-full max-w-md rounded-2xl border border-carbon-700 bg-carbon-850 p-6 shadow-2xl">
-          <h2 className="mb-4 font-title text-4xl ">{title}</h2>
+          <h2 className="mb-4 font-title text-[clamp(1.75rem,9vw,2.25rem)] leading-tight">{title}</h2>
           {children}
         </section>
       </main>

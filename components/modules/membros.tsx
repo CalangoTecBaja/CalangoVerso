@@ -737,7 +737,7 @@ export function MembrosModule() {
   if (!can(currentUser, 'members.view_directory')) {
     return (
       <div>
-        <h1 className="font-title text-4xl ">Nossa equipe</h1>
+        <h1 className="font-title text-[clamp(2rem,9vw,3rem)] leading-[1.02]">Nossa equipe</h1>
         <div className="mt-5"><RestrictedNotice what="ver o diretório de membros" /></div>
       </div>
     );
@@ -886,7 +886,7 @@ export function MembrosModule() {
           <Image src="/mascote-calangotec.png" alt="" width={72} height={108}
             className="hidden h-24 w-auto rounded-lg object-cover sm:block" />
           <div className="min-w-0 flex-1">
-            <h1 className="break-words font-title text-4xl leading-none sm:text-5xl">
+            <h1 className="font-title text-[clamp(2rem,9vw,3rem)] leading-[1.02]">
               Nossa <span className="text-calango">equipe</span>
             </h1>
             {mode === 'demo' && (
@@ -1058,7 +1058,7 @@ export function MembrosModule() {
                       <MemberAvatar member={m} />
                       <div className="min-w-0 flex-1">
                         <Link href={profileHref(m)}
-                          className="block break-words font-title text-3xl leading-tight hover:text-yellow-800 dark:hover:text-calango">
+                          className="block font-title text-2xl leading-[1.05] hover:text-yellow-800 dark:hover:text-calango">
                           {displayName(m)}
                         </Link>
                         {displayName(m) !== m.full_name && (
@@ -1360,7 +1360,7 @@ function OrgTree({ node, profileHref, depth = 0 }: {
             )}
           </Link>
         ) : (
-          <span className={`font-title ${depth === 0 ? 'text-4xl' : 'text-xl'}`}>
+          <span className={`font-title ${depth === 0 ? 'text-3xl leading-tight' : 'text-xl leading-tight'}`}>
             {node.color && (
               <span aria-hidden className="mr-2 inline-block h-3 w-3 rounded-full"
                 style={{ backgroundColor: node.color }} />
@@ -2862,7 +2862,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
               photo_url: values.photo_url,
             } as Member} />
             <div>
-              <p className="font-title text-4xl leading-none">
+              <p className="font-title text-[clamp(1.75rem,8vw,2.25rem)] leading-[1.02]">
                 {values.display_name || values.full_name || 'Sem nome'}
               </p>
               <p className="text-neutral-600 dark:text-neutral-400">
@@ -3664,7 +3664,7 @@ export function CarteirinhaModal({ member, onClose }: {
           <Image src="/logo-calangotec-baja.png" alt="Logo CalangoTec Baja"
             width={64} height={59} className="h-14 w-auto" />
           <div>
-            <p className="font-title text-4xl leading-none">
+            <p className="font-title text-[clamp(1.6rem,7.5vw,2.25rem)] leading-[1.02]">
               Calango<span className="text-calango">Tec</span> Baja
             </p>
             <p className="text-xs text-neutral-400">Sete times. Um carro. Uma plataforma.</p>
@@ -3673,7 +3673,7 @@ export function CarteirinhaModal({ member, onClose }: {
         <div className="flex items-center gap-4 px-5 pb-5">
           <MemberAvatar member={member} size={84} />
           <div className="min-w-0">
-            <p className="truncate font-title text-5xl leading-none">
+            <p className="font-title text-[clamp(1.9rem,8.5vw,2.75rem)] leading-[1.02]">
               {displayName(member)}
             </p>
             <p className="mt-1 font-bold text-calango">{role}</p>

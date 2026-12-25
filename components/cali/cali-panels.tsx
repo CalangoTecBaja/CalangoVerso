@@ -477,7 +477,7 @@ export function CaliDraftsPanel() {
         </p>
         {preview && (
           <div className="mt-4 min-w-0 rounded-xl border border-calango/50 p-4">
-            <h3 className="mb-2 break-words font-title text-xl leading-tight ">
+            <h3 className="mb-2 font-title text-xl leading-tight ">
               Prévia: {preview.title}
             </h3>
             <div className="mb-2 flex flex-wrap gap-2">

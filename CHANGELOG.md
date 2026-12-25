@@ -4,6 +4,16 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (fonte) - Título Edo sem partir palavra
+
+- Correção dos prints de homologação: título em Edo nunca quebra no
+  meio da palavra (overflow-wrap, word-break e hyphens normais na
+  classe de título, sem break-words nos 63 pontos). Marca da sidebar
+  em uma linha no tamanho que cabe, login e cadastro com tamanho
+  responsivo, nome em cartão, perfil, organograma, revisão e
+  carteirinha quebrando só entre palavras, com clamp onde o espaço
+  é estreito. Teste de acessibilidade trava a regressão.
+
 ## 2026-12-25 (fonte) - Títulos em Edo SZ
 
 - Fonte de títulos trocada de Barlow Condensed para Edo SZ (Vic Fieger,

@@ -419,7 +419,7 @@ export function ConhecimentoModule() {
                 <Pill tone="yellow">{a.category}</Pill>
                 {a.subsystem_id && <SubsystemChip subsystemId={a.subsystem_id} />}
               </div>
-              <h3 className="mt-2 break-words font-title text-2xl leading-tight ">{a.title}</h3>
+              <h3 className="mt-2 font-title text-2xl leading-tight ">{a.title}</h3>
               <p className="mt-1 line-clamp-3 flex-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{a.body}</p>
               <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
                 {names.member(a.author_id)} · atualizado em {fmtDate(a.updated_at)}

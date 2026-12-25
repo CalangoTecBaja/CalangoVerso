@@ -191,6 +191,22 @@ check('globals.css (leitura): foco visível e movimento reduzido declarados', ()
   assert.match(css, /prefers-reduced-motion: reduce/);
 });
 
+check('título Edo nunca parte palavra: sem break-words e com trava no CSS', () => {
+  const css = read('app/globals.css');
+  const block = css.slice(css.indexOf('.font-title {'), css.indexOf('}', css.indexOf('.font-title {')));
+  assert.match(block, /overflow-wrap: normal/);
+  assert.match(block, /word-break: normal/);
+  assert.match(block, /hyphens: none/);
+  // Nenhum elemento com font-title pode carregar break-words (partia
+  // MARCELO em MARCEL/O e a marca da sidebar em duas linhas).
+  const hits = tsxFiles.flatMap((f) => read(f).split('\n')
+    .filter((l) => l.includes('font-title') && l.includes('break-words'))
+    .map((l) => `${f}: ${l.trim()}`));
+  assert.deepEqual(hits, []);
+  // Marca da sidebar em uma linha, tamanho que cabe nos 168px úteis.
+  assert.match(read('components/shell.tsx'), /whitespace-nowrap font-title text-\[23px\]/);
+});
+
 check('Kanban: arrastar é só atalho — mover por botão/menu/select existe', () => {
   const src = read('components/modules/projetos.tsx');
   assert.match(src, /draggable=\{editable\}/);

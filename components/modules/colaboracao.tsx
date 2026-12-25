@@ -162,7 +162,7 @@ export function IdeiasModule() {
           <span className="inline-flex rounded-full bg-calango px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-black">
             {RIC_SEASON_LABEL}
           </span>
-          <h1 className="mt-2 break-words font-title text-4xl leading-tight text-neutral-900 dark:text-neutral-50">
+          <h1 className="mt-2 font-title text-[clamp(1.75rem,7vw,2.25rem)] leading-tight text-neutral-900 dark:text-neutral-50">
             Repositório de Ideias
           </h1>
         </div>
@@ -356,9 +356,9 @@ export function IdeiasModule() {
                   </span>
                   <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                 </div>
-                <h3 title={idea.title} className="mt-2 flex items-start gap-2 break-words font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50">
+                <h3 title={idea.title} className="mt-2 flex items-start gap-2 font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50">
                   <Lightbulb size={18} aria-hidden className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
-                  <span className="min-w-0 break-words">{idea.title}</span>
+                  <span className="min-w-0">{idea.title}</span>
                 </h3>
                 {idea.description && (
                   <p className="mt-1.5 flex-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{idea.description}</p>

@@ -475,7 +475,7 @@ export function AssistenteLauncher() {
               reducedMotion={prefs.reducedMotion}
             />
             <div className="min-w-0 flex-1">
-              <h2 className="break-words font-title text-xl leading-none ">
+              <h2 className="font-title text-xl leading-none ">
                 Assistente
                 {mode === 'demo' && (
                   <span className="ml-2 inline-flex rounded-full border border-calango px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase leading-none tracking-wide text-yellow-800 dark:text-calango">

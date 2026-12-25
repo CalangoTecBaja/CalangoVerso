@@ -653,7 +653,7 @@ export function DashboardModule() {
           priority
         />
         <div className="min-w-0 flex-1">
-          <p className="font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50 sm:text-4xl">
+          <p className="font-title text-[clamp(1.4rem,6vw,2.25rem)] leading-tight text-neutral-900 dark:text-neutral-50">
             {greeting.greeting}, {greeting.firstName}. Bora acelerar?
           </p>
           <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">

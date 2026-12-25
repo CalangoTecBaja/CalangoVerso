@@ -258,7 +258,7 @@ export function SubsistemasModule() {
               <article key={s.id} className={`${cardCls} flex min-w-0 flex-col p-4`}
                 style={{ borderTop: `4px solid ${subsystemColor(s)}` }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h2 className="flex min-w-0 items-center gap-2 break-words font-title text-2xl leading-tight ">
+                  <h2 className="flex min-w-0 items-center gap-2 font-title text-2xl leading-tight ">
                     <SubsystemDot subsystemId={s.id} size={12} /> {s.name}
                   </h2>
                   {!s.is_active && <Pill>Inativo</Pill>}

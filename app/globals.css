@@ -179,9 +179,16 @@ html.density-confortavel {
 .density-cell { padding-top: var(--density-cell-pad-y); padding-bottom: var(--density-cell-pad-y); }
 .density-indicator { padding-top: var(--density-indicator-pad-y); padding-bottom: var(--density-indicator-pad-y); }
 
-/* Edo SZ nos títulos: brush decorativa de peso único. Sem caixa alta
-   forçada nem espaçamento largo, que quebram o desenho da letra. */
+/* Edo SZ nos títulos: brush decorativa de peso único e bem mais larga
+   que a Barlow Condensed. Sem caixa alta forçada nem espaçamento largo,
+   que quebram o desenho da letra. Título nunca parte no meio da palavra:
+   a quebra é só entre palavras (o break-words global de h1 a h4 e das
+   utilidades partia MARCELO em MARCEL/O nos contêineres estreitos).
+   Onde o espaço é curto, o tamanho encolhe com clamp em vez de partir. */
 .font-title {
   letter-spacing: 0.01em;
   font-weight: 400;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
 }
