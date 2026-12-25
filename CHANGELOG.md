@@ -4,6 +4,17 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (foto) - Foto de perfil até 10 MB com otimização
+
+- Entrada de arquivo até 10 MB (antes 600 KB gravados como veio).
+  O navegador otimiza antes de gravar (`lib/profile-photo.ts`):
+  orientação do EXIF, recorte quadrado central, 320x320, WebP com
+  qualidade ajustada até caber em 120 KB gravados, fallback JPEG.
+  O que viaja no diretório fica menor que o limite antigo. Prévia do
+  recorte, botão Remover, erro claro para não imagem ou acima do
+  limite. URL externa e limpar foto seguem como estavam. Storage
+  continua F3, com bucket, policies e migração das fotos atuais.
+
 ## 2026-12-25 (ficha) - Curso, documentos e saúde obrigatórios (migration 0032)
 
 - Lógica pura em `lib/members.ts`: `MEMBER_COURSES` com os 8 cursos do

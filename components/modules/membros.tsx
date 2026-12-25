@@ -52,6 +52,10 @@ import {
 } from '@/lib/members';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { can, memberPermissions, ROLE_PERMISSIONS } from '@/lib/permissions';
+import {
+  PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_MAX_INPUT_LABEL,
+  formatPhotoBytes, optimizeProfilePhoto,
+} from '@/lib/profile-photo';
 import { useHub } from '@/lib/store';
 import {
   ROLE_LABELS,
@@ -1665,6 +1669,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [optimizingPhoto, setOptimizingPhoto] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const identityModel: IdentityModel = values.identity_model === 'novo'
@@ -2402,22 +2407,37 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                     <input className={inputCls} value={values.photo_url.startsWith('data:') ? '' : values.photo_url}
                       placeholder="https://…" autoComplete="off"
                       onChange={(e) => set('photo_url', e.target.value)} />
-                    <label className={`${btnGhost} cursor-pointer whitespace-nowrap`}>
-                      Arquivo
-                      <input type="file" accept="image/*" className="sr-only"
+                    <label className={`${btnGhost} whitespace-nowrap ${optimizingPhoto ? 'pointer-events-none opacity-60' : 'cursor-pointer'}`}>
+                      {optimizingPhoto ? 'Otimizando…' : 'Arquivo'}
+                      <input type="file" accept={PROFILE_PHOTO_ACCEPT} className="sr-only"
+                        disabled={optimizingPhoto}
                         onChange={(e) => {
                           const file = e.target.files?.[0];
+                          e.target.value = '';
                           if (!file) return;
-                          if (file.size > 600 * 1024) {
-                            toast('Foto acima de 600 KB: reduza a imagem antes de enviar.', 'erro');
-                            return;
-                          }
-                          const reader = new FileReader();
-                          reader.onload = () => set('photo_url', String(reader.result));
-                          reader.readAsDataURL(file);
+                          setOptimizingPhoto(true);
+                          void optimizeProfilePhoto(file)
+                            .then((photo) => {
+                              set('photo_url', photo.dataUrl);
+                              toast(`Foto otimizada: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`);
+                            })
+                            .catch((error: unknown) => {
+                              toast(error instanceof Error
+                                ? error.message
+                                : 'Não foi possível ler essa imagem. Tente JPG ou PNG.', 'erro');
+                            })
+                            .finally(() => setOptimizingPhoto(false));
                         }} />
                     </label>
+                    {values.photo_url && (
+                      <button type="button" className={`${btnGhost} whitespace-nowrap`}
+                        disabled={optimizingPhoto}
+                        onClick={() => set('photo_url', '')}>
+                        Remover
+                      </button>
+                    )}
                   </div>
+                  {hint(`Arquivo até ${PROFILE_PHOTO_MAX_INPUT_LABEL}, otimizado automaticamente para o avatar. A prévia ao lado mostra o recorte.`)}
                 </Field>
               </div>
             </div>
