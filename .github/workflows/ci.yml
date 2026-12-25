@@ -121,3 +121,4 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run test:assistente-prefs
       - run: npm run test:status
+      - run: npm run test:temporadas
