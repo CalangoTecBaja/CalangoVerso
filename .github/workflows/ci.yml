@@ -133,3 +133,7 @@ jobs:
       - run: npm run test:foto-perfil
       - run: npm run test:hierarquia
       - run: npm run test:hierarquia-interface
+      - run: npm run test:escopo
+      - run: npm run test:cerca-h3
+      - run: npm run test:cargo-solicitacoes
+      - run: npm run test:ficha-navegacao
