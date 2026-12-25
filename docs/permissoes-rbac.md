@@ -1,79 +1,122 @@
 # Permissões e RBAC
 
 Matriz única em `lib/permissions.ts`, semeada no banco pelas migrations
-(0002 + 0012 + 0013) e aplicada por **RLS + server actions**. A UI usa a
-matriz só para esconder/desabilitar; a decisão final é do servidor/banco.
-Se mudar a matriz, mude código e banco juntos.
+(0002 + 0012 + 0013, reescrita na hierarquia 0033) e aplicada por
+**RLS + RPCs**. A UI usa a matriz só para esconder/desabilitar; a
+decisão final é do servidor/banco. Se mudar a matriz, mude código e
+banco juntos.
 
-## Cargos (9) e permissões (62)
+## Hierarquia (ondas H1+H2, migrations 0033/0034)
 
-Cargos, múltiplos por pessoa e múltiplos subsistemas por pessoa:
-**Administrador, Capitania, Gerente, Líder de subsistema, Membro, Piloto,
-Orientador, Conselheiro, Trainee**.
+Cargos de hierarquia são sete, múltiplos por pessoa e múltiplos
+subsistemas por pessoa: **Capitania, Vice-capitania, Gerente, Líder**
+(slug `lider_subsistema` mantido), **Membro, Trainee, Orientador**.
 
-São 62 permissões no formato `modulo.acao` (ex.: `finance.view`,
-`inventory.move`, `members.view_health_data`, `ai.use`). Origem: 44 na
-0002, +9 de membros na 0012, +9 do CalangoGPT (`ai.*`) na 0013.
-`npm run audit:permissions` confere a matriz; a proposta de enxugar para
-~30 permissões está documentada mas **não aplicada** — depende de
-aprovação item a item (ver [limites-conhecidos.md](limites-conhecidos.md)).
+Administrador saiu de cargo e virou **selo técnico** independente
+(`system_admins`): qualquer pessoa designada, exceto trainee, pode
+recebê-lo com aprovação de outro administrador. É a única fonte de
+`admin.access` e `settings.manage` — nenhum cargo concede os dois. O
+selo dá configuração do sistema, status e logs; não dá comando, não
+aprova cadastro/cargo e não abre dado sensível. Cai se a pessoa virar
+trainee ou for arquivada, e o último administrador é protegido.
 
-Resumo por cargo (detalhe exato em `lib/permissions.ts`):
+Piloto saiu de cargo e virou **função** (`profiles.is_pilot`), somada
+ao cargo: libera ver/editar a própria ficha de piloto. A lista
+completa (`drivers.view`) é de Capitania, Vice-capitania e Orientador
+em consulta; `drivers.manage` é de Capitania e Vice.
 
-- **Administrador**: tudo, **exceto** as permissões sensíveis de membros.
-- **Capitania**: tudo, exceto `admin.access`. É a guardiã designada dos
-  dados sensíveis.
-- **Gerente**: gestão ampla, incluindo financeiro, compras (aprovar),
-  membros e dados pessoais (documentos/contato) — sem saúde/emergência.
-- **Líder de subsistema**: projetos/tarefas, engenharia, estoque,
-  compras (ver/pedir, sem aprovar), sem financeiro.
-- **Membro**: visualização base + tarefas, movimentar estoque, pedir
-  compra, conhecimento.
-- **Piloto**: visualização base + tarefas + `drivers.view`.
-- **Orientador**: visualização base + financeiro/patrocínios/compras/
-  seletivos (consulta) + saúde/emergência em consulta.
-- **Conselheiro**: visualização base + relatórios.
-- **Trainee**: subconjunto de visualização (sem estoque, oficina,
-  engenharia, financeiro, compras, pilotos) + CalangoGPT em consulta.
-  Negação vale também por URL direta, não só no menu (homologado).
+Conselheiro foi removido: na transição da 0033, quem só tinha esse
+cargo virou Membro (não Orientador, para não abrir saúde/emergência
+sem decisão nomeada da Capitania).
 
-Financeiro e Pilotos são restritos: quem não tem a permissão não vê a aba
-nem acessa os dados por URL direta ou pela API.
+Gestão tem seis **núcleos** (`gestao_nucleos` + `nucleo_members`):
+Recursos Humanos; Patrocínios e Parcerias; Marketing, Comunicação e
+Eventos; Financeiro, Compras e Logística; Planejamento Estratégico e
+Gestão de Projetos; Qualidade, Processos e Gestão do Conhecimento.
+Uma pessoa pode estar em mais de um núcleo, com um principal; cada
+núcleo tem seu líder, sob o Gerente de Gestão. A cerca de escrita por
+subsistema e por núcleo é a onda H3 e ainda não vale: por enquanto
+vale a permissão do cargo, sem escopo.
+
+São 63 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros
+na 0012, +9 do CalangoGPT (`ai.*`) na 0013 e `members.approve` na
+0033. `npm run audit:permissions` confere a matriz; a proposta de
+enxugar para ~30 permissões está documentada mas **não aplicada**.
+
+Resumo por cargo (detalhe exato em `lib/permissions.ts` e em
+`supabase/baseline/PERMISSOES.md`):
+
+- **Capitania** (61): tudo, exceto `admin.access`/`settings.manage`
+  (selo). Guardiã designada dos dados sensíveis; só ela concede
+  Capitania, Vice-capitania e Orientador, exporta dado sensível, edita
+  saúde/emergência de terceiros e aprova memória institucional.
+- **Vice-capitania** (56): Capitania no dia a dia, menos exportar
+  sensível, editar saúde/emergência de terceiros e gerenciar
+  modelo/limites do CalangoGPT (só leitura de uso). Concede até
+  Gerente.
+- **Gerente** (47): autoridade do próprio subsistema (cerca na H3).
+  Sem `members.approve`/`members.manage` e sem financeiro global
+  (`finance.view`/`finance.manage`); mantém `purchases.approve` do
+  fluxo e documentos/contato do time dele. Concede Líder do próprio
+  subsistema.
+- **Líder** (37): move tarefa e estoque, pede compra, sem aprovar
+  compra/dinheiro/cargo e sem financeiro.
+- **Membro** (22): visualização base + tarefas, movimentar estoque,
+  pedir compra, conhecimento.
+- **Orientador** (27): consulta e orientação — saúde/emergência e
+  lista de pilotos em consulta, publica comunicado/calendário,
+  relatórios e financeiro em leitura, sem escrita operacional.
+- **Trainee** (12): leitura do andamento, base de conhecimento e RIC.
+  Sem escrita operacional, sem mover tarefa, sem financeiro e sem
+  dado sensível de terceiros. Negação vale também por URL direta.
+
+Governança no servidor (0034): ninguém adiciona cargo a si mesmo nem
+se autoaprova; últimos protegidos são Capitania, Vice depois de
+ocupada, ativo com `members.approve`/`members.manage`, administrador
+(selo), gerente de subsistema ativo que já teve um e líder de núcleo
+que já teve um. Concessão e remoção são auditadas.
+
+Financeiro e Pilotos são restritos: quem não tem a permissão não vê a
+aba nem acessa os dados por URL direta ou pela API.
 
 ## Categorias sensíveis de membros
 
-CPF/RG, saúde e contatos de emergência vivem em tabelas próprias, fora de
-`profiles` (migration 0012), com permissões granulares:
+CPF/RG, saúde e contatos de emergência vivem em tabelas próprias,
+fora de `profiles` (migration 0012), com permissões granulares:
 
 | Permissão | Quem tem |
 |---|---|
 | `members.view_directory` | todos os cargos (diretório institucional) |
-| `members.manage` | Administrador, Capitania, Gerente |
-| `members.view/edit_personal_data` | Capitania, Gerente |
-| `members.view_health_data` | Capitania, Orientador |
+| `members.approve` | Capitania, Vice-capitania |
+| `members.manage` | Capitania, Vice-capitania |
+| `members.view/edit_personal_data` | Capitania, Vice-capitania, Gerente |
+| `members.view_health_data` | Capitania, Vice-capitania, Orientador |
 | `members.edit_health_data` | Capitania (e a própria pessoa) |
-| `members.view_emergency_contacts` | Capitania, Orientador |
+| `members.view_emergency_contacts` | Capitania, Vice-capitania, Orientador |
 | `members.edit_emergency_contacts` | Capitania (e a própria pessoa) |
 | `members.export_sensitive_data` | Capitania (exportação auditada) |
-| `members.view_access_logs` | Administrador, Capitania |
+| `members.view_access_logs` | Capitania, Vice-capitania |
 
-**Administrador geral não acessa saúde, emergência, dados pessoais nem
-exportação sensível só por ser administrador** — administrar o sistema ≠
-acessar dado sensível das pessoas. A própria pessoa sempre vê/edita os
-próprios dados, sem que isso conceda cargo ou permissão.
+**O selo técnico não acessa saúde, emergência, dados pessoais,
+exportação sensível nem logs de acesso a dado sensível** — administrar
+o sistema ≠ acessar dado sensível das pessoas. A própria pessoa
+sempre vê/edita os próprios dados, sem que isso conceda cargo ou
+permissão.
 
 ## Cadastro: perfil só após aprovação
 
 1. Cadastro público (ou convite aceito) entra na fila
-   `pending_registrations` (migration 0015): **sem perfil, sem cargo, sem
-   acesso**.
+   `pending_registrations` (migration 0015): **sem perfil, sem cargo,
+   sem acesso**.
 2. A aprovação em **Administração → Cadastros pendentes** (exige
-   `members.manage`) cria o perfil ativo já com cargo e subsistema.
-   Recusar tira da fila sem criar perfil.
+   `members.approve`: Capitania ou Vice-capitania) cria o perfil ativo
+   já com cargo e subsistema, respeitando quem pode conceder cada
+   cargo. Recusar tira da fila sem criar perfil.
 3. Cadastro e redefinição de senha têm campo de confirmar senha.
 4. A confirmação de e-mail do Supabase está **desligada** (o mailer
    embutido é limitado a 2 e-mails/hora no projeto inteiro); a fila de
    aprovação é o controle de entrada. SMTP próprio é pendência para
    recuperação de senha confiável (ver [deploy.md](deploy.md)).
-5. O primeiro administrador é promovido por SQL uma única vez (roteiro em
-   [deploy.md](deploy.md)); depois disso, tudo passa pela Administração.
+5. O primeiro administrador é promovido por SQL uma única vez (roteiro
+   em [deploy.md](deploy.md)); depois disso, tudo passa pela
+   Administração e pelas RPCs de governança.

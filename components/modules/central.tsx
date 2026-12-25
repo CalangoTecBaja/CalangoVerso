@@ -10,7 +10,7 @@ import {
   readableTextOn,
   type CalendarItem, type CalendarItemKind,
 } from '@/lib/schedule';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { btnGhost, btnPrimary, ConfirmDeleteModal, Field, inputCls, PageHeader, Modal } from '../ui';

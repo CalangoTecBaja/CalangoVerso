@@ -1,6 +1,9 @@
-// Auditoria da matriz de permissões (R2): inventário gerado da fonte real
-// (lib/permissions.ts + lib/types.ts), uso no código e proposta enxuta.
-// NÃO muda comportamento: a redução exige aprovação item a item.
+// Auditoria da matriz de permissões (R2 + hierarquia H1+H2): inventário
+// gerado da fonte real (lib/permissions.ts + lib/types.ts), uso no
+// código e proposta enxuta. admin.access/settings.manage não aparecem
+// em cargo nenhum de propósito: derivam do selo técnico (system_admins)
+// em memberPermissions/has_permission. NÃO muda comportamento: a
+// redução enxuta exige aprovação item a item.
 import { readFileSync, readdirSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -46,7 +49,7 @@ const unused = rows.filter((r) => r.codeUses === 0 && r.sqlUses === 0);
 const onlySql = rows.filter((r) => r.codeUses === 0 && r.sqlUses > 0);
 
 const table = rows.map((r) =>
-  `| ${r.p} | ${r.holders.length}/9 | ${r.holders.join(', ') || '—'} | ${r.codeUses} | ${r.sqlUses} |`).join('\n');
+  `| ${r.p} | ${r.holders.length}/${roles.length} | ${r.holders.join(', ') || '— (selo técnico)'} | ${r.codeUses} | ${r.sqlUses} |`).join('\n');
 
 const rel = `# Matriz de permissões auditada (gerado por scripts/audit-permissions.mjs)
 
@@ -54,7 +57,7 @@ Total: **${permissions.length} permissões × ${roles.length} cargos**
 (${roles.join(', ')}).
 
 - Permissões que TODOS os cargos têm (não diferenciam ninguém): ${allRoles.map((r) => r.p).join(', ') || 'nenhuma'}
-- Permissões que NENHUM cargo tem: ${noDiff.map((r) => r.p).join(', ') || 'nenhuma'}
+- Permissões que NENHUM cargo tem (derivam do selo técnico de Administrador, system_admins): ${noDiff.map((r) => r.p).join(', ') || 'nenhuma'}
 - Sem uso no código nem no SQL: ${unused.map((r) => r.p).join(', ') || 'nenhuma'}
 - Só no SQL/RLS (sem checagem no app): ${onlySql.map((r) => r.p).join(', ') || 'nenhuma'}
 
@@ -65,7 +68,8 @@ ${table}
 ## Proposta enxuta (~30) — NÃO aplicada, aguarda aprovação item a item
 
 Manter granular onde há sensível ou decisão: finance.view/manage,
-drivers.view/manage, members.manage, members.view/edit_personal_data,
+drivers.view/manage, members.approve, members.manage,
+members.view/edit_personal_data,
 members.view/edit_health_data, members.view/edit_emergency_contacts,
 members.export_sensitive_data, members.view_access_logs, admin.access,
 settings.manage, purchases.approve, inventory.adjust, ai.manage_models,

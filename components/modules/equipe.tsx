@@ -1,12 +1,15 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { competitionTiming, groupCompetitions, nextCompetition } from '@/lib/competitions';
 import { daysUntil, fmtDate } from '@/lib/format';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can, isPilot } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 
 import { AskCaliButton } from '../cali/cali-shared';
+import {
+  HierarchyNoticeBanner, PilotFunctionControl,
+} from './hierarquia-panels';
 import { btnGhost, btnPrimary, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
   CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
@@ -17,85 +20,212 @@ import {
 // (redesign 2026-12-23); reexportado aqui para preservar os imports do hub.
 export { MembrosModule } from './membros';
 
+function OwnPilotRecord() {
+  const { data, currentUser, addRecord, updateRecord, toast } = useHub();
+  const own = data.driver_records.find((d) => d.member_id === currentUser?.id);
+  const [form, setForm] = useState({
+    license_category: '', license_expires_at: '', medical_clearance_at: '',
+    training_hours: '0', notes: '',
+  });
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!own || loadedId === own.id) return;
+    setLoadedId(own.id);
+    setForm({
+      license_category: own.license_category ?? '',
+      license_expires_at: own.license_expires_at?.slice(0, 10) ?? '',
+      medical_clearance_at: own.medical_clearance_at?.slice(0, 10) ?? '',
+      training_hours: String(own.training_hours ?? 0),
+      notes: own.notes ?? '',
+    });
+  }, [own, loadedId]);
+  if (!currentUser) return null;
+  const save = async () => {
+    const payload = {
+      name: currentUser.display_name?.trim() || currentUser.full_name,
+      member_id: currentUser.id,
+      license_category: form.license_category || undefined,
+      license_expires_at: form.license_expires_at || undefined,
+      medical_clearance_at: form.medical_clearance_at || undefined,
+      training_hours: Number(form.training_hours) || 0,
+      notes: form.notes || undefined,
+    };
+    const ok = own
+      ? await updateRecord('driver_records', own.id, payload)
+      : await addRecord('driver_records', payload);
+    if (ok) toast('Sua ficha de piloto foi salva.');
+  };
+  return (
+    <SectionBlock
+      title="Minha ficha de piloto"
+      subtitle="Você vê e edita só a sua ficha. A lista completa é da Capitania, da Vice-capitania e do Orientador em consulta."
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Categoria da CNH">
+          <input className={inputCls} value={form.license_category}
+            onChange={(e) => setForm({ ...form, license_category: e.target.value })} />
+        </Field>
+        <Field label="Validade da CNH">
+          <input type="date" className={inputCls} value={form.license_expires_at}
+            onChange={(e) => setForm({ ...form, license_expires_at: e.target.value })} />
+        </Field>
+        <Field label="Aptidão médica em">
+          <input type="date" className={inputCls} value={form.medical_clearance_at}
+            onChange={(e) => setForm({ ...form, medical_clearance_at: e.target.value })} />
+        </Field>
+        <Field label="Horas de treino">
+          <input type="number" step="0.5" min="0" className={inputCls}
+            value={form.training_hours}
+            onChange={(e) => setForm({ ...form, training_hours: e.target.value })} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Observações">
+            <textarea rows={3} className={inputCls} value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          </Field>
+        </div>
+      </div>
+      <button type="button" className={`${btnPrimary} mt-3`} onClick={save}>
+        {own ? 'Salvar minha ficha' : 'Criar minha ficha de piloto'}
+      </button>
+    </SectionBlock>
+  );
+}
+
 export function PilotosModule() {
   const { data, currentUser } = useHub();
-  if (!can(currentUser, 'drivers.view')) {
+  const [functionMemberId, setFunctionMemberId] = useState('');
+  const canViewList = can(currentUser, 'drivers.view');
+  const ownPilot = isPilot(currentUser);
+  if (!canViewList && !ownPilot) {
     return (
       <div>
-        <PageHeader title="Pilotos" status="parcial" />
+        <PageHeader title="Pilotos" />
         <RestrictedNotice what="ver os registros de pilotos" />
+        <p className="mt-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          A lista completa é da Capitania, da Vice-capitania e do
+          Orientador em consulta. Quem tem a função Piloto vê e edita a
+          própria ficha aqui.
+        </p>
       </div>
     );
   }
+  const functionMember = data.members.find((m) => m.id === functionMemberId);
   return (
     <div>
-      <PageHeader title="Pilotos" status="parcial"
-        description="Acesso restrito, conforme a LGPD." />
-      <IndicatorStrip label="Pilotos em números" items={[
-        { label: 'Pilotos registrados', value: data.driver_records.length },
-        {
-          label: 'CNH vencida/vencendo',
-          value: data.driver_records.filter((d) => {
-            const days = daysUntil(d.license_expires_at);
-            return days !== null && days < 90;
-          }).length,
-          hint: 'Vencida ou a menos de 90 dias do vencimento',
-          tone: data.driver_records.some((d) => {
-            const days = daysUntil(d.license_expires_at);
-            return days !== null && days < 90;
-          }) ? 'red' : 'green',
-        },
-        {
-          label: 'Aptidão médica registrada',
-          value: data.driver_records.filter((d) => d.medical_clearance_at).length,
-          hint: `De ${data.driver_records.length} ${data.driver_records.length === 1 ? 'piloto' : 'pilotos'}`,
-        },
-        {
-          label: 'Horas de treino (soma)',
-          value: `${data.driver_records.reduce((sum, d) => sum + (d.training_hours ?? 0), 0)}h`,
-        },
-      ]} />
-      <SectionBlock title="Registros de pilotos">
-      <SimpleCrud
-        collection="driver_records"
-        rows={data.driver_records as unknown as Rec[]}
-        searchKeys={['name']}
-        canManage={can(currentUser, 'drivers.manage')}
-        newLabel="Novo piloto"
-        emptyTitle="Nenhum piloto registrado"
-        columns={[
-          { key: 'name', label: 'Piloto', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
-          { key: 'license_category', label: 'CNH' },
-          {
-            key: 'license_expires_at', label: 'Validade CNH',
-            render: (r) => {
-              const days = daysUntil(r.license_expires_at as string);
-              return (
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {dateCell(r.license_expires_at)}
-                  {days !== null && days < 90 && <Pill tone={days < 0 ? 'red' : 'yellow'}>{days < 0 ? 'vencida' : `${days}d`}</Pill>}
-                </span>
-              );
-            },
-          },
-          { key: 'medical_clearance_at', label: 'Aptidão médica', render: (r) => dateCell(r.medical_clearance_at) },
-          { key: 'training_hours', label: 'Horas de treino' },
-        ]}
-        fields={[
-          { key: 'name', label: 'Nome do piloto', required: true },
-          { key: 'member_id', label: 'Membro ligado', type: 'select', options: data.members.filter((m) => m.status === 'ativo').map((m) => ({ value: m.id, label: m.full_name })) },
-          { key: 'license_category', label: 'Categoria da CNH' },
-          { key: 'license_expires_at', label: 'Validade da CNH', type: 'date' },
-          { key: 'medical_clearance_at', label: 'Aptidão médica em', type: 'date' },
-          { key: 'training_hours', label: 'Horas de treino', type: 'number', step: '0.5' },
-          { key: 'notes', label: 'Observações', type: 'textarea' },
-        ]}
-        defaults={{ training_hours: 0 }}
+      <PageHeader
+        title="Pilotos"
+        description={canViewList
+          ? 'Função Piloto somada ao cargo. Lista completa restrita ao comando e ao Orientador.'
+          : 'Sua ficha de piloto, somada ao seu cargo.'}
       />
-      </SectionBlock>
+      <HierarchyNoticeBanner />
+      {ownPilot && <OwnPilotRecord />}
+      {canViewList && (
+        <>
+          <IndicatorStrip label="Pilotos em números" items={[
+            { label: 'Pilotos registrados', value: data.driver_records.length },
+            {
+              label: 'CNH vencida ou vencendo',
+              value: data.driver_records.filter((d) => {
+                const days = daysUntil(d.license_expires_at);
+                return days !== null && days < 90;
+              }).length,
+              hint: 'Vencida ou a menos de 90 dias do vencimento',
+              tone: data.driver_records.some((d) => {
+                const days = daysUntil(d.license_expires_at);
+                return days !== null && days < 90;
+              }) ? 'red' : 'green',
+            },
+            {
+              label: 'Aptidão médica registrada',
+              value: data.driver_records.filter((d) => d.medical_clearance_at).length,
+              hint: `De ${data.driver_records.length} ${data.driver_records.length === 1 ? 'piloto' : 'pilotos'}`,
+            },
+            {
+              label: 'Horas de treino (soma)',
+              value: `${data.driver_records.reduce((sum, d) => sum + (d.training_hours ?? 0), 0)}h`,
+            },
+          ]} />
+          {can(currentUser, 'drivers.manage') && (
+            <SectionBlock
+              title="Função Piloto"
+              subtitle="Conceder e remover a função é da Capitania e da Vice-capitania. O cargo da pessoa não muda."
+              className="mb-4"
+            >
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-56 flex-1">
+                  <Field label="Pessoa ativa">
+                    <select
+                      className={inputCls}
+                      value={functionMemberId}
+                      onChange={(e) => setFunctionMemberId(e.target.value)}
+                    >
+                      <option value="">Escolha a pessoa</option>
+                      {data.members
+                        .filter((m) => m.status === 'ativo')
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.display_name?.trim() || m.full_name}
+                            {isPilot(m) ? ' · já é piloto' : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                </div>
+                {functionMember && <PilotFunctionControl member={functionMember} />}
+              </div>
+            </SectionBlock>
+          )}
+          <SectionBlock title="Registros de pilotos">
+            <SimpleCrud
+              collection="driver_records"
+              rows={data.driver_records as unknown as Rec[]}
+              searchKeys={['name']}
+              canManage={can(currentUser, 'drivers.manage')}
+              newLabel="Novo registro de piloto"
+              emptyTitle="Nenhum piloto registrado"
+              columns={[
+                { key: 'name', label: 'Piloto', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
+                { key: 'license_category', label: 'CNH' },
+                {
+                  key: 'license_expires_at', label: 'Validade CNH',
+                  render: (r) => {
+                    const days = daysUntil(r.license_expires_at as string);
+                    return (
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {dateCell(r.license_expires_at)}
+                        {days !== null && days < 90 && <Pill tone={days < 0 ? 'red' : 'yellow'}>{days < 0 ? 'vencida' : `${days}d`}</Pill>}
+                      </span>
+                    );
+                  },
+                },
+                { key: 'medical_clearance_at', label: 'Aptidão médica', render: (r) => dateCell(r.medical_clearance_at) },
+                { key: 'training_hours', label: 'Horas de treino' },
+              ]}
+              fields={[
+                { key: 'name', label: 'Nome do piloto', required: true },
+                {
+                  key: 'member_id', label: 'Pessoa com a função Piloto', type: 'select',
+                  options: data.members
+                    .filter((m) => m.status === 'ativo' && isPilot(m))
+                    .map((m) => ({ value: m.id, label: m.display_name?.trim() || m.full_name })),
+                },
+                { key: 'license_category', label: 'Categoria da CNH' },
+                { key: 'license_expires_at', label: 'Validade da CNH', type: 'date' },
+                { key: 'medical_clearance_at', label: 'Aptidão médica em', type: 'date' },
+                { key: 'training_hours', label: 'Horas de treino', type: 'number', step: '0.5' },
+                { key: 'notes', label: 'Observações', type: 'textarea' },
+              ]}
+              defaults={{ training_hours: 0 }}
+            />
+          </SectionBlock>
+        </>
+      )}
     </div>
   );
 }
+
 
 const CANDIDATE_STAGES = [
   { value: 'inscrito', label: 'Inscrito' },

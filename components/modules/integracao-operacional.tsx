@@ -24,7 +24,7 @@ import {
   type InventoryReservation, type LinkedPurchase, type MaterialNeed,
   type OperationalEvent, type PurchaseReceipt,
 } from '@/lib/integracao-operacional';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { PurchaseRequest } from '@/lib/types';

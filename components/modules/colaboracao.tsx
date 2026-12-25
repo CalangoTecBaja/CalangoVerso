@@ -7,7 +7,7 @@ import {
 import { useMemo, useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { reminderDonePatch } from '@/lib/escritas-seguras';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   canAdoptRicIdea, effectiveRicStatus, RIC_BUTTONS, RIC_FLOW_STEPS, RIC_FORMS,
   RIC_ROLE_LABELS, RIC_ROLES, RIC_SEASON_LABEL, RIC_STATUS_LABELS, ricWaitingDays,
@@ -26,7 +26,7 @@ import {
 // na identidade do Calangoverso, com a lista interna adaptada (Nº do RIC,
 // autor nome/cargo, status do RIC, adoção, Velha derivada após 30 dias,
 // Implementadas separadas). URLs externas só em lib/ric.ts.
-// Sem permissão nova (matriz segue 9 cargos/44): membro ativo cria/apoia/
+// Sem permissão nova: membro ativo cria/apoia/
 // adota; editar/excluir é do autor ou de quem tem knowledge.manage
 // (lembretes: calendar.manage) — a RLS das migrations 0006/0007 repete a
 // regra no banco e a adoção no Supabase vai pela RPC adopt_idea.
@@ -34,7 +34,7 @@ import {
 /** Cargo do RIC sugerido a partir dos cargos da plataforma (editável). */
 function suggestedRicRole(member: Member | null): RicRole {
   if (!member) return 'membro';
-  if (member.roles.includes('capitania') || member.roles.includes('administrador')) return 'capitao';
+  if (member.roles.includes('capitania') || member.roles.includes('vice-capitania')) return 'capitao';
   if (member.roles.includes('gerente')) return 'gerente';
   if (member.roles.includes('lider_subsistema')) return 'lider';
   if (member.roles.includes('trainee')) return 'trainee';

@@ -40,7 +40,7 @@ import {
 } from '@/lib/cad';
 import { exactlyOneAffected } from '@/lib/escritas-seguras';
 import { fmtDateTime } from '@/lib/format';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import {

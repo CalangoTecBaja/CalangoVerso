@@ -22,10 +22,12 @@ import {
   type AbrirAssistenteDetail,
 } from '@/lib/mascote-prefs';
 import { hubEntryHref, searchableTabs, visibleHubs } from '@/lib/nav';
-import { can } from '@/lib/permissions';
+import {
+  canHierarquia as can, memberRoleSummary, nucleosOfMember,
+} from '@/lib/hierarquia';
 import { effectiveRicStatus, RIC_STATUS_LABELS } from '@/lib/ric';
 import { useHub } from '@/lib/store';
-import { ROLE_LABELS, TASK_STATUS_LABELS } from '@/lib/types';
+import { TASK_STATUS_LABELS } from '@/lib/types';
 import { useMascotePrefs } from './mascote-prefs';
 
 interface SearchHit {
@@ -65,7 +67,7 @@ const CATEGORY_ORDER = [
 ] as const;
 
 export function GlobalSearch() {
-  const { data, currentUser } = useHub();
+  const { data, currentUser, gestaoNucleos, nucleoMembers } = useHub();
   const { prefs: assistentePrefs, prefsLoaded: assistenteLoaded } =
     useMascotePrefs(currentUser?.id);
   const router = useRouter();
@@ -226,8 +228,10 @@ export function GlobalSearch() {
           // E-mail/CPF/RG/saúde/emergência nunca entram na busca.
           const label = m.display_name?.trim() || m.full_name;
           const subtitle = [
-            m.roles.map((r) => ROLE_LABELS[r]).join(', '),
+            memberRoleSummary(m),
             m.subsystem_ids.map((id) => subsystemName(id)).filter(Boolean).join(', '),
+            nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)
+              .map((row) => row.nucleo.name).join(', '),
             m.status !== 'ativo' ? m.status : undefined,
           ].filter(Boolean).join(' · ');
           push('Membros', m.id, label, `/equipe/membros/${m.id}`, subtitle,
@@ -275,7 +279,7 @@ export function GlobalSearch() {
           .slice(0, category === 'Módulos' && !q ? 12 : 5),
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, data, currentUser, assistenteLoaded, assistentePrefs]);
+  }, [query, data, currentUser, gestaoNucleos, nucleoMembers, assistenteLoaded, assistentePrefs]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
 

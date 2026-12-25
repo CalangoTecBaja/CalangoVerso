@@ -17,7 +17,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'nav-test-'));
 
 async function loadTs(relPath, outName) {
-  const source = readFileSync(join(root, relPath), 'utf8');
+  const source = readFileSync(join(root, relPath), 'utf8')
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replaceAll("from './permissions'", "from './permissions.mjs'")
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replaceAll("from './schedule'", "from './schedule.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -26,8 +30,10 @@ async function loadTs(relPath, outName) {
   return import(pathToFileURL(out).href);
 }
 
-const nav = await loadTs('lib/nav.ts', 'nav.mjs');
+await loadTs('lib/types.ts', 'types.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
+const hier = await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
+const nav = await loadTs('lib/nav.ts', 'nav.mjs');
 const schedule = await loadTs('lib/schedule.ts', 'schedule.mjs');
 const {
   HUBS, LEGACY_REDIRECTS, REMOVED_PREVIEW_DESTINATIONS, findHub, tabHref,
@@ -41,17 +47,36 @@ const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
 // Pessoa sintética por cargo, usando a matriz real de lib/permissions.ts.
 const hasFor = (...roles) => {
-  const set = perms.memberPermissions({ status: 'ativo', roles });
+  const set = hier.effectiveMemberPermissions({ status: 'ativo', roles });
+  return (p) => set.has(p);
+};
+const hasMember = (member) => {
+  const set = hier.effectiveMemberPermissions({ status: 'ativo', ...member });
   return (p) => set.has(p);
 };
 // Conjunto sintético de permissões (isola a regra por aba da matriz).
 const hasOnly = (...permissions) => (p) => permissions.includes(p);
-const admin = hasFor('administrador');
+// Hierarquia H1+H2: administrador virou selo (capitania + selo vê tudo),
+// conselheiro saiu (orientador é a consulta) e piloto virou função
+// (membro + drivers.own da própria ficha, lib/hierarquia.ts).
+const admin = (() => {
+  const set = perms.memberPermissions(
+    { status: 'ativo', roles: ['capitania'], is_system_admin: true });
+  return (perm) => set.has(perm);
+})();
+const selo = hasMember({ roles: ['membro'], is_system_admin: true });
+const vice = hasFor('vice-capitania');
+const gerente = hasFor('gerente');
 const membro = hasFor('membro');
 const lider = hasFor('lider_subsistema');
 const trainee = hasFor('trainee');
-const conselheiro = hasFor('conselheiro');
-const piloto = hasFor('piloto');
+const conselheiro = hasFor('orientador');
+const piloto = (() => {
+  const set = perms.memberPermissions(
+    { status: 'ativo', roles: ['membro'], is_pilot: true });
+  set.add('drivers.own');
+  return (perm) => set.has(perm);
+})();
 const orientador = hasFor('orientador');
 const ninguem = () => false;
 
@@ -291,7 +316,7 @@ check('base sem ?aba= abre a aba padrão', () => {
 });
 
 check('entrada do hub cai na primeira aba permitida sem a padrão', () => {
-  assert.equal(hubEntryHref(findHub('administracao'), conselheiro),
+  assert.equal(hubEntryHref(findHub('administracao'), orientador),
     '/administracao?aba=relatorios');
   assert.equal(hubEntryHref(findHub('administracao'), membro),
     '/administracao?aba=configuracoes');
@@ -301,9 +326,16 @@ check('entrada do hub cai na primeira aba permitida sem a padrão', () => {
 });
 
 // --- Permissão por aba na matriz real ----------------------------------------
-check('administrador vê 12 hubs e 33 abas', () => {
+check('capitania com selo vê 12 hubs e 33 abas', () => {
   assert.equal(visibleHubs(admin).length, 12);
   assert.equal(searchableTabs(admin).length, 33);
+  assert.equal(selo('admin.access'), true);
+  assert.equal(selo('members.approve'), false);
+  assert.equal(vice('members.approve'), true);
+  assert.equal(gerente('members.approve'), false);
+  assert.equal(gerente('finance.view'), false);
+  assert.equal(resolveHubTab('administracao', 'administracao', selo).state, 'ok');
+  assert.equal(resolveHubTab('administracao', 'status', vice).state, 'restricted');
 });
 
 check('membro: Financeiro abre em Compras, sem ganhar Financeiro/Patrocínios', () => {
@@ -356,13 +388,15 @@ check('quem só tem finance.view não ganha Compras (e vice-versa)', () => {
   assert.equal(resolveHubTab('financeiro', 'financeiro', soCompras).state, 'restricted');
 });
 
-check('membro sem Pilotos; piloto com Pilotos e sem Financeiro', () => {
+check('membro sem Pilotos; função Piloto com a própria ficha e sem Financeiro', () => {
   assert.deepEqual(permittedTabs(findHub('equipe'), membro).map((t) => t.slug), ['membros']);
   assert.equal(resolveHubTab('equipe', 'pilotos', membro).state, 'restricted');
   assert.ok(permittedTabs(findHub('equipe'), piloto).some((t) => t.slug === 'pilotos'));
   assert.equal(resolveHubTab('equipe', 'processos-seletivos', piloto).state, 'restricted');
   assert.equal(resolveHubTab('equipe', 'processos-seletivos', lider).state, 'ok');
-  assert.equal(hubEntryHref(findHub('financeiro'), piloto), null);
+  assert.equal(piloto('drivers.own'), true);
+  assert.equal(piloto('drivers.view'), false);
+  assert.equal(resolveHubTab('financeiro', 'financeiro', piloto).state, 'restricted');
 });
 
 check('Oficina e estoque: permissões por aba preservadas', () => {
@@ -509,7 +543,7 @@ check('Status da Plataforma é aba da Administração só com admin.access', () 
   assert.equal(status.label, 'Status');
   assert.equal(tabHref(adm, status), '/administracao?aba=status');
   assert.equal(resolveHubTab('administracao', 'status', admin).state, 'ok');
-  // Capitania/gerente/membro não ganham a aba (admin.access é do administrador).
+  // Sem selo ninguém ganha a aba, nem comando (admin.access é do selo).
   for (const has of [hasFor('capitania'), hasFor('gerente'), membro, trainee]) {
     assert.equal(resolveHubTab('administracao', 'status', has).state, 'restricted');
     assert.ok(!searchableTabs(has).some(({ tab }) => tab.slug === 'status'));

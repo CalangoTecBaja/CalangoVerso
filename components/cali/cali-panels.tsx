@@ -20,7 +20,7 @@ import {
   reindexNote, runKnowledgeReindex,
 } from '@/lib/escritas-seguras';
 import { fmtDate } from '@/lib/format';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import type { AiMemory, AiMemoryScope } from '@/lib/types';
 import {

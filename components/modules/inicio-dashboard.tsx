@@ -21,7 +21,7 @@ import {
 import { readPref, writePref } from '@/lib/preferences';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { resolveLegacyHref } from '@/lib/nav';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { subsystemColor } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Permission } from '@/lib/types';

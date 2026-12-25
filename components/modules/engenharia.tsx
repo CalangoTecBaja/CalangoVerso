@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { dependencyState, isTaskOverdue, subsystemColor } from '@/lib/schedule';
 import { subsystemEditPatch, toolStatusPatch } from '@/lib/escritas-seguras';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { AskCaliButton } from '../cali/cali-shared';

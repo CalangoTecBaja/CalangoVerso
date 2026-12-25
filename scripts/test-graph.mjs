@@ -38,7 +38,11 @@ const hasFor = (...roles) => {
   const set = perms.memberPermissions({ status: 'ativo', roles });
   return (p) => set.has(p);
 };
-const admin = hasFor('administrador');
+const admin = (() => {
+  const set = perms.memberPermissions(
+    { status: 'ativo', roles: ['capitania'], is_system_admin: true });
+  return (perm) => set.has(perm);
+})();
 const membro = hasFor('membro');
 const trainee = hasFor('trainee');
 const lider = hasFor('lider_subsistema');

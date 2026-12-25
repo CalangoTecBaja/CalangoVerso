@@ -12,7 +12,7 @@ import {
   getSupabaseBrowserClient, SUPABASE_CONFIG_ERROR,
 } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
-import { ROLE_LABELS } from '@/lib/types';
+import { memberRoleSummary } from '@/lib/hierarquia';
 
 const schema = z.object({
   email: z.string().email('Informe um e-mail válido.'),
@@ -65,7 +65,7 @@ export default function LoginPage() {
                         ? 'Cadastro pendente, sem acesso até aprovação'
                         : m.status === 'arquivado'
                           ? 'Arquivado, sem acesso'
-                          : m.roles.map((r) => ROLE_LABELS[r]).join(' · ') || 'Sem cargo'}
+                          : memberRoleSummary(m) || 'Sem cargo'}
                     </span>
                   </span>
                 </button>
@@ -129,7 +129,7 @@ export default function LoginPage() {
         <Link href="/cadastro" className="font-semibold text-calango hover:underline">Solicitar cadastro</Link>
       </div>
       <p className="mt-4 text-xs text-neutral-400">
-        Acesso restrito. Cadastro novo só entra após aprovação da capitania ou de um administrador.
+        Acesso restrito. Cadastro novo só entra após aprovação da Capitania ou da Vice-capitania.
       </p>
     </AuthFrame>
   );

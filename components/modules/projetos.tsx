@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   adjacentTaskStatus, canCommentOnTask, canDeleteComment, canEditTask,
   checklistProgress, checklistTogglePatch, dependencyCandidates,

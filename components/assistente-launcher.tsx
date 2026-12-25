@@ -37,7 +37,7 @@ import {
   ABRIR_ASSISTENTE_EVENT, PERGUNTA_DICA_STORAGE_KEY, TIP_SNOOZE_DAYS,
   type AbrirAssistenteDetail, type AssistenteModo,
 } from '@/lib/mascote-prefs';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import type { AiCard, AiCitation } from '@/lib/types';
 import {

@@ -35,7 +35,7 @@ import {
   type GraphViewScope, type ImpactResult, type NodePosition,
   type SimulationResult, type SimulationScenario,
 } from '@/lib/graph';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import type {
   GraphEntityType, RelationType, TaskDependency, TemporalDependencyType,

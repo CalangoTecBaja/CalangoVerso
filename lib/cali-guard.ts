@@ -22,9 +22,10 @@ export function canApproveAiMemory(
   const proposer = memory.proposed_by ?? memory.owner_id;
   if (!member?.id || proposer === member.id) return false;
   if (!memberPermissions(member).has('ai.approve_memories')) return false;
+  // H1+H2: memória institucional só a Capitania aprova (Vice e selo
+  // técnico não aprovam), espelho do guard_ai_memory da 0033.
   if (memory.scope === 'institucional') {
-    return Boolean(member.roles.some(
-      (r) => r === 'capitania' || r === 'administrador'));
+    return member.roles.includes('capitania');
   }
   return true;
 }

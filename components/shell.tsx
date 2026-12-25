@@ -31,10 +31,10 @@ import {
 import { NAV_ICONS } from './nav-icons';
 import { seasonLabel, sortSeasons } from '@/lib/seasons';
 import { notificationsForUser } from '@/lib/notifications';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
-import { ROLE_LABELS } from '@/lib/types';
+import { memberRoleSummary } from '@/lib/hierarquia';
 import {
   legacyShellStorageKey, readPref, removePref, shellStorageKey, writePref,
 } from '@/lib/preferences';
@@ -236,7 +236,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, [data.prototypes, selectedSeasonId, selectedPrototypeId, setSelectedPrototypeId]);
 
   // Indicadores discretos de pendência, derivados e sem vazar restrito:
-  // cadastros só para admin.access, tarefas só as minhas, notificações
+  // cadastros só para o comando (members.approve), tarefas só as minhas, notificações
   // só as minhas (lib/notifications.ts; no demo a coleção vem inteira).
   const badges = useMemo(() => {
     const map = new Map<string, HubBadge>();
@@ -258,7 +258,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         label: `${myPending} ${myPending === 1 ? 'atividade sua atrasada ou bloqueada' : 'atividades suas atrasadas ou bloqueadas'}`,
       });
     }
-    if (has('admin.access')) {
+    if (has('members.approve' as Parameters<typeof can>[1])) {
       const pending = mode === 'supabase'
         ? pendingRegistrations.length
         : data.members.filter((m) => m.status === 'pendente').length;
@@ -288,7 +288,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-neutral-100 px-4 dark:bg-carbon-950">
         <EmptyState
           title="Acesso aguardando aprovação"
-          hint="Cadastro na fila da Administração. Sem acesso até a aprovação, com cargo e subsistema. Peça a aprovação à capitania ou a um administrador."
+          hint="Cadastro na fila da Administração. Sem acesso até a aprovação, com cargo e subsistema. Peça a aprovação à Capitania ou à Vice-capitania."
         />
         <button type="button"
           className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
@@ -758,9 +758,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                         {currentUser.email}
                       </p>
                       <p className="mt-1 break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
-                        {currentUser.roles.length
-                          ? currentUser.roles.map((r) => ROLE_LABELS[r]).join(' · ')
-                          : 'Sem cargo atribuído'}
+                        {memberRoleSummary(currentUser) || 'Sem cargo atribuído'}
                       </p>
                     </div>
                     <Link
@@ -795,7 +793,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           {currentUser.status === 'pendente' || currentUser.roles.length === 0 ? (
             <EmptyState
               title="Acesso aguardando aprovação"
-              hint="Perfil sem cargo: sem acesso. Peça cargo e subsistema à capitania ou a um administrador, em Administração."
+              hint="Perfil sem cargo: sem acesso. Peça cargo e subsistema à Capitania ou à Vice-capitania, em Administração."
             />
           ) : currentUser.status === 'arquivado' ? (
             <EmptyState

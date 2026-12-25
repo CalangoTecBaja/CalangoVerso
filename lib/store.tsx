@@ -25,7 +25,16 @@ import {
 } from './integracao-operacional';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { exactlyOneAffected } from './escritas-seguras';
-import { can, memberPermissions, ROLE_PERMISSIONS } from './permissions';
+import {
+  GESTAO_NUCLEO_NAMES, HIERARCHY_MIGRATION_NOTICE,
+  canHierarquia as can, canManageNucleos,
+  effectiveMemberPermissions as memberPermissions, grantRefusalMessage,
+  isCommand, isPilot, isSystemAdmin, normalizeNucleoMemberRow,
+  normalizeNucleoRow, normalizeRoleSlug, roleLabel,
+  validatePilotChange, validateSystemAdminChange,
+  type GestaoNucleo, type NucleoMember,
+} from './hierarquia';
+import { ROLE_PERMISSIONS } from './permissions';
 import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
 import {
   getSupabaseBrowserClient, IS_DEMO_MODE, SUPABASE_CONFIG_ERROR,
@@ -153,11 +162,65 @@ const EMPTY: HubData = {
 // v8: aniversários (2026-12-24) — datas de nascimento [DEMO] no seed para
 // calendário/dashboard; demo antigo descartado e o seed novo entra.
 // Cargos com members.manage na matriz vigente (lib/permissions.ts):
-// base da trava de último gestor no cliente/demo (0029).
+// base da trava de último gestor no cliente/demo (0029). Na hierarquia
+// nova quem aprova cadastro é o comando (members.approve); Gerente
+// mantém members.manage só para a ficha do subsistema dele.
 const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
   .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
 
-const DEMO_KEY = 'calangoverso-demo-v8';
+// v9: hierarquia H1+H2 (2026-12-25) — Vice-capitania, selo técnico,
+// função Piloto e núcleos de Gestão no seed; demo antigo descartado.
+const DEMO_KEY = 'calangoverso-demo-v9';
+
+/** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
+// função Piloto (is_pilot) e selo são coisas separadas na interface. */
+export type CurrentUser = Member & {
+  isSystemAdmin: boolean;
+  is_pilot?: boolean;
+};
+
+interface HierarchyState {
+  gestaoNucleos: GestaoNucleo[];
+  nucleoMembers: NucleoMember[];
+  systemAdminIds: string[];
+  /** false quando as tabelas novas ainda não existem neste ambiente:
+   *  a interface declara a falta em vez de fingir selo, função ou núcleo. */
+  available: boolean;
+  notice: string | null;
+}
+
+const EMPTY_HIERARCHY: HierarchyState = {
+  gestaoNucleos: [], nucleoMembers: [], systemAdminIds: [],
+  available: false, notice: null,
+};
+
+/** Núcleos [DEMO] do modo demonstração: os seis nomes oficiais, com
+ *  vínculos fictícios das pessoas fictícias de Gestão. */
+function demoHierarchy(): HierarchyState {
+  const gestaoNucleos = GESTAO_NUCLEO_NAMES.map((name, index) => ({
+    id: `nuc-demo-${index + 1}`, name, slug: `nucleo-demo-${index + 1}`,
+    sort_order: index, is_active: true,
+  }));
+  const link = (
+    user_id: string, nucleo: number, is_primary: boolean, is_leader = false,
+  ): NucleoMember => ({
+    user_id,
+    nucleo_id: gestaoNucleos[nucleo].id, is_primary, is_leader,
+  });
+  return {
+    gestaoNucleos,
+    nucleoMembers: [
+      link('m-vice', 0, true, true),
+      link('m-admin', 2, true, true),
+      link('m-gerente', 3, true),
+      link('m-gerente', 0, false),
+      link('m-capitania', 4, true),
+    ],
+    systemAdminIds: ['m-admin', 'm-capitania'],
+    available: true,
+    notice: null,
+  };
+}
 const PREF_KEY = 'calangoverso-prefs-v1';
 
 export function uid(prefix = 'id'): string {
@@ -182,7 +245,30 @@ interface HubContextValue {
   data: HubData;
   loading: boolean;
   loadError: string | null;
-  currentUser: Member | null;
+  currentUser: CurrentUser | null;
+  /** Núcleos de Gestão e vínculos (gestao_nucleos + nucleo_members). */
+  gestaoNucleos: GestaoNucleo[];
+  nucleoMembers: NucleoMember[];
+  /** Quem tem o selo técnico de Administrador (system_admins). */
+  systemAdminIds: string[];
+  /** false sem as migrations H1/H2 neste ambiente: selo, função e
+   *  núcleos aparecem como indisponíveis, com aviso, sem fingir. */
+  hierarchyAvailable: boolean;
+  hierarchyNotice: string | null;
+  /** Concede ou remove o selo técnico. Só quem já é administrador,
+   *  nunca para si mesmo nem para trainee, último selo protegido. */
+  setSystemAdmin: (memberId: string, grant: boolean) => Promise<boolean>;
+  /** Concede ou remove a função Piloto. Só Capitania e Vice-capitania. */
+  setPilotFunction: (memberId: string, grant: boolean) => Promise<boolean>;
+  /** Vincula ou desvincula pessoa de núcleo de Gestão, com principal
+   *  e liderança. Capitania, Vice ou Gerente de Gestão. */
+  setNucleoMembership: (
+    memberId: string, nucleoId: string,
+    patch: { member: boolean; isPrimary?: boolean; isLeader?: boolean },
+  ) => Promise<boolean>;
+  /** Nomeia a liderança de um núcleo, trocando a anterior na mesma
+   *  operação para o núcleo não ficar sem líder no meio. */
+  setNucleoLeader: (nucleoId: string, memberId: string) => Promise<boolean>;
   /** Id autenticado no Supabase, mesmo sem perfil (cadastro aguardando
    *  aprovação: perfil só surge depois de aprovado na Administração). */
   authUserId: string | null;
@@ -536,6 +622,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
   const [selectedPrototypeId, setSelectedPrototypeId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<{ id: number; message: string; kind: 'ok' | 'erro' }[]>([]);
+  // Hierarquia H1+H2: selo técnico, núcleos de Gestão e vínculos vivem
+  // fora de HubData (tabelas próprias), com degradação declarada sem
+  // as migrations novas.
+  const [hierarchy, setHierarchy] = useState<HierarchyState>(EMPTY_HIERARCHY);
+  const hierarchyRef = useRef(hierarchy);
+  hierarchyRef.current = hierarchy;
   const dataRef = useRef(data);
   dataRef.current = data;
   const userRef = useRef(currentUserId);
@@ -591,11 +683,24 @@ export function HubProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
   }, []);
 
-  const persistDemo = useCallback((next: HubData, userId: string | null) => {
+  const persistDemo = useCallback((
+    next: HubData, userId: string | null, nextHierarchy?: HierarchyState,
+  ) => {
     try {
-      localStorage.setItem(DEMO_KEY, JSON.stringify({ data: next, userId }));
+      localStorage.setItem(DEMO_KEY, JSON.stringify({
+        data: next, userId,
+        hierarchy: nextHierarchy ?? hierarchyRef.current,
+      }));
     } catch { /* armazenamento cheio/indisponível: segue em memória */ }
   }, []);
+
+  const applyHierarchy = useCallback((next: HierarchyState) => {
+    hierarchyRef.current = next;
+    setHierarchy(next);
+    if (mode === 'demo') {
+      persistDemo(dataRef.current, userRef.current, next);
+    }
+  }, [mode, persistDemo]);
 
   const applyData = useCallback((next: HubData, userId?: string | null) => {
     // Espelho síncrono: escritas em sequência no mesmo salvamento
@@ -674,13 +779,61 @@ export function HubProvider({ children }: { children: ReactNode }) {
       }
       loadState.members = profilesError || userRolesError || subMembersError
         ? 'erro' : 'carregada';
-      next.members = ((profiles ?? []) as Record<string, unknown>[]).map((p) => ({
-        ...(p as unknown as Member),
-        roles: rolesByUser.get(p.id as string) ?? [],
-        subsystem_ids: subsByUser.get(p.id as string) ?? [],
-        primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
-          ?? primaryByUser.get(p.id as string),
-      }));
+      // Hierarquia H1+H2: selo técnico (system_admins), núcleos de
+      // Gestão (gestao_nucleos) e vínculos (nucleo_members). Sem as
+      // migrations novas a leitura falha e a interface declara a
+      // falta (hierarchyNotice), sem inventar selo, função ou núcleo.
+      const [
+        { data: adminRows, error: adminError },
+        { data: nucleoRows, error: nucleoError },
+        { data: nucleoMemberRows, error: nucleoMemberError },
+      ] = await Promise.all([
+        supabase.from('system_admins').select('*'),
+        supabase.from('gestao_nucleos').select('*'),
+        supabase.from('nucleo_members').select('*'),
+      ]);
+      const systemAdminIds = ((adminRows ?? []) as Record<string, unknown>[])
+        .map((row) => String(row.user_id ?? row.member_id ?? row.profile_id ?? ''))
+        .filter(Boolean);
+      const hierarchyMissing = Boolean(adminError || nucleoError || nucleoMemberError);
+      applyHierarchy({
+        gestaoNucleos: ((nucleoRows ?? []) as Record<string, unknown>[])
+          .map(normalizeNucleoRow)
+          .sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99)
+            || a.name.localeCompare(b.name, 'pt-BR')),
+        nucleoMembers: ((nucleoMemberRows ?? []) as Record<string, unknown>[])
+          .map(normalizeNucleoMemberRow)
+          .filter((link) => link.user_id && link.nucleo_id),
+        systemAdminIds,
+        available: !hierarchyMissing,
+        notice: hierarchyMissing ? HIERARCHY_MIGRATION_NOTICE : null,
+      });
+      const nucleoLinks = ((nucleoMemberRows ?? []) as Record<string, unknown>[])
+        .map(normalizeNucleoMemberRow)
+        .filter((link) => link.user_id && link.nucleo_id);
+      next.members = ((profiles ?? []) as Record<string, unknown>[]).map((p) => {
+        const links = nucleoLinks.filter((link) => link.user_id === p.id);
+        return {
+          ...(p as unknown as Member),
+          roles: rolesByUser.get(p.id as string) ?? [],
+          subsystem_ids: subsByUser.get(p.id as string) ?? [],
+          primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
+            ?? primaryByUser.get(p.id as string),
+          // Função Piloto e selo técnico somados ao cargo, nunca cargo.
+          is_pilot: Boolean(p.is_pilot),
+          is_system_admin: systemAdminIds.includes(p.id as string),
+          isSystemAdmin: systemAdminIds.includes(p.id as string),
+          nucleo_ids: links.map((link) => link.nucleo_id),
+          primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id,
+          nucleo_leader_ids: links.filter((link) => link.is_leader)
+            .map((link) => link.nucleo_id),
+        } as Member;
+      });
+      // Fila de aprovação é do comando (Capitania e Vice-capitania):
+      // sem members.approve ela nem fica em memória nesta sessão,
+      // mesmo se a leitura antiga ainda devolver as linhas.
+      const actor = next.members.find((m) => m.id === uidAuth) ?? null;
+      if (!can(actor, 'members.approve')) setPendingRegistrations([]);
 
       await Promise.all(
         (Object.entries(TABLE_OF) as [Collection, string][])
@@ -739,7 +892,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [clearLazyLoaded, markCollectionState]);
+  }, [clearLazyLoaded, markCollectionState, applyHierarchy]);
 
   // ---- carga sob demanda por módulo (Fase 10) ------------------------------
   // A casca do hub pede as coleções da aba antes de renderizar o módulo.
@@ -807,18 +960,24 @@ export function HubProvider({ children }: { children: ReactNode }) {
         try {
           const raw = localStorage.getItem(DEMO_KEY);
           if (raw) {
-            const parsed = JSON.parse(raw) as { data: HubData; userId: string | null };
+            const parsed = JSON.parse(raw) as {
+              data: HubData; userId: string | null; hierarchy?: HierarchyState;
+            };
             setData(normalizeData(parsed.data));
             setCurrentUserId(parsed.userId ?? null);
+            applyHierarchy(parsed.hierarchy ?? demoHierarchy());
           } else {
             const { buildDemoData } = await import('./demo-data');
             const seed = buildDemoData();
+            const seedHierarchy = demoHierarchy();
             setData(seed);
-            persistDemo(seed, null);
+            applyHierarchy(seedHierarchy);
+            persistDemo(seed, null, seedHierarchy);
           }
         } catch {
           const { buildDemoData } = await import('./demo-data');
           setData(buildDemoData());
+          applyHierarchy(demoHierarchy());
         } finally {
           setLoading(false);
         }
@@ -840,14 +999,33 @@ export function HubProvider({ children }: { children: ReactNode }) {
     } catch { /* ignora */ }
   }, [selectedSeasonId, selectedPrototypeId]);
 
-  const currentUser = useMemo(
-    () => data.members.find((m) => m.id === currentUserId) ?? null,
-    [data.members, currentUserId],
-  );
+  const currentUser = useMemo<CurrentUser | null>(() => {
+    const member = data.members.find((m) => m.id === currentUserId) ?? null;
+    if (!member) return null;
+    return {
+      ...member,
+      is_pilot: isPilot(member),
+      is_system_admin: hierarchy.systemAdminIds.includes(member.id)
+        || isSystemAdmin(member),
+      isSystemAdmin: hierarchy.systemAdminIds.includes(member.id)
+        || isSystemAdmin(member),
+    };
+  }, [data.members, currentUserId, hierarchy.systemAdminIds]);
 
   // ---- guardas de membros/sensível (mesmas regras da RLS, também no demo) --
-  const actorMember = useCallback(
-    () => dataRef.current.members.find((m) => m.id === userRef.current) ?? null, []);
+  const actorMember = useCallback((): CurrentUser | null => {
+    const member = dataRef.current.members
+      .find((m) => m.id === userRef.current) ?? null;
+    if (!member) return null;
+    return {
+      ...member,
+      is_pilot: isPilot(member),
+      is_system_admin: hierarchyRef.current.systemAdminIds.includes(member.id)
+        || isSystemAdmin(member),
+      isSystemAdmin: hierarchyRef.current.systemAdminIds.includes(member.id)
+        || isSystemAdmin(member),
+    };
+  }, []);
   const guardSensitiveWrite = useCallback(
     (collection: Collection, memberId: string | undefined): string | null => {
       const category = SENSITIVE_COLLECTION_CATEGORY[collection];
@@ -1185,8 +1363,17 @@ export function HubProvider({ children }: { children: ReactNode }) {
       // linha confirmada (.select('id')) aplica estado local; zero
       // linhas é erro claro, sem toast de sucesso de quem chamou.
       if (collection === 'members') {
-        // Cargos/subsistemas vão por assignRoles; aqui só campos do perfil.
-        const { roles: _r, subsystem_ids: _s, ...profilePatch } = clean;
+        // Cargos/subsistemas vão por assignRoles; aqui só campos do
+        // perfil. Selo técnico mora em system_admins, nunca em
+        // profiles; função Piloto só muda pelo comando
+        // (setPilotFunction), não por patch genérico de ficha.
+        const {
+          roles: _r, subsystem_ids: _s, isSystemAdmin: _selo,
+          is_system_admin: _selo2, ...restPatch
+        } = clean;
+        const profilePatch = isCommand(actorMember())
+          ? restPatch
+          : (({ is_pilot: _p, isPilot: _p2, ...semFuncao }) => semFuncao)(restPatch);
         if (!Object.keys(profilePatch).length) {
           toast('Nada para salvar no perfil: cargo e subsistema mudam pela atribuição de cargos.', 'erro');
           return false;
@@ -1566,12 +1753,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
   // histórico institucional automático: no Supabase quem grava é o
   // trigger da 0012, aqui fica o espelho local imediato.
   const assignRoles = useCallback(async (
-    memberId: string, roles: RoleSlug[], subsystemIds: string[],
+    memberId: string, rolesInput: RoleSlug[], subsystemIds: string[],
     primarySubsystemId?: string | null,
   ) => {
     const actor = actorMember();
-    if (!can(actor, 'members.manage')) {
-      toast('Sem permissão para alterar cargos/subsistemas.', 'erro');
+    // Só cargos da hierarquia nova são gravados: Administrador virou
+    // selo, Piloto virou função e Conselheiro saiu. Slug antigo com
+    // sublinhado é canonizado antes de qualquer comparação.
+    const roles = [...new Set(rolesInput.map(normalizeRoleSlug))]
+      .filter((role) => [
+        'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
+        'membro', 'trainee', 'orientador',
+      ].includes(role)) as RoleSlug[];
+    if (!isCommand(actor) && !(actor?.roles ?? []).includes('gerente')) {
+      toast('Sem permissão para alterar cargos e subsistemas. Cargo é decisão da Capitania e da Vice-capitania; Gerente só concede Líder do subsistema dele.', 'erro');
       return false;
     }
     const current = dataRef.current.members.find((m) => m.id === memberId);
@@ -1589,8 +1784,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
       currentRoles: current.roles,
       nextRoles: roles,
       nextStatus: current.status,
-      members: dataRef.current.members,
+      // Selo e liderança de núcleo entram para as travas de último
+      // administrador e de núcleo sem líder enxergarem a troca.
+      members: dataRef.current.members.map((m) => ({
+        ...m,
+        is_system_admin: hierarchyRef.current.systemAdminIds.includes(m.id)
+          || isSystemAdmin(m),
+        nucleo_leader_ids: hierarchyRef.current.nucleoMembers
+          .filter((link) => link.user_id === m.id && link.is_leader)
+          .map((link) => link.nucleo_id),
+      })),
       managerRoles: MANAGER_ROLES,
+      actorSubsystemIds: actor?.subsystem_ids ?? [],
+      memberSubsystemIds: current.subsystem_ids,
+      nextSubsystemIds: subsystemIds,
     });
     if (governanceError) { toast(governanceError, 'erro'); return false; }
     // Sem mudança de cargo, subsistema ou principal, nada é tocado:
@@ -1620,11 +1827,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (before) {
       for (const role of roles.filter((r) => !before.roles.includes(r))) {
         history.push(memberHistoryRecord(
-          memberId, 'cargo', `Cargo atribuído: ${ROLE_LABELS[role]}.`, userRef.current));
+          memberId, 'cargo', `Cargo atribuído: ${roleLabel(role)}.`, userRef.current));
       }
       for (const role of before.roles.filter((r) => !roles.includes(r))) {
         history.push(memberHistoryRecord(
-          memberId, 'cargo', `Cargo removido: ${ROLE_LABELS[role]}.`, userRef.current));
+          memberId, 'cargo', `Cargo removido: ${roleLabel(role)}.`, userRef.current));
       }
       const subName = (id: string) =>
         dataRef.current.subsystems.find((x) => x.id === id)?.name ?? id;
@@ -1801,6 +2008,199 @@ export function HubProvider({ children }: { children: ReactNode }) {
       return merged;
     }, [mode, actorMember, applyData]);
 
+  // ---- hierarquia H1+H2: selo, função Piloto e núcleos ---------------------
+  // A interface recusa antes com mensagem clara e o banco repete a
+  // trava (RLS, trigger e auditoria da outra frente). Sem as
+  // migrations novas, a escrita falha declarando a falta: nada de
+  // fingir selo, função ou vínculo só na tela.
+  const hierarchyWriteError = useCallback((message: string): string => {
+    if (/system_admins|gestao_nucleos|nucleo_members|is_pilot|grant_system_admin|revoke_system_admin|set_member_pilot|set_nucleo|schema cache|does not exist|42P01|PGRST|Could not find the function/i.test(message)) {
+      return HIERARCHY_MIGRATION_NOTICE;
+    }
+    return friendlyMemberSaveError(message);
+  }, []);
+
+  const enrichMember = useCallback((memberId: string, patch: Record<string, unknown>) => {
+    applyData({
+      ...dataRef.current,
+      members: dataRef.current.members.map((m) => (m.id === memberId
+        ? { ...m, ...patch } as Member
+        : m)),
+    });
+  }, [applyData]);
+
+  const setSystemAdmin = useCallback(async (
+    memberId: string, grant: boolean,
+  ): Promise<boolean> => {
+    const actor = actorMember();
+    const target = dataRef.current.members.find((m) => m.id === memberId);
+    if (!target) { toast('Pessoa não encontrada.', 'erro'); return false; }
+    const refusal = validateSystemAdminChange({
+      actor,
+      target: {
+        ...target,
+        isSystemAdmin: hierarchyRef.current.systemAdminIds.includes(memberId)
+          || isSystemAdmin(target),
+      },
+      systemAdminIds: hierarchyRef.current.systemAdminIds,
+      grant,
+    });
+    if (refusal) { toast(refusal, 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      // RPC auditada da 0034: outro administrador aprova, trainee
+      // recusado e último selo protegido no banco também.
+      const { error } = await supabase.rpc(
+        grant ? 'grant_system_admin' : 'revoke_system_admin',
+        { p_user_id: memberId });
+      if (error) { toast(hierarchyWriteError(error.message), 'erro'); return false; }
+    }
+    const systemAdminIds = grant
+      ? [...new Set([...hierarchyRef.current.systemAdminIds, memberId])]
+      : hierarchyRef.current.systemAdminIds.filter((id) => id !== memberId);
+    applyHierarchy({ ...hierarchyRef.current, systemAdminIds });
+    enrichMember(memberId, { isSystemAdmin: grant, is_system_admin: grant });
+    toast(grant
+      ? 'Selo de Administrador concedido. É poder técnico: não dá comando nem dado sensível.'
+      : 'Selo de Administrador removido. O cargo da pessoa não muda.');
+    return true;
+  }, [mode, actorMember, toast, applyHierarchy, enrichMember, hierarchyWriteError]);
+
+  const setPilotFunction = useCallback(async (
+    memberId: string, grant: boolean,
+  ): Promise<boolean> => {
+    const target = dataRef.current.members.find((m) => m.id === memberId);
+    if (!target) { toast('Pessoa não encontrada.', 'erro'); return false; }
+    const refusal = validatePilotChange({ actor: actorMember(), target, grant });
+    if (refusal) { toast(refusal, 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('set_member_pilot', {
+        p_user_id: memberId, p_is_pilot: grant,
+      });
+      if (error) { toast(hierarchyWriteError(error.message), 'erro'); return false; }
+    }
+    enrichMember(memberId, { is_pilot: grant });
+    toast(grant
+      ? 'Função Piloto concedida, somada ao cargo da pessoa.'
+      : 'Função Piloto removida. O cargo da pessoa não muda.');
+    return true;
+  }, [mode, actorMember, toast, enrichMember, hierarchyWriteError]);
+
+  const setNucleoMembership = useCallback(async (
+    memberId: string, nucleoId: string,
+    patch: { member: boolean; isPrimary?: boolean; isLeader?: boolean },
+  ): Promise<boolean> => {
+    const actor = actorMember();
+    if (!canManageNucleos(actor, dataRef.current.subsystems)) {
+      toast('Vínculo de núcleo só é alterado pela Capitania, pela Vice-capitania ou pelo Gerente de Gestão.', 'erro');
+      return false;
+    }
+    const nucleo = hierarchyRef.current.gestaoNucleos.find((n) => n.id === nucleoId);
+    const target = dataRef.current.members.find((m) => m.id === memberId);
+    if (!nucleo || !target) {
+      toast('Núcleo ou pessoa não encontrada. Recarregue a página.', 'erro');
+      return false;
+    }
+    const links = hierarchyRef.current.nucleoMembers;
+    const existing = links.find(
+      (link) => link.user_id === memberId && link.nucleo_id === nucleoId);
+    const leaders = links.filter(
+      (link) => link.nucleo_id === nucleoId && link.is_leader);
+    // Núcleo que já teve líder não fica sem: trocar é nomear a próxima
+    // liderança (setNucleoLeader), não tirar a atual no vazio.
+    if (existing?.is_leader && leaders.length === 1
+      && (!patch.member || patch.isLeader === false)) {
+      toast(`O núcleo ${nucleo.name} ficaria sem liderança. Nomeie a próxima pessoa líder antes de tirar a atual.`, 'erro');
+      return false;
+    }
+    let nextLinks = links;
+    if (!patch.member) {
+      nextLinks = links.filter((link) => link !== existing);
+    } else {
+      const next: NucleoMember = {
+        user_id: memberId,
+        nucleo_id: nucleoId,
+        is_primary: patch.isPrimary ?? existing?.is_primary ?? false,
+        is_leader: patch.isLeader ?? existing?.is_leader ?? false,
+      };
+      nextLinks = existing
+        ? links.map((link) => (link === existing ? next : link))
+        : [...links, next];
+      if (next.is_primary) {
+        nextLinks = nextLinks.map((link) => (link.user_id === memberId
+          && link.nucleo_id !== nucleoId
+          ? { ...link, is_primary: false }
+          : link));
+      }
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const next = nextLinks.find(
+        (link) => link.user_id === memberId && link.nucleo_id === nucleoId);
+      const { error } = await supabase.rpc('set_nucleo_member', {
+        p_user_id: memberId,
+        p_nucleo_id: nucleoId,
+        p_is_member: patch.member,
+        p_is_primary: next?.is_primary ?? false,
+        p_is_leader: next?.is_leader ?? false,
+      });
+      if (error) { toast(hierarchyWriteError(error.message), 'erro'); return false; }
+    }
+    applyHierarchy({ ...hierarchyRef.current, nucleoMembers: nextLinks });
+    toast(patch.member
+      ? `Vínculo com o núcleo ${nucleo.name} salvo.`
+      : `Vínculo com o núcleo ${nucleo.name} removido.`);
+    return true;
+  }, [mode, actorMember, toast, applyHierarchy, hierarchyWriteError]);
+
+  const setNucleoLeader = useCallback(async (
+    nucleoId: string, memberId: string,
+  ): Promise<boolean> => {
+    const actor = actorMember();
+    if (!canManageNucleos(actor, dataRef.current.subsystems)) {
+      toast('Liderança de núcleo só é nomeada pela Capitania, pela Vice-capitania ou pelo Gerente de Gestão.', 'erro');
+      return false;
+    }
+    if (actor?.id === memberId) {
+      toast('Você não pode se nomear líder de núcleo. Peça a Capitania, à Vice-capitania ou ao Gerente de Gestão.', 'erro');
+      return false;
+    }
+    const nucleo = hierarchyRef.current.gestaoNucleos.find((n) => n.id === nucleoId);
+    const target = dataRef.current.members.find((m) => m.id === memberId);
+    if (!nucleo || !target || target.status !== 'ativo') {
+      toast('Nomeie uma pessoa ativa da equipe para liderar o núcleo.', 'erro');
+      return false;
+    }
+    const links = hierarchyRef.current.nucleoMembers;
+    const existing = links.find(
+      (link) => link.user_id === memberId && link.nucleo_id === nucleoId);
+    // Troca numa operação só: a nova liderança entra e a anterior sai
+    // do papel, sem o núcleo passar por um estado sem líder.
+    let nextLinks = links.map((link) => (link.nucleo_id === nucleoId
+      ? { ...link, is_leader: link.user_id === memberId }
+      : link));
+    if (!existing) {
+      nextLinks = [...nextLinks, {
+        user_id: memberId, nucleo_id: nucleoId,
+        is_primary: !links.some(
+          (link) => link.user_id === memberId && link.is_primary),
+        is_leader: true,
+      }];
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('set_nucleo_leader', {
+        p_nucleo_id: nucleoId, p_user_id: memberId,
+      });
+      if (error) { toast(hierarchyWriteError(error.message), 'erro'); return false; }
+    }
+    applyHierarchy({ ...hierarchyRef.current, nucleoMembers: nextLinks });
+    toast(`Liderança do núcleo ${nucleo.name} atualizada.`);
+    return true;
+  }, [mode, actorMember, toast, applyHierarchy, hierarchyWriteError]);
+
+
   const selectDemoProfile = useCallback((memberId: string) => {
     setCurrentUserId(memberId);
     if (mode === 'demo') persistDemo(dataRef.current, memberId);
@@ -1809,8 +2209,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const setCurrentSeason = useCallback(async (
     seasonId: string,
   ): Promise<boolean> => {
-    if (!can(actorMember(), 'admin.access')) {
-      toast('Sem permissão para definir a temporada atual.', 'erro');
+    if (!can(actorMember(), 'members.approve')
+      && !can(actorMember(), 'admin.access')) {
+      toast('Sem permissão para definir a temporada atual. Temporadas são do comando e do selo técnico.', 'erro');
       return false;
     }
     if (!dataRef.current.seasons.some((s) => s.id === seasonId)) {
@@ -1845,19 +2246,22 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Demo: aprovação exige Supabase conectado.', 'erro');
       return false;
     }
-    // Hierarquia (0029) também no cliente: a tela só oferece cargo
+    // Aprovação é poder do comando (members.approve: Capitania e
+    // Vice-capitania), nunca do selo técnico. A tela só oferece cargo
     // concedível e o servidor repete a trava na RPC.
+    if (!can(actorMember(), 'members.approve')) {
+      toast('Aprovar cadastro é poder da Capitania e da Vice-capitania. O selo de Administrador não aprova cadastro nem concede cargo.', 'erro');
+      return false;
+    }
     if (!canGrantRole(actorMember()?.roles ?? [], roleSlug)) {
-      toast(roleSlug === 'administrador'
-        ? 'Cargo Administrador só pode ser concedido por quem já é administrador ativo.'
-        : 'Cargo Capitania só pode ser concedido por quem já é capitania ou administrador ativo.',
-      'erro');
+      toast(grantRefusalMessage(roleSlug), 'erro');
       return false;
     }
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return false;
     const { error } = await supabase.rpc('approve_registration', {
-      p_user_id: userId, p_role_slug: roleSlug, p_subsystem_id: subsystemId ?? null,
+      p_user_id: userId, p_role_slug: normalizeRoleSlug(roleSlug),
+      p_subsystem_id: subsystemId ?? null,
     });
     if (error) { toast(`Erro ao aprovar: ${error.message}`, 'erro'); return false; }
     toast('Cadastro aprovado: perfil criado.');
@@ -1870,6 +2274,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Demo: recusa exige Supabase conectado.', 'erro');
       return false;
     }
+    if (!can(actorMember(), 'members.approve')) {
+      toast('Recusar cadastro é poder da Capitania e da Vice-capitania. O selo de Administrador não decide entrada na equipe.', 'erro');
+      return false;
+    }
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return false;
     const { error } = await supabase.rpc('reject_registration', { p_user_id: userId });
@@ -1877,31 +2285,42 @@ export function HubProvider({ children }: { children: ReactNode }) {
     toast('Cadastro recusado.');
     await loadSupabase();
     return true;
-  }, [mode, toast, loadSupabase]);
+  }, [mode, toast, loadSupabase, actorMember]);
 
   const signOut = useCallback(async () => {
     if (mode === 'supabase') {
       await getSupabaseBrowserClient()?.auth.signOut();
     }
     setCurrentUserId(null);
-    if (mode === 'supabase') clearLazyLoaded();
+    if (mode === 'supabase') {
+      clearLazyLoaded();
+      applyHierarchy(EMPTY_HIERARCHY);
+    }
     if (mode === 'demo') persistDemo(dataRef.current, null);
-  }, [mode, persistDemo, clearLazyLoaded]);
+  }, [mode, persistDemo, clearLazyLoaded, applyHierarchy]);
 
   const resetDemo = useCallback(() => {
     // Seed por import dinâmico (Fase 10), como na primeira carga demo.
     void (async () => {
       const { buildDemoData } = await import('./demo-data');
       const seed = buildDemoData();
+      const seedHierarchy = demoHierarchy();
       setCurrentUserId(null);
       setData(seed);
-      persistDemo(seed, null);
+      applyHierarchy(seedHierarchy);
+      persistDemo(seed, null, seedHierarchy);
       toast('Dados [DEMO] restaurados.');
     })();
-  }, [persistDemo, toast]);
+  }, [persistDemo, toast, applyHierarchy]);
 
   const value: HubContextValue = {
     mode, data, loading, loadError, currentUser,
+    gestaoNucleos: hierarchy.gestaoNucleos,
+    nucleoMembers: hierarchy.nucleoMembers,
+    systemAdminIds: hierarchy.systemAdminIds,
+    hierarchyAvailable: hierarchy.available,
+    hierarchyNotice: hierarchy.notice,
+    setSystemAdmin, setPilotFunction, setNucleoMembership, setNucleoLeader,
     authUserId: mode === 'supabase' ? currentUserId : null,
     pendingRegistrations, approveRegistration, rejectRegistration,
     selectedSeasonId, selectedPrototypeId,

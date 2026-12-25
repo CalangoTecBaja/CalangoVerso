@@ -30,7 +30,7 @@ import {
 } from '@/lib/escritas-seguras';
 import { fmtDateTime } from '@/lib/format';
 import { displayName } from '@/lib/members';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import {
   TASK_STATUS_LABELS,

@@ -11,7 +11,7 @@ import {
   nextPurchaseStatuses,
 } from '@/lib/integracao-operacional';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { purchaseGroups } from '@/lib/schedule';
 import {

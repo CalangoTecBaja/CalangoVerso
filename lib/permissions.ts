@@ -1,26 +1,53 @@
 import type { Member, Permission, RoleSlug } from './types';
 
-// Matriz cargo -> permissões. É a MESMA matriz semeada no banco
-// (supabase/migrations/0002_rbac_seed.sql + 0012 para membros) e aplicada
-// por RLS + server actions. A UI usa isto só para esconder/desabilitar; a
-// decisão final é do servidor/banco.
+// Matriz cargo -> permissões das ondas H1+H2 da hierarquia
+// (migrations 0033/0034). É a MESMA matriz semeada no banco e aplicada
+// por RLS + RPCs. A UI usa isto só para esconder/desabilitar; a decisão
+// final é do servidor/banco.
 //
-// MEMBROS (0012) — mapeamento documentado das permissões granulares:
+// CARGOS (7): capitania, vice-capitania, gerente, lider_subsistema
+// (rótulo Líder), membro, trainee, orientador. Administrador virou selo
+// técnico independente de cargo (system_admins), Piloto virou função
+// (profiles.is_pilot) e Conselheiro foi removido.
+//
+// SELO TÉCNICO: admin.access deriva SÓ do selo (Member.is_system_admin),
+// nunca de cargo — nenhum cargo abaixo contém admin.access, e
+// has_permission no banco faz a mesma derivação. settings.manage
+// (configuração do sistema) segue a mesma derivação do selo. O selo dá
+// configuração do sistema, status e logs; não dá comando, não aprova
+// cadastro/cargo e não abre dado sensível (nem logs de acesso a dado
+// sensível: members.view_access_logs é só Capitania/Vice). Temporadas
+// são do comando (members.approve) ou do selo (admin.access), na RPC
+// set_current_season e nas policies de seasons. Qualquer pessoa
+// designada exceto trainee pode receber o selo, aprovado por outro
+// administrador (RPC na 0034).
+//
+// APROVAÇÃO: members.approve (fila de cadastro + concessão de cargo) e
+// members.manage (ficha institucional, arquivamento, tratativa LGPD)
+// ficam só com Capitania e Vice-capitania. Gerente perdeu os dois e o
+// financeiro global (finance.view/manage); mantém purchases.approve do
+// fluxo operacional. A cerca de escrita por subsistema/núcleo é a onda
+// H3: até lá, permissão de escrita de Gerente/Líder vale sem cerca,
+// como hoje — o que muda agora é QUEM tem a permissão.
+//
+// MEMBROS (0012) — mapeamento das permissões granulares:
 //   members.view_directory        todos os cargos (diretório institucional)
-//   members.manage                Administrador, Capitania, Gerente
-//   members.view/edit_personal_data  Capitania, Gerente (documentos/contato)
-//   members.view_health_data      Capitania, Orientador (designados)
+//   members.approve               Capitania, Vice-capitania
+//   members.manage                Capitania, Vice-capitania
+//   members.view/edit_personal_data  Capitania, Vice, Gerente (documentos/contato)
+//   members.view_health_data      Capitania, Vice, Orientador (consulta)
 //   members.edit_health_data      Capitania (e a própria pessoa, sempre)
-//   members.view_emergency_contacts  Capitania, Orientador
+//   members.view_emergency_contacts  Capitania, Vice, Orientador (consulta)
 //   members.edit_emergency_contacts  Capitania (e a própria pessoa)
 //   members.export_sensitive_data Capitania
-//   members.view_access_logs      Administrador, Capitania
-// Administrador geral NÃO recebe saúde/emergência/dados pessoais/exportação
-// sensível por ser administrador: administrar o sistema ≠ acessar dado
-// sensível das pessoas. A Capitania é a guardiã designada (responsável pela
-// equipe em competição/viagem); o Orientador acompanha saúde/emergência em
-// modo de consulta. A própria pessoa sempre vê/edita os próprios dados,
-// sem que isso conceda cargo, subsistema ou permissão (RLS por member_id).
+//   members.view_access_logs      Capitania, Vice-capitania
+// Selo técnico NÃO recebe saúde/emergência/dados pessoais/exportação
+// sensível: administrar o sistema ≠ acessar dado sensível das pessoas.
+// A Capitania é a guardiã designada; a Vice consulta sensível para agir
+// em emergência, sem exportar nem editar sensível de terceiros; o
+// Orientador acompanha saúde/emergência em consulta. A própria pessoa
+// sempre vê/edita os próprios dados, sem que isso conceda cargo,
+// subsistema ou permissão (RLS por member_id).
 const SENSITIVE_MEMBER_PERMISSIONS: Permission[] = [
   'members.view_personal_data', 'members.edit_personal_data',
   'members.view_health_data', 'members.edit_health_data',
@@ -28,24 +55,25 @@ const SENSITIVE_MEMBER_PERMISSIONS: Permission[] = [
   'members.export_sensitive_data',
 ];
 
-// CalangoGPT (0013) — mapeamento documentado das 9 permissões ai.*:
+// CalangoGPT (0013) — mapeamento das 9 permissões ai.* na hierarquia:
 //   ai.use                    todos os cargos ativos (inclusive trainee)
 //   ai.use_internal_tools     todos os cargos ativos — a ferramenta ainda
 //                             verifica a permissão do módulo dono, então
 //                             trainee não lê financeiro/pilotos pela CalangoGPT
-//   ai.execute_actions        administrador, capitania, gerente, líder,
-//                             membro, piloto (quem já escreve nos módulos;
-//                             trainee/conselheiro/orientador só consultam)
-//   ai.use_external_search    administrador, capitania, gerente, líder
+//   ai.execute_actions        capitania, vice, gerente, líder, membro
+//                             (quem já escreve nos módulos; trainee e
+//                             orientador só consultam)
+//   ai.use_external_search    capitania, vice, gerente, líder
 //                             (e ainda exige configuração ligada no servidor)
-//   ai.manage_knowledge       administrador, capitania, gerente, líder
+//   ai.manage_knowledge       capitania, vice, gerente, líder
 //                             (indexação/base; artigo comum segue knowledge.manage)
-//   ai.approve_memories       administrador, capitania, gerente, líder
-//                             (institucional: só capitania/administrador,
-//                             regra em lib/cali.ts)
-//   ai.view_usage             administrador, capitania, gerente
-//   ai.manage_models          administrador, capitania
-//   ai.manage_settings        administrador, capitania
+//   ai.approve_memories       capitania, vice, gerente, líder
+//                             (institucional: só Capitania, regra no
+//                             guard_ai_memory da 0033 e em lib/cali-guard.ts)
+//   ai.view_usage             capitania, vice, gerente (vice só leitura
+//                             de modelo/limites/custo, sem gerenciar)
+//   ai.manage_models          capitania
+//   ai.manage_settings        capitania
 // Especialidade (Financeiro, Engenharia…) NUNCA amplia acesso: ela só
 // escolhe instruções/ferramentas; quem decide é a permissão de quem pergunta.
 const AI_ALL: Permission[] = [
@@ -63,7 +91,8 @@ const ALL: Permission[] = [
   'inventory.manage', 'inventory.adjust', 'tools.view', 'tools.manage',
   'purchases.view', 'purchases.request', 'purchases.approve', 'finance.view',
   'finance.manage', 'sponsors.view', 'sponsors.manage', 'members.view',
-  'members.manage', 'members.view_directory', 'members.view_access_logs',
+  'members.manage', 'members.approve', 'members.view_directory',
+  'members.view_access_logs',
   ...SENSITIVE_MEMBER_PERMISSIONS,
   'drivers.view', 'drivers.manage', 'recruitment.view',
   'recruitment.manage', 'competitions.view', 'competitions.manage',
@@ -79,23 +108,44 @@ const BASE_VIEW: Permission[] = [
   'ai.use', 'ai.use_internal_tools',
 ];
 
+// O que a Vice-capitania NÃO tem em relação à Capitania: exportar dado
+// sensível, editar saúde/emergência de terceiros, gerenciar modelo e
+// limites do CalangoGPT (só leitura via ai.view_usage) e — fora da
+// matriz, na governança da 0034 — conceder Capitania, Vice-capitania e
+// Orientador e aprovar memória institucional. admin.access nenhuma das
+// duas tem por cargo: é do selo técnico.
+const VICE_EXCLUSIONS: Permission[] = [
+  'members.export_sensitive_data',
+  'members.edit_health_data', 'members.edit_emergency_contacts',
+  'ai.manage_models', 'ai.manage_settings',
+];
+
 export const ROLE_PERMISSIONS: Record<RoleSlug, Permission[]> = {
-  // Sem as permissões sensíveis de membros: ver o comentário no topo.
-  administrador: ALL.filter((p) => !SENSITIVE_MEMBER_PERMISSIONS.includes(p)),
-  // Guardiã designada dos dados sensíveis; só não tem admin.access.
-  capitania: ALL.filter((p) => p !== 'admin.access'),
+  // Guardiã designada dos dados sensíveis; só não tem admin.access
+  // (selo técnico, escolha separada e registrada).
+  capitania: ALL.filter((p) => p !== 'admin.access' && p !== 'settings.manage'),
+  // Capitania no dia a dia, menos as exclusivas acima.
+  'vice-capitania': ALL.filter(
+    (p) => p !== 'admin.access' && p !== 'settings.manage'
+      && !VICE_EXCLUSIONS.includes(p)),
+  // Autoridade do próprio subsistema (cerca de escrita na H3). Sem
+  // members.approve/manage e sem financeiro global; aprova compra do
+  // fluxo (purchases.approve) e vê documentos/contato do time dele.
   gerente: [
     ...BASE_VIEW, 'announcements.manage', 'calendar.manage', 'prototypes.manage',
     'subsystems.manage', 'projects.manage', 'tasks.manage', 'engineering.manage',
     'quality.manage', 'workshop.manage', 'inventory.move', 'inventory.manage',
     'inventory.adjust', 'tools.manage', 'purchases.view', 'purchases.request',
-    'purchases.approve', 'finance.view', 'finance.manage', 'sponsors.view',
-    'sponsors.manage', 'members.manage', 'members.view_personal_data',
+    'purchases.approve', 'sponsors.view',
+    'sponsors.manage', 'members.view_personal_data',
     'members.edit_personal_data', 'recruitment.view', 'recruitment.manage',
     'competitions.manage', 'knowledge.manage', 'reports.view',
     'ai.execute_actions', 'ai.use_external_search', 'ai.manage_knowledge',
     'ai.approve_memories', 'ai.view_usage',
   ],
+  // Segundo do subsistema: move tarefa e estoque, pede compra, sem
+  // aprovar compra/dinheiro/cargo (sem purchases.approve, finance.*,
+  // members.manage/approve).
   lider_subsistema: [
     ...BASE_VIEW, 'announcements.manage', 'calendar.manage', 'projects.manage',
     'tasks.manage', 'engineering.manage', 'quality.manage', 'workshop.manage',
@@ -104,18 +154,25 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, Permission[]> = {
     'reports.view', 'ai.execute_actions', 'ai.use_external_search',
     'ai.manage_knowledge', 'ai.approve_memories',
   ],
+  // Executa como antes da hierarquia, sem ampliação.
   membro: [
     ...BASE_VIEW, 'tasks.manage', 'inventory.move', 'purchases.request', 'knowledge.manage',
     'ai.execute_actions',
   ],
-  piloto: [...BASE_VIEW, 'tasks.manage', 'drivers.view', 'ai.execute_actions'],
+  // Consulta e orientação: saúde/emergência e lista de pilotos em
+  // consulta, publica comunicado/calendário, relatórios e financeiro em
+  // leitura, sem escrita operacional (sem tasks/inventory/purchases
+  // request/knowledge manage/ai execute).
   orientador: [
     ...BASE_VIEW, 'announcements.manage', 'calendar.manage', 'reports.view',
     'finance.view', 'sponsors.view', 'purchases.view', 'recruitment.view',
+    'drivers.view',
     // Consulta designada de saúde/emergência (sem edição de terceiros).
     'members.view_health_data', 'members.view_emergency_contacts',
   ],
-  conselheiro: [...BASE_VIEW, 'reports.view'],
+  // Aprende: leitura do andamento, base de conhecimento e RIC (a RLS de
+  // ideas é por membro ativo). Sem escrita operacional, sem mover
+  // tarefa, sem financeiro e sem dado sensível de terceiros.
   trainee: [
     'dashboard.view', 'announcements.view', 'calendar.view', 'prototypes.view',
     'subsystems.view', 'projects.view', 'members.view', 'members.view_directory',
@@ -129,6 +186,15 @@ export function memberPermissions(member: Member | null): Set<Permission> {
   if (!member || member.status !== 'ativo') return set;
   for (const role of member.roles) {
     for (const p of ROLE_PERMISSIONS[role] ?? []) set.add(p);
+  }
+  // Selo técnico: única fonte de admin.access, espelho do has_permission
+  // do banco. Trainee nunca sustenta o selo (ele cai na concessão do
+  // cargo trainee e no arquivamento, migration 0034); a checagem aqui é
+  // rede de segurança para dado local/demo desatualizado.
+  if ((member.is_system_admin || member.isSystemAdmin)
+    && !member.roles.includes('trainee')) {
+    set.add('admin.access');
+    set.add('settings.manage');
   }
   return set;
 }

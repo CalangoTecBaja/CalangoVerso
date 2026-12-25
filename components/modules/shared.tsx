@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { mapHref } from '@/lib/graph';
 import { recordDisplayName } from '@/lib/escritas-seguras';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { seasonLabel, sortSeasons, suggestedSeasonYears, validateNewSeason } from '@/lib/seasons';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
@@ -528,8 +528,8 @@ export function SimpleCrud({
 }
 
 /** Seletor de temporada extenso: todas as cadastradas, mais recentes
- *  primeiro, e criação na hora para quem tem admin.access (a permissão
- *  que a RLS de seasons exige). Sem permissão, declara o caminho em
+ *  primeiro, e criação na hora para comando (members.approve) ou selo
+ *  técnico (admin.access). Sem permissão, declara o caminho em
  *  vez de botão morto. Sugestão de ano só pré-preenche nome e ano. */
 export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
   value: string;
@@ -541,7 +541,8 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
   const [name, setName] = useState('');
   const [year, setYear] = useState('');
   const [saving, setSaving] = useState(false);
-  const canCreate = can(currentUser, 'admin.access');
+  const canCreate = can(currentUser, 'members.approve')
+    || can(currentUser, 'admin.access');
   const seasons = sortSeasons(data.seasons);
   const suggestions = suggestedSeasonYears(data.seasons);
 
@@ -580,7 +581,7 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
       </select>
       {!canCreate && (
         <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Falta uma temporada? Quem tem administração cria em
+          Falta uma temporada? Capitania e Vice-capitania criam em
           Administração, bloco Temporadas.
         </p>
       )}

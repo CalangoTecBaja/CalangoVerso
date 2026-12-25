@@ -11,7 +11,7 @@ import { collectionsForHub } from '@/lib/lazy-collections';
 import {
   partitionOverflowTabs, resolveHubTab, tabHref, type Hub, type HubTab,
 } from '@/lib/nav';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { NAV_ICONS } from './nav-icons';
 import { EmptyState, RestrictedNotice } from './ui';

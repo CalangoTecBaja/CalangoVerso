@@ -137,7 +137,8 @@ check('textos novos sem travessão', () => {
 const tmp = mkdtempSync(join(tmpdir(), 'ficha-entrada-test-'));
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'nav', 'birthdays',
-  'dashboard', 'permissions', 'mascote-prefs', 'contexto-tela', 'mascote',
+  'permissions', 'hierarquia', 'dashboard', 'mascote-prefs',
+  'contexto-tela', 'mascote',
 ];
 async function loadTs(name) {
   let source = readFileSync(join(root, 'lib', `${name}.ts`), 'utf8');

@@ -261,8 +261,8 @@ const hasFor = (...roles) => {
   return (p) => set.has(p);
 };
 
-check('9 cargos: entrada de cada hub visível resolve "ok" e cai em aba permitida', () => {
-  assert.equal(ROLES.length, 9);
+check('7 cargos: entrada de cada hub visível resolve "ok" e cai em aba permitida', () => {
+  assert.equal(ROLES.length, 7);
   for (const role of ROLES) {
     const has = hasFor(role);
     for (const hub of nav.visibleHubs(has)) {
@@ -295,14 +295,16 @@ check('busca global (parte pura): searchableTabs só oferece aba permitida, href
   }
 });
 
-check('matriz: sensível de membros fora do administrador; admin.access só dele', () => {
-  const admin = hasFor('administrador');
+check('matriz: selo não abre sensível; admin.access em nenhum cargo', () => {
+  const selo = perms.memberPermissions(
+    { status: 'ativo', roles: ['membro'], is_system_admin: true });
+  const admin = (perm) => selo.has(perm);
   for (const p of ['members.view_health_data', 'members.view_personal_data',
     'members.view_emergency_contacts', 'members.export_sensitive_data']) {
     assert.equal(admin(p), false, p);
   }
   assert.equal(admin('admin.access'), true);
-  for (const role of ROLES.filter((r) => r !== 'administrador')) {
+  for (const role of ROLES) {
     assert.equal(hasFor(role)('admin.access'), false, role);
   }
   assert.equal(hasFor('capitania')('members.view_health_data'), true);
@@ -310,8 +312,8 @@ check('matriz: sensível de membros fora do administrador; admin.access só dele
   assert.equal(hasFor('orientador')('members.edit_health_data'), false);
 });
 
-check('matriz: trainee/conselheiro/orientador não executam ação pela CalangoGPT', () => {
-  for (const role of ['trainee', 'conselheiro', 'orientador']) {
+check('matriz: trainee/orientador não executam ação pela CalangoGPT', () => {
+  for (const role of ['trainee', 'orientador']) {
     assert.equal(hasFor(role)('ai.use'), true, role);
     assert.equal(hasFor(role)('ai.execute_actions'), false, role);
   }
@@ -320,7 +322,7 @@ check('matriz: trainee/conselheiro/orientador não executam ação pela CalangoG
 
 check('membro inativo/nulo/cargo desconhecido: nenhuma permissão', () => {
   assert.equal(perms.memberPermissions(null).size, 0);
-  assert.equal(perms.memberPermissions({ status: 'pendente', roles: ['administrador'] }).size, 0);
+  assert.equal(perms.memberPermissions({ status: 'pendente', roles: ['capitania'], is_system_admin: true }).size, 0);
   assert.equal(perms.memberPermissions({ status: 'ativo', roles: ['cargo-x'] }).size, 0);
   assert.equal(perms.can(null, 'dashboard.view'), false);
   // Sem permissão nenhuma, só Configurações (aba sem permission) aparece.

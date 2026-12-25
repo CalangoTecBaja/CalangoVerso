@@ -1808,7 +1808,7 @@ export function validateMemoryProposal(
  *  individual/conversa. Pendente individual é visível para aprovadores
  *  até a decisão; aprovada, volta a ser só do dono e entra nas
  *  respostas locais do servidor e no contexto do provedor.
- *  Institucional exige ainda Capitania ou Administrador. */
+ *  Institucional exige ainda a Capitania (H1+H2: Vice e selo não). */
 export function canApproveMemory(
   actor: CaliActor,
   memory: Pick<AiMemory, 'scope' | 'owner_id' | 'proposed_by'>
@@ -1821,8 +1821,7 @@ export function canApproveMemory(
   if (proposer === me) return false;
   if (!actor.has('ai.approve_memories')) return false;
   if (memory.scope === 'institucional') {
-    return Boolean(actor.member?.roles.some(
-      (r) => r === 'capitania' || r === 'administrador'));
+    return Boolean(actor.member?.roles.includes('capitania'));
   }
   return true;
 }

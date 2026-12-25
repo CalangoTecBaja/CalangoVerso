@@ -149,7 +149,10 @@ export const HUBS: Hub[] = [
     slug: 'equipe', href: '/equipe', label: 'Equipe', icon: 'Users', group: 'Gestão', defaultTab: 'membros',
     tabs: [
       { slug: 'membros', label: 'Membros', icon: 'Users', status: 'completo', permission: 'members.view_directory', legacyHref: '/membros', description: 'Diretório, cargos e organograma.' },
-      { slug: 'pilotos', label: 'Pilotos', icon: 'Flag', status: 'completo', permission: 'drivers.view', legacyHref: '/pilotos', description: 'Habilitação, aptidão e treinos (acesso restrito).' },
+      // Lista completa só Capitania, Vice-capitania e Orientador
+      // (drivers.view); quem tem a função Piloto abre a própria ficha
+      // (drivers.own, lib/hierarquia.ts). Piloto é função, não cargo.
+      { slug: 'pilotos', label: 'Pilotos', icon: 'Flag', status: 'completo', permission: ['drivers.view', 'drivers.own' as Permission], legacyHref: '/pilotos', description: 'Habilitação, aptidão e treinos. Lista completa restrita ao comando e ao Orientador; piloto vê a própria ficha.' },
       { slug: 'processos-seletivos', label: 'Seletivos', icon: 'UserPlus', status: 'completo', permission: 'recruitment.view', legacyHref: '/processos-seletivos', description: 'Candidatos por etapa.' },
     ],
   },
@@ -164,11 +167,15 @@ export const HUBS: Hub[] = [
     tabs: [
       { slug: 'relatorios', label: 'Relatórios', icon: 'BarChart3', status: 'completo', permission: 'reports.view', legacyHref: '/relatorios', description: 'Resumos dos registros, com exportação.' },
       { slug: 'configuracoes', label: 'Configurações', icon: 'Settings', status: 'completo', legacyHref: '/configuracoes', description: 'Perfil, senha, tema e preferências.' },
-      { slug: 'administracao', label: 'Administração', icon: 'ShieldCheck', status: 'completo', permission: 'admin.access', description: 'Aprovações, cargos, convites e auditoria.' },
+      // Aprovação e cargos são do comando (members.approve: Capitania e
+      // Vice-capitania); status, configuração e logs são do selo técnico
+      // (admin.access). A aba abre para os dois, com seções separadas.
+      { slug: 'administracao', label: 'Administração', icon: 'ShieldCheck', status: 'completo', permission: ['members.approve' as Permission, 'admin.access'], description: 'Aprovações e cargos do comando; selo técnico, núcleos e auditoria.' },
       // P1 (seções 9–11): os selos COMPLETO/PARCIAL saíram das abas e dos
       // títulos cotidianos; o estado de cada funcionalidade vive aqui,
       // derivado de `status` desta fonte + modo demo/Supabase + status do
-      // CalangoGPT. Só admin.access: é área administrativa, não vitrine.
+      // CalangoGPT. Só o selo técnico (admin.access): status da
+      // plataforma é manutenção do sistema, não comando da equipe.
       { slug: 'status', label: 'Status', icon: 'Activity', status: 'completo', permission: 'admin.access', description: 'Ambiente, esquema, serviços e decisões pendentes.' },
       // R1: a aba "Em breve" saiu — as 3 prévias superadas (Telemetria,
       // Radar de conformidade, Passaporte do bajeiro) foram removidas e

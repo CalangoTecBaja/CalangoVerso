@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 31 arquivos: 0001–0032, **sem 0022** (número
+Editor do Supabase. São 33 arquivos: 0001–0034, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -38,6 +38,8 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0030 | `0030_integracao_travas.sql` | Travas da integração operacional, estoque e tarefas: compra e financeiro ligados sem CRUD genérico, máquina de estados da compra avulsa, recebimento e reserva com item/unidade da necessidade, `delete_task`, `op_cancel_purchase`, `inventory_move` sem reserva e com idempotência opcional, conclusão de tarefa com necessidade pendente recusada, item nasce com saldo zero |
 | 0031 | `0031_ficha_completude_essencial.sql` | Completude da ficha só do essencial (telefone, emergência, cargo, subsistema, ingresso); view do diretório sem pressionar CPF/RG/saúde |
 | 0032 | `0032_ficha_obrigatoria.sql` | Ficha obrigatória: `identity_model` (novo/antigo, nullable) em dados pessoais; completude com 8 itens (essencial + curso dos 8 do CIMATEC + documentos + saúde respondida) só com booleanos agregados e categorias genéricas, sem valor sensível |
+| 0033 | `0033_hierarquia_matriz_transicao.sql` | Hierarquia H1+H2 (matriz e transição): Vice-capitania nasce, Líder (rótulo), selo técnico `system_admins` como única fonte de `admin.access`/`settings.manage`, função Piloto `profiles.is_pilot`, núcleos de Gestão (`gestao_nucleos`/`nucleo_members`, 6 semeados), `members.approve` só Capitania/Vice, matriz reescrita (63 permissões × 7 cargos), transição de administrador/piloto/conselheiro sem ninguém perder acesso e remoção dos três cargos antigos |
+| 0034 | `0034_hierarquia_governanca.sql` | Governança H1+H2: quem concede cada cargo (Capitania concede Capitania/Vice/Orientador; Vice até Gerente; Gerente só Líder do próprio subsistema), últimos protegidos (Capitania, Vice ocupada, aprovador/gestor, selo, gerente de subsistema, líder de núcleo), selo caindo ao virar trainee/arquivar, aprovação/recusa com `members.approve` e RPCs auditadas de selo, função Piloto e vínculo/liderança de núcleo |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -57,7 +59,11 @@ baseline aplicada com sucesso em 24/12/2026). Acompanha:
 - `supabase/baseline/remover-demo.sql` — prévia + remoção do seed `[DEMO]`.
 
 Ao criar migration nova, regenere/atualize a baseline e rode as duas
-auditorias antes de declarar equivalência.
+auditorias antes de declarar equivalência. As 0033/0034 já estão
+anexadas à baseline; em banco existente, rode só as duas, nesta ordem,
+antes do deploy do código da hierarquia. `SCHEMA_MIGRATION` em
+`lib/platform-status.ts` continua `0032` até Marcelo aplicar as duas
+em produção e confirmar.
 
 ## Regra de ordem SQL × deploy
 

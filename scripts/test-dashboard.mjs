@@ -21,7 +21,9 @@ async function loadTs(relPath, outName) {
     .replaceAll("from './schedule'", "from './schedule.mjs'")
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './preferences'", "from './preferences.mjs'")
-    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'")
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replaceAll("from './permissions'", "from './permissions.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -35,6 +37,7 @@ await loadTs('lib/preferences.ts', 'preferences.mjs');
 await loadTs('lib/schedule.ts', 'schedule.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
+const hier = await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
 const dash = await loadTs('lib/dashboard.ts', 'dashboard.mjs');
 const demo = await loadTs('lib/demo-data.ts', 'demo-data.mjs');
 
@@ -76,12 +79,13 @@ const emptyData = (over = {}) => ({
   ai_settings: [], ...over,
 });
 const hasFor = (...roles) => {
-  const set = perms.memberPermissions(member({ roles }));
+  const set = hier.effectiveMemberPermissions(member({ roles }));
   return (p) => set.has(p);
 };
-const inputFor = (data, user, over = {}) => ({
-  data, user, has: hasFor(...user.roles), now, ...over,
-});
+const inputFor = (data, user, over = {}) => {
+  const set = hier.effectiveMemberPermissions(user);
+  return { data, user, has: (p) => set.has(p), now, ...over };
+};
 
 // --- Presets por cargo ------------------------------------------------------
 check('preset por cargo: ordem inicial de cada papel', () => {
@@ -92,24 +96,24 @@ check('preset por cargo: ordem inicial de cada papel', () => {
   assert.equal(dash.presetForRoles(['lider_subsistema']).key, 'lider_subsistema');
   assert.equal(dash.presetForRoles(['membro']).key, 'membro');
   assert.equal(dash.presetForRoles(['orientador']).order[0], 'marco');
-  assert.equal(dash.presetForRoles(['conselheiro']).key, 'conselheiro');
+  assert.equal(dash.presetForRoles(['vice-capitania']).key, 'vice-capitania');
   assert.equal(dash.presetForRoles(['trainee']).key, 'trainee');
   assert.equal(dash.presetForRoles([]).key, 'membro');
 });
 
 check('cargos acumulados: maior responsabilidade institucional vence', () => {
-  assert.equal(dash.presetForRoles(['administrador', 'capitania']).key, 'capitania');
+  assert.equal(dash.presetForRoles(['capitania']).key, 'capitania');
+  assert.equal(dash.presetForRoles(['vice-capitania', 'gerente']).key, 'vice-capitania');
   assert.equal(dash.presetForRoles(['membro', 'lider_subsistema']).key, 'lider_subsistema');
-  assert.equal(dash.presetForRoles(['piloto', 'membro']).key, 'piloto');
 });
 
 // --- Disponibilidade: widget nunca concede acesso ---------------------------
 check('financeiro só com finance.view, em qualquer preset', () => {
-  for (const roles of [['membro'], ['trainee'], ['lider_subsistema'], ['conselheiro'], ['piloto']]) {
+  for (const roles of [['membro'], ['trainee'], ['lider_subsistema'], ['gerente']]) {
     const available = dash.availableWidgets(hasFor(...roles), dash.presetForRoles(roles));
     assert.ok(!available.includes('financeiro'), roles.join(','));
   }
-  for (const roles of [['capitania'], ['gerente'], ['orientador'], ['administrador']]) {
+  for (const roles of [['capitania'], ['vice-capitania'], ['orientador']]) {
     const available = dash.availableWidgets(hasFor(...roles), dash.presetForRoles(roles));
     assert.ok(available.includes('financeiro'), roles.join(','));
   }
@@ -352,16 +356,24 @@ check('radar da capitania: subsistemas, gargalos, estoque, aprovações, marcos 
   assert.equal(sections.aprovacoes.items.length, 2);
   assert.ok(sections.administrativas.items.some((i) => i.id === 'solicitacoes-dados'));
   assert.ok(sections.administrativas.items.some((i) => i.id === 'candidatos-triagem'));
-  // Capitania não tem admin.access: fila de cadastros não entra no radar dela.
-  assert.ok(!sections.administrativas.items.some((i) => i.id === 'cadastros-pendentes'));
+  // Fila de cadastros é do comando (members.approve): entra no radar
+  // da Capitania quando a contagem é informada.
   assert.deepEqual(sections['marcos-seguintes'].items.map((i) => i.id), ['marco2']);
 });
 
-check('radar do administrador inclui cadastros pendentes; líder vê gargalo só do seu subsistema', () => {
-  const admin = member({ roles: ['administrador'] });
-  const adminRadar = dash.radar(inputFor(radarData(), admin, { pendingRegistrationsCount: 3 }));
-  const adminSection = adminRadar.sections.find((s) => s.id === 'administrativas');
-  assert.ok(adminSection.items.some((i) => i.id === 'cadastros-pendentes' && /3 cadastro/.test(i.title)));
+check('radar do comando inclui cadastros pendentes; selo sozinho não; líder vê gargalo só do seu subsistema', () => {
+  for (const roles of [['capitania'], ['vice-capitania']]) {
+    const radar = dash.radar(inputFor(radarData(), member({ roles }),
+      { pendingRegistrationsCount: 3 }));
+    const section = radar.sections.find((s) => s.id === 'administrativas');
+    assert.ok(section.items.some((i) => i.id === 'cadastros-pendentes'
+      && /3 cadastro/.test(i.title)), roles.join(','));
+  }
+  const selo = member({ roles: ['membro'], is_system_admin: true });
+  const seloRadar = dash.radar(inputFor(radarData(), selo,
+    { pendingRegistrationsCount: 3 }));
+  assert.ok(!seloRadar.sections.some((s) => s.items
+    .some((i) => i.id === 'cadastros-pendentes')));
 
   const lider = member({ roles: ['lider_subsistema', 'membro'] });
   const liderRadar = dash.radar(inputFor(radarData(), lider));

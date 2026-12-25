@@ -3,7 +3,7 @@
 // Perfil individual do membro (/equipe/membros/[id]).
 // Abas por categoria com permissão granular: Dados pessoais, Saúde e
 // Emergência só para a própria pessoa ou quem tem a permissão da categoria
-// (administrador geral não acessa saúde). CPF/RG mascarados por padrão;
+// (selo técnico de Administrador não acessa saúde). CPF/RG mascarados;
 // revelar exige finalidade e grava log de auditoria (sem o valor).
 
 import {
@@ -21,7 +21,10 @@ import {
   isValidPhoneBR, maskCpf, maskRg, normalizePhoneBR, phoneInputMask,
   primaryRole,
 } from '@/lib/members';
-import { can, memberPermissions } from '@/lib/permissions';
+import {
+  canHierarquia as can, effectiveMemberPermissions as memberPermissions,
+  isPilot, isSystemAdmin, memberRoleSummary, nucleosOfMember,
+} from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import {
   ROLE_LABELS, type Member, type MemberEmergencyContact,
@@ -30,6 +33,9 @@ import {
   btnGhost, btnPrimary, cardCls, Field, inputCls, Modal,
   RestrictedNotice,
 } from '../ui';
+import {
+  HierarchyNoticeBanner, MemberIdentityPills, PilotFunctionControl,
+} from './hierarquia-panels';
 import {
   CarteirinhaModal, DataRequestsPanel, EmergencyModal, ExportMembersModal,
   MemberAvatar, MemberFormModal, PrivacyPolicyPanel, useMemberDerived,
@@ -145,6 +151,7 @@ export function MembroPerfilModule({ id, voltar }: {
   const {
     data, currentUser, addRecord, updateRecord, removeRecord,
     logSensitiveAccess, loadSensitiveCollections, toast,
+    gestaoNucleos, nucleoMembers, systemAdminIds,
   } = useHub();
   const derived = useMemberDerived();
   const names = useNames();
@@ -168,6 +175,10 @@ export function MembroPerfilModule({ id, voltar }: {
   const member = data.members.find((m) => m.id === id) ?? null;
   const isSelf = currentUser?.id === id;
   const canManage = can(currentUser, 'members.manage');
+  const gerenteDoSubsistema = Boolean(member && !isSelf
+    && currentUser?.roles.includes('gerente')
+    && member.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
+  const canEditFicha = canManage || isSelf || gerenteDoSubsistema;
   const perms = memberPermissions(currentUser);
   const canView = (category: 'dados_pessoais' | 'saude' | 'emergencia') =>
     canAccessCategory(perms, category, isSelf, 'view');
@@ -476,6 +487,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 {primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Sem cargo'}
               </span>
               {isLeadership(member) && <Pill tone="yellow">liderança</Pill>}
+              <MemberIdentityPills member={member} />
               <Pill tone={member.status === 'ativo' ? 'green' : member.status === 'pendente' ? 'yellow' : 'neutral'}>
                 {SITUATION_LABELS[member.status]}
               </Pill>
@@ -499,11 +511,18 @@ export function MembroPerfilModule({ id, voltar }: {
                 <SubsystemChip key={sid} subsystemId={sid} />
               ))}
               {member.subsystem_ids.length === 0 && <Pill>Sem subsistema</Pill>}
+              {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).map((row) => (
+                <Pill key={row.nucleo.id}>
+                  {row.nucleo.name}
+                  {row.isPrimary ? ' · principal' : ''}
+                  {row.isLeader ? ' · liderança' : ''}
+                </Pill>
+              ))}
             </div>
           </div>
         </div>
         <div className="flex flex-wrap gap-2 border-t border-neutral-800 px-4 py-3 sm:px-6">
-          {(canManage || isSelf) && (
+          {canEditFicha && (
             <button type="button" className={btnPrimary}
               onClick={() => openEditing()}>
               <Pencil size={15} /> {isSelf && !canManage ? 'Meu cadastro' : 'Editar'}
@@ -591,8 +610,22 @@ export function MembroPerfilModule({ id, voltar }: {
           ]} />
           <div className="grid gap-4 lg:grid-cols-2">
             <SectionBlock title="Na equipe">
+              <HierarchyNoticeBanner />
               <dl>
                 {infoRow('Cargos', member.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'Sem cargo')}
+                {infoRow('Função Piloto', isPilot(member)
+                  ? 'Sim, somada ao cargo'
+                  : 'Não')}
+                {infoRow('Selo técnico', systemAdminIds.includes(member.id)
+                  || isSystemAdmin(member)
+                  ? 'Administrador, sem comando nem dado sensível'
+                  : 'Sem selo')}
+                {infoRow('Núcleos de Gestão',
+                  nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).length
+                    ? nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
+                      .map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`)
+                      .join(', ')
+                    : 'Nenhum vínculo')}
                 {infoRow('Subsistema principal',
                   primary ? names.subsystem(primary) : 'Sem subsistema')}
                 {infoRow('Subsistemas',
@@ -604,6 +637,22 @@ export function MembroPerfilModule({ id, voltar }: {
                 {infoRow('Curso', member.course?.trim() || 'Não informado (obrigatório)')}
                 {infoRow('Competências', (member.skills ?? []).join(', ') || 'Não informadas')}
               </dl>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <PilotFunctionControl member={member} />
+                {isPilot(member) && (
+                  <Link
+                    href="/equipe?aba=pilotos"
+                    className="text-sm font-bold text-yellow-800 hover:underline dark:text-calango"
+                  >
+                    Abrir ficha de piloto
+                  </Link>
+                )}
+              </div>
+              <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Cargo, função e selo são separados: {memberRoleSummary(member) || 'sem cargo'}.
+                Selo de Administrador só muda em Administração, por outro
+                administrador.
+              </p>
             </SectionBlock>
             <SectionBlock title="Projetos e tarefas">
               {projects.length === 0 && memberTasks.length === 0 ? (
@@ -848,7 +897,8 @@ export function MembroPerfilModule({ id, voltar }: {
                 ? 'tarefa concluída' : 'tarefas concluídas'}
             </p>
             <p>
-              {driverRecord && (can(currentUser, 'drivers.view') || isSelf)
+              {driverRecord && (can(currentUser, 'drivers.view')
+                || (isSelf && isPilot(member)))
                 ? <><strong>{driverRecord.training_hours}h</strong> de treino de pilotagem</>
                 : 'Sem treino de pilotagem registrado'}
             </p>

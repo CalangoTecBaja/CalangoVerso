@@ -12,7 +12,7 @@ import { resolveLegacyHref } from '@/lib/nav';
 
 // Hub Administração (R1): Relatórios, Configurações e Administração como
 // abas com permissão por aba — /administracao?aba=<slug>. A base sem
-// ?aba= abre Administração para quem tem admin.access (rota antiga) e cai
+// ?aba= abre Administração para o comando ou o selo técnico e cai
 // na primeira aba permitida para os demais. A aba Em breve saiu na R1
 // (prévias superadas removidas); link antigo ?aba=em-breve&modulo=<slug>
 // cai no destino sensato da prévia, sem 404.

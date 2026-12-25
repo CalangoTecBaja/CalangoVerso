@@ -39,7 +39,11 @@ const hasFor = (...roles) => {
   const set = perms.memberPermissions({ status: 'ativo', roles });
   return (p) => set.has(p);
 };
-const admin = hasFor('administrador');
+const admin = (() => {
+  const set = perms.memberPermissions(
+    { status: 'ativo', roles: ['capitania'], is_system_admin: true });
+  return (perm) => set.has(perm);
+})();
 const onlyProjects = (p) => p === 'projects.view';
 
 const now = new Date('2026-12-24T12:00:00Z').getTime();

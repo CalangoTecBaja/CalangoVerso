@@ -17,8 +17,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'mascote-test-'));
 
 const MODULES = [
-  'types', 'preferences', 'schedule', 'ric', 'format', 'nav', 'birthdays',
-  'dashboard', 'permissions', 'mascote-prefs', 'contexto-tela', 'mascote',
+  'types', 'preferences', 'schedule', 'ric', 'format', 'permissions',
+  'hierarquia', 'nav', 'birthdays',
+  'dashboard', 'mascote-prefs', 'contexto-tela', 'mascote',
 ];
 
 async function loadTs(name) {
@@ -39,7 +40,7 @@ for (const name of MODULES.slice(0, -3)) {
   loadedModules[name] = await loadTs(name);
 }
 const preferences = loadedModules.preferences;
-const perms = await loadTs('permissions');
+const perms = loadedModules.permissions;
 const prefsLib = await loadTs('mascote-prefs');
 const contexto = await loadTs('contexto-tela');
 const mascote = await loadTs('mascote');
@@ -163,7 +164,7 @@ check('frequência filtra dicas; selo só acionável; desligado esvazia', () => 
 });
 
 check('dashboard: dicas reais, importantes primeiro, total real', () => {
-  const user = member({ roles: ['administrador'] });
+  const user = member({ roles: ['capitania'] });
   const result = tipsFor(richData, user, '/inicio', {
     aba: 'dashboard', pendingRegistrationsCount: 2,
   });
@@ -213,7 +214,11 @@ check('permissão manda: trainee não vê estoque/financeiro/compras', () => {
 
 check('financeiro com permissão: só contagem, sem valor nem descrição', () => {
   const gerente = member({ roles: ['gerente'] });
-  const result = tipsFor(richData, gerente, '/financeiro',
+  assert.ok(!ids(tipsFor(richData, gerente, '/financeiro',
+    { aba: 'financeiro' })).includes('financeiro-previstos-vencidos'),
+    'gerente sem financeiro global não vê a dica');
+  const result = tipsFor(richData, member({ roles: ['vice-capitania'] }),
+    '/financeiro',
     { aba: 'financeiro' });
   const tip = result.tips.find((t) => t.id === 'financeiro-previstos-vencidos');
   assert.ok(tip);
@@ -225,12 +230,17 @@ check('financeiro com permissão: só contagem, sem valor nem descrição', () =
     JSON.stringify(aprovacao.tips), /90|estimated/);
 });
 
-check('cadastros pendentes só para admin.access', () => {
-  const capitania = member({ roles: ['capitania'] });
-  const result = tipsFor(richData, capitania, '/administracao',
+check('cadastros pendentes só para o comando (members.approve)', () => {
+  for (const roles of [['capitania'], ['vice-capitania']]) {
+    const result = tipsFor(richData, member({ roles }), '/administracao',
+      { aba: 'administracao', pendingRegistrationsCount: 3 });
+    assert.ok(ids(result).includes('cadastros-pendentes'), roles.join(','));
+  }
+  const selo = member({ roles: ['membro'], is_system_admin: true });
+  const result = tipsFor(richData, selo, '/administracao',
     { aba: 'administracao', pendingRegistrationsCount: 3 });
   assert.ok(!ids(result).includes('cadastros-pendentes'),
-    'capitania não tem admin.access: fila não aparece');
+    'selo técnico não vê a fila de aprovação');
 });
 
 check('coleção preguiçosa não carregada não gera dica nem vazio falso', () => {
@@ -253,7 +263,7 @@ check('coleção preguiçosa não carregada não gera dica nem vazio falso', () 
     { aba: 'ferramentas', loadedCollections: ['tools'] });
   assert.ok(ids(comCarga).includes('ferramentas-manutencao'));
 
-  const piloto = member({ roles: ['piloto'] });
+  const piloto = member({ roles: ['orientador'] });
   const pilotos = tipsFor(data, piloto, '/equipe',
     { aba: 'pilotos', loadedCollections: ['driver_records'] });
   const tip = pilotos.tips.find((t) => t.id === 'pilotos-habilitacao');
@@ -292,7 +302,7 @@ check('RIC: espera e velha derivadas da regra dos 30 dias', () => {
 });
 
 check('todas as telas mapeadas respondem sem erro e com total real', () => {
-  const admin = member({ roles: ['administrador', 'capitania'] });
+  const admin = member({ roles: ['capitania'], is_system_admin: true });
   const loaded = [
     'tools', 'sponsors', 'driver_records', 'recruitment_processes',
     'ai_memories', 'ai_drafts',
@@ -545,7 +555,7 @@ check('habilitação vencida fora do título de vencendo', () => {
       { id: 'd2', name: 'Piloto B', license_expires_at: iso(30), created_at: iso(-60) },
     ],
   });
-  const result = tipsFor(data, member({ roles: ['piloto'] }), '/equipe',
+  const result = tipsFor(data, member({ roles: ['capitania'] }), '/equipe',
     { aba: 'pilotos', loadedCollections: ['driver_records'] });
   const tip = result.tips.find((t) => t.id === 'pilotos-habilitacao');
   assert.ok(tip);

@@ -78,7 +78,9 @@
     "test:ficha-perfil": "node scripts/test-ficha-perfil.mjs",
     "test:ficha-entrada": "node scripts/test-ficha-entrada.mjs",
     "test:ficha-obrigatorios": "node scripts/test-ficha-obrigatorios.mjs",
-    "test:foto-perfil": "node scripts/test-foto-perfil.mjs"
+    "test:foto-perfil": "node scripts/test-foto-perfil.mjs",
+    "test:hierarquia": "node scripts/test-hierarquia.mjs",
+    "test:hierarquia-interface": "node scripts/test-hierarquia-interface.mjs"
   },
   "version": "0.1.0"
 }

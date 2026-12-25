@@ -110,7 +110,7 @@ export interface MascotInput {
   now?: number;
   /** Fila de cadastros sem perfil (modo Supabase) ou membros pendentes
    *  (demo), contada por quem chama — mesma convenção do dashboard.
-   *  Só entra em dica de quem tem admin.access. */
+   *  Só entra em dica de quem tem members.approve (comando). */
   pendingRegistrationsCount?: number;
   /** Coleções preguiçosas já carregadas (store.loadedCollections). */
   loadedCollections?: readonly Collection[];
@@ -316,7 +316,7 @@ function tipLowStock(ctx: Ctx): MascotTip | null {
 }
 
 function tipPendingRegistrations(ctx: Ctx): MascotTip | null {
-  if (!ctx.has('admin.access') || ctx.pendingCount <= 0) return null;
+  if (!ctx.has('members.approve' as Permission) || ctx.pendingCount <= 0) return null;
   return {
     id: 'cadastros-pendentes',
     actionable: true,
@@ -941,9 +941,30 @@ function tipDataRequests(ctx: Ctx): MascotTip | null {
 }
 
 function tipDrivers(ctx: Ctx): MascotTip | null {
-  // Só contagem de habilitação a vencer: nome, categoria e aptidão
-  // médica ficam na aba restrita de Pilotos.
-  if (!ctx.has('drivers.view') || !ctx.loaded.has('driver_records')) return null;
+  // Lista completa só Capitania, Vice-capitania e Orientador
+  // (drivers.view): contagem de habilitação a vencer, sem nome nem
+  // aptidão. Quem tem a função Piloto recebe só a dica da própria
+  // habilitação, da própria ficha.
+  if (!ctx.loaded.has('driver_records')) return null;
+  if (!ctx.has('drivers.view')) {
+    if (!ctx.user.is_pilot) return null;
+    const own = ctx.data.driver_records.find((d) => d.member_id === ctx.user.id);
+    const at = time(own?.license_expires_at);
+    if (!own || Number.isNaN(at) || at > ctx.now + 60 * DAY) return null;
+    const expired = at < ctx.now;
+    return {
+      id: 'pilotos-habilitacao',
+      actionable: true,
+      count: 1,
+      importance: expired ? 'importante' : 'normal',
+      title: expired
+        ? 'Sua habilitação de piloto está vencida'
+        : 'Sua habilitação de piloto vence em até 60 dias',
+      detail: 'Confira e atualize a sua ficha na aba Pilotos.',
+      href: '/equipe?aba=pilotos',
+      actionLabel: 'Abrir minha ficha de piloto',
+    };
+  }
   const expiring = ctx.data.driver_records.filter((d) => {
     const at = time(d.license_expires_at);
     return !Number.isNaN(at) && at <= ctx.now + 60 * DAY;

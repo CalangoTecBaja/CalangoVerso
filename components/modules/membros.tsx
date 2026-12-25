@@ -51,7 +51,12 @@ import {
   type OrgNode,
 } from '@/lib/members';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import { can, memberPermissions, ROLE_PERMISSIONS } from '@/lib/permissions';
+import {
+  canHierarquia as can, canManageNucleos,
+  effectiveMemberPermissions as memberPermissions, grantRefusalMessage,
+  isPilot, isSystemAdmin, memberRoleSummary, nucleosOfMember,
+} from '@/lib/hierarquia';
+import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import {
   PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_MAX_INPUT_LABEL,
   formatPhotoBytes, optimizeProfilePhoto,
@@ -67,6 +72,10 @@ import {
   btnGhost, btnPrimary, cardCls, Field, inputCls, labelCls, Modal,
   RestrictedNotice,
 } from '../ui';
+import {
+  HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel,
+  PilotFunctionControl,
+} from './hierarquia-panels';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SeasonSelect, SubsystemChip } from './shared';
 import { seasonLabel, sortSeasons } from '@/lib/seasons';
 
@@ -291,8 +300,9 @@ export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
           </dl>
           <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
             Dado sensível fica em categoria separada, com permissão própria,
-            mascaramento e auditoria sem gravar o valor, nem o administrador
-            geral acessa saúde por ser administrador. Para corrigir ou excluir
+            mascaramento e auditoria sem gravar o valor. O selo técnico de
+            Administrador não acessa saúde: sensível é do cargo designado.
+            Para corrigir ou excluir
             seus dados, abra seu perfil em Configurações: a solicitação é
             tratada com decisão registrada, nada é apagado automaticamente.
             {policy.updated_at && (
@@ -624,6 +634,7 @@ export function MembrosModule() {
   const {
     data, mode, loading, loadError, currentUser, updateRecord, addRecord,
     toast, pendingRegistrations, loadSensitiveCollections,
+    gestaoNucleos, nucleoMembers,
   } = useHub();
   // Sensíveis sob demanda (0018): a carga inicial traz só a própria
   // linha; a tela Equipe (formulário/importação/exportação/emergência)
@@ -637,6 +648,12 @@ export function MembrosModule() {
   const derived = useMemberDerived();
   const searchParams = useSearchParams();
   const canManage = can(currentUser, 'members.manage');
+  const canApprove = can(currentUser, 'members.approve');
+  // Gerente edita a ficha institucional do subsistema dele, sem
+  // aprovar cadastro nem conceder cargo além de Líder.
+  const canEditFicha = (m: Member) => canManage || currentUser?.id === m.id
+    || Boolean(currentUser?.roles.includes('gerente')
+      && m.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
   const canEmergency = can(currentUser, 'members.view_health_data')
     && can(currentUser, 'members.view_emergency_contacts');
 
@@ -695,7 +712,9 @@ export function MembrosModule() {
   const stats = useMemo(
     () => memberStats(data.members, data.subsystems), [data]);
   // Modo real: pendentes são cadastros sem perfil (fila da Administração).
-  const pendentesCount = mode === 'supabase' ? pendingRegistrations.length : stats.pendentes;
+  const pendentesCount = !canApprove
+    ? 0
+    : mode === 'supabase' ? pendingRegistrations.length : stats.pendentes;
   const canSeeCompleteness = (m: Member) => canManage || currentUser?.id === m.id;
   const filtered = useMemo(() => filterMembers(data.members, filters, {
     subsystems: data.subsystems,
@@ -709,7 +728,8 @@ export function MembrosModule() {
   const pageRows = sorted.slice((page - 1) * pageSize, page * pageSize);
   const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
   const org = useMemo(
-    () => buildOrgChart(data.members, data.subsystems), [data]);
+    () => buildOrgChart(data.members, data.subsystems, gestaoNucleos, nucleoMembers),
+    [data, gestaoNucleos, nucleoMembers]);
   const ownDetail = currentUser ? derived.detailOf(currentUser) : null;
   const profileHref = (m: Member) =>
     `/equipe/membros/${m.id}?voltar=${encodeURIComponent(queryString)}`;
@@ -842,7 +862,7 @@ export function MembrosModule() {
             className="block rounded-lg px-3 py-2 text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800">
             Ver perfil
           </Link>
-          {(canManage || currentUser?.id === m.id) && (
+          {canEditFicha(m) && (
             <button type="button" role="menuitem"
               className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
               onClick={() => { setFormMember(m); setOpenMenu(null); }}>
@@ -939,6 +959,8 @@ export function MembrosModule() {
         </p>
       )}
 
+      <HierarchyNoticeBanner />
+
       {/* Indicadores derivados dos registros; clique aplica o filtro
           correspondente do diretório (pendentes não filtra: no modo real
           são cadastros sem perfil, na fila da Administração). */}
@@ -965,11 +987,11 @@ export function MembrosModule() {
           label: 'Lideranças', value: stats.liderancas,
           onClick: () => setFilters({ ...filters, leadership: filters.leadership === 'liderancas' ? '' : 'liderancas' }),
         },
-        {
+        ...(canApprove ? [{
           label: 'Cadastros pendentes', value: pendentesCount,
           hint: pendentesCount ? 'Aguardando aprovação na Administração' : undefined,
-          tone: pendentesCount ? 'yellow' : 'neutral',
-        },
+          tone: pendentesCount ? 'yellow' as const : 'neutral' as const,
+        }] : []),
       ]} />
 
       {/* Autocadastro: campos pendentes da própria pessoa */}
@@ -1102,8 +1124,13 @@ export function MembrosModule() {
                       {m.subsystem_ids.length > 1 && (
                         <Pill>+{m.subsystem_ids.length - 1} {m.subsystem_ids.length - 1 === 1 ? 'subsistema' : 'subsistemas'}</Pill>
                       )}
-                      {m.roles.filter((r) => r !== primaryRole(m)).map((r) => (
-                        <Pill key={r} tone="yellow">{ROLE_LABELS[r]}</Pill>
+                      <MemberIdentityPills member={m} />
+                      {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).map((row) => (
+                        <Pill key={row.nucleo.id}>
+                          {row.nucleo.name}
+                          {row.isPrimary ? ' · principal' : ''}
+                          {row.isLeader ? ' · liderança' : ''}
+                        </Pill>
                       ))}
                     </div>
                     <p className="mt-2.5 text-xs text-neutral-600 dark:text-neutral-400">
@@ -1212,7 +1239,18 @@ export function MembrosModule() {
                             <MemberAvatar member={m} size={30} /> {displayName(m)}
                           </Link>
                         ),
-                        cargo: primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo',
+                        cargo: (
+                          <span className="block min-w-36">
+                            <MemberIdentityPills member={m} />
+                            {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).length > 0 && (
+                              <span className="mt-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                                {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)
+                                  .map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`)
+                                  .join(', ')}
+                              </span>
+                            )}
+                          </span>
+                        ),
                         subsistema: primary
                           ? <SubsystemChip subsystemId={primary} /> : 'Sem subsistema',
                         situacao: (
@@ -1311,6 +1349,12 @@ export function MembrosModule() {
 
       {/* LGPD: fila de solicitações (gestão), auditoria de exportações
           (permissão de logs) e política declarada (toda a equipe). */}
+      {canManageNucleos(currentUser, data.subsystems) && (
+        <div className="mt-6">
+          <NucleosGestaoPanel />
+        </div>
+      )}
+
       <div className="mt-6 grid gap-4">
         {canManage && <DataRequestsPanel />}
         <ExportAuditPanel />
@@ -1577,11 +1621,20 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const {
     data, mode, currentUser, addRecord, updateRecord, removeRecord,
     assignRoles, loadSensitiveCollections, toast,
+    gestaoNucleos, nucleoMembers, systemAdminIds,
   } = useHub();
   const derived = useMemberDerived();
   const isSelf = member !== null && currentUser?.id === member.id;
   const canManage = can(currentUser, 'members.manage');
-  const canEditInstitutional = isSelf || canManage || member === null;
+  // Gerente do subsistema da pessoa abre a etapa Equipe só para
+  // conceder ou remover Líder; subsistema, situação e ingresso seguem
+  // travados para ele.
+  const gerenteDoSubsistema = Boolean(member && !isSelf
+    && currentUser?.roles.includes('gerente')
+    && member.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
+  const canTeamStep = canManage || gerenteDoSubsistema;
+  const canEditInstitutional = isSelf || canManage || gerenteDoSubsistema
+    || member === null;
   const managerRoles = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
     .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
   const grantable = grantableRoles(
@@ -1840,7 +1893,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       }
       check('emergency_phone');
     }
-    if (index === 4 && canManage) {
+    if (index === 4 && canTeamStep) {
       if (values.primary_subsystem_id
         && !values.subsystem_ids.includes(values.primary_subsystem_id)) {
         e.primary_subsystem_id = 'O subsistema principal precisa estar entre os selecionados.';
@@ -2036,11 +2089,11 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     return done(label, ok);
   };
 
-  // Governança de cargos/situação (0029) antes de qualquer escrita da
-  // etapa Equipe: hierarquia, autoelevação, ativo sem cargo e último
-  // gestor/administrador/capitania recusam sem gravar cargo nenhum.
+  // Governança de cargos e situação antes de qualquer escrita da
+  // etapa Equipe: hierarquia, autoelevação, ativo sem cargo e últimos
+  // protegidos recusam sem gravar cargo nenhum.
   const governanceError = (id: string): string | null => {
-    if (!canManage) return null;
+    if (!canTeamStep) return null;
     if (member && isSelf && persistedRef.current.situation === 'ativo'
       && values.situation === 'arquivado') {
       return 'Arquivar a própria conta é em Configurações, com confirmação. A trava de último gestor vale lá também.';
@@ -2056,8 +2109,17 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       currentRoles: persistedRef.current.roles,
       nextRoles: values.roles,
       nextStatus: values.situation as Member['status'],
-      members: data.members,
+      members: data.members.map((m) => ({
+        ...m,
+        is_system_admin: systemAdminIds.includes(m.id) || isSystemAdmin(m),
+        nucleo_leader_ids: nucleoMembers
+          .filter((link) => link.user_id === m.id && link.is_leader)
+          .map((link) => link.nucleo_id),
+      })),
       managerRoles,
+      actorSubsystemIds: currentUser?.subsystem_ids ?? [],
+      memberSubsystemIds: member?.subsystem_ids ?? values.subsystem_ids,
+      nextSubsystemIds: values.subsystem_ids,
     });
   };
 
@@ -2065,7 +2127,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     const label = 'equipe (cargos, subsistema e ingresso)';
     const changed = changedFormFields(
       persistedRef.current, values, TEAM_FORM_FIELDS);
-    if (!canManage || changed.length === 0) return skipped(label);
+    if (!canTeamStep || changed.length === 0) return skipped(label);
     const error = governanceError(id);
     if (error) {
       toast(error, 'erro');
@@ -2184,7 +2246,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
     }
     // Governança conferida antes de gravar qualquer bloco na revisão,
     // para a recusa previsível não virar salvamento parcial.
-    if (canManage && (!memberId
+    if (canTeamStep && (!memberId
       || changedFormFields(persistedRef.current, values, TEAM_FORM_FIELDS)
         .length > 0)) {
       const error = governanceError(memberId ?? newMemberIdRef.current);
@@ -2848,7 +2910,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       )}
 
       {step === 4 && (
-        canManage ? (
+        canTeamStep ? (
           <div className="space-y-4">
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
@@ -2867,7 +2929,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                         title={locked
                           ? (isSelf && !initialValues.roles.includes(role)
                             ? 'Você não pode adicionar cargos a si mesmo.'
-                            : 'Só quem já tem este cargo (ou administrador, para capitania) concede ou remove.')
+                            : grantRefusalMessage(role))
                           : undefined}
                         className={`rounded-full border px-3 py-1.5 text-sm ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} ${checked ? 'border-calango bg-calango/15 font-bold' : 'border-neutral-300 dark:border-carbon-700'}`}>
                         <input type="checkbox" className="sr-only" checked={checked}
@@ -2879,9 +2941,39 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                   })}
               </div>
               {fieldError('roles')}
-              {hint('Pode ter vários. Administrador só por administrador ativo; capitania, por capitania ou administrador. Ninguém adiciona cargo a si mesmo.')}
+              {hint('Pode ter vários. Capitania, Vice-capitania e Orientador só a Capitania concede; Gerente, Membro e Trainee, Capitania ou Vice; Líder também pelo Gerente do subsistema. Ninguém adiciona cargo a si mesmo. Administrador é selo técnico e Piloto é função, fora desta lista.')}
             </fieldset>
-            <fieldset>
+            {member && (
+              <div className="space-y-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                  Função, selo e núcleos
+                </p>
+                <MemberIdentityPills member={member} />
+                <div>
+                  <PilotFunctionControl member={member} />
+                </div>
+                {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).length > 0 ? (
+                  <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Núcleos de Gestão:{' '}
+                    {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
+                      .map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`)
+                      .join(', ')}
+                    . Vincular e nomear liderança fica em Administração ou
+                    no painel de núcleos da Equipe.
+                  </p>
+                ) : (
+                  <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Sem núcleo de Gestão vinculado. O vínculo fica em
+                    Administração ou no painel de núcleos da Equipe.
+                  </p>
+                )}
+                <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  Selo de Administrador é concedido por outro administrador
+                  em Administração, nunca nesta ficha e nunca para trainee.
+                </p>
+              </div>
+            )}
+            <fieldset disabled={!canManage}>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Subsistemas
               </legend>
@@ -2925,7 +3017,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <Field label="Situação">
-                  <select className={inputCls} value={values.situation}
+                  <select className={inputCls} value={values.situation} disabled={!canManage}
                     onChange={(e) => set('situation', e.target.value)}>
                     <option value="ativo">Ativo</option>
                     {(!member || member.status === 'pendente') && (
@@ -2967,12 +3059,13 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
           <div className="space-y-2 text-sm">
             <p className="rounded-lg border border-neutral-300 px-3 py-2 dark:border-carbon-700">
               Cargo, subsistema, situação e ingresso são dados institucionais:
-              só quem gerencia membros altera (autocadastro não eleva
-              privilégio). Para corrigir, solicite à Capitania/Gerência.
+              aprovação e concessão de cargo são da Capitania e da
+              Vice-capitania, e o Gerente só concede Líder do subsistema
+              dele. Autocadastro não eleva privilégio.
             </p>
             {member && (
               <p>
-                Atual: {member.roles.map((r) => ROLE_LABELS[r]).join(', ') || 'sem cargo'}
+                Atual: {memberRoleSummary(member) || 'sem cargo'}
                 {' · '}
                 {member.subsystem_ids.map((id) =>
                   data.subsystems.find((s) => s.id === id)?.name).filter(Boolean).join(', ')
@@ -3689,13 +3782,18 @@ export function CarteirinhaModal({ member, onClose }: {
   member: Member;
   onClose: () => void;
 }) {
-  const { data, toast } = useHub();
+  const { data, toast, gestaoNucleos, nucleoMembers } = useHub();
   const season = data.seasons.find((s) => s.is_current);
   const primary = member.primary_subsystem_id ?? member.subsystem_ids[0];
   const subsystemName = data.subsystems.find((s) => s.id === primary)?.name
     ?? 'CalangoTec Baja';
   const code = verificationCode(member.id, season?.name ?? '');
-  const role = primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Membro';
+  const nucleoPrincipal = nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
+    .find((row) => row.isPrimary);
+  const role = [
+    memberRoleSummary(member) || 'Membro',
+    nucleoPrincipal ? nucleoPrincipal.nucleo.name : '',
+  ].filter(Boolean).join(' · ');
 
   const downloadPng = async () => {
     const canvas = document.createElement('canvas');

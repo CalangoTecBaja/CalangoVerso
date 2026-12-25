@@ -8,9 +8,10 @@ import { HubView } from '@/components/hub-view';
 import { ModuleLoading } from '@/components/module-loading';
 
 // Hub Equipe (Onda A): Membros, Pilotos e Processos seletivos como abas
-// com permissão por aba — /equipe?aba=<slug>. Pilotos é restrito
-// (drivers.view): sem permissão a aba some e a URL antiga /pilotos cai no
-// aviso de acesso, sem renderizar o módulo.
+// com permissão por aba — /equipe?aba=<slug>. Pilotos: lista completa
+// só Capitania, Vice-capitania e Orientador (drivers.view); quem tem a
+// função Piloto abre a própria ficha (drivers.own). Sem nenhum dos
+// dois a aba some e a URL antiga /pilotos cai no aviso de acesso.
 //
 // Fase 10: chunk por aba. Membros (o módulo mais pesado do hub) é
 // importado direto de membros.tsx, sem passar pelo re-export de

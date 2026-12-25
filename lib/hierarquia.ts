@@ -1,0 +1,480 @@
+// Hierarquia aprovada (ondas H1+H2, proposta de 2026-12-25): camada de
+// apresentação única para cargos, selo técnico de Administrador, função
+// Piloto e núcleos de Gestão.
+//
+// Cargos são só sete: Capitania, Vice-capitania, Gerente, Líder, Membro,
+// Trainee e Orientador. Administrador não é cargo: é selo técnico vindo
+// de system_admins (currentUser.isSystemAdmin), somado ao cargo da
+// pessoa, sem comando e sem dado sensível. Piloto não é cargo: é função
+// (profiles.is_pilot), somada ao cargo. Conselheiro saiu da hierarquia.
+//
+// A matriz oficial continua em lib/permissions.ts + RLS (outra frente).
+// Esta camada só decide o que a interface mostra e oferece: ela deriva
+// admin.access do selo, members.approve do comando (Capitania e
+// Vice-capitania), a lista completa de pilotos de Capitania, Vice e
+// Orientador, e corta escrita operacional de Trainee e Orientador e
+// financeiro global de Gerente mesmo se a matriz ainda for a antiga.
+// Nada aqui amplia acesso no servidor: quem decide é o banco.
+
+import { memberPermissions } from './permissions';
+import type {
+  GestaoNucleo, Member, NucleoMember, Permission,
+} from './types';
+
+export type HierarchyRoleSlug =
+  | 'capitania'
+  | 'vice-capitania'
+  | 'gerente'
+  | 'lider_subsistema'
+  | 'membro'
+  | 'trainee'
+  | 'orientador';
+
+/** Cargos oferecidos nos seletores, na ordem da hierarquia. */
+export const HIERARCHY_ROLES: HierarchyRoleSlug[] = [
+  'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
+  'membro', 'trainee', 'orientador',
+];
+
+export const HIERARCHY_ROLE_LABELS: Record<HierarchyRoleSlug, string> = {
+  capitania: 'Capitania',
+  'vice-capitania': 'Vice-capitania',
+  gerente: 'Gerente',
+  'lider_subsistema': 'Líder',
+  membro: 'Membro',
+  trainee: 'Trainee',
+  orientador: 'Orientador',
+};
+
+/** Rótulos de transição: slug antigo ainda legível, nunca oferecido. */
+const LEGACY_ROLE_LABELS: Record<string, string> = {
+  administrador: 'Administrador',
+  piloto: 'Piloto',
+  conselheiro: 'Conselheiro',
+  lider_subsistema: 'Líder',
+  vice_capitania: 'Vice-capitania',
+};
+
+/** Slug canônico da hierarquia nova. Aceita o formato antigo com
+ *  sublinhado para a interface não quebrar antes da migration. */
+export function normalizeRoleSlug(raw: string): string {
+  const slug = String(raw ?? '').trim().toLowerCase();
+  // O slug lider_subsistema é mantido no banco; só o rótulo encurtou
+  // para Líder. A forma com hífen é aceita na leitura e canonizada.
+  if (slug === 'lider-subsistema' || slug === 'lider') return 'lider_subsistema';
+  if (slug === 'vice_capitania') return 'vice-capitania';
+  return slug;
+}
+
+export function isHierarchyRole(raw: string): raw is HierarchyRoleSlug {
+  return (HIERARCHY_ROLES as string[]).includes(normalizeRoleSlug(raw));
+}
+
+export function roleLabel(raw: string): string {
+  const slug = normalizeRoleSlug(raw);
+  return HIERARCHY_ROLE_LABELS[slug as HierarchyRoleSlug]
+    ?? LEGACY_ROLE_LABELS[slug]
+    ?? LEGACY_ROLE_LABELS[raw]
+    ?? raw;
+}
+
+/** Pessoa como a interface a enxerga: cargo(s) + selo + função. Os
+ *  campos novos chegam pelo store; antes das migrations eles faltam e
+ *  a leitura cai para o slug legado, sem fingir o dado novo. */
+export interface MemberLike {
+  id?: string;
+  roles?: readonly string[] | null;
+  status?: string;
+  isSystemAdmin?: boolean;
+  is_system_admin?: boolean;
+  is_pilot?: boolean;
+  isPilot?: boolean;
+  subsystem_ids?: readonly string[] | null;
+  primary_subsystem_id?: string | null;
+}
+
+export function normalizedRoles(
+  memberOrRoles: MemberLike | readonly string[] | null | undefined,
+): string[] {
+  const roles: readonly string[] = Array.isArray(memberOrRoles)
+    ? memberOrRoles
+    : ((memberOrRoles as MemberLike | null | undefined)?.roles ?? []);
+  return [...new Set(roles.map(normalizeRoleSlug).filter(Boolean))];
+}
+
+/** Só os cargos da hierarquia nova, na ordem dela. */
+export function hierarchyRolesOf(
+  memberOrRoles: MemberLike | readonly string[] | null | undefined,
+): HierarchyRoleSlug[] {
+  const roles = normalizedRoles(memberOrRoles);
+  return HIERARCHY_ROLES.filter((role) => roles.includes(role));
+}
+
+export function hasRole(
+  memberOrRoles: MemberLike | readonly string[] | null | undefined,
+  role: string,
+): boolean {
+  return normalizedRoles(memberOrRoles).includes(normalizeRoleSlug(role));
+}
+
+/** Comando da equipe: Capitania e Vice-capitania. É deles a fila de
+ *  aprovação e a concessão de cargo (members.approve), nunca do selo. */
+export function isCommand(
+  memberOrRoles: MemberLike | readonly string[] | null | undefined,
+): boolean {
+  return hasRole(memberOrRoles, 'capitania')
+    || hasRole(memberOrRoles, 'vice-capitania');
+}
+
+export function isCapitania(
+  memberOrRoles: MemberLike | readonly string[] | null | undefined,
+): boolean {
+  return hasRole(memberOrRoles, 'capitania');
+}
+
+/** Selo técnico de Administrador. Vem de system_admins pelo store;
+ *  o slug legado administrador conta como selo na transição, nunca
+ *  como cargo nem como comando. */
+export function isSystemAdmin(
+  member: MemberLike | null | undefined,
+): boolean {
+  if (!member) return false;
+  if (member.isSystemAdmin || member.is_system_admin) return true;
+  return normalizedRoles(member).includes('administrador');
+}
+
+/** Função Piloto, somada ao cargo. O slug legado piloto conta como
+ *  função na transição. */
+export function isPilot(member: MemberLike | null | undefined): boolean {
+  if (!member) return false;
+  if (member.is_pilot || member.isPilot) return true;
+  return normalizedRoles(member).includes('piloto');
+}
+
+/** Rótulos de cargo para exibição (sem selo e sem função). */
+export function memberRoleLabels(member: MemberLike | null | undefined): string[] {
+  const labels = hierarchyRolesOf(member).map((role) => HIERARCHY_ROLE_LABELS[role]);
+  // Conselheiro ainda não migrado aparece com o nome que tem, sem ser
+  // oferecido em seletor nenhum.
+  if (hasRole(member, 'conselheiro') && !labels.length) labels.push('Conselheiro');
+  return labels;
+}
+
+export interface MemberBadges {
+  roles: string[];
+  pilot: boolean;
+  systemAdmin: boolean;
+}
+
+/** Cargo, função e selo separados para a interface mostrar cada um no
+ *  seu lugar: Piloto somado ao cargo, Administrador como selo técnico. */
+export function memberBadges(member: MemberLike | null | undefined): MemberBadges {
+  return {
+    roles: memberRoleLabels(member),
+    pilot: isPilot(member),
+    systemAdmin: isSystemAdmin(member),
+  };
+}
+
+/** Texto curto de cargo, função e selo (busca, saudação, cabeçalho). */
+export function memberRoleSummary(member: MemberLike | null | undefined): string {
+  const badges = memberBadges(member);
+  return [
+    ...badges.roles,
+    ...(badges.pilot ? ['Piloto'] : []),
+    ...(badges.systemAdmin ? ['Administrador (selo técnico)'] : []),
+  ].join(' · ');
+}
+
+// ---------------------------------------------------------------------------
+// Permissões efetivas da interface.
+// ---------------------------------------------------------------------------
+
+/** Permissão de apresentação: a própria ficha de piloto. Não é
+ *  drivers.view, que é a lista completa (Capitania, Vice, Orientador). */
+export const DRIVERS_OWN_PERMISSION = 'drivers.own' as Permission;
+export const MEMBERS_APPROVE_PERMISSION = 'members.approve' as Permission;
+
+const OPERATIONAL_WRITE: string[] = [
+  'projects.manage', 'tasks.manage', 'engineering.manage', 'quality.manage',
+  'workshop.manage', 'inventory.move', 'inventory.manage', 'inventory.adjust',
+  'tools.manage', 'purchases.request', 'purchases.approve', 'finance.manage',
+  'sponsors.manage', 'knowledge.manage', 'competitions.manage',
+  'recruitment.manage', 'prototypes.manage', 'subsystems.manage',
+  'ai.execute_actions', 'ai.manage_knowledge', 'ai.approve_memories',
+  'ai.use_external_search',
+];
+
+/**
+ * O que a interface pode mostrar e oferecer para esta pessoa. A base é
+ * a matriz oficial (lib/permissions.ts, mesma do banco), com o selo
+ * resolvido de isSystemAdmin ou is_system_admin. Por cima, só o que é
+ * de apresentação:
+ * - função Piloto ganha a própria ficha (drivers.own), nunca a lista
+ *   completa (drivers.view é de Capitania, Vice e Orientador);
+ * - selo técnico lê logs de acesso, sem ganhar comando nem sensível;
+ * - slug legado de transição não herda poder: administrador antigo é
+ *   só selo, piloto antigo é só função com nível de Membro e
+ *   conselheiro antigo é só leitura até a migração nomeada.
+ */
+export function effectivePermissions(
+  member: MemberLike | null | undefined,
+): Set<Permission> {
+  const set = new Set<Permission>();
+  if (!member || (member.status && member.status !== 'ativo')) return set;
+  const roles = normalizedRoles(member);
+  const selo = isSystemAdmin(member) && !roles.includes('trainee');
+  const hierarchyRoles = hierarchyRolesOf(member);
+  // Piloto legado sem outro cargo mantém o nível de Membro: ninguém
+  // perde acesso na transição para função.
+  const baseRoles = hierarchyRoles.length
+    ? hierarchyRoles
+    : roles.includes('piloto')
+      ? ['membro' as HierarchyRoleSlug]
+      : roles.includes('conselheiro')
+        ? ['orientador' as HierarchyRoleSlug]
+        : [];
+  for (const permission of memberPermissions({
+    roles: baseRoles,
+    status: 'ativo',
+    is_system_admin: selo,
+  } as Member)) {
+    set.add(permission);
+  }
+  if (roles.includes('conselheiro') && !hierarchyRoles.length) {
+    // Conselheiro em transição não herda saúde, emergência nem pilotos
+    // do Orientador: só leitura de acompanhamento e relatórios.
+    for (const permission of [
+      'members.view_health_data', 'members.view_emergency_contacts',
+      'drivers.view', 'announcements.manage', 'calendar.manage',
+    ]) set.delete(permission as Permission);
+  }
+  if (isPilot(member)) set.add(DRIVERS_OWN_PERMISSION);
+  if (selo) {
+    set.add('admin.access' as Permission);
+    // Selo não abre logs de acesso sensível: só Capitania e Vice.
+  }
+  return set;
+}
+
+/** Alias com o nome que os módulos já usam para a matriz. */
+export function effectiveMemberPermissions(
+  member: MemberLike | null | undefined,
+): Set<Permission> {
+  return effectivePermissions(member);
+}
+
+export function canHierarquia(
+  member: MemberLike | null | undefined,
+  permission: Permission | string,
+): boolean {
+  return effectivePermissions(member).has(permission as Permission);
+}
+
+/** Aba Administração: comando (aprovação e cargos) ou selo técnico
+ *  (status, configuração e logs). Seções internas têm trava própria. */
+export function canOpenAdministracao(
+  member: MemberLike | null | undefined,
+): boolean {
+  return canHierarquia(member, MEMBERS_APPROVE_PERMISSION)
+    || canHierarquia(member, 'admin.access');
+}
+
+// ---------------------------------------------------------------------------
+// Governança de concessão (espelho de interface; o banco repete).
+// ---------------------------------------------------------------------------
+
+/**
+ * Quem concede cada cargo na interface:
+ * Capitania concede todos; Vice concede até Gerente; Gerente concede
+ * Líder (a cerca do próprio subsistema é conferida onde há contexto);
+ * selo técnico não concede cargo nenhum.
+ */
+export function canGrantHierarchyRole(
+  actorRoles: readonly string[] | null | undefined,
+  role: string,
+): boolean {
+  const actor = normalizedRoles(actorRoles ?? []);
+  const target = normalizeRoleSlug(role);
+  if (!isHierarchyRole(target)) return false;
+  if (actor.includes('capitania')) return true;
+  if (actor.includes('vice-capitania')) {
+    return ['gerente', 'lider_subsistema', 'membro', 'trainee'].includes(target);
+  }
+  if (actor.includes('gerente')) return target === 'lider_subsistema';
+  return false;
+}
+
+export function grantableHierarchyRoles(
+  actorRoles: readonly string[] | null | undefined,
+): HierarchyRoleSlug[] {
+  return HIERARCHY_ROLES.filter((role) => canGrantHierarchyRole(actorRoles, role));
+}
+
+export function grantRefusalMessage(role: string): string {
+  const target = normalizeRoleSlug(role);
+  if (target === 'capitania' || target === 'vice-capitania' || target === 'orientador') {
+    return `Cargo ${roleLabel(target)} só pode ser concedido ou removido pela Capitania.`;
+  }
+  if (target === 'gerente') {
+    return 'Cargo Gerente só pode ser concedido ou removido pela Capitania ou pela Vice-capitania.';
+  }
+  if (target === 'lider_subsistema') {
+    return 'Cargo Líder só pode ser concedido ou removido pela Capitania, pela Vice-capitania ou pelo Gerente do subsistema.';
+  }
+  return `Cargo ${roleLabel(target)} só pode ser concedido ou removido pela Capitania ou pela Vice-capitania.`;
+}
+
+/** Recusa clara para conceder ou remover o selo técnico, ou null. */
+export function validateSystemAdminChange(input: {
+  actor: MemberLike | null | undefined;
+  target: MemberLike & { id: string };
+  systemAdminIds: readonly string[];
+  grant: boolean;
+}): string | null {
+  const { actor, target, systemAdminIds, grant } = input;
+  if (!isSystemAdmin(actor)) {
+    return 'Selo de Administrador só é concedido ou removido por quem já é administrador. O selo é técnico e não dá comando da equipe.';
+  }
+  if (actor?.id && actor.id === target.id) {
+    return grant
+      ? 'Ninguém concede o selo de Administrador a si mesmo: outro administrador precisa aprovar.'
+      : 'Você não remove o próprio selo de Administrador: outro administrador faz essa troca.';
+  }
+  if (grant) {
+    if (target.status && target.status !== 'ativo') {
+      return 'Selo de Administrador só para pessoa ativa na equipe.';
+    }
+    if (hasRole(target, 'trainee')) {
+      return 'Trainee não recebe o selo de Administrador enquanto for trainee. Efetive a pessoa antes e designe de novo.';
+    }
+    if (systemAdminIds.includes(target.id) || isSystemAdmin(target)) {
+      return 'Esta pessoa já tem o selo de Administrador.';
+    }
+    return null;
+  }
+  if (!systemAdminIds.includes(target.id) && !isSystemAdmin(target)) {
+    return 'Esta pessoa não tem o selo de Administrador.';
+  }
+  const remaining = systemAdminIds.filter((id) => id !== target.id);
+  if (remaining.length === 0) {
+    return 'A equipe ficaria sem administrador ativo. Aprove o selo de outra pessoa antes de remover este.';
+  }
+  return null;
+}
+
+/** Recusa clara para conceder ou remover a função Piloto, ou null. */
+export function validatePilotChange(input: {
+  actor: MemberLike | null | undefined;
+  target: MemberLike & { id: string };
+  grant: boolean;
+}): string | null {
+  if (!isCommand(input.actor)) {
+    return 'Função Piloto só é concedida ou removida pela Capitania ou pela Vice-capitania.';
+  }
+  if (input.actor && 'id' in input.actor && input.actor.id === input.target.id) {
+    return 'Função Piloto não é concedida nem removida pela própria pessoa. Peça a Capitania ou à Vice-capitania.';
+  }
+  if (input.target.status && input.target.status !== 'ativo') {
+    return 'Função Piloto só para pessoa ativa na equipe.';
+  }
+  if (input.grant && isPilot(input.target)) {
+    return 'Esta pessoa já tem a função Piloto.';
+  }
+  if (!input.grant && !isPilot(input.target)) {
+    return 'Esta pessoa não tem a função Piloto.';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Núcleos de Gestão: subdivisão do subsistema Gestão, não subsistema novo.
+// ---------------------------------------------------------------------------
+
+export type { GestaoNucleo, NucleoMember };
+
+/** Os seis núcleos semeados pela migration da outra frente. A lista
+ *  serve de referência de nome e ordem; id real vem do banco. */
+export const GESTAO_NUCLEO_NAMES = [
+  'Recursos Humanos',
+  'Patrocínios e Parcerias',
+  'Marketing, Comunicação e Eventos',
+  'Financeiro, Compras e Logística',
+  'Planejamento Estratégico e Gestão de Projetos',
+  'Qualidade, Processos e Gestão do Conhecimento',
+] as const;
+
+export function normalizeNucleoRow(row: Record<string, unknown>): GestaoNucleo {
+  return {
+    id: String(row.id),
+    name: String(row.name ?? row.nome ?? row.title ?? 'Núcleo sem nome'),
+    slug: typeof row.slug === 'string' ? row.slug : '',
+    sort_order: typeof row.sort_order === 'number' ? row.sort_order : 99,
+    is_active: typeof row.is_active === 'boolean' ? row.is_active : true,
+  };
+}
+
+export function normalizeNucleoMemberRow(
+  row: Record<string, unknown>,
+): NucleoMember {
+  return {
+    user_id: String(row.user_id ?? row.member_id ?? row.profile_id ?? ''),
+    nucleo_id: String(row.nucleo_id ?? ''),
+    is_primary: Boolean(row.is_primary),
+    is_leader: Boolean(row.is_leader),
+  };
+}
+
+export interface MemberNucleo {
+  nucleo: GestaoNucleo;
+  isPrimary: boolean;
+  isLeader: boolean;
+}
+
+/** Núcleos da pessoa, principal primeiro, com liderança marcada. */
+export function nucleosOfMember(
+  memberId: string,
+  nucleos: readonly GestaoNucleo[],
+  links: readonly NucleoMember[],
+): MemberNucleo[] {
+  const byId = new Map(nucleos.map((n) => [n.id, n]));
+  return links
+    .filter((link) => link.user_id === memberId && byId.has(link.nucleo_id))
+    .map((link) => ({
+      nucleo: byId.get(link.nucleo_id)!,
+      isPrimary: link.is_primary,
+      isLeader: link.is_leader,
+    }))
+    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary)
+      || (a.nucleo.sort_order ?? 99) - (b.nucleo.sort_order ?? 99)
+      || a.nucleo.name.localeCompare(b.nucleo.name, 'pt-BR'));
+}
+
+export function isGestaoSubsystem(
+  subsystem: { name?: string; slug?: string } | null | undefined,
+): boolean {
+  if (!subsystem) return false;
+  const slug = (subsystem.slug ?? '').toLowerCase();
+  const name = (subsystem.name ?? '').toLowerCase();
+  return slug === 'gestao' || slug === 'gestão' || name === 'gestão' || name === 'gestao';
+}
+
+/** Quem vincula pessoa a núcleo e nomeia líder de núcleo: Capitania,
+ *  Vice-capitania ou Gerente de Gestão. */
+export function canManageNucleos(
+  actor: MemberLike | null | undefined,
+  subsystems: readonly { id: string; name?: string; slug?: string }[],
+): boolean {
+  if (isCommand(actor)) return true;
+  if (!actor || !hasRole(actor, 'gerente')) return false;
+  const gestao = subsystems.find(isGestaoSubsystem);
+  return Boolean(gestao && (actor.subsystem_ids ?? []).includes(gestao.id));
+}
+
+export const NUCLEO_SCOPE_NOTICE =
+  'Vínculo e liderança de núcleo já valem na ficha e no organograma. A cerca de escrita por núcleo ainda não está ativa: por enquanto vale a permissão do cargo.';
+
+export const HIERARCHY_MIGRATION_NOTICE =
+  'Hierarquia nova ainda não aplicada neste ambiente: selo de Administrador, função Piloto e núcleos de Gestão dependem das migrations de H1 e H2. Nada foi fingido: o que aparece é o cargo atual de cada pessoa.';
+
+export type { Member };

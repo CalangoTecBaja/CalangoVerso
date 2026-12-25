@@ -16,7 +16,9 @@ const tmp = mkdtempSync(join(tmpdir(), 'members-test-'));
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
-    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'")
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replaceAll("from './permissions'", "from './permissions.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -27,8 +29,9 @@ async function loadTs(relPath, outName) {
 
 await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
-const members = await loadTs('lib/members.ts', 'members.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
+const hier = await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
+const members = await loadTs('lib/members.ts', 'members.mjs');
 const demo = await loadTs('lib/demo-data.ts', 'demo-data.mjs');
 const {
   isValidCpf, normalizeCpf, formatCpf, maskCpf, normalizePhoneBR,
@@ -176,24 +179,39 @@ check('filtros combináveis do diretório', () => {
 check('indicadores derivados do seed demo', () => {
   const stats = memberStats(data.members, data.subsystems);
   assert.deepEqual(stats, {
-    total: 10, ativos: 8, inativos: 1, trainees: 1,
+    total: 11, ativos: 9, inativos: 1, trainees: 1,
     liderancas: 4, subsistemas: 7, pendentes: 1,
   });
 });
 
 // --- Organograma -----------------------------------------------------------
-check('organograma monta capitania/gerentes/subsistemas/orientadores', () => {
-  const org = buildOrgChart(data.members, data.subsystems);
+check('organograma monta capitania/vice/gerentes/subsistemas/orientadores e Gestão nos núcleos', () => {
+  const nucleos = hier.GESTAO_NUCLEO_NAMES.map((name, i) => ({
+    id: `nuc-${i + 1}`, slug: `nucleo-${i + 1}`, name,
+    sort_order: i, is_active: true,
+  }));
+  const links = [
+    { user_id: 'm-vice', nucleo_id: 'nuc-1', is_primary: true, is_leader: true },
+    { user_id: 'm-admin', nucleo_id: 'nuc-1', is_primary: true, is_leader: false },
+    { user_id: 'm-gerente', nucleo_id: 'nuc-4', is_primary: true, is_leader: true },
+  ];
+  const org = buildOrgChart(data.members, data.subsystems, nucleos, links);
   const labels = org.children.map((n) => n.label);
   assert.deepEqual(labels,
-    ['Capitania', 'Gerentes', 'Subsistemas', 'Orientadores']);
+    ['Capitania', 'Vice-capitania', 'Gerentes', 'Subsistemas', 'Orientadores']);
+  const gestao = org.children.find((n) => n.id === 'subsistemas')
+    .children.find((n) => /Gestão/.test(n.label));
+  const nucleoNodes = gestao.children.filter((n) => n.kind === 'nucleo');
+  assert.equal(nucleoNodes.length, 6);
+  assert.equal(nucleoNodes[0].children[0].memberId, 'm-vice');
+  assert.match(nucleoNodes[0].children[0].roleLabel, /Liderança do núcleo/);
   const subs = org.children.find((n) => n.id === 'subsistemas');
   assert.equal(subs.children.length, 7);
   const estrutura = subs.children.find((n) => n.subsystemId === 'sub-estrutura');
   assert.equal(estrutura.children[0].memberId, 'm-lider'); // líder primeiro
   assert.match(estrutura.children[0].roleLabel, /Líder/);
   const eletronica = subs.children.find((n) => n.subsystemId === 'sub-eletronica');
-  assert.match(eletronica.children[0].roleLabel, /trainee/);
+  assert.match(eletronica.children[0].roleLabel, /Trainee/);
   // Pendente/arquivado não entram na estrutura ativa.
   const allIds = JSON.stringify(org);
   assert.ok(!allIds.includes('m-pendente'));
@@ -204,17 +222,21 @@ check('organograma monta capitania/gerentes/subsistemas/orientadores', () => {
 
 // --- Permissões: saúde isolada ---------------------------------------------
 const permsOf = (...roles) =>
-  perms.memberPermissions({ status: 'ativo', roles });
-check('administrador NÃO tem saúde/emergência/pessoal/exportação sensível', () => {
-  const admin = permsOf('administrador');
+  hier.effectiveMemberPermissions({ status: 'ativo', roles });
+check('selo de Administrador NÃO tem saúde/emergência/pessoal/exportação sensível nem comando', () => {
+  const admin = hier.effectiveMemberPermissions({
+    status: 'ativo', roles: ['membro'], is_system_admin: true,
+  });
   for (const p of [
     'members.view_health_data', 'members.edit_health_data',
     'members.view_emergency_contacts', 'members.edit_emergency_contacts',
     'members.view_personal_data', 'members.edit_personal_data',
     'members.export_sensitive_data',
   ]) assert.equal(admin.has(p), false, p);
-  assert.equal(admin.has('members.manage'), true);
-  assert.equal(admin.has('members.view_access_logs'), true);
+  assert.equal(admin.has('admin.access'), true);
+  assert.equal(admin.has('members.manage'), false);
+  assert.equal(admin.has('members.approve'), false);
+  assert.equal(admin.has('members.view_access_logs'), false);
   assert.equal(admin.has('members.view_directory'), true);
 });
 check('capitania é a guardiã; orientador só consulta saúde/emergência', () => {
@@ -231,7 +253,7 @@ check('capitania é a guardiã; orientador só consulta saúde/emergência', () 
   const gerente = permsOf('gerente');
   assert.equal(gerente.has('members.edit_personal_data'), true);
   assert.equal(gerente.has('members.view_health_data'), false);
-  for (const role of ['lider_subsistema', 'membro', 'piloto', 'conselheiro', 'trainee']) {
+  for (const role of ['lider_subsistema', 'membro', 'trainee']) {
     const p = permsOf(role);
     assert.equal(p.has('members.view_directory'), true, role);
     assert.equal(p.has('members.view_health_data'), false, role);
@@ -242,7 +264,9 @@ check('acesso por categoria: própria pessoa sempre; terceiro só com permissão
   const membro = permsOf('membro');
   assert.equal(canAccessCategory(membro, 'saude', true, 'edit'), true);
   assert.equal(canAccessCategory(membro, 'saude', false, 'view'), false);
-  const admin = permsOf('administrador');
+  const admin = hier.effectiveMemberPermissions({
+    status: 'ativo', roles: ['membro'], is_system_admin: true,
+  });
   assert.equal(canAccessCategory(admin, 'emergencia', false, 'view'), false);
   const cap = permsOf('capitania');
   assert.equal(canAccessCategory(cap, 'emergencia', false, 'edit'), true);

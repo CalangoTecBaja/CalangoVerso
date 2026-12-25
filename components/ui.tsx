@@ -243,7 +243,7 @@ export function RestrictedNotice({ what }: { what: string }) {
   return (
     <EmptyState
       title="Acesso restrito"
-      hint={`Seu cargo não tem permissão para ${what}. Peça revisão à Capitania ou a um administrador.`}
+      hint={`Seu cargo não tem permissão para ${what}. Peça revisão à Capitania ou à Vice-capitania.`}
     />
   );
 }

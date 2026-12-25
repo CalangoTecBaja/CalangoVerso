@@ -18,7 +18,9 @@ async function loadTs(relPath, outName) {
     .replaceAll("from './schedule'", "from './schedule.mjs'")
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './preferences'", "from './preferences.mjs'")
-    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'")
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replaceAll("from './permissions'", "from './permissions.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -31,6 +33,8 @@ await loadTs('lib/types.ts', 'types.mjs');
 const schedule = await loadTs('lib/schedule.ts', 'schedule.mjs');
 const prefs = await loadTs('lib/preferences.ts', 'preferences.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
+await loadTs('lib/permissions.ts', 'permissions.mjs');
+await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
 const dash = await loadTs('lib/dashboard.ts', 'dashboard.mjs');
 
 let passed = 0;

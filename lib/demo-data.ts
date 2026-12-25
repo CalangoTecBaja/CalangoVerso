@@ -3,7 +3,9 @@ import type { HubData } from './types';
 // Dados de DEMONSTRAÇÃO. Tudo aqui é fictício e marcado [DEMO] na interface.
 // Fatos reais usados (site institucional, 2026-12-23): equipe desde 2017,
 // 7 subsistemas, próximo protótipo é o primeiro 4x4 em construção, estrutura
-// Capitania/Gerentes/Líderes/Membros/Orientadores/Pilotos/Conselheiros.
+// Capitania/Gerentes/Líderes/Membros/Orientadores. Hierarquia H1+H2:
+// Vice-capitania, selo técnico de administrador, função piloto e os
+// seis núcleos de Gestão também aparecem marcados [DEMO].
 // Nenhum nome, número ou data abaixo é dado oficial da CalangoTec.
 
 const now = Date.now();
@@ -53,16 +55,17 @@ export function buildDemoData(): HubData {
     // verificadores válidos só para teste (000.000.001-91 etc.) — nenhum
     // dado real. Telefones 90000-000X também fictícios.
     members: [
-      { id: 'm-admin', full_name: 'Admin Demo', display_name: 'Admin Demo', email: 'admin@demo.calangoverso', roles: ['administrador'], subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao', status: 'ativo', course: 'Engenharia [DEMO]', entry_date: iso(-90).slice(0, 10), entry_season_id: 'season-atual', skills: ['Administração do sistema [DEMO]'], created_at: iso(-90), updated_at: iso(-10) },
-      { id: 'm-capitania', full_name: 'Capitania Demo', display_name: 'Capitania Demo', email: 'capitania@demo.calangoverso', roles: ['capitania'], subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao', status: 'ativo', course: 'Engenharia de Controle e Automação', entry_date: iso(-90).slice(0, 10), entry_season_id: 'season-atual', skills: ['Gestão de equipe [DEMO]', 'Planejamento [DEMO]'], created_at: iso(-90), updated_at: iso(-5) },
+      { id: 'm-admin', full_name: 'Admin Demo', display_name: 'Admin Demo', email: 'admin@demo.calangoverso', roles: ['membro'], is_system_admin: true, isSystemAdmin: true, subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao', status: 'ativo', course: 'Engenharia [DEMO]', entry_date: iso(-90).slice(0, 10), entry_season_id: 'season-atual', skills: ['Administração do sistema [DEMO]'], created_at: iso(-90), updated_at: iso(-10) },
+      { id: 'm-capitania', full_name: 'Capitania Demo', display_name: 'Capitania Demo', email: 'capitania@demo.calangoverso', roles: ['capitania'], is_system_admin: true, subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao', status: 'ativo', course: 'Engenharia de Controle e Automação', entry_date: iso(-90).slice(0, 10), entry_season_id: 'season-atual', skills: ['Gestão de equipe [DEMO]', 'Planejamento [DEMO]'], created_at: iso(-90), updated_at: iso(-5) },
+      { id: 'm-vice', full_name: 'Vice-capitania Demo', display_name: 'Vice-capitania Demo', email: 'vice@demo.calangoverso', roles: ['vice-capitania'], subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao', status: 'ativo', course: 'Engenharia [DEMO]', entry_date: iso(-85).slice(0, 10), entry_season_id: 'season-atual', skills: ['Coordenação [DEMO]'], created_at: iso(-85), updated_at: iso(-4) },
       { id: 'm-gerente', full_name: 'Gerente Demo', display_name: 'Gerente Demo', email: 'gerente@demo.calangoverso', roles: ['gerente'], subsystem_ids: ['sub-gestao', 'sub-powertrain'], primary_subsystem_id: 'sub-gestao', status: 'ativo', entry_date: iso(-80).slice(0, 10), entry_season_id: 'season-atual', skills: ['Cronograma [DEMO]'], created_at: iso(-80), updated_at: iso(-7) },
-      { id: 'm-lider', full_name: 'Líder Demo', display_name: 'Líder Demo', email: 'lider@demo.calangoverso', roles: ['lider_subsistema', 'membro'], subsystem_ids: ['sub-estrutura'], primary_subsystem_id: 'sub-estrutura', status: 'ativo', entry_date: iso(-70).slice(0, 10), entry_season_id: 'season-atual', skills: ['Soldagem [DEMO]', 'CAD [DEMO]'], created_at: iso(-70), updated_at: iso(-3) },
+      { id: 'm-lider', full_name: 'Líder Demo', display_name: 'Líder Demo', email: 'lider@demo.calangoverso', roles: ['lider_subsistema'], subsystem_ids: ['sub-estrutura'], primary_subsystem_id: 'sub-estrutura', status: 'ativo', entry_date: iso(-70).slice(0, 10), entry_season_id: 'season-atual', skills: ['Soldagem [DEMO]', 'CAD [DEMO]'], created_at: iso(-70), updated_at: iso(-3) },
       { id: 'm-membro', full_name: 'Membro Demo', display_name: 'Membro Demo', email: 'membro@demo.calangoverso', roles: ['membro'], subsystem_ids: ['sub-freios'], primary_subsystem_id: 'sub-freios', status: 'ativo', entry_date: iso(-60).slice(0, 10), entry_season_id: 'season-atual', skills: ['Freios [DEMO]'], created_at: iso(-60), updated_at: iso(-4) },
-      { id: 'm-piloto', full_name: 'Piloto Demo', display_name: 'Piloto Demo', email: 'piloto@demo.calangoverso', roles: ['piloto', 'membro'], subsystem_ids: ['sub-suspensao'], primary_subsystem_id: 'sub-suspensao', status: 'ativo', entry_date: iso(-55).slice(0, 10), entry_season_id: 'season-atual', skills: ['Pilotagem [DEMO]'], created_at: iso(-55), updated_at: iso(-6) },
+      { id: 'm-piloto', full_name: 'Piloto Demo', display_name: 'Piloto Demo', email: 'piloto@demo.calangoverso', roles: ['membro'], is_pilot: true, subsystem_ids: ['sub-suspensao'], primary_subsystem_id: 'sub-suspensao', status: 'ativo', entry_date: iso(-55).slice(0, 10), entry_season_id: 'season-atual', skills: ['Pilotagem [DEMO]'], created_at: iso(-55), updated_at: iso(-6) },
       { id: 'm-orientador', full_name: 'Orientador Demo', display_name: 'Orientador Demo', email: 'orientador@demo.calangoverso', roles: ['orientador'], subsystem_ids: [], status: 'ativo', entry_date: iso(-100).slice(0, 10), entry_season_id: 'season-anterior', created_at: iso(-100), updated_at: iso(-20) },
       { id: 'm-trainee', full_name: 'Trainee Demo', email: 'trainee@demo.calangoverso', roles: ['trainee'], subsystem_ids: ['sub-eletronica'], primary_subsystem_id: 'sub-eletronica', status: 'ativo', entry_season_id: 'season-atual', created_at: iso(-20), updated_at: iso(-20) },
       { id: 'm-pendente', full_name: 'Cadastro Pendente Demo', email: 'pendente@demo.calangoverso', roles: [], subsystem_ids: [], status: 'pendente', created_at: iso(-2) },
-      { id: 'm-arquivado', full_name: 'Ex-membro Demo', display_name: 'Ex-membro Demo', email: 'arquivado@demo.calangoverso', roles: ['conselheiro'], subsystem_ids: [], status: 'arquivado', entry_date: iso(-300).slice(0, 10), entry_season_id: 'season-anterior', created_at: iso(-300), updated_at: iso(-40) },
+      { id: 'm-arquivado', full_name: 'Ex-membro Demo', display_name: 'Ex-membro Demo', email: 'arquivado@demo.calangoverso', roles: ['membro'], subsystem_ids: [], status: 'arquivado', entry_date: iso(-300).slice(0, 10), entry_season_id: 'season-anterior', created_at: iso(-300), updated_at: iso(-40) },
     ],
     // Categorias sensíveis [DEMO] — fictícias, separadas do diretório.
     // Estados de alergia/sangue variados de propósito (possui / não possui
@@ -92,7 +95,7 @@ export function buildDemoData(): HubData {
     ],
     member_history: [
       { id: 'mh-1', member_id: 'm-lider', event_type: 'ingresso', detail: 'Ingresso na equipe [DEMO].', created_at: iso(-70) },
-      { id: 'mh-2', member_id: 'm-lider', event_type: 'cargo', detail: 'Cargo atribuído: Líder de subsistema [DEMO].', actor_id: 'm-capitania', created_at: iso(-65) },
+      { id: 'mh-2', member_id: 'm-lider', event_type: 'cargo', detail: 'Cargo atribuído: Líder [DEMO].', actor_id: 'm-capitania', created_at: iso(-65) },
       { id: 'mh-3', member_id: 'm-lider', event_type: 'subsistema', detail: 'Entrou no subsistema Estrutura [DEMO].', actor_id: 'm-capitania', created_at: iso(-65) },
       { id: 'mh-4', member_id: 'm-membro', event_type: 'ingresso', detail: 'Ingresso na equipe [DEMO].', created_at: iso(-60) },
       { id: 'mh-5', member_id: 'm-piloto', event_type: 'treinamento', detail: 'Treino de pilotagem registrado [DEMO].', created_at: iso(-12) },

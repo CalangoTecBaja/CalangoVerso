@@ -11,7 +11,7 @@ import {
   caliActor, contextualSuggestions, describeCaliLimits,
   type CaliProviderStatus,
 } from '@/lib/cali';
-import { can } from '@/lib/permissions';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import type { AiCard, AiCitation } from '@/lib/types';
 import { cardCls } from '../ui';

@@ -17,7 +17,11 @@ import {
   type AssistentePrefsEventDetail, type DicasFrequency,
 } from '@/lib/preferences';
 import { grantableRoles, validateMemberArchive } from '@/lib/members';
-import { can, ROLE_PERMISSIONS } from '@/lib/permissions';
+import {
+  canHierarquia as can, canOpenAdministracao, isSystemAdmin,
+  memberRoleSummary,
+} from '@/lib/hierarquia';
+import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
@@ -25,6 +29,10 @@ import {
   btnGhost, btnPrimary, Field, inputCls, labelCls, PageHeader,
   RestrictedNotice, StatusBadge,
 } from '../ui';
+import {
+  HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel,
+  SystemAdminPanel,
+} from './hierarquia-panels';
 import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 
 function downloadCsv(filename: string, header: string, lines: string[]) {
@@ -70,7 +78,7 @@ export function RelatoriosModule() {
       label: 'Membros: institucional',
       count: data.members.length,
       run: () => downloadCsv('calangoverso-membros.csv', 'nome;status;cargos',
-        data.members.map((m) => `"${(m.display_name ?? m.full_name).replaceAll('"', '""')}";${m.status};"${m.roles.join(', ')}"`)),
+        data.members.map((m) => `"${(m.display_name ?? m.full_name).replaceAll('"', '""')}";${m.status};"${memberRoleSummary(m)}"`)),
     },
     {
       label: 'Movimentações de estoque',
@@ -369,7 +377,7 @@ export function ConfiguracoesModule() {
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Perfil"
-          subtitle="Cargos e subsistemas: só Capitania ou administrador, em Membros."
+          subtitle="Cargos e subsistemas: só Capitania ou Vice-capitania, em Membros. Selo e função aparecem separados do cargo."
         >
           <div className="space-y-3">
             <Field label="Nome completo">
@@ -387,7 +395,7 @@ export function ConfiguracoesModule() {
               lista oficial, use Meu cadastro no seu perfil.
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {currentUser.roles.map((r) => <Pill key={r} tone="yellow">{ROLE_LABELS[r]}</Pill>)}
+              <MemberIdentityPills member={currentUser} />
               {currentUser.subsystem_ids.map((sid) => (
                 <Pill key={sid}>{data.subsystems.find((s) => s.id === sid)?.name ?? sid}</Pill>
               ))}
@@ -440,7 +448,7 @@ export function ConfiguracoesModule() {
           </SectionBlock>
           <SectionBlock title="Desativar conta" className="border-red-500/40">
             <p className="mb-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Arquiva o perfil, encerra o acesso e preserva o histórico. Um administrador pode reativar.
+              Arquiva o perfil, encerra o acesso e preserva o histórico. A Capitania ou a Vice-capitania pode reativar.
             </p>
             {archiveError && (
               <p role="alert" className="mb-3 break-words rounded-lg border border-red-500/50 bg-red-50 px-3 py-2 text-sm font-semibold leading-relaxed text-red-700 dark:bg-red-950 dark:text-red-300">
@@ -476,27 +484,44 @@ export function ConfiguracoesModule() {
 }
 
 export function AdministracaoModule() {
-  const { data, currentUser, mode, addRecord, setCurrentSeason, toast,
-    pendingRegistrations, approveRegistration, rejectRegistration } = useHub();
+  const {
+    data, currentUser, mode, addRecord, setCurrentSeason, toast,
+    pendingRegistrations, approveRegistration, rejectRegistration,
+    gestaoNucleos, systemAdminIds,
+  } = useHub();
   const approvalRoles = grantableRoles(
     currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
   const [approval, setApproval] = useState<Record<string, { role: RoleSlug; subsystemId: string }>>({});
   const [deciding, setDeciding] = useState<string | null>(null);
   const [seasonName, setSeasonName] = useState('');
-  if (!can(currentUser, 'admin.access')) {
+  // Aba do comando ou do selo, com seções separadas: aprovação e
+  // cargos são de Capitania e Vice-capitania (members.approve);
+  // status, configuração e logs são do selo técnico (admin.access).
+  const isCommandUser = can(currentUser, 'members.approve');
+  const isSeloUser = can(currentUser, 'admin.access')
+    || isSystemAdmin(currentUser);
+  if (!canOpenAdministracao(currentUser)) {
     return (
       <div>
         <PageHeader title="Administração" />
-        <RestrictedNotice what="acessar a administração do sistema" />
+        <RestrictedNotice what="acessar a administração" />
+        <p className="mt-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Aprovação de cadastro e concessão de cargo são da Capitania e
+          da Vice-capitania. Status, configuração e logs são do selo
+          técnico de Administrador.
+        </p>
       </div>
     );
   }
   // Modo real: fila de cadastros sem perfil (pending_registrations).
   // Demo: mantém a contagem antiga de membros pendentes do seed.
-  const pending = mode === 'supabase'
-    ? pendingRegistrations
-    : data.members.filter((m) => m.status === 'pendente')
-        .map((m) => ({ id: m.id, full_name: m.full_name, email: m.email, created_at: '' }));
+  // A fila só existe para o comando: selo sozinho não vê cadastro.
+  const pending = !isCommandUser
+    ? []
+    : mode === 'supabase'
+      ? pendingRegistrations
+      : data.members.filter((m) => m.status === 'pendente')
+          .map((m) => ({ id: m.id, full_name: m.full_name, email: m.email, created_at: '' }));
 
   const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
   const currentSeason = data.seasons.find((season) => season.is_current);
@@ -506,15 +531,23 @@ export function AdministracaoModule() {
 
   return (
     <div>
-      <PageHeader title="Administração" />
+      <PageHeader
+        title="Administração"
+        description={isCommandUser && isSeloUser
+          ? 'Você tem comando e selo técnico: as seções de cada poder ficam separadas abaixo.'
+          : isCommandUser
+            ? 'Comando da equipe: aprovação, cargos, temporadas e núcleos.'
+            : 'Selo técnico: status, configuração e logs, sem comando da equipe.'}
+      />
+      <HierarchyNoticeBanner />
       <IndicatorStrip
         label="Administração em números"
         items={[
-          {
+          ...(isCommandUser ? [{
             label: 'Cadastros pendentes', value: pending.length,
-            tone: pending.length ? 'yellow' : 'green',
+            tone: pending.length ? 'yellow' as const : 'green' as const,
             onClick: () => scrollToBlock('cadastros-pendentes'),
-          },
+          }] : []),
           {
             label: 'Membros ativos', value: activeMembers,
             hint: `${data.members.length} ${data.members.length === 1 ? 'membro cadastrado' : 'membros cadastrados'} no total`,
@@ -522,26 +555,39 @@ export function AdministracaoModule() {
               ? '/equipe?aba=membros' : undefined,
           },
           {
+            label: 'Cargos', value: Object.keys(ROLE_LABELS).length,
+            hint: 'Administrador é selo e Piloto é função',
+            onClick: () => scrollToBlock('matriz-cargos'),
+          },
+          {
+            label: 'Selos de Administrador', value: systemAdminIds.length,
+            hint: 'Poder técnico, sem comando',
+            onClick: () => scrollToBlock('selo-administrador'),
+          },
+          {
+            label: 'Núcleos de Gestão', value: gestaoNucleos.length,
+            hint: gestaoNucleos.length ? 'Sob o Gerente de Gestão' : 'Aguardando a migration da hierarquia',
+            onClick: () => scrollToBlock('nucleos-gestao'),
+          },
+          ...(isCommandUser ? [{
             label: 'Temporadas', value: data.seasons.length,
             hint: currentSeason
               ? `Atual: ${currentSeason.name} (${currentSeason.year})`
               : 'Nenhuma temporada marcada como atual',
             onClick: () => scrollToBlock('temporadas'),
-          },
-          {
-            label: 'Cargos', value: Object.keys(ROLE_LABELS).length,
-            onClick: () => scrollToBlock('matriz-cargos'),
-          },
+          }] : []),
         ]}
       />
-      <SectionBlock
-        id="cadastros-pendentes"
-        title={`Cadastros pendentes (${pending.length})`}
-        subtitle={mode === 'supabase'
-          ? 'Perfil só após aprovação, com cargo e subsistema. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
-          : 'Perfil só após aprovação, com cargo e subsistema.'}
-        className={pending.length ? 'border-calango/60' : ''}
-      >
+
+      {isCommandUser && (
+        <SectionBlock
+          id="cadastros-pendentes"
+          title={`Cadastros pendentes (${pending.length})`}
+          subtitle={mode === 'supabase'
+            ? 'Perfil só após aprovação, com cargo e subsistema. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
+            : 'Perfil só após aprovação, com cargo e subsistema.'}
+          className={pending.length ? 'border-calango/60' : ''}
+        >
           {pending.length === 0 ? (
             <CompactEmpty title="Ninguém aguardando aprovação" />
           ) : (
@@ -561,10 +607,10 @@ export function AdministracaoModule() {
                           ))}
                         </select>
                         {approvalRoles.length < Object.keys(ROLE_LABELS).length && (
-                          <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                            Administrador só é concedido por administrador
-                            ativo; capitania, por capitania ou administrador
-                            ativo. Cargos fora da sua hierarquia não aparecem.
+                          <span className="mt-1 block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            Capitania, Vice-capitania e Orientador só a
+                            Capitania concede. Cargos fora da sua
+                            hierarquia não aparecem.
                           </span>
                         )}
                       </Field>
@@ -586,12 +632,6 @@ export function AdministracaoModule() {
                             m.id, choice.role, choice.subsystemId || null,
                           );
                           if (approved && can(currentUser, 'announcements.manage')) {
-                            // Notificação interna de próximo passo, sem
-                            // dado sensível. A inserção exige
-                            // announcements.manage no RLS, que quem tem
-                            // admin.access também tem. Sem e-mail: a
-                            // confirmação está desligada e não há SMTP
-                            // próprio, então nada é prometido por e-mail.
                             const notified = await addRecord('notifications', {
                               title: 'Cadastro aprovado. Complete sua ficha de membro',
                               body: 'Seu perfil foi criado. Abra seu perfil e complete curso, documentos, saúde, telefone e contato de emergência.',
@@ -622,95 +662,121 @@ export function AdministracaoModule() {
               })}
             </ul>
           )}
-      </SectionBlock>
+        </SectionBlock>
+      )}
+
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
-        <SectionBlock
-          title="Convidar membro"
-          subtitle="O convite fica num lugar só: Equipe › Membros."
-        >
-          <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Lá, o convite pede só nome e e-mail. Quem aceita entra na fila
-            de aprovação acima, e o perfil só nasce após a aprovação.
-          </p>
-          <a
-            href="/equipe?aba=membros"
-            className={`${btnPrimary} mt-3 inline-flex`}
-          >
-            Abrir Equipe › Membros
-          </a>
-        </SectionBlock>
         <div className="space-y-4">
-        <SectionBlock id="temporadas" title="Temporadas">
-          {data.seasons.length === 0 ? (
-            <CompactEmpty title="Nenhuma temporada cadastrada" />
-          ) : (
-          <ul className="space-y-2 text-sm">
-            {sortSeasons(data.seasons).map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span className="min-w-0 break-words font-medium leading-snug">{s.name} <span className="text-neutral-600 dark:text-neutral-400">({s.year})</span></span>
-                {s.is_current
-                  ? <Pill tone="green">atual</Pill>
-                  : (
-                    <button type="button" className="inline-flex min-h-10 items-center px-2 font-bold text-yellow-800 hover:underline dark:text-calango"
-                      onClick={async () => {
-                        if (await setCurrentSeason(s.id)) {
-                          toast('Temporada atual atualizada.');
-                        }
-                      }}>
-                      Tornar atual
-                    </button>
-                  )}
-              </li>
-            ))}
-          </ul>
-          )}
-          <div className="mt-4 flex flex-wrap gap-2">
-            <input className={`${inputCls} min-w-52 flex-1`} placeholder="Nova temporada (ex.: 2027)" value={seasonName}
-              onChange={(e) => setSeasonName(e.target.value)} aria-label="Nome da nova temporada" />
-            <button type="button" className={btnPrimary} disabled={!seasonName.trim()}
-              onClick={async () => {
-                const year = Number(seasonName.match(/\d{4}/)?.[0]) || new Date().getFullYear();
-                if (await addRecord('seasons', { name: seasonName, year, is_current: false })) {
-                  toast('Temporada criada.');
-                  setSeasonName('');
-                }
-              }}>
-              Criar
-            </button>
-          </div>
-        </SectionBlock>
-        <SectionBlock title="Ambiente">
-          {mode === 'demo' ? (
-            <>
+          {isCommandUser && (
+            <SectionBlock
+              title="Convidar membro"
+              subtitle="O convite fica num lugar só: Equipe › Membros."
+            >
               <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Sem Supabase: demo [DEMO], sem login real.
+                Lá, o convite pede só nome e e-mail. Quem aceita entra na fila
+                de aprovação acima, e o perfil só nasce após a aprovação.
               </p>
-              <details className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
-                <p className="mt-1 break-words leading-relaxed">
-                  Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY
-                  para login real e dados compartilhados (README).
-                </p>
-              </details>
-            </>
-          ) : (
-            <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              <strong>Supabase conectado.</strong> Permissões por RLS e server actions.
-            </p>
+              <a href="/equipe?aba=membros" className={`${btnPrimary} mt-3 inline-flex`}>
+                Abrir Equipe › Membros
+              </a>
+            </SectionBlock>
           )}
-        </SectionBlock>
+          <SystemAdminPanel />
+          {isSeloUser && (
+            <SectionBlock title="Ambiente, status e logs">
+              {mode === 'demo' ? (
+                <>
+                  <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Sem Supabase: demo [DEMO], sem login real.
+                  </p>
+                  <details className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                    <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
+                    <p className="mt-1 break-words leading-relaxed">
+                      Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY
+                      para login real e dados compartilhados (README).
+                    </p>
+                  </details>
+                </>
+              ) : (
+                <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  <strong>Supabase conectado.</strong> Permissões por RLS e server actions.
+                </p>
+              )}
+              <p className="mt-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Status da plataforma, esquema e serviços ficam na aba
+                Status. Logs de acesso a dado sensível ficam em Equipe ›
+                Membros, com categoria e finalidade, nunca o valor.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a href="/administracao?aba=status" className={`${btnPrimary} inline-flex`}>
+                  Abrir Status
+                </a>
+                <a href="/equipe?aba=membros" className={`${btnGhost} inline-flex`}>
+                  Abrir Membros e logs
+                </a>
+              </div>
+            </SectionBlock>
+          )}
+        </div>
+        <div className="space-y-4">
+          <NucleosGestaoPanel />
+          {isCommandUser && (
+            <SectionBlock id="temporadas" title="Temporadas">
+              {data.seasons.length === 0 ? (
+                <CompactEmpty title="Nenhuma temporada cadastrada" />
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {sortSeasons(data.seasons).map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 break-words font-medium leading-snug">{s.name} <span className="text-neutral-600 dark:text-neutral-400">({s.year})</span></span>
+                      {s.is_current
+                        ? <Pill tone="green">atual</Pill>
+                        : (
+                          <button type="button" className="inline-flex min-h-10 items-center px-2 font-bold text-yellow-800 hover:underline dark:text-calango"
+                            onClick={async () => {
+                              if (await setCurrentSeason(s.id)) {
+                                toast('Temporada atual atualizada.');
+                              }
+                            }}>
+                            Tornar atual
+                          </button>
+                        )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <input className={`${inputCls} min-w-52 flex-1`} placeholder="Nova temporada (ex.: 2027)" value={seasonName}
+                  onChange={(e) => setSeasonName(e.target.value)} aria-label="Nome da nova temporada" />
+                <button type="button" className={btnPrimary} disabled={!seasonName.trim()}
+                  onClick={async () => {
+                    const year = Number(seasonName.match(/\d{4}/)?.[0]) || new Date().getFullYear();
+                    if (await addRecord('seasons', { name: seasonName, year, is_current: false })) {
+                      toast('Temporada criada.');
+                      setSeasonName('');
+                    }
+                  }}>
+                  Criar
+                </button>
+              </div>
+            </SectionBlock>
+          )}
         </div>
       </div>
+
       <SectionBlock
         id="matriz-cargos"
-        title="Matriz de cargos × permissões"
+        title="Matriz de cargos e permissões"
+        subtitle="Sete cargos. Administrador é selo técnico e Piloto é função, somados ao cargo."
         className="mt-4"
       >
         <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
           <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
           <p className="mt-1 break-words leading-relaxed">
-            Mesma matriz semeada no banco (roles/permissions/role_permissions),
-            aplicada por RLS.
+            Mesma matriz semeada no banco (roles, permissions e
+            role_permissions), aplicada por RLS. O selo deriva
+            admin.access de system_admins e a função Piloto libera a
+            própria ficha, sem entrar na matriz de cargos.
           </p>
         </details>
         <div className="overflow-x-auto">
@@ -726,12 +792,13 @@ export function AdministracaoModule() {
               {(Object.keys(ROLE_LABELS) as RoleSlug[]).map((role) => {
                 const perms = ROLE_PERMISSIONS[role];
                 const highlights = [
+                  perms.includes('members.approve') ? 'aprova cadastro e cargo' : null,
                   perms.includes('finance.view') ? 'financeiro' : null,
-                  perms.includes('drivers.view') ? 'pilotos' : null,
+                  perms.includes('drivers.view') ? 'lista de pilotos' : null,
                   perms.includes('members.manage') ? 'gerencia membros' : null,
                   perms.includes('inventory.adjust') ? 'ajuste de estoque' : null,
-                  perms.includes('admin.access') ? 'administração' : null,
-                ].filter(Boolean).join(', ') || 'consulta e tarefas';
+                  perms.includes('announcements.manage') ? 'publica comunicado' : null,
+                ].filter(Boolean).join(', ') || 'consulta e aprendizagem';
                 return (
                   <tr key={role} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
                     <td className="min-w-32 break-words py-2.5 pr-4 font-semibold leading-snug">{ROLE_LABELS[role]}</td>
@@ -740,6 +807,20 @@ export function AdministracaoModule() {
                   </tr>
                 );
               })}
+              <tr className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
+                <td className="min-w-32 break-words py-2.5 pr-4 font-semibold leading-snug">Administrador · selo técnico</td>
+                <td className="py-2.5 pr-4">selo</td>
+                <td className="min-w-40 break-words py-2.5 leading-snug text-neutral-600 dark:text-neutral-400">
+                  configuração, status e logs; sem comando e sem dado sensível
+                </td>
+              </tr>
+              <tr className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
+                <td className="min-w-32 break-words py-2.5 pr-4 font-semibold leading-snug">Piloto · função</td>
+                <td className="py-2.5 pr-4">função</td>
+                <td className="min-w-40 break-words py-2.5 leading-snug text-neutral-600 dark:text-neutral-400">
+                  própria ficha de piloto, somada ao cargo da pessoa
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>

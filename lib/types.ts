@@ -2,27 +2,31 @@
 // mesmos nomes das colunas do Postgres (supabase/migrations), o que permite ao
 // modo Supabase ler/escrever nas tabelas sem camada de tradução.
 
+/**
+ * Cargos de HIERARQUIA da equipe (ondas H1+H2, migrations 0033/0034).
+ * Administrador saiu de cargo e virou selo técnico independente
+ * (Member.is_system_admin / public.system_admins); Piloto virou função
+ * (Member.is_pilot / profiles.is_pilot); Conselheiro foi removido
+ * (transição para Membro na 0033). O slug lider_subsistema é mantido de
+ * propósito; só o rótulo encurtou para Líder.
+ */
 export type RoleSlug =
-  | 'administrador'
   | 'capitania'
+  | 'vice-capitania'
   | 'gerente'
   | 'lider_subsistema'
   | 'membro'
-  | 'piloto'
-  | 'orientador'
-  | 'conselheiro'
-  | 'trainee';
+  | 'trainee'
+  | 'orientador';
 
 export const ROLE_LABELS: Record<RoleSlug, string> = {
-  administrador: 'Administrador',
   capitania: 'Capitania',
+  'vice-capitania': 'Vice-capitania',
   gerente: 'Gerente',
-  lider_subsistema: 'Líder de subsistema',
+  lider_subsistema: 'Líder',
   membro: 'Membro',
-  piloto: 'Piloto',
-  orientador: 'Orientador',
-  conselheiro: 'Conselheiro',
   trainee: 'Trainee',
+  orientador: 'Orientador',
 };
 
 export type Permission =
@@ -41,6 +45,11 @@ export type Permission =
   | 'finance.view' | 'finance.manage'
   | 'sponsors.view' | 'sponsors.manage'
   | 'members.view' | 'members.manage'
+  // Aprovação de cadastro e concessão de cargo (H1, migration 0033):
+  // só Capitania e Vice-capitania. members.manage (ficha institucional,
+  // arquivamento, tratativa LGPD) também fica só com Capitania/Vice.
+  // Gerente perdeu os dois.
+  | 'members.approve'
   // Membros (migration 0012): permissões granulares por categoria de dado.
   // Saúde/emergência NÃO derivam de admin.access — ver lib/permissions.ts.
   | 'members.view_directory' | 'members.view_personal_data'
@@ -73,7 +82,27 @@ export interface Member {
    *  member_personal_data e nunca aparece no diretório sem permissão. */
   email: string;
   roles: RoleSlug[];
+  /** Função Piloto (H2, profiles.is_pilot): atributo somado ao cargo,
+   *  não degrau. Libera ver/editar a PRÓPRIA ficha de piloto
+   *  (driver_records.member_id = id); a lista completa continua em
+   *  drivers.view (Capitania, Vice-capitania e Orientador em consulta).
+   *  Concedida/removida só por Capitania/Vice via RPC auditada. */
+  is_pilot?: boolean;
+  /** Selo técnico de Administrador do sistema (H2, public.system_admins):
+   *  independente de cargo, qualquer pessoa designada exceto trainee,
+   *  aprovado por outro administrador. É a ÚNICA fonte de admin.access;
+   *  nenhum cargo concede admin.access. Não dá comando nem dado
+   *  sensível. Cai se a pessoa virar trainee ou for arquivada. */
+  is_system_admin?: boolean;
+  /** Mesmo selo, no nome que o store expõe para a interface. */
+  isSystemAdmin?: boolean;
   subsystem_ids: string[];
+  /** Núcleos de Gestão da pessoa (public.nucleo_members); uma pessoa
+   *  pode estar em mais de um núcleo, com um principal. */
+  nucleo_ids?: string[];
+  primary_nucleo_id?: string;
+  /** Núcleos em que a pessoa é líder (nucleo_members.is_leader). */
+  nucleo_leader_ids?: string[];
   /** Subsistema principal (destaque no card/organograma); os demais de
    *  subsystem_ids são adicionais. */
   primary_subsystem_id?: string;
@@ -252,6 +281,34 @@ export interface Subsystem {
   id: string; name: string; slug: string;
   description?: string | null;
   leader_id?: string | null; color?: string; sort_order: number; is_active: boolean;
+}
+
+/**
+ * Núcleo de Gestão (H1+H2, migration 0033): subdivisão do subsistema
+ * Gestão, não subsistema novo. Seis núcleos semeados; o gerente de
+ * Gestão comanda todos e cada núcleo tem seu líder. A cerca de escrita
+ * por núcleo é da onda H3 — aqui só existem tabela, vínculo e liderança.
+ */
+export interface GestaoNucleo {
+  id: string; slug: string; name: string;
+  sort_order: number; is_active: boolean;
+}
+
+/** Vínculo pessoa × núcleo (public.nucleo_members, PK composta). */
+export interface NucleoMember {
+  user_id: string; nucleo_id: string;
+  is_primary: boolean; is_leader: boolean;
+}
+
+/** Selo técnico de Administrador (public.system_admins). granted_by é
+ *  quem designou e approved_by quem aprovou (outro administrador);
+ *  na transição da 0033 approved_by pode ser null (selo herdado do
+ *  cargo Administrador, sem aprovação nova inventada). */
+export interface SystemAdmin {
+  user_id: string;
+  granted_by?: string | null;
+  approved_by?: string | null;
+  created_at: string;
 }
 
 export interface Project {
@@ -799,6 +856,10 @@ export interface HubData {
   members: Member[];
   prototypes: Prototype[];
   subsystems: Subsystem[];
+  // Hierarquia H1+H2 (0033): núcleos de Gestão, vínculos e selos
+  // técnicos vivem fora do HubData (estado próprio no store, lido de
+  // gestao_nucleos/nucleo_members/system_admins); os tipos são
+  // GestaoNucleo/NucleoMember/SystemAdmin acima.
   projects: Project[];
   tasks: Task[];
   task_comments: TaskComment[];

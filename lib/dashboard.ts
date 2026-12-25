@@ -4,7 +4,8 @@ import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
 import type {
   HubData, Member, Permission, Prototype, RoleSlug, Season, Task,
 } from './types';
-import { ROLE_LABELS, TASK_STATUS_LABELS } from './types';
+import { memberRoleSummary } from './hierarquia';
+import { TASK_STATUS_LABELS } from './types';
 
 // ---------------------------------------------------------------------------
 // Dashboard inteligente do Início (spec §§13–14): lógica pura, sem React.
@@ -65,7 +66,8 @@ export interface DashboardInput {
   has: HasPermission;
   now?: number;
   /** Fila de cadastros sem perfil (modo Supabase); só entra no radar de
-   *  quem tem admin.access, que é quem pode abrir a fila. */
+   *  quem tem members.approve (Capitania e Vice-capitania), que é quem
+   *  pode abrir a fila. Selo técnico não vê a fila pelo selo. */
   pendingRegistrationsCount?: number;
   selectedSeasonId?: string | null;
   selectedPrototypeId?: string | null;
@@ -127,8 +129,8 @@ const PRESETS: Record<string, DashboardPreset> = {
     key: 'capitania', label: 'Capitania',
     order: ['indicadores', 'marco', 'radar', 'financeiro', 'agenda', 'aniversarios', 'atividade'],
   },
-  administrador: {
-    key: 'administrador', label: 'Administrador',
+  'vice-capitania': {
+    key: 'vice-capitania', label: 'Vice-capitania',
     order: ['indicadores', 'radar', 'marco', 'agenda', 'aniversarios', 'financeiro', 'atividade'],
   },
   gerente: {
@@ -136,15 +138,11 @@ const PRESETS: Record<string, DashboardPreset> = {
     order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'financeiro', 'atividade'],
   },
   lider_subsistema: {
-    key: 'lider_subsistema', label: 'Liderança de subsistema',
+    key: 'lider_subsistema', label: 'Líder',
     order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'atividade', 'financeiro'],
   },
   membro: {
     key: 'membro', label: 'Membro',
-    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar', 'financeiro'],
-  },
-  piloto: {
-    key: 'piloto', label: 'Piloto',
     order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar', 'financeiro'],
   },
   trainee: {
@@ -155,18 +153,14 @@ const PRESETS: Record<string, DashboardPreset> = {
     key: 'orientador', label: 'Orientador',
     order: ['marco', 'agenda', 'radar', 'indicadores', 'aniversarios', 'financeiro', 'atividade'],
   },
-  conselheiro: {
-    key: 'conselheiro', label: 'Conselheiro',
-    order: ['marco', 'agenda', 'radar', 'atividade', 'indicadores', 'aniversarios', 'financeiro'],
-  },
 };
 
 // Quem acumula cargos usa o preset do cargo de maior responsabilidade
-// institucional (Capitania acima de Administrador: é a guardiã da equipe;
-// o Administrador mantém o preset próprio quando não é Capitania).
+// institucional. Selo técnico e função piloto não são cargo e não têm
+// preset próprio (H1+H2).
 const ROLE_PRIORITY: RoleSlug[] = [
-  'capitania', 'administrador', 'gerente', 'lider_subsistema',
-  'orientador', 'conselheiro', 'piloto', 'membro', 'trainee',
+  'capitania', 'vice-capitania', 'gerente', 'lider_subsistema',
+  'orientador', 'membro', 'trainee',
 ];
 
 export function presetForRoles(roles: RoleSlug[]): DashboardPreset {
@@ -186,7 +180,7 @@ export function availableWidgets(has: HasPermission, preset: DashboardPreset): D
       case 'radar':
         return has('subsystems.view') || has('projects.view') || has('inventory.view')
           || has('purchases.view') || has('purchases.approve') || has('purchases.request')
-          || has('admin.access') || has('members.manage') || has('recruitment.view')
+          || has('members.approve') || has('members.manage') || has('recruitment.view')
           || has('quality.view');
       case 'agenda':
         return has('calendar.view') || has('announcements.view')
@@ -648,7 +642,7 @@ export function greetingContext(input: DashboardInput): GreetingContext {
     }
   };
   // Atalhos relevantes por cargo/permissão — nunca para tela restrita.
-  if (user.roles.includes('capitania') || user.roles.includes('administrador')) {
+  if (user.roles.includes('capitania') || user.roles.includes('vice-capitania')) {
     add('Administração', '/administracao?aba=administracao', has('admin.access'));
     add('Financeiro', '/financeiro?aba=financeiro', has('finance.view'));
     add('Competições', '/competicoes', has('competitions.view'));
@@ -672,7 +666,9 @@ export function greetingContext(input: DashboardInput): GreetingContext {
   return {
     greeting,
     firstName: display.split(' ')[0],
-    roleLabels: user.roles.map((r) => ROLE_LABELS[r]),
+    roleLabels: memberRoleSummary(user)
+      ? memberRoleSummary(user).split(' · ')
+      : [],
     season,
     prototype,
     pending,
@@ -967,7 +963,7 @@ export function radar(input: DashboardInput): Radar {
   const sections: RadarSection[] = [];
   const mySubsystemIds = new Set(user.subsystem_ids);
   const scopedToMine = user.roles.includes('lider_subsistema')
-    && !user.roles.some((r) => ['capitania', 'administrador', 'gerente'].includes(r))
+    && !user.roles.some((r) => ['capitania', 'vice-capitania', 'gerente'].includes(r))
     && mySubsystemIds.size > 0;
 
   let subsystems: Radar['subsystems'] = [];
@@ -995,7 +991,7 @@ export function radar(input: DashboardInput): Radar {
     // Liderança/membro veem o próprio subsistema primeiro; a ordem dos
     // demais continua a cadastrada (sort_order).
     if (mySubsystemIds.size && !user.roles.some(
-      (r) => ['capitania', 'administrador', 'gerente', 'orientador'].includes(r),
+      (r) => ['capitania', 'vice-capitania', 'gerente', 'orientador'].includes(r),
     )) {
       subsystems = [...subsystems].sort((a, b) => Number(b.mine) - Number(a.mine));
     }
@@ -1090,7 +1086,7 @@ export function radar(input: DashboardInput): Radar {
   }
 
   const adminItems: RadarItem[] = [];
-  if (has('admin.access') && (input.pendingRegistrationsCount ?? 0) > 0) {
+  if (has('members.approve' as Permission) && (input.pendingRegistrationsCount ?? 0) > 0) {
     adminItems.push({
       id: 'cadastros-pendentes',
       title: `${input.pendingRegistrationsCount} ${input.pendingRegistrationsCount === 1 ? 'cadastro aguardando' : 'cadastros aguardando'} aprovação`,
