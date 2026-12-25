@@ -123,3 +123,10 @@ jobs:
       - run: npm run test:status
       - run: npm run test:temporadas
       - run: npm run test:ficha-cargos
+      - run: npm run test:ficha-perfil
+      - run: npm run test:ficha-entrada
+      - run: npm run test:ficha-formulario
+      - run: npm run test:ficha-obrigatorios
+      - run: npm run test:cargos-seguranca
+      - run: npm run test:integracao-travas
+      - run: npm run test:escritas-seguras
