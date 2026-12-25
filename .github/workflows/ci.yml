@@ -122,3 +122,4 @@ jobs:
       - run: npm run test:assistente-prefs
       - run: npm run test:status
       - run: npm run test:temporadas
+      - run: npm run test:ficha-cargos
