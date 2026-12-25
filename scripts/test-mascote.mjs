@@ -17,7 +17,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'mascote-test-'));
 
 const MODULES = [
-  'types', 'preferences', 'schedule', 'ric', 'format', 'nav',
+  'types', 'preferences', 'schedule', 'ric', 'format', 'nav', 'birthdays',
   'dashboard', 'permissions', 'mascote-prefs', 'mascote',
 ];
 

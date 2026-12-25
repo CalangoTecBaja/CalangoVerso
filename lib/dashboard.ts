@@ -1,3 +1,4 @@
+import { birthdaysOfMonth, type BirthdayOccurrence } from './birthdays';
 import { dashboardStorageKey } from './preferences';
 import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
 import type {
@@ -28,10 +29,12 @@ import { ROLE_LABELS, TASK_STATUS_LABELS } from './types';
 // ---------------------------------------------------------------------------
 
 export type DashboardWidgetId =
-  | 'indicadores' | 'marco' | 'radar' | 'agenda' | 'atividade' | 'financeiro';
+  | 'indicadores' | 'marco' | 'radar' | 'agenda' | 'atividade' | 'financeiro'
+  | 'aniversarios';
 
 export const DASHBOARD_WIDGETS: DashboardWidgetId[] = [
-  'indicadores', 'marco', 'radar', 'agenda', 'atividade', 'financeiro',
+  'indicadores', 'marco', 'radar', 'agenda', 'aniversarios', 'atividade',
+  'financeiro',
 ];
 
 export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
@@ -41,6 +44,7 @@ export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
   agenda: 'Agenda e comunicação',
   atividade: 'Atividade recente',
   financeiro: 'Financeiro autorizado',
+  aniversarios: 'Aniversariantes do mês',
 };
 
 export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
@@ -50,6 +54,7 @@ export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
   agenda: 'Eventos, prazos, lembretes, competições e comunicados.',
   atividade: 'Resumo do que mudou nos registros que você pode ver.',
   financeiro: 'Saldo realizado e previstos (só com permissão financeira).',
+  aniversarios: 'Quem faz aniversário neste mês, na ordem dos dias (só dia e mês).',
 };
 
 export type HasPermission = (permission: Permission) => boolean;
@@ -120,39 +125,39 @@ export interface DashboardPreset {
 const PRESETS: Record<string, DashboardPreset> = {
   capitania: {
     key: 'capitania', label: 'Capitania',
-    order: ['indicadores', 'marco', 'radar', 'financeiro', 'agenda', 'atividade'],
+    order: ['indicadores', 'marco', 'radar', 'financeiro', 'agenda', 'aniversarios', 'atividade'],
   },
   administrador: {
     key: 'administrador', label: 'Administrador',
-    order: ['indicadores', 'radar', 'marco', 'agenda', 'financeiro', 'atividade'],
+    order: ['indicadores', 'radar', 'marco', 'agenda', 'aniversarios', 'financeiro', 'atividade'],
   },
   gerente: {
     key: 'gerente', label: 'Gerência',
-    order: ['indicadores', 'radar', 'agenda', 'marco', 'financeiro', 'atividade'],
+    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'financeiro', 'atividade'],
   },
   lider_subsistema: {
     key: 'lider_subsistema', label: 'Liderança de subsistema',
-    order: ['indicadores', 'radar', 'agenda', 'marco', 'atividade', 'financeiro'],
+    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'atividade', 'financeiro'],
   },
   membro: {
     key: 'membro', label: 'Membro',
-    order: ['indicadores', 'agenda', 'marco', 'atividade', 'radar', 'financeiro'],
+    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar', 'financeiro'],
   },
   piloto: {
     key: 'piloto', label: 'Piloto',
-    order: ['indicadores', 'agenda', 'marco', 'atividade', 'radar', 'financeiro'],
+    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar', 'financeiro'],
   },
   trainee: {
     key: 'trainee', label: 'Trainee',
-    order: ['indicadores', 'agenda', 'marco', 'atividade', 'radar', 'financeiro'],
+    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar', 'financeiro'],
   },
   orientador: {
     key: 'orientador', label: 'Orientador',
-    order: ['marco', 'agenda', 'radar', 'indicadores', 'financeiro', 'atividade'],
+    order: ['marco', 'agenda', 'radar', 'indicadores', 'aniversarios', 'financeiro', 'atividade'],
   },
   conselheiro: {
     key: 'conselheiro', label: 'Conselheiro',
-    order: ['marco', 'agenda', 'radar', 'atividade', 'indicadores', 'financeiro'],
+    order: ['marco', 'agenda', 'radar', 'atividade', 'indicadores', 'aniversarios', 'financeiro'],
   },
 };
 
@@ -190,6 +195,7 @@ export function availableWidgets(has: HasPermission, preset: DashboardPreset): D
         return has('projects.view') || has('inventory.view') || has('announcements.view')
           || has('knowledge.view') || has('engineering.view') || has('dashboard.view');
       case 'financeiro': return has('finance.view');
+      case 'aniversarios': return has('members.view_directory');
       default: return false;
     }
   };
@@ -1572,4 +1578,28 @@ export function recentActivity(input: DashboardInput, limit = 8): ActivityItem[]
   return items
     .sort((a, b) => b.at.localeCompare(a.at))
     .slice(0, limit);
+}
+
+
+// ---------------------------------------------------------------------------
+// Aniversariantes do mês (0026): nomes e dias do mês atual, ordenados
+// pela data. Só dia/mês da view member_birthdays; o ano nunca entra.
+// ---------------------------------------------------------------------------
+
+export interface MonthBirthdays {
+  /** Rótulo do mês atual, ex.: "dezembro de 2026". */
+  monthLabel: string;
+  items: BirthdayOccurrence[];
+}
+
+export function monthBirthdays(input: DashboardInput): MonthBirthdays {
+  const now = new Date(input.now ?? Date.now());
+  return {
+    monthLabel: now.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }),
+    items: input.has('members.view_directory')
+      ? birthdaysOfMonth(
+        input.data.member_birthdays, input.data.members,
+        now.getFullYear(), now.getMonth() + 1, now)
+      : [],
+  };
 }

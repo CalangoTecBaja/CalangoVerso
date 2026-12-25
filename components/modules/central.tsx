@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { Flag, Pin, Plus } from 'lucide-react';
+import { Cake, Flag, Pin, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { birthdayOccurrencesInYear } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
   calendarItems, canCompleteTask, dependencyState, isTaskOverdue,
@@ -241,6 +242,7 @@ const CALENDAR_KIND_LABELS: Record<CalendarItemKind, string> = {
   evento: 'Evento',
   tarefa: 'Tarefa',
   marco: 'Marco',
+  aniversario: 'Aniversário',
 };
 
 export function CalendarioModule() {
@@ -250,15 +252,38 @@ export function CalendarioModule() {
   const [query, setQuery] = useState('');
   const [monthOffset, setMonthOffset] = useState(0);
   const [kinds, setKinds] = useState<Record<CalendarItemKind, boolean>>({
-    evento: true, tarefa: true, marco: true,
+    evento: true, tarefa: true, marco: true, aniversario: true,
   });
   const [form, setForm] = useState({ title: '', category: 'Reunião', date: '', time: '19:00', location: '', description: '', subsystem_id: '' });
   const canManage = can(currentUser, 'calendar.manage');
   const canSeeTasks = can(currentUser, 'projects.view');
+  // Aniversários (0026): só dia/mês da view, para quem vê o diretório.
+  const canSeeBirthdays = can(currentUser, 'members.view_directory');
 
   // Indicadores derivam de todos os itens visíveis à pessoa (sem o filtro
   // de tipo/busca da tela), para a contagem não mudar ao filtrar.
-  const allItems = calendarItems(data.events, data.tasks, { includeTasks: canSeeTasks });
+  const baseForBirthdays = new Date();
+  const birthdayYears = [...new Set([
+    baseForBirthdays.getFullYear() + Math.floor((baseForBirthdays.getMonth() + monthOffset) / 12),
+    baseForBirthdays.getFullYear(),
+    baseForBirthdays.getFullYear() + 1,
+  ])];
+  const birthdayItems: CalendarItem[] = canSeeBirthdays
+    ? birthdayYears.flatMap((y) =>
+      birthdayOccurrencesInYear(data.member_birthdays, data.members, y)
+        .map((o) => ({
+          kind: 'aniversario' as const,
+          id: `aniv-${o.member_id}-${o.year}`,
+          title: `Aniversário de ${o.name}`,
+          at: o.at.toISOString(),
+          detail: 'Aniversário',
+          href: `/equipe/membros/${o.member_id}`,
+        })))
+    : [];
+  const allItems = [
+    ...calendarItems(data.events, data.tasks, { includeTasks: canSeeTasks }),
+    ...birthdayItems,
+  ].sort((a, b) => a.at.localeCompare(b.at));
   const items = allItems
     .filter((item) => kinds[item.kind])
     .filter((item) => {
@@ -297,8 +322,13 @@ export function CalendarioModule() {
     return d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
   }).length;
   const onlyKind = (kind: CalendarItemKind) =>
-    setKinds({ evento: kind === 'evento', tarefa: kind === 'tarefa', marco: kind === 'marco' });
-  const allKinds = () => setKinds({ evento: true, tarefa: true, marco: true });
+    setKinds({
+      evento: kind === 'evento', tarefa: kind === 'tarefa',
+      marco: kind === 'marco', aniversario: kind === 'aniversario',
+    });
+  const allKinds = () => setKinds({
+    evento: true, tarefa: true, marco: true, aniversario: true,
+  });
 
   const itemsOfDay = (dayNum: number) => items.filter((item) => {
     const d = new Date(item.at);
@@ -324,7 +354,9 @@ export function CalendarioModule() {
   const chip = (item: CalendarItem) => {
     const color = names.subsystemColor(item.subsystem_id);
     const label = `${CALENDAR_KIND_LABELS[item.kind]}: ${item.title}`;
-    const title = `${label}, ${fmtDateTime(item.at)}`;
+    const title = item.kind === 'aniversario'
+      ? `${label}, ${fmtDate(item.at)}`
+      : `${label}, ${fmtDateTime(item.at)}`;
     if (item.kind === 'evento') {
       return (
         <span key={`${item.kind}-${item.id}`} title={title}
@@ -339,6 +371,7 @@ export function CalendarioModule() {
         className="mt-1 flex items-center gap-0.5 truncate rounded border px-1 py-0.5 text-[10px] font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50"
         style={{ borderColor: color, color: 'inherit' }}>
         {item.kind === 'marco' && <Flag size={10} className="shrink-0" aria-hidden />}
+        {item.kind === 'aniversario' && <Cake size={10} className="shrink-0" aria-hidden />}
         <span className="truncate">{item.title}</span>
       </Link>
     );
@@ -373,6 +406,12 @@ export function CalendarioModule() {
               tone: monthCount('marco') ? 'yellow' as const : 'neutral' as const,
             },
           ] : []),
+          ...(canSeeBirthdays ? [{
+            label: 'Aniversários no mês', value: monthCount('aniversario'),
+            hint: 'Clique para mostrar só aniversários',
+            onClick: () => onlyKind('aniversario'),
+            tone: monthCount('aniversario') ? 'yellow' as const : 'neutral' as const,
+          }] : []),
           {
             label: 'Próximos 7 dias', value: next7.length,
             hint: 'A partir de agora · volta ao mês atual',
@@ -388,7 +427,7 @@ export function CalendarioModule() {
       <FilterBar
         query={query}
         onQuery={setQuery}
-        placeholder="Buscar evento, tarefa, marco…"
+        placeholder="Buscar evento, tarefa, marco, aniversário…"
         searchLabel="Buscar no calendário"
         count={`${items.length} item(ns) no filtro`}
         action={canManage ? (
@@ -403,7 +442,8 @@ export function CalendarioModule() {
               key={kind}
               type="button"
               aria-pressed={kinds[kind]}
-              disabled={kind !== 'evento' && !canSeeTasks}
+              disabled={(kind === 'tarefa' || kind === 'marco') && !canSeeTasks
+                || (kind === 'aniversario' && !canSeeBirthdays)}
               onClick={() => setKinds((k) => ({ ...k, [kind]: !k[kind] }))}
               className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 disabled:opacity-40 dark:focus-visible:ring-calango/50 ${
                 kinds[kind]
@@ -412,6 +452,7 @@ export function CalendarioModule() {
               }`}
             >
               {kind === 'marco' && <Flag size={12} aria-hidden />}
+              {kind === 'aniversario' && <Cake size={12} aria-hidden />}
               {CALENDAR_KIND_LABELS[kind]}s
             </button>
           ))}
@@ -426,7 +467,7 @@ export function CalendarioModule() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <SectionBlock
           title={monthLabel}
-          subtitle="Evento preenchido na cor do subsistema · tarefa contornada · marco com bandeira."
+          subtitle="Evento preenchido na cor do subsistema · tarefa contornada · marco com bandeira · aniversário com bolo."
           action={(
             <>
               <button type="button" className={btnGhost} onClick={() => setMonthOffset((m) => m - 1)}>← Anterior</button>
@@ -485,7 +526,7 @@ export function CalendarioModule() {
               hint={canSeeTasks
                 ? 'Nenhum evento, tarefa com prazo ou marco futuro neste filtro.'
                 : 'Nenhum evento futuro neste filtro.'}
-              action={query || !kinds.evento || (canSeeTasks && (!kinds.tarefa || !kinds.marco)) ? (
+              action={query || !kinds.evento || !kinds.aniversario || (canSeeTasks && (!kinds.tarefa || !kinds.marco)) ? (
                 <button
                   type="button" className={btnGhost}
                   onClick={() => { setQuery(''); allKinds(); }}
@@ -516,8 +557,8 @@ export function CalendarioModule() {
                     )}
                   </p>
                   <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    {fmtDateTime(item.at)}
-                    {item.detail ? ` · ${item.kind === 'evento' ? item.detail : (TASK_STATUS_LABELS[item.detail as keyof typeof TASK_STATUS_LABELS] ?? item.detail)}` : ''}
+                    {item.kind === 'aniversario' ? fmtDate(item.at) : fmtDateTime(item.at)}
+                    {item.detail && item.kind !== 'aniversario' ? ` · ${item.kind === 'evento' ? item.detail : (TASK_STATUS_LABELS[item.detail as keyof typeof TASK_STATUS_LABELS] ?? item.detail)}` : ''}
                     {item.location ? ` · ${item.location}` : ''}
                     {item.subsystem_id ? ` · ${names.subsystem(item.subsystem_id)}` : ''}
                   </p>

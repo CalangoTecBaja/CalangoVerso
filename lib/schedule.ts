@@ -221,7 +221,7 @@ export function dayTaskStats(tasks: Task[], year: number, month: number, dayNum:
   return { tasks: ofDay, done, total: ofDay.length, ratio: ofDay.length ? done / ofDay.length : 0 };
 }
 
-export type CalendarItemKind = 'evento' | 'tarefa' | 'marco';
+export type CalendarItemKind = 'evento' | 'tarefa' | 'marco' | 'aniversario';
 
 export interface CalendarItem {
   kind: CalendarItemKind;
@@ -281,7 +281,9 @@ export function calendarItems(
       });
     }
   }
-  const kindOrder: Record<CalendarItemKind, number> = { marco: 0, evento: 1, tarefa: 2 };
+  const kindOrder: Record<CalendarItemKind, number> = {
+    marco: 0, aniversario: 1, evento: 2, tarefa: 3,
+  };
   items.sort((a, b) => a.at.localeCompare(b.at) || kindOrder[a.kind] - kindOrder[b.kind]);
   return items;
 }

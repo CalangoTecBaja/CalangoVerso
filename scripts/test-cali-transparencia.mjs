@@ -18,7 +18,7 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 async function loadTs(relPath, outName) {
   let source = readFileSync(join(root, relPath), 'utf8');
   for (const mod of ['format', 'graph', 'members', 'permissions', 'projects',
-    'schedule', 'types', 'ric', 'demo-data', 'cali']) {
+    'schedule', 'types', 'birthdays', 'ric', 'demo-data', 'cali']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
   }
   const { outputText } = ts.transpileModule(source, {
@@ -33,6 +33,7 @@ await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/format.ts', 'format.mjs');
 await loadTs('lib/schedule.ts', 'schedule.mjs');
 await loadTs('lib/projects.ts', 'projects.mjs');
+await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 await loadTs('lib/members.ts', 'members.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
 await loadTs('lib/graph.ts', 'graph.mjs');

@@ -13,6 +13,15 @@ const iso = (offsetDays: number, hour = 12) => {
   d.setHours(hour, 0, 0, 0);
   return d.toISOString();
 };
+// Data de nascimento [DEMO] relativa: aniversário a `offsetDays` de hoje,
+// `ageYears` anos atrás. Relativa de propósito, para o widget de
+// aniversariantes do mês e o calendário sempre terem exemplo fictício.
+const birth = (offsetDays: number, ageYears: number) => {
+  const d = new Date(now + offsetDays * day);
+  d.setFullYear(d.getFullYear() - ageYears);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
 
 // Cor fixa por subsistema (lib/schedule.ts): 5 do cronograma observado +
 // Ergonomia roxo e Gestão amarelo como extras documentados dos 7 times.
@@ -60,10 +69,10 @@ export function buildDemoData(): HubData {
     // conhecidas / não sabe / prefere não informar; nao_sei /
     // prefiro_nao_informar) para exercitar completude e modo emergência.
     member_personal_data: [
-      { id: 'pers-capitania', member_id: 'm-capitania', cpf: '00000000191', rg: 'DEMO-0001', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000001', contact_email: 'capitania.contato@demo.calangoverso', created_at: iso(-90), updated_at: iso(-5) },
-      { id: 'pers-gerente', member_id: 'm-gerente', cpf: '00000000272', rg: 'DEMO-0002', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000002', contact_email: 'gerente.contato@demo.calangoverso', created_at: iso(-80), updated_at: iso(-7) },
-      { id: 'pers-lider', member_id: 'm-lider', cpf: '00000000353', rg: 'DEMO-0003', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000003', contact_email: 'lider.contato@demo.calangoverso', created_at: iso(-70), updated_at: iso(-3) },
-      { id: 'pers-membro', member_id: 'm-membro', cpf: '00000000434', phone: '+5571900000004', contact_email: 'membro.contato@demo.calangoverso', created_at: iso(-60), updated_at: iso(-4) },
+      { id: 'pers-capitania', member_id: 'm-capitania', cpf: '00000000191', rg: 'DEMO-0001', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000001', contact_email: 'capitania.contato@demo.calangoverso', birth_date: birth(0, 24), created_at: iso(-90), updated_at: iso(-5) },
+      { id: 'pers-gerente', member_id: 'm-gerente', cpf: '00000000272', rg: 'DEMO-0002', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000002', contact_email: 'gerente.contato@demo.calangoverso', birth_date: birth(6, 23), created_at: iso(-80), updated_at: iso(-7) },
+      { id: 'pers-lider', member_id: 'm-lider', cpf: '00000000353', rg: 'DEMO-0003', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000003', contact_email: 'lider.contato@demo.calangoverso', birth_date: birth(-9, 22), created_at: iso(-70), updated_at: iso(-3) },
+      { id: 'pers-membro', member_id: 'm-membro', cpf: '00000000434', phone: '+5571900000004', contact_email: 'membro.contato@demo.calangoverso', birth_date: birth(45, 21), created_at: iso(-60), updated_at: iso(-4) },
       { id: 'pers-piloto', member_id: 'm-piloto', cpf: '00000000515', rg: 'DEMO-0005', rg_issuer: 'SSP', rg_uf: 'BA', phone: '+5571900000005', contact_email: 'piloto.contato@demo.calangoverso', created_at: iso(-55), updated_at: iso(-6) },
       { id: 'pers-admin', member_id: 'm-admin', phone: '+5571900000006', contact_email: 'admin.contato@demo.calangoverso', created_at: iso(-90), updated_at: iso(-10) },
     ],
@@ -98,6 +107,8 @@ export function buildDemoData(): HubData {
     ],
     // Completude é DERIVADA (lib/members.ts no demo; view no Supabase).
     member_completeness: [],
+    // Aniversários [DEMO]: derivados das datas acima (só dia/mês).
+    member_birthdays: [],
     prototypes: [
       {
         id: 'proto-4x4', name: 'Protótipo 4x4 (em construção) [DEMO]', season_id: 'season-atual',

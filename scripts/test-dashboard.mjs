@@ -20,7 +20,8 @@ async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './schedule'", "from './schedule.mjs'")
     .replaceAll("from './types'", "from './types.mjs'")
-    .replaceAll("from './preferences'", "from './preferences.mjs'");
+    .replaceAll("from './preferences'", "from './preferences.mjs'")
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -32,6 +33,7 @@ async function loadTs(relPath, outName) {
 await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/preferences.ts', 'preferences.mjs');
 await loadTs('lib/schedule.ts', 'schedule.mjs');
+await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
 const dash = await loadTs('lib/dashboard.ts', 'dashboard.mjs');
 const demo = await loadTs('lib/demo-data.ts', 'demo-data.mjs');
@@ -113,10 +115,17 @@ check('financeiro só com finance.view, em qualquer preset', () => {
   }
 });
 
+check('aniversários só com members.view_directory', () => {
+  const preset = dash.presetForRoles(['membro']);
+  assert.ok(dash.availableWidgets(hasFor('membro'), preset).includes('aniversarios'));
+  assert.ok(!dash.availableWidgets(
+    (p) => p !== 'members.view_directory', preset).includes('aniversarios'));
+});
+
 check('sem permissão nenhuma, nenhum widget; trainee mantém o básico', () => {
   assert.deepEqual(dash.availableWidgets(() => false, dash.presetForRoles(['capitania'])), []);
   const trainee = dash.availableWidgets(hasFor('trainee'), dash.presetForRoles(['trainee']));
-  assert.deepEqual(trainee, ['indicadores', 'agenda', 'marco', 'atividade', 'radar']);
+  assert.deepEqual(trainee, ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar']);
 });
 
 // --- Personalização ---------------------------------------------------------

@@ -10,6 +10,7 @@
 // coleções separadas, com permissão própria, e nunca entram em texto de
 // busca, exportação padrão, QR/código da carteirinha ou log de acesso.
 
+import { validateBirthDate } from './birthdays';
 import {
   ROLE_LABELS,
   type AllergyStatus, type BloodType, type CompletenessStatus, type Member,
@@ -630,8 +631,10 @@ export const IMPORT_FIELDS: ImportField[] = [
   { key: 'telefone', label: 'Telefone', sensitive: 'dados_pessoais', hint: '(71) 90000-0000' },
   { key: 'cpf', label: 'CPF', sensitive: 'dados_pessoais', hint: '000.000.000-00' },
   { key: 'rg', label: 'RG', sensitive: 'dados_pessoais' },
+  { key: 'data_nascimento', label: 'Data de nascimento', sensitive: 'dados_pessoais' },
   { key: 'rg_orgao', label: 'Órgão emissor do RG', sensitive: 'dados_pessoais' },
   { key: 'rg_uf', label: 'UF do RG', sensitive: 'dados_pessoais', hint: 'BA' },
+  { key: 'data_nascimento', label: 'Data de nascimento', sensitive: 'dados_pessoais', hint: 'AAAA-MM-DD' },
   { key: 'tipo_sanguineo', label: 'Tipo sanguíneo', sensitive: 'saude', hint: 'A+, O-, nao_sei, prefiro_nao_informar' },
   { key: 'alergias_status', label: 'Alergias (estado)', sensitive: 'saude', hint: 'possui, nao_possui_conhecidas, nao_sabe, prefere_nao_informar' },
   { key: 'alergias_descricao', label: 'Alergias (descrição)', sensitive: 'saude', hint: 'só se possui' },
@@ -701,6 +704,8 @@ export function validateImportRows(
     if (get('rg_uf') && !/^[A-Za-z]{2}$/.test(get('rg_uf'))) {
       errors.push('UF do RG deve ter 2 letras.');
     }
+    const birthError = validateBirthDate(get('data_nascimento'));
+    if (birthError) errors.push(birthError);
     const blood = get('tipo_sanguineo');
     if (blood && !BLOOD_TYPES.some((b) => b.value === blood)) {
       errors.push(`Tipo sanguíneo inválido: "${blood}".`);
@@ -844,6 +849,7 @@ export function buildExport(
       case 'cpf': return personal?.cpf ? formatCpf(personal.cpf) : '';
       case 'rg': return [personal?.rg, personal?.rg_issuer, personal?.rg_uf]
         .filter(Boolean).join(' ');
+      case 'data_nascimento': return personal?.birth_date ?? '';
       case 'tipo_sanguineo': return health?.blood_type ? bloodTypeLabel(health.blood_type) : '';
       case 'alergias': return health?.allergy_status ? allergyLabel(health) : '';
       case 'emergencia': {

@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { inviteMember } from '@/app/actions';
+import { ageLabel, validateBirthDate } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
   ALLERGY_STATUSES, BLOOD_TYPES, COMPLETENESS_LABELS,
@@ -1380,7 +1381,7 @@ const FORM_STEPS = [
 interface MemberFormValues {
   full_name: string; display_name: string; photo_url: string;
   auth_email: string; rg: string; rg_issuer: string; rg_uf: string; cpf: string;
-  phone: string; contact_email: string;
+  phone: string; contact_email: string; birth_date: string;
   blood_type: string; allergy_status: string; allergy_description: string;
   emergency_name: string; emergency_phone: string; emergency_relationship: string;
   roles: RoleSlug[]; subsystem_ids: string[]; primary_subsystem_id: string;
@@ -1391,6 +1392,7 @@ interface MemberFormValues {
 const EMPTY_FORM: MemberFormValues = {
   full_name: '', display_name: '', photo_url: '', auth_email: '',
   rg: '', rg_issuer: '', rg_uf: '', cpf: '', phone: '', contact_email: '',
+  birth_date: '',
   blood_type: '', allergy_status: '', allergy_description: '',
   emergency_name: '', emergency_phone: '', emergency_relationship: '',
   roles: [], subsystem_ids: [], primary_subsystem_id: '',
@@ -1433,6 +1435,7 @@ export function MemberFormModal({ member, onClose }: {
       cpf: personal?.cpf ? cpfInputMask(personal.cpf) : '',
       phone: personal?.phone ? phoneInputMask(personal.phone) : '',
       contact_email: personal?.contact_email ?? '',
+      birth_date: personal?.birth_date ?? '',
       blood_type: health?.blood_type ?? '',
       allergy_status: health?.allergy_status ?? '',
       allergy_description: health?.allergy_description ?? '',
@@ -1472,6 +1475,8 @@ export function MemberFormModal({ member, onClose }: {
       if (values.rg_uf && !/^[A-Za-z]{2}$/.test(values.rg_uf)) {
         e.rg_uf = 'UF com 2 letras (ex.: BA).';
       }
+      const birthError = validateBirthDate(values.birth_date);
+      if (birthError) e.birth_date = birthError;
     }
     if (index === 1) {
       if (values.phone && !isValidPhoneBR(values.phone)) {
@@ -1525,6 +1530,7 @@ export function MemberFormModal({ member, onClose }: {
         cpf: values.cpf ? normalizeCpf(values.cpf) : undefined,
         phone: values.phone ? normalizePhoneBR(values.phone) ?? undefined : undefined,
         contact_email: values.contact_email.trim() || undefined,
+        birth_date: values.birth_date || undefined,
       };
       const hasAny = Object.values(payload).some((v) => v && v !== memberId);
       if (existing) {
@@ -1782,6 +1788,23 @@ export function MemberFormModal({ member, onClose }: {
                   {fieldError('rg_uf')}
                 </Field>
               </div>
+              <Field label="Data de nascimento (opcional)">
+                <div className="flex items-center gap-2">
+                  <input type="date" className={inputCls} value={values.birth_date}
+                    max={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => set('birth_date', e.target.value)} />
+                  {ageLabel(values.birth_date) && (
+                    <span className="whitespace-nowrap text-sm font-bold text-yellow-800 dark:text-calango">
+                      {ageLabel(values.birth_date)}
+                    </span>
+                  )}
+                </div>
+                {fieldError('birth_date')}
+                <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
+                  A equipe vê só o dia e o mês do aniversário, no calendário
+                  e no dashboard. O ano e a idade ficam nos dados pessoais.
+                </span>
+              </Field>
             </>
           ) : lockedNote('Documentos (CPF/RG)')}
         </div>
@@ -2031,6 +2054,12 @@ export function MemberFormModal({ member, onClose }: {
             <div><dt className="font-bold">E-mail de autenticação</dt><dd>{values.auth_email || 'Não informado'}</dd></div>
             <div><dt className="font-bold">CPF</dt><dd>{values.cpf ? maskCpf(values.cpf) : 'Não informado'}</dd></div>
             <div><dt className="font-bold">RG</dt><dd>{values.rg ? 'Informado (mascarado)' : 'Não informado'}</dd></div>
+            <div>
+              <dt className="font-bold">Data de nascimento</dt>
+              <dd>{values.birth_date
+                ? `${fmtDate(values.birth_date)} (${ageLabel(values.birth_date) ?? 'idade não calculada'})`
+                : 'Não informada'}</dd>
+            </div>
             <div><dt className="font-bold">Telefone</dt><dd>{values.phone ? formatPhoneBR(values.phone) : 'Não informado'}</dd></div>
             <div><dt className="font-bold">E-mail de contato</dt><dd>{values.contact_email || 'Não informado'}</dd></div>
             <div>
@@ -2223,7 +2252,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           if (!ok) { failures.push(`Linha ${row.line}: falha ao criar.`); continue; }
         }
         // Categorias sensíveis (validação já exigiu a permissão da categoria).
-        if (v.cpf || v.rg || v.telefone || v.email_contato) {
+        if (v.cpf || v.rg || v.telefone || v.email_contato || v.data_nascimento) {
           await addRecord('member_personal_data', {
             member_id: memberId,
             cpf: v.cpf ? normalizeCpf(v.cpf) : undefined,
@@ -2231,6 +2260,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
             rg_uf: v.rg_uf.toUpperCase() || undefined,
             phone: v.telefone ? normalizePhoneBR(v.telefone) ?? undefined : undefined,
             contact_email: v.email_contato || undefined,
+            birth_date: v.data_nascimento || undefined,
           });
         }
         if (v.tipo_sanguineo || v.alergias_status) {

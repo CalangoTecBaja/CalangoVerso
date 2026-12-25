@@ -17,7 +17,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'cali-test-'));
 async function loadTs(relPath, outName) {
   let source = readFileSync(join(root, relPath), 'utf8');
   for (const mod of ['format', 'graph', 'members', 'permissions', 'projects',
-    'schedule', 'types', 'ric', 'demo-data', 'cali', 'cali-contract']) {
+    'schedule', 'types', 'birthdays', 'ric', 'demo-data', 'cali', 'cali-contract']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
   }
   source = source.replaceAll("from 'zod'",
@@ -34,6 +34,7 @@ await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/format.ts', 'format.mjs');
 await loadTs('lib/schedule.ts', 'schedule.mjs');
 await loadTs('lib/projects.ts', 'projects.mjs');
+await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 await loadTs('lib/members.ts', 'members.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
 await loadTs('lib/graph.ts', 'graph.mjs');

@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 24 arquivos: 0001–0025, **sem 0022** (número
+Editor do Supabase. São 25 arquivos: 0001–0026, **sem 0022** (número
 pulada na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -31,6 +31,7 @@ pulada na sequência do spec; não é arquivo faltando).
 | 0023 | `0023_membros_lgpd.sql` | LGPD: solicitações do titular com decisão registrada e transições impostas no banco |
 | 0024 | `0024_calangogpt_base_conhecimento.sql` | Base de conhecimento do CalangoGPT: invalidação de trechos ao despublicar/editar documento |
 | 0025 | `0025_excluir_item_estoque.sql` | Excluir item do estoque: RPC transacional auditada (exige `inventory.manage`) |
+| 0026 | `0026_aniversarios.sql` | Data de nascimento em dados pessoais + view `member_birthdays` (só dia/mês, exige `members.view_directory`) |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.

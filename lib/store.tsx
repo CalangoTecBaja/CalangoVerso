@@ -12,6 +12,7 @@ import {
 // CalangoGPT (+ grafo) e o seed [DEMO] para qualquer tela. A guarda de
 // memória é a regra pura de lib/cali-guard.ts; o seed demo entra por
 // import dinâmico, só no modo demonstração e só quando precisa nascer.
+import { birthdayFromBirthDate } from './birthdays';
 import { canApproveAiMemory } from './cali-guard';
 import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
@@ -87,6 +88,9 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   member_data_requests: 'member_data_requests',
   // View derivada (só percentual/status/categorias genéricas).
   member_completeness: 'member_directory_completeness',
+  // View de aniversários (0026): só dia/mês para quem tem
+  // members.view_directory. O ano nunca sai de member_personal_data.
+  member_birthdays: 'member_birthdays',
   // CalangoGPT (0013): conversa/memória/rascunho são do dono (RLS); auditoria e
   // uso são gerados pelo sistema; chunks são o retrato da base indexada.
   ai_conversations: 'ai_conversations',
@@ -128,7 +132,7 @@ const EMPTY: HubData = {
   member_personal_data: [], member_health_data: [],
   member_emergency_contacts: [], member_history: [],
   sensitive_access_logs: [], member_data_requests: [],
-  member_completeness: [],
+  member_completeness: [], member_birthdays: [],
   ai_conversations: [], ai_messages: [], ai_memories: [],
   ai_action_runs: [], ai_audit_logs: [], ai_usage_records: [],
   ai_knowledge_chunks: [], ai_drafts: [], ai_settings: [],
@@ -137,7 +141,9 @@ const EMPTY: HubData = {
 // v6: Membros (2026-12-23) — categorias sensíveis [DEMO] separadas no seed;
 // o demo antigo em localStorage é descartado e o seed novo entra.
 // v7: CalangoGPT (2026-12-23) — coleções ai_* no seed; demo antigo descartado.
-const DEMO_KEY = 'calangoverso-demo-v7';
+// v8: aniversários (2026-12-24) — datas de nascimento [DEMO] no seed para
+// calendário/dashboard; demo antigo descartado e o seed novo entra.
+const DEMO_KEY = 'calangoverso-demo-v8';
 const PREF_KEY = 'calangoverso-prefs-v1';
 
 export function uid(prefix = 'id'): string {
@@ -284,6 +290,14 @@ function normalizeData(input: HubData): HubData {
     graph_node_positions: input.graph_node_positions ?? [],
     impact_simulations: input.impact_simulations ?? [],
     member_personal_data: input.member_personal_data ?? [],
+    // Aniversários: no Supabase vêm da view (dia/mês). Sem linhas (demo
+    // ou migration 0026 ainda não aplicada) derivam das linhas de dados
+    // pessoais já presentes na memória, expondo só dia/mês.
+    member_birthdays: (input.member_birthdays?.length
+      ? input.member_birthdays
+      : (input.member_personal_data ?? [])
+        .map((x) => birthdayFromBirthDate(x.member_id, x.birth_date))
+        .filter((x): x is NonNullable<typeof x> => x !== null)),
     member_health_data: input.member_health_data ?? [],
     member_emergency_contacts: (input.member_emergency_contacts ?? []).map((c) => ({
       ...c, is_primary: Boolean(c.is_primary), sort_order: c.sort_order ?? 0,
@@ -805,6 +819,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
     before?: Rec | null,
   ): HubData => {
     let out = next;
+    if (collection === 'member_personal_data') {
+      // Espelho imediato da view member_birthdays (0026): salvar a data
+      // de nascimento atualiza calendário/dashboard sem recarregar.
+      // Só dia/mês entram aqui, nunca o ano.
+      const memberId = rec.member_id as string;
+      const entry = birthdayFromBirthDate(
+        memberId, rec.birth_date as string | undefined);
+      out = {
+        ...out,
+        member_birthdays: [
+          ...out.member_birthdays.filter((b) => b.member_id !== memberId),
+          ...(entry ? [entry] : []),
+        ],
+      };
+    }
     const category = SENSITIVE_COLLECTION_CATEGORY[collection];
     if (category) {
       out = {
@@ -842,7 +871,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const addRecordInternal = useCallback(async (collection: Collection, record: Record<string, unknown>): Promise<string | null> => {
     const input = record as Record<string, unknown>;
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
-      || collection === 'member_completeness') {
+      || collection === 'member_completeness'
+      || collection === 'member_birthdays') {
       toast('Registro gerado pelo sistema; não é cadastrável manualmente.', 'erro');
       return null;
     }
@@ -948,7 +978,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const updateRecord = useCallback<HubContextValue['updateRecord']>(async (collection, id, patch) => {
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
-      || collection === 'member_completeness') {
+      || collection === 'member_completeness'
+      || collection === 'member_birthdays') {
       toast('Registro gerado pelo sistema; não é editável manualmente.', 'erro');
       return false;
     }
@@ -1011,7 +1042,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
       return false;
     }
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
-      || collection === 'member_completeness') {
+      || collection === 'member_completeness'
+      || collection === 'member_birthdays') {
       toast('Registro gerado pelo sistema; não é excluível manualmente.', 'erro');
       return false;
     }

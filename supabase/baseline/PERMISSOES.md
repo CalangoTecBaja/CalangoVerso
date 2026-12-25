@@ -13,7 +13,7 @@ Total: **62 permissões × 9 cargos**
 | dashboard.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 22 | 12 |
 | announcements.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 15 | 15 |
 | announcements.manage | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 2 | 9 |
-| calendar.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 14 | 14 |
+| calendar.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 15 | 14 |
 | calendar.manage | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 3 | 14 |
 | prototypes.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 9 | 13 |
 | prototypes.manage | 3/9 | administrador, capitania, gerente | 2 | 7 |
@@ -41,9 +41,9 @@ Total: **62 permissões × 9 cargos**
 | finance.manage | 3/9 | administrador, capitania, gerente | 1 | 10 |
 | sponsors.view | 5/9 | administrador, capitania, gerente, lider_subsistema, orientador | 3 | 9 |
 | sponsors.manage | 3/9 | administrador, capitania, gerente | 1 | 7 |
-| members.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 1 | 44 |
+| members.view | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 1 | 48 |
 | members.manage | 3/9 | administrador, capitania, gerente | 16 | 30 |
-| members.view_directory | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 13 | 4 |
+| members.view_directory | 9/9 | administrador, capitania, gerente, lider_subsistema, membro, piloto, orientador, conselheiro, trainee | 16 | 8 |
 | members.view_personal_data | 2/9 | capitania, gerente | 2 | 7 |
 | members.edit_personal_data | 2/9 | capitania, gerente | 3 | 8 |
 | members.view_health_data | 2/9 | capitania, orientador | 6 | 8 |

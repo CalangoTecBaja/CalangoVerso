@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  ArrowDown, ArrowUp, BellRing, Bookmark, CalendarDays, Check, Eye, EyeOff,
+  ArrowDown, ArrowUp, BellRing, Bookmark, Cake, CalendarDays, Check, Eye, EyeOff,
   Flag, History, LayoutDashboard, Megaphone, Pencil, Pin, Plus, Radar,
   RotateCcw, SlidersHorizontal, Star, Trash2, Trophy, Wallet, X,
 } from 'lucide-react';
@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   agenda, applyView, availableWidgets, createView, deleteView,
   emptyDashboardState, financeSummary, greetingContext, indicators,
-  isActiveViewModified, MAX_DASHBOARD_VIEWS, moveWidget, nextMilestone,
+  isActiveViewModified, MAX_DASHBOARD_VIEWS, monthBirthdays, moveWidget, nextMilestone,
   parseDashboardState, prefsStorageKey, presetForRoles, radar, recentActivity,
   renameView, resolveInitialState, restorePreset, setDefaultView, toggleWidget,
   viewSummary, visibleWidgets, WIDGET_DESCRIPTIONS, WIDGET_LABELS,
@@ -44,6 +44,7 @@ const WIDGET_ICONS: Record<DashboardWidgetId, ReactNode> = {
   agenda: <CalendarDays size={17} aria-hidden />,
   atividade: <History size={17} aria-hidden />,
   financeiro: <Wallet size={17} aria-hidden />,
+  aniversarios: <Cake size={17} aria-hidden />,
 };
 
 const AGENDA_KIND_LABELS: Record<string, string> = {
@@ -186,6 +187,7 @@ export function DashboardModule() {
       agenda: agenda(input),
       activity: recentActivity(input),
       finance: financeSummary(input),
+      birthdays: monthBirthdays(input),
     };
     // input é remontado a cada render; as dependências reais são estas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -551,6 +553,53 @@ export function DashboardModule() {
                   )}
                 </p>
               </>
+            )}
+          </WidgetShell>
+        );
+      }
+      case 'aniversarios': {
+        const { monthLabel, items } = derived.birthdays;
+        return (
+          <WidgetShell
+            id={id}
+            subtitle={`Aniversários de ${monthLabel}, na ordem dos dias. Só dia e mês.`}
+            href={can(currentUser, 'calendar.view') ? '/inicio?aba=calendario' : undefined}
+            hrefLabel="Calendário"
+          >
+            {items.length === 0 ? (
+              <EmptyLine>
+                Nenhum aniversário cadastrado neste mês. A data de
+                nascimento é preenchida na ficha de cada pessoa.
+              </EmptyLine>
+            ) : (
+              <ul className="density-list">
+                {items.map((item) => (
+                  <li key={item.member_id}
+                    className={`flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-sm ${
+                      item.isToday
+                        ? 'bg-calango/15 font-bold'
+                        : item.daysUntil > 0 && item.daysUntil <= 7
+                          ? 'bg-neutral-100 dark:bg-carbon-800'
+                          : ''
+                    }`}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Cake size={14} aria-hidden
+                        className="shrink-0 text-yellow-800 dark:text-calango" />
+                      <Link href={`/equipe/membros/${item.member_id}`}
+                        className="min-w-0 truncate hover:text-yellow-800 hover:underline dark:hover:text-calango">
+                        {item.name}
+                      </Link>
+                      {item.isToday && <Pill tone="yellow">hoje</Pill>}
+                      {!item.isToday && item.daysUntil > 0 && item.daysUntil <= 7 && (
+                        <Pill>em {item.daysUntil}d</Pill>
+                      )}
+                    </span>
+                    <span className="shrink-0 font-display text-lg font-bold leading-none">
+                      {String(item.day).padStart(2, '0')}/{String(item.month).padStart(2, '0')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
           </WidgetShell>
         );

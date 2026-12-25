@@ -1,6 +1,6 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 24 (0001_core.sql … 0025_excluir_item_estoque.sql)
+Migrations: 25 (0001_core.sql … 0026_aniversarios.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|

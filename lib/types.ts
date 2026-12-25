@@ -120,9 +120,22 @@ export interface MemberPersonalData {
   phone?: string;
   /** E-mail de contato, distinto do e-mail de autenticação. */
   contact_email?: string;
+  /** Data de nascimento completa (AAAA-MM-DD, migration 0026). Dado
+   *  pessoal: só própria pessoa, Capitania e Gerente leem. Calendário e
+   *  dashboard usam a view member_birthdays (dia/mês, nunca o ano). */
+  birth_date?: string;
   updated_at?: string;
   updated_by?: string;
   created_at: string;
+}
+
+/** Aniversário exposto ao diretório (view member_birthdays, 0026): só
+ *  dia e mês, NUNCA o ano de nascimento. Leitura exige
+ *  members.view_directory (ou ser a própria pessoa). */
+export interface MemberBirthday {
+  member_id: string;
+  birth_day: number;
+  birth_month: number;
 }
 
 export interface MemberHealthData {
@@ -807,6 +820,7 @@ export interface HubData {
   sensitive_access_logs: SensitiveAccessLog[];
   member_data_requests: MemberDataRequest[];
   member_completeness: MemberCompleteness[];
+  member_birthdays: MemberBirthday[];
   // CalangoGPT (0013)
   ai_conversations: AiConversation[];
   ai_messages: AiMessage[];

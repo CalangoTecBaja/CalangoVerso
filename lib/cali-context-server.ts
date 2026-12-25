@@ -443,6 +443,7 @@ function emptyHubData(): HubData {
     'graph_node_positions', 'impact_simulations', 'member_personal_data',
     'member_health_data', 'member_emergency_contacts', 'member_history',
     'sensitive_access_logs', 'member_data_requests', 'member_completeness',
+    'member_birthdays',
     'ai_conversations', 'ai_messages', 'ai_memories', 'ai_action_runs',
     'ai_audit_logs', 'ai_usage_records', 'ai_knowledge_chunks', 'ai_drafts',
     'ai_settings',

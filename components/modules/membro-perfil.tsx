@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ageLabel } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
   COMPLETENESS_LABELS, SENSITIVE_ACTION_LABELS, SENSITIVE_CATEGORY_LABELS,
@@ -414,6 +415,14 @@ export function MembroPerfilModule({ id, voltar }: {
                   )}
                 </span>
               ) : 'Não informado')}
+              {infoRow('Data de nascimento', personal?.birth_date ? (
+                <span className="inline-flex items-center gap-2">
+                  <span>{fmtDate(personal.birth_date)}</span>
+                  {ageLabel(personal.birth_date) && (
+                    <Pill tone="yellow">{ageLabel(personal.birth_date)}</Pill>
+                  )}
+                </span>
+              ) : 'Não informada')}
               {infoRow('Telefone de contato',
                 personal?.phone ? formatPhoneBR(personal.phone) : 'Não informado')}
               {infoRow('E-mail de contato', personal?.contact_email ?? 'Não informado')}

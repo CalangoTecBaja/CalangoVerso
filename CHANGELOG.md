@@ -35,6 +35,11 @@ Migrations citadas em cada item; detalhe em
 - **Confirmar senha** no cadastro, na redefinição e nas configurações.
 - **Excluir item do estoque** pela tela (0025): RPC transacional
   auditada.
+- **Aniversários** (0026): data de nascimento na ficha com idade ao
+  lado (dados pessoais), aniversário recorrente no Calendário e widget
+  Aniversariantes do mês no dashboard. Calendário/dashboard leem só
+  dia/mês da view `member_birthdays`; o ano nunca sai dos dados
+  pessoais. 29/02 comemora em 28/02 em ano não bissexto.
 - Confirmação de e-mail do Supabase desligada (mailer embutido de
   2/hora; fila de aprovação é o controle). SMTP próprio pendente.
 

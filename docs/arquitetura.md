@@ -45,7 +45,7 @@ lib/            Lógica pura e acesso a dados: nav.ts (12 hubs/abas),
                 Supabase), ric.ts, cad.ts/cad-optimize.ts/cad-tree.ts,
                 cali*.ts (CalangoGPT), members.ts, graph.ts (mapa),
                 integracao-operacional.ts, dashboard.ts, demo-data.ts
-supabase/       migrations/ (0001–0025, sem 0022), baseline/ consolidada,
+supabase/       migrations/ (0001–0026, sem 0022), baseline/ consolidada,
                 seed.sql ([DEMO], opcional, fora da sequência)
 scripts/        Testes de lógica pura e auditorias (npm run test:*,
                 audit:baseline, audit:permissions)
