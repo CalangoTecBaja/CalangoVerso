@@ -1689,6 +1689,11 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const [photoVariants, setPhotoVariants] = useState<{
     transparent: string | null; original: string;
   } | null>(null);
+  // Último arquivo enviado e falha de remoção declarada: tentar de
+  // novo sem escolher o arquivo outra vez, ou manter o original por
+  // escolha explícita. Nunca fundo branco silencioso.
+  const lastPhotoFileRef = useRef<File | null>(null);
+  const [photoBackgroundFailed, setPhotoBackgroundFailed] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const identityModel: IdentityModel = values.identity_model === 'novo'
@@ -1702,6 +1707,63 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   const set = <K extends keyof MemberFormValues>(key: K, value: MemberFormValues[K]) => {
     setValues((v) => ({ ...v, [key]: value }));
     setErrors((e) => (e[key] ? { ...e, [key]: '' } : e));
+  };
+
+  const runPhoto = (file: File) => {
+    lastPhotoFileRef.current = file;
+    setOptimizingPhoto(true);
+    setPhotoStage('Otimizando…');
+    setPhotoBackgroundFailed(false);
+    void optimizeProfilePhoto(file, {
+      removeBackground: removePhotoBackground,
+      onStage: (stage) => setPhotoStage(
+        stage === 'baixando-modelo'
+          ? 'Baixando modelo…'
+          : stage === 'removendo-fundo'
+            ? 'Removendo fundo…'
+            : 'Otimizando…'),
+    })
+      .then((photo) => {
+        set('photo_url', photo.dataUrl);
+        setPhotoVariants({
+          transparent: photo.transparentDataUrl,
+          original: photo.originalDataUrl,
+        });
+        setPhotoBackgroundFailed(photo.backgroundFailed);
+        toast(photo.transparent
+          ? `Fundo removido no seu aparelho${photo.backgroundMethod === 'classico' ? ' (algoritmo clássico, confira a prévia)' : ''}: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`
+          : photo.backgroundFailed
+            ? 'Não deu para remover o fundo dessa foto. Tente de novo ou mantenha a original pelos botões abaixo da prévia.'
+            : `Foto otimizada: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`,
+        photo.backgroundFailed ? 'erro' : 'ok');
+      })
+      .catch((error: unknown) => {
+        toast(error instanceof Error
+          ? error.message
+          : 'Não foi possível ler essa imagem. Tente JPG ou PNG.', 'erro');
+      })
+      .finally(() => { setOptimizingPhoto(false); setPhotoStage(''); });
+  };
+
+  // Foto já gravada com fundo: reprocessa a atual sem reenviar.
+  const reprocessCurrentPhoto = () => {
+    const current = values.photo_url;
+    if (!current) return;
+    setOptimizingPhoto(true);
+    setPhotoStage('Baixando foto atual…');
+    void fetch(current)
+      .then(async (res) => {
+        if (!res.ok) throw new Error('download');
+        const blob = await res.blob();
+        return new File([blob], 'foto-atual',
+          { type: blob.type || 'image/png' });
+      })
+      .then((file) => runPhoto(file))
+      .catch(() => {
+        setOptimizingPhoto(false);
+        setPhotoStage('');
+        toast('Não deu para baixar a foto atual para reprocessar. Envie o arquivo de novo.', 'erro');
+      });
   };
 
   const setCpf = (raw: string) => {
@@ -2440,36 +2502,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                             onChange={(e) => {
                               const file = e.target.files?.[0];
                               e.target.value = '';
-                              if (!file) return;
-                              setOptimizingPhoto(true);
-                              setPhotoStage('Otimizando…');
-                              void optimizeProfilePhoto(file, {
-                                removeBackground: removePhotoBackground,
-                                onStage: (stage) => setPhotoStage(
-                                  stage === 'baixando-modelo'
-                                    ? 'Baixando modelo…'
-                                    : stage === 'removendo-fundo'
-                                      ? 'Removendo fundo…'
-                                      : 'Otimizando…'),
-                              })
-                                .then((photo) => {
-                                  set('photo_url', photo.dataUrl);
-                                  setPhotoVariants({
-                                    transparent: photo.transparentDataUrl,
-                                    original: photo.originalDataUrl,
-                                  });
-                                  toast(photo.transparent
-                                    ? `Fundo removido no seu aparelho${photo.backgroundMethod === 'classico' ? ' (algoritmo clássico, confira a prévia)' : ''}: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`
-                                    : removePhotoBackground
-                                      ? 'Não deu para remover o fundo dessa foto. Ficou a original otimizada, confira a prévia.'
-                                      : `Foto otimizada: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`);
-                                })
-                                .catch((error: unknown) => {
-                                  toast(error instanceof Error
-                                    ? error.message
-                                    : 'Não foi possível ler essa imagem. Tente JPG ou PNG.', 'erro');
-                                })
-                                .finally(() => { setOptimizingPhoto(false); setPhotoStage(''); });
+                              if (file) runPhoto(file);
                             }} />
                         </label>
                         {values.photo_url && (
@@ -2506,6 +2539,35 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                       )}
                     </div>
                   </div>
+                      {photoBackgroundFailed && (
+                        <div className="flex flex-wrap items-center gap-2"
+                          role="alert">
+                          <span className="text-sm font-semibold text-red-700 dark:text-red-300">
+                            O fundo não saiu dessa foto.
+                          </span>
+                          <button type="button" className={btnPrimary}
+                            disabled={optimizingPhoto}
+                            onClick={() => {
+                              const file = lastPhotoFileRef.current;
+                              if (file) runPhoto(file);
+                            }}>
+                            Tentar remover de novo
+                          </button>
+                          <button type="button" className={btnGhost}
+                            disabled={optimizingPhoto}
+                            onClick={() => setPhotoBackgroundFailed(false)}>
+                            Manter fundo original
+                          </button>
+                        </div>
+                      )}
+                      {values.photo_url && !photoVariants?.transparent
+                        && removePhotoBackground && !photoBackgroundFailed && (
+                        <button type="button" className={`${btnGhost} self-start`}
+                          disabled={optimizingPhoto}
+                          onClick={reprocessCurrentPhoto}>
+                          Remover fundo da foto atual
+                        </button>
+                      )}
                   {hint(`Arquivo até ${PROFILE_PHOTO_MAX_INPUT_LABEL}, otimizado automaticamente. Remover o fundo roda no seu aparelho e a foto não é enviada para ninguém; no primeiro uso o modelo de segmentação é baixado uma vez e fica em cache. A prévia quadriculada mostra a transparência.`)}
                 </Field>
               </div>

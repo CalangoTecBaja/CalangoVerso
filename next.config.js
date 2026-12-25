@@ -9,12 +9,16 @@
 // é fechado: frame-ancestors 'none', object-src 'none', base-uri e
 // form-action 'self'. frame-src libera só os embeds Google do RIC
 // (formulários/docs/drive); connect-src libera Supabase (REST/Auth/
-// Storage/Realtime) e blob: (GLB local do viewer CAD); img-src https:
+// Storage/Realtime) e blob: (GLB local do viewer CAD); script-src
+// libera cdn.jsdelivr.net só para o loader WASM do MediaPipe da foto
+// de perfil (versão fixada em lib/background-removal.ts): sem isso o
+// navegador bloqueia o script do modelo em produção e a remoção de
+// fundo cai sempre no algoritmo clássico. img-src https:
 // porque photo_url de membro pode ser URL externa colada pela equipe.
 const isProd = process.env.NODE_ENV === 'production';
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isProd ? '' : " 'unsafe-eval'"}`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net${isProd ? '' : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",

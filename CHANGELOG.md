@@ -4,6 +4,24 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (foto) - Fundo branco removido de verdade e mais detalhe
+
+- Correção do teste ao vivo em que a foto continuou com fundo branco.
+  Duas causas: a CSP bloqueava o script do loader WASM do MediaPipe
+  em produção (script-src sem o CDN), forçando sempre o algoritmo
+  clássico; e o clássico semeava toda a borda como fundo, vazando
+  pelo degrade da pessoa encostada na borda até apagar a pessoa, o
+  que fazia a guarda manter o original. CSP liberada para o loader
+  de versão fixada e clássico ancorado na cor do fundo estimada dos
+  cantos, com teste sintético de fundo branco e ombros na borda.
+- Falha de remoção agora é declarada na tela com Tentar remover de
+  novo ou Manter fundo original, e foto já gravada com fundo pode
+  ser reprocessada sem reenviar pelo botão Remover fundo da foto
+  atual.
+- Otimização preservando mais detalhe: saída de 512 para 768 pixels,
+  qualidade WebP inicial de 0,85 para 0,92 e teto gravado de 160 KB
+  para 224 KB, descendo só se estourar.
+
 ## 2026-12-25 (perfil) - Cabeçalho reorganizado e foto sem fundo
 
 - Cabeçalho do perfil de membro reorganizado: foto grande em destaque

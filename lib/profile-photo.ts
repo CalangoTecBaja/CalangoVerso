@@ -3,9 +3,9 @@
 // Antes o arquivo tinha de caber em 600 KB e era gravado como veio,
 // em base64 no perfil, viajando em toda carga do diretório. Agora a
 // entrada aceita foto de celular (até 10 MB) e o navegador otimiza
-// antes de gravar: recorte quadrado central, 512x512 (foto grande no cabeçalho do
-// perfil; 512 cobre retina com folga) e
-// WebP com qualidade ajustada até caber no teto gravado. O que viaja
+// antes de gravar: recorte quadrado central, 768x768 (foto grande no
+// cabeçalho do perfil, com detalhe preservado) e WebP em qualidade
+// alta ajustada até caber no teto gravado. O que viaja
 // no diretório continua pequeno, menor que o limite antigo.
 //
 // Migrar para Storage continua sendo a F3: exige bucket, policies e
@@ -14,9 +14,9 @@
 
 export const PROFILE_PHOTO_MAX_INPUT_BYTES = 10 * 1024 * 1024;
 export const PROFILE_PHOTO_MAX_INPUT_LABEL = '10 MB';
-export const PROFILE_PHOTO_OUTPUT_SIZE = 512;
+export const PROFILE_PHOTO_OUTPUT_SIZE = 768;
 /** Teto do binário gravado (antes do base64, que infla ~33%). */
-export const PROFILE_PHOTO_MAX_STORED_BYTES = 160 * 1024;
+export const PROFILE_PHOTO_MAX_STORED_BYTES = 224 * 1024;
 export const PROFILE_PHOTO_ACCEPT =
   'image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif';
 
@@ -91,6 +91,9 @@ export interface OptimizedProfilePhoto {
   transparent: boolean;
   /** Como o fundo saiu: modelo local, algoritmo clássico ou nada. */
   backgroundMethod: 'modelo' | 'classico' | null;
+  /** Remoção pedida e não conseguida: a tela oferece tentar de novo
+   * ou manter o original como escolha explícita, nunca silencioso. */
+  backgroundFailed: boolean;
   /** Tamanho do binário gravado, sem o inchaço do base64. */
   storedBytes: number;
   inputBytes: number;
@@ -174,10 +177,22 @@ export function applyConfidenceMask(
 }
 
 /**
- * Algoritmo clássico de reserva: preenchimento a partir das bordas.
- * Pixel ligado à borda por caminho de cor parecida é fundo; o resto
- * é pessoa. Bom com fundo uniforme, fraco com fundo movimentado ou
- * roupa da cor do fundo. Devolve confiança de pessoa por pixel.
+ * Algoritmo clássico de reserva: preenchimento a partir das bordas
+ * ancorado na cor do fundo.
+ *
+ * A versão anterior semeava TODOS os pixels da borda como fundo e
+ * avançava por passos de cor parecida: pessoa encostando na borda
+ * (ombros no recorte quadrado) virava semente e o preenchimento
+ * vazava pelo degrade da pele e da roupa, apagando a pessoa inteira;
+ * a guarda de cobertura então mantinha o original com fundo branco.
+ *
+ * Agora a cor do fundo é estimada pela mediana dos cantos, só
+ * semeia borda parecida com ela, e o avanço exige as duas coisas:
+ * passo local pequeno E cor ainda perto da cor do fundo. Degrade da
+ * pessoa se afasta da cor do fundo e o vazamento para. Bom com
+ * fundo uniforme (branco de foto de documento inclusive), fraco com
+ * fundo movimentado ou roupa da cor do fundo. Devolve confiança de
+ * pessoa por pixel, com rampa suave perto da cor do fundo.
  */
 export function floodFillPersonMask(
   rgba: Uint8ClampedArray,
@@ -186,10 +201,31 @@ export function floodFillPersonMask(
   tolerance = 42,
 ): Float32Array {
   const total = width * height;
+  // Cor do fundo: mediana de cada canal nos quatro cantos.
+  const corner: number[] = [];
+  const patch = Math.max(2, Math.floor(Math.min(width, height) * 0.06));
+  for (const [cx, cy] of [[0, 0], [width - patch, 0],
+    [0, height - patch], [width - patch, height - patch]]) {
+    for (let y = cy; y < cy + patch; y += 1) {
+      for (let x = cx; x < cx + patch; x += 1) corner.push(y * width + x);
+    }
+  }
+  const median = (channel: number) => {
+    const values = corner.map((i) => rgba[i * 4 + channel])
+      .sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)];
+  };
+  const bg = [median(0), median(1), median(2)];
+  const distToBg = (idx: number) => Math.hypot(
+    rgba[idx * 4] - bg[0], rgba[idx * 4 + 1] - bg[1],
+    rgba[idx * 4 + 2] - bg[2]);
+  // Fundo uniforme varia pouco; 72 cobre sombra e vinheta de fundo
+  // branco sem alcançar tom de pele.
+  const bgLimit = 72;
   const background = new Uint8Array(total);
   const queue: number[] = [];
   const push = (idx: number) => {
-    if (!background[idx]) {
+    if (!background[idx] && distToBg(idx) <= bgLimit) {
       background[idx] = 1;
       queue.push(idx);
     }
@@ -202,12 +238,9 @@ export function floodFillPersonMask(
     push(y * width);
     push(y * width + width - 1);
   }
-  const dist = (a: number, b: number) => {
-    const dr = rgba[a * 4] - rgba[b * 4];
-    const dg = rgba[a * 4 + 1] - rgba[b * 4 + 1];
-    const db = rgba[a * 4 + 2] - rgba[b * 4 + 2];
-    return Math.sqrt(dr * dr + dg * dg + db * db);
-  };
+  const dist = (a: number, b: number) => Math.hypot(
+    rgba[a * 4] - rgba[b * 4], rgba[a * 4 + 1] - rgba[b * 4 + 1],
+    rgba[a * 4 + 2] - rgba[b * 4 + 2]);
   while (queue.length > 0) {
     const idx = queue.pop()!;
     const x = idx % width;
@@ -219,13 +252,23 @@ export function floodFillPersonMask(
       y < height - 1 ? idx + width : -1,
     ];
     for (const next of neighbors) {
-      if (next >= 0 && !background[next] && dist(idx, next) <= tolerance) {
+      if (next >= 0 && !background[next]
+        && dist(idx, next) <= tolerance) {
         push(next);
       }
     }
   }
   const confidence = new Float32Array(total);
-  for (let i = 0; i < total; i += 1) confidence[i] = background[i] ? 0 : 1;
+  for (let i = 0; i < total; i += 1) {
+    if (!background[i]) {
+      confidence[i] = 1;
+    } else {
+      // Rampa: pixel de fundo quase na cor estimada some de vez;
+      // pixel no limite do fundo fica parcial, sem franja branca.
+      const d = distToBg(i);
+      confidence[i] = d <= 36 ? 0 : Math.min(0.72, (d - 36) / 60);
+    }
+  }
   // Suaviza a fronteira: pessoa encostada em fundo vira borda parcial.
   const soft = new Float32Array(confidence);
   for (let y = 0; y < height; y += 1) {
@@ -331,11 +374,13 @@ function encodeWithinCap(
   makeCanvas: (size: number) => HTMLCanvasElement,
   transparent: boolean,
 ): EncodedPhoto {
+  // Qualidade alta primeiro: detalhe preservado na foto grande do
+  // perfil. Só desce qualidade e dimensão se estourar o teto.
   const attempts: Array<{ size: number; quality: number }> = [
-    { size: PROFILE_PHOTO_OUTPUT_SIZE, quality: 0.85 },
-    { size: PROFILE_PHOTO_OUTPUT_SIZE, quality: 0.72 },
-    { size: 384, quality: 0.68 },
-    { size: 320, quality: 0.6 },
+    { size: PROFILE_PHOTO_OUTPUT_SIZE, quality: 0.92 },
+    { size: PROFILE_PHOTO_OUTPUT_SIZE, quality: 0.86 },
+    { size: 640, quality: 0.86 },
+    { size: 512, quality: 0.8 },
   ];
   let best: EncodedPhoto | null = null;
   for (const attempt of attempts) {
@@ -382,6 +427,7 @@ export async function optimizeProfilePhoto(
     );
     let transparent: EncodedPhoto | null = null;
     let backgroundMethod: OptimizedProfilePhoto['backgroundMethod'] = null;
+    let backgroundFailed = false;
     if (removeBackground) {
       // Canvas de trabalho no tamanho de saída: segmenta nele e
       // aplica a máscara nos pixels dele.
@@ -391,25 +437,41 @@ export async function optimizeProfilePhoto(
       const ctx = work.getContext('2d');
       if (ctx) {
         const image = ctx.getImageData(0, 0, work.width, work.height);
+        const plausible = (c: ArrayLike<number>) => {
+          const coverage = maskCoverage(c);
+          return coverage >= 0.02 && coverage <= 0.98;
+        };
         let confidence: ArrayLike<number> | null = null;
         let maskWidth = work.width;
         let maskHeight = work.height;
         try {
           const { segmentPerson } = await import('./background-removal');
           const mask = await segmentPerson(work, options.onStage);
-          confidence = mask.confidence;
-          maskWidth = mask.width;
-          maskHeight = mask.height;
-          backgroundMethod = 'modelo';
+          if (plausible(mask.confidence)) {
+            confidence = mask.confidence;
+            maskWidth = mask.width;
+            maskHeight = mask.height;
+            backgroundMethod = 'modelo';
+          }
         } catch {
-          // Sem rede ou sem runtime: algoritmo clássico de reserva.
-          confidence = floodFillPersonMask(image.data, work.width, work.height);
-          backgroundMethod = 'classico';
+          // Modelo não carregou (rede, CSP, runtime): clássico abaixo.
         }
-        // Máscara vazia ou cheia não é pessoa segmentada: mantém o
-        // original e declara, em vez de gravar foto apagada.
-        const coverage = maskCoverage(confidence);
-        if (coverage < 0.02 || coverage > 0.98) {
+        if (!confidence) {
+          // Reserva clássica, também quando o modelo devolveu máscara
+          // vazia ou cheia: fundo uniforme sai sem modelo.
+          const classic = floodFillPersonMask(
+            image.data, work.width, work.height);
+          if (plausible(classic)) {
+            confidence = classic;
+            maskWidth = work.width;
+            maskHeight = work.height;
+            backgroundMethod = 'classico';
+          }
+        }
+        if (!confidence) {
+          // Nem modelo nem clássico: declara a falha para a tela
+          // oferecer tentar de novo ou manter o original por escolha.
+          backgroundFailed = true;
           backgroundMethod = null;
         } else {
           applyConfidenceMask(
@@ -429,6 +491,8 @@ export async function optimizeProfilePhoto(
             return smaller;
           }, true);
         }
+      } else {
+        backgroundFailed = true;
       }
     }
     const chosen = transparent ?? original;
@@ -438,6 +502,7 @@ export async function optimizeProfilePhoto(
       transparentDataUrl: transparent?.dataUrl ?? null,
       transparent: Boolean(transparent),
       backgroundMethod: transparent ? backgroundMethod : null,
+      backgroundFailed,
       storedBytes: chosen.storedBytes,
       inputBytes: file.size,
       width: chosen.width,

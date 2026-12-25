@@ -35,7 +35,7 @@ check('limite de entrada generoso e teto gravado menor que o antigo', () => {
   assert.equal(PROFILE_PHOTO_MAX_INPUT_BYTES, 10 * 1024 * 1024);
   assert.ok(PROFILE_PHOTO_MAX_STORED_BYTES < 600 * 1024,
     'o que grava e viaja no diretório fica menor que o limite antigo');
-  assert.equal(PROFILE_PHOTO_OUTPUT_SIZE, 512);
+  assert.equal(PROFILE_PHOTO_OUTPUT_SIZE, 768);
 });
 
 check('foto de celular grande entra, acima do limite recusa em português', () => {
@@ -58,9 +58,9 @@ check('arquivo que não é imagem recusa, vazio recusa, HEIC sem type tenta', ()
 
 check('recorte quadrado central sem ampliar imagem pequena', () => {
   assert.deepEqual(planProfilePhotoCrop(4000, 3000),
-    { sx: 500, sy: 0, side: 3000, size: 512 });
+    { sx: 500, sy: 0, side: 3000, size: 768 });
   assert.deepEqual(planProfilePhotoCrop(1080, 1920),
-    { sx: 0, sy: 420, side: 1080, size: 512 });
+    { sx: 0, sy: 420, side: 1080, size: 768 });
   assert.deepEqual(planProfilePhotoCrop(200, 150),
     { sx: 25, sy: 0, side: 150, size: 150 });
 });
@@ -148,6 +148,64 @@ check('tela alterna transparente e original com prévia quadriculada', () => {
     join(root, 'components/modules/membro-perfil.tsx'), 'utf8');
   assert.match(perfil, /variant="hero"/);
   assert.match(perfil, /size=\{176\}/);
+});
+
+
+check('fundo branco com pessoa encostando na borda não vaza nem apaga', () => {
+  // Reproduz o defeito ao vivo: fundo branco com vinheta, pessoa em
+  // degrade encostando na borda inferior e nas laterais (ombros no
+  // recorte quadrado). O clássico antigo semeava toda a borda e
+  // vazava pelo degrade, apagando a pessoa; a guarda mantinha o
+  // original com fundo branco.
+  const w = 200; const h = 200;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  const isPerson = (x, y) => {
+    const dx = (x - 100) / 55; const dy = (y - 85) / 70;
+    return dx * dx + dy * dy < 1
+      || (y > 140 && Math.abs(x - 100) < 95 - (y - 140) * 0.2);
+  };
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (isPerson(x, y)) {
+        const t = y / h;
+        rgba.set([210 - 90 * t, 160 - 70 * t, 130 - 50 * t, 255],
+          (y * w + x) * 4);
+      } else {
+        const v = 252 - 18 * Math.hypot(x - 100, y - 100) / 140;
+        rgba.set([v, v, v, 255], (y * w + x) * 4);
+      }
+    }
+  }
+  const mask = floodFillPersonMask(rgba, w, h);
+  const coverage = maskCoverage(mask);
+  assert.ok(coverage > 0.3 && coverage < 0.75,
+    `cobertura plausível de pessoa: ${coverage}`);
+  applyConfidenceMask(rgba, w, h, mask, w, h);
+  assert.equal(rgba[3], 0, 'canto branco fica transparente');
+  assert.equal(rgba[(2 * 4) + 3], 0, 'fundo branco some');
+  assert.equal(rgba[(85 * w + 100) * 4 + 3], 255,
+    'centro da pessoa continua opaco');
+  assert.ok(rgba[(199 * w + 100) * 4 + 3] > 0,
+    'ombro encostado na borda inferior não é apagado');
+});
+
+check('falha de remoção é declarada e foto atual reprocessa', () => {
+  const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  assert.match(ui, /backgroundFailed/);
+  assert.match(ui, /Tentar remover de novo/);
+  assert.match(ui, /Manter fundo original/);
+  assert.match(ui, /Remover fundo da foto atual/);
+  const lib = readFileSync(join(root, 'lib/profile-photo.ts'), 'utf8');
+  assert.match(lib, /backgroundFailed: boolean/);
+});
+
+check('CSP libera o loader do modelo e qualidade preserva detalhe', () => {
+  const config = readFileSync(join(root, 'next.config.js'), 'utf8');
+  assert.match(config, /script-src[^"]*cdn\.jsdelivr\.net/);
+  const lib = readFileSync(join(root, 'lib/profile-photo.ts'), 'utf8');
+  assert.match(lib, /quality: 0\.92/);
+  assert.ok(PROFILE_PHOTO_MAX_STORED_BYTES <= 256 * 1024,
+    'teto gravado continua razoável para o diretório');
 });
 
 
