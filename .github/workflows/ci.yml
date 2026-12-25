@@ -130,3 +130,4 @@ jobs:
       - run: npm run test:cargos-seguranca
       - run: npm run test:integracao-travas
       - run: npm run test:escritas-seguras
+      - run: npm run test:foto-perfil
