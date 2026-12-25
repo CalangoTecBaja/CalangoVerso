@@ -4,6 +4,13 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-24 (noite, ajuste) — Cálculo Estrutural no lugar de Ergonomia
+
+- Correção de Marcelo: a equipe não tem Ergonomia; tem **Cálculo
+  Estrutural**, que herda a cor roxa #A855F7. Migration 0027 renomeia o
+  subsistema preservando id e vínculos; peças CAD nomeadas com o termo
+  antigo continuam agrupando pelo alias.
+
 ## 2026-12-24 (noite) — Spec de 48 seções: P0, P1, reorganização, P2 e P3
 
 - **P0 Segurança** (migration 0018): fronteira de confiança do

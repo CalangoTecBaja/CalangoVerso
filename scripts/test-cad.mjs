@@ -38,7 +38,7 @@ check('7 subsistemas com as cores fixas do spec', () => {
       ['freios', '#EC4899'],
       ['eletronica', '#06B6D4'],
       ['estrutura', '#22C55E'],
-      ['ergonomia', '#A855F7'],
+      ['calculo-estrutural', '#A855F7'],
       ['gestao', '#FFCC00'],
     ],
   );
@@ -60,17 +60,19 @@ check('nomes com o subsistema agrupam (pt/en, acento e caixa livres)', () => {
   assert.equal(cad.matchCadSubsystem('Freios pinça dianteira'), 'freios');
   assert.equal(cad.matchCadSubsystem('EletronicaCaixaBateria'), 'eletronica');
   assert.equal(cad.matchCadSubsystem('Estrutura gaiola principal'), 'estrutura');
-  assert.equal(cad.matchCadSubsystem('Ergonomia banco do piloto'), 'ergonomia');
+  assert.equal(cad.matchCadSubsystem('Cálculo Estrutural gaiola'), 'calculo-estrutural');
+  // Alias antigo: peça nomeada Ergonomia em arquivo anterior continua agrupando.
+  assert.equal(cad.matchCadSubsystem('Ergonomia banco do piloto'), 'calculo-estrutural');
   assert.equal(cad.matchCadSubsystem('Gestão'), 'gestao');
 });
 
 check('termo mais longo vence nos casos ambíguos', () => {
-  // Volante é Ergonomia, mesmo contendo "steering" (Suspensão e Direção).
-  assert.equal(cad.matchCadSubsystem('steering wheel'), 'ergonomia');
+  // Volante cai no alias antigo de Cálculo Estrutural, mesmo contendo "steering" (Suspensão e Direção).
+  assert.equal(cad.matchCadSubsystem('steering wheel'), 'calculo-estrutural');
   assert.equal(cad.matchCadSubsystem('steering rack'), 'suspensao-direcao');
-  // Pedal de freio é Freios; pedal solto é Ergonomia.
+  // Pedal de freio é Freios; pedal solto é alias antigo.
   assert.equal(cad.matchCadSubsystem('pedal de freio'), 'freios');
-  assert.equal(cad.matchCadSubsystem('pedal do acelerador'), 'ergonomia');
+  assert.equal(cad.matchCadSubsystem('pedal do acelerador'), 'calculo-estrutural');
   assert.equal(cad.matchCadSubsystem('disco de freio traseiro'), 'freios');
 });
 

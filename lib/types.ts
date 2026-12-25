@@ -381,7 +381,7 @@ export interface CalendarEvent {
 export const INVENTORY_CATEGORIES = [
   'Fixadores', 'Rolamentos', 'Transmissão', 'Freios', 'Suspensão', 'Direção',
   'Motor e powertrain', 'Eletrônica', 'Elétrica', 'Pneus e rodas', 'Estrutura',
-  'Ergonomia', 'Consumíveis', 'Ferramentas de medição', 'Segurança', 'Outros',
+  'Cálculo Estrutural', 'Consumíveis', 'Ferramentas de medição', 'Segurança', 'Outros',
 ] as const;
 
 export interface InventoryItem {

@@ -24,14 +24,14 @@ const birth = (offsetDays: number, ageYears: number) => {
 };
 
 // Cor fixa por subsistema (lib/schedule.ts): 5 do cronograma observado +
-// Ergonomia roxo e Gestão amarelo como extras documentados dos 7 times.
+// Cálculo Estrutural roxo (herdado da antiga Ergonomia) e Gestão amarelo.
 export const DEMO_SUBSYSTEMS = [
   { id: 'sub-estrutura', name: 'Estrutura', slug: 'estrutura', color: '#22C55E' },
   { id: 'sub-freios', name: 'Freios', slug: 'freios', color: '#EC4899' },
   { id: 'sub-suspensao', name: 'Suspensão e direção', slug: 'suspensao-direcao', color: '#3B82F6' },
   { id: 'sub-powertrain', name: 'Powertrain', slug: 'powertrain', color: '#F97316' },
   { id: 'sub-eletronica', name: 'Eletrônica', slug: 'eletronica', color: '#06B6D4' },
-  { id: 'sub-ergonomia', name: 'Ergonomia', slug: 'ergonomia', color: '#A855F7' },
+  { id: 'sub-calculo-estrutural', name: 'Cálculo Estrutural', slug: 'calculo-estrutural', color: '#A855F7' },
   { id: 'sub-gestao', name: 'Gestão', slug: 'gestao', color: '#FFCC00' },
 ];
 
@@ -146,7 +146,7 @@ export function buildDemoData(): HubData {
       { id: 't-marco', title: 'Marco: chassi liberado para montagem [DEMO]', project_id: 'proj-chassi', subsystem_id: 'sub-estrutura', status: 'a_fazer', priority: 'critica', assignee_ids: ['m-lider', 'm-capitania'], starts_at: iso(4), due_at: iso(9), is_milestone: true, depends_on_ids: ['t-1'], created_by: 'm-capitania', created_at: iso(-3) },
       { id: 't-10', title: 'Montar pinças e linhas de freio no chassi [DEMO]', project_id: 'proj-freio', subsystem_id: 'sub-freios', status: 'a_fazer', priority: 'alta', assignee_ids: ['m-membro'], starts_at: iso(10), due_at: iso(16), is_milestone: false, depends_on_ids: ['t-marco'], created_by: 'm-lider', created_at: iso(-2) },
       { id: 't-11', title: 'Montar bandejas e amortecedores [DEMO]', subsystem_id: 'sub-suspensao', status: 'backlog', priority: 'media', assignee_ids: ['m-piloto'], starts_at: iso(10), due_at: iso(18), is_milestone: false, depends_on_ids: ['t-marco'], created_by: 'm-lider', created_at: iso(-2) },
-      { id: 't-12', title: 'Ajuste de posição do banco e pedais [DEMO]', subsystem_id: 'sub-ergonomia', status: 'concluido', priority: 'media', assignee_ids: ['m-piloto'], starts_at: iso(-10), due_at: iso(-3), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-12), completed_at: iso(-3), completed_by: 'm-piloto' },
+      { id: 't-12', title: 'Simulação estrutural da gaiola [DEMO]', subsystem_id: 'sub-calculo-estrutural', status: 'concluido', priority: 'media', assignee_ids: ['m-piloto'], starts_at: iso(-10), due_at: iso(-3), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-12), completed_at: iso(-3), completed_by: 'm-piloto' },
       { id: 't-13', title: 'Definir metas de captação da temporada [DEMO]', subsystem_id: 'sub-gestao', status: 'concluido', priority: 'media', assignee_ids: ['m-gerente'], starts_at: iso(-20), due_at: iso(-8), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-22), completed_at: iso(-8), completed_by: 'm-gerente' },
       // Vence hoje: alimenta o painel "Hoje" do calendário de tarefas.
       { id: 't-14', title: 'Confirmar escala do mutirão de oficina [DEMO]', subsystem_id: 'sub-gestao', status: 'em_andamento', priority: 'media', assignee_ids: ['m-capitania'], starts_at: iso(0, 9), due_at: iso(0, 18), is_milestone: false, depends_on_ids: [], created_by: 'm-capitania', created_at: iso(-1) },

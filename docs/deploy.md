@@ -26,7 +26,7 @@ Secret, sem prefixo `NEXT_PUBLIC_`.
 
 1. **Supabase**: crie o projeto (região São Paulo recomendada; região não
    muda depois). No SQL Editor, aplique `supabase/baseline/0000_baseline.sql`
-   **ou** as migrations 0001–0026 na ordem (ver
+   **ou** as migrations 0001–0027 na ordem (ver
    [migrations.md](migrations.md)), depois `verificacao.sql`.
 2. **Authentication → URL Configuration**: Site URL = URL do app;
    Redirect URLs com `/auth/callback` e `/recuperar-senha` do ambiente.

@@ -11,7 +11,7 @@ Vercel — segredo continua só em variável de ambiente, nunca no código).
 |---|---|
 | [arquitetura.md](arquitetura.md) | Stack, estrutura do código, demo isolado × produção, fronteiras |
 | [permissoes-rbac.md](permissoes-rbac.md) | 9 cargos, 62 permissões, categorias sensíveis, aprovação de cadastro |
-| [migrations.md](migrations.md) | Migrations 0001–0026, baseline, ordem de aplicação |
+| [migrations.md](migrations.md) | Migrations 0001–0027, baseline, ordem de aplicação |
 | [deploy.md](deploy.md) | Vercel + Supabase, variáveis de ambiente, PWA/cache |
 | [homologacao.md](homologacao.md) | Roteiro smoke de homologação |
 | [operacao-lgpd.md](operacao-lgpd.md) | Operação, solicitações do titular, retenção/base legal |

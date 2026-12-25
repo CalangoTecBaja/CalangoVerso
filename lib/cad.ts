@@ -16,7 +16,7 @@ export type CadSubsystemSlug =
   | 'freios'
   | 'eletronica'
   | 'estrutura'
-  | 'ergonomia'
+  | 'calculo-estrutural'
   | 'gestao';
 
 export interface CadSubsystem {
@@ -88,9 +88,15 @@ export const CAD_SUBSYSTEMS: CadSubsystem[] = [
     ],
   },
   {
-    slug: 'ergonomia', name: 'Ergonomia', color: '#A855F7',
+    // Correção de Marcelo (2026-12-24): a equipe não tem Ergonomia; tem
+    // Cálculo Estrutural, que herda o roxo #A855F7. Os aliases antigos
+    // (ergonomia, banco, volante etc.) continuam reconhecendo peças de
+    // arquivos CAD nomeados antes da troca, agrupando em Cálculo Estrutural.
+    slug: 'calculo-estrutural', name: 'Cálculo Estrutural', color: '#A855F7',
     explodeAxis: { x: 0, y: 0.75, z: 0.45 },
     aliases: [
+      'calculo estrutural', 'calculo', 'structural calculation',
+      'analise estrutural', 'simulacao estrutural', 'fea',
       'ergonomia', 'ergonomics', 'banco', 'seat', 'volante', 'steering wheel',
       'cinto', 'harness belt', 'seat belt', 'pedal', 'pedaleira', 'cockpit',
       'encosto', 'headrest', 'apoio de cabeca',
@@ -138,7 +144,7 @@ export function normalizeCadName(name: string): string {
 /**
  * Subsistema de um nome de peça/grupo, ou null se nada reconhecível.
  * Vence o termo mais longo que casar como palavra(s) inteira(s):
- * "steering wheel" é Ergonomia (volante), não Suspensão ("steering");
+ * "steering wheel" é Cálculo Estrutural pelo alias antigo (volante), não Suspensão ("steering");
  * "disco de freio" é Freios. Sem casamento, NÃO inventa agrupamento.
  */
 export function matchCadSubsystem(name: string): CadSubsystemSlug | null {

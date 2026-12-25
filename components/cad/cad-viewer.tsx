@@ -294,22 +294,22 @@ function buildDemoModel(): THREE.Group {
   box(EL, 'Eletrônica – lanterna traseira [DEMO]', [0.4, 0.08, 0.05], [0, 0.78, 1.48], [0, 0, 0], 1.1);
   tube(EL, 'Eletrônica – chicote elétrico [DEMO]', [0.3, 0.55, -0.7], [0.3, 0.55, 0.9], 0.016, 0.75);
 
-  // --- Ergonomia: banco, volante, pedais ------------------------------------
-  const ER = 'ergonomia' as const;
-  box(ER, 'Ergonomia – assento do banco [DEMO]', [0.5, 0.09, 0.5], [0, 0.48, 0.08], [-0.12, 0, 0]);
-  box(ER, 'Ergonomia – encosto do banco [DEMO]', [0.5, 0.72, 0.09], [0, 0.85, 0.38], [0.28, 0, 0]);
-  box(ER, 'Ergonomia – apoio de cabeça [DEMO]', [0.3, 0.18, 0.08], [0, 1.24, 0.48], [0.28, 0, 0], 0.85);
+  // --- Cálculo Estrutural (roxo herdado): banco, volante, pedais do demo ------------------------------------
+  const ER = 'calculo-estrutural' as const;
+  box(ER, 'Cálculo Estrutural – assento do banco [DEMO]', [0.5, 0.09, 0.5], [0, 0.48, 0.08], [-0.12, 0, 0]);
+  box(ER, 'Cálculo Estrutural – encosto do banco [DEMO]', [0.5, 0.72, 0.09], [0, 0.85, 0.38], [0.28, 0, 0]);
+  box(ER, 'Cálculo Estrutural – apoio de cabeça [DEMO]', [0.3, 0.18, 0.08], [0, 1.24, 0.48], [0.28, 0, 0], 0.85);
   const wheel = new THREE.Mesh(
     new THREE.TorusGeometry(0.17, 0.028, 12, 32), partMaterial(ER),
   );
   wheel.position.set(0, 0.92, -0.42);
   wheel.rotation.x = -0.5;
-  groupOf(ER).add(tagPart(wheel, ER, 'Ergonomia – volante [DEMO]'));
-  tube(ER, 'Ergonomia – coluna de direção [DEMO]', [0, 0.88, -0.4], [0, 0.5, -0.9], 0.026, 0.8);
-  box(ER, 'Ergonomia – pedal do acelerador [DEMO]', [0.09, 0.2, 0.03], [0.14, 0.48, -0.82], [-0.5, 0, 0], 0.85);
-  box(ER, 'Ergonomia – pedal de freio [DEMO]', [0.11, 0.16, 0.03], [-0.12, 0.5, -0.82], [-0.5, 0, 0], 0.85);
-  box(ER, 'Ergonomia – cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [-0.14, 0.88, 0.3], [0.28, 0, 0.35], 0.55);
-  box(ER, 'Ergonomia – cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [0.14, 0.88, 0.3], [0.28, 0, -0.35], 0.55);
+  groupOf(ER).add(tagPart(wheel, ER, 'Cálculo Estrutural – volante [DEMO]'));
+  tube(ER, 'Cálculo Estrutural – coluna de direção [DEMO]', [0, 0.88, -0.4], [0, 0.5, -0.9], 0.026, 0.8);
+  box(ER, 'Cálculo Estrutural – pedal do acelerador [DEMO]', [0.09, 0.2, 0.03], [0.14, 0.48, -0.82], [-0.5, 0, 0], 0.85);
+  box(ER, 'Cálculo Estrutural – pedal de freio [DEMO]', [0.11, 0.16, 0.03], [-0.12, 0.5, -0.82], [-0.5, 0, 0], 0.85);
+  box(ER, 'Cálculo Estrutural – cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [-0.14, 0.88, 0.3], [0.28, 0, 0.35], 0.55);
+  box(ER, 'Cálculo Estrutural – cinto de segurança [DEMO]', [0.09, 0.62, 0.02], [0.14, 0.88, 0.3], [0.28, 0, -0.35], 0.55);
 
   // Gestão: sem peça física — nenhum grupo é criado; a tela declara isso.
   return root;

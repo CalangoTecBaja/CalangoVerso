@@ -38,7 +38,7 @@ update public.subsystems set color = case slug
     when 'freios' then '#EC4899'
     when 'eletronica' then '#06B6D4'
     when 'estrutura' then '#22C55E'
-    when 'ergonomia' then '#A855F7'
+    when 'calculo-estrutural' then '#A855F7'
     when 'gestao' then '#FFCC00'
     else color
   end

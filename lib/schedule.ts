@@ -7,7 +7,8 @@ import type { CalendarEvent, Competition, PurchaseRequest, Subsystem, Task } fro
 
 // Cor fixa por subsistema. As 5 primeiras vêm do cronograma observado
 // (Powertrain laranja, Suspensão azul, Freio rosa/vermelho, Eletrônica
-// ciano, Estrutura verde; "Geral" amarelo). Ergonomia (roxo) e Gestão
+// ciano, Estrutura verde; "Geral" amarelo). Cálculo Estrutural (roxo,
+// herdado da antiga Ergonomia na correção de 2026-12-24) e Gestão
 // (amarelo, a cor da equipe/geral) são os 2 extras dos 7 subsistemas do
 // Calangoverso — decisão documentada no README. A cor cadastrada no
 // subsistema (campo `color`, editável) vence o padrão do slug.
@@ -17,6 +18,8 @@ export const SUBSYSTEM_COLORS: Record<string, string> = {
   freios: '#EC4899',
   eletronica: '#06B6D4',
   estrutura: '#22C55E',
+  'calculo-estrutural': '#A855F7',
+  // Alias pré-migration 0027: banco ainda com slug antigo mantém o roxo.
   ergonomia: '#A855F7',
   gestao: '#FFCC00',
 };

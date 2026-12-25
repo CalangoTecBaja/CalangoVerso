@@ -44,8 +44,8 @@ const inventory = tree.assignCadComponentIds([
   comp('Motor — Bloco — tampa de válvulas', 'powertrain'),
   comp('Caixa de redução - carcaça', 'powertrain'),
   comp('Estrutura — tubo lateral esquerdo [DEMO]', 'estrutura'),
-  comp('Cinto de segurança', 'ergonomia'),
-  comp('Cinto de segurança', 'ergonomia'),
+  comp('Cinto de segurança', 'calculo-estrutural'),
+  comp('Cinto de segurança', 'calculo-estrutural'),
   comp('Mesh_0042', 'completo'),
 ]);
 
@@ -54,7 +54,7 @@ check('chave estável: caminho+nome normalizados, duplicado ganha ocorrência', 
     inventory[0].id,
     'freios:conjunto dianteiro:pinca dianteira esquerda',
   );
-  assert.equal(inventory[5].id, 'ergonomia:conjunto nao nomeado no arquivo:cinto de seguranca');
+  assert.equal(inventory[5].id, 'calculo-estrutural:conjunto nao nomeado no arquivo:cinto de seguranca');
   assert.equal(inventory[6].id, `${inventory[5].id}#2`);
   assert.equal(new Set(inventory.map((c) => c.id)).size, inventory.length);
 });
@@ -95,7 +95,7 @@ check('árvore subsistema › conjunto › peça, ordem fixa e contagens', () =>
   const roots = tree.buildCadTree(inventory);
   assert.deepEqual(
     roots.map((node) => node.groupKey),
-    ['powertrain', 'freios', 'estrutura', 'ergonomia', 'completo'],
+    ['powertrain', 'freios', 'estrutura', 'calculo-estrutural', 'completo'],
   );
   const freios = roots.find((node) => node.groupKey === 'freios');
   assert.equal(freios.partCount, 2);
@@ -142,7 +142,7 @@ check('busca: acento/caixa livres, todos os termos, poda e expansão', () => {
   const byAssembly = tree.searchCadTree(roots, 'conjunto dianteiro');
   assert.equal(byAssembly.matchIds.length, 2);
 
-  const bySubsystem = tree.searchCadTree(roots, 'ergonomia cinto');
+  const bySubsystem = tree.searchCadTree(roots, 'calculo estrutural cinto');
   assert.equal(bySubsystem.matchIds.length, 2);
 
   assert.equal(tree.searchCadTree(roots, 'inexistente').tree.length, 0);
