@@ -108,3 +108,17 @@ where p.status <> 'ativo'
               join public.roles r on r.id = ur.role_id
               where ur.user_id = sa.user_id and r.slug = 'trainee');
 -- esperado: 0
+
+-- Cerca de escopo H3 (0035/0036): modo nasce em aviso, gatilhos nas
+-- 34 tabelas cercadas, avisos legíveis só por Capitania e Vice.
+select mode, updated_by, updated_at from public.scope_fence_settings;
+-- esperado: 1 linha, aviso
+
+select count(*) as gatilhos_cerca
+from pg_trigger
+where tgname like 'scope_fence_%' and not tgisinternal;
+-- esperado: 34
+
+select count(*) as avisos_cerca from public.scope_fence_warnings;
+-- esperado: 0 num banco novo; em produção, cresce com escrita fora
+-- do escopo em modo aviso, para conferência do comando

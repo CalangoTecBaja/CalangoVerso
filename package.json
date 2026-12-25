@@ -80,7 +80,9 @@
     "test:ficha-obrigatorios": "node scripts/test-ficha-obrigatorios.mjs",
     "test:foto-perfil": "node scripts/test-foto-perfil.mjs",
     "test:hierarquia": "node scripts/test-hierarquia.mjs",
-    "test:hierarquia-interface": "node scripts/test-hierarquia-interface.mjs"
+    "test:hierarquia-interface": "node scripts/test-hierarquia-interface.mjs",
+    "test:escopo": "node scripts/test-escopo.mjs",
+    "test:cerca-h3": "node scripts/test-cerca-h3.mjs"
   },
   "version": "0.1.0"
 }

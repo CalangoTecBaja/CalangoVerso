@@ -6,7 +6,7 @@ import { HUBS, type Hub } from './nav';
 // esquema foi. Nada aqui é segredo nem estado inventado: o que o
 // navegador não verifica entra como pendência conhecida, declarada.
 
-export const SCHEMA_MIGRATION = '0034';
+export const SCHEMA_MIGRATION = '0036';
 
 export interface HubStatusSummary {
   hub: Hub;

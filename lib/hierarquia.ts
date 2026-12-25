@@ -472,7 +472,7 @@ export function canManageNucleos(
 }
 
 export const NUCLEO_SCOPE_NOTICE =
-  'Vínculo e liderança de núcleo já valem na ficha e no organograma. A cerca de escrita por núcleo ainda não está ativa: por enquanto vale a permissão do cargo.';
+  'Vínculo e liderança de núcleo valem na ficha, no organograma e na cerca de escopo: nas áreas fechadas, quem escreve é o núcleo dono da área, o Gerente de Gestão ou o comando. O modo da cerca e os avisos ficam na Administração.';
 
 export const HIERARCHY_MIGRATION_NOTICE =
   'Hierarquia nova ainda não aplicada neste ambiente: selo de Administrador, função Piloto e núcleos de Gestão dependem das migrations de H1 e H2. Nada foi fingido: o que aparece é o cargo atual de cada pessoa.';

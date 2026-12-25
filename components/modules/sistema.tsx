@@ -34,6 +34,7 @@ import {
   SystemAdminPanel,
 } from './hierarquia-panels';
 import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
+import { ScopeFencePanel } from './escopo';
 
 function downloadCsv(filename: string, header: string, lines: string[]) {
   const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -487,7 +488,7 @@ export function AdministracaoModule() {
   const {
     data, currentUser, mode, addRecord, setCurrentSeason, toast,
     pendingRegistrations, approveRegistration, rejectRegistration,
-    gestaoNucleos, systemAdminIds,
+    gestaoNucleos, systemAdminIds, scopeFence,
   } = useHub();
   const approvalRoles = grantableRoles(
     currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
@@ -569,6 +570,18 @@ export function AdministracaoModule() {
             hint: gestaoNucleos.length ? 'Sob o Gerente de Gestão' : 'Aguardando a migration da hierarquia',
             onClick: () => scrollToBlock('nucleos-gestao'),
           },
+          ...(isCommandUser ? [{
+            label: 'Avisos de cerca',
+            value: scopeFence.available ? scopeFence.warnings.length : 'sem cerca',
+            hint: scopeFence.available
+              ? scopeFence.mode === 'trava'
+                ? 'Trava dura ativa'
+                : 'Modo aviso com registro'
+              : 'Cerca ainda não ativa neste ambiente',
+            tone: scopeFence.available && scopeFence.warnings.length
+              ? 'yellow' as const : 'neutral' as const,
+            onClick: () => scrollToBlock('cerca-escopo'),
+          }] : []),
           ...(isCommandUser ? [{
             label: 'Temporadas', value: data.seasons.length,
             hint: currentSeason
@@ -763,6 +776,12 @@ export function AdministracaoModule() {
           )}
         </div>
       </div>
+
+      {isCommandUser && (
+        <div className="mt-4">
+          <ScopeFencePanel />
+        </div>
+      )}
 
       <SectionBlock
         id="matriz-cargos"

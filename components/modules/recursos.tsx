@@ -24,6 +24,7 @@ import {
   CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
+import { ScopeNotice } from './escopo';
 
 const MOVE_LABELS: Record<InventoryMoveType, string> = {
   entrada: 'Entrada', retirada: 'Retirada', devolucao: 'Devolução',
@@ -471,6 +472,11 @@ export function EstoqueModule() {
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
               Retirada acima do saldo é bloqueada. Reserva para atividade é pelo fluxo operacional, na necessidade de material.
             </p>
+            <ScopeNotice target={{
+              area: 'estoque', action: 'registrar',
+              subsystemId: moveItem.subsystem_id ?? null,
+              inventoryMoveType: moveForm.type,
+            }} />
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" className={btnGhost} disabled={moving} onClick={() => setMoveItem(null)}>Cancelar</button>
               <button type="button" className={btnPrimary} disabled={moving} onClick={() => void submitMove()}>
@@ -517,6 +523,11 @@ export function EstoqueModule() {
             <textarea rows={2} className={inputCls} value={itemForm.notes} onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })} />
           </Field>
           {!editing && <p className="text-xs text-neutral-600 dark:text-neutral-400">Saldo inicial zero. Dê entrada por movimentação.</p>}
+          <ScopeNotice target={{
+            area: 'estoque',
+            action: editing ? 'editar' : 'criar',
+            subsystemId: itemForm.subsystem_id || null,
+          }} />
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setItemOpen(false)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submitItem}>Salvar</button>
@@ -568,6 +579,10 @@ export function EstoqueModule() {
               necessidade abertas ligadas não é excluído. Exclusão
               registrada em auditoria, com quem excluiu.
             </p>
+            <ScopeNotice target={{
+              area: 'estoque', action: 'excluir',
+              subsystemId: deleteItem.subsystem_id ?? null,
+            }} />
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" className={btnGhost} disabled={deleting}
                 onClick={() => setDeleteItem(null)}>
@@ -848,6 +863,14 @@ export function ComprasModule() {
                   {fmtMoney(group.total)}
                 </span>
               </header>
+              {canApprove && (
+                <div className="px-4 pt-3">
+                  <ScopeNotice target={{
+                    area: 'compra', action: 'aprovar',
+                    subsystemId: group.subsystem?.id ?? null,
+                  }} />
+                </div>
+              )}
               <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
                 {group.items.map((row) => (
                   <li key={row.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
@@ -975,6 +998,17 @@ export function ComprasModule() {
             <input className={inputCls} value={form.supplier_name}
               onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />
           </Field>
+          <ScopeNotice target={{
+            area: 'compra',
+            action: editing === 'new' ? 'criar' : 'editar',
+            subsystemId: form.subsystem_id || null,
+            ownerId: editing === 'new' ? null : editing?.requested_by ?? null,
+            linkedSubsystemId: data.projects.find(
+              (p) => p.id === form.project_id)?.subsystem_id ?? null,
+            assigneeIds: editing !== 'new' && editing?.task_id
+              ? data.tasks.find((t) => t.id === editing.task_id)?.assignee_ids
+              : undefined,
+          }} />
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>Salvar</button>
@@ -1060,6 +1094,12 @@ export function FinanceiroModule() {
           tone: previsto.length ? 'yellow' : 'neutral',
         },
       ]} />
+      {can(currentUser, 'finance.manage') && (
+        <ScopeNotice
+          className="mb-4"
+          target={{ area: 'financeiro', action: 'editar' }}
+        />
+      )}
       <SectionBlock title="Lançamentos"
         subtitle="Lançamento ligado a compra não edita nem exclui aqui: valor real entra ao marcar a compra como comprada e o estorno entra ao cancelar a compra, no fluxo operacional.">
       <SimpleCrud
@@ -1134,6 +1174,12 @@ export function PatrociniosModule() {
           tone: stage.value === 'fechado' && rows.length ? 'green' as const : 'neutral' as const,
         };
       })} />
+      {canManage && (
+        <ScopeNotice
+          className="mb-4"
+          target={{ area: 'patrocinio', action: 'editar' }}
+        />
+      )}
       <SectionBlock title="Patrocinadores">
       <SimpleCrud
         collection="sponsors"

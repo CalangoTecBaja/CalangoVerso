@@ -4,6 +4,28 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (H3 banco) - Cerca de escrita por subsistema e núcleo, em modo aviso
+
+- Migrations 0035/0036 (ainda não aplicadas em produção;
+  `SCHEMA_MIGRATION` segue 0034): cerca de escrita da hierarquia
+  entra em modo aviso — escrita fora do escopo é permitida e
+  registrada em `scope_fence_warnings` para conferência da Capitania
+  e da Vice-capitania. A chave `scope_fence_settings.mode` liga a
+  trava dura depois, sem nova migration, só pela Capitania com o
+  selo técnico e com auditoria.
+- Gatilhos em 34 tabelas (projetos, tarefas, compras, financeiro,
+  estoque, oficina, engenharia, qualidade, membros, patrocínios,
+  comunicados, calendário, conhecimento e seletivos), função de
+  escopo reutilizável e políticas de escrita dos núcleos de Gestão
+  nas áreas deles, sem afrouxar dado sensível. Exceções: dependência
+  entre subsistemas, tarefa atribuída, compra ligada, emergência
+  (não conformidade crítica), próprio registro e movimentação de
+  estoque. Desenho, áreas fora e limites em `docs/CERCA-H3.md`.
+- Prova em Postgres descartável (PGlite): baseline + 0035/0036 e 47
+  verificações por cargo, subsistema e núcleo
+  (`scripts/cerca-h3-pg.mjs`); teste estático em
+  `scripts/test-cerca-h3.mjs`.
+
 ## 2026-12-25 (slogan) - Novo slogan da plataforma
 
 - Slogan trocado por decisão de Marcelo: sai "Sete times. Um carro.

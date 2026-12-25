@@ -77,6 +77,7 @@ import {
   PilotFunctionControl,
 } from './hierarquia-panels';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SeasonSelect, SubsystemChip } from './shared';
+import { ScopeNotice } from './escopo';
 import { seasonLabel, sortSeasons } from '@/lib/seasons';
 
 // ---------------------------------------------------------------------------
@@ -2521,6 +2522,20 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
           {saveError}
         </p>
       )}
+
+      <ScopeNotice
+        className="mb-4"
+        target={{
+          area: 'membros',
+          action: member ? 'editar' : 'criar',
+          subsystemId: values.primary_subsystem_id
+            || member?.primary_subsystem_id || null,
+          targetSubsystemIds: values.subsystem_ids.length
+            ? values.subsystem_ids
+            : member?.subsystem_ids,
+          ownerId: member?.id ?? null,
+        }}
+      />
 
       {step === 0 && (
         <div className="space-y-4">

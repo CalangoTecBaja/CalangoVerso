@@ -17,6 +17,7 @@ import { btnGhost, btnPrimary, ConfirmDeleteModal, Field, inputCls, PageHeader, 
 import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock, SubsystemDot, useNames,
 } from './shared';
+import { ScopeNotice } from './escopo';
 
 // Dashboard inteligente (spec §§13–14) mora em inicio-dashboard.tsx, com a
 // derivação pura em lib/dashboard.ts. Re-exportado aqui para preservar o
@@ -117,6 +118,12 @@ export function ComunicadosModule() {
         </select>
       </FilterBar>
 
+      {canManage && (
+        <ScopeNotice
+          className="mb-4"
+          target={{ area: 'comunicado', action: 'editar' }}
+        />
+      )}
       <SectionBlock title="Avisos publicados">
         {filtered.length === 0 ? (
           <CompactEmpty
@@ -202,6 +209,7 @@ export function ComunicadosModule() {
             <input type="checkbox" checked={form.is_pinned} onChange={(e) => setForm({ ...form, is_pinned: e.target.checked })} />
             Fixar no topo e no dashboard
           </label>
+          <ScopeNotice target={{ area: 'comunicado', action: 'criar' }} />
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setOpen(false)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>Publicar</button>
@@ -599,6 +607,10 @@ export function CalendarioModule() {
           <Field label="Descrição">
             <textarea rows={3} className={inputCls} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
+          <ScopeNotice target={{
+            area: 'calendario', action: 'criar',
+            subsystemId: form.subsystem_id || null,
+          }} />
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setOpen(false)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>Criar evento</button>

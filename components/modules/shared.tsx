@@ -12,6 +12,8 @@ import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Collection, GraphEntityType } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, EmptyState, Field, inputCls, labelCls, Modal } from '../ui';
+import { ScopeNotice } from './escopo';
+import type { ScopeArea } from '@/lib/escopo';
 
 export function useNames() {
   const { data } = useHub();
@@ -484,6 +486,32 @@ export function SimpleCrud({
               )}
             </Field>
           ))}
+          {(() => {
+            const area: Partial<Record<Collection, ScopeArea>> = {
+              documents: 'engenharia', validation_records: 'engenharia',
+              nonconformities: 'qualidade', sponsors: 'patrocinio',
+              financial_transactions: 'financeiro', tools: 'oficina',
+              candidates: 'seletivo', recruitment_processes: 'seletivo',
+              prototypes: 'prototipo', competitions: 'calendario',
+              driver_records: 'membros',
+            };
+            const found = area[collection];
+            if (!found) return null;
+            const row = editing === 'new' ? null : editing;
+            const subsystemId = form.subsystem_id
+              || (typeof row?.subsystem_id === 'string' ? row.subsystem_id : '');
+            return (
+              <ScopeNotice target={{
+                area: found,
+                action: editing === 'new' ? 'criar' : 'editar',
+                subsystemId: subsystemId || null,
+                nucleoId: typeof row?.nucleo_id === 'string' ? row.nucleo_id : null,
+                ownerId: typeof row?.member_id === 'string' ? row.member_id : null,
+                emergency: collection === 'nonconformities'
+                  && (form.severity === 'critica' || row?.severity === 'critica'),
+              }} />
+            );
+          })()}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} disabled={saving} onClick={submit}>

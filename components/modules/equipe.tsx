@@ -15,6 +15,7 @@ import {
   CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, useNames, ViewInMapLink, type Rec,
 } from './shared';
+import { ScopeNotice } from './escopo';
 
 // Membros ("Nossa equipe") vive em membros.tsx + membro-perfil.tsx
 // (redesign 2026-12-23); reexportado aqui para preservar os imports do hub.
@@ -574,6 +575,16 @@ export function ConhecimentoModule() {
               {names.member(current.author_id)} · atualizado em {fmtDate(current.updated_at)}
             </p>
             {canManage && (
+              <ScopeNotice
+                className="mt-4"
+                target={{
+                  area: 'conhecimento', action: 'editar',
+                  subsystemId: current.subsystem_id ?? null,
+                  ownerId: current.author_id ?? null,
+                }}
+              />
+            )}
+            {canManage && (
               <div className="mt-4 flex justify-end gap-2">
                 {/* Exclusão em dois passos: um toque só arma a confirmação
                     (antes excluía direto, sem desfazer). */}
@@ -621,6 +632,14 @@ export function ConhecimentoModule() {
           <Field label="Conteúdo *">
             <textarea rows={10} className={inputCls} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
           </Field>
+          <ScopeNotice target={{
+            area: 'conhecimento',
+            action: editing === 'new' ? 'criar' : 'editar',
+            subsystemId: form.subsystem_id || null,
+            ownerId: editing === 'new'
+              ? null
+              : data.knowledge_articles.find((a) => a.id === editing)?.author_id ?? null,
+          }} />
           <div className="flex justify-end gap-2">
             <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>Salvar artigo</button>

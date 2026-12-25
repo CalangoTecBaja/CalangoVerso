@@ -42,6 +42,7 @@ import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SubsystemChip, SubsystemDot, useNames, ViewInMapLink,
 } from './shared';
+import { ScopeNotice } from './escopo';
 
 // Aba Projetos (P1+P2, 2026-12-23): Kanban/lista/calendário/Gantt com busca
 // e filtros combináveis na URL, detalhe da tarefa (comentários, checklist,
@@ -541,6 +542,16 @@ function TaskDetailModal({ task, actions, onClose }: {
           ))}
         </dl>
 
+        {editable && (
+          <ScopeNotice target={{
+            area: 'tarefa', action: 'mover',
+            subsystemId: task.subsystem_id ?? null,
+            nucleoId: (task as unknown as { nucleo_id?: string }).nucleo_id ?? null,
+            assigneeIds: task.assignee_ids,
+            ownerId: task.created_by ?? null,
+          }} />
+        )}
+
         {/* Ações: editar/mover/concluir/+ Sou eu conforme permissão */}
         <div className="flex flex-wrap items-center gap-2 border-y border-neutral-200 py-3 dark:border-carbon-700">
           {editable && (
@@ -847,7 +858,10 @@ function TaskDetailModal({ task, actions, onClose }: {
 function TaskFormModal({ request, actions, onClose }: {
   request: TaskFormRequest; actions: TaskActions; onClose: () => void;
 }) {
-  const { mode, data, currentUser, addRecord, updateRecord, toast } = useHub();
+  const {
+    mode, data, currentUser, addRecord, updateRecord, toast,
+    gestaoNucleos, scopeFence,
+  } = useHub();
   const editing = request.editing;
   const initialProject = data.projects.find((p) => p.id === request.initialProjectId);
   const [form, setForm] = useState({
@@ -855,6 +869,7 @@ function TaskFormModal({ request, actions, onClose }: {
     description: editing?.description ?? '',
     project_id: editing?.project_id ?? request.initialProjectId,
     subsystem_id: editing?.subsystem_id ?? initialProject?.subsystem_id ?? '',
+    nucleo_id: (editing as unknown as { nucleo_id?: string } | null)?.nucleo_id ?? '',
     status: editing?.status ?? request.initialStatus,
     priority: editing?.priority ?? ('media' as Task['priority']),
     starts_at: editing?.starts_at?.slice(0, 10) ?? '',
@@ -920,6 +935,11 @@ function TaskFormModal({ request, actions, onClose }: {
       description: form.description.trim() || null,
       project_id: form.project_id || null,
       subsystem_id: form.subsystem_id || null,
+      // Núcleo de Gestão só grava com a cerca ativa neste ambiente:
+      // sem a coluna da H3, mandar nucleo_id quebraria o salvamento.
+      ...(scopeFence.available
+        ? { nucleo_id: form.nucleo_id || null }
+        : {}),
       priority: form.priority,
       starts_at: startsAt,
       due_at: dueAt,
@@ -986,6 +1006,18 @@ function TaskFormModal({ request, actions, onClose }: {
               {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Field>
+          {data.subsystems.find((sub) => sub.id === form.subsystem_id)?.slug === 'gestao'
+            && gestaoNucleos.length > 0 && (
+            <Field label="Núcleo de Gestão">
+              <select className={inputCls} value={form.nucleo_id}
+                onChange={(e) => setForm({ ...form, nucleo_id: e.target.value })}>
+                <option value="">Sem núcleo definido</option>
+                {gestaoNucleos.map((n) => (
+                  <option key={n.id} value={n.id}>{n.name}</option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="Status">
             <select className={inputCls} value={form.status}
               onChange={(e) => setForm({ ...form, status: e.target.value as TaskStatus })}>
@@ -1108,6 +1140,14 @@ function TaskFormModal({ request, actions, onClose }: {
           </div>
         </fieldset>
 
+        <ScopeNotice target={{
+          area: 'tarefa',
+          action: editing ? 'editar' : 'criar',
+          subsystemId: form.subsystem_id || null,
+          nucleoId: form.nucleo_id || null,
+          assigneeIds: editing?.assignee_ids ?? form.assignee_ids,
+          ownerId: editing?.created_by ?? null,
+        }} />
         <div className="flex flex-wrap justify-between gap-2 pt-1">
           {editing && actions.canManageTasks ? (
             <button type="button" className="inline-flex min-h-10 items-center text-sm font-semibold text-red-600 hover:underline dark:text-red-400"
@@ -1136,11 +1176,15 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
   onClose: () => void;
   onDeleteRequest: (project: Project) => void;
 }) {
-  const { data, currentUser, addRecord, updateRecord, toast } = useHub();
+  const {
+    data, currentUser, addRecord, updateRecord, toast,
+    gestaoNucleos, scopeFence,
+  } = useHub();
   const [form, setForm] = useState({
     name: editing?.name ?? '',
     description: editing?.description ?? '',
     subsystem_id: editing?.subsystem_id ?? '',
+    nucleo_id: (editing as unknown as { nucleo_id?: string } | null)?.nucleo_id ?? '',
     prototype_id: editing?.prototype_id ?? '',
     owner_id: editing?.owner_id ?? currentUser?.id ?? '',
     starts_at: editing?.starts_at?.slice(0, 10) ?? '',
@@ -1163,6 +1207,9 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
       name: form.name.trim(),
       description: form.description.trim() || null,
       subsystem_id: form.subsystem_id || null,
+      ...(scopeFence.available
+        ? { nucleo_id: form.nucleo_id || null }
+        : {}),
       prototype_id: form.prototype_id || null,
       owner_id: form.owner_id || null,
       starts_at: startsAt,
@@ -1201,6 +1248,18 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
               {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Field>
+          {data.subsystems.find((sub) => sub.id === form.subsystem_id)?.slug === 'gestao'
+            && gestaoNucleos.length > 0 && (
+            <Field label="Núcleo de Gestão">
+              <select className={inputCls} value={form.nucleo_id}
+                onChange={(e) => setForm({ ...form, nucleo_id: e.target.value })}>
+                <option value="">Sem núcleo definido</option>
+                {gestaoNucleos.map((n) => (
+                  <option key={n.id} value={n.id}>{n.name}</option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="Protótipo">
             <select className={inputCls} value={form.prototype_id}
               onChange={(e) => setForm({ ...form, prototype_id: e.target.value })}>
@@ -1240,6 +1299,13 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
         <p className="text-xs text-neutral-600 dark:text-neutral-400">
           Status e progresso derivados das tarefas. Pausado e arquivado são manuais.
         </p>
+        <ScopeNotice target={{
+          area: 'projeto',
+          action: editing ? 'editar' : 'criar',
+          subsystemId: form.subsystem_id || null,
+          nucleoId: form.nucleo_id || null,
+          ownerId: editing?.owner_id ?? null,
+        }} />
         <div className="flex flex-wrap justify-between gap-2 pt-1">
           {editing ? (
             <button type="button" className="inline-flex min-h-10 items-center text-sm font-semibold text-red-600 hover:underline dark:text-red-400"

@@ -13,6 +13,7 @@ import {
   CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
+import { ScopeNotice } from './escopo';
 
 // A aba Projetos (Kanban/detalhe/página do projeto) vive em
 // components/modules/projetos.tsx desde o P1+P2 (2026-12-23).
@@ -325,6 +326,9 @@ export function SubsistemasModule() {
               ))}
             </select>
           </Field>
+          <ScopeNotice target={{
+            area: 'engenharia', action: 'editar', subsystemId: editing,
+          }} />
           <div className="flex flex-wrap justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={async () => {

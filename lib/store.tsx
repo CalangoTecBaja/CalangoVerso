@@ -35,6 +35,13 @@ import {
   type GestaoNucleo, type NucleoMember,
 } from './hierarquia';
 import { ROLE_PERMISSIONS } from './permissions';
+import {
+  EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence,
+  evaluateScope, normalizeScopeFenceSettings, normalizeScopeFenceWarning,
+  scopeFenceErrorText, scopeFenceToggleRefusal, scopeRefusalText,
+  type ScopeArea, type ScopeFenceMode, type ScopeFenceState,
+  type ScopeTarget,
+} from './escopo';
 import { adoptRicIdeaPatch, canAdoptRicIdea, mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
 import {
   getSupabaseBrowserClient, IS_DEMO_MODE, SUPABASE_CONFIG_ERROR,
@@ -221,6 +228,33 @@ function demoHierarchy(): HierarchyState {
     notice: null,
   };
 }
+/** Cerca de escopo [DEMO]: modo aviso com avisos fictícios marcados,
+ *  para a conferência da Administração existir na demonstração. */
+function demoScopeFence(): ScopeFenceState {
+  return {
+    mode: 'aviso',
+    available: true,
+    notice: null,
+    warnings: [
+      {
+        id: 'cerca-demo-1', actorId: 'm-lider', area: 'tarefa',
+        action: 'editar', recordId: 't-2',
+        recordLabel: 'Revisar cálculo de bias de frenagem [DEMO]',
+        subsystemId: 'sub-freios', nucleoId: null,
+        createdAt: new Date(Date.now() - 86400000).toISOString(),
+      },
+      {
+        id: 'cerca-demo-2', actorId: 'm-membro', area: 'compra',
+        action: 'criar', recordId: null,
+        recordLabel: 'Sensor de rotação [DEMO]',
+        subsystemId: 'sub-powertrain', nucleoId: null,
+        createdAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+      },
+    ],
+    updatedBy: 'm-capitania',
+    updatedAt: new Date(Date.now() - 3 * 86400000).toISOString(),
+  };
+}
 const PREF_KEY = 'calangoverso-prefs-v1';
 
 export function uid(prefix = 'id'): string {
@@ -255,6 +289,12 @@ interface HubContextValue {
    *  núcleos aparecem como indisponíveis, com aviso, sem fingir. */
   hierarchyAvailable: boolean;
   hierarchyNotice: string | null;
+  /** Cerca de escopo H3: modo aviso ou trava dura, avisos para o
+   *  comando conferir e degradação honesta sem a tabela da cerca. */
+  scopeFence: ScopeFenceState;
+  /** Troca o modo da cerca. Só Capitania com selo técnico, com a
+   *  consequência confirmada na tela antes de chamar. */
+  setScopeFenceMode: (mode: ScopeFenceMode) => Promise<boolean>;
   /** Concede ou remove o selo técnico. Só quem já é administrador,
    *  nunca para si mesmo nem para trainee, último selo protegido. */
   setSystemAdmin: (memberId: string, grant: boolean) => Promise<boolean>;
@@ -628,6 +668,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [hierarchy, setHierarchy] = useState<HierarchyState>(EMPTY_HIERARCHY);
   const hierarchyRef = useRef(hierarchy);
   hierarchyRef.current = hierarchy;
+  const [scopeFence, setScopeFence] = useState<ScopeFenceState>(EMPTY_SCOPE_FENCE);
+  const scopeFenceRef = useRef(scopeFence);
+  scopeFenceRef.current = scopeFence;
   const dataRef = useRef(data);
   dataRef.current = data;
   const userRef = useRef(currentUserId);
@@ -685,14 +728,24 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const persistDemo = useCallback((
     next: HubData, userId: string | null, nextHierarchy?: HierarchyState,
+    nextFence?: ScopeFenceState,
   ) => {
     try {
       localStorage.setItem(DEMO_KEY, JSON.stringify({
         data: next, userId,
         hierarchy: nextHierarchy ?? hierarchyRef.current,
+        scopeFence: nextFence ?? scopeFenceRef.current,
       }));
     } catch { /* armazenamento cheio/indisponível: segue em memória */ }
   }, []);
+
+  const applyScopeFence = useCallback((next: ScopeFenceState) => {
+    scopeFenceRef.current = next;
+    setScopeFence(next);
+    if (mode === 'demo') {
+      persistDemo(dataRef.current, userRef.current, undefined, next);
+    }
+  }, [mode, persistDemo]);
 
   const applyHierarchy = useCallback((next: HierarchyState) => {
     hierarchyRef.current = next;
@@ -808,6 +861,41 @@ export function HubProvider({ children }: { children: ReactNode }) {
         available: !hierarchyMissing,
         notice: hierarchyMissing ? HIERARCHY_MIGRATION_NOTICE : null,
       });
+      // Cerca de escopo H3: modo legível por pessoa autenticada e
+      // avisos só para Capitania e Vice-capitania (RLS do contrato).
+      // Sem as tabelas neste ambiente, degrada declarando a falta:
+      // nada de modo fingido nem lista vazia como se fosse conferida.
+      const [
+        { data: fenceRows, error: fenceError },
+        { data: warningRows, error: warningError },
+      ] = await Promise.all([
+        supabase.from('scope_fence_settings').select('*').limit(1),
+        supabase.from('scope_fence_warnings').select('*')
+          .order('created_at', { ascending: false }).limit(100),
+      ]);
+      const fenceSettings = normalizeScopeFenceSettings(
+        ((fenceRows ?? []) as Record<string, unknown>[])[0]);
+      if (fenceError || !fenceSettings.mode) {
+        applyScopeFence({
+          ...EMPTY_SCOPE_FENCE,
+          notice: SCOPE_FENCE_MISSING_NOTICE,
+        });
+      } else {
+        applyScopeFence({
+          mode: fenceSettings.mode,
+          available: true,
+          notice: warningError
+            ? 'Avisos de cerca são conferidos pela Capitania e pela Vice-capitania.'
+            : null,
+          warnings: warningError
+            ? []
+            : ((warningRows ?? []) as Record<string, unknown>[])
+              .map(normalizeScopeFenceWarning)
+              .filter((warning) => warning.id),
+          updatedBy: fenceSettings.updatedBy,
+          updatedAt: fenceSettings.updatedAt,
+        });
+      }
       const nucleoLinks = ((nucleoMemberRows ?? []) as Record<string, unknown>[])
         .map(normalizeNucleoMemberRow)
         .filter((link) => link.user_id && link.nucleo_id);
@@ -892,7 +980,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [clearLazyLoaded, markCollectionState, applyHierarchy]);
+  }, [clearLazyLoaded, markCollectionState, applyHierarchy, applyScopeFence]);
 
   // ---- carga sob demanda por módulo (Fase 10) ------------------------------
   // A casca do hub pede as coleções da aba antes de renderizar o módulo.
@@ -962,22 +1050,27 @@ export function HubProvider({ children }: { children: ReactNode }) {
           if (raw) {
             const parsed = JSON.parse(raw) as {
               data: HubData; userId: string | null; hierarchy?: HierarchyState;
+              scopeFence?: ScopeFenceState;
             };
             setData(normalizeData(parsed.data));
             setCurrentUserId(parsed.userId ?? null);
             applyHierarchy(parsed.hierarchy ?? demoHierarchy());
+            applyScopeFence(parsed.scopeFence ?? demoScopeFence());
           } else {
             const { buildDemoData } = await import('./demo-data');
             const seed = buildDemoData();
             const seedHierarchy = demoHierarchy();
+            const seedFence = demoScopeFence();
             setData(seed);
             applyHierarchy(seedHierarchy);
-            persistDemo(seed, null, seedHierarchy);
+            applyScopeFence(seedFence);
+            persistDemo(seed, null, seedHierarchy, seedFence);
           }
         } catch {
           const { buildDemoData } = await import('./demo-data');
           setData(buildDemoData());
           applyHierarchy(demoHierarchy());
+          applyScopeFence(demoScopeFence());
         } finally {
           setLoading(false);
         }
@@ -1026,6 +1119,143 @@ export function HubProvider({ children }: { children: ReactNode }) {
         || isSystemAdmin(member),
     };
   }, []);
+
+  // ---- cerca de escopo H3 ---------------------------------------------------
+  // A interface declara escopo onde a pessoa escreve (ScopeNotice) e o
+  // store espelha a mesma regra na escrita: em modo aviso a ação fora
+  // de escopo continua e fica registrada (no demo, aqui; no Supabase,
+  // pelo banco na mesma transação). Na trava dura a recusa chega em
+  // português, sem nome de tabela, antes de qualquer escrita. Sem a
+  // cerca neste ambiente, vale só a permissão do cargo.
+  const scopeTargetFor = useCallback((
+    collection: Collection,
+    action: 'criar' | 'editar' | 'excluir',
+    record: Record<string, unknown> | null,
+    existing: Rec | null,
+  ): ScopeTarget | null => {
+    const area: Partial<Record<Collection, ScopeArea>> = {
+      projects: 'projeto', tasks: 'tarefa',
+      purchase_requests: 'compra', inventory_items: 'estoque',
+      documents: 'engenharia', validation_records: 'engenharia',
+      nonconformities: 'qualidade', members: 'membros',
+      member_personal_data: 'membros', member_health_data: 'membros',
+      member_emergency_contacts: 'membros', sponsors: 'patrocinio',
+      announcements: 'comunicado', knowledge_articles: 'conhecimento',
+      financial_transactions: 'financeiro', tools: 'oficina',
+      candidates: 'seletivo', recruitment_processes: 'seletivo',
+      events: 'calendario', prototypes: 'prototipo',
+    };
+    const found = area[collection];
+    if (!found) return null;
+    const merged: Record<string, unknown> = { ...(existing ?? {}), ...(record ?? {}) };
+    const dataNow = dataRef.current;
+    const targetMember = collection.startsWith('member_')
+      ? dataNow.members.find((m) => m.id === merged.member_id)
+      : collection === 'members'
+        ? dataNow.members.find((m) => m.id === (existing?.id ?? merged.id))
+        : undefined;
+    const linkedTask = typeof merged.task_id === 'string'
+      ? dataNow.tasks.find((t) => t.id === merged.task_id)
+      : undefined;
+    const linkedProject = typeof merged.project_id === 'string'
+      ? dataNow.projects.find((pr) => pr.id === merged.project_id)
+      : undefined;
+    const candidateSubsystem = typeof merged.subsystem_interest === 'string'
+      ? dataNow.subsystems.find((sub) =>
+        sub.name.toLowerCase() === String(merged.subsystem_interest).toLowerCase()
+        || sub.slug === merged.subsystem_interest)?.id
+      : undefined;
+    return {
+      area: found,
+      action: collection === 'purchase_requests' && action === 'editar'
+        && (merged.status === 'aprovada' || merged.status === 'rejeitada')
+        && existing?.status !== merged.status
+        ? 'aprovar'
+        : action,
+      subsystemId: (merged.subsystem_id as string | null | undefined)
+        ?? candidateSubsystem
+        ?? targetMember?.primary_subsystem_id
+        ?? null,
+      nucleoId: (merged.nucleo_id as string | null | undefined) ?? null,
+      targetSubsystemIds: targetMember?.subsystem_ids
+        ?? (Array.isArray(merged.subsystem_ids)
+          ? merged.subsystem_ids as string[] : undefined),
+      ownerId: (merged.owner_id as string | undefined)
+        ?? (merged.author_id as string | undefined)
+        ?? (merged.requested_by as string | undefined)
+        ?? (merged.member_id as string | undefined)
+        ?? (collection === 'members' ? existing?.id : undefined)
+        ?? null,
+      assigneeIds: Array.isArray(merged.assignee_ids)
+        ? merged.assignee_ids as string[]
+        : linkedTask?.assignee_ids,
+      linkedSubsystemId: linkedTask?.subsystem_id
+        ?? linkedProject?.subsystem_id ?? null,
+    };
+  }, []);
+
+  const scopeEvaluationFor = useCallback((
+    collection: Collection,
+    action: 'criar' | 'editar' | 'excluir',
+    record: Record<string, unknown> | null,
+    existing: Rec | null,
+  ) => {
+    const target = scopeTargetFor(collection, action, record, existing);
+    if (!target) return null;
+    const evaluation = evaluateScope(actorMember(), target, {
+      subsystems: dataRef.current.subsystems,
+      nucleos: hierarchyRef.current.gestaoNucleos,
+      nucleoMembers: hierarchyRef.current.nucleoMembers,
+    });
+    return { target, evaluation };
+  }, [actorMember, scopeTargetFor]);
+
+  /** Trava dura: recusa clara antes de escrever. Modo aviso e cerca
+   *  ausente não bloqueiam nada aqui. */
+  const guardScopeFence = useCallback((
+    collection: Collection,
+    action: 'criar' | 'editar' | 'excluir',
+    record: Record<string, unknown> | null,
+    existing: Rec | null,
+  ): string | null => {
+    const fence = scopeFenceRef.current;
+    if (!fence.available || fence.mode !== 'trava') return null;
+    const scoped = scopeEvaluationFor(collection, action, record, existing);
+    if (!scoped || scoped.evaluation.inScope) return null;
+    return scopeRefusalText(scoped.evaluation);
+  }, [scopeEvaluationFor]);
+
+  /** Depois da escrita fora de escopo em modo aviso: no demo o aviso
+   *  nasce aqui, marcado; no Supabase quem grava é o banco e a lista
+   *  da Administração recarrega na próxima carga. */
+  const recordScopeWarning = useCallback((
+    collection: Collection,
+    action: 'criar' | 'editar' | 'excluir',
+    record: Record<string, unknown> | null,
+    existing: Rec | null,
+  ) => {
+    const fence = scopeFenceRef.current;
+    if (mode !== 'demo' || !fence.available || fence.mode !== 'aviso') return;
+    const scoped = scopeEvaluationFor(collection, action, record, existing);
+    if (!scoped || scoped.evaluation.inScope) return;
+    const label = record?.title ?? record?.name ?? record?.full_name
+      ?? existing?.title ?? existing?.name ?? existing?.full_name;
+    applyScopeFence({
+      ...fence,
+      warnings: [{
+        id: uid('cerca'),
+        actorId: userRef.current,
+        area: scoped.target.area,
+        action: scoped.target.action ?? action,
+        recordId: (record?.id as string | undefined) ?? existing?.id ?? null,
+        recordLabel: label ? `${String(label)} [DEMO]` : 'Registro [DEMO]',
+        subsystemId: scoped.target.subsystemId ?? null,
+        nucleoId: scoped.target.nucleoId ?? null,
+        createdAt: new Date().toISOString(),
+      }, ...fence.warnings],
+    });
+  }, [mode, scopeEvaluationFor, applyScopeFence]);
+
   const guardSensitiveWrite = useCallback(
     (collection: Collection, memberId: string | undefined): string | null => {
       const category = SENSITIVE_COLLECTION_CATEGORY[collection];
@@ -1178,6 +1408,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (sensitiveError) { toast(sensitiveError, 'erro'); return null; }
     const aiError = guardAiWrite(collection, 'add', input, null);
     if (aiError) { toast(aiError, 'erro'); return null; }
+    const scopeError = guardScopeFence(collection, 'criar', input, null);
+    if (scopeError) { toast(scopeError, 'erro'); return null; }
     if (collection === 'member_data_requests') {
       const actor = actorMember();
       if (!actor || (input.member_id !== actor.id && !can(actor, 'members.manage'))) {
@@ -1233,7 +1465,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
           .insert(withoutIdentityModel(dbRec)).select().single());
         if (!error) toast(MISSING_0032_MESSAGE, 'erro');
       }
-      if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return null; }
+      if (error) {
+        toast(scopeFenceErrorText(error.message)
+          ?? `Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro');
+        return null;
+      }
+      recordScopeWarning(collection, 'criar', inserted as Rec, null);
       let next = { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
       if (collection === 'task_dependencies') {
         const dep = inserted as Rec;
@@ -1258,10 +1495,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
     }
     next = withMemberSideEffects(next, collection, 'criacao', rec);
+    recordScopeWarning(collection, 'criar', rec, null);
     applyData(withDemoHistory(next,
       demoHistoryEvents(collection, 'add', null, rec, userRef.current)));
     return rec.id;
-  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects]);
+  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
 
 
   const addRecord = useCallback<HubContextValue['addRecord']>(
@@ -1288,6 +1526,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const aiError = guardAiWrite(
       collection, 'update', patch as Record<string, unknown>, existing);
     if (aiError) { toast(aiError, 'erro'); return false; }
+    const scopeError = guardScopeFence(
+      collection, 'editar', patch as Record<string, unknown>, existing);
+    if (scopeError) { toast(scopeError, 'erro'); return false; }
     let clean = stripUndefined(patch as Record<string, unknown>);
     // Patch vazio (só undefined) não é sucesso com zero linhas: é
     // chamador sem campo para gravar, recusado de forma explícita.
@@ -1380,7 +1621,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
         }
         const { data: rows, error } = await supabase
           .from('profiles').update(profilePatch).eq('id', id).select('id');
-        if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return false; }
+        if (error) {
+          toast(scopeFenceErrorText(error.message)
+            ?? `Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro');
+          return false;
+        }
         const zeroError = exactlyOneAffected(rows, 'salvar');
         if (zeroError) { toast(zeroError, 'erro'); return false; }
       } else {
@@ -1402,7 +1647,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
             .from(table).update(clean).eq('id', id).select('id'));
           if (!error) toast(MISSING_0032_MESSAGE, 'erro');
         }
-        if (error) { toast(`Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro'); return false; }
+        if (error) {
+          toast(scopeFenceErrorText(error.message)
+            ?? `Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro');
+          return false;
+        }
         const zeroError = exactlyOneAffected(rows, 'salvar');
         if (zeroError) { toast(zeroError, 'erro'); return false; }
       }
@@ -1428,13 +1677,15 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
     }
     if (after) next = withMemberSideEffects(next, collection, 'alteracao', after, before);
+    recordScopeWarning(
+      collection, 'editar', patch as Record<string, unknown>, before);
     // No Supabase o histórico é do trigger da 0009; aqui só o demo registra.
     applyData(mode === 'demo'
       ? withDemoHistory(next,
         demoHistoryEvents(collection, 'update', before, after, userRef.current))
       : next);
     return true;
-  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects]);
+  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
 
   const removeRecord = useCallback(async (collection: Collection, id: string) => {
     if (collection === 'members') {
@@ -1454,6 +1705,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (sensitiveError) { toast(sensitiveError, 'erro'); return false; }
     const aiError = guardAiWrite(collection, 'remove', null, existingRec);
     if (aiError) { toast(aiError, 'erro'); return false; }
+    const scopeError = guardScopeFence(collection, 'excluir', null, existingRec);
+    if (scopeError) { toast(scopeError, 'erro'); return false; }
     if (mode === 'demo' && !existingRec) {
       toast('Registro não encontrado. Recarregue a página e tente de novo.', 'erro');
       return false;
@@ -1466,9 +1719,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
         // RPC, recusa declarada: nunca delete genérico de reserva.
         const { error } = await supabase.rpc('delete_task', { p_task_id: id });
         if (error) {
-          toast(isMissing0030Rpc(error)
-            ? MISSING_0030_MESSAGE
-            : `Erro ao excluir: ${error.message}`, 'erro');
+          toast(scopeFenceErrorText(error.message)
+            ?? (isMissing0030Rpc(error)
+              ? MISSING_0030_MESSAGE
+              : `Erro ao excluir: ${error.message}`), 'erro');
           return false;
         }
       } else {
@@ -1478,7 +1732,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
         // sobre registro já excluído volta sem erro e zero linhas.
         const { data: rows, error } = await supabase
           .from(table).delete().eq('id', id).select('id');
-        if (error) { toast(`Erro ao excluir: ${error.message}`, 'erro'); return false; }
+        if (error) {
+          toast(scopeFenceErrorText(error.message)
+            ?? `Erro ao excluir: ${error.message}`, 'erro');
+          return false;
+        }
         const zeroError = exactlyOneAffected(rows, 'excluir');
         if (zeroError) { toast(zeroError, 'erro'); return false; }
       }
@@ -1575,9 +1833,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
     }
     if (removed) next = withMemberSideEffects(next, collection, 'exclusao', removed);
+    recordScopeWarning(collection, 'excluir', null, removed);
     applyData(next);
     return true;
-  }, [mode, applyData, toast, guardSensitiveWrite, guardAiWrite, withMemberSideEffects]);
+  }, [mode, applyData, toast, guardSensitiveWrite, guardAiWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
 
   // ---- estoque: movimentação transacional, nunca negativa ------------------
   const inventoryMove = useCallback(async (
@@ -1591,6 +1850,24 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     if (!Number.isFinite(quantity) || quantity < 0 || (type !== 'ajuste' && quantity === 0)) {
       return { ok: false, message: 'Informe uma quantidade válida maior que zero.' };
+    }
+    // Cerca H3: retirada, devolução e entrada são livres entre
+    // subsistemas. Ajuste de saldo segue o escopo do item.
+    const moveItem = dataRef.current.inventory_items.find((i) => i.id === itemId);
+    const fence = scopeFenceRef.current;
+    if (fence.available && fence.mode === 'trava' && moveItem) {
+      const evaluation = evaluateScope(actorMember(), {
+        area: 'estoque', action: 'registrar',
+        subsystemId: moveItem.subsystem_id ?? null,
+        inventoryMoveType: type,
+      }, {
+        subsystems: dataRef.current.subsystems,
+        nucleos: hierarchyRef.current.gestaoNucleos,
+        nucleoMembers: hierarchyRef.current.nucleoMembers,
+      });
+      if (!evaluation.inScope) {
+        return { ok: false, message: scopeRefusalText(evaluation) };
+      }
     }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
@@ -1606,7 +1883,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (error) {
         return {
           ok: false,
-          message: isMissing0030Rpc(error) ? MISSING_0030_MESSAGE : error.message,
+          message: scopeFenceErrorText(error.message)
+            ?? (isMissing0030Rpc(error) ? MISSING_0030_MESSAGE : error.message),
         };
       }
       await loadSupabase();
@@ -1634,7 +1912,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     };
     applyData(next);
     return { ok: true, message: 'Movimentação registrada.' };
-  }, [mode, applyData, loadSupabase]);
+  }, [mode, applyData, loadSupabase, actorMember]);
 
   // ---- estoque: excluir item (0025) ---------------------------------------
   const deleteInventoryItem = useCallback(async (
@@ -1642,15 +1920,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
   ): Promise<{ ok: boolean; message: string }> => {
     const item = dataRef.current.inventory_items.find((i) => i.id === itemId);
     if (!item) return { ok: false, message: 'Item não encontrado (pode já ter sido excluído).' };
+    const deleteScopeError = guardScopeFence(
+      'inventory_items', 'excluir', null, item as unknown as Rec);
+    if (deleteScopeError) return { ok: false, message: deleteScopeError };
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
       const { error } = await supabase.rpc('delete_inventory_item', { p_item_id: itemId });
       if (error) {
         return {
           ok: false,
-          message: isMissingDeleteRpc(error)
-            ? MISSING_0025_MESSAGE
-            : `Erro ao excluir: ${error.message}`,
+          message: scopeFenceErrorText(error.message)
+            ?? (isMissingDeleteRpc(error)
+              ? MISSING_0025_MESSAGE
+              : `Erro ao excluir: ${error.message}`),
         };
       }
       await loadSupabase();
@@ -1702,7 +1984,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       }
     } catch { /* estado demo do fluxo segue como está */ }
     return { ok: true, message: `Item "${item.name}" excluído com seu histórico.` };
-  }, [mode, applyData, loadSupabase]);
+  }, [mode, applyData, loadSupabase, guardScopeFence]);
 
   // ---- adoção de ideia do RIC ------------------------------------------------
   // Registra adotante (nome + cargo + data) e move para “Desenvolvimento”.
@@ -2295,9 +2577,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (mode === 'supabase') {
       clearLazyLoaded();
       applyHierarchy(EMPTY_HIERARCHY);
+      applyScopeFence(EMPTY_SCOPE_FENCE);
     }
     if (mode === 'demo') persistDemo(dataRef.current, null);
-  }, [mode, persistDemo, clearLazyLoaded, applyHierarchy]);
+  }, [mode, persistDemo, clearLazyLoaded, applyHierarchy, applyScopeFence]);
 
   const resetDemo = useCallback(() => {
     // Seed por import dinâmico (Fase 10), como na primeira carga demo.
@@ -2305,13 +2588,58 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const { buildDemoData } = await import('./demo-data');
       const seed = buildDemoData();
       const seedHierarchy = demoHierarchy();
+      const seedFence = demoScopeFence();
       setCurrentUserId(null);
       setData(seed);
       applyHierarchy(seedHierarchy);
-      persistDemo(seed, null, seedHierarchy);
+      applyScopeFence(seedFence);
+      persistDemo(seed, null, seedHierarchy, seedFence);
       toast('Dados [DEMO] restaurados.');
     })();
-  }, [persistDemo, toast, applyHierarchy]);
+  }, [persistDemo, toast, applyHierarchy, applyScopeFence]);
+
+  // Troca do modo da cerca: só Capitania com selo técnico, confirmada
+  // na tela com a consequência declarada. No Supabase quem grava é a
+  // RPC do contrato, com auditoria; sem a RPC, recusa declarada.
+  const setScopeFenceMode = useCallback(async (nextMode: ScopeFenceMode) => {
+    const actor = actorMember();
+    if (!canToggleScopeFence(actor)) {
+      toast(scopeFenceToggleRefusal(actor), 'erro');
+      return false;
+    }
+    const fence = scopeFenceRef.current;
+    if (!fence.available || !fence.mode) {
+      toast(SCOPE_FENCE_MISSING_NOTICE, 'erro');
+      return false;
+    }
+    if (fence.mode === nextMode) return true;
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) { toast('Supabase indisponível.', 'erro'); return false; }
+      const { error } = await supabase.rpc('set_scope_fence_mode', {
+        p_mode: nextMode,
+      });
+      if (error) {
+        toast(/set_scope_fence_mode|scope_fence|schema cache|does not exist|42P01|PGRST|Could not find the function/i.test(error.message)
+          ? SCOPE_FENCE_MISSING_NOTICE
+          : scopeFenceErrorText(error.message)
+            ?? `Não foi possível trocar o modo da cerca: ${error.message}`, 'erro');
+        return false;
+      }
+      await loadSupabase();
+    } else {
+      applyScopeFence({
+        ...fence,
+        mode: nextMode,
+        updatedBy: userRef.current,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    toast(nextMode === 'trava'
+      ? 'Trava dura ligada. Escrita fora de escopo passa a ser recusada.'
+      : 'Modo aviso ligado. Escrita fora de escopo volta a ser aceita e registrada.');
+    return true;
+  }, [mode, toast, actorMember, loadSupabase, applyScopeFence]);
 
   const value: HubContextValue = {
     mode, data, loading, loadError, currentUser,
@@ -2320,6 +2648,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     systemAdminIds: hierarchy.systemAdminIds,
     hierarchyAvailable: hierarchy.available,
     hierarchyNotice: hierarchy.notice,
+    scopeFence, setScopeFenceMode,
     setSystemAdmin, setPilotFunction, setNucleoMembership, setNucleoLeader,
     authUserId: mode === 'supabase' ? currentUserId : null,
     pendingRegistrations, approveRegistration, rejectRegistration,

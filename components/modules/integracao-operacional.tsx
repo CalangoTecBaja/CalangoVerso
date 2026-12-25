@@ -33,6 +33,7 @@ import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SubsystemChip, useNames,
 } from './shared';
+import { ScopeNotice } from './escopo';
 
 interface OpsState {
   needs: MaterialNeed[];
@@ -1350,6 +1351,35 @@ export function IntegracaoOperacionalPanel() {
             </>
           )}
 
+          {modal && (() => {
+            const taskId = modal.kind === 'need'
+              ? form.task_id
+              : modalNeed?.task_id ?? modalPurchase?.task_id ?? '';
+            const task = data.tasks.find((t) => t.id === taskId);
+            const item = data.inventory_items.find(
+              (i) => i.id === (form.item_id || modalReservation?.item_id));
+            if (modal.kind === 'consume' || modal.kind === 'reserve') {
+              return (
+                <ScopeNotice target={{
+                  area: 'estoque', action: 'registrar',
+                  subsystemId: item?.subsystem_id ?? task?.subsystem_id ?? null,
+                  inventoryMoveType: modal.kind === 'consume' ? 'retirada' : 'reserva',
+                }} />
+              );
+            }
+            return (
+              <ScopeNotice target={{
+                area: 'compra',
+                action: modal.kind === 'purchase' || modal.kind === 'need'
+                  ? 'criar' : 'editar',
+                subsystemId: modalPurchase?.subsystem_id
+                  ?? modalNeed?.subsystem_id ?? task?.subsystem_id ?? null,
+                ownerId: modalPurchase?.requested_by ?? null,
+                linkedSubsystemId: task?.subsystem_id ?? null,
+                assigneeIds: task?.assignee_ids,
+              }} />
+            );
+          })()}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setModal(null)}>
               Cancelar
