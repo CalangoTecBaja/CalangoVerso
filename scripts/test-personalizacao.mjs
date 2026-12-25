@@ -265,7 +265,7 @@ const scopedFiles = [
 // Superfícies sempre escuras (bg-neutral-950 + classe dark): neutral-400
 // nelas é 7,9:1, correto nos dois temas.
 const ALWAYS_DARK = [
-  'Sete times. Um carro. Uma plataforma.</p>',
+  'Toda equipe tem uma história. A nossa tem um verso.</p>',
   'ID interno {internalId(member.id)}',
   'text-neutral-400">{member.full_name}',
   'text-neutral-400">Ingresso</dt>',

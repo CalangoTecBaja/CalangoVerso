@@ -4,6 +4,13 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (slogan) - Novo slogan da plataforma
+
+- Slogan trocado por decisão de Marcelo: sai "Sete times. Um carro.
+  Uma plataforma.", entra "Toda equipe tem uma história. A nossa tem
+  um verso." em sidebar, login, cadastro, carteirinha, mapa,
+  CalangoGPT, manifest PWA, metadados e documentação.
+
 ## 2026-12-25 (foto) - Fundo branco removido de verdade e mais detalhe
 
 - Correção do teste ao vivo em que a foto continuou com fundo branco.

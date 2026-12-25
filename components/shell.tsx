@@ -389,7 +389,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <Link
         href="/inicio?aba=dashboard"
         onClick={() => setMobileOpen(false)}
-        aria-label="Calangoverso: Sete times. Um carro. Uma plataforma."
+        aria-label="Calangoverso: Toda equipe tem uma história. A nossa tem um verso."
         className={`flex items-center gap-3 px-4 py-4 ${compact ? 'justify-center px-2' : ''}`}
       >
         <Image
@@ -405,7 +405,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               Calango<span className="text-calango">verso</span>
             </span>
             <span className="mt-0.5 block break-words text-[11px] leading-tight text-neutral-400">
-              Sete times. Um carro. Uma plataforma.
+              Toda equipe tem uma história. A nossa tem um verso.
             </span>
           </span>
         )}

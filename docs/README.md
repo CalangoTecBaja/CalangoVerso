@@ -1,7 +1,7 @@
 # Documentação do Calangoverso
 
 Plataforma privada de gestão interna da CalangoTec Baja (Baja SAE, SENAI
-CIMATEC, Salvador–BA). **Sete times. Um carro. Uma plataforma.**
+CIMATEC, Salvador–BA). **Toda equipe tem uma história. A nossa tem um verso.**
 
 App em produção: `calango-verso.vercel.app` · Repositório público:
 `CalangoTecBaja/CalangoVerso` (público para permanecer no plano Hobby da

@@ -28,7 +28,7 @@ export default function AuthFrame({ title, children }: { title: string; children
             Calango<span className="text-calango">verso</span>
           </h1>
           <p className="mt-2 font-display text-xl font-semibold uppercase tracking-widest text-calango">
-            Sete times. Um carro. Uma plataforma.
+            Toda equipe tem uma história. A nossa tem um verso.
           </p>
           <p className="mt-3 text-sm text-neutral-400">
             Plataforma privada da CalangoTec Baja (Baja SAE, SENAI CIMATEC), desde 2017.

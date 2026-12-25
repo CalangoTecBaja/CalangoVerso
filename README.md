@@ -3,7 +3,7 @@
 Plataforma web **privada** de gestão interna da **CalangoTec Baja**
 (Baja SAE, SENAI CIMATEC, Salvador–BA; equipe desde 2017).
 
-> **Sete times. Um carro. Uma plataforma.**
+> **Toda equipe tem uma história. A nossa tem um verso.**
 
 - **Produção**: `calango-verso.vercel.app` (login real, Supabase em
   São Paulo). Repositório público para permanecer no Vercel Hobby —

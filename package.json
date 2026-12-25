@@ -18,7 +18,7 @@
     "three": "^0.188.0",
     "zod": "^3.23.8"
   },
-  "description": "Calangoverso — plataforma privada de gestão interna da CalangoTec Baja (Baja SAE, SENAI CIMATEC). Sete times. Um carro. Uma plataforma.",
+  "description": "Calangoverso — plataforma privada de gestão interna da CalangoTec Baja (Baja SAE, SENAI CIMATEC). Toda equipe tem uma história. A nossa tem um verso.",
   "devDependencies": {
     "@types/node": "^20.14.12",
     "@types/react": "^18.3.3",

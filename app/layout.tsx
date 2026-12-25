@@ -26,7 +26,7 @@ const title = localFont({
 export const metadata: Metadata = {
   title: { default: 'Calangoverso · CalangoTec Baja', template: '%s · Calangoverso' },
   description:
-    'Plataforma privada de gestão interna da CalangoTec Baja (Baja SAE, SENAI CIMATEC). Sete times. Um carro. Uma plataforma.',
+    'Plataforma privada de gestão interna da CalangoTec Baja (Baja SAE, SENAI CIMATEC). Toda equipe tem uma história. A nossa tem um verso.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

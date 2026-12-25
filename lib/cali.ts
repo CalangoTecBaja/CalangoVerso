@@ -2254,7 +2254,7 @@ export function generateDraft(
     case 'proposta_patrocinio':
       body = '## Quem somos\nCalangoTec Baja (Baja SAE, SENAI CIMATEC, '
         + 'Salvador/BA), equipe desde 2017. '
-        + 'Sete times. Um carro. Uma plataforma.\n\n'
+        + 'Toda equipe tem uma história. A nossa tem um verso.\n\n'
         + gatedSection(actor, missing, 'Momento da equipe',
           'prototypes.view', () => '- Protótipos cadastrados: '
             + `${data.prototypes.map((x) => x.name).join('; ') || 'nenhum'}`)

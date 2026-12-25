@@ -2294,7 +2294,7 @@ export function mascotTip(event: GraphEvent, context: { count?: number; label?: 
     case 'GRAPH_CYCLE_PREVENTED':
       return 'Ciclo recusado: tarefa não depende dela mesma.';
     default:
-      return 'Sete times. Um carro. Uma plataforma.';
+      return 'Toda equipe tem uma história. A nossa tem um verso.';
   }
 }
 

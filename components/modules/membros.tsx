@@ -3798,7 +3798,7 @@ export function CarteirinhaModal({ member, onClose }: {
             <p className="font-title text-[clamp(1.6rem,7.5vw,2.25rem)] leading-[1.02]">
               Calango<span className="text-calango">Tec</span> Baja
             </p>
-            <p className="text-xs text-neutral-400">Sete times. Um carro. Uma plataforma.</p>
+            <p className="text-xs text-neutral-400">Toda equipe tem uma história. A nossa tem um verso.</p>
           </div>
         </div>
         <div className="flex items-center gap-4 px-5 pb-5">
