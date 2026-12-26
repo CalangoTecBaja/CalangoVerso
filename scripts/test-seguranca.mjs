@@ -149,14 +149,14 @@ await check('fail-fast: produção sem Supabase não serve demo', () => {
 
 await check('store: sensíveis fora da carga inicial, só própria linha via RPC', () => {
   has(store, 'LAZY_SENSITIVE_COLLECTIONS');
-  has(store, '.filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection)');
+  has(store, '!LAZY_SENSITIVE_COLLECTIONS.includes(collection)');
   has(store, 'rpcGetMemberSensitive(');
   has(store, 'loadMemberSensitive');
   // Sem carga coletiva e sem select direto em tabela sensível.
   assert.ok(!store.includes('loadSensitiveCollections'));
   assert.ok(!store.includes("from('member_personal_data')"));
   assert.ok(!store.includes("from('profiles').select('*')"));
-  has(store, "from('member_directory')");
+  has(store, "fetchDirectory('member_directory')");
 });
 
 await check('store: leitura sensível só pela RPC auditada; erro visível', () => {

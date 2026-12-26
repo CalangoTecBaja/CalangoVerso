@@ -92,7 +92,7 @@ const numberOrNull = (value: string) => {
 export function GestaoPatrociniosModule() {
   const {
     mode, data, addRecordReturning, updateRecord, removeRecord,
-    refresh, toast,
+    refreshCollections, toast,
   } = useHub();
   const access = useSponsorshipAccess();
   const [query, setQuery] = useState('');
@@ -208,7 +208,11 @@ export function GestaoPatrociniosModule() {
     setEditingSponsor(null);
     toast(editingSponsor === 'new'
       ? 'Patrocinador cadastrado.' : 'Patrocinador atualizado.');
-    if (mode === 'supabase') await refresh();
+    if (mode === 'supabase') {
+      await refreshCollections([
+        'sponsors', 'sponsor_contacts', 'sponsor_status_history',
+      ]);
+    }
   };
 
   const openContribution = (
@@ -367,7 +371,11 @@ export function GestaoPatrociniosModule() {
             : `Erro ao salvar: ${error.message}`, 'erro');
         } else {
           ok = true;
-          await refresh();
+          await refreshCollections([
+            'sponsors', 'sponsorship_contributions',
+            'sponsorship_financial_amounts', 'financial_transactions',
+            'finance_dashboard', 'sponsor_status_history',
+          ]);
         }
       }
     }
@@ -396,7 +404,11 @@ export function GestaoPatrociniosModule() {
       toast(`Erro ao excluir: ${error.message}`, 'erro');
       return false;
     }
-    await refresh();
+    await refreshCollections([
+      'sponsors', 'sponsorship_contributions',
+      'sponsorship_financial_amounts', 'financial_transactions',
+      'finance_dashboard', 'sponsor_status_history',
+    ]);
     return true;
   };
 

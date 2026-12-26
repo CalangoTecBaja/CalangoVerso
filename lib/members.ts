@@ -19,7 +19,8 @@ import {
 } from './hierarquia';
 import {
   ROLE_LABELS,
-  type AllergyStatus, type BloodType, type CompletenessStatus,
+  type AllergyStatus, type BloodType, type Competition,
+  type CompetitionParticipant, type CompletenessStatus,
   type IdentityModel, type Member,
   type MemberCompleteness, type MemberDataRequest, type MemberEmergencyContact,
   type GestaoNucleo, type MemberHealthData, type MemberPersonalData,
@@ -1291,6 +1292,63 @@ export function canExportSensitiveForScope(input: {
   return input.scope === 'ficha'
     && Boolean(input.memberId)
     && input.memberId === input.currentUserId;
+}
+
+/**
+ * Escopo "para competição" da exportação (OR3): só quem está em
+ * competition_participants (0045) da etapa escolhida. Antes exportava
+ * todos os ativos, com risco de expor dado sensível de quem não vai.
+ * Participante sem perfil no diretório (arquivado ou fora da leitura)
+ * não entra nem é inventado: a contagem de vínculos sem perfil volta
+ * separada para a tela declarar. Sem competição escolhida ou sem
+ * participante, o resultado é vazio declarado, nunca a equipe toda.
+ */
+export function membersForCompetitionExport(input: {
+  members: readonly Member[];
+  participants: readonly CompetitionParticipant[];
+  competitionId: string | null | undefined;
+}): { members: Member[]; participantCount: number; missingProfiles: number } {
+  if (!input.competitionId) {
+    return { members: [], participantCount: 0, missingProfiles: 0 };
+  }
+  const participantIds = [...new Set(input.participants
+    .filter((p) => p.competition_id === input.competitionId)
+    .map((p) => p.member_id))];
+  const byId = new Map(input.members.map((m) => [m.id, m]));
+  const members = participantIds
+    .map((id) => byId.get(id))
+    .filter((m): m is Member => Boolean(m))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name, 'pt-BR'));
+  return {
+    members,
+    participantCount: participantIds.length,
+    missingProfiles: participantIds.length - members.length,
+  };
+}
+
+/** Finalidade auditada da exportação: escopo, competição e
+ *  quantidade entram no log, sem nenhum valor exportado. */
+export function exportAuditPurpose(input: {
+  purpose: string;
+  scope: MemberExportScope;
+  count: number;
+  sensitiveKeys: readonly string[];
+  competition?: Pick<Competition, 'id' | 'name'> | null;
+}): string {
+  const parts = [
+    input.purpose.trim(),
+    input.sensitiveKeys.length
+      ? `[com campos sensíveis: ${input.sensitiveKeys.join(', ')}]`
+      : '[sem campos sensíveis]',
+    `escopo ${input.scope}`,
+  ];
+  if (input.scope === 'competicao' && input.competition) {
+    parts.push(
+      `competição ${input.competition.name} (${input.competition.id})`);
+  }
+  parts.push(
+    `${input.count} ${input.count === 1 ? 'registro' : 'registros'}`);
+  return parts.join(' · ');
 }
 
 /** Categorias sensíveis que os campos pedidos exigem, para buscar só

@@ -224,8 +224,8 @@ check('sensível: nenhuma carga coletiva ao abrir Equipe', () => {
 
 check('diretório: sem e-mail de login no estado global de terceiro', () => {
   const store = read('lib/store.tsx');
-  assert.ok(store.includes("from('member_directory')"));
-  assert.ok(store.includes("email: p.id === uidAuth ? authEmail : ''"));
+  assert.ok(store.includes("fetchDirectory('member_directory')"));
+  assert.ok(store.includes("email: p.id === input.uid ? input.authEmail : ''"));
   assert.ok(!store.includes("from('profiles').select('*')"));
 });
 
@@ -253,12 +253,12 @@ check('0048: revoga select direto e mantém escrita com auditoria', () => {
   assert.ok(!/drop column/i.test(sql));
 });
 
-check('0048: baseline anexada e esquema declarado continua 0047', () => {
+check('0048: baseline anexada e esquema declarado em 0048', () => {
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes(
     '0048_leitura_sensivel_auditada.sql (anexada a baseline)'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("SCHEMA_MIGRATION = '0047'"));
+    .includes("SCHEMA_MIGRATION = '0048'"));
   assert.ok(read('docs/migrations.md').includes('0048'));
 });
 

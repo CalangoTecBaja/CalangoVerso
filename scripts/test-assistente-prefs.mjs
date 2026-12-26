@@ -211,7 +211,8 @@ check('sino filtra por destinatário e não lê a coleção crua', () => {
 check('store expõe o sinal honesto por coleção sem mudar o lazy', () => {
   const store = read('lib/store.tsx');
   assert.match(store, /collectionLoadState/);
-  assert.match(store, /export type CollectionLoadState = 'carregada' \| 'erro'/);
+  assert.match(store, /CollectionLoadState/);
+  assert.match(read('lib/collection-load.ts'), /'carregada' \| 'parcial' \| 'erro'/);
   assert.match(store, /loadedCollections, ensureCollections, collectionLoadState/);
 });
 

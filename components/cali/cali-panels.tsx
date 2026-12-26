@@ -583,7 +583,7 @@ export function CaliDraftsPanel() {
 }
 
 export function CaliKnowledgePanel() {
-  const { data, currentUser, addRecord, removeRecord, toast, refresh } = useHub();
+  const { data, currentUser, addRecord, removeRecord, toast, refreshCollections } = useHub();
   const { status } = useCaliStatus();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
   const [query, setQuery] = useState('');
@@ -650,7 +650,7 @@ export function CaliKnowledgePanel() {
       const note = reindexNote(origin, outcome, plan.unchanged, plan.preserved);
       setSyncNote(note);
       toast(note, outcome.partial ? 'erro' : 'ok');
-      void refresh();
+      void refreshCollections(['ai_knowledge_chunks', 'ai_audit_logs']);
     } finally {
       setSyncing(false);
     }

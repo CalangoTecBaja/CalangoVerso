@@ -64,6 +64,7 @@ export function CaliMascot({
         width={size}
         height={Math.round(size * 1.4)}
         className="h-[92%] w-auto object-contain"
+        sizes={`${Math.max(24, Math.round(size * 0.55))}px`}
         priority={size > 90}
       />
       {(state === 'thinking' || state === 'searching' || state === 'analyzing') && (
@@ -75,49 +76,57 @@ export function CaliMascot({
   );
 }
 
-/** Status do servidor (modo + limites restantes). refresh() relê após
- *  cada resposta para o restante exibido não ficar velho. Sem
- *  sessão/permissão, o modo declarado é o local (nunca provedor
- *  presumido) e limites ficam indisponíveis, sem número inventado. */
-export function useCaliStatus(): {
+/** Status do servidor (modo e limites restantes em agregados).
+ *  Sob demanda (OR4): só busca quando enabled, para o launcher não
+ *  chamar /api/cali/status em toda tela; a conversa e os painéis do
+ *  CalangoGPT habilitam ao montar, o painel Perguntar ao abrir.
+ *  refresh() relê após cada resposta e devolve o status lido, para
+ *  quem pergunta sem status carregado usar o valor real. Sem
+ *  sessão ou permissão, o modo declarado é o local e limites ficam
+ *  indisponíveis, sem número inventado. */
+export function useCaliStatus(enabled = true): {
   status: CaliProviderStatus | null;
-  refresh: () => void;
+  refresh: () => Promise<CaliProviderStatus | null>;
 } {
   const [status, setStatus] = useState<CaliProviderStatus | null>(null);
-  const refresh = useCallback(() => {
-    fetch('/api/cali/status')
-      .then(async (r) => {
-        if (!r.ok) {
-          return {
-            mode: 'local', externalSearchConfigured: false,
-            embeddingsConfigured: false,
-          } as CaliProviderStatus;
-        }
-        return await r.json() as CaliProviderStatus;
-      })
-      .then((json) => setStatus(json))
-      .catch(() => {
-        setStatus({ mode: 'local', externalSearchConfigured: false, embeddingsConfigured: false });
-      });
+  const refresh = useCallback(async () => {
+    try {
+      const r = await fetch('/api/cali/status');
+      const json = r.ok
+        ? await r.json() as CaliProviderStatus
+        : {
+          mode: 'local', externalSearchConfigured: false,
+          embeddingsConfigured: false,
+        } as CaliProviderStatus;
+      setStatus(json);
+      return json;
+    } catch {
+      const fallback = {
+        mode: 'local', externalSearchConfigured: false,
+        embeddingsConfigured: false,
+      } as CaliProviderStatus;
+      setStatus(fallback);
+      return fallback;
+    }
   }, []);
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
   return { status, refresh };
 }
 
-/** Limites restantes visíveis (servidor) + mensagens de hoje quando a
- *  tela sabe contar. Desconhecido é declarado, nunca vira número. */
+/** Limites restantes do servidor, em agregados: usos de provedor
+ *  da pessoa hoje e orçamento global da equipe. O cliente não conta
+ *  mensagem própria nem soma subconjunto: contagem oficial é a da
+ *  reserva atômica no banco, e mensagem local não consome cota.
+ *  Desconhecido é declarado, nunca vira número. */
 export function CaliLimitsStrip({
-  status, messagesToday, dailyMessageLimit,
+  status,
 }: {
   status: CaliProviderStatus | null;
-  messagesToday?: number;
-  dailyMessageLimit?: number;
 }) {
   const lines = describeCaliLimits(status?.limits);
   const summary = [
-    messagesToday != null && dailyMessageLimit != null
-      ? `hoje ${messagesToday}/${dailyMessageLimit}, restam ${Math.max(0, dailyMessageLimit - messagesToday)}`
-      : null,
     lines.some((line) => line.includes('não verificados'))
       ? 'provedor não verificado' : null,
     lines.some((line) => line.includes('não calculável'))
@@ -130,12 +139,6 @@ export function CaliLimitsStrip({
         {summary ? ` · ${summary}` : ''}
       </summary>
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
-        {messagesToday != null && dailyMessageLimit != null && (
-          <li className="break-words">
-            Suas mensagens hoje: {messagesToday}/{dailyMessageLimit},
-            restam {Math.max(0, dailyMessageLimit - messagesToday)}.
-          </li>
-        )}
         {lines.map((line) => (
           <li key={line} className="break-words">{line}</li>
         ))}

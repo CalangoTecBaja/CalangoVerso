@@ -7,7 +7,8 @@ import {
 } from '@/lib/cali-api-guard';
 import { parseCaliEmbeddingsRequest } from '@/lib/cali-contract';
 import {
-  checkCaliLimits, loadCaliSettings, recordCaliAudit, recordCaliUsage,
+  recordCaliAudit, recordCaliUsage, reserveCaliProviderUsage,
+  resolveCaliProviderReservation,
 } from '@/lib/cali-context-server';
 import { embedTexts, providerConfig } from '@/lib/cali-server';
 
@@ -50,16 +51,6 @@ export async function POST(request: Request) {
       error: 'Busca semântica exige sessão.',
       mode: 'local',
     }, { status: 403 });
-  }
-
-  const settings = await loadCaliSettings(guard.supabase);
-  const limits = await checkCaliLimits({
-    supabase: guard.supabase, userId: guard.userId, settings,
-    countDaily: true,
-  });
-  if (!limits.ok) {
-    return NextResponse.json(
-      { error: limits.error, mode: 'local' }, { status: limits.status });
   }
 
   const { data: rows, error } = await guard.supabase
@@ -133,6 +124,18 @@ export async function POST(request: Request) {
       String(byId.get(id)?.content ?? '').slice(0, perChunk)),
   ];
 
+  // Reserva atômica antes do gasto: embeddings não têm preço
+  // próprio configurado, então o custo reservado é desconhecido e,
+  // com orçamento mensal, o banco bloqueia (fail-closed declarado).
+  const reservation = await reserveCaliProviderUsage({
+    supabase: guard.supabase, userId: guard.userId,
+    route: 'embeddings', countDaily: true, reservedCostUsd: null,
+  });
+  if (!reservation.ok) {
+    return NextResponse.json(
+      { error: reservation.error, mode: 'local' },
+      { status: reservation.status });
+  }
   try {
     const { embeddings, usage } = await embedTexts(cfg, texts);
     const [queryEmbedding, ...chunkEmbeddings] = embeddings;
@@ -152,6 +155,11 @@ export async function POST(request: Request) {
         + `${missingChunkIds.length
           ? `; sem acesso: ${missingChunkIds.length}` : ''}.`,
     });
+    await resolveCaliProviderReservation({
+      userId: guard.userId,
+      reservationId: reservation.reservationId,
+      outcome: 'concluida',
+    });
     return NextResponse.json({
       queryEmbedding,
       embeddings: authorized.map((chunkId, i) => ({
@@ -161,6 +169,11 @@ export async function POST(request: Request) {
       model: cfg.embeddingModel,
     }, { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
   } catch (err) {
+    await resolveCaliProviderReservation({
+      userId: guard.userId,
+      reservationId: reservation.reservationId,
+      outcome: 'liberada',
+    });
     await recordCaliAudit(guard.supabase, guard.userId,
       'embeddings_falhou', 'conhecimento',
       'Falha no provedor de embeddings (detalhe no log do servidor).');

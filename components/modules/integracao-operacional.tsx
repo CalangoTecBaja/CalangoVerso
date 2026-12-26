@@ -26,6 +26,10 @@ import {
   type OperationalEvent, type PurchaseReceipt,
 } from '@/lib/integracao-operacional';
 import { canHierarquia as can } from '@/lib/hierarquia';
+import {
+  fetchPagedRows, partialNoticeText,
+  type CollectionLoadInfo,
+} from '@/lib/collection-load';
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { PurchaseRequest } from '@/lib/types';
@@ -86,12 +90,13 @@ function isMissingMigration(error: { code?: string; message?: string }): boolean
 export function IntegracaoOperacionalPanel() {
   const {
     mode, data, currentUser, addRecordReturning, updateRecord,
-    inventoryMove, toast, refresh,
+    inventoryMove, toast, refreshCollections,
   } = useHub();
   const names = useNames();
   const [ops, setOps] = useState<OpsState>(EMPTY_OPS);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [partialNotices, setPartialNotices] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'' | MaterialNeed['status']>('');
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -133,13 +138,28 @@ export function IntegracaoOperacionalPanel() {
   const loadSupabaseOps = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) { setLoadState('error'); setLoadError('Supabase indisponível.'); return; }
-    const [needs, reservations, receipts, events] = await Promise.all([
-      supabase.from('material_needs').select('*').order('created_at', { ascending: false }).limit(500),
-      supabase.from('inventory_reservations').select('*').order('created_at', { ascending: false }).limit(500),
-      supabase.from('purchase_receipts').select('*').order('created_at', { ascending: false }).limit(500),
-      supabase.from('operational_events').select('*').order('created_at', { ascending: false }).limit(500),
-    ]);
-    const firstError = needs.error ?? reservations.error ?? receipts.error ?? events.error;
+    // Paginação real do mais recente (OR3), sem teto silencioso de
+    // 500: parcial só no teto de segurança, declarado no painel.
+    const fetchOps = (table: string) =>
+      fetchPagedRows<Record<string, unknown>>(async (from, to) => {
+        const { data: rows, error, count } = await supabase.from(table)
+          .select('*', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to);
+        return {
+          rows: (rows ?? null) as Record<string, unknown>[] | null,
+          count: count ?? null, error,
+        };
+      });
+    const tables = [
+      'material_needs', 'inventory_reservations',
+      'purchase_receipts', 'operational_events',
+    ] as const;
+    const [needs, reservations, receipts, events] = await Promise.all(
+      tables.map((table) => fetchOps(table)));
+    const firstError = needs.error ?? reservations.error
+      ?? receipts.error ?? events.error;
     if (firstError) {
       if (isMissingMigration(firstError)) {
         setLoadState('missing-migration');
@@ -150,11 +170,17 @@ export function IntegracaoOperacionalPanel() {
       }
       return;
     }
+    setPartialNotices(tables.flatMap((table, index) => {
+      const info: CollectionLoadInfo =
+        [needs, reservations, receipts, events][index].info;
+      return info.state === 'parcial'
+        ? [partialNoticeText(table, info)] : [];
+    }));
     setOps({
-      needs: (needs.data ?? []) as MaterialNeed[],
-      reservations: (reservations.data ?? []) as InventoryReservation[],
-      receipts: (receipts.data ?? []) as PurchaseReceipt[],
-      events: (events.data ?? []) as OperationalEvent[],
+      needs: needs.rows as unknown as MaterialNeed[],
+      reservations: reservations.rows as unknown as InventoryReservation[],
+      receipts: receipts.rows as unknown as PurchaseReceipt[],
+      events: events.rows as unknown as OperationalEvent[],
       appliedKeys: [],
     });
     setLoadState('ready');
@@ -251,7 +277,15 @@ export function IntegracaoOperacionalPanel() {
         toast(replayed
           ? IDEMPOTENT_REPLAY_MESSAGE
           : successMessage);
-        await Promise.all([loadSupabaseOps(), refresh()]);
+        await Promise.all([
+          loadSupabaseOps(),
+          refreshCollections([
+            'inventory_items', 'inventory_transactions',
+            'purchase_requests', 'financial_transactions',
+            'finance_dashboard', 'tasks', 'task_history',
+            'notifications',
+          ]),
+        ]);
         return true;
       }
       if (ops.appliedKeys.includes(key)) {
@@ -689,7 +723,11 @@ export function IntegracaoOperacionalPanel() {
     if (!review.readyForReview) { toast(review.summary, 'erro'); return; }
     if (await updateRecord('tasks', task.id, { status: 'a_fazer' })) {
       toast(`Atividade "${task.title}" liberada após revisão de desbloqueio.`);
-      if (mode === 'supabase') await refresh();
+      if (mode === 'supabase') {
+        await refreshCollections([
+          'tasks', 'task_history', 'notifications',
+        ]);
+      }
     }
   };
 
@@ -762,6 +800,12 @@ export function IntegracaoOperacionalPanel() {
       )}
       {loadState === 'loading' && (
         <LoadingNotice message="Carregando fluxo operacional" />
+      )}
+      {ready && partialNotices.length > 0 && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-500/60 bg-amber-500/10 px-3 py-2.5 text-sm">
+          Leitura parcial: {partialNotices.join('; ')}. Contagens
+          deste painel são do recorte mostrado, não o total.
+        </div>
       )}
 
       {ready && (

@@ -1973,7 +1973,7 @@ export function MapaDependenciasModule() {
       {mascot && !mascotOff && (
         <div className={`${cardCls} mb-3 flex items-start gap-3 p-3`} role="status">
           <Image src="/mascote-calangotec.png" alt="Mascote da CalangoTec"
-            width={54} height={80} className="h-16 w-auto shrink-0 object-contain" />
+            width={54} height={80} sizes="35px" className="h-16 w-auto shrink-0 object-contain" />
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
               Dica

@@ -43,6 +43,9 @@ import { GlobalSearch } from './global-search';
 import { useTheme } from './preferences';
 import { EmptyState, useFocusTrap } from './ui';
 import { safeInternalNext } from '@/lib/safe-next';
+import {
+  profileGate, summarizeCollectionLoad,
+} from '@/lib/collection-load';
 
 // Onda C: launcher único do assistente (Dicas + Perguntar num painel
 // só, components/assistente-launcher.tsx), chunk próprio fora do First
@@ -102,7 +105,8 @@ interface HubBadge { count: number; label: string }
 export default function Shell({ children }: { children: ReactNode }) {
   const {
     mode, data, loading, loadError, currentUser, authUserId, signOut,
-    updateRecord, pendingRegistrations,
+    updateRecord, pendingRegistrations, collectionLoadState,
+    collectionLoadInfo, refresh,
     selectedSeasonId, selectedPrototypeId, setSelectedSeasonId,
     setSelectedPrototypeId,
   } = useHub();
@@ -240,22 +244,48 @@ export default function Shell({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser, data.tasks, data.members, unread, mode, pendingRegistrations]);
 
+  // Porta do perfil (OR3): sem perfil só é fila de aprovação quando
+  // o diretório foi lido íntegro. Falha ou leitura parcial vira erro
+  // declarado com nova tentativa, nunca aguardando aprovação falso.
+  const gate = profileGate({
+    loading,
+    authUserId,
+    hasProfile: Boolean(currentUser),
+    profileStatus: currentUser?.status,
+    roleCount: currentUser?.roles.length,
+    membersState: collectionLoadState.members,
+    demo: mode === 'demo',
+  });
   if (loading) {
     return <BrandLoadingScreen />;
   }
   if (!currentUser) {
     if (!authUserId) return null;
+    const profileFailed = gate === 'erro-perfil';
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-neutral-100 px-4 dark:bg-carbon-950">
         <EmptyState
-          title="Acesso aguardando aprovação"
-          hint="Cadastro na fila da Administração. Sem acesso até a aprovação, com cargo e subsistema. Peça a aprovação à Capitania ou à Vice-capitania."
+          title={profileFailed
+            ? 'Não foi possível ler seu perfil'
+            : 'Acesso aguardando aprovação'}
+          hint={profileFailed
+            ? 'A leitura do diretório falhou ou veio parcial, então não dá para confirmar sua situação. Isso não significa cadastro na fila. Tente de novo; se persistir, avise a Capitania.'
+            : 'Cadastro na fila da Administração. Sem acesso até a aprovação, com cargo e subsistema. Peça a aprovação à Capitania ou à Vice-capitania.'}
         />
-        <button type="button"
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
-          onClick={async () => { await signOut(); router.replace('/login'); }}>
-          <LogOut size={16} aria-hidden /> Sair
-        </button>
+        <div className="flex flex-wrap justify-center gap-2">
+          {profileFailed && (
+            <button type="button"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
+              onClick={() => void refresh()}>
+              Tentar de novo
+            </button>
+          )}
+          <button type="button"
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
+            onClick={async () => { await signOut(); router.replace('/login'); }}>
+            <LogOut size={16} aria-hidden /> Sair
+          </button>
+        </div>
       </div>
     );
   }
@@ -688,7 +718,54 @@ export default function Shell({ children }: { children: ReactNode }) {
               Falha ao carregar dados: {loadError}
             </div>
           )}
-          {currentUser.status === 'pendente' || currentUser.roles.length === 0 ? (
+          {mode === 'supabase' && (() => {
+            // Estado por coleção propagado (OR3): parcial e erro são
+            // avisos distintos. Vazio conferido não gera aviso.
+            const summary = summarizeCollectionLoad(collectionLoadInfo);
+            const failed = summary.failed.filter((label) =>
+              !label.startsWith('seus dados')
+              && !label.startsWith('seus contatos'));
+            return (
+              <>
+                {failed.length > 0 && (
+                  <div className="mb-4 break-words rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-800 dark:bg-red-950 dark:text-red-100" role="alert">
+                    <p>
+                      Não foi possível ler: {failed.join(', ')}. Essas
+                      áreas podem aparecer vazias por falha de leitura,
+                      não porque não há registro.
+                    </p>
+                    <button type="button"
+                      className="mt-2 inline-flex min-h-9 items-center rounded-lg bg-red-600 px-3 py-1.5 text-sm font-bold text-white hover:bg-red-700"
+                      onClick={() => void refresh()}>
+                      Tentar de novo
+                    </button>
+                  </div>
+                )}
+                {summary.partial.length > 0 && (
+                  <div className="mb-4 break-words rounded-xl border border-amber-500/60 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
+                    Leitura parcial: {summary.partial.join('; ')}.
+                    Contagens dessas áreas são do recorte mostrado,
+                    não o total da equipe.
+                  </div>
+                )}
+              </>
+            );
+          })()}
+          {gate === 'erro-perfil' ? (
+            <div className="space-y-4">
+              <EmptyState
+                title="Não foi possível confirmar seu cargo"
+                hint="A leitura de cargos falhou, então seu acesso não pôde ser confirmado. Isso não significa cadastro aguardando aprovação."
+              />
+              <div className="flex justify-center">
+                <button type="button"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-calango px-4 py-2 font-bold text-black hover:brightness-110"
+                  onClick={() => void refresh()}>
+                  Tentar de novo
+                </button>
+              </div>
+            </div>
+          ) : gate === 'aguardando-aprovacao' ? (
             <EmptyState
               title="Acesso aguardando aprovação"
               hint="Perfil sem cargo: sem acesso. Peça cargo e subsistema à Capitania ou à Vice-capitania, em Administração."

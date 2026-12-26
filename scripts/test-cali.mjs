@@ -264,13 +264,13 @@ check('só memória aprovada e visível entra no contexto', () => {
 });
 
 // --- Limites, anexo, externa, injeção ---------------------------------------
-check('rate limit, limite diário e orçamento bloqueiam declarando', () => {
+check('rate limit no cliente; limite diário e orçamento só no servidor', () => {
   const now = Date.now();
   assert.ok(!cali.checkRateLimit(Array(20).fill(now), now).ok);
   assert.ok(cali.checkRateLimit([now], now).ok);
-  assert.ok(!cali.checkDailyLimit(200, 200).ok);
-  assert.ok(!cali.checkBudget(10, 10).ok);
-  assert.ok(cali.checkBudget(10, null).ok);
+  // OR4: sem contagem própria divergente no cliente.
+  assert.equal(cali.checkDailyLimit, undefined);
+  assert.equal(cali.checkBudget, undefined);
 });
 check('anexo só texto com limite', () => {
   assert.equal(cali.validateAttachment('nota.md', 'texto'), null);
@@ -511,17 +511,17 @@ check('comunicado em rascunho fora da ferramenta de comunicados', () => {
   assert.doesNotMatch(a.markdown, /Segredo em rascunho/);
   assert.match(a.markdown, /Comunicados publicados/);
 });
-check('contagem no teto de 500 é declarada truncada', () => {
+check('contagem no teto de segurança é declarada parcial (OR3)', () => {
   const many = {
     ...data,
-    inventory_items: Array.from({ length: 500 }, (_, i) => ({
+    inventory_items: Array.from({ length: 5000 }, (_, i) => ({
       id: `inv-x${i}`, name: `Item ${i}`, category: 'Outros', unit: 'un',
       quantity: 1, min_quantity: 0, location: 'Caixa', is_active: true,
       created_at: new Date().toISOString(),
     })),
   };
   const a = cali.answerLocal(many, membro, 'Estoque?', 'engenharia', geral);
-  assert.match(a.markdown, /Contagem truncada/);
+  assert.match(a.markdown, /Leitura parcial/);
 });
 check('rascunho do trainee declara seções sem permissão, sem dado', () => {
   const draft = cali.generateDraft('relatorio_semanal', data, trainee);

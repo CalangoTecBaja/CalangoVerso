@@ -38,6 +38,7 @@ export default function AuthFrame({ title, children }: { title: string; children
             alt="Mascote oficial da CalangoTec"
             width={160}
             height={240}
+            sizes="112px"
             className="mx-auto mt-6 hidden h-52 w-auto rounded-2xl border border-carbon-700 object-cover lg:block"
           />
         </section>

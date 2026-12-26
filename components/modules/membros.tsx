@@ -30,6 +30,7 @@ import {
   SITUATION_LABELS, TEAM_FORM_FIELDS,
   buildExport, buildInstitutionalMemberPatch, buildOrgChart,
   buildTeamMemberPatch, canAccessCategory, canExportSensitiveForScope,
+  exportAuditPurpose, membersForCompetitionExport,
   canGrantRole,
   canTransitionDataRequest, categoryPatchFields, changedFormFields,
   computeCompleteness, cpfInputMask,
@@ -936,7 +937,7 @@ export function MembrosModule() {
       <div className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
         <div className="hazard-stripe h-2" aria-hidden />
         <div className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
-          <Image src="/mascote-calangotec.png" alt="" width={72} height={108}
+          <Image src="/mascote-calangotec.png" alt="" width={72} height={108} sizes="52px"
             className="hidden h-24 w-auto rounded-lg object-cover sm:block" />
           <div className="min-w-0 flex-1">
             <h1 className="font-title text-[clamp(2rem,9vw,3rem)] leading-[1.02]">
@@ -1018,7 +1019,7 @@ export function MembrosModule() {
       {/* Autocadastro: campos pendentes da própria pessoa */}
       {currentUser && ownDetail && ownDetail.status !== 'completo' && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3">
-          <Image src="/mascote-calangotec.png" alt="" width={36} height={54}
+          <Image src="/mascote-calangotec.png" alt="" width={36} height={54} sizes="26px"
             className="h-12 w-auto rounded object-cover" />
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-bold">
@@ -4121,7 +4122,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
 }) {
   const {
     data, currentUser, logSensitiveAccess,
-    loadMembersSensitiveForExport, toast,
+    loadMembersSensitiveForExport, toast, collectionLoadInfo, mode,
   } = useHub();
   const derived = useMemberDerived();
   const [scope, setScope] = useState<ExportScope>(initialScope);
@@ -4141,6 +4142,25 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
   const [purpose, setPurpose] = useState('');
   const [exporting, setExporting] = useState(false);
 
+  // Escopo competição (OR3): só participantes da etapa em
+  // competition_participants (0045). Quem não vai não entra, nem
+  // com campo sensível. Sem participante, vazio declarado.
+  const competitionExport = useMemo(
+    () => membersForCompetitionExport({
+      members: data.members,
+      participants: data.competition_participants ?? [],
+      competitionId,
+    }),
+    [data.members, data.competition_participants, competitionId],
+  );
+  const competition = data.competitions
+    .find((c) => c.id === competitionId) ?? null;
+  const participantsState =
+    collectionLoadInfo.competition_participants?.state;
+  const competitionBlocked = scope === 'competicao' && mode === 'supabase'
+    && participantsState !== undefined
+    && participantsState !== 'carregada';
+
   const members = useMemo(() => {
     switch (scope) {
       case 'ficha': return data.members.filter((m) => m.id === memberId);
@@ -4149,11 +4169,13 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
       case 'subsistema':
         return data.members.filter((m) => m.subsystem_ids.includes(subsystemId));
       case 'ativos':
-      case 'competicao':
         return data.members.filter((m) => m.status === 'ativo');
+      case 'competicao':
+        return competitionExport.members;
       default: return data.members;
     }
-  }, [scope, data.members, memberId, selectedIds, subsystemId]);
+  }, [scope, data.members, memberId, selectedIds, subsystemId,
+    competitionExport]);
 
   const sensitiveSelected = EXPORT_FIELDS
     .filter((f) => f.sensitive && fields.has(f.key));
@@ -4182,11 +4204,36 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
       toast('Campos sensíveis exigem a permissão de exportação sensível.', 'erro');
       return;
     }
+    if (scope === 'competicao') {
+      if (!competition) {
+        toast('Escolha a competição da exportação.', 'erro');
+        return;
+      }
+      if (competitionBlocked) {
+        toast(participantsState === 'erro'
+          ? 'Participantes da competição não puderam ser lidos. Exportação bloqueada para não exportar quem não vai.'
+          : 'Participantes da competição em leitura parcial. Exportação bloqueada até a lista estar completa.', 'erro');
+        return;
+      }
+      if (members.length === 0) {
+        toast(`Nenhum participante cadastrado em ${competition.name}. Nada foi exportado.`, 'erro');
+        return;
+      }
+    }
+    if (members.length === 0) {
+      toast('Nenhum registro neste escopo. Nada foi exportado.', 'erro');
+      return;
+    }
     setExporting(true);
     try {
-      const purposeText = `${purpose.trim()}${sensitiveSelected.length
-        ? ` [com campos sensíveis: ${sensitiveSelected.map((f) => f.key).join(', ')}]`
-        : ' [sem campos sensíveis]'} · escopo ${scope} · ${members.length} ${members.length === 1 ? 'registro' : 'registros'}`;
+      // Auditoria com competição e quantidade (OR3), sem valores.
+      const purposeText = exportAuditPurpose({
+        purpose,
+        scope,
+        count: members.length,
+        sensitiveKeys: sensitiveSelected.map((f) => f.key),
+        competition: scope === 'competicao' ? competition : null,
+      });
       let fresh: Map<string, MemberSensitiveData> | undefined;
       if (sensitiveSelected.length) {
         // Leitura e log de exportação na mesma transação da RPC:
@@ -4269,7 +4316,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
               <option value="geral">Geral (todos)</option>
               <option value="subsistema">Por subsistema</option>
               <option value="ativos">Só ativos</option>
-              <option value="competicao">Para competição (membros ativos)</option>
+              <option value="competicao">Para competição (participantes da etapa)</option>
               <option value="selecionados" disabled={!selectedIds?.size}>
                 Selecionados na tabela ({selectedIds?.size ?? 0})
               </option>
@@ -4301,9 +4348,30 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
                 ))}
               </select>
               <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                Ainda não há lista de participantes por competição: o escopo
-                exporta os membros ativos (elegíveis).
+                Só participantes cadastrados nesta etapa entram.
+                Quem não vai não é exportado, nem com campo sensível.
               </span>
+              {competitionBlocked ? (
+                <span role="alert" className="mt-1 block text-xs font-semibold text-red-700 dark:text-red-300">
+                  {participantsState === 'erro'
+                    ? 'Participantes não puderam ser lidos. Exportação bloqueada para não exportar quem não vai.'
+                    : 'Participantes em leitura parcial. Exportação bloqueada até a lista estar completa.'}
+                </span>
+              ) : competitionExport.participantCount === 0 ? (
+                <span role="status" className="mt-1 block text-xs font-semibold text-amber-800 dark:text-amber-200">
+                  Nenhum participante cadastrado nesta competição.
+                  Nada será exportado neste escopo.
+                </span>
+              ) : (
+                <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
+                  {competitionExport.members.length} de{' '}
+                  {competitionExport.participantCount} participantes
+                  com perfil no diretório.
+                  {competitionExport.missingProfiles > 0
+                    ? ` ${competitionExport.missingProfiles} vínculo(s) sem perfil não entram.`
+                    : ''}
+                </span>
+              )}
             </Field>
           )}
         </div>
@@ -4349,11 +4417,13 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
         </Field>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={btnGhost} onClick={onClose}>Cancelar</button>
-          <button type="button" className={btnGhost} disabled={exporting}
+          <button type="button" className={btnGhost}
+            disabled={exporting || members.length === 0 || competitionBlocked}
             onClick={printPdf}>
             <Printer size={15} /> Imprimir / PDF
           </button>
-          <button type="button" className={btnPrimary} disabled={exporting}
+          <button type="button" className={btnPrimary}
+            disabled={exporting || members.length === 0 || competitionBlocked}
             onClick={() => void auditAndRun((csv) =>
               downloadCsvText(`calangoverso-membros-${scope}.csv`, csv))}>
             <Download size={15} /> Exportar CSV

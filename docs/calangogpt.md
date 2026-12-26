@@ -43,8 +43,14 @@ Endurecida na migration 0018 (P0 de segurança):
 
 ## Limites e custos
 
-- Limites de uso são **persistentes no banco** (0018), não só na tela —
-  recarregar a página não zera contador.
+- Limites de uso são **persistentes no banco** (0018) e, desde a
+  migration 0050, a contagem oficial é a reserva atômica no
+  servidor: limite diário e orçamento mensal global da equipe são
+  reservados antes do gasto, sem janela de concorrência e sem
+  expor registro de outra pessoa. O cliente não conta mensagem
+  própria e mensagem em modo local não consome cota do provedor.
+  Sem a 0050 ou sem `SUPABASE_SERVICE_ROLE_KEY` no servidor, o
+  provedor bloqueia declarado e o modo local segue.
 - Custo só existe com provedor real; a estimativa usa os preços por
   milhão de tokens configurados em `CALI_INPUT_PRICE_PER_MILLION_USD` /
   `CALI_OUTPUT_PRICE_PER_MILLION_USD` e é exibida como estimativa

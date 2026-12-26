@@ -1321,9 +1321,12 @@ export function agenda(input: DashboardInput): Agenda {
 }
 
 // ---------------------------------------------------------------------------
-// Financeiro autorizado (preset Capitania/Gerência/Orientador): mesmas
-// definições do módulo Financeiro — saldo só de realizados; previstos
-// separados, nunca somados ao saldo.
+// Financeiro autorizado: fonte única é o agregado da RPC
+// finance_dashboard (OR3), o mesmo do módulo Financeiro, de
+// Relatórios e do CalangoGPT. Saldo só de realizados; previstos
+// separados, nunca somados ao saldo. Sem agregado e com erro
+// declarado, o resumo é indisponível, nunca soma de subconjunto.
+// Só o demo, sem agregado injetado, calcula sobre o seed fictício.
 // ---------------------------------------------------------------------------
 
 export interface FinanceSummary {
@@ -1334,10 +1337,44 @@ export interface FinanceSummary {
   previstosNet: number;
   nextDue: { description: string; amount: number; dueAt: string } | null;
   hasRecords: boolean;
+  /** Agregado indisponível: widget declara em vez de mostrar zero. */
+  unavailable?: boolean;
 }
 
 export function financeSummary(input: DashboardInput): FinanceSummary | null {
   if (!input.has('finance.view')) return null;
+  const aggregate = input.data.finance_dashboard;
+  if (aggregate) {
+    const totals = aggregate.totals;
+    return {
+      receitasRealizadas: totals?.receitas_realizadas ?? 0,
+      despesasRealizadas: totals?.despesas_realizadas ?? 0,
+      saldoRealizado: aggregate.balance,
+      previstosCount: totals?.previstos_count
+        ?? aggregate.payables.count,
+      previstosNet: totals?.previstos_net ?? 0,
+      nextDue: aggregate.payables.next_due_at
+        ? {
+          description: 'contas do dia',
+          amount: aggregate.payables.next_due_total,
+          dueAt: aggregate.payables.next_due_at,
+        }
+        : null,
+      hasRecords: (totals?.lancamentos_count ?? 0) > 0
+        || aggregate.balance !== 0
+        || aggregate.payables.count > 0,
+      // RPC anterior à 0049 não traz totals: saldo é do agregado,
+      // mas receitas e despesas separadas ficam indisponíveis.
+      unavailable: !totals,
+    };
+  }
+  if (input.data.finance_dashboard_error) {
+    return {
+      receitasRealizadas: 0, despesasRealizadas: 0, saldoRealizado: 0,
+      previstosCount: 0, previstosNet: 0, nextDue: null,
+      hasRecords: false, unavailable: true,
+    };
+  }
   const now = input.now ?? Date.now();
   const rows = input.data.financial_transactions;
   const realized = rows.filter((t) => t.status === 'realizado');

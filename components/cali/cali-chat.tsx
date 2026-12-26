@@ -16,7 +16,7 @@ import {
   CALI_LIMITS, CALI_OPEN_EVENT, CALI_READY_QUESTION_KEY,
   EXTERNAL_PROCESSING_NOTICE, SPECIALTIES,
   WRITE_PAYLOAD_FIELDS, WRITE_TOOLS, answerLocal, buildWritePreview,
-  caliActor, checkDailyLimit, checkRateLimit, describeWrite,
+  caliActor, checkRateLimit, describeWrite,
   detectWriteIntent, externalSearchGate,
   findIdempotentResult, parseContext, parseReadyQuestion,
   resolveContextRefs, sanitizeExternalQuery,
@@ -28,6 +28,9 @@ import {
 import {
   confirmadaIndeterminadaMessage, confirmadaState, resultTargetId,
 } from '@/lib/escritas-seguras';
+import {
+  caliQuestionError, requestCaliAnswer,
+} from '@/lib/cali-client';
 import { fmtDateTime } from '@/lib/format';
 import { displayName } from '@/lib/members';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -72,7 +75,7 @@ export function CaliChat({
 }) {
   const {
     data, currentUser, mode, loading, addRecord, addRecordReturning,
-    updateRecord, removeRecord, toast, refresh,
+    updateRecord, removeRecord, toast, refreshCollections,
   } = useHub();
   const { status, refresh: refreshStatus } = useCaliStatus();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
@@ -111,8 +114,6 @@ export function CaliChat({
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const settings = data.ai_settings[0];
-  const dailyLimit = settings?.daily_message_limit
-    ?? CALI_LIMITS.defaultDailyMessageLimit;
 
   const myConversations = useMemo(() => data.ai_conversations
     .filter((c) => c.owner_id === currentUser?.id)
@@ -143,13 +144,6 @@ export function CaliChat({
     .map((r) => r.label).find((label) => label && label !== 'Geral');
   const suggestions = useMemo(
     () => suggestionsFor(actor, contextHint), [actor, contextHint]);
-  const messagesToday = useMemo(() => {
-    const today = new Date().toDateString();
-    return data.ai_messages.filter((m) =>
-      m.owner_id === currentUser?.id && m.role === 'user'
-      && new Date(m.created_at).toDateString() === today).length;
-  }, [data.ai_messages, currentUser]);
-
   useEffect(() => {
     const t = setTimeout(() => setMascot((m) => (m === 'greeting' ? 'idle' : m)), 2600);
     return () => clearTimeout(t);
@@ -186,22 +180,12 @@ export function CaliChat({
     const askRefs = overrides?.refs ?? contextRefs;
     const text = rawQuestion.trim();
     if (!text || busy) return;
-    if (text.length > CALI_LIMITS.maxQuestionChars) {
-      toast(`Pergunta acima de ${CALI_LIMITS.maxQuestionChars} caracteres.`, 'erro');
-      return;
-    }
+    const questionError = caliQuestionError(text);
+    if (questionError) { toast(questionError, 'erro'); return; }
     const rate = checkRateLimit(rateRef.current);
     if (!rate.ok) { toast(rate.message!, 'erro'); setMascot('warning'); return; }
-    const today = new Date().toDateString();
-    const sentToday = data.ai_messages.filter((m) =>
-      m.owner_id === currentUser?.id && m.role === 'user'
-      && new Date(m.created_at).toDateString() === today).length;
-    // Limite diário é só do provedor: modo local não consome e nunca
-    // é bloqueado por ele.
-    if (status?.mode === 'provedor' && useProvider) {
-      const daily = checkDailyLimit(sentToday, dailyLimit);
-      if (!daily.ok) { toast(daily.message!, 'erro'); setMascot('warning'); return; }
-    }
+    // Sem contagem própria de limite: quem bloqueia provedor é a
+    // reserva atômica no servidor; mensagem local não consome cota.
     rateRef.current.push(Date.now());
 
     const convId = await ensureConversation(text, askSpecialty, askRefs);
@@ -248,60 +232,23 @@ export function CaliChat({
     setMascot('thinking');
     const local = answerLocal(
       data, actor, text, askSpecialty, askRefs, attachment?.text);
-    let answerText = local.markdown;
-    let answerMode: 'local' | 'provedor' = 'local';
-    let providerName: string | undefined;
-    let modelName: string | undefined;
-    const citations: AiCitation[] = [...local.citations];
-    let serverSourcesOk = false;
-    const cards: AiCard[] = [...local.cards];
-
-    // Pesquisa externa: com provedor, o servidor busca e delimita as
-    // fontes (externalSearch: true no contrato); em modo local, a rota
-    // /external-search devolve as fontes para anexar à resposta local.
-    // Nos dois casos permissão + ai_settings são conferidos no servidor.
-    const willUseProvider = status?.mode === 'provedor' && useProvider;
-    // Modo local com sessão real: resposta montada no servidor com a
-    // RLS de quem pergunta, memórias aprovadas citadas e uso/auditoria
-    // gravados pelo servidor. Demo segue local no cliente, declarado.
-    if (!willUseProvider && mode === 'supabase' && !useExternal) {
-      try {
-        const res = await fetch('/api/cali/chat', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'local', conversationId: convId, question: text,
-            specialty: askSpecialty, contextRefs: askRefs,
-            ...(attachment?.text ? { attachmentText: attachment.text } : {}),
-          }),
-        });
-        const json = await res.json().catch(() => ({})) as {
-          markdown?: string; citations?: AiCitation[]; cards?: AiCard[];
-          toolsUsed?: string[]; usageRecorded?: boolean; error?: string;
-        };
-        if (res.ok && json.markdown) {
-          answerText = json.markdown;
-          citations.length = 0;
-          citations.push(...(json.citations ?? []));
-          cards.length = 0;
-          cards.push(...(json.cards ?? []));
-          local.toolsUsed = json.toolsUsed ?? local.toolsUsed;
-          if (json.usageRecorded === false) {
-            answerText += '\n\n> Uso desta consulta não foi gravado: '
-              + 'registro no servidor não configurado.';
-          }
-        }
-      } catch { /* mantém a resposta local do cliente, sem fingir registro */ }
-    }
+    // Status real do servidor antes de decidir o caminho: pergunta
+    // inicial não cai em local só porque o status ainda não chegou.
+    const currentStatus = status ?? await refreshStatus();
+    const willUseProvider = currentStatus?.mode === 'provedor'
+      && useProvider;
     let externalForProvider = false;
+    let externalNote = '';
+    const externalCitations: AiCitation[] = [];
     if (useExternal) {
       setMascot('searching');
       const gate = externalSearchGate({
         actor,
         settingsEnabled: Boolean(settings?.external_search_enabled),
-        serverConfigured: Boolean(status?.externalSearchConfigured),
+        serverConfigured: Boolean(currentStatus?.externalSearchConfigured),
       });
       if (!gate.ok) {
-        answerText += `\n\n> Sem pesquisa externa: ${gate.message}`;
+        externalNote = `\n\n> Sem pesquisa externa: ${gate.message}`;
         setMascot('warning');
       } else if (willUseProvider) {
         externalForProvider = true;
@@ -316,99 +263,68 @@ export function CaliChat({
             error?: string;
           };
           if (!res.ok) throw new Error(json.error ?? 'busca falhou');
-          answerText += '\n\n### Fontes externas\n'
+          externalNote = '\n\n### Fontes externas\n'
             + (json.results ?? []).map((r) => `- [${r.title}](${r.url}): ${r.snippet}`).join('\n');
-          citations.push(...(json.results ?? []).map((r) => ({
+          externalCitations.push(...(json.results ?? []).map((r) => ({
             kind: 'externo' as const, label: r.title, href: r.url,
           })));
         } catch (err) {
-          answerText += `\n\n> Busca externa falhou: ${err instanceof Error ? err.message : 'erro'}`;
+          externalNote = `\n\n> Busca externa falhou: ${err instanceof Error ? err.message : 'erro'}`;
         }
       }
     }
 
-    if (willUseProvider) {
-      setMascot('writing');
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        // Contrato da fronteira de confiança: só pergunta + referências
-        // tipadas. System prompt, histórico, memórias e ferramentas são
-        // montados no servidor com a RLS de quem pergunta — o cliente
-        // não envia mensagens, papel nem contexto recuperado.
-        // Cards/citações locais continuam na UI.
-        const res = await fetch('/api/cali/chat', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            ...(mode === 'supabase' ? { conversationId: convId } : {}),
-            question: text,
-            specialty: askSpecialty,
-            contextRefs: askRefs,
-            ...(attachment?.text ? { attachmentText: attachment.text } : {}),
-            ...(externalForProvider ? { externalSearch: true } : {}),
-          }),
-        });
-        if (!res.ok || !res.body) {
-          const json = await res.json().catch(() => ({})) as { error?: string };
-          throw new Error(json.error ?? `HTTP ${res.status}`);
-        }
-        providerName = res.headers.get('x-cali-provider') ?? status.provider;
-        modelName = res.headers.get('x-cali-model') ?? status.model;
-        // Fontes/ferramentas reais do servidor substituem as locais:
-        // a citação exibida é a do registro que o servidor consultou
-        // com a RLS de quem perguntou, numerada para o [n] do texto.
-        const serverCitations = res.headers.get('x-cali-citations');
-        if (serverCitations) {
-          try {
-            const parsed = JSON.parse(
-              decodeURIComponent(serverCitations)) as AiCitation[];
-            if (Array.isArray(parsed)) {
-              citations.length = 0;
-              citations.push(...parsed);
-              serverSourcesOk = true;
-            }
-          } catch { /* mantém as locais e declara abaixo */ }
-        }
-        const serverTools = res.headers.get('x-cali-tools');
-        if (serverTools !== null) {
-          local.toolsUsed = serverTools ? serverTools.split(',') : [];
-        }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let streamed = '';
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          streamed += decoder.decode(value, { stream: true });
-          setStreamText(streamed);
-        }
-        if (streamed.trim()) {
-          answerText = streamed;
-          answerMode = 'provedor';
-          if (!serverSourcesOk) {
-            answerText += '\n\n> Fontes do servidor não vieram; '
-              + 'citações abaixo são das ferramentas locais.';
-          }
-          if (res.headers.get('x-cali-internal-context') === 'nao-incluido') {
-            answerText += '\n\n> Contexto interno não incluído '
-              + '(sem ai.use_internal_tools ou demo sem sessão): '
-              + 'o provedor não consultou registros internos.';
-          }
-        }
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') {
-          answerText = streamText || 'Resposta interrompida por você.';
-          setMascot('warning');
-        } else {
-          answerText = `${local.markdown}\n\n> Provedor indisponível `
-            + `(${err instanceof Error ? err.message : 'erro'}): resposta local.`;
-          setMascot('warning');
-        }
-      } finally {
-        abortRef.current = null;
-        setStreamText('');
+    // Pipeline único com o launcher (lib/cali-client.ts): provedor
+    // em streaming, local no servidor com sessão ou local do cliente
+    // no demo. Limite e orçamento são só do servidor.
+    let answerText = local.markdown;
+    let answerMode: 'local' | 'provedor' = 'local';
+    let providerName: string | undefined;
+    let modelName: string | undefined;
+    let citations: AiCitation[] = [...local.citations];
+    let cards: AiCard[] = [...local.cards];
+    let toolsUsed = [...local.toolsUsed];
+    const controller = new AbortController();
+    abortRef.current = controller;
+    if (willUseProvider) setMascot('writing');
+    try {
+      const answer = await requestCaliAnswer({
+        mode,
+        useProvider: willUseProvider,
+        question: text,
+        specialty: askSpecialty,
+        contextRefs: askRefs,
+        conversationId: convId,
+        attachmentText: attachment?.text,
+        externalSearch: externalForProvider,
+        allowLocalServer: !useExternal,
+        signal: controller.signal,
+        onDelta: setStreamText,
+        local,
+      });
+      answerText = answer.answerText;
+      answerMode = answer.answerMode;
+      providerName = answer.providerName ?? currentStatus?.provider;
+      modelName = answer.modelName ?? currentStatus?.model;
+      citations = answer.citations;
+      cards = answer.cards;
+      toolsUsed = answer.toolsUsed;
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') {
+        answerText = streamText || 'Resposta interrompida por você.';
+        setMascot('warning');
+      } else {
+        answerText = `${local.markdown}\n\n> Provedor indisponível `
+          + `(${err instanceof Error ? err.message : 'erro'}): resposta local.`;
+        setMascot('warning');
       }
+    } finally {
+      abortRef.current = null;
+      setStreamText('');
+    }
+    if (externalNote && answerMode === 'local') {
+      answerText += externalNote;
+      citations = [...citations, ...externalCitations];
     }
 
     await addRecord('ai_messages', {
@@ -416,12 +332,18 @@ export function CaliChat({
       role: 'assistant', content: answerText, specialty: local.specialtyUsed,
       mode: answerMode, provider: providerName, model: modelName,
       citations: JSON.stringify(citations), cards: JSON.stringify(cards),
-      tools_used: JSON.stringify(local.toolsUsed),
+      tools_used: JSON.stringify(toolsUsed),
     });
-    // Uso/auditoria desta consulta foram gravados pelo servidor na rota
-    // (provedor/busca) — o cliente não insere ai_usage_records/ai_audit_logs.
-    if (mode === 'supabase') void refresh();
-    refreshStatus(); // limites restantes relidos após o uso
+    // Uso/auditoria foram gravados pelo servidor na rota. Recarga
+    // escopada (OR4): só as coleções do CalangoGPT que a resposta
+    // tocou, sem refazer a carga inteira.
+    if (mode === 'supabase') {
+      void refreshCollections([
+        'ai_conversations', 'ai_messages', 'ai_usage_records',
+        'ai_audit_logs',
+      ]);
+    }
+    void refreshStatus();
     setAttachment(null);
     setBusy(false);
     setMascot((m) => (m === 'warning' ? m : 'success'));
@@ -530,6 +452,21 @@ export function CaliChat({
     setMascot('analyzing');
   }
 
+  /** Recarga escopada da confirmação: prévia, mensagens, auditoria
+   *  e a coleção alvo da ferramenta, sem carga completa. */
+  async function refreshAfterConfirm() {
+    const scopes: Parameters<typeof refreshCollections>[0][number][] = [
+      'ai_action_runs', 'ai_messages', 'ai_audit_logs',
+    ];
+    if (preview) {
+      try {
+        scopes.push(
+          describeWrite(preview.tool, preview.payload, actor).collection);
+      } catch { /* alvo desconhecido: só as coleções do CalangoGPT */ }
+    }
+    await refreshCollections(scopes);
+  }
+
   async function confirmPreview() {
     if (!preview || !previewRunId) return;
     setBusy(true);
@@ -571,11 +508,11 @@ export function CaliChat({
               ? 'Já executada, sem duplicar.'
               : summary);
           setMascot('celebration');
-          void refresh();
+          void refreshAfterConfirm();
         } else {
           toast(json.error ?? 'A ação não foi executada.', 'erro');
           setMascot('error');
-          void refresh();
+          void refreshAfterConfirm();
         }
         return;
       }
@@ -674,7 +611,9 @@ export function CaliChat({
           toast(json.error ?? 'Estado indeterminado: confira o registro '
             + 'no módulo antes de qualquer nova ação.', 'erro');
         }
-        void refresh();
+        void refreshCollections([
+          'ai_action_runs', 'ai_audit_logs',
+        ]);
         return;
       }
       const targetId = resultTargetId(run.result);
@@ -922,11 +861,7 @@ export function CaliChat({
             </p>
           ) : null}
           <div className="mt-2">
-            <CaliLimitsStrip
-              status={status}
-              messagesToday={messagesToday}
-              dailyMessageLimit={dailyLimit}
-            />
+            <CaliLimitsStrip status={status} />
           </div>
 
           {!conversationId && (

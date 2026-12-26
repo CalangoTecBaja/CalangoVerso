@@ -27,6 +27,8 @@ import {
 } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import { downloadCsv } from '@/lib/csv';
+import { resolveFinanceDashboard } from '@/lib/financeiro';
+import type { Collection } from '@/lib/types';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
@@ -42,7 +44,9 @@ import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 import { ScopeFencePanel } from './escopo';
 
 export function RelatoriosModule() {
-  const { data, currentUser, mode, toast } = useHub();
+  const {
+    data, currentUser, mode, toast, collectionLoadInfo,
+  } = useHub();
   if (!can(currentUser, 'reports.view')) {
     return (
       <div>
@@ -51,19 +55,43 @@ export function RelatoriosModule() {
       </div>
     );
   }
-  const realized = data.financial_transactions.filter((t) => t.status === 'realizado');
   const canSeeFinance = can(currentUser, 'finance.view');
   const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
   const doneTasks = data.tasks.filter((t) => t.status === 'concluido').length;
   const lowStock = data.inventory_items
     .filter((i) => i.is_active && i.quantity <= i.min_quantity).length;
-  const realizedBalance = realized.filter((t) => t.type === 'receita')
-    .reduce((sum, t) => sum + t.amount, 0)
-    - realized.filter((t) => t.type === 'despesa')
-      .reduce((sum, t) => sum + t.amount, 0);
-  const exports: { label: string; count: number; run: () => void }[] = [
+  // Saldo da fonte única (OR3): agregado da RPC, o mesmo do
+  // Financeiro. Erro vira indisponível, nunca soma de subconjunto.
+  const finance = resolveFinanceDashboard({
+    dashboard: mode === 'supabase' ? data.finance_dashboard : null,
+    dashboardError: mode === 'supabase'
+      ? data.finance_dashboard_error : null,
+    demoTransactions: mode === 'demo'
+      ? data.financial_transactions : undefined,
+    subsystems: data.subsystems,
+    goals: data.finance_goals,
+    fullAccess: canSeeFinance,
+  });
+  const realizedBalance = finance.dashboard?.balance ?? null;
+  // Erro e parcial por coleção (OR3): indicador não apresenta
+  // subconjunto como total nem falha como zero.
+  const stateOf = (collection: Collection) =>
+    collectionLoadInfo[collection]?.state;
+  const countValue = (collection: Collection, value: number) =>
+    stateOf(collection) === 'erro' ? 'indisponível' : value;
+  const partialHint = (collection: Collection, hint: string) =>
+    stateOf(collection) === 'parcial'
+      ? `${hint}. Leitura parcial: contagem do recorte mostrado`
+      : stateOf(collection) === 'erro'
+        ? 'Falha de leitura nesta área'
+        : hint;
+  const exports: {
+    label: string; count: number; collection: Collection;
+    run: () => void;
+  }[] = [
     {
       label: 'Tarefas',
+      collection: 'tasks',
       count: data.tasks.length,
       run: () => downloadCsv('calangoverso-tarefas.csv',
         ['titulo', 'status', 'prioridade', 'prazo'],
@@ -73,6 +101,7 @@ export function RelatoriosModule() {
       // Sem e-mail/documento: exportação de membros com campos e auditoria
       // vive em Equipe › Membros › Exportar (0012).
       label: 'Membros: institucional',
+      collection: 'members',
       count: data.members.length,
       run: () => downloadCsv('calangoverso-membros.csv',
         ['nome', 'status', 'cargo'],
@@ -82,6 +111,7 @@ export function RelatoriosModule() {
     },
     {
       label: 'Movimentações de estoque',
+      collection: 'inventory_transactions',
       count: data.inventory_transactions.length,
       run: () => downloadCsv('calangoverso-movimentacoes.csv',
         ['item', 'tipo', 'quantidade', 'saldo_apos', 'data'],
@@ -95,6 +125,7 @@ export function RelatoriosModule() {
   if (canSeeFinance) {
     exports.push({
       label: 'Financeiro',
+      collection: 'financial_transactions',
       count: data.financial_transactions.length,
       run: () => downloadCsv('calangoverso-financeiro.csv',
         ['descricao', 'categoria', 'tipo', 'valor', 'status'],
@@ -112,31 +143,45 @@ export function RelatoriosModule() {
         label="Totais por área"
         items={[
           {
-            label: 'Membros ativos', value: activeMembers,
-            hint: `${data.members.length} ${data.members.length === 1 ? 'membro cadastrado' : 'membros cadastrados'} no total`,
+            label: 'Membros ativos',
+            value: countValue('members', activeMembers),
+            hint: partialHint('members',
+              `${collectionLoadInfo.members?.total ?? data.members.length} membros cadastrados no total`),
             href: can(currentUser, 'members.view_directory')
               ? '/equipe?aba=membros' : undefined,
           },
           {
             label: 'Tarefas concluídas / total',
-            value: `${doneTasks}/${data.tasks.length}`,
-            hint: `${data.tasks.length - doneTasks} ${data.tasks.length - doneTasks === 1 ? 'tarefa ainda aberta' : 'tarefas ainda abertas'}`,
+            value: stateOf('tasks') === 'erro'
+              ? 'indisponível'
+              : `${doneTasks}/${collectionLoadInfo.tasks?.total ?? data.tasks.length}`,
+            hint: partialHint('tasks',
+              `${data.tasks.length - doneTasks} ${data.tasks.length - doneTasks === 1 ? 'tarefa ainda aberta' : 'tarefas ainda abertas'}`),
             href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
           },
           {
-            label: 'Projetos', value: data.projects.length,
+            label: 'Projetos',
+            value: countValue(
+              'projects',
+              collectionLoadInfo.projects?.total ?? data.projects.length),
+            hint: partialHint('projects', 'Projetos cadastrados'),
             href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
           },
           {
-            label: 'Itens abaixo do mínimo', value: lowStock,
-            hint: 'Ativos, até o mínimo',
+            label: 'Itens abaixo do mínimo',
+            value: countValue('inventory_items', lowStock),
+            hint: partialHint('inventory_items', 'Ativos, até o mínimo'),
             tone: lowStock > 0 ? 'red' : 'green',
             href: can(currentUser, 'inventory.view')
               ? '/oficina-e-estoque?aba=estoque' : undefined,
           },
           ...(canSeeFinance ? [{
-            label: 'Saldo realizado', value: fmtMoney(realizedBalance),
-            hint: 'Só lançamentos realizados; previstos fora do saldo',
+            label: 'Saldo realizado',
+            value: realizedBalance === null
+              ? 'indisponível' : fmtMoney(realizedBalance),
+            hint: realizedBalance === null
+              ? 'Resumo financeiro indisponível agora'
+              : 'Do agregado do Financeiro; previstos fora do saldo',
             href: '/financeiro?aba=financeiro',
           }] : []),
         ]}
@@ -178,12 +223,28 @@ export function RelatoriosModule() {
         className="mt-4"
       >
         <div className="flex flex-wrap gap-2">
-          {exports.map((e) => (
-            <button key={e.label} type="button" className={btnGhost}
-              onClick={() => { e.run(); toast('Exportação gerada.'); }}>
-              <Download size={15} aria-hidden /> {e.label} · {e.count} {e.count === 1 ? 'linha' : 'linhas'}
-            </button>
-          ))}
+          {exports.map((e) => {
+            const info = collectionLoadInfo[e.collection];
+            const partial = info?.state === 'parcial';
+            const failed = info?.state === 'erro';
+            return (
+              <button key={e.label} type="button" className={btnGhost}
+                disabled={failed}
+                onClick={() => {
+                  e.run();
+                  toast(partial
+                    ? `Exportação parcial gerada: ${e.count} de ${info?.total ?? 'mais'} linhas.`
+                    : 'Exportação gerada.');
+                }}>
+                <Download size={15} aria-hidden /> {e.label} ·{' '}
+                {failed
+                  ? 'indisponível por falha de leitura'
+                  : partial
+                    ? `${e.count} de ${info?.total ?? 'mais'} linhas (parcial)`
+                    : `${e.count} ${e.count === 1 ? 'linha' : 'linhas'}`}
+              </button>
+            );
+          })}
         </div>
       </SectionBlock>
     </div>

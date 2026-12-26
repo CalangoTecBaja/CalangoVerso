@@ -2,15 +2,16 @@ import { NextResponse } from 'next/server';
 import { CALI_LIMITS_UNAVAILABLE } from '@/lib/cali';
 import { guardCaliRoute } from '@/lib/cali-api-guard';
 import {
-  caliUsageRecordingConfigured, loadCaliLimitsStatus, loadCaliSettings,
+  caliUsageRecordingConfigured, loadCaliLimitsStatus,
 } from '@/lib/cali-context-server';
 import { caliStatus } from '@/lib/cali-server';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
 
 // Status honesto do CalangoGPT: modo local × provedor (nome/modelo, nunca
-// chave) + limites restantes lidos no servidor (usos de hoje e orçamento
-// do mês visíveis pela RLS; desconhecido é null declarado, nunca zero
-// presumido). Com Supabase configurado exige sessão + ai.use. No demo sem
+// chave) + limites restantes em agregados da RPC cali_limits_status
+// (usos de provedor da pessoa hoje e orçamento global da equipe no
+// mês, sem registro de outra pessoa; desconhecido é null declarado,
+// nunca zero presumido). Com Supabase configurado exige sessão + ai.use. No demo sem
 // sessão, só declara provedor se a administração ligou
 // CALI_ALLOW_DEMO_PROVIDER=true; sem isso, modo local declarado e limites
 // indisponíveis (sem banco não há número para mostrar). Também declara
@@ -42,9 +43,8 @@ export async function GET(request: Request) {
     route: 'status', permissions: ['ai.use'], perMinute: 60,
   });
   if (!guard.ok) return guard.response;
-  const settings = await loadCaliSettings(guard.supabase);
   const limits = await loadCaliLimitsStatus(
-    guard.supabase, guard.userId, settings);
+    guard.supabase, guard.userId);
   return NextResponse.json(
     {
       ...caliStatus(), limits,

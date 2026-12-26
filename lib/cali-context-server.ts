@@ -12,9 +12,11 @@
 //   cliente não chama mais log_ai_event nem inventa tokens/custo. A
 //   chave de serviço é usada SOMENTE para essa RPC, com o ator vindo da
 //   sessão validada; leitura de dado continua com a RLS de quem pergunta;
-// - limite diário conta só uso de provedor e nunca bloqueia o modo
-//   local; orçamento soma só custo de provedor visível pela RLS
-//   (agregado da equipe continua para a onda E, declarado).
+// - limite diário e orçamento mensal são reservados de forma atômica
+//   no banco (migration 0050): orçamento é global da equipe, somado
+//   no servidor sem expor registro de outra pessoa, e a reserva
+//   entra antes da chamada externa. Modo local nunca reserva e não
+//   consome cota de provedor.
 
 import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -28,6 +30,9 @@ import {
   type ToolResult,
 } from './cali';
 import { normalizeFinanceDashboard } from './financeiro';
+import {
+  fetchPagedRows, stableOrderColumns,
+} from './collection-load';
 import {
   buildCaliSystemPrompt, dataBlock, type CaliChatRequest,
   type CaliLocalChatResponse,
@@ -76,150 +81,143 @@ export async function loadCaliSettings(
   };
 }
 
-/** Início do dia/mês em America/Sao_Paulo como instante ISO. */
-function startOfPeriodSaoPaulo(period: 'day' | 'month', now = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit',
-    day: '2-digit', timeZoneName: 'longOffset',
-  }).formatToParts(now);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
-  const offset = get('timeZoneName').replace('GMT', '') || '-03:00';
-  const day = period === 'month' ? '01' : get('day');
-  return new Date(
-    `${get('year')}-${get('month')}-${day}T00:00:00${offset}`).toISOString();
-}
-
 export type CaliLimitCheck =
-  | { ok: true }
+  | { ok: true; reservationId: string | null }
   | { ok: false; status: number; error: string };
 
-/** Limite diário e orçamento mensal conferidos no servidor contra
- *  ai_usage_records (gravados só pelo servidor). O limite diário conta
- *  SÓ os usos de provedor do usuário no dia (chat, embeddings, busca
- *  externa e teste): consulta local registrada não consome o limite e
- *  este cheque nunca é chamado no caminho local. Orçamento: soma os custos
- *  conhecidos do mês visíveis ao usuário pela RLS (os próprios, ou todos
- *  com ai.view_usage); se houver uso de provedor com custo desconhecido
- *  e orçamento configurado, bloqueia (fail-closed: sem preço configurado
- *  não dá para provar que está abaixo do teto). */
-export async function checkCaliLimits(input: {
-  supabase: SupabaseClient | null;
-  userId: string | null;
-  settings: CaliSettings;
-  countDaily: boolean;
-}): Promise<CaliLimitCheck> {
-  const { supabase, userId, settings } = input;
-  if (!supabase || !userId) return { ok: true }; // demo: rate limit por IP
-
-  if (input.countDaily) {
-    const { count, error } = await supabase
-      .from('ai_usage_records')
-      .select('id', { count: 'exact', head: true })
-      .eq('actor_id', userId)
-      .eq('mode', 'provedor')
-      .gte('created_at', startOfPeriodSaoPaulo('day'));
-    if (error) {
-      console.error('[cali] contagem de uso diário falhou:', error.message);
-      return {
-        ok: false, status: 503,
-        error: 'Limite diário não verificado: provedor bloqueado. '
-          + 'Modo local disponível.',
-      };
-    }
-    if ((count ?? 0) >= settings.daily_message_limit) {
-      return {
-        ok: false, status: 429,
-        error: `Limite diário de ${settings.daily_message_limit} usos `
-          + 'de provedor atingido. Modo local disponível.',
-      };
-    }
-  }
-
-  if (settings.monthly_budget_usd != null) {
-    const { data, error } = await supabase
-      .from('ai_usage_records')
-      .select('mode, estimated_cost_usd')
-      .eq('mode', 'provedor')
-      .gte('created_at', startOfPeriodSaoPaulo('month'))
-      .limit(5000);
-    if (error) {
-      console.error('[cali] leitura de orçamento falhou:', error.message);
-      return {
-        ok: false, status: 503,
-        error: 'Orçamento não verificado: provedor bloqueado. '
-          + 'Modo local disponível.',
-      };
-    }
-    const rows = data ?? [];
-    const spent = rows.reduce(
-      (acc, r) => acc + (r.estimated_cost_usd == null
-        ? 0 : Number(r.estimated_cost_usd)), 0);
-    const unknown = rows.filter(
-      (r) => r.mode === 'provedor' && r.estimated_cost_usd == null).length;
-    if (spent >= settings.monthly_budget_usd) {
-      return {
-        ok: false, status: 429,
-        error: 'Orçamento mensal atingido: provedor bloqueado. '
-          + 'Modo local disponível.',
-      };
-    }
-    if (unknown > 0) {
-      return {
-        ok: false, status: 429,
-        error: 'Custo desconhecido no mês: provedor bloqueado até '
-          + 'configurar preços. Modo local disponível.',
-      };
-    }
-  }
-  return { ok: true };
+/** Custo máximo reservável de uma chamada de chat/teste: entrada
+ *  estimada de forma conservadora (1 token a cada 3 caracteres) mais
+ *  o teto de saída configurado, aos preços configurados. Sem preço,
+ *  null (desconhecido): com orçamento configurado a reserva bloqueia
+ *  no banco, nunca estima tarifa inventada. */
+export function estimateReservedCostUsd(input: {
+  inputChars: number;
+  maxOutputTokens: number;
+  inputPricePerMillion?: number | null;
+  outputPricePerMillion?: number | null;
+}): number | null {
+  if (input.inputPricePerMillion == null
+    || input.outputPricePerMillion == null) return null;
+  const inputTokens = Math.ceil(Math.max(0, input.inputChars) / 3);
+  return (inputTokens * input.inputPricePerMillion
+    + Math.max(0, input.maxOutputTokens)
+      * input.outputPricePerMillion) / 1_000_000;
 }
 
-/** Limites restantes para exibição (Fase 8): mesma leitura que o
- *  bloqueio usa — usos de provedor do usuário hoje e custos do mês
- *  visíveis pela RLS. Leitura que falha vira null (desconhecido
- *  declarado na UI), nunca zero presumido. Sem banco/sessão: indisponível. */
+const RESERVATION_REFUSALS: Record<string, string> = {
+  limite_diario: 'Limite diário de usos de provedor atingido. '
+    + 'Modo local disponível.',
+  orcamento_mensal: 'Orçamento mensal da equipe atingido: provedor '
+    + 'bloqueado. Modo local disponível.',
+  custo_desconhecido: 'Custo desconhecido no mês ou sem preço '
+    + 'configurado: provedor bloqueado até configurar preços. '
+    + 'Modo local disponível.',
+};
+
+/** Reserva atômica de uso de provedor (0050), antes da chamada
+ *  externa: o banco serializa as reservas, soma o orçamento global
+ *  da equipe e o limite diário da pessoa contando uso gravado mais
+ *  reserva ativa, e só então insere esta reserva. Sem banco/sessão
+ *  (demo autorizado) não há reserva: vale o rate limit da rota.
+ *  Sem chave de serviço ou sem a 0050, o provedor bloqueia
+ *  declarando a falta; nunca volta ao check-then-act antigo. */
+export async function reserveCaliProviderUsage(input: {
+  supabase: SupabaseClient | null;
+  userId: string | null;
+  route: 'chat' | 'embeddings' | 'external-search' | 'test';
+  reservedCostUsd: number | null;
+  countDaily: boolean;
+}): Promise<CaliLimitCheck> {
+  const { supabase, userId } = input;
+  if (!supabase || !userId) return { ok: true, reservationId: null };
+  const service = caliServiceClient();
+  if (!service) {
+    return {
+      ok: false, status: 503,
+      error: 'Reserva de uso do provedor não configurada no servidor '
+        + '(SUPABASE_SERVICE_ROLE_KEY): provedor bloqueado. '
+        + 'Modo local disponível.',
+    };
+  }
+  const { data, error } = await service.rpc(
+    'reserve_ai_provider_usage_server', {
+      p_actor_id: userId,
+      p_route: input.route,
+      p_reserved_cost_usd: input.reservedCostUsd,
+      p_count_daily: input.countDaily,
+    });
+  if (error) {
+    console.error('[cali] reserva de provedor falhou:', error.message);
+    return {
+      ok: false, status: 503,
+      error: 'Reserva de uso do provedor indisponível: falta aplicar '
+        + 'a migration 0050 no Supabase. Provedor bloqueado. '
+        + 'Modo local disponível.',
+    };
+  }
+  const result = (data ?? {}) as {
+    ok?: boolean; reason?: string; reservation_id?: string;
+  };
+  if (!result.ok) {
+    return {
+      ok: false, status: 429,
+      error: RESERVATION_REFUSALS[result.reason ?? '']
+        ?? 'Limite de provedor atingido. Modo local disponível.',
+    };
+  }
+  return { ok: true, reservationId: result.reservation_id ?? null };
+}
+
+/** Fecha a reserva: concluída depois de gravar o uso real (a
+ *  contagem passa ao registro, sem duplicar) ou liberada quando a
+ *  chamada falhou sem uso gravado. Falha ao fechar é logada: a
+ *  reserva expira em 15 minutos e, até lá, conta de forma
+ *  conservadora, nunca a favor de estourar o teto. */
+export async function resolveCaliProviderReservation(input: {
+  userId: string | null;
+  reservationId: string | null;
+  outcome: 'concluida' | 'liberada';
+}): Promise<void> {
+  if (!input.userId || !input.reservationId) return;
+  const service = caliServiceClient();
+  if (!service) return;
+  const { error } = await service.rpc(
+    'resolve_ai_provider_reservation_server', {
+      p_reservation_id: input.reservationId,
+      p_actor_id: input.userId,
+      p_outcome: input.outcome,
+    });
+  if (error) {
+    console.error('[cali] fechar reserva falhou:', error.message);
+  }
+}
+
+/** Limites restantes para exibição: agregados da RPC
+ *  cali_limits_status (0050), a mesma contagem que a reserva usa,
+ *  incluindo reserva ativa. Orçamento é a soma global da equipe;
+ *  nenhum registro de outra pessoa volta. Leitura que falha ou
+ *  ambiente sem a 0050 vira indisponível declarado, nunca número
+ *  calculado de subconjunto visível pela RLS. */
 export async function loadCaliLimitsStatus(
   supabase: SupabaseClient | null, userId: string | null,
-  settings: CaliSettings,
 ): Promise<CaliLimitsStatus> {
   if (!supabase || !userId) return CALI_LIMITS_UNAVAILABLE;
-  const { count, error: countError } = await supabase
-    .from('ai_usage_records')
-    .select('id', { count: 'exact', head: true })
-    .eq('actor_id', userId)
-    .eq('mode', 'provedor')
-    .gte('created_at', startOfPeriodSaoPaulo('day'));
-  if (countError) {
-    console.error('[cali] leitura de uso diário p/ limites falhou:',
-      countError.message);
+  const { data, error } = await supabase.rpc('cali_limits_status');
+  if (error || !data || typeof data !== 'object') {
+    console.error('[cali] cali_limits_status indisponível:',
+      error?.message ?? 'resposta inesperada');
+    return CALI_LIMITS_UNAVAILABLE;
   }
-  let budgetSpentKnownUsd: number | null = null;
-  let budgetUnknownCount: number | null = null;
-  if (settings.monthly_budget_usd != null) {
-    const { data, error } = await supabase
-      .from('ai_usage_records')
-      .select('mode, estimated_cost_usd')
-      .eq('mode', 'provedor')
-      .gte('created_at', startOfPeriodSaoPaulo('month'))
-      .limit(5000);
-    if (error) {
-      console.error('[cali] leitura de orçamento p/ limites falhou:',
-        error.message);
-    } else {
-      const rows = data ?? [];
-      budgetSpentKnownUsd = rows.reduce(
-        (acc, r) => acc + (r.estimated_cost_usd == null
-          ? 0 : Number(r.estimated_cost_usd)), 0);
-      budgetUnknownCount = rows.filter(
-        (r) => r.mode === 'provedor' && r.estimated_cost_usd == null).length;
-    }
-  }
+  const row = data as Record<string, unknown>;
+  const num = (value: unknown): number | null =>
+    (value == null || Number.isNaN(Number(value))
+      ? null : Number(value));
   return computeCaliLimits({
-    dailyLimit: settings.daily_message_limit,
-    providerUsedToday: countError ? null : (count ?? 0),
-    monthlyBudgetUsd: settings.monthly_budget_usd,
-    budgetSpentKnownUsd,
-    budgetUnknownCount,
+    dailyLimit: num(row.daily_limit),
+    providerUsedToday: num(row.provider_used_today),
+    monthlyBudgetUsd: num(row.monthly_budget_usd),
+    budgetSpentKnownUsd: num(row.budget_spent_known_usd),
+    budgetUnknownCount: num(row.budget_unknown_count),
   });
 }
 
@@ -414,17 +412,42 @@ export async function recordCaliAudit(
 const PROFILE_COLUMNS = 'id, full_name, display_name, status, skills, '
   + 'primary_subsystem_id, created_at';
 
+/** Página genérica do servidor (OR3): range com ordem estável e
+ *  contagem exata, até esgotar ou bater no teto de segurança. */
+async function fetchServerPaged(
+  supabase: SupabaseClient,
+  table: string,
+  columns: string,
+  order: string[],
+) {
+  return fetchPagedRows<Record<string, unknown>>(async (from, to) => {
+    let query = supabase.from(table)
+      .select(columns, { count: 'exact' });
+    for (const column of order) {
+      query = query.order(column, { ascending: true });
+    }
+    const { data: rows, error, count } = await query.range(from, to);
+    return {
+      rows: (rows ?? null) as Record<string, unknown>[] | null,
+      count: count ?? null, error,
+    };
+  });
+}
+
 async function loadMembers(
   supabase: SupabaseClient,
 ): Promise<{ members: Member[]; truncated: boolean }> {
-  const [{ data: profileRows }, { data: userRoles }, { data: subMembers }] =
-    await Promise.all([
-      supabase.from('profiles').select(PROFILE_COLUMNS)
-        .order('full_name').limit(501),
-      supabase.from('user_roles').select('user_id, roles(slug)').limit(1000),
-      supabase.from('subsystem_members')
-        .select('user_id, subsystem_id, is_primary').limit(1000),
-    ]);
+  const [profilesResult, rolesResult, subsResult] = await Promise.all([
+    fetchServerPaged(supabase, 'profiles', PROFILE_COLUMNS,
+      ['full_name', 'id']),
+    fetchServerPaged(supabase, 'user_roles', 'user_id, roles(slug)',
+      ['user_id']),
+    fetchServerPaged(supabase, 'subsystem_members',
+      'user_id, subsystem_id, is_primary', ['user_id', 'subsystem_id']),
+  ]);
+  const profileRows = profilesResult.rows;
+  const userRoles = rolesResult.rows;
+  const subMembers = subsResult.rows;
   const rolesByUser = new Map<string, RoleSlug[]>();
   for (const row of (userRoles ?? []) as unknown as
     { user_id: string; roles: { slug: RoleSlug } | null }[]) {
@@ -438,8 +461,7 @@ async function loadMembers(
     subsByUser.set(row.user_id,
       [...(subsByUser.get(row.user_id) ?? []), row.subsystem_id]);
   }
-  const profiles = (profileRows ?? []).slice(0, 500);
-  const members = (profiles as unknown as Record<string, unknown>[]).map((p) => ({
+  const members = (profileRows as Record<string, unknown>[]).map((p) => ({
     id: p.id as string,
     full_name: (p.full_name as string) ?? '',
     display_name: p.display_name as string | undefined,
@@ -451,30 +473,97 @@ async function loadMembers(
     skills: Array.isArray(p.skills) ? p.skills as string[] : [],
     created_at: (p.created_at as string) ?? new Date().toISOString(),
   }));
-  return { members, truncated: (profileRows ?? []).length > 500 };
+  return {
+    members,
+    truncated: profilesResult.info.state === 'parcial'
+      || rolesResult.info.state === 'parcial'
+      || subsResult.info.state === 'parcial',
+  };
 }
 
 export async function loadCaliMember(
   supabase: SupabaseClient, userId: string,
 ): Promise<Member | null> {
-  const { members } = await loadMembers(supabase);
-  return members.find((m) => m.id === userId) ?? null;
+  // Busca direta do ator (OR3): quem pergunta nunca some por estar
+  // além de um teto de listagem do diretório.
+  const [{ data: profile }, { data: userRoles }, { data: subMembers }] =
+    await Promise.all([
+      supabase.from('profiles').select(PROFILE_COLUMNS)
+        .eq('id', userId).maybeSingle(),
+      supabase.from('user_roles').select('roles(slug)')
+        .eq('user_id', userId),
+      supabase.from('subsystem_members')
+        .select('subsystem_id, is_primary').eq('user_id', userId),
+    ]);
+  if (!profile) return null;
+  const p = profile as unknown as Record<string, unknown>;
+  return {
+    id: p.id as string,
+    full_name: (p.full_name as string) ?? '',
+    display_name: p.display_name as string | undefined,
+    email: '',
+    roles: ((userRoles ?? []) as unknown as
+      { roles: { slug: RoleSlug } | null }[])
+      .map((row) => row.roles?.slug)
+      .filter((slug): slug is RoleSlug => Boolean(slug)),
+    subsystem_ids: ((subMembers ?? []) as { subsystem_id: string }[])
+      .map((row) => row.subsystem_id),
+    primary_subsystem_id: p.primary_subsystem_id as string | undefined,
+    status: (p.status as Member['status']) ?? 'pendente',
+    skills: Array.isArray(p.skills) ? p.skills as string[] : [],
+    created_at: (p.created_at as string) ?? new Date().toISOString(),
+  };
 }
 
+/** Permissões auxiliares que cada ferramenta consulta por dentro
+ *  (rótulo de subsistema, nome de responsável, valor restrito, nós do
+ *  mapa, fontes do RAG). Sem elas no ator, a ferramenta esconderia
+ *  campo que a pessoa pode ver; com todas sempre, cada pergunta
+ *  custava dezenas de has_permission. */
+const TOOL_EXTRA_PERMISSIONS: Record<string, Permission[]> = {
+  tarefas: ['subsystems.view', 'members.view_directory'],
+  financeiro: ['finance.view'],
+  patrocinios: ['finance.view'],
+  compras: ['purchases.view', 'purchases.request', 'purchases.approve'],
+  conhecimento: ['knowledge.view', 'engineering.view',
+    'announcements.view'],
+  mapa: ['prototypes.view', 'subsystems.view', 'projects.view',
+    'inventory.view', 'engineering.view', 'purchases.view',
+    'purchases.approve', 'purchases.request', 'members.view',
+    'competitions.view', 'quality.view'],
+};
+
 /** Ator com permissões conferidas no banco (has_permission), não na
- *  matriz da UI. Só as permissões que as ferramentas/contexto consultam. */
+ *  matriz da UI. Com toolNames, confere só a base de contexto, a
+ *  permissão das ferramentas pedidas e as auxiliares delas (OR4).
+ *  Sem toolNames (confirmação de escrita), confere leitura e escrita
+ *  inteiras, como antes. */
 export async function buildCaliActor(
   supabase: SupabaseClient, member: Member | null,
   hasPermission: (p: Permission) => Promise<boolean>,
+  toolNames?: string[],
 ): Promise<CaliActor> {
   const needed = new Set<Permission>([
     'ai.use', 'ai.use_internal_tools', 'ai.use_external_search',
-    'ai.execute_actions', 'projects.manage',
+    'ai.execute_actions', 'projects.manage', 'projects.view',
     'purchases.request', 'purchases.approve', 'subsystems.view',
-    'prototypes.view',
-    ...READ_TOOLS.map((t) => t.permission),
-    ...WRITE_TOOLS.map((t) => t.permission),
+    'prototypes.view', 'competitions.view', 'engineering.view',
+    'members.view_directory',
   ]);
+  if (toolNames) {
+    for (const tool of READ_TOOLS) {
+      if (toolNames.includes(tool.name)) needed.add(tool.permission);
+    }
+    for (const name of toolNames) {
+      for (const permission of TOOL_EXTRA_PERMISSIONS[name] ?? []) {
+        needed.add(permission);
+      }
+    }
+  } else {
+    for (const tool of [...READ_TOOLS, ...WRITE_TOOLS]) {
+      needed.add(tool.permission);
+    }
+  }
   const granted = new Set<Permission>();
   await Promise.all([...needed].map(async (permission) => {
     if (await hasPermission(permission)) granted.add(permission);
@@ -483,16 +572,77 @@ export async function buildCaliActor(
   return { member, has: (p) => granted.has(p) };
 }
 
-const TOOL_TABLES = [
-  'seasons', 'prototypes', 'subsystems', 'projects', 'tasks',
-  'announcements', 'events', 'inventory_items', 'purchase_requests',
-  'financial_transactions', 'sponsors', 'sponsorship_contributions',
-  'sponsorship_financial_amounts', 'competitions', 'competition_entries',
-  'competition_results', 'competition_awards', 'competition_checklists',
-  'competition_participants', 'prototype_photos', 'knowledge_articles',
-  'documents', 'validation_records', 'ideas', 'entity_relationships',
-  'task_dependencies',
-] as const;
+/** Tabelas que cada ferramenta de leitura realmente consulta no
+ *  servidor, incluindo as auxiliares de rótulo (subsistema, tarefas
+ *  do diretório, nós do mapa, fontes do RAG). OR4: a pergunta lê só
+ *  as tabelas das ferramentas detectadas e permitidas, não as 25 de
+ *  antes. Diretório de membros entra à parte, só nas ferramentas
+ *  que mostram nome de pessoa. */
+const TOOL_TABLES_BY_TOOL: Record<string, string[]> = {
+  tarefas: ['tasks', 'subsystems'],
+  projetos: ['projects', 'tasks'],
+  estoque: ['inventory_items'],
+  financeiro: ['financial_transactions', 'subsystems'],
+  patrocinios: ['sponsors', 'sponsorship_contributions',
+    'sponsorship_financial_amounts', 'financial_transactions'],
+  compras: ['purchase_requests'],
+  documentos: ['documents'],
+  competicoes: [
+    'competitions', 'competition_entries', 'competition_results',
+    'competition_awards', 'competition_checklists',
+    'competition_participants', 'prototypes',
+  ],
+  calendario: ['events'],
+  comunicados: ['announcements'],
+  membros_diretorio: ['subsystems', 'tasks'],
+  mapa: [
+    'entity_relationships', 'task_dependencies', 'tasks', 'projects',
+    'subsystems', 'prototypes', 'documents', 'inventory_items',
+    'purchase_requests', 'competitions', 'competition_entries',
+    'validation_records',
+  ],
+  ideias: ['ideas'],
+  conhecimento: ['knowledge_articles', 'documents', 'announcements'],
+};
+
+const TOOLS_NEEDING_MEMBERS = new Set([
+  'tarefas', 'competicoes', 'membros_diretorio', 'mapa',
+]);
+
+/** Tabela que authorizedContext consulta para validar cada tipo de
+ *  referência, com a permissão do módulo dono. */
+const REF_TABLE_BY_KIND: Record<string, {
+  table: string; permission: Permission;
+}> = {
+  projeto: { table: 'projects', permission: 'projects.view' },
+  documento: { table: 'documents', permission: 'engineering.view' },
+  atividade: { table: 'tasks', permission: 'projects.view' },
+  competicao: { table: 'competitions', permission: 'competitions.view' },
+};
+
+export interface CaliToolDataScope {
+  /** Ferramentas detectadas para esta pergunta. */
+  toolNames?: string[];
+  /** Referências de contexto a validar contra o registro real. */
+  refs?: CaliContextRef[];
+  /** Ator já conferido: ferramenta negada nem lê tabela. */
+  actor?: CaliActor;
+  /** Tabelas explícitas (confirmação de escrita). */
+  tables?: string[];
+  /** Força o diretório de membros (confirmação de escrita). */
+  members?: boolean;
+}
+
+function toolAllowed(actor: CaliActor | undefined, name: string): boolean {
+  if (!actor) return true;
+  if (!actor.has('ai.use_internal_tools')) return false;
+  if (name === 'compras') {
+    return actor.has('purchases.view') || actor.has('purchases.request')
+      || actor.has('purchases.approve');
+  }
+  const def = READ_TOOLS.find((t) => t.name === name);
+  return def ? actor.has(def.permission) : false;
+}
 
 function emptyHubData(): HubData {
   const data = {} as Record<string, unknown[]>;
@@ -523,52 +673,93 @@ function emptyHubData(): HubData {
 }
 
 /** Recorte de HubData para as ferramentas, consultado com a RLS do
- *  usuário. Coleção sensível (membro/financeiro restrito/pilotos) ou sem
- *  permissão simplesmente não volta: a ferramenta também confere a
- *  permissão do módulo antes de ler. Teto de 500 linhas/tabela (mesmo da
- *  interface), com truncamento DECLARADO: truncatedTables lista as
- *  tabelas em que havia mais registro visível do que o teto, para a
- *  resposta nunca apresentar contagem cortada como total. Comunicado
- *  em rascunho (categoria Rascunho CalangoGPT) é removido aqui, antes
- *  de qualquer ferramenta do servidor: rascunho não é publicado e não
- *  vaza como comunicado oficial para quem tem announcements.view. */
+ *  usuário e ESCOPADO ao pedido (OR4): só as tabelas das ferramentas
+ *  detectadas e permitidas, as de validação das referências e as
+ *  explícitas de quem chama. Ferramenta negada nem lê tabela, o
+ *  diretório de membros só entra quando alguma ferramenta mostra
+ *  nome de pessoa e o agregado financeiro só quando a ferramenta
+ *  financeiro roda. Leitura paginada com ordem estável até esgotar
+ *  ou bater no teto de segurança (OR3), com parcial DECLARADO em
+ *  truncatedTables. Comunicado em rascunho é removido aqui, antes
+ *  de qualquer ferramenta: rascunho não é publicado e não vaza como
+ *  comunicado oficial. */
 export async function loadCaliToolDataWithMeta(
   supabase: SupabaseClient,
+  scope: CaliToolDataScope,
 ): Promise<{ data: HubData; truncatedTables: string[] }> {
   const data = emptyHubData();
   const truncatedTables: string[] = [];
-  const loaded = await loadMembers(supabase);
-  data.members = loaded.members;
-  if (loaded.truncated) truncatedTables.push('profiles');
-  await Promise.all(TOOL_TABLES.map(async (table) => {
-    const { data: rows, error } = await supabase
-      .from(table).select('*').limit(501);
-    if (!error && rows) {
-      if (rows.length > 500) truncatedTables.push(table);
-      (data as unknown as Record<string, unknown[]>)[table] =
-        rows.slice(0, 500);
-    } else if (error) {
-      console.warn(`[cali] leitura de ${table} p/ ferramentas: ${error.message}`);
+  const allowedTools = (scope.toolNames ?? [])
+    .filter((name) => toolAllowed(scope.actor, name));
+  const tables = new Set<string>(scope.tables ?? []);
+  for (const name of allowedTools) {
+    for (const table of TOOL_TABLES_BY_TOOL[name] ?? []) {
+      tables.add(table);
     }
-  }));
+  }
+  for (const ref of scope.refs ?? []) {
+    const target = REF_TABLE_BY_KIND[ref.kind];
+    if (target && (!scope.actor || scope.actor.has(target.permission))) {
+      tables.add(target.table);
+    }
+  }
+  const needsMembers = scope.members
+    || allowedTools.some((name) => TOOLS_NEEDING_MEMBERS.has(name));
+  const needsFinanceDashboard = allowedTools.includes('financeiro');
+
+  const jobs: Promise<void>[] = [];
+  if (needsMembers) {
+    jobs.push((async () => {
+      const loaded = await loadMembers(supabase);
+      data.members = loaded.members;
+      if (loaded.truncated) truncatedTables.push('profiles');
+    })());
+  }
+  for (const table of tables) {
+    jobs.push((async () => {
+      const { rows, info, error } = await fetchServerPaged(
+        supabase, table, '*', stableOrderColumns(table));
+      if (!error) {
+        if (info.state === 'parcial') truncatedTables.push(table);
+        (data as unknown as Record<string, unknown[]>)[table] = rows;
+      } else {
+        console.warn(
+          `[cali] leitura de ${table} p/ ferramentas: ${error.message}`);
+      }
+    })());
+  }
+  await Promise.all(jobs);
   data.announcements = data.announcements.filter(
     (a) => a.category !== ANNOUNCEMENT_DRAFT_CATEGORY);
-  // Financeiro (0047): agregado da RPC para quem não vê lançamento.
-  // A RLS já não entrega linha individual sem finance.view; aqui a
-  // coleção ainda é zerada quando o agregado declara acesso parcial,
-  // para nenhuma ferramenta ou contexto tocar lançamento por engano.
-  const year = new Date().getFullYear();
-  const { data: dashboardRow, error: dashboardError } = await supabase
-    .rpc('finance_dashboard', { p_year: year });
-  if (!dashboardError) {
-    data.finance_dashboard = normalizeFinanceDashboard(dashboardRow, year);
-    if (data.finance_dashboard && !data.finance_dashboard.full_access) {
+  if (needsFinanceDashboard) {
+    // Financeiro (0047): agregado da RPC para quem não vê
+    // lançamento. A RLS já não entrega linha individual sem
+    // finance.view; aqui a coleção ainda é zerada quando o agregado
+    // declara acesso parcial, para nenhuma ferramenta tocar
+    // lançamento por engano. Erro da RPC nunca vira zero (OR3).
+    const year = new Date().getFullYear();
+    const { data: dashboardRow, error: dashboardError } = await supabase
+      .rpc('finance_dashboard', { p_year: year });
+    if (!dashboardError) {
+      data.finance_dashboard =
+        normalizeFinanceDashboard(dashboardRow, year);
+      data.finance_dashboard_error = data.finance_dashboard
+        ? null
+        : 'Resumo financeiro indisponível agora.';
+      if (data.finance_dashboard && !data.finance_dashboard.full_access) {
+        data.financial_transactions = [];
+        data.finance_goals = [];
+        data.finance_goal_history = [];
+      }
+    } else {
+      console.warn(`[cali] finance_dashboard: ${dashboardError.message}`);
+      data.finance_dashboard = null;
+      data.finance_dashboard_error =
+        'Resumo financeiro indisponível agora.';
       data.financial_transactions = [];
       data.finance_goals = [];
       data.finance_goal_history = [];
     }
-  } else {
-    console.warn(`[cali] finance_dashboard: ${dashboardError.message}`);
   }
   data.tasks = data.tasks.map((t) => ({
     ...t,
@@ -581,8 +772,9 @@ export async function loadCaliToolDataWithMeta(
 
 export async function loadCaliToolData(
   supabase: SupabaseClient,
+  scope: CaliToolDataScope,
 ): Promise<HubData> {
-  return (await loadCaliToolDataWithMeta(supabase)).data;
+  return (await loadCaliToolDataWithMeta(supabase, scope)).data;
 }
 
 // ---------------------------------------------------------------------------
@@ -641,33 +833,12 @@ function truncationNote(
     parts.push(`Mostrando ${shown} de ${total} neste recorte.`);
   }
   if (tableTruncated) {
-    parts.push('Leitura limitada aos primeiros 500 registros visíveis: '
-      + 'pode haver mais registro fora desta contagem.');
+    parts.push('Leitura parcial no teto de segurança de 5000 '
+      + 'registros visíveis: pode haver mais registro fora desta '
+      + 'contagem, que não é o total.');
   }
   return parts.length ? `\n\n_${parts.join(' ')}_` : '';
 }
-
-const TOOL_TABLES_BY_TOOL: Record<string, string[]> = {
-  tarefas: ['tasks'],
-  projetos: ['projects', 'tasks'],
-  estoque: ['inventory_items'],
-  financeiro: ['financial_transactions'],
-  patrocinios: ['sponsors', 'sponsorship_contributions',
-    'sponsorship_financial_amounts', 'financial_transactions'],
-  compras: ['purchase_requests'],
-  documentos: ['documents'],
-  competicoes: [
-    'competitions', 'competition_entries', 'competition_results',
-    'competition_awards', 'competition_checklists',
-    'competition_participants',
-  ],
-  calendario: ['events'],
-  comunicados: ['announcements'],
-  membros_diretorio: ['profiles'],
-  mapa: ['entity_relationships', 'tasks'],
-  ideias: ['ideas'],
-  conhecimento: [],
-};
 
 function serverToolEstoque(
   data: HubData, question: string, tableTruncated: boolean,
@@ -941,9 +1112,13 @@ export async function buildCaliChatContext(input: {
         + 'ai.use_internal_tools. Responda sem registros internos e declare isso.');
     } else {
       internalContextIncluded = true;
+      const toolNames = detectReadTools(request.question, specialtyUsed);
       const member = await loadCaliMember(supabase, userId);
-      const actor = await buildCaliActor(supabase, member, input.hasPermission);
-      const loaded = await loadCaliToolDataWithMeta(supabase);
+      const actor = await buildCaliActor(
+        supabase, member, input.hasPermission, toolNames);
+      const loaded = await loadCaliToolDataWithMeta(supabase, {
+        toolNames, refs, actor,
+      });
       const data = loaded.data;
       truncatedTables = loaded.truncatedTables;
       const authorized = authorizedContext(data, actor, refs);
@@ -993,11 +1168,11 @@ export async function buildCaliChatContext(input: {
       // Memórias aprovadas visíveis (RLS + regra de escopo de lib/cali.ts).
       const { data: memoryRows } = await supabase
         .from('ai_memories')
-        .select('*')
+        .select('id, scope, scope_id, content, status, owner_id, valid_until, created_at')
         .eq('status', 'aprovada')
         .limit(200);
       const memories = visibleMemories(
-        (memoryRows ?? []) as AiMemory[], actor, authorized);
+        (memoryRows ?? []) as unknown as AiMemory[], actor, authorized);
       memoriesUsed = memories.length;
       if (memories.length) {
         blocks.push(dataBlock(marker, 'memorias_aprovadas',
@@ -1006,7 +1181,6 @@ export async function buildCaliChatContext(input: {
       }
 
       // Ferramentas internas executadas no servidor sobre dados com RLS.
-      const toolNames = detectReadTools(request.question, specialtyUsed);
       const results = runServerReadTools({
         data, actor, toolNames, question: request.question,
         refs: authorized, truncatedTables,
@@ -1152,8 +1326,11 @@ export async function buildCaliLocalAnswer(input: {
       + 'aprovada foi consultado nesta resposta.');
   } else {
     const member = await loadCaliMember(supabase, userId);
-    const actor = await buildCaliActor(supabase, member, input.hasPermission);
-    const loaded = await loadCaliToolDataWithMeta(supabase);
+    const actor = await buildCaliActor(
+      supabase, member, input.hasPermission, toolNames);
+    const loaded = await loadCaliToolDataWithMeta(supabase, {
+      toolNames, refs: request.contextRefs ?? [], actor,
+    });
     const authorized = authorizedContext(
       loaded.data, actor, request.contextRefs ?? []);
     const results = runServerReadTools({
@@ -1169,11 +1346,11 @@ export async function buildCaliLocalAnswer(input: {
 
     const { data: memoryRows } = await supabase
       .from('ai_memories')
-      .select('*')
+      .select('id, scope, scope_id, content, status, owner_id, valid_until, created_at')
       .eq('status', 'aprovada')
       .limit(200);
     const memories = visibleMemories(
-      (memoryRows ?? []) as AiMemory[], actor, authorized);
+      (memoryRows ?? []) as unknown as AiMemory[], actor, authorized);
     memoriesUsed = memories.length;
     if (memories.length) {
       const listed = memories.slice(0, 10);

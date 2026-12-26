@@ -25,8 +25,12 @@ import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
-  answerLocal, caliActor, contextualSuggestions, detectWriteIntent,
+  answerLocal, caliActor, checkRateLimit, contextualSuggestions,
+  detectWriteIntent,
 } from '@/lib/cali';
+import {
+  caliQuestionError, requestCaliAnswer,
+} from '@/lib/cali-client';
 import { screenContext } from '@/lib/contexto-tela';
 import {
   MASCOT_MAX_TIPS, applyTipDismissals, briefingFromTips,
@@ -80,7 +84,6 @@ export function AssistenteLauncher() {
   const aba = searchParams.get('aba');
   const { prefs, prefsLoaded, updatePrefs } = useMascotePrefs(currentUser?.id);
   const { dismissals, saveDismissal } = useTipDismissals(currentUser?.id);
-  const { status, refresh: refreshStatus } = useCaliStatus();
   const [open, setOpen] = useState(false);
   const [panelMode, setPanelMode] = useState<AssistenteModo>('dicas');
   const [question, setQuestion] = useState('');
@@ -88,6 +91,11 @@ export function AssistenteLauncher() {
   const [busy, setBusy] = useState(false);
   const [mascot, setMascot] = useState<MascotState>('idle');
   const [tick, setTick] = useState(0);
+  const rateRef = useRef<number[]>([]);
+  // Status sob demanda (OR4): só com o painel aberto no modo
+  // Perguntar; fechado, nenhuma tela chama /api/cali/status.
+  const { status, refresh: refreshStatus } = useCaliStatus(
+    open && panelMode === 'perguntar');
   const rootRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -245,6 +253,28 @@ export function AssistenteLauncher() {
   const ask = useCallback(async (raw?: string) => {
     const text = (raw ?? question).trim();
     if (!text || busy) return;
+    // Mesma validação da conversa completa (pipeline único): tamanho
+    // e ritmo no cliente; limite diário e orçamento são só do
+    // servidor, sem contagem própria bloqueando antes.
+    const questionError = caliQuestionError(text);
+    if (questionError) {
+      setAnswer({
+        markdown: questionError, cards: [], citations: [],
+        origin: 'Pergunta não enviada', deniedTools: [],
+      });
+      setMascot('warning');
+      return;
+    }
+    const rate = checkRateLimit(rateRef.current);
+    if (!rate.ok) {
+      setAnswer({
+        markdown: rate.message ?? 'Aguarde um instante.',
+        cards: [], citations: [],
+        origin: 'Pergunta não enviada', deniedTools: [],
+      });
+      setMascot('warning');
+      return;
+    }
     // Escrita não executa no painel: prévia exata e confirmação vivem
     // na conversa completa. O painel declara e leva a pergunta pronta,
     // sem enviar.
@@ -262,6 +292,7 @@ export function AssistenteLauncher() {
       setMascot('warning');
       return;
     }
+    rateRef.current.push(Date.now());
     setBusy(true);
     setMascot('thinking');
     const local = answerLocal(data, actor, text, 'automatico', [
@@ -275,93 +306,35 @@ export function AssistenteLauncher() {
       deniedTools: local.deniedTools,
     };
     try {
-      if (status?.mode === 'provedor' && mode === 'supabase') {
-        // Provedor em streaming, pergunta avulsa: sem conversationId,
-        // nada entra no histórico. O servidor monta system, memórias e
-        // ferramentas com a RLS de quem pergunta; o cliente envia só a
-        // pergunta e a referência tipada.
-        const res = await fetch('/api/cali/chat', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            question: text,
-            specialty: 'automatico',
-            contextRefs: [{ kind: 'geral', label: 'Geral' }],
-          }),
-        });
-        if (!res.ok || !res.body) {
-          const json = await res.json().catch(() => ({})) as { error?: string };
-          throw new Error(json.error ?? `HTTP ${res.status}`);
-        }
-        const serverCitations = res.headers.get('x-cali-citations');
-        let citations = local.citations;
-        let sourcesOk = false;
-        if (serverCitations) {
-          try {
-            const parsed = JSON.parse(
-              decodeURIComponent(serverCitations)) as AiCitation[];
-            if (Array.isArray(parsed)) {
-              citations = parsed;
-              sourcesOk = true;
-            }
-          } catch { /* mantém as locais e declara abaixo */ }
-        }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let streamed = '';
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          streamed += decoder.decode(value, { stream: true });
-          setAnswer({
-            markdown: streamed,
-            cards: local.cards,
-            citations,
-            origin: `Provedor: ${res.headers.get('x-cali-provider') ?? status.provider} · ${res.headers.get('x-cali-model') ?? status.model} · pergunta avulsa, fora do histórico`,
-            deniedTools: local.deniedTools,
-          });
-        }
-        if (streamed.trim()) {
-          result = {
-            markdown: streamed + (sourcesOk
-              ? ''
-              : '\n\n> Fontes do servidor não vieram; citações abaixo são das ferramentas locais.'),
-            cards: local.cards,
-            citations,
-            origin: `Provedor: ${res.headers.get('x-cali-provider') ?? status.provider} · ${res.headers.get('x-cali-model') ?? status.model} · pergunta avulsa, fora do histórico`,
-            deniedTools: local.deniedTools,
-          };
-        }
-      } else if (mode === 'supabase') {
-        // Modo local no servidor: ferramentas com RLS, memórias
-        // aprovadas citadas e uso/auditoria gravados pelo servidor.
-        const res = await fetch('/api/cali/chat', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'local',
-            question: text,
-            specialty: 'automatico',
-            contextRefs: [{ kind: 'geral', label: 'Geral' }],
-          }),
-        });
-        const json = await res.json().catch(() => ({})) as {
-          markdown?: string; citations?: AiCitation[]; cards?: AiCard[];
-          toolsUsed?: string[]; deniedTools?: string[];
-          usageRecorded?: boolean; error?: string;
-        };
-        if (res.ok && json.markdown) {
-          result = {
-            markdown: json.markdown + (json.usageRecorded === false
-              ? '\n\n> Uso desta consulta não foi gravado: registro no servidor não configurado.'
-              : ''),
-            cards: json.cards ?? [],
-            citations: json.citations ?? [],
-            origin: `Local · custo zero · ${(json.toolsUsed ?? []).join(', ') || 'sem ferramentas'}`,
-            deniedTools: json.deniedTools ?? [],
-          };
-        }
-      }
+      // Status sob demanda: painel fechado não busca status em toda
+      // tela; ao perguntar sem status carregado, lê o real agora.
+      const currentStatus = status ?? await refreshStatus();
+      const useProvider = currentStatus?.mode === 'provedor'
+        && mode === 'supabase';
+      const answer = await requestCaliAnswer({
+        mode,
+        useProvider,
+        question: text,
+        specialty: 'automatico',
+        contextRefs: [{ kind: 'geral', label: 'Geral' }],
+        onDelta: (streamed) => setAnswer({
+          markdown: streamed,
+          cards: local.cards,
+          citations: local.citations,
+          origin: `Provedor: ${currentStatus?.provider} · ${currentStatus?.model} · pergunta avulsa, fora do histórico`,
+          deniedTools: local.deniedTools,
+        }),
+        local,
+      });
+      result = {
+        markdown: answer.answerText,
+        cards: answer.cards,
+        citations: answer.citations,
+        origin: answer.answerMode === 'provedor'
+          ? `Provedor: ${answer.providerName ?? currentStatus?.provider} · ${answer.modelName ?? currentStatus?.model} · pergunta avulsa, fora do histórico`
+          : `Local · custo zero · ${answer.toolsUsed.join(', ') || 'sem ferramentas'}`,
+        deniedTools: answer.deniedTools,
+      };
       // Demo sem sessão: resposta local do cliente, declarada no selo.
     } catch (err) {
       result = {
@@ -377,7 +350,7 @@ export function AssistenteLauncher() {
     setMascot((m) => (m === 'warning' || result.deniedTools.length
       ? 'warning' : 'success'));
     setTimeout(() => setMascot('idle'), 2200);
-    refreshStatus();
+    void refreshStatus();
   }, [question, busy, currentUser, data, actor, status, mode, refreshStatus]);
 
   // Ctrl+K: ação explícita abre o painel no modo pedido. Modo ocultado
@@ -842,6 +815,7 @@ export function AssistenteLauncher() {
             alt=""
             width={96}
             height={178}
+            sizes="24px"
             className="h-11 w-auto object-contain"
           />
           {badge > 0 && (

@@ -187,6 +187,90 @@ export function computeFinanceDashboard(input: {
     },
     subsystem_spending: subsystemSpending,
     subsystem_spending_total: spendingTotal,
+    // Mesmos campos da RPC desde a 0049: anos e totais do detalhe
+    // saem do agregado, para nenhuma tela somar subconjunto.
+    years: [...new Set(input.transactions
+      .map((t) => Number((transactionDate(t) ?? '').slice(0, 4)))
+      .filter((value) => Number.isFinite(value) && value > 2000))]
+      .sort((a, b) => b - a),
+    totals: (() => {
+      const previstos = input.transactions
+        .filter((t) => t.status === 'previsto');
+      const sum = (
+        rows: readonly FinancialTransaction[], type: string,
+      ) => rows.filter((t) => t.type === type)
+        .reduce((acc, t) => acc + t.amount, 0);
+      const previstosReceitas = sum(previstos, 'receita');
+      const previstosDespesas = sum(previstos, 'despesa');
+      return {
+        receitas_realizadas: sum(realized, 'receita'),
+        despesas_realizadas: sum(realized, 'despesa'),
+        previstos_count: previstos.length,
+        previstos_receitas: previstosReceitas,
+        previstos_despesas: previstosDespesas,
+        previstos_net: previstosReceitas - previstosDespesas,
+        lancamentos_count: input.transactions.length,
+      };
+    })(),
+  };
+}
+
+/** Anos do seletor do Financeiro: do agregado, com o ano corrente e
+ *  o selecionado sempre presentes. Quem só tem agregado não depende
+ *  de enxergar lançamento para trocar de ano (OR3). */
+export function financeYears(
+  dashboard: FinanceDashboard | null | undefined,
+  currentYear: number, selectedYear?: number,
+): number[] {
+  const years = [...new Set([
+    currentYear,
+    ...(selectedYear ? [selectedYear] : []),
+    ...(dashboard?.years ?? []),
+  ])].filter((value) => Number.isFinite(value) && value > 2000)
+    .sort((a, b) => b - a);
+  return years;
+}
+
+/**
+ * Fonte financeira única (OR3). Decide de onde vêm os números:
+ * - agregado presente: é ele, para todo mundo, inclusive quem tem
+ *   acesso completo (detalhe individual continua na lista);
+ * - agregado ausente com erro declarado: indisponível, nunca zero
+ *   calculado de coleção vazia por restrição ou falha da RPC;
+ * - agregado ausente sem erro: só o demo, onde o cálculo roda sobre
+ *   o seed fictício inteiro em memória.
+ */
+export function resolveFinanceDashboard(input: {
+  dashboard?: FinanceDashboard | null;
+  dashboardError?: string | null;
+  demoTransactions?: readonly FinancialTransaction[];
+  subsystems: readonly Subsystem[];
+  goals: readonly FinanceGoal[];
+  fullAccess: boolean;
+  year?: number;
+}): { dashboard: FinanceDashboard | null; unavailable: string | null } {
+  if (input.dashboard) {
+    return { dashboard: input.dashboard, unavailable: null };
+  }
+  if (input.dashboardError) {
+    return { dashboard: null, unavailable: input.dashboardError };
+  }
+  if (input.demoTransactions) {
+    return {
+      dashboard: computeFinanceDashboard({
+        transactions: input.demoTransactions,
+        subsystems: input.subsystems,
+        goals: input.goals,
+        fullAccess: input.fullAccess,
+        year: input.year,
+      }),
+      unavailable: null,
+    };
+  }
+  return {
+    dashboard: null,
+    unavailable: 'Resumo financeiro indisponível agora. '
+      + 'Nenhum valor foi estimado.',
   };
 }
 
@@ -248,5 +332,25 @@ export function normalizeFinanceDashboard(
       };
     }),
     subsystem_spending_total: num(row.subsystem_spending_total),
+    // 0049: ausente em RPC antiga fica ausente, para a tela declarar
+    // a falta em vez de somar a coleção em memória.
+    years: Array.isArray(row.years)
+      ? [...new Set(row.years.map(num)
+        .filter((value) => value > 2000))].sort((a, b) => b - a)
+      : undefined,
+    totals: row.totals && typeof row.totals === 'object'
+      ? (() => {
+        const totals = row.totals as Record<string, unknown>;
+        return {
+          receitas_realizadas: num(totals.receitas_realizadas),
+          despesas_realizadas: num(totals.despesas_realizadas),
+          previstos_count: num(totals.previstos_count),
+          previstos_receitas: num(totals.previstos_receitas),
+          previstos_despesas: num(totals.previstos_despesas),
+          previstos_net: num(totals.previstos_net),
+          lancamentos_count: num(totals.lancamentos_count),
+        };
+      })()
+      : undefined,
   };
 }

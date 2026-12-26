@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { sanitizeExternalQuery } from '@/lib/cali';
+import { CALI_LIMITS, sanitizeExternalQuery } from '@/lib/cali';
 import { guardCaliRoute, readJsonBody } from '@/lib/cali-api-guard';
 import { parseCaliChatRequest } from '@/lib/cali-contract';
 import {
   buildCaliChatContext, buildCaliLocalAnswer,
-  caliUsageRecordingConfigured, checkCaliLimits, loadCaliSettings,
-  recordCaliAudit, recordCaliUsage,
+  caliUsageRecordingConfigured, estimateReservedCostUsd,
+  loadCaliSettings, recordCaliAudit, recordCaliUsage,
+  reserveCaliProviderUsage, resolveCaliProviderReservation,
 } from '@/lib/cali-context-server';
 import {
   externalSearch, externalSearchConfig, fallbackConfigs, providerConfig,
@@ -99,18 +100,37 @@ export async function POST(request: Request) {
   }
 
   const settings = await loadCaliSettings(guard.supabase);
-  const limits = await checkCaliLimits({
-    supabase: guard.supabase, userId: guard.userId, settings,
+  // Reserva atômica ANTES de qualquer gasto externo (pesquisa
+  // embutida e provedor): orçamento global e limite diário são
+  // conferidos e reservados no banco numa transação só (0050). O
+  // custo reservado é o teto estimável desta chamada: contexto no
+  // limite do contrato mais pergunta e anexo, saída no teto
+  // configurado, aos preços configurados. Sem preço e com
+  // orçamento, bloqueia; modo local segue disponível.
+  const reservation = await reserveCaliProviderUsage({
+    supabase: guard.supabase, userId: guard.userId, route: 'chat',
     countDaily: true,
+    reservedCostUsd: estimateReservedCostUsd({
+      inputChars: CALI_LIMITS.maxContextCharsToProvider
+        + input.question.length + (input.attachmentText?.length ?? 0),
+      maxOutputTokens: cfg.maxOutputTokens,
+      inputPricePerMillion: cfg.inputPricePerMillion,
+      outputPricePerMillion: cfg.outputPricePerMillion,
+    }),
   });
-  if (!limits.ok) {
+  if (!reservation.ok) {
     await recordCaliAudit(guard.supabase, guard.userId,
       'limite_excedido', 'provedor',
       'Provedor bloqueado por limite diário ou orçamento; modo local '
       + 'segue disponível.');
     return NextResponse.json(
-      { error: limits.error, mode: 'local' }, { status: limits.status });
+      { error: reservation.error, mode: 'local' },
+      { status: reservation.status });
   }
+  const releaseReservation = () => resolveCaliProviderReservation({
+    userId: guard.userId, reservationId: reservation.reservationId,
+    outcome: 'liberada',
+  });
 
   // Pesquisa externa embutida: permissão + ai_settings + config do
   // servidor, tudo conferido aqui (o cliente só pede o booleano).
@@ -119,16 +139,19 @@ export async function POST(request: Request) {
   if (input.externalSearch) {
     if (!guard.supabase
       || !(await guard.hasPermission('ai.use_external_search'))) {
+      await releaseReservation();
       return NextResponse.json({
         error: 'Sem ai.use_external_search para pesquisa externa.',
       }, { status: 403 });
     }
     if (!settings.external_search_enabled) {
+      await releaseReservation();
       return NextResponse.json({
         error: 'Pesquisa externa desligada nas configurações.',
       }, { status: 403 });
     }
     if (!externalSearchConfig()) {
+      await releaseReservation();
       return NextResponse.json({
         error: 'Pesquisa externa indisponível: sem provedor de busca.',
       }, { status: 409 });
@@ -151,6 +174,7 @@ export async function POST(request: Request) {
     externalResults,
   });
   if ('error' in context) {
+    await releaseReservation();
     return NextResponse.json(
       { error: context.error }, { status: context.status });
   }
@@ -192,6 +216,7 @@ export async function POST(request: Request) {
   }
 
   if (!chosen || !iterator) {
+    await releaseReservation();
     await recordCaliAudit(guard.supabase, guard.userId,
       'consulta_provedor_falhou', context.toolsUsed.join(',') || 'nenhuma',
       `Especialidade ${context.specialtyUsed}; nenhum provedor autorizado `
@@ -253,6 +278,11 @@ export async function POST(request: Request) {
           + `${context.internalContextIncluded
             ? '' : '; sem contexto interno'}`
           + `; memórias aprovadas: ${context.memoriesUsed}`,
+      });
+      await resolveCaliProviderReservation({
+        userId: guard.userId,
+        reservationId: reservation.reservationId,
+        outcome: 'concluida',
       });
       if (context.deniedTools.length) {
         await recordCaliAudit(guard.supabase, guard.userId,

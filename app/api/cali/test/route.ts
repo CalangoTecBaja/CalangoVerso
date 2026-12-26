@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { guardCaliRoute, readJsonBody } from '@/lib/cali-api-guard';
 import { parseCaliTestRequest } from '@/lib/cali-contract';
 import {
-  checkCaliLimits, loadCaliSettings, recordCaliAudit, recordCaliUsage,
+  estimateReservedCostUsd, recordCaliAudit, recordCaliUsage,
+  reserveCaliProviderUsage, resolveCaliProviderReservation,
 } from '@/lib/cali-context-server';
 import { providerConfig, testProviderConnection } from '@/lib/cali-server';
 
@@ -30,16 +31,27 @@ export async function POST(request: Request) {
     }
   }
 
-  if (guard.supabase && guard.userId) {
-    const settings = await loadCaliSettings(guard.supabase);
-    const limits = await checkCaliLimits({
-      supabase: guard.supabase, userId: guard.userId, settings,
+  // Reserva atômica antes do gasto, sem contar no limite diário
+  // (teste é da administração), mas dentro do orçamento global.
+  // Sem provedor configurado não há gasto nem reserva: o teste
+  // declara o modo local.
+  const cfgBefore = providerConfig();
+  const reservation = cfgBefore
+    ? await reserveCaliProviderUsage({
+      supabase: guard.supabase, userId: guard.userId, route: 'test',
       countDaily: false,
-    });
-    if (!limits.ok) {
-      return NextResponse.json(
-        { error: limits.error, mode: 'local' }, { status: limits.status });
-    }
+      reservedCostUsd: estimateReservedCostUsd({
+        inputChars: 64,
+        maxOutputTokens: cfgBefore.maxOutputTokens,
+        inputPricePerMillion: cfgBefore.inputPricePerMillion,
+        outputPricePerMillion: cfgBefore.outputPricePerMillion,
+      }),
+    })
+    : { ok: true as const, reservationId: null };
+  if (!reservation.ok) {
+    return NextResponse.json(
+      { error: reservation.error, mode: 'local' },
+      { status: reservation.status });
   }
 
   const result = await testProviderConnection();
@@ -56,7 +68,17 @@ export async function POST(request: Request) {
       tool: 'provedor',
       detail: 'Teste de conexão respondeu.',
     });
+    await resolveCaliProviderReservation({
+      userId: guard.userId,
+      reservationId: reservation.reservationId,
+      outcome: 'concluida',
+    });
   } else {
+    await resolveCaliProviderReservation({
+      userId: guard.userId,
+      reservationId: reservation.reservationId,
+      outcome: 'liberada',
+    });
     await recordCaliAudit(guard.supabase, guard.userId,
       'teste_conexao_falhou', 'provedor',
       result.mode === 'local'

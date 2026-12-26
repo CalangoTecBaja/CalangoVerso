@@ -593,6 +593,23 @@ export interface FinanceDashboard {
   };
   subsystem_spending: SubsystemSpending[];
   subsystem_spending_total: number;
+  /** Anos com lançamento, do agregado (0049): o seletor de ano do
+   *  Financeiro não depende de enxergar lançamento individual.
+   *  Ausente em resposta antiga da RPC, antes da 0049. */
+  years?: number[];
+  /** Totais do detalhe, do mesmo agregado (0049): Financeiro,
+   *  Início, Relatórios e CalangoGPT leem daqui, nunca somam a
+   *  coleção paginada em memória. Ausente antes da 0049. */
+  totals?: {
+    receitas_realizadas: number;
+    despesas_realizadas: number;
+    previstos_count: number;
+    previstos_receitas: number;
+    previstos_despesas: number;
+    /** Previsto líquido, fora do saldo. */
+    previstos_net: number;
+    lancamentos_count: number;
+  };
 }
 
 export interface Sponsor {
@@ -1108,9 +1125,14 @@ export interface HubData {
   financial_transactions: FinancialTransaction[];
   finance_goals: FinanceGoal[];
   finance_goal_history: FinanceGoalHistory[];
-  /** Agregados da RPC finance_dashboard (0047), quando o servidor
-   *  injeta para o CalangoGPT de quem não vê lançamento. */
+  /** Agregados da RPC finance_dashboard (0047, fonte única desde a
+   *  OR3): a carga inicial injeta para Financeiro, Início,
+   *  Relatórios e CalangoGPT local; o servidor injeta nas
+   *  ferramentas. Null com finance_dashboard_error preenchido é
+   *  indisponível declarado, nunca zero. Ausente só no demo, onde o
+   *  mesmo cálculo roda sobre o seed fictício. */
   finance_dashboard?: FinanceDashboard | null;
+  finance_dashboard_error?: string | null;
   sponsors: Sponsor[];
   sponsor_contacts: SponsorContact[];
   sponsorship_contributions: SponsorshipContribution[];
@@ -1161,4 +1183,5 @@ export interface HubData {
   ai_settings: AiSettings[];
 }
 
-export type Collection = Exclude<keyof HubData, 'finance_dashboard'>;
+export type Collection = Exclude<
+  keyof HubData, 'finance_dashboard' | 'finance_dashboard_error'>;

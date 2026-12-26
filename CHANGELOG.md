@@ -4,6 +4,54 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Operação Refinamento OR4)
+
+- CalangoGPT com contagem oficial única: migration 0050 cria
+  reservas de uso do provedor no banco. Limite diário e orçamento
+  mensal global da equipe são conferidos e reservados numa RPC
+  atômica antes de qualquer gasto, sem check-then-act estourável
+  por concorrência e sem expor registro de outra pessoa: o status
+  devolve só agregados. Cliente sem contagem própria, mensagem
+  local sem consumir cota do provedor e pipeline único de pergunta
+  entre conversa completa e painel Perguntar. Sem a 0050 ou sem
+  `SUPABASE_SERVICE_ROLE_KEY` no servidor, o provedor bloqueia
+  declarado e o modo local segue. Nenhum provedor pago habilitado.
+- Desempenho: recarga escopada por coleção após escrita no lugar da
+  carga completa, fases da carga inicial em paralelo respeitando
+  geração, dono da sessão e estado parcial ou erro por coleção,
+  servidor do CalangoGPT lendo só as tabelas das ferramentas
+  pedidas, status sob demanda no launcher, contexto memoizado,
+  colunas nomeadas nas consultas largas e mascote com `sizes` em
+  todos os usos.
+
+## 2026-12-26 (Operação Refinamento OR3)
+
+- Verdade dos números: fim do teto silencioso de 500 sem ordem.
+  Carga inicial, coleções preguiçosas, fluxo operacional, logs de
+  acesso sensível e ferramentas do CalangoGPT no servidor leem
+  paginado por range com ordem estável e contagem exata, até
+  esgotar ou bater no teto de segurança de 5000 com estado parcial
+  declarado na interface, com quantos estão em tela e quantos
+  existem. Erro de leitura por coleção é aviso distinto de vazio,
+  com nova tentativa; falha ao ler perfil ou cargos não vira
+  aguardando aprovação.
+- Fonte financeira única: agregado da RPC `finance_dashboard` na
+  carga inicial alimenta Financeiro, Início, Relatórios e
+  CalangoGPT local e do servidor. Migration 0049 aditiva amplia a
+  RPC com anos com lançamento e totais do detalhe somados no
+  servidor, mais índices da paginação. Anos do Financeiro vêm do
+  agregado, troca de ano não mostra dado anterior sob rótulo novo,
+  zero financeiro do CalangoGPT para quem só tem agregado acabou:
+  agregado real ou indisponível declarado, erro da RPC nunca vira
+  zero.
+- Exportação de membros por competição filtra pelos participantes
+  da etapa (`competition_participants`, 0045), com vazio declarado,
+  bloqueio se a lista de participantes falhar ou vier parcial e
+  auditoria com competição e quantidade. Quem não vai não entra,
+  nem com campo sensível.
+- Esquema declarado continua 0048 até a 0049 rodar em produção,
+  antes do deploy do código.
+
 ## 2026-12-26 (Operação Refinamento OR1 e OR2)
 
 - OR1: escalação na exportação de membros fechada, com permissão

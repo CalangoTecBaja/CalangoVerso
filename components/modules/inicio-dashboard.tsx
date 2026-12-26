@@ -522,19 +522,29 @@ export function DashboardModule() {
         if (!finance) return null;
         return (
           <WidgetShell id={id} href="/financeiro?aba=financeiro" hrefLabel="Abrir financeiro">
-            {!finance.hasRecords ? (
+            {finance.unavailable && !finance.hasRecords ? (
+              <EmptyLine>
+                Resumo financeiro indisponível agora. Nenhum valor
+                foi estimado.
+              </EmptyLine>
+            ) : !finance.hasRecords ? (
               <EmptyLine>Nenhum lançamento financeiro cadastrado.</EmptyLine>
             ) : (
               <>
                 <dl className="grid grid-cols-2 gap-2">
                   {[
                     ['Saldo realizado', fmtMoney(finance.saldoRealizado)],
-                    ['Receitas realizadas', fmtMoney(finance.receitasRealizadas)],
-                    ['Despesas realizadas', fmtMoney(finance.despesasRealizadas)],
+                    ...(finance.unavailable
+                      ? [['Receitas e despesas', 'indisponível'] as [string, string]]
+                      : [
+                        ['Receitas realizadas', fmtMoney(finance.receitasRealizadas)] as [string, string],
+                        ['Despesas realizadas', fmtMoney(finance.despesasRealizadas)] as [string, string],
+                      ]),
                     [
                       `Previstos (${finance.previstosCount})`,
-                      fmtMoney(finance.previstosNet),
-                    ],
+                      finance.unavailable
+                        ? 'indisponível' : fmtMoney(finance.previstosNet),
+                    ] as [string, string],
                   ].map(([label, value]) => (
                     <div key={label} className="density-indicator rounded-lg border border-neutral-200 px-3 dark:border-carbon-700">
                       <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
@@ -647,8 +657,9 @@ export function DashboardModule() {
         <Image
           src="/mascote-calangotec.png"
           alt="Mascote da CalangoTec"
-          width={714}
-          height={1321}
+          width={122}
+          height={226}
+          sizes="(min-width: 640px) 61px, 52px"
           className="h-24 w-auto shrink-0 object-contain sm:h-28"
           priority
         />

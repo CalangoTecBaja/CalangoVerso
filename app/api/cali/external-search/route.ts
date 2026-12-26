@@ -4,7 +4,8 @@ import {
 } from '@/lib/cali-api-guard';
 import { parseCaliExternalSearchRequest } from '@/lib/cali-contract';
 import {
-  checkCaliLimits, loadCaliSettings, recordCaliAudit, recordCaliUsage,
+  loadCaliSettings, recordCaliAudit, recordCaliUsage,
+  reserveCaliProviderUsage, resolveCaliProviderReservation,
 } from '@/lib/cali-context-server';
 import { externalSearch, externalSearchConfig } from '@/lib/cali-server';
 
@@ -43,18 +44,23 @@ export async function POST(request: Request) {
         error: 'Pesquisa externa desligada nas configurações.',
       }, { status: 403 });
     }
-    const limits = await checkCaliLimits({
-      supabase: guard.supabase, userId: guard.userId, settings,
-      countDaily: true,
-    });
-    if (!limits.ok) {
-      return NextResponse.json(
-        { error: limits.error, mode: 'local' }, { status: limits.status });
-    }
   }
   // Demo com segredo: sem banco não há ai_settings; a trava é a flag do
   // demo + segredo + CALI_EXTERNAL_SEARCH_ENABLED (ver cali-api-guard).
 
+  // Reserva atômica antes do gasto: busca externa não tem preço
+  // configurado, então com orçamento mensal o banco bloqueia
+  // (fail-closed declarado). Demo sem banco não reserva.
+  const reservation = await reserveCaliProviderUsage({
+    supabase: guard.supabase, userId: guard.userId,
+    route: 'external-search', countDaily: true,
+    reservedCostUsd: null,
+  });
+  if (!reservation.ok) {
+    return NextResponse.json(
+      { error: reservation.error, mode: 'local' },
+      { status: reservation.status });
+  }
   try {
     const results = await externalSearch(parsed.value.query);
     await recordCaliUsage(guard.supabase, guard.userId, {
@@ -69,9 +75,19 @@ export async function POST(request: Request) {
       detail: `Resultados externos: ${results.length} `
         + '(termo sanitizado, sem dado interno).',
     });
+    await resolveCaliProviderReservation({
+      userId: guard.userId,
+      reservationId: reservation.reservationId,
+      outcome: 'concluida',
+    });
     return NextResponse.json({ results },
       { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
   } catch (err) {
+    await resolveCaliProviderReservation({
+      userId: guard.userId,
+      reservationId: reservation.reservationId,
+      outcome: 'liberada',
+    });
     await recordCaliAudit(guard.supabase, guard.userId,
       'busca_externa_falhou', 'pesquisa_externa',
       'Falha no provedor de busca externa (detalhe no log do servidor).');

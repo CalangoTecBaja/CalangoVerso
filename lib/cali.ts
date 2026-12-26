@@ -25,7 +25,7 @@
 //    idempotência → auditoria → resultado real. Nunca cargo, privilégio,
 //    credencial, segurança ou pagamento.
 
-import { computeFinanceDashboard } from './financeiro';
+import { resolveFinanceDashboard } from './financeiro';
 import { fmtDate, fmtDateTime, fmtMoney } from './format';
 import {
   blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents,
@@ -517,15 +517,17 @@ const cite = (
   kind: AiCitation['kind'] = 'interno',
 ): AiCitation => ({ kind, label, href, detail });
 
-/** Teto de leitura por coleção (store e servidor leem no máximo 500
- *  linhas por tabela). Contagem que bate no teto é declarada truncada:
- *  pode haver registro fora da leitura, então o número não é total. */
-export const COLLECTION_READ_CAP = 500;
+/** Teto de segurança da leitura paginada (OR3): store e servidor
+ *  paginam até esgotar ou bater em 5000 linhas por coleção, com
+ *  estado parcial declarado. Contagem que bate no teto pode ter
+ *  registro fora da leitura, então o número não é total. */
+export const COLLECTION_READ_CAP = 5000;
 
 export function capNote(count: number, label: string): string {
   return count >= COLLECTION_READ_CAP
-    ? `\n\nContagem truncada: a leitura de ${label} para em `
-      + `${COLLECTION_READ_CAP} registros; pode haver mais fora dela.`
+    ? `\n\nLeitura parcial: ${label} parou no teto de segurança de `
+      + `${COLLECTION_READ_CAP} registros; pode haver mais fora dela `
+      + 'e esta contagem não é o total.'
     : '';
 }
 
@@ -691,12 +693,32 @@ function toolEstoque(data: HubData, q: string): ToolResult {
 
 function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
   const full = actor.has('finance.view');
-  const dashboard = data.finance_dashboard ?? computeFinanceDashboard({
-    transactions: data.financial_transactions,
+  // Fonte única (OR3): agregado da RPC ou indisponível declarado.
+  // Quem só tem agregado nunca recebe zero calculado de coleção
+  // vazia por restrição, e erro da RPC nunca vira zero. Cálculo
+  // local só no demo, com o seed fictício em memória.
+  const resolved = resolveFinanceDashboard({
+    dashboard: data.finance_dashboard,
+    dashboardError: data.finance_dashboard_error,
+    demoTransactions: !data.finance_dashboard
+      && !data.finance_dashboard_error
+      && (full || data.financial_transactions.length > 0)
+      ? data.financial_transactions : undefined,
     subsystems: data.subsystems,
     goals: data.finance_goals ?? [],
     fullAccess: full,
   });
+  const dashboard = resolved.dashboard;
+  if (!dashboard) {
+    return {
+      tool: 'financeiro',
+      markdown: '### Financeiro\n\nResumo financeiro indisponível '
+        + 'agora. Nenhum valor foi estimado e nenhum zero aqui é '
+        + 'fato: tente de novo em instantes ou abra a aba Financeiro.',
+      cards: [],
+      citations: [],
+    };
+  }
   const goalLine = dashboard.goal.amount === null
     ? `Meta do mês sem definição; captado ${fmtMoney(dashboard.goal.captured)}.`
     : `Meta do mês: ${fmtMoney(dashboard.goal.captured)} de `
@@ -742,13 +764,8 @@ function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
     };
   }
   const tx = data.financial_transactions;
-  const sum = (type: string, status: string) => tx
-    .filter((t) => t.type === type && t.status === status)
-    .reduce((acc, t) => acc + t.amount, 0);
-  const recReal = sum('receita', 'realizado');
-  const despReal = sum('despesa', 'realizado');
-  const recPrev = sum('receita', 'previsto');
-  const despPrev = sum('despesa', 'previsto');
+  // Totais do agregado (0049), não soma da coleção em memória.
+  const totals = dashboard.totals;
   const recent = [...tx].sort((a, b) =>
     b.created_at.localeCompare(a.created_at)).slice(0, 8);
   return {
@@ -756,12 +773,15 @@ function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
     markdown: aggregate + capNote(tx.length, 'lançamentos financeiros'),
     cards: [{
       kind: 'financeiro', title: 'Resumo financeiro', href: '/financeiro?aba=financeiro',
-      indicators: [
-        { label: 'Receitas realizadas', value: fmtMoney(recReal) },
-        { label: 'Despesas realizadas', value: fmtMoney(despReal) },
-        { label: 'Saldo realizado', value: fmtMoney(recReal - despReal) },
-        { label: 'Receitas previstas', value: fmtMoney(recPrev) },
-        { label: 'Despesas previstas', value: fmtMoney(despPrev) },
+      indicators: totals ? [
+        { label: 'Receitas realizadas', value: fmtMoney(totals.receitas_realizadas) },
+        { label: 'Despesas realizadas', value: fmtMoney(totals.despesas_realizadas) },
+        { label: 'Saldo realizado', value: fmtMoney(dashboard.balance) },
+        { label: 'Receitas previstas', value: fmtMoney(totals.previstos_receitas) },
+        { label: 'Despesas previstas', value: fmtMoney(totals.previstos_despesas) },
+      ] : [
+        { label: 'Saldo realizado', value: fmtMoney(dashboard.balance) },
+        { label: 'Receitas e despesas', value: 'indisponível neste ambiente' },
       ],
       lines: recent.map((t) => `${t.type === 'receita' ? '+' : '-'} ${fmtMoney(t.amount)}: ${t.description} (${t.status})`),
     }],
@@ -2090,22 +2110,10 @@ export function checkRateLimit(
     : { ok: true };
 }
 
-export function checkDailyLimit(
-  messagesToday: number, limit: number,
-): { ok: boolean; message?: string } {
-  return messagesToday >= limit
-    ? { ok: false, message: `Limite diário de ${limit} mensagens atingido.` }
-    : { ok: true };
-}
-
-export function checkBudget(
-  spentUsd: number, budgetUsd: number | null | undefined,
-): { ok: boolean; message?: string } {
-  if (budgetUsd == null) return { ok: true };
-  return spentUsd >= budgetUsd
-    ? { ok: false, message: 'Orçamento mensal atingido: provedor bloqueado. Modo local segue disponível.' }
-    : { ok: true };
-}
+// Limite diário e orçamento mensal não têm função de cliente: a
+// contagem oficial é a reserva atômica no servidor (migration
+// 0050). Contagem própria divergia do servidor e contava mensagem
+// local como cota do provedor.
 
 export function validateAttachment(
   name: string, text: string,
@@ -2352,12 +2360,24 @@ function draftSections(
       + capNote(data.purchase_requests.length, 'solicitações de compra');
   })());
   sections.push(gatedSection(actor, missing, 'Financeiro', 'dashboard.view', () => {
-    const dashboard = data.finance_dashboard ?? computeFinanceDashboard({
-      transactions: data.financial_transactions,
+    const resolved = resolveFinanceDashboard({
+      dashboard: data.finance_dashboard,
+      dashboardError: data.finance_dashboard_error,
+      demoTransactions: !data.finance_dashboard
+        && !data.finance_dashboard_error
+        && (actor.has('finance.view')
+          || data.financial_transactions.length > 0)
+        ? data.financial_transactions : undefined,
       subsystems: data.subsystems,
       goals: data.finance_goals ?? [],
       fullAccess: actor.has('finance.view'),
     });
+    const dashboard = resolved.dashboard;
+    if (!dashboard) {
+      missing.push('Resumo financeiro indisponível na geração.');
+      return '- Resumo financeiro indisponível agora. Nenhum valor '
+        + 'foi estimado.';
+    }
     const spending = dashboard.subsystem_spending.slice(0, 7)
       .map((row) => `${row.subsystem_name} ${fmtMoney(row.total)}`)
       .join('; ');

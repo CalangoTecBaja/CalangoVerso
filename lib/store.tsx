@@ -19,6 +19,11 @@ import {
 // import dinâmico, só no modo demonstração e só quando precisa nascer.
 import { birthdayFromBirthDate } from './birthdays';
 import { canApproveAiMemory } from './cali-guard';
+import {
+  fetchPagedRows, stableOrderColumns,
+  type CollectionLoadInfo, type CollectionLoadState,
+} from './collection-load';
+import { normalizeFinanceDashboard } from './financeiro';
 import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import {
   canTransitionPurchase, isMissing0030Rpc, MISSING_0030_MESSAGE,
@@ -214,6 +219,40 @@ function splitLoginEmail(row: unknown): {
     row: rest,
     loginEmail: typeof loginEmail === 'string' ? loginEmail : undefined,
   };
+}
+
+/** Leitura paginada de uma tabela ou view (OR3): páginas por range
+ *  com ordenação estável e contagem exata, até esgotar ou bater no
+ *  teto de segurança com estado parcial declarado. Substitui o teto
+ *  silencioso de 500 sem ordem. A RLS continua decidindo o que volta:
+ *  tabela restrita volta vazia ou com erro para quem não pode lê-la,
+ *  e o estado registrado distingue os dois casos. */
+async function fetchCollectionPaged(
+  supabase: SupabaseBrowserClient,
+  table: string,
+  columns = '*',
+): Promise<{
+  rows: Record<string, unknown>[];
+  info: CollectionLoadInfo;
+  error: { message: string } | null;
+}> {
+  const order = stableOrderColumns(table);
+  const result = await fetchPagedRows<Record<string, unknown>>(
+    async (from, to) => {
+      let query = supabase.from(table)
+        .select(columns, { count: 'exact' });
+      for (const column of order) {
+        query = query.order(column, { ascending: true });
+      }
+      const { data: rows, error, count } = await query.range(from, to);
+      return {
+        rows: (rows ?? null) as Record<string, unknown>[] | null,
+        count: count ?? null,
+        error,
+      };
+    },
+  );
+  return { rows: result.rows, info: result.info, error: result.error };
 }
 
 const EMPTY: HubData = {
@@ -493,11 +532,261 @@ export interface PendingRegistration {
   created_at: string;
 }
 
-/** Estado de leitura de uma coleção nesta sessão. Ausente no mapa =
- *  ainda não buscada (preguiçosa esperando o hub, ou carga inicial em
- *  andamento). 'erro' = a leitura falhou e a coleção pode estar vazia
- *  ou obsoleta por isso, nunca prova de "nenhum registro". */
-export type CollectionLoadState = 'carregada' | 'erro';
+// ---------------------------------------------------------------------------
+// Fases de leitura compartilhadas (OR4): carga inicial em paralelo e
+// recarga escopada usam os mesmos carregadores, com colunas nomeadas
+// onde a tabela é larga ou guarda vetor. Nenhuma fase aplica estado
+// sozinha: quem chama confere geração e dono antes de aplicar.
+// ---------------------------------------------------------------------------
+
+/** Escopo de recarga pontual após escrita (OR4): coleção do HubData
+ *  ou fase fora dele. refresh() completo continua existindo para o
+ *  botão manual; escrita pontual recarrega só o que ela tocou. */
+export type RefreshScope = Collection
+  | 'pending_registrations' | 'hierarchy' | 'scope_fence'
+  | 'role_change_requests' | 'finance_dashboard';
+
+/** Colunas nomeadas das tabelas largas do CalangoGPT: o vetor de
+ *  embedding nunca desce para o navegador e uso/auditoria/config
+ *  trazem só o que a interface lê. */
+const COLUMNS_BY_TABLE: Record<string, string> = {
+  ai_knowledge_chunks: 'id, source_type, source_id, title, section, '
+    + 'version, content, required_permission, subsystem_id, '
+    + 'created_at, updated_at',
+  ai_usage_records: 'id, actor_id, mode, provider, model, '
+    + 'input_tokens, output_tokens, estimated_cost_usd, usage_source, '
+    + 'created_at',
+  ai_audit_logs: 'id, actor_id, action, tool, detail, created_at',
+  ai_settings: 'id, external_search_enabled, daily_message_limit, '
+    + 'monthly_budget_usd, retention_days, created_at, updated_at',
+  ai_memories: 'id, scope, scope_id, content, status, origin, '
+    + 'owner_id, proposed_by, approved_by, valid_until, created_at, '
+    + 'updated_at',
+};
+
+function columnsForTable(table: string): string {
+  return COLUMNS_BY_TABLE[table] ?? '*';
+}
+
+type PagedRows = Awaited<ReturnType<typeof fetchCollectionPaged>>;
+
+async function fetchLinksPaged(
+  supabase: SupabaseBrowserClient,
+  table: string, columns: string, order: string[],
+): Promise<PagedRows> {
+  const result = await fetchPagedRows<Record<string, unknown>>(
+    async (from, to) => {
+      let query = supabase.from(table)
+        .select(columns, { count: 'exact' });
+      for (const column of order) {
+        query = query.order(column, { ascending: true });
+      }
+      const { data: rows, error, count } = await query.range(from, to);
+      return {
+        rows: (rows ?? null) as Record<string, unknown>[] | null,
+        count: count ?? null, error,
+      };
+    },
+  );
+  return { rows: result.rows, info: result.info, error: result.error };
+}
+
+/** Diretório institucional sem e-mail de login (view da 0048), com
+ *  fallback para profiles nas mesmas colunas nomeadas. */
+async function fetchDirectoryPaged(
+  supabase: SupabaseBrowserClient,
+): Promise<PagedRows> {
+  const fetchDirectory = (table: string) =>
+    fetchPagedRows<Record<string, unknown>>(async (from, to) => {
+      const { data: rows, error, count } = await supabase.from(table)
+        .select(DIRECTORY_COLUMNS, { count: 'exact' })
+        .order('full_name', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to);
+      return {
+        rows: (rows ?? null) as Record<string, unknown>[] | null,
+        count: count ?? null, error,
+      };
+    });
+  const directory = await fetchDirectory('member_directory');
+  const result = directory.error
+    ? await fetchDirectory('profiles')
+    : directory;
+  return { rows: result.rows, info: result.info, error: result.error };
+}
+
+interface HierarchyBundle {
+  hierarchy: HierarchyState;
+  nucleoRows: Record<string, unknown>[];
+  nucleoMemberRows: Record<string, unknown>[];
+  systemAdminIds: string[];
+}
+
+/** Hierarquia H1+H2: selo técnico, núcleos de Gestão e vínculos,
+ *  com colunas nomeadas. Sem as migrations, degrada declarando. */
+async function fetchHierarchyBundle(
+  supabase: SupabaseBrowserClient,
+): Promise<HierarchyBundle> {
+  const [adminResult, nucleoResult, nucleoMemberResult] =
+    await Promise.all([
+      fetchLinksPaged(supabase, 'system_admins',
+        'user_id, granted_by, approved_by, created_at', ['user_id']),
+      fetchLinksPaged(supabase, 'gestao_nucleos',
+        'id, slug, name, sort_order, is_active', ['id']),
+      fetchLinksPaged(supabase, 'nucleo_members',
+        'user_id, nucleo_id, is_primary, is_leader',
+        ['user_id', 'nucleo_id']),
+    ]);
+  const systemAdminIds = adminResult.rows
+    .map((row) => String(row.user_id ?? ''))
+    .filter(Boolean);
+  const missing = Boolean(
+    adminResult.error || nucleoResult.error || nucleoMemberResult.error);
+  return {
+    hierarchy: {
+      gestaoNucleos: nucleoResult.rows
+        .map(normalizeNucleoRow)
+        .sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99)
+          || a.name.localeCompare(b.name, 'pt-BR')),
+      nucleoMembers: nucleoMemberResult.rows
+        .map(normalizeNucleoMemberRow)
+        .filter((link) => link.user_id && link.nucleo_id),
+      systemAdminIds,
+      available: !missing,
+      notice: missing ? HIERARCHY_MIGRATION_NOTICE : null,
+    },
+    nucleoRows: nucleoResult.rows,
+    nucleoMemberRows: nucleoMemberResult.rows,
+    systemAdminIds,
+  };
+}
+
+/** Membros do diretório com cargos, subsistemas, selo, função e
+ *  núcleos resolvidos. E-mail de login só da própria pessoa, vindo
+ *  da sessão ou preservado do estado atual na recarga escopada. */
+function buildMembersFromRows(input: {
+  profiles: Record<string, unknown>[];
+  userRoles: Record<string, unknown>[];
+  subMembers: Record<string, unknown>[];
+  hierarchy: HierarchyState;
+  nucleoRows: Record<string, unknown>[];
+  uid: string;
+  authEmail: string;
+}): Member[] {
+  const rolesByUser = new Map<string, RoleSlug[]>();
+  for (const row of input.userRoles as unknown as
+    { user_id: string; roles: { slug: RoleSlug } | null }[]) {
+    if (!row.roles) continue;
+    rolesByUser.set(row.user_id,
+      [...(rolesByUser.get(row.user_id) ?? []), row.roles.slug]);
+  }
+  const subsByUser = new Map<string, string[]>();
+  const primaryByUser = new Map<string, string>();
+  for (const row of input.subMembers as
+    { user_id: string; subsystem_id: string; is_primary?: boolean }[]) {
+    subsByUser.set(row.user_id,
+      [...(subsByUser.get(row.user_id) ?? []), row.subsystem_id]);
+    if (row.is_primary) primaryByUser.set(row.user_id, row.subsystem_id);
+  }
+  const nucleoLinks = input.hierarchy.nucleoMembers;
+  return input.profiles.map((p) => {
+    const links = nucleoLinks.filter((link) => link.user_id === p.id);
+    return {
+      ...(p as unknown as Member),
+      email: p.id === input.uid ? input.authEmail : '',
+      phone: undefined,
+      roles: rolesByUser.get(p.id as string) ?? [],
+      subsystem_ids: subsByUser.get(p.id as string) ?? [],
+      primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
+        ?? primaryByUser.get(p.id as string),
+      is_pilot: Boolean(p.is_pilot),
+      is_system_admin: input.hierarchy.systemAdminIds.includes(
+        p.id as string),
+      isSystemAdmin: input.hierarchy.systemAdminIds.includes(
+        p.id as string),
+      nucleo_ids: links.map((link) => link.nucleo_id),
+      primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id,
+      nucleo_leader_ids: links.filter((link) => link.is_leader)
+        .map((link) => link.nucleo_id),
+      finance_leader: links.some((link) => link.is_leader
+        && input.nucleoRows.some((row) => row.id === link.nucleo_id
+          && row.slug === 'financeiro-compras-logistica')),
+    } as Member;
+  });
+}
+
+async function fetchScopeFenceState(
+  supabase: SupabaseBrowserClient,
+): Promise<ScopeFenceState> {
+  const [
+    { data: fenceRows, error: fenceError },
+    { data: warningRows, error: warningError },
+  ] = await Promise.all([
+    supabase.from('scope_fence_settings')
+      .select('id, mode, updated_by, updated_at').limit(1),
+    // Lista de recentes com sonda: 101 prova truncamento e o aviso
+    // declara, em vez de fingir que são todos (OR3).
+    supabase.from('scope_fence_warnings')
+      .select('id, actor_id, area, action, table_name, record_id, record_label, subsystem_id, nucleo_id, mode, created_at')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false }).limit(101),
+  ]);
+  const fenceSettings = normalizeScopeFenceSettings(
+    ((fenceRows ?? []) as Record<string, unknown>[])[0]);
+  if (fenceError || !fenceSettings.mode) {
+    return { ...EMPTY_SCOPE_FENCE, notice: SCOPE_FENCE_MISSING_NOTICE };
+  }
+  return {
+    mode: fenceSettings.mode,
+    available: true,
+    notice: warningError
+      ? 'Avisos de cerca são conferidos pela Capitania e pela Vice-capitania.'
+      : (warningRows ?? []).length > 100
+        ? 'Mostrando os 100 avisos de cerca mais recentes. Há avisos mais antigos fora desta lista.'
+        : null,
+    warnings: warningError
+      ? []
+      : ((warningRows ?? []) as Record<string, unknown>[])
+        .slice(0, 100)
+        .map(normalizeScopeFenceWarning)
+        .filter((warning) => warning.id),
+    updatedBy: fenceSettings.updatedBy,
+    updatedAt: fenceSettings.updatedAt,
+  };
+}
+
+async function fetchRoleChangeRequestsState(
+  supabase: SupabaseBrowserClient,
+): Promise<RoleChangeRequestsState> {
+  const { data: rows, error } = await supabase
+    .from('role_change_requests')
+    .select('id, member_id, requested_by, current_role_slugs, requested_role_slugs, requested_subsystem_ids, requested_primary_subsystem_id, requested_nucleo_id, justification, status, decided_by, decision_note, created_at, decided_at')
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(101);
+  if (error) {
+    return {
+      requests: [], available: false,
+      notice: ROLE_CHANGE_REQUESTS_MISSING_NOTICE,
+    };
+  }
+  return {
+    requests: (rows ?? []).slice(0, 100) as unknown as RoleChangeRequest[],
+    available: true,
+    notice: (rows ?? []).length > 100
+      ? 'Mostrando as 100 solicitações de cargo mais recentes. Há solicitações mais antigas fora desta lista.'
+      : null,
+  };
+}
+
+
+/** Estado de leitura de uma coleção nesta sessão (OR3, definido em
+ *  lib/collection-load.ts). Ausente no mapa = ainda não buscada
+ *  (preguiçosa esperando o hub, ou carga inicial em andamento).
+ *  'carregada' inclui vazio conferido; 'parcial' é teto de segurança
+ *  com registro fora da leitura, declarado na interface; 'erro' é
+ *  falha de leitura, nunca prova de "nenhum registro". */
+export type { CollectionLoadInfo, CollectionLoadState };
 
 export type SensitiveCategoryInput =
   'dados_pessoais' | 'saude' | 'emergencia';
@@ -651,6 +940,15 @@ interface HubContextValue {
   ) => Promise<{ emails: Set<string>; cpfs: Set<string> } | null>;
   toast: (message: string, kind?: 'ok' | 'erro') => void;
   refresh: () => Promise<void>;
+  /** Recarga escopada após escrita pontual (OR4): relê só as
+   *  coleções e fases pedidas, em paralelo, com a mesma geração,
+   *  dono e estado parcial ou erro da carga inicial. Coleção que
+   *  falha mantém as linhas atuais e declara erro, nunca vira
+   *  vazia. Devolve false se algo falhou. Demo: estado local já é
+   *  a fonte, devolve true sem rede. */
+  refreshCollections: (
+    scopes: readonly RefreshScope[],
+  ) => Promise<boolean>;
   /** Coleções preguiçosas já carregadas nesta sessão (Fase 10): a casca
    *  do hub só renderiza o módulo quando as dele estão aqui — coleção
    *  ainda não buscada nunca aparece como "nenhum registro". Demo: o
@@ -671,6 +969,10 @@ interface HubContextValue {
    *  o seed inteiro está em memória. Sensíveis de terceiro seguem fora:
    *  carga própria por alvo (loadMemberSensitive), sem sinal aqui. */
   collectionLoadState: Readonly<Partial<Record<Collection, CollectionLoadState>>>;
+  /** Contagem por coleção (OR3): linhas em memória e total visível,
+   *  para indicador e relatório declararem parcial com número em
+   *  vez de apresentar subconjunto como total. */
+  collectionLoadInfo: Readonly<Partial<Record<Collection, CollectionLoadInfo>>>;
 }
 
 const HubContext = createContext<HubContextValue | null>(null);
@@ -996,14 +1298,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
       (Object.keys(EMPTY) as Collection[]).map((c) => [c, 'carregada' as const]),
     )
     : {}));
+  const [collectionLoadInfo, setCollectionLoadInfo] = useState<
+    Readonly<Partial<Record<Collection, CollectionLoadInfo>>>
+  >({});
   const markCollectionState = useCallback((
     entries: Partial<Record<Collection, CollectionLoadState>>,
+    infos?: Partial<Record<Collection, CollectionLoadInfo>>,
   ) => {
     setCollectionLoadState((prev) => {
       const changed = (Object.entries(entries) as [Collection, CollectionLoadState][])
         .some(([collection, state]) => prev[collection] !== state);
       return changed ? { ...prev, ...entries } : prev;
     });
+    if (infos) {
+      setCollectionLoadInfo((prev) => ({ ...prev, ...infos }));
+    }
   }, []);
   const markLazyLoaded = useCallback((collections: readonly Collection[]) => {
     let changed = false;
@@ -1023,6 +1332,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     // Sinal de leitura é da sessão de quem leu: troca de conta ou saída
     // apaga, para o próximo login não herdar "carregada" de outro.
     setCollectionLoadState({});
+    setCollectionLoadInfo({});
   }, []);
   // Geração e dono da carga (OR1): loadGuard decide qual loadSupabase
   // pode aplicar resultado; sessionGuard vence qualquer leitura em voo
@@ -1120,7 +1430,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     // Geração e dono (OR1): esta carga só aplica resultado enquanto
     // for a mais recente e da mesma conta. Resposta vencida, inclusive
-    // depois de troca de conta, é descartada em cada checkpoint.
+    // depois de troca de conta, é descartada sem tocar estado.
     const token = loadGuardRef.current.begin(null);
     const stale = () => !loadGuardRef.current.isCurrent(token);
     setLoading(true);
@@ -1149,234 +1459,157 @@ export function HubProvider({ children }: { children: ReactNode }) {
       setCurrentUserId(uidAuth);
       userRef.current = uidAuth;
       lazyOwnerRef.current = uidAuth;
-      // Recarga (refresh/inventoryMove/aprovação) relê também as
-      // preguiçosas JÁ carregadas — nunca apaga nem deixa obsoleta uma
-      // coleção que a tela está mostrando. Na carga inicial o conjunto
-      // é vazio e só entra o essencial (dashboard/busca/badges/widget).
+      // Recarga completa relê também as preguiçosas JÁ carregadas,
+      // nunca apaga coleção que a tela está mostrando. Na carga
+      // inicial o conjunto é vazio e só entra o essencial.
       const lazyToRefetch = new Set(loadedLazyRef.current);
+      const initialCollections = (
+        Object.entries(TABLE_OF) as [Collection, string][]
+      ).filter(([collection]) =>
+        !LAZY_SENSITIVE_COLLECTIONS.includes(collection)
+        && (!isLazyCollection(collection)
+          || lazyToRefetch.has(collection)));
+
+      // Fases em paralelo (OR4): nenhuma fase depende do resultado
+      // de outra para BUSCAR; a montagem de membros e a aplicação
+      // de estado esperam todas e conferem geração e dono uma vez.
+      // Estado parcial e erro por coleção seguem os da OR3.
+      const [
+        pending, profilesResult, userRolesResult, subMembersResult,
+        hierarchyBundle, fenceState, roleRequestsState,
+        collectionResults, financeResult, sensitiveResults,
+      ] = await Promise.all([
+        fetchCollectionPaged(
+          supabase, 'pending_registrations',
+          'id, full_name, email, created_at'),
+        fetchDirectoryPaged(supabase),
+        fetchLinksPaged(
+          supabase, 'user_roles', 'user_id, roles(slug)', ['user_id']),
+        fetchLinksPaged(
+          supabase, 'subsystem_members',
+          'user_id, subsystem_id, is_primary',
+          ['user_id', 'subsystem_id']),
+        fetchHierarchyBundle(supabase),
+        fetchScopeFenceState(supabase),
+        fetchRoleChangeRequestsState(supabase),
+        Promise.all(initialCollections.map(
+          async ([collection, table]) => ({
+            collection,
+            result: await fetchCollectionPaged(
+              supabase, table, columnsForTable(table)),
+          }))),
+        (async () => {
+          const year = new Date().getFullYear();
+          const { data: dashboardRow, error: dashboardError } =
+            await supabase.rpc('finance_dashboard', { p_year: year });
+          return { year, dashboardRow, dashboardError };
+        })(),
+        Promise.all(
+          ([
+            ['dados_pessoais', 'member_personal_data'],
+            ['saude', 'member_health_data'],
+            ['emergencia', 'member_emergency_contacts'],
+          ] as [SensitiveCategoryInput, Collection][]).map(
+            async ([category, collection]) => ({
+              category, collection,
+              result: await rpcGetMemberSensitive(
+                supabase, uidAuth, category, null, 'consulta'),
+            }))),
+      ]);
+      if (stale()) return;
 
       const loadErrors: string[] = [];
-      const { data: pendingRows, error: pendingError } = await supabase
-        .from('pending_registrations')
-        .select('id, full_name, email, created_at')
-        .order('created_at');
-      if (stale()) return;
-      if (pendingError) {
-        // Não silencia: fila vazia por erro de leitura precisa aparecer.
-        loadErrors.push(`Fila de cadastros pendentes: ${pendingError.message}`);
+      if (pending.error) {
+        loadErrors.push(
+          `Fila de cadastros pendentes: ${pending.error.message}`);
+      } else if (pending.info.state === 'parcial') {
+        loadErrors.push(
+          `Fila de cadastros pendentes parcial: mostrando ${pending.info.loaded}`
+          + `${pending.info.total ? ` de ${pending.info.total}` : ''}.`);
       }
-      setPendingRegistrations((pendingRows ?? []) as PendingRegistration[]);
 
       const next: HubData = { ...EMPTY };
       const loadState: Partial<Record<Collection, CollectionLoadState>> = {};
-      // Membros: diretório institucional sem e-mail de login (view
-      // member_directory, 0048) + cargos + subsistemas. Sem a view
-      // neste ambiente, profiles com as mesmas colunas nomeadas.
-      const directory = await supabase
-        .from('member_directory').select(DIRECTORY_COLUMNS).order('full_name');
-      if (stale()) return;
-      const profilesResult = directory.error
-        ? await supabase.from('profiles')
-          .select(DIRECTORY_COLUMNS).order('full_name')
-        : directory;
-      if (stale()) return;
-      const profiles = profilesResult.data;
-      const profilesError = profilesResult.error;
-      const [
-        { data: userRoles, error: userRolesError },
-        { data: subMembers, error: subMembersError },
-      ] = await Promise.all([
-        supabase.from('user_roles').select('user_id, roles(slug)'),
-        supabase.from('subsystem_members').select('user_id, subsystem_id, is_primary'),
-      ]);
-      if (stale()) return;
-      const rolesByUser = new Map<string, RoleSlug[]>();
-      for (const row of (userRoles ?? []) as unknown as { user_id: string; roles: { slug: RoleSlug } | null }[]) {
-        if (!row.roles) continue;
-        rolesByUser.set(row.user_id, [...(rolesByUser.get(row.user_id) ?? []), row.roles.slug]);
-      }
-      const subsByUser = new Map<string, string[]>();
-      const primaryByUser = new Map<string, string>();
-      for (const row of (subMembers ?? []) as { user_id: string; subsystem_id: string; is_primary?: boolean }[]) {
-        subsByUser.set(row.user_id, [...(subsByUser.get(row.user_id) ?? []), row.subsystem_id]);
-        if (row.is_primary) primaryByUser.set(row.user_id, row.subsystem_id);
-      }
-      loadState.members = profilesError || userRolesError || subMembersError
-        ? 'erro' : 'carregada';
-      // Hierarquia H1+H2: selo técnico (system_admins), núcleos de
-      // Gestão (gestao_nucleos) e vínculos (nucleo_members). Sem as
-      // migrations novas a leitura falha e a interface declara a
-      // falta (hierarchyNotice), sem inventar selo, função ou núcleo.
-      const [
-        { data: adminRows, error: adminError },
-        { data: nucleoRows, error: nucleoError },
-        { data: nucleoMemberRows, error: nucleoMemberError },
-      ] = await Promise.all([
-        supabase.from('system_admins').select('*'),
-        supabase.from('gestao_nucleos').select('*'),
-        supabase.from('nucleo_members').select('*'),
-      ]);
-      const systemAdminIds = ((adminRows ?? []) as Record<string, unknown>[])
-        .map((row) => String(row.user_id ?? row.member_id ?? row.profile_id ?? ''))
-        .filter(Boolean);
-      if (stale()) return;
-      const hierarchyMissing = Boolean(adminError || nucleoError || nucleoMemberError);
-      applyHierarchy({
-        gestaoNucleos: ((nucleoRows ?? []) as Record<string, unknown>[])
-          .map(normalizeNucleoRow)
-          .sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99)
-            || a.name.localeCompare(b.name, 'pt-BR')),
-        nucleoMembers: ((nucleoMemberRows ?? []) as Record<string, unknown>[])
-          .map(normalizeNucleoMemberRow)
-          .filter((link) => link.user_id && link.nucleo_id),
-        systemAdminIds,
-        available: !hierarchyMissing,
-        notice: hierarchyMissing ? HIERARCHY_MIGRATION_NOTICE : null,
+      const loadInfo: Partial<Record<Collection, CollectionLoadInfo>> = {};
+      loadState.members = profilesResult.error || userRolesResult.error
+        || subMembersResult.error
+        ? 'erro'
+        : profilesResult.info.state === 'parcial'
+          || userRolesResult.info.state === 'parcial'
+          || subMembersResult.info.state === 'parcial'
+          ? 'parcial' : 'carregada';
+      loadInfo.members = {
+        state: loadState.members,
+        loaded: profilesResult.rows.length,
+        total: profilesResult.info.total,
+      };
+      applyHierarchy(hierarchyBundle.hierarchy);
+      applyScopeFence(fenceState);
+      applyRoleChangeRequests(roleRequestsState);
+      next.members = buildMembersFromRows({
+        profiles: profilesResult.rows,
+        userRoles: userRolesResult.rows,
+        subMembers: subMembersResult.rows,
+        hierarchy: hierarchyBundle.hierarchy,
+        nucleoRows: hierarchyBundle.nucleoRows,
+        uid: uidAuth,
+        authEmail,
       });
-      // Cerca de escopo H3: modo legível por pessoa autenticada e
-      // avisos só para Capitania e Vice-capitania (RLS do contrato).
-      // Sem as tabelas neste ambiente, degrada declarando a falta:
-      // nada de modo fingido nem lista vazia como se fosse conferida.
-      const [
-        { data: fenceRows, error: fenceError },
-        { data: warningRows, error: warningError },
-      ] = await Promise.all([
-        supabase.from('scope_fence_settings').select('*').limit(1),
-        supabase.from('scope_fence_warnings').select('*')
-          .order('created_at', { ascending: false }).limit(100),
-      ]);
-      if (stale()) return;
-      const fenceSettings = normalizeScopeFenceSettings(
-        ((fenceRows ?? []) as Record<string, unknown>[])[0]);
-      if (fenceError || !fenceSettings.mode) {
-        applyScopeFence({
-          ...EMPTY_SCOPE_FENCE,
-          notice: SCOPE_FENCE_MISSING_NOTICE,
-        });
-      } else {
-        applyScopeFence({
-          mode: fenceSettings.mode,
-          available: true,
-          notice: warningError
-            ? 'Avisos de cerca são conferidos pela Capitania e pela Vice-capitania.'
-            : null,
-          warnings: warningError
-            ? []
-            : ((warningRows ?? []) as Record<string, unknown>[])
-              .map(normalizeScopeFenceWarning)
-              .filter((warning) => warning.id),
-          updatedBy: fenceSettings.updatedBy,
-          updatedAt: fenceSettings.updatedAt,
-        });
-      }
-      // Solicitações de cargo (0037): RLS entrega só as próprias, as
-      // sobre si e, para administrador, todas. Sem a tabela, degrada
-      // declarando a falta, nunca lista vazia como conferida.
-      const { data: roleRequestRows, error: roleRequestError } = await supabase
-        .from('role_change_requests')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
-      if (stale()) return;
-      if (roleRequestError) {
-        applyRoleChangeRequests({
-          requests: [], available: false,
-          notice: ROLE_CHANGE_REQUESTS_MISSING_NOTICE,
-        });
-      } else {
-        applyRoleChangeRequests({
-          requests: (roleRequestRows ?? []) as RoleChangeRequest[],
-          available: true, notice: null,
-        });
-      }
-      const nucleoLinks = ((nucleoMemberRows ?? []) as Record<string, unknown>[])
-        .map(normalizeNucleoMemberRow)
-        .filter((link) => link.user_id && link.nucleo_id);
-      next.members = ((profiles ?? []) as unknown as Record<string, unknown>[]).map((p) => {
-        const links = nucleoLinks.filter((link) => link.user_id === p.id);
-        return {
-          ...(p as unknown as Member),
-          // Diretório sem e-mail de login (0048): só a própria pessoa
-          // carrega o dela, vindo da sessão. Terceiro fica vazio aqui;
-          // e-mail de login de terceiro só na leitura sensível auditada.
-          email: p.id === uidAuth ? authEmail : '',
-          phone: undefined,
-          roles: rolesByUser.get(p.id as string) ?? [],
-          subsystem_ids: subsByUser.get(p.id as string) ?? [],
-          primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
-            ?? primaryByUser.get(p.id as string),
-          // Função Piloto e selo técnico somados ao cargo, nunca cargo.
-          is_pilot: Boolean(p.is_pilot),
-          is_system_admin: systemAdminIds.includes(p.id as string),
-          isSystemAdmin: systemAdminIds.includes(p.id as string),
-          nucleo_ids: links.map((link) => link.nucleo_id),
-          primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id,
-          nucleo_leader_ids: links.filter((link) => link.is_leader)
-            .map((link) => link.nucleo_id),
-          // Financeiro completo (0047) só para a liderança deste
-          // núcleo, além de Capitania e Vice-capitania.
-          finance_leader: links.some((link) => link.is_leader
-            && ((nucleoRows ?? []) as Record<string, unknown>[])
-              .some((row) => row.id === link.nucleo_id
-                && row.slug === 'financeiro-compras-logistica')),
-        } as Member;
-      });
-      // Fila de aprovação é do comando (Capitania e Vice-capitania):
-      // sem members.approve ela nem fica em memória nesta sessão,
-      // mesmo se a leitura antiga ainda devolver as linhas.
+      // Fila de aprovação é do comando: sem members.approve ela nem
+      // fica em memória nesta sessão.
       const actor = next.members.find((m) => m.id === uidAuth) ?? null;
-      if (!can(actor, 'members.approve')) setPendingRegistrations([]);
+      setPendingRegistrations(can(actor, 'members.approve')
+        ? pending.rows as unknown as PendingRegistration[]
+        : []);
 
-      await Promise.all(
-        (Object.entries(TABLE_OF) as [Collection, string][])
-          // Sensíveis fora da carga inicial: ver
-          // LAZY_SENSITIVE_COLLECTIONS e loadMemberSensitive.
-          // Preguiçosas de módulo (Fase 10, lib/lazy-collections.ts)
-          // também: entram na abertura do hub+aba via ensureCollections;
-          // aqui só as já carregadas, para a recarga não as apagar.
-          .filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection)
-            && (!isLazyCollection(collection) || lazyToRefetch.has(collection)))
-          .map(async ([collection, table]) => {
-            const { data: rows, error } = await supabase.from(table).select('*').limit(500);
-            loadState[collection] = error ? 'erro' : 'carregada';
-            if (!error && rows) {
-              (next[collection] as unknown[]) = rows as unknown[];
-            }
-            // Erro de permissão (RLS) numa tabela restrita = coleção vazia na UI,
-            // não falha geral: ex.: financeiro para quem não tem finance.view.
-            // O sinal 'erro' fica registrado, mas quem consome só olha as
-            // coleções cuja permissão a pessoa tem (collectionLoadState).
-          }),
-      );
-      // Sensível inicial: SÓ a própria linha de cada categoria, pela
-      // RPC auditada (autocadastro e completude; consulta a si não
-      // grava log desde a 0048). Terceiro nunca entra aqui: é por
-      // alvo e categoria, fora do estado global. Erro é visível, não
-      // vazio silencioso (a pessoa acharia que o cadastro sumiu).
-      await Promise.all(
-        ([
-          ['dados_pessoais', 'member_personal_data'],
-          ['saude', 'member_health_data'],
-          ['emergencia', 'member_emergency_contacts'],
-        ] as [SensitiveCategoryInput, Collection][]).map(
-          async ([category, collection]) => {
-            const { data: row, error } = await rpcGetMemberSensitive(
-              supabase, uidAuth, category, null, 'consulta');
-            loadState[collection] = error ? 'erro' : 'carregada';
-            if (error) {
-              loadErrors.push(`Seus dados (${category}): ${error.message}`);
-            } else if (category === 'emergencia') {
-              (next[collection] as unknown[]) =
-                Array.isArray(row) ? row : [];
-            } else {
-              const { row: clean } = splitLoginEmail(row);
-              (next[collection] as unknown[]) = clean ? [clean] : [];
-            }
-          }),
-      );
-      if (stale()) return;
-      // Preguiçosa buscada ENQUANTO esta recarga corria (ensureCollections
-      // concorrente) não pode ser apagada pelo retrato mais antigo.
+      for (const { collection, result } of collectionResults) {
+        loadState[collection] = result.info.state;
+        loadInfo[collection] = result.info;
+        if (!result.error) {
+          (next[collection] as unknown[]) = result.rows as unknown[];
+        }
+        // Erro de permissão numa tabela restrita é coleção vazia na
+        // UI, não falha geral; o sinal 'erro' fica registrado e quem
+        // consome só olha as coleções cuja permissão a pessoa tem.
+      }
+      // Fonte financeira única (OR3): agregado da RPC na carga para
+      // Financeiro, Início, Relatórios e CalangoGPT lerem o mesmo
+      // número. Erro vira indisponível declarado, nunca zero.
+      if (financeResult.dashboardError) {
+        next.finance_dashboard = null;
+        next.finance_dashboard_error =
+          'Resumo financeiro indisponível agora. '
+          + 'Nenhum valor foi estimado.';
+      } else {
+        next.finance_dashboard = normalizeFinanceDashboard(
+          financeResult.dashboardRow, financeResult.year);
+        next.finance_dashboard_error = next.finance_dashboard
+          ? null
+          : 'Resumo financeiro indisponível agora. '
+            + 'Nenhum valor foi estimado.';
+      }
+      // Sensível inicial: só a própria linha de cada categoria, pela
+      // RPC auditada. Terceiro nunca entra aqui.
+      for (const { category, collection, result } of sensitiveResults) {
+        const { data: row, error } = result;
+        loadState[collection] = error ? 'erro' : 'carregada';
+        loadInfo[collection] = {
+          state: loadState[collection],
+          loaded: error ? 0 : 1,
+          total: error ? null : 1,
+        };
+        if (error) {
+          loadErrors.push(`Seus dados (${category}): ${error.message}`);
+        } else if (category === 'emergencia') {
+          (next[collection] as unknown[]) =
+            Array.isArray(row) ? row : [];
+        } else {
+          const { row: clean } = splitLoginEmail(row);
+          (next[collection] as unknown[]) = clean ? [clean] : [];
+        }
+      }
+      // Preguiçosa buscada enquanto esta recarga corria não pode ser
+      // apagada pelo retrato mais antigo.
       for (const collection of loadedLazyRef.current) {
         if (!lazyToRefetch.has(collection)) {
           (next[collection] as unknown[]) =
@@ -1386,23 +1619,27 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (stale()) return;
       dataRef.current = normalizeData(next);
       setData(dataRef.current);
-      markCollectionState(loadState);
+      markCollectionState(loadState, loadInfo);
       setLoadError(loadErrors.length ? loadErrors.join(' | ') : null);
     } catch (err) {
       if (!stale()) {
-        setLoadError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
+        setLoadError(err instanceof Error
+          ? err.message
+          : 'Falha ao carregar dados do Supabase.');
       }
     } finally {
-      // Loading é de quem assumiu depois: carga vencida não apaga.
       if (!stale()) setLoading(false);
     }
-  }, [clearSessionState, markCollectionState, applyHierarchy, applyScopeFence, applyRoleChangeRequests]);
+  }, [clearSessionState, markCollectionState, applyHierarchy,
+    applyScopeFence, applyRoleChangeRequests]);
+
 
   // ---- carga sob demanda por módulo (Fase 10) ------------------------------
   // A casca do hub pede as coleções da aba antes de renderizar o módulo.
-  // Mesmo teto de leitura da carga inicial (limit 500) e mesma RLS: quem
-  // não pode ler recebe zero linhas do banco, nunca dado de terceiro.
-  // Erro de leitura (grant/tabela/rede) é visível e não marca carregada.
+  // Mesma paginação da carga inicial (OR3) e mesma RLS: quem não pode
+  // ler recebe zero linhas do banco, nunca dado de terceiro. Erro de
+  // leitura (grant/tabela/rede) é visível e não marca carregada;
+  // parcial marca carregada com estado parcial declarado.
   const ensureCollections = useCallback<HubContextValue['ensureCollections']>(
     async (collections) => {
       const wanted = collections.filter((c) => isLazyCollection(c));
@@ -1420,21 +1657,24 @@ export function HubProvider({ children }: { children: ReactNode }) {
         if (inFlight) return inFlight;
         const job = (async (): Promise<boolean> => {
           try {
-            const { data: rows, error } = await supabase
-              .from(TABLE_OF[collection]!).select('*').limit(500);
+            const { rows, info, error } = await fetchCollectionPaged(
+              supabase, TABLE_OF[collection]!,
+              columnsForTable(TABLE_OF[collection]!));
             if (sessionStale()) return false;
             if (error) {
               // Só o banner (loadError): toast duplicaria o mesmo erro.
               setLoadError(`Erro ao carregar ${collection}: ${error.message}`);
-              markCollectionState({ [collection]: 'erro' });
+              markCollectionState(
+                { [collection]: 'erro' }, { [collection]: info });
               return false;
             }
             applyData(normalizeData({
               ...dataRef.current,
-              [collection]: (rows ?? []) as unknown[],
+              [collection]: rows as unknown[],
             } as HubData));
             markLazyLoaded([collection]);
-            markCollectionState({ [collection]: 'carregada' });
+            markCollectionState(
+              { [collection]: info.state }, { [collection]: info });
             return true;
           } finally {
             lazyInFlightRef.current.delete(collection);
@@ -1446,6 +1686,235 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const results = await Promise.all(jobs);
       return results.every(Boolean);
     }, [mode, applyData, markLazyLoaded, markCollectionState]);
+
+  // ---- recarga escopada após escrita (OR4) ---------------------------------
+  // Escrita pontual relê só o que tocou, em paralelo, em vez das
+  // cerca de 48 requisições da recarga completa. Mesma proteção da
+  // carga inicial: dono da sessão conferido antes de aplicar, estado
+  // parcial e erro por coleção declarados, coleção que falha mantém
+  // as linhas atuais em vez de virar vazia.
+  const refreshCollections = useCallback<
+    HubContextValue['refreshCollections']
+  >(async (scopes) => {
+    const wanted = [...new Set(scopes)];
+    if (mode === 'demo' || wanted.length === 0) return true;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !userRef.current) return false;
+    const owner = userRef.current;
+    const sessionToken = sessionGuardRef.current.tokenFor(owner);
+    const sessionStale = () =>
+      !sessionGuardRef.current.isCurrent(sessionToken)
+      || userRef.current !== owner;
+
+    const patch: Partial<HubData> = {};
+    const loadState: Partial<Record<Collection, CollectionLoadState>> = {};
+    const loadInfo: Partial<Record<Collection, CollectionLoadInfo>> = {};
+    const errors: string[] = [];
+    let hierarchyBundle: HierarchyBundle | null = null;
+    let fenceState: ScopeFenceState | null = null;
+    let roleRequestsState: RoleChangeRequestsState | null = null;
+    let pendingRows: PendingRegistration[] | null = null;
+
+    // Hierarquia buscada uma vez; membros pedidos junto esperam ela
+    // para nascer com selo e núcleos novos, sem serializar o resto.
+    const hierarchyPromise = wanted.includes('hierarchy')
+      ? fetchHierarchyBundle(supabase).then((bundle) => {
+        hierarchyBundle = bundle;
+        return bundle;
+      })
+      : null;
+    const jobs: Promise<void>[] = hierarchyPromise
+      ? [hierarchyPromise.then(() => undefined)] : [];
+    for (const scope of wanted) {
+      if (scope === 'hierarchy') {
+        continue;
+      } else if (scope === 'scope_fence') {
+        jobs.push((async () => {
+          fenceState = await fetchScopeFenceState(supabase);
+        })());
+      } else if (scope === 'role_change_requests') {
+        jobs.push((async () => {
+          roleRequestsState =
+            await fetchRoleChangeRequestsState(supabase);
+        })());
+      } else if (scope === 'pending_registrations') {
+        jobs.push((async () => {
+          const pending = await fetchCollectionPaged(
+            supabase, 'pending_registrations',
+            'id, full_name, email, created_at');
+          if (pending.error) {
+            errors.push(
+              `Fila de cadastros pendentes: ${pending.error.message}`);
+          } else {
+            pendingRows =
+              pending.rows as unknown as PendingRegistration[];
+            if (pending.info.state === 'parcial') {
+              errors.push(
+                'Fila de cadastros pendentes parcial: mostrando '
+                + `${pending.info.loaded}`
+                + `${pending.info.total ? ` de ${pending.info.total}` : ''}.`);
+            }
+          }
+        })());
+      } else if (scope === 'finance_dashboard') {
+        jobs.push((async () => {
+          const year = new Date().getFullYear();
+          const { data: dashboardRow, error: dashboardError } =
+            await supabase.rpc('finance_dashboard', { p_year: year });
+          if (dashboardError) {
+            patch.finance_dashboard = null;
+            patch.finance_dashboard_error =
+              'Resumo financeiro indisponível agora. '
+              + 'Nenhum valor foi estimado.';
+          } else {
+            patch.finance_dashboard = normalizeFinanceDashboard(
+              dashboardRow, year);
+            patch.finance_dashboard_error = patch.finance_dashboard
+              ? null
+              : 'Resumo financeiro indisponível agora. '
+                + 'Nenhum valor foi estimado.';
+          }
+        })());
+      } else if (scope === 'members') {
+        jobs.push((async () => {
+          if (hierarchyPromise) await hierarchyPromise;
+          const [profilesResult, userRolesResult, subMembersResult] =
+            await Promise.all([
+              fetchDirectoryPaged(supabase),
+              fetchLinksPaged(supabase, 'user_roles',
+                'user_id, roles(slug)', ['user_id']),
+              fetchLinksPaged(supabase, 'subsystem_members',
+                'user_id, subsystem_id, is_primary',
+                ['user_id', 'subsystem_id']),
+            ]);
+          const failed = profilesResult.error || userRolesResult.error
+            || subMembersResult.error;
+          loadState.members = failed
+            ? 'erro'
+            : profilesResult.info.state === 'parcial'
+              || userRolesResult.info.state === 'parcial'
+              || subMembersResult.info.state === 'parcial'
+              ? 'parcial' : 'carregada';
+          loadInfo.members = {
+            state: loadState.members,
+            loaded: profilesResult.rows.length,
+            total: profilesResult.info.total,
+          };
+          if (failed) {
+            errors.push(`Membros: ${failed.message}`);
+            return;
+          }
+          // Hierarquia nova quando pedida junto; senão a vigente.
+          const bundle = hierarchyBundle as HierarchyBundle | null;
+          const hierarchy = bundle?.hierarchy
+            ?? hierarchyRef.current;
+          const nucleoRows = bundle?.nucleoRows
+            ?? hierarchy.gestaoNucleos.map((n) => ({
+              id: n.id, slug: n.slug,
+            }));
+          const ownEmail = dataRef.current.members
+            .find((m) => m.id === owner)?.email ?? '';
+          patch.members = buildMembersFromRows({
+            profiles: profilesResult.rows,
+            userRoles: userRolesResult.rows,
+            subMembers: subMembersResult.rows,
+            hierarchy, nucleoRows, uid: owner, authEmail: ownEmail,
+          });
+        })());
+      } else if (LAZY_SENSITIVE_COLLECTIONS.includes(scope)
+        && scope !== 'sensitive_access_logs') {
+        const category = SENSITIVE_COLLECTION_CATEGORY[scope];
+        if (category) {
+          jobs.push((async () => {
+            const { data: row, error } = await rpcGetMemberSensitive(
+              supabase, owner, category, null, 'consulta');
+            loadState[scope] = error ? 'erro' : 'carregada';
+            loadInfo[scope] = {
+              state: loadState[scope],
+              loaded: error ? 0 : 1,
+              total: error ? null : 1,
+            };
+            if (error) {
+              errors.push(`Seus dados (${category}): ${error.message}`);
+            } else if (category === 'emergencia') {
+              (patch[scope] as unknown[]) =
+                Array.isArray(row) ? row : [];
+            } else {
+              const { row: clean } = splitLoginEmail(row);
+              (patch[scope] as unknown[]) = clean ? [clean] : [];
+            }
+          })());
+        }
+      } else if (TABLE_OF[scope]) {
+        // Preguiçosa ainda não aberta não entra: quem abrir busca
+        // na hora com o dado já gravado, sem custo agora.
+        if (isLazyCollection(scope)
+          && !loadedLazyRef.current.has(scope)) continue;
+        const collection = scope;
+        const table = TABLE_OF[scope]!;
+        jobs.push((async () => {
+          const { rows, info, error } = await fetchCollectionPaged(
+            supabase, table, columnsForTable(table));
+          loadState[collection] = info.state;
+          loadInfo[collection] = info;
+          if (error) {
+            errors.push(
+              `Erro ao recarregar ${collection}: ${error.message}`);
+            return;
+          }
+          (patch[collection] as unknown[]) = rows as unknown[];
+          if (isLazyCollection(collection)) {
+            markLazyLoaded([collection]);
+          }
+        })());
+      }
+    }
+    await Promise.all(jobs);
+    if (sessionStale()) return false;
+
+    const bundle = hierarchyBundle as HierarchyBundle | null;
+    if (bundle) {
+      applyHierarchy(bundle.hierarchy);
+      // Selo e núcleos vivem também nos membros em memória: sem
+      // reler o diretório, atualiza só esses campos derivados.
+      if (!patch.members) {
+        const { hierarchy } = bundle;
+        patch.members = dataRef.current.members.map((member) => {
+          const links = hierarchy.nucleoMembers
+            .filter((link) => link.user_id === member.id);
+          return {
+            ...member,
+            is_system_admin: hierarchy.systemAdminIds.includes(member.id),
+            isSystemAdmin: hierarchy.systemAdminIds.includes(member.id),
+            nucleo_ids: links.map((link) => link.nucleo_id),
+            primary_nucleo_id:
+              links.find((link) => link.is_primary)?.nucleo_id,
+            nucleo_leader_ids: links.filter((link) => link.is_leader)
+              .map((link) => link.nucleo_id),
+          };
+        });
+      }
+    }
+    if (fenceState) applyScopeFence(fenceState);
+    if (roleRequestsState) applyRoleChangeRequests(roleRequestsState);
+    if (pendingRows) {
+      const members = patch.members ?? dataRef.current.members;
+      const actor = members.find((m) => m.id === owner) ?? null;
+      setPendingRegistrations(
+        can(actor, 'members.approve') ? pendingRows : []);
+    }
+    if (Object.keys(patch).length) {
+      applyData(normalizeData({
+        ...dataRef.current, ...patch,
+      } as HubData));
+    }
+    if (Object.keys(loadState).length) {
+      markCollectionState(loadState, loadInfo);
+    }
+    if (errors.length) setLoadError(errors.join(' | '));
+    return errors.length === 0;
+  }, [mode, applyData, markLazyLoaded, markCollectionState,
+    applyHierarchy, applyScopeFence, applyRoleChangeRequests]);
 
   useEffect(() => {
     // Preferências (temporada/protótipo selecionados) — não são dado sensível.
@@ -2482,7 +2951,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
             ?? (isMissing0030Rpc(error) ? MISSING_0030_MESSAGE : error.message),
         };
       }
-      await loadSupabase();
+      await refreshCollections([
+        'inventory_items', 'inventory_transactions',
+      ]);
       return { ok: true, message: 'Movimentação registrada.' };
     }
     const item = dataRef.current.inventory_items.find((i) => i.id === itemId);
@@ -2507,7 +2978,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     };
     applyData(next);
     return { ok: true, message: 'Movimentação registrada.' };
-  }, [mode, applyData, loadSupabase, actorMember]);
+  }, [mode, applyData, refreshCollections, actorMember]);
 
   // ---- estoque: excluir item (0025) ---------------------------------------
   const deleteInventoryItem = useCallback(async (
@@ -2530,7 +3001,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
               : `Erro ao excluir: ${error.message}`),
         };
       }
-      await loadSupabase();
+      await refreshCollections([
+        'inventory_items', 'inventory_transactions',
+        'purchase_requests',
+      ]);
       return { ok: true, message: `Item "${item.name}" excluído com seu histórico.` };
     }
     if (mode === 'demo' && item.quantity > 0) {
@@ -2579,7 +3053,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       }
     } catch { /* estado demo do fluxo segue como está */ }
     return { ok: true, message: `Item "${item.name}" excluído com seu histórico.` };
-  }, [mode, applyData, loadSupabase, guardScopeFence]);
+  }, [mode, applyData, refreshCollections, guardScopeFence]);
 
   // ---- adoção de ideia do RIC ------------------------------------------------
   // Registra adotante (nome + cargo + data) e move para “Desenvolvimento”.
@@ -2883,7 +3357,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
             : friendlyMemberSaveError(error.message), 'erro');
         return false;
       }
-      await loadSupabase();
+      await refreshCollections([
+        'role_change_requests', 'notifications',
+      ]);
     } else {
       const state = roleChangeRequestsRef.current;
       if (state.requests.some(
@@ -2921,7 +3397,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     toast('Solicitação enviada. Um administrador precisa autorizar para o cargo mudar.');
     return true;
-  }, [mode, actorMember, toast, loadSupabase, applyRoleChangeRequests, demoNotify]);
+  }, [mode, actorMember, toast, refreshCollections, applyRoleChangeRequests, demoNotify]);
 
   const decideRoleChangeRequest = useCallback(async (
     requestId: string, approve: boolean, decisionNote = '',
@@ -2948,7 +3424,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
           : friendlyMemberSaveError(error.message), 'erro');
         return false;
       }
-      await loadSupabase();
+      await refreshCollections([
+        'role_change_requests', 'members', 'hierarchy',
+        'notifications', 'member_history', 'member_completeness',
+      ]);
     } else {
       const state = roleChangeRequestsRef.current;
       const request = state.requests.find((r) => r.id === requestId);
@@ -3093,7 +3572,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       ? 'Solicitação aprovada e cargo aplicado.'
       : 'Solicitação recusada com nota registrada.');
     return true;
-  }, [mode, actorMember, toast, loadSupabase, applyData, applyHierarchy,
+  }, [mode, actorMember, toast, refreshCollections, applyData, applyHierarchy,
     applyRoleChangeRequests, demoNotify]);
 
   const cancelRoleChangeRequest = useCallback(async (
@@ -3110,7 +3589,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
           : friendlyMemberSaveError(error.message), 'erro');
         return false;
       }
-      await loadSupabase();
+      await refreshCollections(['role_change_requests']);
     } else {
       const state = roleChangeRequestsRef.current;
       const request = state.requests.find((r) => r.id === requestId);
@@ -3132,7 +3611,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     toast('Solicitação de cargo cancelada.');
     return true;
-  }, [mode, toast, loadSupabase, applyRoleChangeRequests]);
+  }, [mode, toast, refreshCollections, applyRoleChangeRequests]);
 
   // ---- auditoria de acesso sensível -----------------------------------------
   const logSensitiveAccess = useCallback<HubContextValue['logSensitiveAccess']>(
@@ -3352,20 +3831,37 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const supabase = getSupabaseBrowserClient();
       if (!supabase) return null;
       const token = sessionGuardRef.current.tokenFor(me);
-      let query = supabase
-        .from('sensitive_data_access_logs')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(500);
-      if (targetMemberId) query = query.eq('target_member_id', targetMemberId);
-      const { data: rows, error } = await query;
+      // Paginado do mais recente (OR3): auditoria não para em 500
+      // sem aviso. Parcial no teto de segurança é declarado no
+      // banner, com a contagem.
+      const { rows, info, error } =
+        await fetchPagedRows<SensitiveAccessLog>(async (from, to) => {
+          let query = supabase
+            .from('sensitive_data_access_logs')
+            .select('*', { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false });
+          if (targetMemberId) {
+            query = query.eq('target_member_id', targetMemberId);
+          }
+          const page = await query.range(from, to);
+          return {
+            rows: (page.data ?? null) as SensitiveAccessLog[] | null,
+            count: page.count ?? null, error: page.error,
+          };
+        });
       if (!sessionGuardRef.current.isCurrent(token)
         || userRef.current !== me) return null;
       if (error) {
         setLoadError(`Erro ao carregar logs de acesso sensível: ${error.message}`);
         return null;
       }
-      return (rows ?? []) as SensitiveAccessLog[];
+      if (info.state === 'parcial') {
+        setLoadError(
+          `Logs de acesso sensível parciais: mostrando os ${info.loaded} `
+          + `mais recentes${info.total ? ` de ${info.total}` : ''}.`);
+      }
+      return rows;
     }, [mode]);
 
   const checkImportDuplicates = useCallback<
@@ -3677,9 +4173,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
       return false;
     }
     toast('Cadastro aprovado: perfil criado.');
-    await loadSupabase();
+    await refreshCollections([
+      'members', 'hierarchy', 'pending_registrations',
+      'member_completeness', 'member_birthdays', 'notifications',
+    ]);
     return true;
-  }, [mode, toast, loadSupabase, actorMember]);
+  }, [mode, toast, refreshCollections, actorMember]);
 
   const rejectRegistration = useCallback(async (userId: string): Promise<boolean> => {
     if (mode !== 'supabase') {
@@ -3695,9 +4194,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase.rpc('reject_registration', { p_user_id: userId });
     if (error) { toast(`Erro ao recusar: ${error.message}`, 'erro'); return false; }
     toast('Cadastro recusado.');
-    await loadSupabase();
+    await refreshCollections(['pending_registrations']);
     return true;
-  }, [mode, toast, loadSupabase, actorMember]);
+  }, [mode, toast, refreshCollections, actorMember]);
 
   const signOut = useCallback(async () => {
     if (mode === 'supabase') {
@@ -3757,7 +4256,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
             ?? `Não foi possível trocar o modo da cerca: ${error.message}`, 'erro');
         return false;
       }
-      await loadSupabase();
+      await refreshCollections(['scope_fence']);
     } else {
       applyScopeFence({
         ...fence,
@@ -3770,9 +4269,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
       ? 'Trava dura ligada. Escrita fora de escopo passa a ser recusada.'
       : 'Modo aviso ligado. Escrita fora de escopo volta a ser aceita e registrada.');
     return true;
-  }, [mode, toast, actorMember, loadSupabase, applyScopeFence]);
+  }, [mode, toast, actorMember, refreshCollections, applyScopeFence]);
 
-  const value: HubContextValue = {
+  // Contexto memoizado (OR4): identidade estável entre renders que
+  // não mudam dado nem função, para os consumidores não
+  // re-renderizarem por objeto novo a cada render do provider.
+  const value = useMemo<HubContextValue>(() => ({
     mode, data, loading, loadError, currentUser,
     gestaoNucleos: hierarchy.gestaoNucleos,
     nucleoMembers: hierarchy.nucleoMembers,
@@ -3794,9 +4296,25 @@ export function HubProvider({ children }: { children: ReactNode }) {
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates,
-    toast, refresh: loadSupabase,
+    toast, refresh: loadSupabase, refreshCollections,
     loadedCollections, ensureCollections, collectionLoadState,
-  };
+    collectionLoadInfo,
+  }), [
+    mode, data, loading, loadError, currentUser, hierarchy, scopeFence,
+    setScopeFenceMode, roleChangeRequestsState, requestRoleChange,
+    decideRoleChangeRequest, cancelRoleChangeRequest, setSystemAdmin,
+    setPilotFunction, setNucleoMembership, setNucleoLeader,
+    currentUserId, pendingRegistrations, approveRegistration,
+    rejectRegistration, selectedSeasonId, selectedPrototypeId,
+    selectDemoProfile, signOut, resetDemo, addRecord,
+    addRecordReturning, updateRecord, removeRecord, inventoryMove,
+    deleteInventoryItem, adoptIdea, assignRoles, setCurrentSeason,
+    logSensitiveAccess, loadMemberSensitive,
+    loadMembersSensitiveForExport, loadSensitiveAccessLogs,
+    checkImportDuplicates, toast, loadSupabase, refreshCollections,
+    loadedCollections, ensureCollections, collectionLoadState,
+    collectionLoadInfo,
+  ]);
 
   return (
     <HubContext.Provider value={value}>

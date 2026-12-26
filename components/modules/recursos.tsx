@@ -16,8 +16,9 @@ import { downloadCsv } from '@/lib/csv';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
-  computeFinanceDashboard, FINANCE_FULL_ACCESS_LABEL,
-  normalizeFinanceDashboard, type FinanceDashboard,
+  financeYears, FINANCE_FULL_ACCESS_LABEL,
+  normalizeFinanceDashboard, resolveFinanceDashboard,
+  type FinanceDashboard,
 } from '@/lib/financeiro';
 import { MISSING_0047_MESSAGE, useHub } from '@/lib/store';
 import { purchaseGroups } from '@/lib/schedule';
@@ -664,7 +665,7 @@ const PURCHASE_STATUS_LABELS: Record<PurchaseRequest['status'], string> = {
 export function ComprasModule() {
   const {
     mode, data, currentUser, addRecord, updateRecord, removeRecord,
-    toast, refresh,
+    toast, refreshCollections,
   } = useHub();
   const names = useNames();
   const [query, setQuery] = useState('');
@@ -766,7 +767,10 @@ export function ComprasModule() {
           return;
         }
         cancelKeysRef.current.delete(row.id);
-        await refresh();
+        await refreshCollections([
+          'purchase_requests', 'financial_transactions',
+          'finance_dashboard', 'notifications',
+        ]);
       } else {
         const financial = data.financial_transactions.find(
           (t) => t.purchase_request_id === row.id && t.status !== 'cancelado');
@@ -1070,24 +1074,31 @@ export function ComprasModule() {
 
 export function FinanceiroModule() {
   const {
-    mode, data, currentUser, addRecord, updateRecord, refresh, toast,
+    mode, data, currentUser, addRecord, updateRecord,
+    refreshCollections, toast,
+    collectionLoadInfo,
   } = useHub();
   const names = useNames();
   const fullAccess = can(currentUser, 'finance.view');
   const canManage = can(currentUser, 'finance.manage');
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
-  const [remote, setRemote] = useState<FinanceDashboard | null>(null);
-  const [remoteError, setRemoteError] = useState<string | null>(null);
+  // Agregado de outro ano, guardado com o ano dele: trocar de ano
+  // nunca mostra dado do ano anterior sob o rótulo novo (OR3).
+  const [remote, setRemote] = useState<{
+    year: number; dashboard: FinanceDashboard | null;
+    error: string | null;
+  } | null>(null);
   const [goalInput, setGoalInput] = useState('');
   const [savingGoal, setSavingGoal] = useState(false);
 
-  // Dashboard agregado: no Supabase vem da RPC finance_dashboard,
-  // que devolve só números. Lançamento individual nunca entra aqui
-  // para quem não tem acesso completo. No demo, o mesmo cálculo roda
-  // sobre o seed fictício.
+  // Fonte única (OR3): o agregado do ano corrente vem da carga
+  // inicial (RPC finance_dashboard), o mesmo de Início, Relatórios e
+  // CalangoGPT. Outro ano busca a mesma RPC. Erro vira indisponível
+  // declarado, nunca zero. No demo, o mesmo cálculo roda sobre o
+  // seed fictício inteiro.
   useEffect(() => {
-    if (mode !== 'supabase') return;
+    if (mode !== 'supabase' || year === currentYear) return;
     let cancelled = false;
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
@@ -1095,40 +1106,55 @@ export function FinanceiroModule() {
       .then(({ data: row, error }) => {
         if (cancelled) return;
         if (error) {
-          setRemote(null);
-          setRemoteError(/finance_dashboard|schema cache|does not exist|42P01|PGRST|Could not find the function/i
-            .test(error.message)
-            ? MISSING_0047_MESSAGE
-            : `Dashboard do Financeiro indisponível: ${error.message}`);
+          setRemote({
+            year, dashboard: null,
+            error: /finance_dashboard|schema cache|does not exist|42P01|PGRST|Could not find the function/i
+              .test(error.message)
+              ? MISSING_0047_MESSAGE
+              : `Dashboard do Financeiro indisponível: ${error.message}`,
+          });
           return;
         }
-        setRemoteError(null);
-        setRemote(normalizeFinanceDashboard(row, year));
+        setRemote({
+          year,
+          dashboard: normalizeFinanceDashboard(row, year),
+          error: null,
+        });
       });
     return () => { cancelled = true; };
-  }, [mode, year, data.financial_transactions, data.finance_goals]);
+  }, [mode, year, currentYear, data.finance_dashboard]);
 
-  const dashboard = mode === 'demo'
-    ? computeFinanceDashboard({
-      transactions: data.financial_transactions,
-      subsystems: data.subsystems,
-      goals: data.finance_goals,
-      fullAccess, year,
-    })
-    : remote;
+  const yearLoading = mode === 'supabase' && year !== currentYear
+    && remote?.year !== year;
+  const resolved = resolveFinanceDashboard({
+    dashboard: mode === 'supabase'
+      ? (year === currentYear
+        ? data.finance_dashboard
+        : remote?.year === year ? remote.dashboard : null)
+      : null,
+    dashboardError: mode === 'supabase' && !yearLoading
+      ? (year === currentYear
+        ? data.finance_dashboard_error
+        : remote?.year === year ? remote.error : null)
+      : null,
+    demoTransactions: mode === 'demo'
+      ? data.financial_transactions : undefined,
+    subsystems: data.subsystems,
+    goals: data.finance_goals,
+    fullAccess, year,
+  });
+  const dashboard = yearLoading ? null : resolved.dashboard;
+  const remoteError = yearLoading ? null : resolved.unavailable;
   const goal = dashboard?.goal;
   const monthLabel = goal?.month
     ? new Date(`${goal.month}T12:00:00`).toLocaleDateString('pt-BR', {
       month: 'long', year: 'numeric',
     })
     : '';
-  const years = [...new Set([
-    currentYear,
-    ...data.financial_transactions.map((t) => Number(
-      (t.paid_at ?? t.due_at ?? t.created_at).slice(0, 4))),
-  ])].filter((value) => Number.isFinite(value) && value > 2000)
-    .sort((a, b) => b - a);
-  if (!years.includes(year)) years.unshift(year);
+  // Anos do agregado (0049): quem só tem agregado também troca de
+  // ano, sem depender de enxergar lançamento individual.
+  const years = financeYears(
+    data.finance_dashboard ?? dashboard, currentYear, year);
 
   const saveGoal = async () => {
     const amount = Number(goalInput.replace(',', '.'));
@@ -1152,7 +1178,9 @@ export function FinanceiroModule() {
             : `Meta não gravada: ${error.message}`, 'erro');
           return;
         }
-        await refresh();
+        await refreshCollections([
+          'finance_goals', 'finance_goal_history', 'finance_dashboard',
+        ]);
       } else {
         const existing = data.finance_goals.find(
           (g) => g.month.slice(0, 10) === month);
@@ -1174,14 +1202,12 @@ export function FinanceiroModule() {
     }
   };
 
-  const realized = data.financial_transactions
-    .filter((t) => t.status === 'realizado');
-  const receitas = realized.filter((t) => t.type === 'receita')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const despesas = realized.filter((t) => t.type === 'despesa')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const previsto = data.financial_transactions
-    .filter((t) => t.status === 'previsto');
+  // Totais do detalhe vêm do agregado (0049), não da soma da coleção
+  // em memória: saldo do detalhe e saldo do dashboard são o mesmo
+  // número por construção. Sem totals (RPC anterior à 0049), o
+  // detalhe declara indisponível em vez de somar subconjunto.
+  const totals = dashboard?.totals ?? null;
+  const transactionsInfo = collectionLoadInfo.financial_transactions;
 
   return (
     <div>
@@ -1196,8 +1222,20 @@ export function FinanceiroModule() {
           {remoteError}
         </p>
       )}
-      {!dashboard && !remoteError && (
-        <CompactEmpty title="Carregando o dashboard do Financeiro" />
+      {!dashboard && (
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <Field label="Ano">
+            <select className={inputCls} value={year}
+              onChange={(event) => setYear(Number(event.target.value))}>
+              {years.map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </Field>
+          {!remoteError && (
+            <CompactEmpty title={`Carregando o dashboard do Financeiro de ${year}`} />
+          )}
+        </div>
       )}
       {dashboard && goal && (
         <>
@@ -1376,15 +1414,41 @@ export function FinanceiroModule() {
       )}
       {fullAccess && (
         <>
-          <IndicatorStrip label="Detalhe de quem tem acesso completo" items={[
-            { label: 'Receitas realizadas', value: fmtMoney(receitas), tone: 'green' },
-            { label: 'Despesas realizadas', value: fmtMoney(despesas), tone: despesas ? 'red' : 'neutral' },
-            {
-              label: 'Lançamentos previstos', value: previsto.length,
-              hint: `${fmtMoney(previsto.reduce((sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0))} previsto, fora do saldo`,
-              tone: previsto.length ? 'yellow' : 'neutral',
-            },
-          ]} />
+          {totals ? (
+            <IndicatorStrip label="Detalhe de quem tem acesso completo" items={[
+              { label: 'Receitas realizadas', value: fmtMoney(totals.receitas_realizadas), tone: 'green' },
+              { label: 'Despesas realizadas', value: fmtMoney(totals.despesas_realizadas), tone: totals.despesas_realizadas ? 'red' : 'neutral' },
+              {
+                label: 'Lançamentos previstos', value: totals.previstos_count,
+                hint: `${fmtMoney(totals.previstos_net)} previsto, fora do saldo`,
+                tone: totals.previstos_count ? 'yellow' : 'neutral',
+              },
+            ]} />
+          ) : dashboard && (
+            <p role="status" className="mb-4 rounded-lg border border-amber-500/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              Totais do detalhe indisponíveis neste ambiente: o
+              agregado ainda não traz receitas, despesas e previstos
+              somados no servidor. A lista abaixo continua completa
+              pela paginação, sem soma de subconjunto apresentada
+              como total.
+            </p>
+          )}
+          {transactionsInfo?.state === 'parcial' && (
+            <p role="status" className="mb-4 rounded-lg border border-amber-500/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              Lista de lançamentos parcial: mostrando {transactionsInfo.loaded}
+              {transactionsInfo.total
+                ? ` de ${transactionsInfo.total}` : ''} registros.
+              Os totais acima vêm do agregado do servidor e não
+              dependem desta lista.
+            </p>
+          )}
+          {transactionsInfo?.state === 'erro' && (
+            <p role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+              Não foi possível ler os lançamentos individuais. A
+              lista vazia abaixo é falha de leitura, não ausência de
+              lançamento.
+            </p>
+          )}
           {canManage && (
             <ScopeNotice
               className="mb-4"

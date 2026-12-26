@@ -522,8 +522,11 @@ check('seed demo: capitania deriva marco, radar, financeiro e atividade reais do
 check('UI: mascote inteiro (object-contain, proporção real) e sem cartão gigante', () => {
   const ui = readFileSync(join(root, 'components/modules/inicio-dashboard.tsx'), 'utf8');
   assert.match(ui, /mascote-calangotec\.png/);
-  assert.match(ui, /width=\{714\}/);
-  assert.match(ui, /height=\{1321\}/);
+  // OR4: proporção real em tamanho de exibição, com sizes para o
+  // otimizador não entregar a imagem inteira de 714px.
+  assert.match(ui, /width=\{122\}/);
+  assert.match(ui, /height=\{226\}/);
+  assert.match(ui, /sizes=/);
   assert.match(ui, /object-contain/);
   assert.ok(!ui.includes('object-cover'), 'mascote não pode ser cortado');
   assert.match(ui, /Nenhum marco ou competição cadastrado/);

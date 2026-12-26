@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 47 arquivos: 0001–0048, **sem 0022** (número
+Editor do Supabase. São 49 arquivos: 0001–0050, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -56,6 +56,8 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0046 | `0046_patrocinios_gestao.sql` | Patrocínios na Gestão como fonte única: status ativo/em negociação/não renovou/encerrado/recusado com histórico, período, contato restrito, contribuições por tipo com contrapartidas, valor financeiro restrito e projeção única da verba confirmada ou recebida em `financial_transactions`, ligando lançamento antigo sem ambiguidade e preservando legado sem vínculo |
 | 0047 | `0047_financeiro_restrito_dashboard.sql` | Financeiro restrito: lançamento individual só Capitania, Vice-capitania e liderança do núcleo Financeiro, Compras e Logística (`finance.view/manage` derivados em `has_permission`, políticas de núcleo inteiro da 0035 removidas, Orientador sem `finance.view`); dashboard agregado para a equipe pela RPC `finance_dashboard` com saldo em caixa, meta de captação do mês com progresso, despesas da semana, contas a pagar agregadas sem credor e gastos por subsistema acumulados no ano; meta editável só com acesso completo pela RPC `set_finance_goal`, com histórico em `finance_goal_history` |
 | 0048 | `0048_leitura_sensivel_auditada.sql` | Leitura sensível auditada (OR1 e OR2): select direto revogado nas tabelas sensíveis (resta `id, member_id` para confirmar escrita), leitura só pelas RPCs `get_member_sensitive` e `get_members_sensitive_for_export` com log; exportação institucional sem campo sensível liberada à Vice com log distinguindo sensível de institucional (sensível continua só Capitania); diretório `member_directory` sem e-mail de login nem telefone legado e select de `profiles` só nas colunas institucionais; colunas legadas de contato e valor em `sponsors` migradas, anuladas e travadas por trigger; duplicidade de importação conferida no servidor sem devolver e-mail ou CPF cadastrado. Recorte do Gerente em documentos segue decisão pendente de Marcelo, sem mudança |
+| 0049 | `0049_verdade_dos_numeros.sql` | Verdade dos números (OR3): `finance_dashboard` passa a devolver também `years` (anos com lançamento, seletor de ano de quem só tem agregado) e `totals` (receitas e despesas realizadas, previstos e contagem somados no servidor), fonte única de Financeiro, Início, Relatórios e CalangoGPT, sem lançamento individual; índices `(created_at, id)` nas coleções que crescem e são lidas paginadas com ordem estável. Sem permissão nova, sem mudança de RLS |
+| 0050 | `0050_orcamento_calangogpt_reserva_atomica.sql` | Orçamento e reserva atômica do CalangoGPT (OR4): tabela `ai_provider_reservations` sem leitura para papéis da API, RPC `reserve_ai_provider_usage_server` só para `service_role` com trava consultiva serializando reservas, limite diário e orçamento mensal global da equipe contados no banco antes do gasto, `resolve_ai_provider_reservation_server` fecha a reserva e `cali_limits_status` devolve só agregados para quem tem `ai.use`, sem registro de outra pessoa. Sem permissão nova; provedor passa a exigir a 0050 e `SUPABASE_SERVICE_ROLE_KEY` no servidor, sem isso bloqueia declarado e o modo local segue |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -78,8 +80,9 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0047`, o esquema aplicado em produção; a 0048 entra nessa declaração
-só depois de Marcelo rodá-la no Supabase.
+`0048`, o esquema aplicado em produção; a 0049 e a 0050 entram nessa
+declaração só depois de Marcelo rodá-las no Supabase, nesta ordem,
+antes do deploy do código da OR3 e da OR4.
 
 ## Regra de ordem SQL × deploy
 

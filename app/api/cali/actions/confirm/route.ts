@@ -66,7 +66,7 @@ export async function POST(request: Request) {
 
   const { data: run, error: runError } = await supabase
     .from('ai_action_runs')
-    .select('*')
+    .select('id, owner_id, conversation_id, tool, payload, confirmation_hash, idempotency_key, status, result, expires_at, created_at, updated_at')
     .eq('id', runId)
     .eq('owner_id', userId)
     .maybeSingle();
@@ -183,8 +183,11 @@ export async function POST(request: Request) {
         .eq('id', recordedTargetId).maybeSingle();
       if (target) evidenceId = recordedTargetId;
     } else if (descriptor.kind === 'update' && descriptor.id) {
+      const patchColumns = Object.keys(descriptor.patch ?? {})
+        .filter((key) => /^[a-z][a-z0-9_]*$/.test(key));
       const { data: target } = await supabase
-        .from(descriptor.collection).select('*')
+        .from(descriptor.collection)
+        .select(['id', ...patchColumns].join(', '))
         .eq('id', descriptor.id).maybeSingle();
       const patch = { ...(descriptor.patch ?? {}) };
       if (run.tool === 'atualizar_atividade' && payload.status
@@ -193,16 +196,19 @@ export async function POST(request: Request) {
         patch.completed_by = null;
       }
       if (target && recordMatchesExpected(
-        patch, target as Record<string, unknown>)) {
+        patch, target as unknown as Record<string, unknown>)) {
         evidenceId = descriptor.id;
       }
     } else if (descriptor.kind === 'add') {
+      const recordColumns = Object.keys(descriptor.record ?? {})
+        .filter((key) => /^[a-z][a-z0-9_]*$/.test(key));
       const { data: rows } = await supabase
-        .from(descriptor.collection).select('*')
+        .from(descriptor.collection)
+        .select(['id', 'created_at', ...recordColumns].join(', '))
         .order('created_at', { ascending: false }).limit(100);
       const candidates = creationCandidates(
         descriptor.record ?? {},
-        (rows ?? []) as Record<string, unknown>[],
+        (rows ?? []) as unknown as Record<string, unknown>[],
         run.updated_at ?? run.created_at);
       if (candidates.length === 1) {
         evidenceId = String(candidates[0].id);
@@ -237,7 +243,16 @@ export async function POST(request: Request) {
     });
   }
 
-  const data = await loadCaliToolData(supabase);
+  // Só as tabelas que a revalidação e a conferência de alvo leem
+  // (OR4), com diretório para a relação com membro.
+  const data = await loadCaliToolData(supabase, {
+    members: true,
+    tables: [
+      'subsystems', 'projects', 'tasks', 'prototypes',
+      'inventory_items', 'documents', 'purchase_requests',
+      'competitions', 'validation_records',
+    ],
+  });
   const payloadError = validateWritePayload(run.tool, payload, actor, data);
   if (payloadError) {
     await recordCaliAudit(supabase, userId, 'acao_recusada', run.tool,

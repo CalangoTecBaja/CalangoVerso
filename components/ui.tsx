@@ -73,6 +73,7 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
         alt="Mascote da CalangoTec"
         width={96}
         height={144}
+        sizes="35px"
         className="h-16 w-auto shrink-0 object-contain"
       />
       <div className="min-w-0 max-w-md">

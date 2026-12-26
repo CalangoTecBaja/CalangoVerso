@@ -177,7 +177,7 @@ export function CadTreePanel({
     setLinksState('carregando');
     void supabase
       .from('cad_component_links')
-      .select('*')
+      .select('id, cad_model_id, component_key, component_name, subsystem_slug, link_type, task_id, purchase_request_id, document_id, inventory_item_id, subsystem_id, created_by, created_at')
       .eq('cad_model_id', modelVersionId)
       .order('created_at', { ascending: true })
       .then(({ data: rows, error }) => {
