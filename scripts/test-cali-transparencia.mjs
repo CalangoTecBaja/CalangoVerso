@@ -17,7 +17,7 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
 async function loadTs(relPath, outName) {
   let source = readFileSync(join(root, relPath), 'utf8');
-  for (const mod of ['format', 'graph', 'members', 'permissions', 'hierarquia', 'projects',
+  for (const mod of ['csv', 'format', 'graph', 'members', 'permissions', 'hierarquia', 'projects',
     'schedule', 'types', 'birthdays', 'provas-competicao', 'patrocinios', 'financeiro', 'ric', 'demo-data', 'cali']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
   }
@@ -36,6 +36,7 @@ await loadTs('lib/projects.ts', 'projects.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
 await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
+await loadTs('lib/csv.ts', 'csv.mjs');
 await loadTs('lib/members.ts', 'members.mjs');
 await loadTs('lib/graph.ts', 'graph.mjs');
 await loadTs('lib/provas-competicao.ts', 'provas-competicao.mjs');

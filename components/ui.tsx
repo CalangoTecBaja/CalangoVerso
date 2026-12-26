@@ -2,7 +2,9 @@
 
 import Image from 'next/image';
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect, useId, useRef, useState, type ReactNode, type RefObject,
+} from 'react';
 import type { ModuleStatus } from '@/lib/nav';
 
 // Alvos de toque >= 40px nas ações/campos principais (min-h-10) e contraste
@@ -87,6 +89,73 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
 // fechavam juntos.
 const modalStack: string[] = [];
 
+/** Elementos focáveis visíveis dentro de um painel (Modal e drawers). */
+function focusablesIn(panel: HTMLElement | null): HTMLElement[] {
+  return Array.from(
+    panel?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) ?? [],
+  ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+}
+
+/**
+ * Trap de foco para drawers (menu mobile, filtros), reusando o padrão
+ * do Modal: ao abrir, o foco entra no painel; Tab e Shift+Tab circulam
+ * dentro dele sem vazar para a página atrás; Esc fecha; ao fechar, o
+ * foco volta para quem abriu e a rolagem do fundo é devolvida.
+ * `initialFocusRef` aponta o primeiro alvo (ex.: botão fechar); sem
+ * ele, o primeiro focável do painel recebe o foco.
+ */
+export function useFocusTrap(
+  open: boolean,
+  panelRef: RefObject<HTMLElement | null>,
+  onClose: () => void,
+  initialFocusRef?: RefObject<HTMLElement | null>,
+) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    const panel = panelRef.current;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onCloseRef.current();
+      } else if (e.key === 'Tab') {
+        const items = focusablesIn(panelRef.current);
+        if (!items.length) { e.preventDefault(); return; }
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !panelRef.current?.contains(active))) {
+          e.preventDefault(); last.focus();
+        } else if (!e.shiftKey && (active === last || !panelRef.current?.contains(active))) {
+          e.preventDefault(); first.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    (initialFocusRef?.current ?? focusablesIn(panel)[0])?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = prevOverflow;
+      if (opener && document.contains(opener)
+        && (document.activeElement === document.body
+          || panel?.contains(document.activeElement))) {
+        opener.focus();
+      }
+    };
+    // panelRef e initialFocusRef são refs estáveis de quem chama.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+}
+
+
 export function Modal({
   open, onClose, title, children, wide,
 }: {
@@ -104,11 +173,7 @@ export function Modal({
     // no <body> e quem navega por teclado perde o lugar na página).
     const opener = document.activeElement instanceof HTMLElement
       ? document.activeElement : null;
-    const focusables = () => Array.from(
-      panelRef.current?.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ) ?? [],
-    ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+    const focusables = () => focusablesIn(panelRef.current);
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== id) return;
       if (e.key === 'Escape') {

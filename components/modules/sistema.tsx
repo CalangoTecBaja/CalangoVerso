@@ -26,6 +26,7 @@ import {
   roleChangeRequestStatusLabel, roleChangeSummary,
 } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
+import { downloadCsv } from '@/lib/csv';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
@@ -39,16 +40,6 @@ import {
 } from './hierarquia-panels';
 import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 import { ScopeFencePanel } from './escopo';
-
-function downloadCsv(filename: string, header: string, lines: string[]) {
-  const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 export function RelatoriosModule() {
   const { data, currentUser, mode, toast } = useHub();
@@ -74,33 +65,42 @@ export function RelatoriosModule() {
     {
       label: 'Tarefas',
       count: data.tasks.length,
-      run: () => downloadCsv('calangoverso-tarefas.csv', 'titulo;status;prioridade;prazo',
-        data.tasks.map((t) => `"${t.title.replaceAll('"', '""')}";${t.status};${t.priority};${t.due_at ?? ''}`)),
+      run: () => downloadCsv('calangoverso-tarefas.csv',
+        ['titulo', 'status', 'prioridade', 'prazo'],
+        data.tasks.map((t) => [t.title, t.status, t.priority, t.due_at ?? ''])),
     },
     {
       // Sem e-mail/documento: exportação de membros com campos e auditoria
       // vive em Equipe › Membros › Exportar (0012).
       label: 'Membros: institucional',
       count: data.members.length,
-      run: () => downloadCsv('calangoverso-membros.csv', 'nome;status;cargo',
-        data.members.map((m) => `"${(m.display_name ?? m.full_name).replaceAll('"', '""')}";${m.status};"${memberRoleSummary(m)}"`)),
+      run: () => downloadCsv('calangoverso-membros.csv',
+        ['nome', 'status', 'cargo'],
+        data.members.map((m) => [
+          m.display_name ?? m.full_name, m.status, memberRoleSummary(m),
+        ])),
     },
     {
       label: 'Movimentações de estoque',
       count: data.inventory_transactions.length,
-      run: () => downloadCsv('calangoverso-movimentacoes.csv', 'item;tipo;quantidade;saldo_apos;data',
-        data.inventory_transactions.map((tx) => {
-          const item = data.inventory_items.find((i) => i.id === tx.item_id)?.name ?? tx.item_id;
-          return `"${item.replaceAll('"', '""')}";${tx.type};${tx.quantity};${tx.balance_after};${tx.created_at}`;
-        })),
+      run: () => downloadCsv('calangoverso-movimentacoes.csv',
+        ['item', 'tipo', 'quantidade', 'saldo_apos', 'data'],
+        data.inventory_transactions.map((tx) => [
+          data.inventory_items.find((i) => i.id === tx.item_id)?.name
+            ?? tx.item_id,
+          tx.type, tx.quantity, tx.balance_after, tx.created_at,
+        ])),
     },
   ];
   if (canSeeFinance) {
     exports.push({
       label: 'Financeiro',
       count: data.financial_transactions.length,
-      run: () => downloadCsv('calangoverso-financeiro.csv', 'descricao;categoria;tipo;valor;status',
-        data.financial_transactions.map((t) => `"${t.description.replaceAll('"', '""')}";${t.category};${t.type};${t.amount};${t.status}`)),
+      run: () => downloadCsv('calangoverso-financeiro.csv',
+        ['descricao', 'categoria', 'tipo', 'valor', 'status'],
+        data.financial_transactions.map((t) => [
+          t.description, t.category, t.type, t.amount, t.status,
+        ])),
     });
   }
 

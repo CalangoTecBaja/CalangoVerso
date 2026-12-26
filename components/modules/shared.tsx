@@ -3,7 +3,9 @@
 import { Network, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState, type ReactNode } from 'react';
-import { fmtDate, fmtDateTime } from '@/lib/format';
+import {
+  civilDateOf, civilDateTimeToIso, fmtDate, fmtDateTime,
+} from '@/lib/format';
 import { mapHref } from '@/lib/graph';
 import { recordDisplayName } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -319,7 +321,11 @@ export function SimpleCrud({
     const initial: Record<string, string> = {};
     for (const f of fields) {
       const v = row === 'new' ? defaults?.[f.key] : row[f.key];
-      initial[f.key] = v === undefined || v === null ? '' : String(v).slice(0, f.type === 'date' ? 10 : undefined);
+      initial[f.key] = v === undefined || v === null
+        ? ''
+        : f.type === 'date'
+          ? civilDateOf(String(v)) ?? ''
+          : String(v);
     }
     setForm(initial);
     setEditing(row);
@@ -333,7 +339,7 @@ export function SimpleCrud({
       if (f.type === 'number') payload[f.key] = raw === '' ? undefined : Number(raw);
       // Select/data vazios viram null EXPLÍCITO: é o que limpa vínculo
       // (ex.: projeto do documento) no update; undefined não limparia.
-      else if (f.type === 'date') payload[f.key] = raw === '' ? null : new Date(`${raw}T12:00:00`).toISOString();
+      else if (f.type === 'date') payload[f.key] = raw === '' ? null : civilDateTimeToIso(raw, '12:00');
       else if (f.type === 'select' || f.type === 'season') payload[f.key] = raw === '' ? null : raw;
       else payload[f.key] = raw === '' ? undefined : raw;
     }

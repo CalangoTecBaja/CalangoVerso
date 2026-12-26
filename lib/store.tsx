@@ -25,6 +25,7 @@ import {
   newIdempotencyKey, type PurchaseStatus,
 } from './integracao-operacional';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
+import { LoadGuard } from './load-guard';
 import { exactlyOneAffected } from './escritas-seguras';
 import {
   GESTAO_NUCLEO_NAMES, HIERARCHY_MIGRATION_NOTICE,
@@ -56,7 +57,8 @@ import {
   TASK_STATUS_LABELS,
   ROLE_LABELS,
   type Collection, type HubData, type InventoryMoveType, type Member,
-  type Permission,
+  type MemberEmergencyContact, type MemberHealthData,
+  type MemberPersonalData, type Permission,
   type MemberHistoryEvent, type RicRole, type RoleSlug,
   type SensitiveAccessLog, type TaskHistoryEvent,
 } from './types';
@@ -120,11 +122,12 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   graph_views: 'graph_views',
   graph_node_positions: 'graph_node_positions',
   impact_simulations: 'impact_simulations',
-  // Membros (0012): categorias sensíveis em tabelas próprias; a RLS filtra
-  // as linhas (própria pessoa ou permissão da categoria) antes de chegarem
-  // aqui — o diretório nunca renderiza estas coleções. Desde a 0018 elas
-  // NÃO entram na carga inicial (só a própria linha); o restante é sob
-  // demanda via loadSensitiveCollections (Equipe/perfil).
+  // Membros (0012): categorias sensíveis em tabelas próprias. Desde a
+  // 0048 o conteúdo só sai pela RPC auditada get_member_sensitive, por
+  // alvo e categoria, para estado local de quem abriu a ficha: nunca
+  // entra nestas coleções globais, exceto a própria linha na carga
+  // inicial (autocadastro e completude). As entradas aqui servem à
+  // escrita genérica, que continua com RLS e trigger de auditoria.
   member_personal_data: 'member_personal_data',
   member_health_data: 'member_health_data',
   member_emergency_contacts: 'member_emergency_contacts',
@@ -149,11 +152,10 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   ai_settings: 'ai_settings',
 };
 
-// Coleções sensíveis fora da carga inicial (0018): personal/health/
-// emergency de terceiros e logs de acesso só entram sob demanda, nas
-// telas autorizadas (Equipe/perfil), com log de consulta antes de
-// revelar categoria de terceiro. Na carga inicial entra só a própria
-// linha (autocadastro/completude), nunca a de terceiros.
+// Coleções sensíveis fora da carga inicial: na carga inicial entra só
+// a própria linha, pela RPC auditada. Terceiro é sempre por alvo e
+// categoria (loadMemberSensitive), fora do estado global, com log
+// antes de revelar e limpeza ao fechar a tela ou trocar de conta.
 const LAZY_SENSITIVE_COLLECTIONS: Collection[] = [
   'member_personal_data', 'member_health_data',
   'member_emergency_contacts', 'sensitive_access_logs',
@@ -163,6 +165,56 @@ const SENSITIVE_VIEW_PERMISSION: Record<string, Permission> = {
   saude: 'members.view_health_data',
   emergencia: 'members.view_emergency_contacts',
 };
+
+// Diretório institucional (0048): sem e-mail de login e sem telefone
+// legado. A view member_directory expõe só estas colunas; o fallback
+// para profiles usa a mesma lista, nunca select('*').
+const DIRECTORY_COLUMNS = 'id, full_name, display_name, photo_url, status, '
+  + 'course, entry_year, entry_date, entry_season_id, '
+  + 'primary_subsystem_id, skills, is_pilot, created_at, updated_at';
+
+type SupabaseBrowserClient = NonNullable<
+  ReturnType<typeof getSupabaseBrowserClient>>;
+
+/** RPC auditada de leitura sensível. Ambiente ainda sem a 0048 tem a
+ *  assinatura antiga de 3 argumentos (0018): repete sem p_action, com
+ *  a mesma conferência de permissão e log de terceiro no servidor. */
+async function rpcGetMemberSensitive(
+  supabase: SupabaseBrowserClient,
+  memberId: string,
+  category: SensitiveCategoryInput,
+  purpose: string | null,
+  action: 'consulta' | 'modo_emergencia',
+): Promise<{ data: unknown; error: { message: string } | null }> {
+  const first = await supabase.rpc('get_member_sensitive', {
+    p_member: memberId, p_category: category,
+    p_purpose: purpose, p_action: action,
+  });
+  if (!first.error) return { data: first.data, error: null };
+  const missing = first.error.code === 'PGRST202'
+    || /get_member_sensitive|p_action/i.test(first.error.message);
+  if (!missing) return { data: null, error: first.error };
+  const retry = await supabase.rpc('get_member_sensitive', {
+    p_member: memberId, p_category: category, p_purpose: purpose,
+  });
+  return { data: retry.data, error: retry.error };
+}
+
+/** Linha sensível vinda da RPC: login_email sai do objeto guardado e
+ *  volta separado, só para quem pediu a categoria dados_pessoais. */
+function splitLoginEmail(row: unknown): {
+  row: Record<string, unknown> | null; loginEmail?: string;
+} {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    return { row: null };
+  }
+  const { login_email: loginEmail, ...rest } =
+    row as Record<string, unknown>;
+  return {
+    row: rest,
+    loginEmail: typeof loginEmail === 'string' ? loginEmail : undefined,
+  };
+}
 
 const EMPTY: HubData = {
   seasons: [], members: [], prototypes: [], subsystems: [], projects: [], tasks: [],
@@ -261,6 +313,8 @@ export const MISSING_0046_MESSAGE =
   'Patrocínios na Gestão indisponível neste ambiente: falta aplicar a migration 0046 (patrocínios na Gestão) no Supabase. Nada foi gravado.';
 export const MISSING_0047_MESSAGE =
   'Dashboard do Financeiro indisponível neste ambiente: falta aplicar a migration 0047 (financeiro restrito e meta de captação) no Supabase. Nada foi gravado.';
+export const MISSING_0048_MESSAGE =
+  'Leitura sensível auditada indisponível neste ambiente: falta aplicar a migration 0048 (leitura sensível auditada) no Supabase. Nada foi revelado.';
 
 /** Tabela/coluna das CP1/CP2 ausente neste ambiente (0039/0040 ainda
  *  não aplicadas): a escrita degrada declarando a falta, nunca finge
@@ -445,6 +499,21 @@ export interface PendingRegistration {
  *  ou obsoleta por isso, nunca prova de "nenhum registro". */
 export type CollectionLoadState = 'carregada' | 'erro';
 
+export type SensitiveCategoryInput =
+  'dados_pessoais' | 'saude' | 'emergencia';
+
+/** Sensível de UMA pessoa, carregado sob demanda e guardado só no
+ *  estado local de quem abriu. Campo ausente (undefined) é categoria
+ *  não pedida ou sem permissão; null é categoria lida e sem cadastro. */
+export interface MemberSensitiveData {
+  memberId: string;
+  personal?: MemberPersonalData | null;
+  health?: MemberHealthData | null;
+  emergency?: MemberEmergencyContact[];
+  /** E-mail de login, só junto da categoria dados_pessoais auditada. */
+  loginEmail?: string;
+}
+
 interface HubContextValue {
   mode: 'demo' | 'supabase';
   data: HubData;
@@ -539,28 +608,47 @@ interface HubContextValue {
   setCurrentSeason: (seasonId: string) => Promise<boolean>;
   /** Auditoria de acesso sensível (consulta/revelação/exportação/emergência):
    *  grava categoria/ação/finalidade, nunca o valor. Supabase: RPC
-   *  log_sensitive_access (confere permissão no servidor); demo: log local. */
+   *  log_sensitive_access (confere permissão no servidor); demo: log local.
+   *  sensitiveExport distingue exportação com campo sensível (só
+   *  Capitania ou ficha própria) da institucional (Capitania e Vice). */
   logSensitiveAccess: (input: {
     targetMemberId?: string;
     category: SensitiveAccessLog['category'];
     action: SensitiveAccessLog['action'];
     purpose?: string;
+    sensitiveExport?: boolean;
   }) => Promise<boolean>;
-  /** Carga sob demanda das coleções sensíveis (0018). Sem alvo: completa
-   *  as categorias que o ator pode ver (tela Equipe) e mantém só a
-   *  própria linha nas demais. Com targetMemberId: busca só daquele
-   *  membro, gravando log de consulta por categoria ANTES de revelar
-   *  (terceiro); skipAuditLog só quando o chamador já auditou a
-   *  revelação/exportação/emergência. Erro de leitura vira loadError
-   *  visível no banner, nunca coleção vazia silenciosa. Retorna os dados
-   *  já mesclados (quem monta arquivo na sequência não usa closure
-   *  obsoleta) ou null em falha. Demo: devolve os dados atuais. */
-  loadSensitiveCollections: (opts?: {
-    targetMemberId?: string;
-    categories?: ('dados_pessoais' | 'saude' | 'emergencia')[];
-    includeAccessLogs?: boolean;
-    skipAuditLog?: boolean;
-  }) => Promise<HubData | null>;
+  /** Leitura sensível por alvo e categoria (0048), pela RPC auditada
+   *  get_member_sensitive: log antes de revelar terceiro, finalidade
+   *  obrigatória. O resultado NÃO entra no estado global: quem chamou
+   *  guarda local e limpa ao fechar. Categoria sem permissão volta
+   *  ausente (undefined), nunca vazia fingida. Null em falha ou se a
+   *  conta trocou no meio da leitura. Demo: lê do seed fictício. */
+  loadMemberSensitive: (
+    targetMemberId: string,
+    categories: readonly SensitiveCategoryInput[],
+    opts?: { purpose?: string; action?: 'consulta' | 'modo_emergencia' },
+  ) => Promise<MemberSensitiveData | null>;
+  /** Exportação com campo sensível (0048): leitura em lote pela RPC
+   *  auditada, só Capitania ou a própria ficha. O log de exportação é
+   *  gravado na mesma transação; quem chama não loga antes. */
+  loadMembersSensitiveForExport: (
+    memberIds: readonly string[],
+    categories: readonly SensitiveCategoryInput[],
+    purpose: string,
+  ) => Promise<Map<string, MemberSensitiveData> | null>;
+  /** Logs de acesso sensível sob demanda, para estado local de quem
+   *  abriu a auditoria. Sem alvo: exportações e consultas visíveis
+   *  para quem tem members.view_access_logs (RLS decide). */
+  loadSensitiveAccessLogs: (
+    targetMemberId?: string,
+  ) => Promise<SensitiveAccessLog[] | null>;
+  /** Duplicidade da importação sem baixar e-mail nem CPF de ninguém
+   *  (0048). Null quando a conferência no servidor está indisponível:
+   *  quem chama declara e usa só o que já tem em memória. */
+  checkImportDuplicates: (
+    emails: readonly string[], cpfs: readonly string[],
+  ) => Promise<{ emails: Set<string>; cpfs: Set<string> } | null>;
   toast: (message: string, kind?: 'ok' | 'erro') => void;
   refresh: () => Promise<void>;
   /** Coleções preguiçosas já carregadas nesta sessão (Fase 10): a casca
@@ -581,7 +669,7 @@ interface HubContextValue {
    *  voltar 'erro' por RLS para quem não pode abri-la, e isso não é
    *  pendência nem falha para essa pessoa. Demo: tudo 'carregada',
    *  o seed inteiro está em memória. Sensíveis de terceiro seguem fora:
-   *  carga própria em loadSensitiveCollections, sem sinal aqui. */
+   *  carga própria por alvo (loadMemberSensitive), sem sinal aqui. */
   collectionLoadState: Readonly<Partial<Record<Collection, CollectionLoadState>>>;
 }
 
@@ -936,6 +1024,30 @@ export function HubProvider({ children }: { children: ReactNode }) {
     // apaga, para o próximo login não herdar "carregada" de outro.
     setCollectionLoadState({});
   }, []);
+  // Geração e dono da carga (OR1): loadGuard decide qual loadSupabase
+  // pode aplicar resultado; sessionGuard vence qualquer leitura em voo
+  // quando a conta troca ou a pessoa sai. Resposta vencida é
+  // descartada sem tocar estado, erro ou loading.
+  const loadGuardRef = useRef(new LoadGuard());
+  const sessionGuardRef = useRef(new LoadGuard());
+  /** Limpeza síncrona de tudo que é da sessão anterior: dado sensível
+   *  próprio, diretório, fila de aprovação, hierarquia, cerca e
+   *  solicitações saem da memória antes de qualquer leitura nova. */
+  const clearSessionState = useCallback(() => {
+    sessionGuardRef.current.invalidate();
+    dataRef.current = EMPTY;
+    setData(EMPTY);
+    setPendingRegistrations([]);
+    setCurrentUserId(null);
+    userRef.current = null;
+    clearLazyLoaded();
+    hierarchyRef.current = EMPTY_HIERARCHY;
+    setHierarchy(EMPTY_HIERARCHY);
+    scopeFenceRef.current = EMPTY_SCOPE_FENCE;
+    setScopeFence(EMPTY_SCOPE_FENCE);
+    roleChangeRequestsRef.current = EMPTY_ROLE_CHANGE_REQUESTS;
+    setRoleChangeRequestsState(EMPTY_ROLE_CHANGE_REQUESTS);
+  }, [clearLazyLoaded]);
 
   const toast = useCallback((message: string, kind: 'ok' | 'erro' = 'ok') => {
     const id = Date.now() + Math.random();
@@ -1006,20 +1118,36 @@ export function HubProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
+    // Geração e dono (OR1): esta carga só aplica resultado enquanto
+    // for a mais recente e da mesma conta. Resposta vencida, inclusive
+    // depois de troca de conta, é descartada em cada checkpoint.
+    const token = loadGuardRef.current.begin(null);
+    const stale = () => !loadGuardRef.current.isCurrent(token);
     setLoading(true);
     try {
       const { data: auth } = await supabase.auth.getUser();
+      if (stale()) return;
       const uidAuth = auth.user?.id ?? null;
-      setCurrentUserId(uidAuth);
+      const authEmail = auth.user?.email ?? '';
       if (!uidAuth) {
-        clearLazyLoaded();
-        setData(EMPTY); setPendingRegistrations([]); setLoading(false); return;
+        loadGuardRef.current.invalidate();
+        clearSessionState();
+        setLoading(false);
+        return;
       }
-      // Coleção preguiçosa é da sessão de quem buscou: trocou a conta,
-      // o que estava em memória sai antes de qualquer leitura nova.
-      if (lazyOwnerRef.current && lazyOwnerRef.current !== uidAuth) {
-        clearLazyLoaded();
+      const previousOwner = sessionGuardRef.current.currentOwner
+        ?? userRef.current;
+      if (previousOwner && previousOwner !== uidAuth) {
+        // Troca de conta no mesmo aparelho: limpeza síncrona de tudo
+        // que era da sessão anterior, antes de qualquer leitura nova.
+        clearSessionState();
       }
+      if (sessionGuardRef.current.currentOwner !== uidAuth) {
+        sessionGuardRef.current.begin(uidAuth);
+      }
+      if (!loadGuardRef.current.claimOwner(token, uidAuth)) return;
+      setCurrentUserId(uidAuth);
+      userRef.current = uidAuth;
       lazyOwnerRef.current = uidAuth;
       // Recarga (refresh/inventoryMove/aprovação) relê também as
       // preguiçosas JÁ carregadas — nunca apaga nem deixa obsoleta uma
@@ -1032,6 +1160,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         .from('pending_registrations')
         .select('id, full_name, email, created_at')
         .order('created_at');
+      if (stale()) return;
       if (pendingError) {
         // Não silencia: fila vazia por erro de leitura precisa aparecer.
         loadErrors.push(`Fila de cadastros pendentes: ${pendingError.message}`);
@@ -1040,16 +1169,27 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
       const next: HubData = { ...EMPTY };
       const loadState: Partial<Record<Collection, CollectionLoadState>> = {};
-      // Membros: profiles + cargos (user_roles) + subsistemas (subsystem_members)
+      // Membros: diretório institucional sem e-mail de login (view
+      // member_directory, 0048) + cargos + subsistemas. Sem a view
+      // neste ambiente, profiles com as mesmas colunas nomeadas.
+      const directory = await supabase
+        .from('member_directory').select(DIRECTORY_COLUMNS).order('full_name');
+      if (stale()) return;
+      const profilesResult = directory.error
+        ? await supabase.from('profiles')
+          .select(DIRECTORY_COLUMNS).order('full_name')
+        : directory;
+      if (stale()) return;
+      const profiles = profilesResult.data;
+      const profilesError = profilesResult.error;
       const [
-        { data: profiles, error: profilesError },
         { data: userRoles, error: userRolesError },
         { data: subMembers, error: subMembersError },
       ] = await Promise.all([
-        supabase.from('profiles').select('*').order('full_name'),
         supabase.from('user_roles').select('user_id, roles(slug)'),
         supabase.from('subsystem_members').select('user_id, subsystem_id, is_primary'),
       ]);
+      if (stale()) return;
       const rolesByUser = new Map<string, RoleSlug[]>();
       for (const row of (userRoles ?? []) as unknown as { user_id: string; roles: { slug: RoleSlug } | null }[]) {
         if (!row.roles) continue;
@@ -1079,6 +1219,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const systemAdminIds = ((adminRows ?? []) as Record<string, unknown>[])
         .map((row) => String(row.user_id ?? row.member_id ?? row.profile_id ?? ''))
         .filter(Boolean);
+      if (stale()) return;
       const hierarchyMissing = Boolean(adminError || nucleoError || nucleoMemberError);
       applyHierarchy({
         gestaoNucleos: ((nucleoRows ?? []) as Record<string, unknown>[])
@@ -1104,6 +1245,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         supabase.from('scope_fence_warnings').select('*')
           .order('created_at', { ascending: false }).limit(100),
       ]);
+      if (stale()) return;
       const fenceSettings = normalizeScopeFenceSettings(
         ((fenceRows ?? []) as Record<string, unknown>[])[0]);
       if (fenceError || !fenceSettings.mode) {
@@ -1135,6 +1277,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         .select('*')
         .order('created_at', { ascending: false })
         .limit(100);
+      if (stale()) return;
       if (roleRequestError) {
         applyRoleChangeRequests({
           requests: [], available: false,
@@ -1149,10 +1292,15 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const nucleoLinks = ((nucleoMemberRows ?? []) as Record<string, unknown>[])
         .map(normalizeNucleoMemberRow)
         .filter((link) => link.user_id && link.nucleo_id);
-      next.members = ((profiles ?? []) as Record<string, unknown>[]).map((p) => {
+      next.members = ((profiles ?? []) as unknown as Record<string, unknown>[]).map((p) => {
         const links = nucleoLinks.filter((link) => link.user_id === p.id);
         return {
           ...(p as unknown as Member),
+          // Diretório sem e-mail de login (0048): só a própria pessoa
+          // carrega o dela, vindo da sessão. Terceiro fica vazio aqui;
+          // e-mail de login de terceiro só na leitura sensível auditada.
+          email: p.id === uidAuth ? authEmail : '',
+          phone: undefined,
           roles: rolesByUser.get(p.id as string) ?? [],
           subsystem_ids: subsByUser.get(p.id as string) ?? [],
           primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
@@ -1181,8 +1329,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
       await Promise.all(
         (Object.entries(TABLE_OF) as [Collection, string][])
-          // Sensíveis fora da carga inicial (0018): ver
-          // LAZY_SENSITIVE_COLLECTIONS/loadSensitiveCollections.
+          // Sensíveis fora da carga inicial: ver
+          // LAZY_SENSITIVE_COLLECTIONS e loadMemberSensitive.
           // Preguiçosas de módulo (Fase 10, lib/lazy-collections.ts)
           // também: entram na abertura do hub+aba via ensureCollections;
           // aqui só as já carregadas, para a recarga não as apagar.
@@ -1200,26 +1348,33 @@ export function HubProvider({ children }: { children: ReactNode }) {
             // coleções cuja permissão a pessoa tem (collectionLoadState).
           }),
       );
-      // Sensível inicial: SÓ a própria linha de cada categoria
-      // (autocadastro/completude). Terceiros e logs de acesso entram
-      // sob demanda na Equipe/perfil. Erro aqui é visível, não vazio
-      // silencioso (a pessoa acharia que o cadastro sumiu).
+      // Sensível inicial: SÓ a própria linha de cada categoria, pela
+      // RPC auditada (autocadastro e completude; consulta a si não
+      // grava log desde a 0048). Terceiro nunca entra aqui: é por
+      // alvo e categoria, fora do estado global. Erro é visível, não
+      // vazio silencioso (a pessoa acharia que o cadastro sumiu).
       await Promise.all(
-        (['member_personal_data', 'member_health_data',
-          'member_emergency_contacts'] as Collection[]).map(async (collection) => {
-          const { data: rows, error } = await supabase
-            .from(TABLE_OF[collection]!)
-            .select('*')
-            .eq('member_id', uidAuth);
-          loadState[collection] = error ? 'erro' : 'carregada';
-          if (error) {
-            loadErrors.push(
-              `Seus dados (${collection}): ${error.message}`);
-          } else if (rows) {
-            (next[collection] as unknown[]) = rows as unknown[];
-          }
-        }),
+        ([
+          ['dados_pessoais', 'member_personal_data'],
+          ['saude', 'member_health_data'],
+          ['emergencia', 'member_emergency_contacts'],
+        ] as [SensitiveCategoryInput, Collection][]).map(
+          async ([category, collection]) => {
+            const { data: row, error } = await rpcGetMemberSensitive(
+              supabase, uidAuth, category, null, 'consulta');
+            loadState[collection] = error ? 'erro' : 'carregada';
+            if (error) {
+              loadErrors.push(`Seus dados (${category}): ${error.message}`);
+            } else if (category === 'emergencia') {
+              (next[collection] as unknown[]) =
+                Array.isArray(row) ? row : [];
+            } else {
+              const { row: clean } = splitLoginEmail(row);
+              (next[collection] as unknown[]) = clean ? [clean] : [];
+            }
+          }),
       );
+      if (stale()) return;
       // Preguiçosa buscada ENQUANTO esta recarga corria (ensureCollections
       // concorrente) não pode ser apagada pelo retrato mais antigo.
       for (const collection of loadedLazyRef.current) {
@@ -1228,15 +1383,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
             dataRef.current[collection] as unknown[];
         }
       }
-      setData(normalizeData(next));
+      if (stale()) return;
+      dataRef.current = normalizeData(next);
+      setData(dataRef.current);
       markCollectionState(loadState);
       setLoadError(loadErrors.length ? loadErrors.join(' | ') : null);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
+      if (!stale()) {
+        setLoadError(err instanceof Error ? err.message : 'Falha ao carregar dados do Supabase.');
+      }
     } finally {
-      setLoading(false);
+      // Loading é de quem assumiu depois: carga vencida não apaga.
+      if (!stale()) setLoading(false);
     }
-  }, [clearLazyLoaded, markCollectionState, applyHierarchy, applyScopeFence, applyRoleChangeRequests]);
+  }, [clearSessionState, markCollectionState, applyHierarchy, applyScopeFence, applyRoleChangeRequests]);
 
   // ---- carga sob demanda por módulo (Fase 10) ------------------------------
   // A casca do hub pede as coleções da aba antes de renderizar o módulo.
@@ -1250,6 +1410,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const supabase = getSupabaseBrowserClient();
       if (!supabase || !userRef.current) return false;
       const owner = userRef.current;
+      const sessionToken = sessionGuardRef.current.tokenFor(owner);
+      const sessionStale = () =>
+        !sessionGuardRef.current.isCurrent(sessionToken)
+        || userRef.current !== owner;
       const jobs = wanted.map((collection) => {
         if (loadedLazyRef.current.has(collection)) return Promise.resolve(true);
         const inFlight = lazyInFlightRef.current.get(collection);
@@ -1258,16 +1422,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
           try {
             const { data: rows, error } = await supabase
               .from(TABLE_OF[collection]!).select('*').limit(500);
+            if (sessionStale()) return false;
             if (error) {
               // Só o banner (loadError): toast duplicaria o mesmo erro.
               setLoadError(`Erro ao carregar ${collection}: ${error.message}`);
-              if (userRef.current === owner) {
-                markCollectionState({ [collection]: 'erro' });
-              }
+              markCollectionState({ [collection]: 'erro' });
               return false;
             }
-            // Trocou de conta no meio da busca: descarta, não mistura.
-            if (userRef.current !== owner) return false;
             applyData(normalizeData({
               ...dataRef.current,
               [collection]: (rows ?? []) as unknown[],
@@ -1758,15 +1919,33 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (!table) { toast('Coleção sem tabela correspondente.', 'erro'); return null; }
       // UUID e created_at vêm do banco (default), não do cliente.
       const { id: _id, created_at: _created, ric_number: _ric, ...dbRec } = rec;
-      let { data: inserted, error } = await supabase.from(table).insert(dbRec).select().single();
+      // Sensível (0048): returning só id e member_id, que é o select
+      // que restou. Conteúdo não volta pela escrita nem entra no
+      // estado global quando é de terceiro.
+      const sensitiveCollection = Boolean(
+        SENSITIVE_COLLECTION_CATEGORY[collection]);
+      const insertReturning = (payload: Record<string, unknown>) =>
+        sensitiveCollection
+          ? supabase.from(table).insert(payload)
+            .select('id, member_id').single()
+          : supabase.from(table).insert(payload).select().single();
+      let { data: insertedRow, error } = await insertReturning(dbRec);
       // Degradação declarada sem a 0032: identity_model ainda não tem
       // coluna; regrava sem ela e avisa, em vez de perder a ficha toda.
       if (error && collection === 'member_personal_data'
         && 'identity_model' in dbRec && isMissingIdentityModelColumn(error)) {
-        ({ data: inserted, error } = await supabase.from(table)
-          .insert(withoutIdentityModel(dbRec)).select().single());
+        ({ data: insertedRow, error } = await insertReturning(
+          withoutIdentityModel(dbRec)));
         if (!error) toast(MISSING_0032_MESSAGE, 'erro');
       }
+      const inserted = sensitiveCollection && insertedRow
+        ? {
+          ...dbRec,
+          id: (insertedRow as Rec).id,
+          member_id: (insertedRow as Rec).member_id,
+          created_at: new Date().toISOString(),
+        } as Rec
+        : insertedRow as Rec;
       if (error) {
         toast(missingCompetitionMigrationMessage(collection, error, dbRec)
           ?? scopeFenceErrorText(error.message)
@@ -1774,7 +1953,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
         return null;
       }
       recordScopeWarning(collection, 'criar', inserted as Rec, null);
-      let next = { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData;
+      // Sensível de terceiro não mora no estado global: quem editou
+      // guarda local e limpa ao fechar. Própria linha continua.
+      const keepInGlobal = !sensitiveCollection
+        || (inserted as Rec).member_id === userRef.current;
+      let next = keepInGlobal
+        ? { ...dataRef.current, [collection]: [inserted as Rec, ...(dataRef.current[collection] as unknown as Rec[])] } as HubData
+        : { ...dataRef.current } as HubData;
       if (collection === 'task_dependencies') {
         const dep = inserted as Rec;
         next = mirrorDependencyMembership(next, {
@@ -1835,8 +2020,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     const existing = (dataRef.current[collection] as unknown as Rec[])
       .find((r) => r.id === id) ?? null;
+    // Sensível de terceiro não está no estado global: o alvo vem do
+    // patch quando quem edita informa member_id (formulário e perfil).
     const sensitiveError = guardSensitiveWrite(
-      collection, existing?.member_id as string | undefined);
+      collection,
+      (existing?.member_id
+        ?? (patch as Record<string, unknown>).member_id) as
+        string | undefined);
     if (sensitiveError) { toast(sensitiveError, 'erro'); return false; }
     const aiError = guardAiWrite(
       collection, 'update', patch as Record<string, unknown>, existing);
@@ -2946,15 +3136,28 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   // ---- auditoria de acesso sensível -----------------------------------------
   const logSensitiveAccess = useCallback<HubContextValue['logSensitiveAccess']>(
-    async ({ targetMemberId, category, action, purpose }) => {
+    async ({ targetMemberId, category, action, purpose, sensitiveExport }) => {
       if (mode === 'supabase') {
         const supabase = getSupabaseBrowserClient()!;
-        // A RPC confere sessão + permissão da categoria/ação no servidor e
-        // grava só categoria/ação/finalidade — nunca o valor acessado.
-        const { error } = await supabase.rpc('log_sensitive_access', {
+        // A RPC confere sessão e permissão no servidor e grava só
+        // categoria, ação e finalidade, nunca o valor acessado. A
+        // assinatura de 5 argumentos distingue exportação com e sem
+        // campo sensível (0048); sem ela neste ambiente, a antiga de
+        // 4 trata exportação como sensível, que era a regra anterior.
+        let { error } = await supabase.rpc('log_sensitive_access', {
           p_target_member_id: targetMemberId ?? null,
-          p_category: category, p_action: action, p_purpose: purpose ?? null,
+          p_category: category, p_action: action,
+          p_purpose: purpose ?? null,
+          p_sensitive: sensitiveExport ?? true,
         });
+        if (error && (error.code === 'PGRST202'
+          || /log_sensitive_access|p_sensitive/i.test(error.message))) {
+          ({ error } = await supabase.rpc('log_sensitive_access', {
+            p_target_member_id: targetMemberId ?? null,
+            p_category: category, p_action: action,
+            p_purpose: purpose ?? null,
+          }));
+        }
         if (error) {
           toast(`Acesso não autorizado ou não auditável: ${error.message}`, 'erro');
           return false;
@@ -2964,9 +3167,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
         if (!actor) { toast('Sessão necessária.', 'erro'); return false; }
         const perms = memberPermissions(actor);
         const isSelf = actor.id === targetMemberId;
+        // Espelho da 0048: exportação sensível só Capitania ou ficha
+        // própria; institucional, Capitania e Vice (members.manage).
         const allowed = category === 'exportacao'
-          ? perms.has('members.manage') || perms.has('members.export_sensitive_data')
-            || isSelf
+          ? (sensitiveExport ?? true)
+            ? perms.has('members.export_sensitive_data') || isSelf
+            : perms.has('members.manage') || isSelf
           : action === 'modo_emergencia'
             ? perms.has('members.view_health_data')
               && perms.has('members.view_emergency_contacts')
@@ -2981,6 +3187,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
           return false;
         }
       }
+      // Espelho local do log para a tela de auditoria não esperar
+      // recarga. Sem valor, só categoria, ação e finalidade.
       applyData({
         ...dataRef.current,
         sensitive_access_logs: [
@@ -2991,101 +3199,208 @@ export function HubProvider({ children }: { children: ReactNode }) {
       return true;
     }, [mode, applyData, toast, actorMember]);
 
-  // ---- carga preguiçosa de sensíveis (0018) --------------------------------
-  const loadSensitiveCollections = useCallback<HubContextValue['loadSensitiveCollections']>(
-    async (opts) => {
-      if (mode === 'demo') return dataRef.current; // seed fictício em memória
+  // ---- leitura sensível por alvo e categoria (0048) -------------------------
+  // Fim da carga coletiva ao abrir Equipe: diretório só com dado
+  // institucional. Documento, saúde e emergência são por alvo e
+  // categoria, pela RPC auditada, para estado local de quem abriu.
+  // Nada de terceiro entra no estado global persistente.
+  const loadMemberSensitive = useCallback<
+    HubContextValue['loadMemberSensitive']>(
+    async (targetMemberId, categories, opts) => {
+      const me = userRef.current;
+      if (!me) return null;
+      const perms = memberPermissions(actorMember());
+      const isSelf = targetMemberId === me;
+      const allowed = categories.filter((category) =>
+        canAccessCategory(perms, category, isSelf, 'view'));
+      if (mode === 'demo') {
+        // Seed fictício em memória, mesma regra de categoria do real.
+        const out: MemberSensitiveData = { memberId: targetMemberId };
+        for (const category of allowed) {
+          if (category === 'dados_pessoais') {
+            out.personal = dataRef.current.member_personal_data
+              .find((x) => x.member_id === targetMemberId) ?? null;
+            out.loginEmail = dataRef.current.members
+              .find((m) => m.id === targetMemberId)?.email;
+          } else if (category === 'saude') {
+            out.health = dataRef.current.member_health_data
+              .find((x) => x.member_id === targetMemberId) ?? null;
+          } else {
+            out.emergency = dataRef.current.member_emergency_contacts
+              .filter((x) => x.member_id === targetMemberId);
+          }
+        }
+        return out;
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return null;
+      const token = sessionGuardRef.current.tokenFor(me);
+      const stale = () => !sessionGuardRef.current.isCurrent(token)
+        || userRef.current !== me;
+      const purpose = opts?.purpose?.trim()
+        || 'Consulta sob demanda (Equipe/perfil do membro)';
+      const out: MemberSensitiveData = { memberId: targetMemberId };
+      for (const category of allowed) {
+        const { data: row, error } = await rpcGetMemberSensitive(
+          supabase, targetMemberId, category,
+          isSelf ? null : purpose, opts?.action ?? 'consulta');
+        // Trocou de conta no meio: descarta, não mistura nem revela.
+        if (stale()) return null;
+        if (error) {
+          setLoadError(
+            `Erro ao carregar dados sensíveis (${category}): ${error.message}`);
+          return null;
+        }
+        if (category === 'dados_pessoais') {
+          const split = splitLoginEmail(row);
+          out.personal = split.row as MemberPersonalData | null;
+          out.loginEmail = split.loginEmail;
+        } else if (category === 'saude') {
+          out.health = (row ?? null) as MemberHealthData | null;
+        } else {
+          out.emergency = (Array.isArray(row) ? row : []) as
+            MemberEmergencyContact[];
+        }
+      }
+      return stale() ? null : out;
+    }, [mode, actorMember]);
+
+  const loadMembersSensitiveForExport = useCallback<
+    HubContextValue['loadMembersSensitiveForExport']>(
+    async (memberIds, categories, purpose) => {
+      const me = userRef.current;
+      if (!me) return null;
+      if (mode === 'demo') {
+        const actor = actorMember();
+        const canSensitive = can(actor, 'members.export_sensitive_data')
+          || (memberIds.length === 1 && memberIds[0] === me);
+        if (!canSensitive) {
+          toast('Exportação com campo sensível exige a permissão de exportação sensível.', 'erro');
+          return null;
+        }
+        const out = new Map<string, MemberSensitiveData>();
+        for (const memberId of memberIds) {
+          const entry = await loadMemberSensitive(memberId, categories, {
+            purpose,
+          });
+          if (!entry) return null;
+          out.set(memberId, entry);
+        }
+        applyData({
+          ...dataRef.current,
+          sensitive_access_logs: [
+            sensitiveLogRecord(
+              me,
+              memberIds.length === 1 ? memberIds[0] : undefined,
+              'exportacao', 'exportacao', purpose),
+            ...dataRef.current.sensitive_access_logs,
+          ],
+        });
+        return out;
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return null;
+      const token = sessionGuardRef.current.tokenFor(me);
+      const { data: rows, error } = await supabase.rpc(
+        'get_members_sensitive_for_export', {
+          p_member_ids: [...memberIds],
+          p_categories: [...categories],
+          p_purpose: purpose,
+        });
+      if (!sessionGuardRef.current.isCurrent(token)
+        || userRef.current !== me) return null;
+      if (error) {
+        toast(error.code === 'PGRST202'
+          || /get_members_sensitive_for_export/i.test(error.message)
+          ? MISSING_0048_MESSAGE
+          : `Exportação sensível recusada: ${error.message}`, 'erro');
+        return null;
+      }
+      const out = new Map<string, MemberSensitiveData>();
+      const byMember = (rows ?? {}) as Record<string, {
+        dados_pessoais?: unknown; saude?: unknown; emergencia?: unknown;
+      }>;
+      for (const memberId of memberIds) {
+        const entry = byMember[memberId] ?? {};
+        const split = splitLoginEmail(entry.dados_pessoais);
+        out.set(memberId, {
+          memberId,
+          personal: categories.includes('dados_pessoais')
+            ? split.row as MemberPersonalData | null : undefined,
+          loginEmail: split.loginEmail,
+          health: categories.includes('saude')
+            ? (entry.saude ?? null) as MemberHealthData | null : undefined,
+          emergency: categories.includes('emergencia')
+            ? (Array.isArray(entry.emergencia)
+              ? entry.emergencia : []) as MemberEmergencyContact[]
+            : undefined,
+        });
+      }
+      return out;
+    }, [mode, actorMember, loadMemberSensitive, applyData, toast]);
+
+  const loadSensitiveAccessLogs = useCallback<
+    HubContextValue['loadSensitiveAccessLogs']>(
+    async (targetMemberId) => {
+      const me = userRef.current;
+      if (!me) return null;
+      if (mode === 'demo') {
+        return dataRef.current.sensitive_access_logs.filter(
+          (log) => !targetMemberId
+            || log.target_member_id === targetMemberId);
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return null;
+      const token = sessionGuardRef.current.tokenFor(me);
+      let query = supabase
+        .from('sensitive_data_access_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (targetMemberId) query = query.eq('target_member_id', targetMemberId);
+      const { data: rows, error } = await query;
+      if (!sessionGuardRef.current.isCurrent(token)
+        || userRef.current !== me) return null;
+      if (error) {
+        setLoadError(`Erro ao carregar logs de acesso sensível: ${error.message}`);
+        return null;
+      }
+      return (rows ?? []) as SensitiveAccessLog[];
+    }, [mode]);
+
+  const checkImportDuplicates = useCallback<
+    HubContextValue['checkImportDuplicates']>(
+    async (emails, cpfs) => {
+      if (mode === 'demo') {
+        const existingEmails = new Set(dataRef.current.members
+          .map((m) => m.email.toLowerCase()).filter(Boolean));
+        const existingCpfs = new Set(dataRef.current.member_personal_data
+          .map((x) => x.cpf).filter(Boolean) as string[]);
+        return {
+          emails: new Set(emails.map((e) => e.trim().toLowerCase())
+            .filter((e) => existingEmails.has(e))),
+          cpfs: new Set(cpfs.map((c) => c.replace(/\D/g, ''))
+            .filter((c) => existingCpfs.has(c))),
+        };
+      }
       const supabase = getSupabaseBrowserClient();
       const me = userRef.current;
       if (!supabase || !me) return null;
-      const perms = memberPermissions(actorMember());
-      const target = opts?.targetMemberId;
-      const categories = opts?.categories
-        ?? (['dados_pessoais', 'saude', 'emergencia'] as const);
-      const collectionOf = {
-        dados_pessoais: 'member_personal_data',
-        saude: 'member_health_data',
-        emergencia: 'member_emergency_contacts',
-      } as const;
-      const errors: string[] = [];
-      const patch: Partial<Record<Collection, Rec[]>> = {};
+      const token = sessionGuardRef.current.tokenFor(me);
+      const { data: rows, error } = await supabase.rpc(
+        'check_member_import_duplicates', {
+          p_emails: [...emails], p_cpfs: [...cpfs],
+        });
+      if (!sessionGuardRef.current.isCurrent(token)
+        || userRef.current !== me) return null;
+      if (error) return null; // quem chama declara a indisponibilidade
+      const result = (rows ?? {}) as { emails?: string[]; cpfs?: string[] };
+      return {
+        emails: new Set(result.emails ?? []),
+        cpfs: new Set(result.cpfs ?? []),
+      };
+    }, [mode]);
 
-      for (const category of categories) {
-        const collection = collectionOf[category];
-        const table = TABLE_OF[collection]!;
-        const canViewAll = perms.has(SENSITIVE_VIEW_PERMISSION[category]);
-        if (target && target !== me) {
-          // Terceiro: sem permissão da categoria nem busca (a própria
-          // linha já carregada fica). Com permissão, log de consulta
-          // ANTES de revelar — se o log falhar, nada é buscado.
-          if (!canViewAll) continue;
-          if (!opts?.skipAuditLog) {
-            const { error: logError } = await supabase.rpc('log_sensitive_access', {
-              p_target_member_id: target,
-              p_category: category,
-              p_action: 'consulta',
-              p_purpose: 'Consulta sob demanda (Equipe/perfil do membro)',
-            });
-            if (logError) {
-              errors.push(`Auditoria de consulta (${category}): ${logError.message}`);
-              continue;
-            }
-          }
-          const { data: rows, error } = await supabase
-            .from(table).select('*').eq('member_id', target);
-          if (error) {
-            errors.push(`Dados sensíveis (${category}): ${error.message}`);
-            continue;
-          }
-          const kept = (dataRef.current[collection] as unknown as Rec[])
-            .filter((r) => r.member_id !== target);
-          patch[collection] = [...((rows ?? []) as Rec[]), ...kept];
-        } else {
-          // Tela Equipe (sem alvo) ou própria pessoa: completa o que o
-          // ator pode ver; sem permissão da categoria, só a própria
-          // linha (e linhas de terceiros eventualmente em memória saem).
-          let query = supabase.from(table).select('*');
-          query = canViewAll && !target
-            ? query.limit(500)
-            : query.eq('member_id', me);
-          const { data: rows, error } = await query;
-          if (error) {
-            errors.push(`Dados sensíveis (${category}): ${error.message}`);
-            continue;
-          }
-          patch[collection] = (rows ?? []) as Rec[];
-        }
-      }
-
-      if (opts?.includeAccessLogs) {
-        let query = supabase
-          .from('sensitive_data_access_logs')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(500);
-        if (target) query = query.eq('target_member_id', target);
-        const { data: rows, error } = await query;
-        if (error) {
-          errors.push(`Logs de acesso sensível: ${error.message}`);
-        } else if (target) {
-          const kept = dataRef.current.sensitive_access_logs
-            .filter((l) => l.target_member_id !== target) as unknown as Rec[];
-          patch.sensitive_access_logs = [...((rows ?? []) as Rec[]), ...kept];
-        } else {
-          patch.sensitive_access_logs = (rows ?? []) as Rec[];
-        }
-      }
-
-      const merged = { ...dataRef.current, ...patch } as HubData;
-      if (Object.keys(patch).length) applyData(merged);
-      if (errors.length) {
-        // Visível, nunca vazio silencioso.
-        // Só o banner (loadError), com o diagnóstico completo.
-        setLoadError(`Erro ao carregar dados sensíveis: ${errors.join(' | ')}`);
-        return null;
-      }
-      return merged;
-    }, [mode, actorMember, applyData]);
 
   // ---- hierarquia H1+H2: selo, função Piloto e núcleos ---------------------
   // A interface recusa antes com mensagem clara e o banco repete a
@@ -3386,16 +3701,17 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (mode === 'supabase') {
+      // Limpeza síncrona ANTES da rede: dado da sessão sai da memória
+      // na hora e leitura em voo vence, mesmo se o signOut demorar.
+      loadGuardRef.current.invalidate();
+      clearSessionState();
+      setLoading(false);
       await getSupabaseBrowserClient()?.auth.signOut();
+    } else {
+      setCurrentUserId(null);
+      persistDemo(dataRef.current, null);
     }
-    setCurrentUserId(null);
-    if (mode === 'supabase') {
-      clearLazyLoaded();
-      applyHierarchy(EMPTY_HIERARCHY);
-      applyScopeFence(EMPTY_SCOPE_FENCE);
-    }
-    if (mode === 'demo') persistDemo(dataRef.current, null);
-  }, [mode, persistDemo, clearLazyLoaded, applyHierarchy, applyScopeFence]);
+  }, [mode, persistDemo, clearSessionState]);
 
   const resetDemo = useCallback(() => {
     // Seed por import dinâmico (Fase 10), como na primeira carga demo.
@@ -3475,7 +3791,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
     addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles, setCurrentSeason,
-    logSensitiveAccess, loadSensitiveCollections,
+    logSensitiveAccess, loadMemberSensitive,
+    loadMembersSensitiveForExport, loadSensitiveAccessLogs,
+    checkImportDuplicates,
     toast, refresh: loadSupabase,
     loadedCollections, ensureCollections, collectionLoadState,
   };

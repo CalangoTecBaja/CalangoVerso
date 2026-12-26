@@ -127,7 +127,7 @@ export const HUBS: Hub[] = [
     // os três na mesma visita física), permissões por aba preservadas.
     slug: 'oficina-estoque', href: '/oficina-e-estoque', label: 'Oficina e estoque', shortLabel: 'Oficina', icon: 'Wrench', group: 'Carro', defaultTab: 'oficina',
     tabs: [
-      { slug: 'oficina', label: 'Oficina', icon: 'Wrench', status: 'completo', permission: 'workshop.view', legacyHref: '/oficina', description: 'Bancadas, reservas e rotina da oficina.' },
+      { slug: 'oficina', label: 'Oficina', icon: 'Wrench', status: 'completo', permission: 'workshop.view', legacyHref: '/oficina', description: 'Ferramental da oficina por situação e responsável.' },
       { slug: 'ferramentas', label: 'Ferramentas', icon: 'Hammer', status: 'completo', permission: 'tools.view', legacyHref: '/ferramentas', description: 'Ferramental da oficina e responsáveis.' },
       { slug: 'estoque', label: 'Estoque', icon: 'Package', status: 'completo', permission: 'inventory.view', legacyHref: '/estoque', description: 'Peças e materiais com localização física e histórico.' },
     ],

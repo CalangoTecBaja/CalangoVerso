@@ -18,9 +18,9 @@ Plataforma web **privada** de gestão interna da **CalangoTec Baja**
 Tudo em [`docs/`](docs/README.md):
 
 - [Arquitetura](docs/arquitetura.md) — stack, estrutura, demo × produção
-- [Permissões/RBAC](docs/permissoes-rbac.md) — 9 cargos, 62 permissões,
+- [Permissões/RBAC](docs/permissoes-rbac.md) — 7 cargos, 63 permissões,
   categorias sensíveis, perfil só após aprovação
-- [Migrations](docs/migrations.md) — 0001–0026 (sem 0022), baseline, ordem
+- [Migrations](docs/migrations.md) — 0001–0047 (sem 0022), baseline, ordem
 - [Deploy](docs/deploy.md) — Vercel/Supabase, variáveis, PWA/cache
 - [Homologação](docs/homologacao.md) — roteiro smoke
 - [Operação/LGPD](docs/operacao-lgpd.md) — solicitações, retenção a definir

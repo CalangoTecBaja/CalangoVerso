@@ -37,7 +37,7 @@ check('Editar abre direto, sem buscar nem auditar categoria', () => {
   assert.match(body[1], /setEditingStep\(step\)/);
   assert.match(body[1], /setEditing\(true\)/);
   // Categoria só é buscada ao abrir a aba correspondente.
-  assert.match(src, /categories: \[category\]/);
+  assert.match(src, /loadMemberSensitive\(targetId, \[category\]/);
   // Contrato documentado no código.
   assert.match(src, /categoria sensível só é gravada se foi/);
 });
@@ -56,7 +56,7 @@ check('contatos de emergência: adicionar, editar, remover, principal', () => {
   assert.match(src, /Adicionar contato/);
   // Principal único: desmarca o anterior antes de marcar o novo.
   assert.match(src, /demoteOtherPrimaries/);
-  assert.match(src, /\{ is_primary: false \}/);
+  assert.match(src, /\{ is_primary: false, member_id: member.id \}/);
   // Ao remover o principal, o próximo assume.
   assert.match(src, /O próximo contato vira o principal/);
 });

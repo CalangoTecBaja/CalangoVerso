@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { competitionTiming, groupCompetitions, nextCompetition } from '@/lib/competitions';
-import { daysUntil, fmtDate } from '@/lib/format';
+import { civilDateOf, daysUntil, fmtDate } from '@/lib/format';
 import { canHierarquia as can, isPilot } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 
@@ -31,9 +31,9 @@ import {
   NextCompetitionHighlight, SponsorshipExport,
 } from './historia';
 
-// Membros ("Nossa equipe") vive em membros.tsx + membro-perfil.tsx
-// (redesign 2026-12-23); reexportado aqui para preservar os imports do hub.
-export { MembrosModule } from './membros';
+// Membros ("Nossa equipe") vive em membros.tsx + membro-perfil.tsx e
+// é importado direto de lá por quem usa: reexportar aqui fazia rotas
+// leves (Competições) baixarem o módulo de Membros inteiro (OR1).
 
 function OwnPilotRecord() {
   const { data, currentUser, addRecord, updateRecord, toast } = useHub();
@@ -48,8 +48,8 @@ function OwnPilotRecord() {
     setLoadedId(own.id);
     setForm({
       license_category: own.license_category ?? '',
-      license_expires_at: own.license_expires_at?.slice(0, 10) ?? '',
-      medical_clearance_at: own.medical_clearance_at?.slice(0, 10) ?? '',
+      license_expires_at: civilDateOf(own.license_expires_at) ?? '',
+      medical_clearance_at: civilDateOf(own.medical_clearance_at) ?? '',
       training_hours: String(own.training_hours ?? 0),
       notes: own.notes ?? '',
     });

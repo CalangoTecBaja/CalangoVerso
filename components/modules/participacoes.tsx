@@ -25,7 +25,7 @@ import {
   PROTOTYPE_PHOTO_BUCKET, removeStoredPhoto, storedPhotoUrl,
   uploadStoredPhoto, type CoverPhotoStage, type OptimizedCoverPhoto,
 } from '@/lib/cover-photo';
-import { fmtDate } from '@/lib/format';
+import { civilDateOf, civilDateTimeToIso, fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   bestByEvent, bestOverall, catalogResultInputs,
@@ -1426,7 +1426,7 @@ function AwardEditor({
     award_type: award?.award_type ?? 'Troféu',
     category: award?.category ?? '',
     position: award?.position?.toString() ?? '',
-    received_at: award?.received_at?.slice(0, 10) ?? '',
+    received_at: civilDateOf(award?.received_at) ?? '',
     notes: award?.notes ?? '',
   });
   const [photo, setPhoto] = useState<OptimizedCoverPhoto | null>(null);
@@ -1476,7 +1476,7 @@ function AwardEditor({
         position,
         photo_path: photoPath,
         received_at: form.received_at
-          ? new Date(`${form.received_at}T12:00:00`).toISOString()
+          ? civilDateTimeToIso(form.received_at, '12:00')
           : null,
         notes: form.notes.trim() || null,
       };

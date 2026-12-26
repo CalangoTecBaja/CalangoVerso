@@ -15,6 +15,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'cargos-seguranca-'));
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
+    .replaceAll("from './csv'", "from './csv.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
     .replaceAll("from './permissions'", "from './permissions.mjs'");
@@ -28,6 +29,7 @@ await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
 await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
+await loadTs('lib/csv.ts', 'csv.mjs');
 const {
   canGrantRole, grantableRoles, isMissingGovernanceRpc,
   MISSING_0029_MESSAGE, validateMemberArchive, validateRoleGovernance,
@@ -281,7 +283,7 @@ check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a aplicada', () => {
   // A constante declara a última migration APLICADA em produção:
   // só muda depois de rodar o SQL, nunca junto do código.
   assert.match(status, /a cada migration aplicada em produção/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0047';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0048';/);
 });
 
 check('cliente: assignRoles e temporada só pela RPC, sem fallback', () => {

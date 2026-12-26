@@ -785,7 +785,7 @@ export function CaliChat({
             placeholder="Buscar conversa…" aria-label="Buscar conversa"
             className={`${inputCls} pl-8`} />
         </label>
-        <label className="mb-2 flex items-center gap-2 text-xs text-neutral-500">
+        <label className="mb-2 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
           <input type="checkbox" checked={showArchived}
             onChange={(e) => setShowArchived(e.target.checked)} />
           Mostrar arquivadas
@@ -890,13 +890,13 @@ export function CaliChat({
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <CaliModeBadge status={status} />
-                <label className="flex items-center gap-1.5 text-xs text-neutral-500">
+                <label className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
                   <input type="checkbox" checked={reducedMotion}
                     onChange={(e) => setReducedMotion(e.target.checked)} />
                   Movimento reduzido
                 </label>
                 {status?.mode === 'provedor' && (
-                  <label className="flex items-center gap-1.5 text-xs text-neutral-500">
+                  <label className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
                     <input type="checkbox" checked={useProvider}
                       onChange={(e) => setUseProvider(e.target.checked)} />
                     Usar provedor
@@ -1313,7 +1313,7 @@ export function CaliChat({
               }}>
               Gerar prévia
             </button>
-            <p className="mt-2 text-xs text-neutral-500">
+            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
               Nunca altera cargo, privilégio, credencial, segurança ou pagamento.
             </p>
           </details>
@@ -1431,7 +1431,7 @@ export function CaliChat({
               </button>
             )}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-neutral-500">
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-neutral-600 dark:text-neutral-400">
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={useExternal}
                 onChange={(e) => setUseExternal(e.target.checked)} />

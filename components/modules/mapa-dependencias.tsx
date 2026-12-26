@@ -16,6 +16,7 @@ import {
   useCallback, useEffect, useMemo, useRef, useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { downloadCsvText } from '@/lib/csv';
 import {
   applyGraphFilters, applyGraphPreset, bottleneckRadar, canCreateTeamGraphView,
   canEditGraphView, canManageRelation, canSeeGraphView, clusterGraph,
@@ -1341,8 +1342,8 @@ export function MapaDependenciasModule() {
   };
 
   const exportCsv = () => {
-    downloadBlob(new Blob([graphToCsv(limitedGraph)], { type: 'text/csv;charset=utf-8' }),
-      'calangoverso-mapa-dependencias.csv');
+    downloadCsvText('calangoverso-mapa-dependencias.csv',
+      graphToCsv(limitedGraph));
     showMascot('GRAPH_EXPORTED');
     toast(`CSV exportado: ${limitedGraph.edges.length} relações.`);
   };

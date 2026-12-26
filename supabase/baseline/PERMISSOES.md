@@ -41,17 +41,17 @@ Total: **63 permissões × 7 cargos**
 | finance.manage | 2/7 | capitania, vice-capitania | 2 | 17 |
 | sponsors.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 0 | 14 |
 | sponsors.manage | 3/7 | capitania, vice-capitania, gerente | 3 | 19 |
-| members.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 1 | 87 |
-| members.manage | 2/7 | capitania, vice-capitania | 20 | 63 |
+| members.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 1 | 98 |
+| members.manage | 2/7 | capitania, vice-capitania | 20 | 68 |
 | members.approve | 2/7 | capitania, vice-capitania | 14 | 38 |
 | members.view_directory | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 21 | 22 |
-| members.view_personal_data | 3/7 | capitania, vice-capitania, gerente | 2 | 11 |
+| members.view_personal_data | 3/7 | capitania, vice-capitania, gerente | 2 | 14 |
 | members.edit_personal_data | 3/7 | capitania, vice-capitania, gerente | 2 | 11 |
-| members.view_health_data | 3/7 | capitania, vice-capitania, orientador | 7 | 13 |
+| members.view_health_data | 3/7 | capitania, vice-capitania, orientador | 7 | 17 |
 | members.edit_health_data | 1/7 | capitania | 2 | 8 |
-| members.view_emergency_contacts | 3/7 | capitania, vice-capitania, orientador | 7 | 13 |
+| members.view_emergency_contacts | 3/7 | capitania, vice-capitania, orientador | 7 | 17 |
 | members.edit_emergency_contacts | 1/7 | capitania | 2 | 8 |
-| members.export_sensitive_data | 1/7 | capitania | 2 | 7 |
+| members.export_sensitive_data | 1/7 | capitania | 4 | 14 |
 | members.view_access_logs | 2/7 | capitania, vice-capitania | 3 | 8 |
 | drivers.view | 3/7 | capitania, vice-capitania, orientador | 6 | 13 |
 | drivers.manage | 2/7 | capitania, vice-capitania | 2 | 13 |

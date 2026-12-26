@@ -124,7 +124,7 @@ export function CaliMarkdown({
               <div key={key} className="overflow-x-auto">
                 <table className="w-full min-w-[420px] text-left text-sm">
                   <thead>
-                    <tr className="border-b border-neutral-300 text-[11px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
+                    <tr className="border-b border-neutral-300 text-[11px] uppercase tracking-widest text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                       {block.headers.map((h, j) => (
                         <th key={j} className="py-1.5 pr-3">{inline(h, `${key}-h${j}`, citations)}</th>
                       ))}

@@ -9,7 +9,8 @@ import {
 } from 'react';
 import { collectionsForHub } from '@/lib/lazy-collections';
 import {
-  partitionOverflowTabs, resolveHubTab, tabHref, type Hub, type HubTab,
+  hubEntryHref, partitionOverflowTabs, resolveHubTab, tabHref,
+  type Hub, type HubTab,
 } from '@/lib/nav';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
@@ -79,8 +80,30 @@ export function HubView({
   if (!resolution) return null;
   const { hub, permitted } = resolution;
 
+  // Destino seguro para quem cai em rota sem permissão ou aba
+  // inexistente: aviso honesto com saída, nunca tela morta. Aba
+  // permitida do próprio hub quando existe; senão, o Início.
+  const safeHref = hubEntryHref(hub, has) ?? '/inicio?aba=dashboard';
+  const safeLabel = hubEntryHref(hub, has)
+    ? `Ir para ${hub.label}` : 'Ir para o Início';
+  const safeExit = (
+    <p className="mt-3">
+      <Link
+        href={safeHref}
+        className="inline-flex min-h-10 items-center rounded-lg bg-calango px-3 py-1.5 font-bold text-black hover:brightness-110"
+      >
+        {safeLabel}
+      </Link>
+    </p>
+  );
+
   if (resolution.state === 'hidden') {
-    return <RestrictedNotice what={`o hub ${hub.label}`} />;
+    return (
+      <div>
+        <RestrictedNotice what={`o hub ${hub.label}`} />
+        {safeExit}
+      </div>
+    );
   }
 
   return (
@@ -111,13 +134,19 @@ export function HubView({
       {resolution.state === 'ok' && collectionsReady &&
         (typeof children === 'function' ? children(resolution.active) : children)}
       {resolution.state === 'restricted' && (
-        <RestrictedNotice what={`a aba ${resolution.requested.label} de ${hub.label}`} />
+        <div>
+          <RestrictedNotice what={`a aba ${resolution.requested.label} de ${hub.label}`} />
+          {safeExit}
+        </div>
       )}
       {resolution.state === 'invalid-tab' && (
-        <EmptyState
-          title="Aba não encontrada"
-          hint={`Aba “${resolution.requestedSlug}” não existe em ${hub.label}. Escolha uma acima.`}
-        />
+        <div>
+          <EmptyState
+            title="Aba não encontrada"
+            hint={`Aba “${resolution.requestedSlug}” não existe em ${hub.label}. Escolha uma acima.`}
+          />
+          {safeExit}
+        </div>
       )}
     </div>
   );

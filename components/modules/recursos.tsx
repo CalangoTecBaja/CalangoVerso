@@ -2,7 +2,9 @@
 
 import { Download, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
+import {
+  civilMonthStart, fmtDate, fmtDateTime, fmtMoney,
+} from '@/lib/format';
 import {
   inventoryDeleteSummary, type InventoryDeleteCounts,
 } from '@/lib/inventory-delete';
@@ -10,6 +12,7 @@ import {
   isMissing0030Rpc, MISSING_0030_MESSAGE, newIdempotencyKey,
   nextPurchaseStatuses,
 } from '@/lib/integracao-operacional';
+import { downloadCsv } from '@/lib/csv';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
@@ -102,18 +105,14 @@ export function EstoqueModule() {
   };
 
   const exportCsv = () => {
-    const header = 'nome;sku;categoria;quantidade;unidade;minimo;localizacao;subsistema';
-    const lines = items.map((i) => [
-      i.name, i.sku ?? '', i.category, i.quantity, i.unit, i.min_quantity,
-      i.location, names.subsystem(i.subsystem_id),
-    ].map((v) => `"${String(v).replaceAll('"', '""')}"`).join(';'));
-    const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'calangoverso-estoque.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    // CSV único com antifórmula e BOM (lib/csv.ts), mesmos filtros.
+    downloadCsv('calangoverso-estoque.csv',
+      ['nome', 'sku', 'categoria', 'quantidade', 'unidade', 'minimo',
+        'localizacao', 'subsistema'],
+      items.map((i) => [
+        i.name, i.sku ?? '', i.category, i.quantity, i.unit,
+        i.min_quantity, i.location, names.subsystem(i.subsystem_id),
+      ]));
     toast(`CSV exportado com ${items.length} ${items.length === 1 ? 'item' : 'itens'}.`);
   };
 
@@ -863,7 +862,7 @@ export function ComprasModule() {
                 <span className="text-xs text-neutral-600 dark:text-neutral-400">
                   {group.items.length} {group.items.length === 1 ? 'item' : 'itens'}
                 </span>
-                <span className="ml-auto font-display text-2xl font-bold" style={{ color: group.color }}>
+                <span className="ml-auto font-display text-2xl font-bold text-neutral-900 dark:text-neutral-50">
                   {fmtMoney(group.total)}
                 </span>
               </header>
@@ -1137,7 +1136,7 @@ export function FinanceiroModule() {
       toast('Informe a meta do mês em reais, zero ou mais.', 'erro');
       return;
     }
-    const month = `${new Date().toISOString().slice(0, 7)}-01`;
+    const month = civilMonthStart();
     setSavingGoal(true);
     try {
       if (mode === 'supabase') {

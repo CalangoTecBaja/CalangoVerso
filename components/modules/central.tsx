@@ -20,9 +20,9 @@ import {
 import { ScopeNotice } from './escopo';
 
 // Dashboard inteligente (spec §§13–14) mora em inicio-dashboard.tsx, com a
-// derivação pura em lib/dashboard.ts. Re-exportado aqui para preservar o
-// import da página do Início e dos demais consumidores deste módulo.
-export { DashboardModule } from './inicio-dashboard';
+// derivação pura em lib/dashboard.ts, e a página do Início importa direto
+// de lá: reexportar aqui arrastava o Dashboard para os chunks das demais
+// abas deste módulo (OR1).
 
 // Reorganização no padrão do Dashboard do Início (2026-12-24): cabeçalho
 // compacto, IndicatorStrip derivado dos registros reais (clique aplica o

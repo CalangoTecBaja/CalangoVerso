@@ -11,6 +11,9 @@
 // busca, exportação padrão, QR/código da carteirinha ou log de acesso.
 
 import { validateBirthDate } from './birthdays';
+import { toCsv } from './csv';
+
+export { parseCsv, toCsv } from './csv';
 import {
   GESTAO_NUCLEO_NAMES, gestaoNucleoPendency, needsGestaoNucleo,
 } from './hierarquia';
@@ -999,40 +1002,6 @@ export function emergencyCardData(
 // CSV: leitura (aspas, ; ou ,) e escrita com escape. Sem biblioteca.
 // ---------------------------------------------------------------------------
 
-export function parseCsv(text: string): string[][] {
-  const clean = text.replace(/^﻿/, '');
-  const firstLine = clean.split(/\r?\n/, 1)[0] ?? '';
-  const delimiter = (firstLine.match(/;/g)?.length ?? 0)
-    >= (firstLine.match(/,/g)?.length ?? 0) ? ';' : ',';
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let inQuotes = false;
-  for (let i = 0; i < clean.length; i++) {
-    const ch = clean[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (clean[i + 1] === '"') { cell += '"'; i++; } else inQuotes = false;
-      } else cell += ch;
-    } else if (ch === '"') inQuotes = true;
-    else if (ch === delimiter) { row.push(cell); cell = ''; }
-    else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && clean[i + 1] === '\n') i++;
-      row.push(cell); cell = '';
-      if (row.some((c) => c.trim() !== '')) rows.push(row);
-      row = [];
-    } else cell += ch;
-  }
-  row.push(cell);
-  if (row.some((c) => c.trim() !== '')) rows.push(row);
-  return rows.map((r) => r.map((c) => c.trim()));
-}
-
-export function toCsv(headers: string[], rows: string[][]): string {
-  const escape = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return [headers, ...rows].map((r) => r.map(escape).join(';')).join('\n');
-}
-
 // ---------------------------------------------------------------------------
 // Importação: campos, modelo, validação e duplicidade. Linha duplicada
 // (e-mail de autenticação ou CPF já existentes, ou repetidos no arquivo) é
@@ -1304,6 +1273,39 @@ export const EXPORT_FIELDS: ExportField[] = [
 export const DEFAULT_EXPORT_KEYS = EXPORT_FIELDS.filter((f) => !f.sensitive)
   .map((f) => f.key);
 
+export type MemberExportScope =
+  | 'geral' | 'subsistema' | 'ativos' | 'competicao' | 'selecionados' | 'ficha';
+
+/** Quem pode incluir campo sensível NESTE escopo, recalculado a cada
+ *  troca de escopo (OR1). Regra vigente: members.export_sensitive_data
+ *  é só da Capitania; a própria pessoa exporta a própria ficha. Abrir
+ *  pela ficha própria e trocar para geral NÃO libera sensível de
+ *  terceiros para Vice, Orientador ou Gerente. */
+export function canExportSensitiveForScope(input: {
+  hasExportSensitivePermission: boolean;
+  scope: MemberExportScope;
+  memberId?: string | null;
+  currentUserId?: string | null;
+}): boolean {
+  if (input.hasExportSensitivePermission) return true;
+  return input.scope === 'ficha'
+    && Boolean(input.memberId)
+    && input.memberId === input.currentUserId;
+}
+
+/** Categorias sensíveis que os campos pedidos exigem, para buscar só
+ *  o necessário pela leitura auditada. */
+export function sensitiveCategoriesForExportKeys(
+  keys: readonly string[],
+): Exclude<SensitiveCategory, 'exportacao'>[] {
+  const categories = new Set<Exclude<SensitiveCategory, 'exportacao'>>();
+  for (const key of keys) {
+    const field = EXPORT_FIELDS.find((f) => f.key === key);
+    if (field?.sensitive) categories.add(field.sensitive);
+  }
+  return [...categories];
+}
+
 export function buildExport(
   members: Member[],
   requestedKeys: string[],
@@ -1315,6 +1317,10 @@ export function buildExport(
     emergencyOf: (m: Member) => MemberEmergencyContact[];
     completenessOf: (m: Member) => CompletenessStatus | undefined;
     canExportSensitive: boolean;
+    /** E-mail de login vindo da leitura sensível auditada (0048). O
+     *  diretório não carrega e-mail de terceiro: sem isto, o campo
+     *  sensível email_autenticacao sai vazio para terceiros. */
+    loginEmailOf?: (m: Member) => string | undefined;
   },
 ): { csv: string; fields: ExportField[]; omitted: ExportField[] } {
   const fields: ExportField[] = [];
@@ -1350,7 +1356,7 @@ export function buildExport(
         const c = ctx.completenessOf(m);
         return c ? COMPLETENESS_LABELS[c] : '';
       }
-      case 'email_autenticacao': return m.email;
+      case 'email_autenticacao': return ctx.loginEmailOf?.(m) ?? m.email;
       case 'email_contato': return personal?.contact_email ?? '';
       case 'telefone': return personal?.phone ? formatPhoneBR(personal.phone) : '';
       case 'cpf': return personal?.cpf ? formatCpf(personal.cpf) : '';

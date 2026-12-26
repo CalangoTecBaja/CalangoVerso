@@ -17,8 +17,9 @@
 // ensureCollections no store, disparado pela casca do hub
 // (components/hub-view.tsx) — módulo de conteúdo não muda.
 //
-// Sensíveis de membro NÃO estão aqui: já têm carga própria auditada
-// (loadSensitiveCollections, 0018). member_completeness também fica na
+// Sensíveis de membro NÃO estão aqui: leitura por alvo e categoria
+// pela RPC auditada (0048), fora do estado global. member_completeness
+// também fica na
 // carga inicial de propósito: sem as linhas da view, normalizeData
 // derivaria a completude só da própria linha sensível e o diretório
 // mostraria percentual errado até a carga chegar.

@@ -41,7 +41,8 @@ import {
 import { BrandLoadingScreen } from './brand-loading';
 import { GlobalSearch } from './global-search';
 import { useTheme } from './preferences';
-import { EmptyState } from './ui';
+import { EmptyState, useFocusTrap } from './ui';
+import { safeInternalNext } from '@/lib/safe-next';
 
 // Onda C: launcher único do assistente (Dicas + Perguntar num painel
 // só, components/assistente-launcher.tsx), chunk próprio fora do First
@@ -117,6 +118,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const notificationsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const drawerPanelRef = useRef<HTMLElement>(null);
 
   const { collapsed, closedGroups } = prefs;
   const patchPrefs = (patch: Partial<ShellPrefs>) =>
@@ -146,8 +148,13 @@ export default function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Sem sessão: login. Com sessão mas sem perfil: cadastro aguardando
     // aprovação (perfil só surge após aprovação na Administração).
-    if (!loading && !currentUser && !authUserId) router.replace('/login');
-  }, [loading, currentUser, authUserId, router]);
+    if (!loading && !currentUser && !authUserId) {
+      const destino = safeInternalNext(
+        `${pathname}${window.location.search}`,
+      );
+      router.replace(`/login?next=${encodeURIComponent(destino)}`);
+    }
+  }, [loading, currentUser, authUserId, router, pathname]);
 
   // Menus do cabeçalho: clique fora e Esc fecham.
   useEffect(() => {
@@ -171,21 +178,10 @@ export default function Shell({ children }: { children: ReactNode }) {
     };
   }, [showNotifications, showProfile]);
 
-  // Drawer mobile: Esc fecha, foco vai para o fechar, fundo não rola.
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    drawerCloseRef.current?.focus();
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [mobileOpen]);
+  // Drawer mobile: trap de foco no padrão do Modal (Tab circula
+  // dentro, Esc fecha, foco devolvido a quem abriu, fundo não rola).
+  useFocusTrap(mobileOpen, drawerPanelRef, () => setMobileOpen(false),
+    drawerCloseRef);
 
   const has = (permission: Parameters<typeof can>[1]) => can(currentUser, permission);
   const currentHub = findHubByPathname(pathname);
@@ -378,7 +374,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   onClick={() => toggleGroup(group)}
                   aria-expanded={open}
                   aria-label={`${open ? 'Recolher' : 'Expandir'} grupo ${group}`}
-                  className="density-target flex min-h-10 w-full items-center gap-1.5 rounded-lg px-2.5 pb-1 pt-2 text-left text-[10px] font-bold uppercase tracking-widest text-neutral-500 transition hover:text-neutral-200"
+                  className="density-target flex min-h-10 w-full items-center gap-1.5 rounded-lg px-2.5 pb-1 pt-2 text-left text-[10px] font-bold uppercase tracking-widest text-neutral-400 transition hover:text-neutral-200"
                 >
                   <span className="min-w-0 flex-1 break-words">{group}</span>
                   {!open && groupBadge > 0 && (
@@ -466,6 +462,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             onClick={() => setMobileOpen(false)}
           />
           <aside
+            ref={drawerPanelRef}
             role="dialog"
             aria-modal="true"
             aria-label="Menu de navegação"
@@ -704,7 +701,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           ) : (
             children
           )}
-          <footer className="mt-10 break-words border-t border-neutral-200 pt-4 text-xs leading-relaxed text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
+          <footer className="mt-10 break-words border-t border-neutral-200 pt-4 text-xs leading-relaxed text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
             Calangoverso · CalangoTec Baja (SENAI CIMATEC), desde 2017.
             {mode === 'demo' && ' Demonstração: nenhum dado aqui é oficial.'}
           </footer>

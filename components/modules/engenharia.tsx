@@ -892,7 +892,11 @@ export function OficinaModule() {
 
   return (
     <div>
-      <PageHeader title="Oficina" status="parcial" />
+      <PageHeader
+        title="Oficina"
+        status="parcial"
+        description="Situação do ferramental da oficina e quem está com cada ferramenta. Cadastro e edição ficam na aba Ferramentas."
+      />
       <IndicatorStrip
         label="Ferramental por situação"
         items={[

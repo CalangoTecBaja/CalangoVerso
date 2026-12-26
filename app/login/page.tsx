@@ -2,8 +2,8 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import AuthFrame from '@/components/auth-frame';
@@ -14,6 +14,7 @@ import {
 } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { memberRoleSummary } from '@/lib/hierarquia';
+import { safeInternalNext } from '@/lib/safe-next';
 
 const schema = z.object({
   email: z.string().email('Informe um e-mail válido.'),
@@ -21,9 +22,13 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 
-export default function LoginPage() {
+function LoginInner() {
   const { mode, data, loading, currentUser, selectDemoProfile, resetDemo } = useHub();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // Link profundo preservado após entrar; destino externo ou inválido
+  // cai na rota interna segura (validador único, lib/safe-next.ts).
+  const destino = safeInternalNext(searchParams.get('next'));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
@@ -53,7 +58,7 @@ export default function LoginPage() {
               <li key={m.id}>
                 <button
                   type="button"
-                  onClick={() => { selectDemoProfile(m.id); router.push('/inicio?aba=dashboard'); }}
+                  onClick={() => { selectDemoProfile(m.id); router.push(destino); }}
                   className="flex w-full items-center gap-3 rounded-xl border border-carbon-700 bg-carbon-900 px-3 py-2.5 text-left transition hover:border-calango"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-calango font-display text-base font-bold text-black">
@@ -77,7 +82,7 @@ export default function LoginPage() {
         {currentUser && (
           <p className="mt-4 text-sm text-neutral-400">
             Perfil atual: <strong className="text-neutral-100">{currentUser.full_name}</strong>.{' '}
-            <Link href="/inicio?aba=dashboard" className="font-bold text-calango hover:underline">Continuar</Link>
+            <Link href={destino} className="font-bold text-calango hover:underline">Continuar</Link>
           </p>
         )}
         <button
@@ -101,7 +106,7 @@ export default function LoginPage() {
       setError('Não foi possível entrar. Confira e-mail e senha.');
       return;
     }
-    router.push('/inicio?aba=dashboard');
+    router.push(destino);
     router.refresh();
   };
 
@@ -127,11 +132,19 @@ export default function LoginPage() {
       </form>
       <div className="mt-5 flex flex-wrap justify-between gap-2 text-sm">
         <Link href="/recuperar-senha" className="font-semibold text-calango hover:underline">Esqueci minha senha</Link>
-        <Link href="/cadastro" className="font-semibold text-calango hover:underline">Solicitar cadastro</Link>
+        <Link href={`/cadastro?next=${encodeURIComponent(destino)}`} className="font-semibold text-calango hover:underline">Solicitar cadastro</Link>
       </div>
       <p className="mt-4 text-xs text-neutral-400">
         Acesso restrito. Cadastro novo só entra após aprovação da Capitania ou da Vice-capitania.
       </p>
     </AuthFrame>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginInner />
+    </Suspense>
   );
 }

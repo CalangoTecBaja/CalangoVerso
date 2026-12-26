@@ -8,7 +8,9 @@ import {
   Plus, RotateCcw, Search, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
+import {
+  civilDateOf, civilDateTimeToIso, fmtDate, fmtDateTime, fmtMoney,
+} from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   adjacentTaskStatus, canCommentOnTask, canDeleteComment, canEditTask,
@@ -872,8 +874,8 @@ function TaskFormModal({ request, actions, onClose }: {
     nucleo_id: (editing as unknown as { nucleo_id?: string } | null)?.nucleo_id ?? '',
     status: editing?.status ?? request.initialStatus,
     priority: editing?.priority ?? ('media' as Task['priority']),
-    starts_at: editing?.starts_at?.slice(0, 10) ?? '',
-    due_at: editing?.due_at?.slice(0, 10) ?? '',
+    starts_at: civilDateOf(editing?.starts_at) ?? '',
+    due_at: civilDateOf(editing?.due_at) ?? '',
     assignee_ids: editing?.assignee_ids ?? (currentUser ? [currentUser.id] : []),
     is_milestone: editing?.is_milestone ?? false,
     depends_on_ids: editing?.depends_on_ids ?? [],
@@ -901,10 +903,11 @@ function TaskFormModal({ request, actions, onClose }: {
 
   const submit = async () => {
     if (!form.title.trim()) { toast('Informe o título da tarefa.', 'erro'); return; }
+    // Data civil da Bahia: editar e salvar não empurra o prazo um dia.
     const startsAt = form.starts_at
-      ? new Date(`${form.starts_at}T09:00:00`).toISOString() : null;
+      ? civilDateTimeToIso(form.starts_at, '09:00') : null;
     const dueAt = form.due_at
-      ? new Date(`${form.due_at}T23:59:00`).toISOString() : null;
+      ? civilDateTimeToIso(form.due_at, '23:59') : null;
     const dateError = validateTaskDates({
       startsAt, dueAt, isMilestone: form.is_milestone,
     });
@@ -1187,8 +1190,8 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
     nucleo_id: (editing as unknown as { nucleo_id?: string } | null)?.nucleo_id ?? '',
     prototype_id: editing?.prototype_id ?? '',
     owner_id: editing?.owner_id ?? currentUser?.id ?? '',
-    starts_at: editing?.starts_at?.slice(0, 10) ?? '',
-    ends_at: editing?.ends_at?.slice(0, 10) ?? '',
+    starts_at: civilDateOf(editing?.starts_at) ?? '',
+    ends_at: civilDateOf(editing?.ends_at) ?? '',
     manual: editing?.status === 'Pausado' ? 'pausado' : 'automatico',
   });
   const [saving, setSaving] = useState(false);
@@ -1197,9 +1200,9 @@ function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
   const submit = async () => {
     if (!form.name.trim()) { toast('Informe o nome do projeto.', 'erro'); return; }
     const startsAt = form.starts_at
-      ? new Date(`${form.starts_at}T09:00:00`).toISOString() : null;
+      ? civilDateTimeToIso(form.starts_at, '09:00') : null;
     const endsAt = form.ends_at
-      ? new Date(`${form.ends_at}T23:59:00`).toISOString() : null;
+      ? civilDateTimeToIso(form.ends_at, '23:59') : null;
     const dateError = validateProjectDates({ startsAt, endsAt });
     if (dateError) { toast(dateError, 'erro'); return; }
     const archived = editing?.status === 'Arquivado';

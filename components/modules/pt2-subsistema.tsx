@@ -5,6 +5,7 @@
 // biblioteca vira pendência registrável; cronograma e disponibilidade
 // entram por importação guiada com prévia e revisão, nunca direto.
 
+import { fmtDate } from '@/lib/format';
 import { useMemo, useState } from 'react';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { parseGuidedEvents, parseGuidedTasks } from '@/lib/legado';
@@ -328,7 +329,7 @@ export function GuidedScheduleImport({ subsystem }: { subsystem: Subsystem }) {
             ? taskRows.map((row, index) => (
               <li key={index} className="break-words">
                 {row.title || 'Sem título'} · prioridade {row.priority}
-                {row.due_at ? ` · prazo ${row.due_at.slice(0, 10)}` : ' · sem prazo'}
+                {row.due_at ? ` · prazo ${fmtDate(row.due_at)}` : ' · sem prazo'}
                 {row.duplicate ? ' · duplicada, fora da importação' : ''}
                 {row.error ? ` · erro: ${row.error}` : ''}
               </li>
@@ -336,7 +337,7 @@ export function GuidedScheduleImport({ subsystem }: { subsystem: Subsystem }) {
             : eventRows.map((row, index) => (
               <li key={index} className="break-words">
                 {row.title || 'Sem título'}
-                {row.starts_at ? ` · ${row.starts_at.slice(0, 10)}` : ''}
+                {row.starts_at ? ` · ${fmtDate(row.starts_at)}` : ''}
                 {row.duplicate ? ' · duplicado, fora da importação' : ''}
                 {row.error ? ` · erro: ${row.error}` : ''}
               </li>

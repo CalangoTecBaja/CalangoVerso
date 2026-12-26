@@ -1,3 +1,4 @@
+import { toCsv } from './csv';
 import { derivedProjectStatus, normalizeText, PRIORITY_LABELS } from './projects';
 import { dependencyState, isTaskOverdue, subsystemColor } from './schedule';
 import {
@@ -2392,23 +2393,22 @@ export function graphIndicators(
   ];
 }
 
-function csvCell(value: unknown): string {
-  return `"${String(value ?? '').replaceAll('"', '""')}"`;
-}
-
-/** CSV das relações visíveis (respeita permissão: sai do grafo já filtrado). */
+/** CSV das relações visíveis (respeita permissão: sai do grafo já
+ *  filtrado). Geração única com antifórmula em lib/csv.ts. */
 export function graphToCsv(graph: Graph): string {
   const byId = indexGraph(graph);
-  const header = 'origem_tipo;origem;destino_tipo;destino;relacao;categoria;origem_relacao;temporal;lag_dias;bloqueio_ativo';
-  const lines = graph.edges.map((e) => [
-    ENTITY_LABELS[byId.get(e.source)?.type as GraphEntityType] ?? '',
-    byId.get(e.source)?.label ?? e.source,
-    ENTITY_LABELS[byId.get(e.target)?.type as GraphEntityType] ?? '',
-    byId.get(e.target)?.label ?? e.target,
-    e.type, e.category, e.origin, e.temporalType ?? '',
-    e.lagDays ?? '', e.activeBlock ? 'sim' : 'não',
-  ].map(csvCell).join(';'));
-  return [header, ...lines].join('\n');
+  return toCsv(
+    ['origem_tipo', 'origem', 'destino_tipo', 'destino', 'relacao',
+      'categoria', 'origem_relacao', 'temporal', 'lag_dias',
+      'bloqueio_ativo'],
+    graph.edges.map((e) => [
+      ENTITY_LABELS[byId.get(e.source)?.type as GraphEntityType] ?? '',
+      byId.get(e.source)?.label ?? e.source,
+      ENTITY_LABELS[byId.get(e.target)?.type as GraphEntityType] ?? '',
+      byId.get(e.target)?.label ?? e.target,
+      e.type, e.category, e.origin, e.temporalType ?? '',
+      e.lagDays ?? '', e.activeBlock ? 'sim' : 'não',
+    ]));
 }
 
 export function graphToJson(

@@ -13,6 +13,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'ficha-cargos-'));
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
+    .replaceAll("from './csv'", "from './csv.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
     .replaceAll("from './permissions'", "from './permissions.mjs'");
@@ -26,6 +27,7 @@ await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
 await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
+await loadTs('lib/csv.ts', 'csv.mjs');
 const { diffAssignment, validateRoleAssignment, friendlyMemberSaveError } =
   await loadTs('lib/members.ts', 'members.mjs');
 

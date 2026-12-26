@@ -4,6 +4,31 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Operação Refinamento OR1 e OR2)
+
+- OR1: escalação na exportação de membros fechada, com permissão
+  recalculada pelo escopo atual e seletor travado na ficha própria;
+  carga com geração e dono, resposta obsoleta descartada e limpeza
+  síncrona na troca de conta e no logout; CSV único com antifórmula
+  nas quatro exportações; `next` validado e preservado em
+  middleware, login, callback e sessão caída; datas civis em
+  America/Bahia sem deslocar dia nem empurrar vencimento; texto de
+  saúde corrigido para obrigatório; descrição honesta da Oficina;
+  documentação de deploy e índices atualizados; contraste corrigido
+  e drawers com trap de foco; re-exports fora, Competições com
+  First Load de 393 kB para 245 kB; `clsx`, `tailwind-merge` e
+  fonte duplicada removidos.
+- OR2, migration 0048: fim da carga coletiva de sensíveis ao abrir
+  Equipe; leitura de documentos, saúde e emergência só por alvo e
+  categoria pela RPC auditada, fora do estado global; select direto
+  nas tabelas sensíveis revogado; exportação institucional sem
+  campo sensível liberada à Vice, sensível continua só Capitania ou
+  ficha própria; diretório sem e-mail de login nem telefone legado;
+  colunas legadas de patrocinador migradas, anuladas e travadas.
+  Recorte do Gerente mantido, decisão pendente registrada.
+- Esquema declarado continua 0047 até a 0048 rodar em produção,
+  antes do deploy do código.
+
 ## 2026-12-26 (Navegação sem recentes e favoritos)
 
 - Lista de Recentes, botão Limpar, seção de Favoritos e estrelas

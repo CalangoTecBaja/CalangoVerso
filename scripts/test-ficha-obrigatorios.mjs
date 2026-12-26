@@ -17,6 +17,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'ficha-obrigatorios-test-'));
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
+    .replaceAll("from './csv'", "from './csv.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
     .replaceAll("from './permissions'", "from './permissions.mjs'");
@@ -32,6 +33,7 @@ await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
 await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
+await loadTs('lib/csv.ts', 'csv.mjs');
 const members = await loadTs('lib/members.ts', 'members.mjs');
 const {
   MEMBER_COURSES, normalizeCourse, isMemberCourse, validateCourse,

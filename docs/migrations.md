@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 46 arquivos: 0001–0047, **sem 0022** (número
+Editor do Supabase. São 47 arquivos: 0001–0048, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -55,6 +55,7 @@ pulado na sequência do spec; não é arquivo faltando).
 
 | 0046 | `0046_patrocinios_gestao.sql` | Patrocínios na Gestão como fonte única: status ativo/em negociação/não renovou/encerrado/recusado com histórico, período, contato restrito, contribuições por tipo com contrapartidas, valor financeiro restrito e projeção única da verba confirmada ou recebida em `financial_transactions`, ligando lançamento antigo sem ambiguidade e preservando legado sem vínculo |
 | 0047 | `0047_financeiro_restrito_dashboard.sql` | Financeiro restrito: lançamento individual só Capitania, Vice-capitania e liderança do núcleo Financeiro, Compras e Logística (`finance.view/manage` derivados em `has_permission`, políticas de núcleo inteiro da 0035 removidas, Orientador sem `finance.view`); dashboard agregado para a equipe pela RPC `finance_dashboard` com saldo em caixa, meta de captação do mês com progresso, despesas da semana, contas a pagar agregadas sem credor e gastos por subsistema acumulados no ano; meta editável só com acesso completo pela RPC `set_finance_goal`, com histórico em `finance_goal_history` |
+| 0048 | `0048_leitura_sensivel_auditada.sql` | Leitura sensível auditada (OR1 e OR2): select direto revogado nas tabelas sensíveis (resta `id, member_id` para confirmar escrita), leitura só pelas RPCs `get_member_sensitive` e `get_members_sensitive_for_export` com log; exportação institucional sem campo sensível liberada à Vice com log distinguindo sensível de institucional (sensível continua só Capitania); diretório `member_directory` sem e-mail de login nem telefone legado e select de `profiles` só nas colunas institucionais; colunas legadas de contato e valor em `sponsors` migradas, anuladas e travadas por trigger; duplicidade de importação conferida no servidor sem devolver e-mail ou CPF cadastrado. Recorte do Gerente em documentos segue decisão pendente de Marcelo, sem mudança |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -77,8 +78,8 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0046`; a 0047 entra na declaração depois que Marcelo aplicar
-em produção e confirmar.
+`0047`, o esquema aplicado em produção; a 0048 entra nessa declaração
+só depois de Marcelo rodá-la no Supabase.
 
 ## Regra de ordem SQL × deploy
 

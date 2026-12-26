@@ -532,7 +532,11 @@ check('UI: mascote inteiro (object-contain, proporção real) e sem cartão giga
   assert.match(ui, /Mover \$\{WIDGET_LABELS\[id\]\} para cima/);
   assert.match(ui, /Restaurar preset/);
   const central = readFileSync(join(root, 'components/modules/central.tsx'), 'utf8');
-  assert.match(central, /export \{ DashboardModule \} from '\.\/inicio-dashboard';/);
+  // OR1: sem re-export do Dashboard (arrastava o módulo para os chunks
+  // das outras abas); a página do Início importa direto da fonte.
+  assert.ok(!central.includes("export { DashboardModule }"));
+  const inicio = readFileSync(join(root, 'app/(app)/inicio/page.tsx'), 'utf8');
+  assert.match(inicio, /modules\/inicio-dashboard/);
   assert.ok(!central.includes('object-cover'));
 });
 

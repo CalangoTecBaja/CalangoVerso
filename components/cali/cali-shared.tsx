@@ -269,7 +269,7 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
             <div className="mt-2 overflow-x-auto">
               <table className="w-full min-w-[360px] text-left text-xs">
                 <thead>
-                  <tr className="border-b border-neutral-300 text-[10px] uppercase tracking-widest text-neutral-500 dark:border-carbon-700">
+                  <tr className="border-b border-neutral-300 text-[10px] uppercase tracking-widest text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                     {card.table.headers.map((h) => <th key={h} scope="col" className="min-w-24 break-words py-1 pr-2 leading-snug">{h}</th>)}
                   </tr>
                 </thead>

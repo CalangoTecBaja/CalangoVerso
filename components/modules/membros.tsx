@@ -29,7 +29,8 @@ import {
   NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES,
   SITUATION_LABELS, TEAM_FORM_FIELDS,
   buildExport, buildInstitutionalMemberPatch, buildOrgChart,
-  buildTeamMemberPatch, canAccessCategory, canGrantRole,
+  buildTeamMemberPatch, canAccessCategory, canExportSensitiveForScope,
+  canGrantRole,
   canTransitionDataRequest, categoryPatchFields, changedFormFields,
   computeCompleteness, cpfInputMask,
   dataRequestPatch, diffAssignment, displayName,
@@ -40,7 +41,7 @@ import {
   isDataRequestOpen, isLeadership, isValidCpf, isValidEmail, isValidPhoneBR,
   maskCpf, memberStats, normalizeCpf, normalizePhoneBR, parseCsv,
   phoneInputMask, primaryRole, privacyPolicyPending, shouldSaveCategory,
-  sortDataRequests,
+  sensitiveCategoriesForExportKeys, sortDataRequests,
   grantableRoles, sortMembers, toCsv, validateDataRequestDecision,
   validateImportRows, validateMemberFormField, validatePrivacyPolicy,
   validateRoleGovernance,
@@ -67,16 +68,17 @@ import {
   PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_MAX_INPUT_LABEL,
   formatPhotoBytes, optimizeProfilePhoto,
 } from '@/lib/profile-photo';
-import { useHub } from '@/lib/store';
+import { downloadCsvText } from '@/lib/csv';
+import { useHub, type MemberSensitiveData } from '@/lib/store';
 import {
   ROLE_LABELS,
   type AllergyStatus, type BloodType, type IdentityModel, type Member,
   type RoleSlug,
-  type SensitiveCategory,
+  type SensitiveAccessLog, type SensitiveCategory,
 } from '@/lib/types';
 import {
   btnGhost, btnPrimary, cardCls, Field, inputCls, labelCls, Modal,
-  RestrictedNotice,
+  RestrictedNotice, useFocusTrap,
 } from '../ui';
 import {
   HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel,
@@ -174,15 +176,7 @@ export function MemberAvatar({ member, size = 44, variant = 'circle' }: {
   );
 }
 
-function downloadText(filename: string, text: string, type = 'text/csv;charset=utf-8') {
-  const blob = new Blob([`﻿${text}`], { type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+// Download CSV único (lib/csv.ts): BOM UTF-8 e antifórmula na geração.
 
 function CompletenessPill({ detail }: { detail: CompletenessDetail }) {
   const tone = detail.status === 'completo' ? 'green'
@@ -577,11 +571,12 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
  * geral não tem pessoa-alvo — é aqui que ela fica visível. Sem valores.
  */
 export function ExportAuditPanel() {
-  const { data, currentUser, loadSensitiveCollections } = useHub();
-  const [loaded, setLoaded] = useState(false);
+  const { data, currentUser, loadSensitiveAccessLogs } = useHub();
+  const [logs, setLogs] = useState<SensitiveAccessLog[] | null>(null);
   const [loading, setLoading] = useState(false);
   if (!can(currentUser, 'members.view_access_logs')) return null;
-  const entries = exportAuditEntries(data.sensitive_access_logs);
+  const loaded = logs !== null;
+  const entries = exportAuditEntries(logs ?? []);
   const nameOf = (id?: string) => {
     const m = data.members.find((x) => x.id === id);
     return m ? displayName(m) : 'Sem registro';
@@ -595,10 +590,8 @@ export function ExportAuditPanel() {
         <button type="button" className={`${btnGhost} ml-auto`} disabled={loading}
           onClick={async () => {
             setLoading(true);
-            const ok = await loadSensitiveCollections({
-              categories: [], includeAccessLogs: true,
-            });
-            if (ok) setLoaded(true);
+            const rows = await loadSensitiveAccessLogs();
+            if (rows) setLogs(rows);
             setLoading(false);
           }}>
           <RefreshCw size={14} /> {loading ? 'Carregando…' : loaded ? 'Atualizar' : 'Carregar auditoria'}
@@ -659,18 +652,13 @@ const TABLE_COLUMNS = [
 export function MembrosModule() {
   const {
     data, mode, loading, loadError, currentUser, updateRecord, addRecord,
-    toast, pendingRegistrations, loadSensitiveCollections,
+    toast, pendingRegistrations,
     gestaoNucleos, nucleoMembers,
   } = useHub();
-  // Sensíveis sob demanda (0018): a carga inicial traz só a própria
-  // linha; a tela Equipe (formulário/importação/exportação/emergência)
-  // completa as categorias que o ator pode ver ao abrir.
-  const sensitiveLoadedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!currentUser || sensitiveLoadedFor.current === currentUser.id) return;
-    sensitiveLoadedFor.current = currentUser.id;
-    void loadSensitiveCollections();
-  }, [currentUser, loadSensitiveCollections]);
+  // Sem carga coletiva de sensíveis ao abrir Equipe (OR2): o
+  // diretório trabalha só com dado institucional. Documento, saúde e
+  // emergência são por alvo e categoria, ao abrir ficha, formulário,
+  // emergência ou exportação, fora do estado global.
   const derived = useMemberDerived();
   const searchParams = useSearchParams();
   const canManage = can(currentUser, 'members.manage');
@@ -698,6 +686,10 @@ export function MembrosModule() {
     completeness: searchParams.get('comp') ?? '',
   });
   const [showFilters, setShowFilters] = useState(false);
+  const filtersPanelRef = useRef<HTMLDivElement | null>(null);
+  const filtersCloseRef = useRef<HTMLButtonElement | null>(null);
+  useFocusTrap(showFilters, filtersPanelRef,
+    () => setShowFilters(false), filtersCloseRef);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sortKey, setSortKey] = useState<MemberSortKey>('nome');
   const [sortDir, setSortDir] = useState<1 | -1>(1);
@@ -745,9 +737,11 @@ export function MembrosModule() {
   const canSeeCompleteness = (m: Member) => canManage || currentUser?.id === m.id;
   const filtered = useMemo(() => filterMembers(data.members, filters, {
     subsystems: data.subsystems,
-    canSeeEmail: (m) => canManage || currentUser?.id === m.id,
+    // Diretório sem e-mail de login de terceiro (0048): busca só
+    // encontra o próprio e-mail, que vem da sessão.
+    canSeeEmail: (m) => currentUser?.id === m.id,
     completenessOf: (m) => derived.detailOf(m).status,
-  }), [data, filters, canManage, currentUser, derived]);
+  }), [data, filters, currentUser, derived]);
   const sorted = useMemo(() => sortMembers(filtered, sortKey, sortDir, {
     subsystems: data.subsystems,
     completenessOf: (m) => derived.detailOf(m).percent,
@@ -1034,7 +1028,7 @@ export function MembrosModule() {
               Pendente: {ownDetail.pending_fields.join(', ') || 'revisar dados'}.
               {ownDetail.last_updated_at
                 && ` Última atualização em ${fmtDate(ownDetail.last_updated_at)}.`}
-              {' '}Dados de saúde são opcionais e só pessoas autorizadas acessam.
+              {' '}Dados de saúde são obrigatórios na ficha, para emergência, e só pessoas autorizadas acessam.
             </p>
           </div>
           <button type="button" className={btnPrimary}
@@ -1298,7 +1292,7 @@ export function MembrosModule() {
                         ),
                         ingresso: entryLabel(m, data.seasons),
                         temporada: data.seasons.find((s) => s.id === m.entry_season_id)?.name ?? 'Não informada',
-                        email: canManage || currentUser?.id === m.id ? m.email : 'Oculto',
+                        email: currentUser?.id === m.id && m.email ? m.email : 'Oculto',
                         competencias: (m.skills ?? []).join(', ') || 'Não informadas',
                         completude: canSeeCompleteness(m)
                           ? <CompletenessPill detail={detail} /> : 'Não visível',
@@ -1366,11 +1360,12 @@ export function MembrosModule() {
       {showFilters && (
         <div className="fixed inset-0 z-[70] bg-black/60 lg:hidden"
           onMouseDown={(e) => { if (e.target === e.currentTarget) setShowFilters(false); }}>
-          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white p-4 dark:bg-carbon-850"
-            role="dialog" aria-label="Filtros do diretório">
+          <div ref={filtersPanelRef}
+            className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white p-4 dark:bg-carbon-850"
+            role="dialog" aria-modal="true" aria-label="Filtros do diretório">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-title text-3xl ">Filtros</h2>
-              <button type="button" aria-label="Fechar filtros"
+              <button ref={filtersCloseRef} type="button" aria-label="Fechar filtros"
                 className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
                 onClick={() => setShowFilters(false)}>
                 <X size={16} />
@@ -1575,16 +1570,74 @@ export function MemberFormModal({ member, onClose, initialStep }: {
    *  2 Saúde, 3 Emergência, 4 Equipe, 5 Revisão. */
   initialStep?: number;
 }) {
-  const { mode } = useHub();
+  const { mode, currentUser, loadMemberSensitive } = useHub();
+  // Sensível por alvo e categoria (OR2): abrir a ficha busca só as
+  // categorias que quem edita pode ver, pela RPC auditada, para
+  // estado local deste modal. Fechar limpa. Nada vem da carga
+  // coletiva que a Equipe fazia ao abrir.
+  const [sensitiveData, setSensitiveData] =
+    useState<MemberSensitiveData | null>(null);
+  const [sensitiveState, setSensitiveState] =
+    useState<'carregando' | 'pronto' | 'erro'>(
+      member && mode === 'supabase' ? 'carregando' : 'pronto');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!member || mode !== 'supabase') return;
+    let cancelled = false;
+    setSensitiveState('carregando');
+    const perms = memberPermissions(currentUser);
+    const isSelf = currentUser?.id === member.id;
+    const categories = (['dados_pessoais', 'saude', 'emergencia'] as const)
+      .filter((category) => canAccessCategory(perms, category, isSelf, 'view'));
+    void loadMemberSensitive(member.id, categories, {
+      purpose: 'Edição de ficha (Equipe/perfil do membro)',
+    }).then((loaded) => {
+      if (cancelled) return;
+      if (!loaded) { setSensitiveState('erro'); return; }
+      setSensitiveData(loaded);
+      setSensitiveState('pronto');
+    });
+    return () => { cancelled = true; setSensitiveData(null); };
+    // currentUser muda de identidade a cada carga; o alvo é o membro.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [member?.id, mode, attempt]);
   // Convite no Supabase: ainda não existe perfil, então é só nome e
   // e-mail, sem etapas. Cargo e subsistema nascem na aprovação;
   // categorias, depois que a pessoa entrar e completar a ficha.
   if (member === null && mode === 'supabase') {
     return <InviteMemberModal onClose={onClose} />;
   }
+  if (member && mode === 'supabase' && sensitiveState !== 'pronto') {
+    return (
+      <Modal open onClose={onClose} title="Editar ficha">
+        {sensitiveState === 'carregando' ? (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Carregando a ficha de {displayName(member)} com auditoria
+            de acesso...
+          </p>
+        ) : (
+          <div className="space-y-3 text-sm">
+            <p role="alert" className="rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-red-800 dark:bg-red-950 dark:text-red-200">
+              Não foi possível carregar as categorias sensíveis desta
+              ficha. Nada foi revelado nem gravado.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={btnGhost} onClick={onClose}>
+                Fechar
+              </button>
+              <button type="button" className={btnPrimary}
+                onClick={() => setAttempt((n) => n + 1)}>
+                Tentar de novo
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    );
+  }
   return (
     <MemberFormModalInner member={member} onClose={onClose}
-      initialStep={initialStep} />
+      initialStep={initialStep} sensitiveData={sensitiveData} />
   );
 }
 
@@ -1665,14 +1718,16 @@ function InviteMemberModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MemberFormModalInner({ member, onClose, initialStep }: {
+function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
   member: Member | null;
   onClose: () => void;
   initialStep?: number;
+  /** Categorias do alvo carregadas por alvo (OR2), só neste modal. */
+  sensitiveData?: MemberSensitiveData | null;
 }) {
   const {
     data, mode, currentUser, addRecord, updateRecord, removeRecord,
-    assignRoles, loadSensitiveCollections, toast,
+    assignRoles, loadMemberSensitive, toast,
     gestaoNucleos, nucleoMembers, systemAdminIds,
     roleChangeRequests, roleChangeRequestsAvailable,
     roleChangeRequestsNotice, requestRoleChange,
@@ -1726,9 +1781,15 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         identityNote: '',
       };
     }
-    const personal = derived.personalOf(member);
-    const health = derived.healthOf(member);
-    const emergency = [...derived.emergencyOf(member)]
+    const personal = sensitiveData
+      ? sensitiveData.personal ?? undefined
+      : derived.personalOf(member);
+    const health = sensitiveData
+      ? sensitiveData.health ?? undefined
+      : derived.healthOf(member);
+    const emergency = [...(sensitiveData
+      ? sensitiveData.emergency ?? []
+      : derived.emergencyOf(member))]
       .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
         || a.sort_order - b.sort_order)[0];
     return {
@@ -1736,7 +1797,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         full_name: member.full_name,
         display_name: member.display_name ?? '',
         photo_url: member.photo_url ?? '',
-        auth_email: member.email,
+        auth_email: sensitiveData?.loginEmail ?? member.email,
         rg: personal?.rg ?? '', rg_issuer: personal?.rg_issuer ?? '',
         rg_uf: personal?.rg_uf ?? '',
         // Declarado manda; sem declaração, inferido só com RG igual
@@ -2048,16 +2109,29 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   ): Promise<T[] | null> => {
     const found = rows.filter((x) => x.member_id === id);
     if (found.length || member === null) return found;
-    const loaded = await loadSensitiveCollections({
-      targetMemberId: id, categories: [category],
+    // Categoria já carregada na abertura do modal: reusa, sem nova
+    // consulta auditada só para achar o id.
+    if (sensitiveData && sensitiveData.memberId === id) {
+      const local = category === 'dados_pessoais'
+        ? (sensitiveData.personal ? [sensitiveData.personal] : [])
+        : category === 'saude'
+          ? (sensitiveData.health ? [sensitiveData.health] : [])
+          : sensitiveData.emergency;
+      if (local) return local as unknown as T[];
+    }
+    const loaded = await loadMemberSensitive(id, [category], {
+      purpose: 'Edição de ficha (Equipe/perfil do membro)',
     });
     if (!loaded) return null;
-    const collection = {
-      dados_pessoais: loaded.member_personal_data,
-      saude: loaded.member_health_data,
-      emergencia: loaded.member_emergency_contacts,
-    }[category] as unknown as T[];
-    return collection.filter((x) => x.member_id === id);
+    const rowsLoaded = category === 'dados_pessoais'
+      ? (loaded.personal ? [loaded.personal] : [])
+      : category === 'saude'
+        ? (loaded.health ? [loaded.health] : [])
+        : loaded.emergency;
+    // Categoria ausente é sem permissão de leitura: não grava por cima
+    // do que não foi possível conferir.
+    if (!rowsLoaded) return null;
+    return rowsLoaded as unknown as T[];
   };
 
   const savePersonal = async (
@@ -2080,7 +2154,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       birth_date: values.birth_date || null,
       contact_email: values.contact_email.trim() || null,
     };
-    const patch: Record<string, unknown> = {};
+    const patch: Record<string, unknown> = { member_id: id };
     for (const field of patchFields) patch[field] = dbValue[field] ?? null;
     // A declaração do modelo grava junto dos documentos mesmo sem
     // troca da caixa: ficha antiga sem declaração sai declarada.
@@ -2121,7 +2195,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
       allergy_description: values.allergy_status === 'possui'
         ? values.allergy_description.trim() || null : null,
     };
-    const patch: Record<string, unknown> = {};
+    const patch: Record<string, unknown> = { member_id: id };
     for (const field of patchFields) patch[field] = dbValue[field] ?? null;
     const rows = await findCategoryRecord('saude', id, data.member_health_data);
     if (rows === null) return done(label, false);
@@ -2955,8 +3029,8 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                   </Field>
                 )}
               </div>
-              {member && hint(
-                `E-mail de login: ${member.email} (não muda por aqui).`)}
+              {member && values.auth_email && hint(
+                `E-mail de login: ${values.auth_email} (não muda por aqui).`)}
             </div>
           )}
         </div>
@@ -3592,6 +3666,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
 export function ImportMembersModal({ onClose }: { onClose: () => void }) {
   const {
     data, mode, currentUser, addRecord, assignRoles, gestaoNucleos, toast,
+    checkImportDuplicates,
   } = useHub();
   const perms = memberPermissions(currentUser);
   const canEditCategory = (c: 'dados_pessoais' | 'saude' | 'emergencia') =>
@@ -3616,15 +3691,48 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
     return out;
   }), [rows, mapping]);
 
+  // Duplicidade sem baixar e-mail nem CPF de ninguém (0048): o
+  // servidor devolve só, dos valores do arquivo, quais já existem.
+  // Sem a conferência neste ambiente, vale só o que já está em
+  // memória e a tela declara a limitação.
+  const [serverDuplicates, setServerDuplicates] = useState<{
+    emails: Set<string>; cpfs: Set<string>;
+  } | null>(null);
+  const [duplicatesUnavailable, setDuplicatesUnavailable] = useState(false);
+  useEffect(() => {
+    if (mode !== 'supabase' || mappedRows.length === 0) {
+      setServerDuplicates(null);
+      setDuplicatesUnavailable(false);
+      return;
+    }
+    let cancelled = false;
+    const emails = mappedRows.map((r) => r.email_autenticacao ?? '')
+      .filter(Boolean);
+    const cpfs = mappedRows.map((r) => normalizeCpf(r.cpf ?? ''))
+      .filter(Boolean);
+    void checkImportDuplicates(emails, cpfs).then((found) => {
+      if (cancelled) return;
+      setServerDuplicates(found);
+      setDuplicatesUnavailable(!found);
+    });
+    return () => { cancelled = true; };
+  }, [mode, mappedRows, checkImportDuplicates]);
+
   const validation = useMemo(() => validateImportRows(mappedRows, {
-    existingEmails: new Set(data.members.map((m) => m.email.toLowerCase())),
-    existingCpfs: new Set(data.member_personal_data
-      .map((x) => x.cpf).filter(Boolean) as string[]),
+    existingEmails: new Set([
+      ...data.members.map((m) => m.email.toLowerCase()).filter(Boolean),
+      ...(serverDuplicates?.emails ?? []),
+    ]),
+    existingCpfs: new Set([
+      ...(data.member_personal_data
+        .map((x) => x.cpf).filter(Boolean) as string[]),
+      ...(serverDuplicates?.cpfs ?? []),
+    ]),
     subsystems: data.subsystems,
     seasons: data.seasons,
     canEditCategory: mode === 'supabase' ? () => true : canEditCategory,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [mappedRows, data]);
+  }), [mappedRows, data, serverDuplicates]);
 
   const importable = validation.filter((r) => !r.errors.length && !r.duplicate);
 
@@ -3866,7 +3974,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btnGhost}
-            onClick={() => downloadText(
+            onClick={() => downloadCsvText(
               'modelo-importacao-membros.csv',
               importTemplateCsv(
                 canEditCategory('dados_pessoais') || canEditCategory('saude')
@@ -3886,6 +3994,15 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           </label>
           {fileName && <span className="self-center text-neutral-600 dark:text-neutral-400">{fileName}</span>}
         </div>
+
+        {duplicatesUnavailable && (
+          <p role="alert" className="rounded-xl border border-amber-500/60 bg-amber-50 px-4 py-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            Conferência de duplicidade no servidor indisponível neste
+            ambiente (falta a migration 0048): a prévia só compara com
+            o que já está em memória. Confira e-mails repetidos antes
+            de importar.
+          </p>
+        )}
 
         {result && (
           <p role="status" className="rounded-xl border border-calango/60 bg-calango/10 px-4 py-3">
@@ -3985,10 +4102,12 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
 }
 
 // ---------------------------------------------------------------------------
-// Exportação: escopo + seleção de campos. Sensível fora por padrão; com
-// campo sensível exige members.export_sensitive_data + finalidade, e o log
-// de auditoria é gravado ANTES do download. CSV completo; PDF pela
-// impressão do navegador (declarado); XLSX pendente (biblioteca pesada).
+// Exportação: escopo + seleção de campos. Sensível fora por padrão.
+// Com campo sensível: só Capitania ou a própria ficha, leitura pela
+// RPC auditada em lote. Sem campo sensível: exportação institucional
+// de Capitania e Vice, com log distinguindo as duas no servidor
+// (0048). CSV completo; PDF pela impressão do navegador (declarado);
+// XLSX pendente (biblioteca pesada).
 // ---------------------------------------------------------------------------
 
 export type ExportScope =
@@ -4000,11 +4119,22 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
   selectedIds?: Set<string>;
   onClose: () => void;
 }) {
-  const { data, currentUser, logSensitiveAccess, loadSensitiveCollections, toast } = useHub();
+  const {
+    data, currentUser, logSensitiveAccess,
+    loadMembersSensitiveForExport, toast,
+  } = useHub();
   const derived = useMemberDerived();
-  const canExportSensitive = can(currentUser, 'members.export_sensitive_data')
-    || (initialScope === 'ficha' && currentUser?.id === memberId);
   const [scope, setScope] = useState<ExportScope>(initialScope);
+  // Recalculado pelo escopo ATUAL (OR1): abrir pela ficha própria e
+  // trocar para geral não libera sensível de terceiros. Na abertura
+  // pela ficha própria o seletor fica travado nesse escopo.
+  const ownFichaOpening = initialScope === 'ficha'
+    && Boolean(memberId) && currentUser?.id === memberId;
+  const canExportSensitive = canExportSensitiveForScope({
+    hasExportSensitivePermission:
+      can(currentUser, 'members.export_sensitive_data'),
+    scope, memberId, currentUserId: currentUser?.id,
+  });
   const [subsystemId, setSubsystemId] = useState(data.subsystems[0]?.id ?? '');
   const [competitionId, setCompetitionId] = useState(data.competitions[0]?.id ?? '');
   const [fields, setFields] = useState<Set<string>>(new Set(DEFAULT_EXPORT_KEYS));
@@ -4028,23 +4158,20 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
   const sensitiveSelected = EXPORT_FIELDS
     .filter((f) => f.sensitive && fields.has(f.key));
 
-  const build = (fresh?: typeof data) => buildExport(members, [...fields], {
-    subsystems: data.subsystems,
-    seasons: data.seasons,
-    // Com dados recém-carregados (0018), monta deles — não da closure
-    // anterior à carga preguiçosa.
-    personalOf: fresh
-      ? (m) => fresh.member_personal_data.find((x) => x.member_id === m.id)
-      : derived.personalOf,
-    healthOf: fresh
-      ? (m) => fresh.member_health_data.find((x) => x.member_id === m.id)
-      : derived.healthOf,
-    emergencyOf: fresh
-      ? (m) => fresh.member_emergency_contacts.filter((x) => x.member_id === m.id)
-      : derived.emergencyOf,
-    completenessOf: (m) => derived.detailOf(m).status,
-    canExportSensitive,
-  });
+  const build = (fresh?: Map<string, MemberSensitiveData>) =>
+    buildExport(members, [...fields], {
+      subsystems: data.subsystems,
+      seasons: data.seasons,
+      // Sensível só do mapa recém-lido pela RPC auditada, guardado
+      // local nesta exportação. Sem mapa, nenhum valor sensível de
+      // terceiro existe em memória para montar arquivo.
+      personalOf: (m) => fresh?.get(m.id)?.personal ?? undefined,
+      healthOf: (m) => fresh?.get(m.id)?.health ?? undefined,
+      emergencyOf: (m) => fresh?.get(m.id)?.emergency ?? [],
+      loginEmailOf: (m) => fresh?.get(m.id)?.loginEmail,
+      completenessOf: (m) => derived.detailOf(m).status,
+      canExportSensitive,
+    });
 
   const auditAndRun = async (run: (csv: string) => void) => {
     if (!purpose.trim()) {
@@ -4057,22 +4184,30 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
     }
     setExporting(true);
     try {
-      const logged = await logSensitiveAccess({
-        targetMemberId: scope === 'ficha' ? memberId : undefined,
-        category: 'exportacao',
-        action: 'exportacao',
-        purpose: `${purpose.trim()}${sensitiveSelected.length
-          ? ` [com campos sensíveis: ${sensitiveSelected.map((f) => f.key).join(', ')}]`
-          : ' [sem campos sensíveis]'} · escopo ${scope} · ${members.length} ${members.length === 1 ? 'registro' : 'registros'}`,
-      });
-      if (!logged) return;
-      // Sensíveis sob demanda (0018): carrega depois de auditar a
-      // exportação e antes de montar o arquivo (skipAuditLog: a
-      // auditoria desta revelação é a de exportação, acima).
-      const fresh = scope === 'ficha' && memberId
-        ? await loadSensitiveCollections({ targetMemberId: memberId, skipAuditLog: true })
-        : await loadSensitiveCollections({ skipAuditLog: true });
-      if (!fresh) return;
+      const purposeText = `${purpose.trim()}${sensitiveSelected.length
+        ? ` [com campos sensíveis: ${sensitiveSelected.map((f) => f.key).join(', ')}]`
+        : ' [sem campos sensíveis]'} · escopo ${scope} · ${members.length} ${members.length === 1 ? 'registro' : 'registros'}`;
+      let fresh: Map<string, MemberSensitiveData> | undefined;
+      if (sensitiveSelected.length) {
+        // Leitura e log de exportação na mesma transação da RPC:
+        // se ela recusa, nenhum arquivo nasce e nenhum log falso fica.
+        const loaded = await loadMembersSensitiveForExport(
+          members.map((m) => m.id),
+          sensitiveCategoriesForExportKeys([...fields]),
+          purposeText,
+        );
+        if (!loaded) return;
+        fresh = loaded;
+      } else {
+        const logged = await logSensitiveAccess({
+          targetMemberId: scope === 'ficha' ? memberId : undefined,
+          category: 'exportacao',
+          action: 'exportacao',
+          purpose: purposeText,
+          sensitiveExport: false,
+        });
+        if (!logged) return;
+      }
       const { csv, omitted } = build(fresh);
       if (omitted.length) {
         toast(`Campos omitidos por falta de permissão: ${omitted.map((f) => f.label).join(', ')}.`, 'erro');
@@ -4114,7 +4249,23 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Escopo">
             <select className={inputCls} value={scope}
-              onChange={(e) => setScope(e.target.value as ExportScope)}>
+              disabled={ownFichaOpening}
+              onChange={(e) => {
+                const nextScope = e.target.value as ExportScope;
+                setScope(nextScope);
+                // Escopo novo sem direito a sensível: campo sensível
+                // marcado sai da seleção, não fica esperando o erro.
+                if (!canExportSensitiveForScope({
+                  hasExportSensitivePermission:
+                    can(currentUser, 'members.export_sensitive_data'),
+                  scope: nextScope, memberId,
+                  currentUserId: currentUser?.id,
+                })) {
+                  setFields((prev) => new Set([...prev].filter(
+                    (key) => !EXPORT_FIELDS
+                      .find((f) => f.key === key)?.sensitive)));
+                }
+              }}>
               <option value="geral">Geral (todos)</option>
               <option value="subsistema">Por subsistema</option>
               <option value="ativos">Só ativos</option>
@@ -4124,6 +4275,12 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
               </option>
               <option value="ficha" disabled={!memberId}>Ficha individual</option>
             </select>
+            {ownFichaOpening && (
+              <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
+                Exportação da sua ficha: o escopo fica travado aqui.
+                Campo sensível de terceiros é só da Capitania.
+              </span>
+            )}
           </Field>
           {scope === 'subsistema' && (
             <Field label="Subsistema">
@@ -4198,7 +4355,7 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
           </button>
           <button type="button" className={btnPrimary} disabled={exporting}
             onClick={() => void auditAndRun((csv) =>
-              downloadText(`calangoverso-membros-${scope}.csv`, csv))}>
+              downloadCsvText(`calangoverso-membros-${scope}.csv`, csv))}>
             <Download size={15} /> Exportar CSV
           </button>
         </div>
@@ -4379,35 +4536,38 @@ export function EmergencyModal({ member: initial, onClose }: {
   member: Member | null;
   onClose: () => void;
 }) {
-  const { data, currentUser, logSensitiveAccess, loadSensitiveCollections } = useHub();
-  const derived = useMemberDerived();
+  const { data, currentUser, loadMemberSensitive } = useHub();
   const [memberId, setMemberId] = useState(initial?.id ?? '');
   const [query, setQuery] = useState('');
   const [purpose, setPurpose] = useState('');
   const [revealed, setRevealed] = useState(false);
+  // Saúde e emergência do alvo, só neste modal: fechar limpa.
+  const [sensitiveData, setSensitiveData] =
+    useState<MemberSensitiveData | null>(null);
   const member = data.members.find((m) => m.id === memberId) ?? null;
   const authorized = can(currentUser, 'members.view_health_data')
     && can(currentUser, 'members.view_emergency_contacts');
 
   const reveal = async () => {
     if (!member) return;
-    const logged = await logSensitiveAccess({
-      targetMemberId: member.id, category: 'saude',
-      action: 'modo_emergencia', purpose: purpose.trim(),
-    });
-    if (!logged) return;
-    // Sensíveis sob demanda (0018): busca só depois de auditar o modo
-    // emergência; se a carga falhar, não revela cartão vazio.
-    const loaded = await loadSensitiveCollections({
-      targetMemberId: member.id,
-      categories: ['saude', 'emergencia'],
-      skipAuditLog: true,
-    });
-    if (loaded) setRevealed(true);
+    // Leitura por alvo e categoria pela RPC auditada, com ação de
+    // modo emergência e finalidade: o log grava antes de revelar e
+    // se a leitura falhar, nenhum cartão vazio aparece.
+    const loaded = await loadMemberSensitive(
+      member.id, ['saude', 'emergencia'], {
+        purpose: purpose.trim(), action: 'modo_emergencia',
+      });
+    if (loaded) {
+      setSensitiveData(loaded);
+      setRevealed(true);
+    }
   };
 
-  const card = member && revealed
-    ? emergencyCardData(member, derived.healthOf(member), derived.emergencyOf(member))
+  const card = member && revealed && sensitiveData
+    ? emergencyCardData(
+      member,
+      sensitiveData.health ?? undefined,
+      sensitiveData.emergency ?? [])
     : null;
 
   return (
@@ -4435,7 +4595,7 @@ export function EmergencyModal({ member: initial, onClose }: {
                     <li key={m.id}>
                       <button type="button"
                         className="flex w-full items-center gap-3 rounded-xl border border-neutral-200 px-3 py-2 text-left hover:border-red-500/60 hover:bg-red-50 dark:border-carbon-700 dark:hover:bg-red-950"
-                        onClick={() => { setMemberId(m.id); setRevealed(false); }}>
+                        onClick={() => { setMemberId(m.id); setRevealed(false); setSensitiveData(null); }}>
                         <MemberAvatar member={m} size={36} />
                         <span className="min-w-0">
                           <span className="block truncate font-bold">{displayName(m)}</span>
@@ -4485,7 +4645,7 @@ export function EmergencyModal({ member: initial, onClose }: {
               </div>
               {!initial && (
                 <button type="button" className="text-sm font-bold text-yellow-800 hover:underline dark:text-calango"
-                  onClick={() => { setMemberId(''); setPurpose(''); setRevealed(false); }}>
+                  onClick={() => { setMemberId(''); setPurpose(''); setRevealed(false); setSensitiveData(null); }}>
                   ← Escolher outra pessoa
                 </button>
               )}

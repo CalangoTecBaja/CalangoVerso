@@ -614,7 +614,7 @@ export function AssistenteLauncher() {
                             type="button"
                             title={`Adia por ${TIP_SNOOZE_DAYS} dias`}
                             aria-label={`Adiar esta dica por ${TIP_SNOOZE_DAYS} dias`}
-                            className="density-target inline-flex min-h-10 items-center gap-1 text-xs font-medium text-neutral-500 underline-offset-2 hover:underline dark:text-neutral-400"
+                            className="density-target inline-flex min-h-10 items-center gap-1 text-xs font-medium text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-400"
                             onClick={() => dismissTip(tip, true)}
                           >
                             <Clock size={12} aria-hidden className="shrink-0" />
@@ -624,7 +624,7 @@ export function AssistenteLauncher() {
                             type="button"
                             title="Dispensa até piorar ou por 30 dias"
                             aria-label="Dispensar esta dica até piorar ou por 30 dias"
-                            className="density-target inline-flex min-h-10 items-center text-xs font-medium text-neutral-500 underline-offset-2 hover:underline dark:text-neutral-400"
+                            className="density-target inline-flex min-h-10 items-center text-xs font-medium text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-400"
                             onClick={() => dismissTip(tip, false)}
                           >
                             Dispensar
@@ -710,7 +710,7 @@ export function AssistenteLauncher() {
                   <Expand size={15} />
                 </Link>
               </div>
-              <p className="mt-1 break-words text-[11px] leading-snug text-neutral-500">
+              <p className="mt-1 break-words text-[11px] leading-snug text-neutral-600 dark:text-neutral-400">
                 Pergunta avulsa, fora do histórico. Conversa completa,
                 especialidades e ações de escrita ficam no hub CalangoGPT.
               </p>
@@ -786,7 +786,7 @@ export function AssistenteLauncher() {
                   <Send size={15} />
                 </button>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-carbon-700">
+              <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-3 text-xs text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                 <label className="density-target flex min-h-10 items-center gap-1">
                   <input
                     type="checkbox"

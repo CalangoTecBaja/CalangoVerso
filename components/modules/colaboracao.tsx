@@ -5,7 +5,9 @@ import {
   Plus, ThumbsUp, Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { fmtDate, fmtDateTime } from '@/lib/format';
+import {
+  civilDateOf, civilDateTimeToIso, civilTimeOf, fmtDate, fmtDateTime,
+} from '@/lib/format';
 import { reminderDonePatch } from '@/lib/escritas-seguras';
 import { canHierarquia as can, singleRoleOf } from '@/lib/hierarquia';
 import {
@@ -604,11 +606,12 @@ export function LembretesModule() {
         assignee_id: currentUser?.id ?? '', task_id: '', competition_id: '',
       });
     } else {
-      const due = new Date(reminder.due_at);
       setForm({
         title: reminder.title, notes: reminder.notes ?? '',
-        date: reminder.due_at.slice(0, 10),
-        time: `${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}`,
+        // Dia e hora civis da Bahia: lembrete noturno editado não
+        // anda um dia a cada salvamento.
+        date: civilDateOf(reminder.due_at) ?? '',
+        time: civilTimeOf(reminder.due_at) ?? '18:00',
         assignee_id: reminder.assignee_id ?? '',
         task_id: reminder.task_id ?? '',
         competition_id: reminder.competition_id ?? '',
@@ -618,10 +621,12 @@ export function LembretesModule() {
   };
   const submit = async () => {
     if (!form.title.trim() || !form.date) { toast('Preencha título e data.', 'erro'); return; }
+    const dueAt = civilDateTimeToIso(form.date, form.time || '18:00');
+    if (!dueAt) { toast('Data ou hora do lembrete inválida.', 'erro'); return; }
     const payload = {
       title: form.title,
       notes: form.notes || undefined,
-      due_at: new Date(`${form.date}T${form.time || '18:00'}:00`).toISOString(),
+      due_at: dueAt,
       assignee_id: form.assignee_id || undefined,
       task_id: form.task_id || undefined,
       competition_id: form.competition_id || undefined,

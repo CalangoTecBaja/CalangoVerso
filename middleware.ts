@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { safeInternalNext } from './lib/safe-next';
 
 // Em modo demonstração (sem credenciais Supabase) não há sessão de servidor:
 // a entrada é por seleção de perfil demo, guardada no cliente e declarada como
@@ -55,15 +56,18 @@ export async function middleware(request: NextRequest) {
   const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
   if (!user && !isPublic) {
+    // Link profundo inteiro (caminho + query) volta após o login,
+    // validado pelo validador único de destino interno.
+    const destino = safeInternalNext(`${pathname}${request.nextUrl.search}`);
     const redirect = request.nextUrl.clone();
     redirect.pathname = '/login';
-    redirect.searchParams.set('next', pathname);
+    redirect.search = '';
+    redirect.searchParams.set('next', destino);
     return NextResponse.redirect(redirect);
   }
   if (user && (pathname === '/login' || pathname === '/cadastro')) {
-    const redirect = request.nextUrl.clone();
-    redirect.pathname = '/inicio';
-    redirect.search = '?aba=dashboard';
+    const destino = safeInternalNext(request.nextUrl.searchParams.get('next'));
+    const redirect = new URL(destino, request.nextUrl.origin);
     return NextResponse.redirect(redirect);
   }
   return response;

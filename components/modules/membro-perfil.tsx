@@ -26,9 +26,10 @@ import {
   gestaoNucleoPendency, hasAccumulatedRoles, isPilot, isSystemAdmin,
   memberRoleSummary, nucleosOfMember, singleRoleOf,
 } from '@/lib/hierarquia';
-import { useHub } from '@/lib/store';
+import { useHub, type MemberSensitiveData } from '@/lib/store';
 import {
   ROLE_LABELS, type Member, type MemberEmergencyContact,
+  type SensitiveAccessLog,
 } from '@/lib/types';
 import {
   btnGhost, btnPrimary, cardCls, Field, inputCls, Modal,
@@ -154,7 +155,7 @@ export function MembroPerfilModule({ id, voltar }: {
 }) {
   const {
     data, currentUser, addRecord, updateRecord, removeRecord,
-    logSensitiveAccess, loadSensitiveCollections, toast,
+    logSensitiveAccess, loadMemberSensitive, loadSensitiveAccessLogs, toast,
     gestaoNucleos, nucleoMembers, systemAdminIds,
   } = useHub();
   const derived = useMemberDerived();
@@ -175,6 +176,19 @@ export function MembroPerfilModule({ id, voltar }: {
   const [requestKind, setRequestKind] = useState<'correcao' | 'exclusao' | null>(null);
   const [requestMessage, setRequestMessage] = useState('');
   const loggedTabs = useRef<Set<string>>(new Set());
+  // Sensível deste perfil, só em estado local (OR2): categoria de
+  // terceiro nunca entra no estado global e limpa ao trocar de
+  // pessoa ou sair da tela.
+  const [sensitiveLocal, setSensitiveLocal] =
+    useState<MemberSensitiveData | null>(null);
+  const [accessLogsLocal, setAccessLogsLocal] =
+    useState<SensitiveAccessLog[] | null>(null);
+  useEffect(() => {
+    setSensitiveLocal(null);
+    setAccessLogsLocal(null);
+    setRevealed(new Set());
+    loggedTabs.current = new Set();
+  }, [id]);
 
   const member = data.members.find((m) => m.id === id) ?? null;
   const isSelf = currentUser?.id === id;
@@ -204,15 +218,24 @@ export function MembroPerfilModule({ id, voltar }: {
     if (effectiveTab !== tab) setTab('visao-geral');
   }, [effectiveTab, tab]);
 
-  const personal = member ? derived.personalOf(member) : undefined;
-  const health = member ? derived.healthOf(member) : undefined;
-  const emergencyContacts = member ? derived.emergencyOf(member) : [];
+  const local = sensitiveLocal?.memberId === id ? sensitiveLocal : null;
+  const personal = local && local.personal !== undefined
+    ? local.personal ?? undefined
+    : isSelf && member ? derived.personalOf(member) : undefined;
+  const health = local && local.health !== undefined
+    ? local.health ?? undefined
+    : isSelf && member ? derived.healthOf(member) : undefined;
+  const emergencyContacts = local && local.emergency !== undefined
+    ? local.emergency
+    : isSelf && member ? derived.emergencyOf(member) : [];
+  const loginEmail = local?.loginEmail
+    ?? (isSelf ? member?.email : undefined);
   const detail = member ? derived.detailOf(member) : null;
 
-  // Sensível sob demanda (0018): abrir a aba busca só aquela categoria
-  // daquele membro; para terceiro, a store grava o log de consulta
-  // ANTES de revelar (uma vez por aba nesta visita). A carga inicial
-  // traz só a própria linha. Perfil de terceiro não vem no login.
+  // Sensível por alvo e categoria (OR2): abrir a aba busca só aquela
+  // categoria daquele membro, pela RPC auditada, para estado local.
+  // Uma vez por aba nesta visita a este perfil; trocar de perfil
+  // limpa e audita de novo.
   useEffect(() => {
     if (!member) return;
     const category = effectiveTab === 'dados-pessoais' ? 'dados_pessoais'
@@ -221,10 +244,18 @@ export function MembroPerfilModule({ id, voltar }: {
     if (!category || !canView(category)
       || loggedTabs.current.has(effectiveTab)) return;
     loggedTabs.current.add(effectiveTab);
-    void loadSensitiveCollections({
-      targetMemberId: member.id, categories: [category],
-    }).then((ok) => {
-      if (!ok) loggedTabs.current.delete(effectiveTab); // permite tentar de novo
+    const targetId = member.id;
+    void loadMemberSensitive(targetId, [category], {
+      purpose: 'Consulta de ficha (perfil do membro)',
+    }).then((loaded) => {
+      if (!loaded) {
+        loggedTabs.current.delete(effectiveTab); // permite tentar de novo
+        return;
+      }
+      setSensitiveLocal((prev) => ({
+        ...(prev?.memberId === targetId ? prev : { memberId: targetId }),
+        ...loaded,
+      }));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveTab, member?.id]);
@@ -234,17 +265,15 @@ export function MembroPerfilModule({ id, voltar }: {
   useEffect(() => {
     if (!member || effectiveTab !== 'historico') return;
     if (!isSelf && !can(currentUser, 'members.view_access_logs')) return;
-    void loadSensitiveCollections({
-      targetMemberId: member.id, categories: [], includeAccessLogs: true,
+    const targetId = member.id;
+    void loadSensitiveAccessLogs(targetId).then((rows) => {
+      if (rows) setAccessLogsLocal(rows);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveTab, member?.id]);
 
-  // Editar abre direto, sem buscar categoria sensível e sem auditar
-  // consulta de terceiro só para corrigir dado institucional.
-  // derived.personalOf/healthOf/emergencyOf leem só o que já está em
-  // memória: a carga inicial traz a própria linha, e categoria de
-  // terceiro só entra ao abrir a aba dela (com finalidade e auditoria).
+  // Editar abre o formulário, que busca por alvo as categorias que
+  // quem edita pode ver, com auditoria, para estado local do modal.
   // Contrato com o formulário: categoria sensível só é gravada se foi
   // carregada ou editada na sessão. Abrir sem carregar não apaga nada.
   const openEditing = (step = 0) => {
@@ -268,10 +297,9 @@ export function MembroPerfilModule({ id, voltar }: {
       .sort((a, b) => b.created_at.localeCompare(a.created_at)),
     [data, id]);
   const accessLogs = useMemo(
-    () => data.sensitive_access_logs
-      .filter((l) => l.target_member_id === id)
+    () => [...(accessLogsLocal ?? [])]
       .sort((a, b) => b.created_at.localeCompare(a.created_at)),
-    [data, id]);
+    [accessLogsLocal]);
   const driverRecord = data.driver_records.find((d) => d.member_id === id);
 
   if (!can(currentUser, 'members.view_directory')) {
@@ -325,13 +353,27 @@ export function MembroPerfilModule({ id, voltar }: {
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
       || a.sort_order - b.sort_order);
 
+  // Depois de escrever, recarrega só emergência deste alvo para o
+  // estado local: contato de terceiro não mora no global.
+  const reloadEmergency = async () => {
+    const loaded = await loadMemberSensitive(member.id, ['emergencia'], {
+      purpose: 'Atualização de contato de emergência (perfil do membro)',
+    });
+    if (loaded) {
+      setSensitiveLocal((prev) => ({
+        ...(prev?.memberId === member.id ? prev : { memberId: member.id }),
+        ...loaded,
+      }));
+    }
+  };
+
   // Principal único: desmarca o anterior antes de marcar o novo.
   // Escrita sensível segue auditada pelo trigger no banco.
   const demoteOtherPrimaries = async (keepId?: string) => {
     for (const other of sortedContacts) {
       if (other.is_primary && other.id !== keepId) {
         const ok = await updateRecord('member_emergency_contacts', other.id,
-          { is_primary: false });
+          { is_primary: false, member_id: member.id });
         if (!ok) return false;
       }
     }
@@ -354,7 +396,10 @@ export function MembroPerfilModule({ id, voltar }: {
     setContactSaving(true);
     try {
       if (isPrimary && !(await demoteOtherPrimaries(contactDraft.id))) return;
-      const payload = { name, phone, relationship, is_primary: isPrimary };
+      const payload = {
+        name, phone, relationship, is_primary: isPrimary,
+        member_id: member.id,
+      };
       const ok = contactDraft.id
         ? await updateRecord('member_emergency_contacts', contactDraft.id, payload)
         : await addRecord('member_emergency_contacts', {
@@ -370,9 +415,10 @@ export function MembroPerfilModule({ id, voltar }: {
           const next = sortedContacts.find((c) => c.id !== contactDraft.id);
           if (next) {
             await updateRecord('member_emergency_contacts', next.id,
-              { is_primary: true });
+              { is_primary: true, member_id: member.id });
           }
         }
+        await reloadEmergency();
         toast(contactDraft.id ? 'Contato atualizado.' : 'Contato adicionado.');
         setContactDraft(null);
         setContactError('');
@@ -388,8 +434,11 @@ export function MembroPerfilModule({ id, voltar }: {
     try {
       if (!(await demoteOtherPrimaries(contact.id))) return;
       const ok = await updateRecord('member_emergency_contacts', contact.id,
-        { is_primary: true });
-      if (ok) toast(`${contact.name} agora é o contato principal.`);
+        { is_primary: true, member_id: member.id });
+      if (ok) {
+        await reloadEmergency();
+        toast(`${contact.name} agora é o contato principal.`);
+      }
     } finally {
       setContactSaving(false);
     }
@@ -407,9 +456,10 @@ export function MembroPerfilModule({ id, voltar }: {
         const next = sortedContacts.find((c) => c.id !== removed.id);
         if (next) {
           await updateRecord('member_emergency_contacts', next.id,
-            { is_primary: true });
+            { is_primary: true, member_id: member.id });
         }
       }
+      await reloadEmergency();
       toast('Contato removido.');
       setContactToRemove(null);
     } finally {
@@ -742,7 +792,7 @@ export function MembroPerfilModule({ id, voltar }: {
               {infoRow('Telefone de contato',
                 personal?.phone ? formatPhoneBR(personal.phone) : 'Não informado')}
               {infoRow('E-mail de contato', personal?.contact_email ?? 'Não informado')}
-              {infoRow('E-mail de login', member.email)}
+              {infoRow('E-mail de login', loginEmail || 'Oculto')}
               {infoRow('Última atualização', fmtDate(personal?.updated_at))}
             </dl>
             {essentialPendingSet.has('Documentos') && isSelf && (

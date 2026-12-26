@@ -147,19 +147,25 @@ await check('fail-fast: produção sem Supabase não serve demo', () => {
   has(middleware, 'status: 503');
 });
 
-await check('store: sensíveis fora da carga inicial, só própria linha', () => {
+await check('store: sensíveis fora da carga inicial, só própria linha via RPC', () => {
   has(store, 'LAZY_SENSITIVE_COLLECTIONS');
   has(store, '.filter(([collection]) => !LAZY_SENSITIVE_COLLECTIONS.includes(collection)');
-  has(store, ".eq('member_id', uidAuth)");
-  has(store, 'loadSensitiveCollections');
+  has(store, 'rpcGetMemberSensitive(');
+  has(store, 'loadMemberSensitive');
+  // Sem carga coletiva e sem select direto em tabela sensível.
+  assert.ok(!store.includes('loadSensitiveCollections'));
+  assert.ok(!store.includes("from('member_personal_data')"));
+  assert.ok(!store.includes("from('profiles').select('*')"));
+  has(store, "from('member_directory')");
 });
 
-await check('store: log de consulta antes de buscar terceiro; erro visível', () => {
-  const fn = store.slice(store.indexOf('const loadSensitiveCollections'));
-  const logAt = fn.indexOf("rpc('log_sensitive_access'");
-  const fetchAt = fn.indexOf(".eq('member_id', target)");
-  assert.ok(logAt > 0 && fetchAt > logAt, 'log precisa vir antes da busca');
-  has(fn, 'setLoadError(`Erro ao carregar dados sensíveis:');
+await check('store: leitura sensível só pela RPC auditada; erro visível', () => {
+  const fn = store.slice(store.indexOf('const loadMemberSensitive'));
+  has(fn, 'rpcGetMemberSensitive(');
+  has(fn, 'Erro ao carregar dados sensíveis');
+  // Resultado de terceiro não entra no estado global.
+  assert.ok(!fn.slice(0, fn.indexOf('loadMembersSensitiveForExport'))
+    .includes('applyData'));
 });
 
 await check('store: cliente nao grava auditoria/uso do CalangoGPT (0028)', () => {
@@ -168,11 +174,13 @@ await check('store: cliente nao grava auditoria/uso do CalangoGPT (0028)', () =>
   has(store, 'são gravados pelo servidor');
 });
 
-await check('telas: Equipe/perfil/exportação/emergência carregam sob demanda', () => {
-  has(membros, 'void loadSensitiveCollections();');
-  has(membros, 'skipAuditLog: true');
-  has(perfil, 'categories: [category]');
-  has(perfil, 'includeAccessLogs: true');
+await check('telas: sem carga coletiva; sensível por alvo e categoria', () => {
+  assert.ok(!membros.includes('loadSensitiveCollections'));
+  assert.ok(!perfil.includes('loadSensitiveCollections'));
+  has(membros, 'loadMemberSensitive(member.id, categories');
+  has(membros, 'loadMembersSensitiveForExport(');
+  has(perfil, 'loadMemberSensitive(targetId, [category]');
+  has(perfil, 'loadSensitiveAccessLogs(targetId)');
   has(perfil, 'openEditing');
 });
 
