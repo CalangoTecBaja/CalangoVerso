@@ -4,6 +4,33 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Competições enxuta, CE1 a CE5)
+
+- CE1: faixa de indicadores sai da aba Competições e as contagens
+  vão para os títulos dos grupos; destaque da próxima etapa só com
+  pendência com prazo e status com intenção; colunas Participantes
+  e Status e o Link direto por linha saem, link direto fica no
+  painel da etapa.
+- CE2: painel de conquistas vira resumo de uma linha antes das
+  conquistas por tipo; bloco História para patrocínio sai, botão
+  fica no cabeçalho; linha de provas sai da linha do tempo;
+  evolução por prova recolhe fechada; reconciliação de fontes é
+  absorvida pela fila de completude, com botão Ligar fonte no item
+  e sem sobrescrever cadastro manual. Sem data e status divergente
+  da data também viram pendência da fila.
+- CE3: painel da etapa com âncoras Box, Resultado, Premiações e
+  Participantes; participantes recolhidos com formulário atrás de
+  botão; gráficos recolhidos sem dado importado; botão do resultado
+  ao vivo junto do título da grade das sete, sem resumo duplicado.
+- CE4: Comparar carros muda para Protótipos, recolhido.
+- CE5: textos só com critério, Cadastrar histórico antigo recolhido
+  em Mais ações quando a fila de completude está curta e estado
+  vazio da próxima etapa em uma linha.
+- Sem migration, sem tocar em cadastro ou permissão. Conquistas por
+  tipo, catálogo das sete, ausência declarada, registros
+  preservados, fila acionável, resultado ao vivo, checklist por
+  tempo, fonte sem sobrescrever e URL direta intactos.
+
 ## 2026-12-26 (Financeiro restrito e dashboard da equipe)
 
 - Lançamentos individuais exclusivos de Capitania, Vice-capitania

@@ -17,9 +17,8 @@ import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   checklistProgress, legacyAchievements, legacyTimeline,
   missingBoxChecklistItems, parseGuidedResults,
-  POWERTRAIN_CHART_EVENTS, sourcePatchIfEmpty, sourceSuggestions,
+  POWERTRAIN_CHART_EVENTS,
 } from '@/lib/legado';
-import { groupEntryResults } from '@/lib/provas-competicao';
 import { useHub } from '@/lib/store';
 import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
@@ -33,10 +32,7 @@ import { CompactEmpty, Pill, SectionBlock, useNames } from './shared';
 import {
   competitionHref, prototypeHref,
 } from '@/lib/historia';
-import {
-  EventEvolutionPanel, LegacyWorkQueue, PrototypeComparison,
-  SponsorshipExport,
-} from './historia';
+import { EventEvolutionPanel, LegacyWorkQueue } from './historia';
 
 const linkCls = 'font-bold text-yellow-800 hover:underline dark:text-calango';
 
@@ -46,77 +42,6 @@ function SourceLink({ url, label }: { url?: string | null; label?: string | null
     <a href={url} target="_blank" rel="noreferrer" className={linkCls}>
       {label || 'Fonte oficial'}
     </a>
-  );
-}
-
-/** Reconciliação de fontes antigas: só preenche campo vazio. */
-export function SourceReconciliation() {
-  const { data, currentUser, updateRecord, toast } = useHub();
-  const canManage = can(currentUser, 'competitions.manage');
-  const suggestions = useMemo(
-    () => sourceSuggestions(data.competitions), [data.competitions]);
-  const pending = suggestions.filter((row) => !row.alreadyLinked);
-  const [busy, setBusy] = useState<string | null>(null);
-  // Sem pendência, o bloco sai da tela: fonte ligada já aparece no
-  // painel da etapa e na linha do tempo.
-  if (!pending.length) return null;
-
-  const apply = async (competition: Competition) => {
-    const row = suggestions.find((item) => item.competition.id === competition.id);
-    if (!row) return;
-    const patch = sourcePatchIfEmpty(competition, row.source);
-    if (!patch) {
-      toast('Fonte já cadastrada ou ainda sem link conhecido. Nada foi sobrescrito.');
-      return;
-    }
-    setBusy(competition.id);
-    const ok = await updateRecord('competitions', competition.id, patch as never);
-    setBusy(null);
-    if (ok) toast('Fonte oficial ligada sem alterar o cadastro manual.');
-  };
-
-  return (
-    <SectionBlock
-      title="Fontes dos resultados antigos"
-      subtitle="Aplicar só preenche fonte vazia, nunca sobrescreve cadastro manual."
-    >
-      <ul className="space-y-2 text-sm">
-        {pending.map(({ competition, source, alreadyLinked }) => (
-          <li key={competition.id} className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1 break-words font-medium">
-              {competition.name}
-            </span>
-            {alreadyLinked ? (
-              <>
-                <Pill tone="green">fonte cadastrada</Pill>
-                <SourceLink url={competition.source_url} label={competition.source_label} />
-              </>
-            ) : source.url ? (
-              <>
-                <Pill tone="yellow">fonte a ligar</Pill>
-                <SourceLink url={source.url} label={source.label} />
-                {canManage && (
-                  <button
-                    type="button" className={btnGhost}
-                    disabled={busy === competition.id}
-                    onClick={() => apply(competition)}
-                  >
-                    Ligar fonte
-                  </button>
-                )}
-              </>
-            ) : (
-              <Pill tone="yellow">fonte pendente de extração</Pill>
-            )}
-            {source.pending && (
-              <span className="w-full break-words text-xs text-neutral-600 dark:text-neutral-400">
-                {source.pending}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </SectionBlock>
   );
 }
 
@@ -150,7 +75,11 @@ export function LegacySummaryLine() {
   );
 }
 
-/** Linha do tempo desde 2017 e painel de conquistas do cadastro. */
+/**
+ * CE2, uma casa para o legado: pendências, conquistas por tipo com
+ * resumo de uma linha, linha do tempo e evolução recolhida.
+ * Comparar carros mora em Protótipos; exportar fica no cabeçalho.
+ */
 export function LegacyOverview() {
   const { data } = useHub();
   const entries = competitionEntries(data);
@@ -166,53 +95,28 @@ export function LegacyOverview() {
     entries,
     awards,
   });
-  const bestCompetition = achievements.bestEntry
-    ? data.competitions.find((c) => c.id === achievements.bestEntry?.competition_id)
-    : undefined;
+  const summary = [
+    achievements.disputed
+      ? `${achievements.disputed} ${achievements.disputed === 1 ? 'competição disputada' : 'competições disputadas'}`
+      : 'nenhuma competição disputada cadastrada',
+    achievements.awards
+      ? `${achievements.awards} ${achievements.awards === 1 ? 'premiação' : 'premiações'}`
+      : 'sem premiação cadastrada',
+    achievements.firstYear
+      ? `recorte ${achievements.firstYear} a ${achievements.lastYear}`
+      : 'sem ano cadastrado',
+  ].join(' · ');
 
   return (
     <div className="space-y-4">
-      <SectionBlock
-        title="Painel de conquistas"
-        subtitle="Calculado do cadastro existente. Sem registro, ausência declarada em vez de zero."
-      >
-        <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-          {[
-            ['Competições disputadas', achievements.disputed || 'Sem registro'],
-            ['Melhor colocação geral', achievements.bestPosition
-              ? `${achievements.bestPosition}º` : 'Sem registro'],
-            ['Pódios na geral', achievements.podiums || 'Sem registro'],
-            ['Premiações', achievements.awards || 'Sem registro'],
-            ['Prêmios com foto', achievements.awardsWithPhoto || 'Sem registro'],
-            ['Resultados por prova', achievements.results || 'Sem registro'],
-            ['Carros com histórico', achievements.prototypesWithHistory || 'Sem registro'],
-            ['Recorte cadastrado', achievements.firstYear
-              ? `${achievements.firstYear} a ${achievements.lastYear}` : 'Sem registro'],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700">
-              <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
-                {label}
-              </dt>
-              <dd className="break-words font-display text-xl font-bold leading-tight">
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {bestCompetition && achievements.bestEntry && (
-          <p className="mt-2 break-words text-sm">
-            Melhor colocação geral cadastrada: {positionLabel(achievements.bestEntry)}
-            {' '}em {bestCompetition.name}.
-            {' '}<SourceLink url={bestCompetition.source_url} label={bestCompetition.source_label} />
-          </p>
-        )}
-      </SectionBlock>
-
       <LegacyWorkQueue />
       <SectionBlock
         title="Conquistas por prova"
-        subtitle="Uma tabela por tipo de competição cadastrado. Em cada uma, melhor colocação geral destacada e separada, e a melhor de cada uma das sete provas, só daquele grupo."
+        subtitle="Melhor geral separada das sete provas, por tipo de competição."
       >
+        <p className="mb-3 break-words text-sm text-neutral-600 dark:text-neutral-400">
+          {summary}.
+        </p>
         {entries.length ? (
           <BestPositionsByGroupTables
             competitions={data.competitions}
@@ -226,7 +130,7 @@ export function LegacyOverview() {
 
       <SectionBlock
         title="Linha do tempo da equipe"
-        subtitle="Desde 2017, só anos com registro cadastrado. Ano ausente é lacuna de cadastro, não fato inventado."
+        subtitle="Só anos com registro. Ano ausente é lacuna de cadastro."
       >
         {timeline.length === 0 ? (
           <CompactEmpty title="Nenhum ano de legado cadastrado ainda" />
@@ -263,33 +167,18 @@ export function LegacyOverview() {
                     const awardTitles = entry
                       ? awardsForEntry(data, entry.id).map((a) => a.title)
                       : [];
-                    const catalogLine = entry
-                      ? groupEntryResults(resultsForEntry(data, entry.id))
-                        .catalog
-                        .filter((row) => row.result?.position)
-                        .map((row) =>
-                          `${row.event.name} ${row.result?.position}º`)
-                        .join(' · ')
-                      : '';
                     return (
-                      <div key={competition.id} className="space-y-0.5">
-                        <p className="break-words">
-                          <Link href={competitionHref(competition.id)}
-                            className={linkCls}>
-                            {competition.name}
-                          </Link>
-                          {entry && positionLabel(entry)
-                            ? ` · geral ${positionLabel(entry)}` : ''}
-                          {awardTitles.length
-                            ? ` · ${awardTitles.join(' · ')}` : ''}
-                          {' '}<SourceLink url={competition.source_url} label="fonte" />
-                        </p>
-                        {catalogLine && (
-                          <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
-                            Provas: {catalogLine}
-                          </p>
-                        )}
-                      </div>
+                      <p key={competition.id} className="break-words">
+                        <Link href={competitionHref(competition.id)}
+                          className={linkCls}>
+                          {competition.name}
+                        </Link>
+                        {entry && positionLabel(entry)
+                          ? ` · geral ${positionLabel(entry)}` : ''}
+                        {awardTitles.length
+                          ? ` · ${awardTitles.join(' · ')}` : ''}
+                        {' '}<SourceLink url={competition.source_url} label="fonte" />
+                      </p>
                     );
                   })}
                   {row.competitions.length === 0 && (
@@ -303,18 +192,7 @@ export function LegacyOverview() {
           </ol>
         )}
       </SectionBlock>
-      <EventEvolutionPanel />
-      <PrototypeComparison />
-      <SectionBlock
-        title="História para patrocínio"
-        subtitle="Folha imprimível da equipe ou de um carro, só com história esportiva, ficha e fontes."
-        action={<SponsorshipExport />}
-      >
-        <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-          Participantes, observações internas e dados de membro ficam
-          fora da exportação.
-        </p>
-      </SectionBlock>
+      <EventEvolutionPanel recolhido />
     </div>
   );
 }
@@ -719,6 +597,8 @@ export function CompetitionBoxChecklist({
       )}
     </div>
   );
+  // Etapa passada sem item não gera bloco recolhido vazio.
+  if (recolhido && items.length === 0) return null;
   if (recolhido) {
     return (
       <details className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
@@ -796,8 +676,8 @@ export function GuidedChartResults({ entry }: { entry: CompetitionEntry }) {
     if (created) { setText(''); setOpen(false); }
   };
 
-  return (
-    <section aria-label="Gráficos do subsistema" className="space-y-2">
+  const body = (
+    <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold">Gráficos do subsistema como dado de prova</h4>
         {canManage && (
@@ -877,6 +757,23 @@ export function GuidedChartResults({ entry }: { entry: CompetitionEntry }) {
           </div>
         </div>
       )}
+        </>
+  );
+  // CE3: sem dado de gráfico, recolhido atrás do título; a
+  // importação guiada continua a um clique.
+  if (chartRows.length === 0 && !open) {
+    return (
+      <details className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+        <summary className="cursor-pointer text-sm font-semibold">
+          Gráficos do subsistema · sem dado importado
+        </summary>
+        <div className="space-y-2 pt-2">{body}</div>
+      </details>
+    );
+  }
+  return (
+    <section aria-label="Gráficos do subsistema" className="space-y-2">
+      {body}
     </section>
   );
 }

@@ -267,7 +267,7 @@ export function sourceSuggestions(
 /** Patch seguro de fonte: null quando já existe dado manual. */
 export function sourcePatchIfEmpty(
   competition: Competition,
-  source: OfficialResultSource,
+  source: Pick<OfficialResultSource, 'url' | 'label'>,
 ): { source_url: string; source_label: string } | null {
   if (competition.source_url?.trim() || !source.url) return null;
   return { source_url: source.url, source_label: source.label };

@@ -7,6 +7,7 @@
 import { competitionTiming } from './competitions';
 import {
   competitionScope, competitionYear, foldText, legacyAchievements,
+  sourceSuggestions,
 } from './legado';
 import {
   bestByEvent, bestOverall, groupEntryResults,
@@ -105,6 +106,12 @@ export interface LegacyQueueItem {
   href: string;
   action: string;
   priority: number;
+  /**
+   * CE2: reconciliação de fontes mora nesta fila. Quando há fonte
+   * oficial conhecida a ligar, o item carrega o destino para o botão
+   * aplicar só em campo vazio, sem sobrescrever cadastro manual.
+   */
+  sourceAction?: { competitionId: string; url: string; label: string };
 }
 
 export interface LegacyQueueInput {
@@ -129,6 +136,10 @@ export function legacyCompletenessQueue(
 ): LegacyQueueItem[] {
   const items: LegacyQueueItem[] = [];
   const push = (item: LegacyQueueItem) => items.push(item);
+  const suggestionByCompetition = new Map(
+    sourceSuggestions(input.competitions)
+      .filter((row) => !row.alreadyLinked)
+      .map((row) => [row.competition.id, row.source]));
 
   for (const prototype of input.prototypes) {
     const href = prototypeHref(prototype.id);
@@ -182,12 +193,53 @@ export function legacyCompletenessQueue(
         priority: timing === 'passada' ? 20 : 10,
       });
     }
-    if (timing === 'passada' && !competition.source_url) {
+    if (timing === 'sem-data') {
       push({
-        id: `etapa-fonte-${competition.id}`, kind: 'etapa',
-        title: competition.name, detail: 'Sem fonte oficial do resultado.',
-        href, action: 'Registrar fonte', priority: 35,
+        id: `etapa-data-${competition.id}`, kind: 'etapa',
+        title: competition.name,
+        detail: 'Sem data definida. Cadastre a data oficial.',
+        href, action: 'Abrir etapa', priority: 28,
       });
+    }
+    // Status manual que briga com a data vira pendência aqui, em vez
+    // de dois selos lado a lado na lista e no painel.
+    const divergentStatus = (timing === 'passada'
+      && ['Planejada', 'Inscrita', 'Em preparação', 'Competindo']
+        .includes(competition.status))
+      || (timing === 'futura' && competition.status === 'Encerrada');
+    if (divergentStatus) {
+      push({
+        id: `etapa-status-${competition.id}`, kind: 'etapa',
+        title: competition.name,
+        detail: `Status "${competition.status}" diverge da data da etapa.`,
+        href, action: 'Abrir etapa', priority: 32,
+      });
+    }
+    if (!competition.source_url?.trim()
+      && (timing === 'passada' || suggestionByCompetition.has(competition.id))) {
+      const source = suggestionByCompetition.get(competition.id);
+      if (source?.url) {
+        push({
+          id: `etapa-fonte-${competition.id}`, kind: 'etapa',
+          title: competition.name,
+          detail: `Fonte oficial a ligar: ${source.label}.`
+            + ' Aplicar só preenche fonte vazia.'
+            + (source.pending ? ` ${source.pending}` : ''),
+          href, action: 'Ligar fonte', priority: 35,
+          sourceAction: {
+            competitionId: competition.id,
+            url: source.url, label: source.label,
+          },
+        });
+      } else {
+        push({
+          id: `etapa-fonte-${competition.id}`, kind: 'etapa',
+          title: competition.name,
+          detail: source?.pending
+            ?? 'Sem fonte oficial do resultado.',
+          href, action: 'Registrar fonte', priority: 35,
+        });
+      }
     }
     if (!input.participants.some(
       (participant) => participant.competition_id === competition.id)) {

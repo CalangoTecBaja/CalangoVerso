@@ -144,6 +144,24 @@ check('fila de completude acionável e ordenada', () => {
   assert.deepEqual(
     [...queue].sort((a, b) => a.priority - b.priority).map((i) => i.id),
     queue.map((i) => i.id));
+  // CE2: fonte conhecida entra na fila com ação de ligar, sem
+  // bloco separado e sem sobrescrever fonte manual.
+  const fonte = queue.find((item) => item.id === 'etapa-fonte-c24');
+  assert.equal(fonte.action, 'Ligar fonte');
+  assert.match(fonte.sourceAction.url, /24BR/);
+  assert.ok(!queue.some((item) => item.id === 'etapa-fonte-c25'));
+  // CE1/CE2: sem data e status divergente são pendência da fila.
+  const extra = historia.legacyCompletenessQueue({
+    prototypes: [], entries: [], results: [], awards: [],
+    photos: [], participants: [], checklists: [],
+    competitions: [
+      { id: 'csd', name: 'Etapa sem data', status: 'Planejada', created_at: '2025-01-01' },
+      { id: 'cdiv', name: 'Baja SAE Brasil 2023', starts_at: '2023-03-01', status: 'Planejada', created_at: '2023-01-01' },
+    ],
+    now: new Date('2025-12-26T12:00:00'),
+  });
+  assert.ok(extra.some((item) => item.id === 'etapa-data-csd'));
+  assert.ok(extra.some((item) => item.id === 'etapa-status-cdiv'));
 });
 
 check('comparação entre carros com geral separada das provas', () => {
@@ -212,7 +230,7 @@ check('migration 0045 participantes com RLS e baseline', () => {
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0045_participantes_competicao.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0046'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0047'/);
 });
 
 check('interface R3 e R4 ligada nas duas abas e painéis', () => {
@@ -233,7 +251,7 @@ check('interface R3 e R4 ligada nas duas abas e painéis', () => {
   for (const text of [
     'Completude do legado', 'Comparar carros', 'Evolução por prova',
     'Exportar para patrocínio', 'Participantes da etapa',
-    'Resultado ao vivo', 'Abrir no celular do box',
+    'Resultado ao vivo',
     'print-export',
   ]) assert.ok(historiaUi.includes(text), text);
   assert.ok(legado.includes('PrototypeCoverThumb'));
@@ -243,6 +261,7 @@ check('interface R3 e R4 ligada nas duas abas e painéis', () => {
     'carro-capa', 'carro-especificacoes', 'carro-galeria',
     'carro-competicoes', 'carro-evolucao',
     'CompetitionParticipantsPanel', 'LiveResultMode',
+    'Abrir no celular do box',
     'EventEvolutionPanel', 'SponsorshipExport',
   ]) assert.ok(participacoes.includes(text), text);
 });

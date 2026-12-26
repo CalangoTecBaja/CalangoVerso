@@ -18,12 +18,13 @@ import {
 } from './shared';
 import { ScopeNotice } from './escopo';
 import {
+  competitionAwards, competitionEntries, competitionResults,
   CompetitionEntrySummary, CompetitionPanelModal,
   EntriesMigrationNotice, GuidedHistoryModal,
 } from './participacoes';
-import { LegacyOverview, SourceReconciliation } from './legado';
+import { LegacyOverview } from './legado';
 import {
-  competitionHref, filterCompetitions,
+  filterCompetitions, legacyCompletenessQueue,
 } from '@/lib/historia';
 import { competitionScope, competitionYear } from '@/lib/legado';
 import {
@@ -395,11 +396,21 @@ export function CompeticoesModule() {
       prototypeId: prototypeFilter,
     });
   const grouped = groupCompetitions(filteredCompetitions);
-  const allGrouped = groupCompetitions(data.competitions);
   const next = nextCompetition(data.competitions);
-  const days = daysUntil(next?.starts_at);
-  const ongoing = allGrouped.upcoming
-    .filter((c) => competitionTiming(c) === 'andamento').length;
+  // CE5: levantamento quase completo recolhe o cadastro de
+  // histórico antigo em menu de ações; com fila cheia ele fica
+  // visível, porque ainda é o trabalho principal da aba.
+  const legacyQueueLength = legacyCompletenessQueue({
+    prototypes: data.prototypes,
+    competitions: data.competitions,
+    entries: competitionEntries(data),
+    results: competitionResults(data),
+    awards: competitionAwards(data),
+    photos: data.prototype_photos ?? [],
+    participants: data.competition_participants ?? [],
+    checklists: data.competition_checklists ?? [],
+  }).length;
+  const historyCollapsed = legacyQueueLength <= 5;
   const panelCompetition = data.competitions
     .find((c) => c.id === panelCompetitionId) ?? null;
   const asRows = (list: typeof grouped.upcoming) => list as unknown as Rec[];
@@ -421,41 +432,34 @@ export function CompeticoesModule() {
         actions={(
           <>
             <SponsorshipExport />
-            {canManage && (
+            {canManage && (historyCollapsed ? (
+              <details className="relative">
+                <summary className={`${btnGhost} cursor-pointer list-none`}>
+                  Mais ações
+                </summary>
+                <div className="absolute right-0 z-20 mt-2 rounded-lg border border-neutral-200 bg-white p-2 shadow-lg dark:border-carbon-700 dark:bg-carbon-850">
+                  <button
+                    type="button" className={btnGhost}
+                    onClick={() => setGuidedOpen(true)}
+                  >
+                    Cadastrar histórico antigo
+                  </button>
+                </div>
+              </details>
+            ) : (
               <button
                 type="button" className={btnGhost}
                 onClick={() => setGuidedOpen(true)}
               >
                 Cadastrar histórico antigo
               </button>
-            )}
+            ))}
             <AskCaliButton contextKind="geral" contextLabel="Competições"
               question="Quando é a próxima competição cadastrada?" specialty="competicao" />
           </>
         )} />
       <EntriesMigrationNotice />
       <NextCompetitionHighlight onOpen={openPanel} />
-      <div className="mt-4">
-        <IndicatorStrip label="Competições em números" items={[
-          {
-            label: 'Próxima em',
-            value: days !== null ? `${days}d` : 'Sem data',
-            hint: next ? `${next.name} · ${fmtDate(next.starts_at)}` : undefined,
-            tone: days !== null ? 'yellow' : 'neutral',
-          },
-          {
-            label: 'Próximas',
-            value: allGrouped.upcoming.length,
-            hint: ongoing > 0 ? `${ongoing} em andamento agora` : 'Com data de hoje em diante',
-          },
-          { label: 'Passadas', value: allGrouped.past.length },
-          {
-            label: 'Sem data definida',
-            value: allGrouped.undated.length,
-            hint: allGrouped.undated.length > 0 ? 'Cadastre a data oficial' : undefined,
-          },
-        ]} />
-      </div>
       <FilterBar
         query={query}
         onQuery={setQuery}
@@ -501,7 +505,7 @@ export function CompeticoesModule() {
         groups={[
           {
             key: 'proximas',
-            title: 'Próximas competições',
+            title: `Próximas competições (${grouped.upcoming.length})`,
             rows: asRows(grouped.upcoming),
             variant: 'destaque',
             emptyTitle: hasFilters
@@ -510,8 +514,7 @@ export function CompeticoesModule() {
           },
           {
             key: 'passadas',
-            title: 'Competições passadas',
-            subtitle: 'Carro, colocação, provas e premiações no painel de cada etapa',
+            title: `Competições passadas (${grouped.past.length})`,
             rows: asRows(grouped.past),
             variant: 'discreto',
             emptyTitle: hasFilters
@@ -523,7 +526,7 @@ export function CompeticoesModule() {
           },
           ...(grouped.undated.length > 0 ? [{
             key: 'sem-data',
-            title: 'Sem data definida',
+            title: `Sem data definida (${grouped.undated.length})`,
             rows: asRows(grouped.undated),
             variant: 'padrao' as const,
             emptyTitle: 'Nenhuma competição sem data',
@@ -540,9 +543,18 @@ export function CompeticoesModule() {
               const competition = data.competitions.find((c) => c.id === r.id);
               const scope = competition ? competitionScope(competition) : null;
               const year = competition ? competitionYear(competition) : null;
+              const intention = competition
+                && competitionTiming(competition) === 'futura'
+                && ['Inscrita', 'Em preparação'].includes(competition.status)
+                ? competition.status : null;
               return (
                 <span className="block min-w-0">
                   <span className="font-semibold">{String(r.name)}</span>
+                  {intention && (
+                    <span className="ml-1.5 align-middle">
+                      <Pill tone="yellow">{intention}</Pill>
+                    </span>
+                  )}
                   {(scope || year) && (
                     <span className="block text-xs text-neutral-600 dark:text-neutral-400">
                       {[scope, year].filter(Boolean).join(' · ')}
@@ -561,12 +573,12 @@ export function CompeticoesModule() {
               const period = start && end && fmtDate(start) !== fmtDate(end)
                 ? `${fmtDate(start)} a ${fmtDate(end)}`
                 : fmtDate(start ?? end);
-              const countdown = timing === 'futura' ? daysUntil(start ?? end) : null;
+              const countdown = timing === 'futura' && r.id !== next?.id
+                ? daysUntil(start ?? end) : null;
               return (
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   <span>{period}</span>
                   {timing === 'andamento' && <Pill tone="yellow">Em andamento</Pill>}
-                  {timing === 'passada' && <Pill>Passada</Pill>}
                   {countdown !== null && (
                     <span className="font-display text-lg font-bold leading-none text-yellow-800 dark:text-calango">
                       {countdown === 0 ? 'é hoje' : `em ${countdown}d`}
@@ -581,29 +593,15 @@ export function CompeticoesModule() {
             key: 'carro', label: 'Carro e resultado',
             render: (r) => <CompetitionEntrySummary competitionId={r.id} />,
           },
-          {
-            key: 'participantes', label: 'Participantes',
-            render: (r) => String((data.competition_participants ?? [])
-              .filter((item) => item.competition_id === r.id).length),
-          },
-          { key: 'status', label: 'Status', render: (r) => <Pill tone="yellow">{String(r.status)}</Pill> },
         ]}
         extraActions={(r) => (
-          <>
-            <button
-              type="button"
-              className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
-              onClick={() => openPanel(r.id)}
-            >
-              Participação e resultado
-            </button>
-            <a
-              href={competitionHref(r.id)}
-              className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
-            >
-              Link direto
-            </a>
-          </>
+          <button
+            type="button"
+            className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+            onClick={() => openPanel(r.id)}
+          >
+            Participação e resultado
+          </button>
         )}
         detailActions={(r) => {
           const competition = data.competitions.find((c) => c.id === r.id);
@@ -624,7 +622,6 @@ export function CompeticoesModule() {
         ]}
         defaults={{ status: 'Planejada' }}
       />
-      <SourceReconciliation />
       <LegacyOverview />
       <CompetitionPanelModal
         competition={panelCompetition}

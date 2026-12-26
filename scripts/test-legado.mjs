@@ -152,15 +152,15 @@ check('migration 0043: aditiva, sem semear histórico, baseline anexada', () => 
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0043_legado_pt2_cp3.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0046'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0047'/);
 });
 
 check('interface: legado, fontes, box, manuais e importação guiada', () => {
   const legacyUi = readFileSync(
     join(root, 'components/modules/legado.tsx'), 'utf8');
   for (const text of [
-    'Painel de conquistas', 'Linha do tempo da equipe',
-    'Fontes dos resultados antigos', 'Especificações mínimas',
+    'Conquistas por prova', 'Linha do tempo da equipe',
+    'Especificações mínimas',
     'Galeria', 'Checklist de box', 'Gráficos do subsistema',
     'pendência declarada',
   ]) assert.ok(legacyUi.includes(text), text);
@@ -198,9 +198,10 @@ check('R1+R2: ordem, repetição, correções e cadastro único', () => {
   assert.ok(!engenharia.includes("label: 'Melhor colocação geral'"));
   assert.ok(!equipe.includes("label: 'Melhor colocação geral'"));
   assert.ok(!equipe.includes("label: 'Premiações'"));
-  // Selo alinhado com a navegação e reconciliação só com pendência.
+  // Selo alinhado com a navegação; fonte mora na fila única (CE2).
   assert.ok(equipe.includes('<PageHeader title="Competições" status="completo"'));
-  assert.ok(legado.includes('if (!pending.length) return null;'));
+  assert.ok(!equipe.includes('SourceReconciliation'));
+  assert.ok(!legado.includes('SourceReconciliation'));
   // Filtro combinado filtra o conjunto inteiro que o número soma.
   assert.ok(engenharia.includes("setStatusFilter(['Em projeto', 'Em construção'])"));
   assert.ok(engenharia.includes("setStatusFilter(['Em testes', 'Competindo'])"));
@@ -208,9 +209,10 @@ check('R1+R2: ordem, repetição, correções e cadastro único', () => {
   // Fonte da etapa uma vez; fonte própria junto da geral.
   assert.equal(
     participacoes.split('competition.source_label').length - 1, 1);
-  assert.ok(participacoes.includes('entry.source_url !== competitionSourceUrl'));
+  assert.ok(participacoes.includes('entry.source_url !== competition.source_url'));
   // Checklist por tempo: passado recolhido no fim do painel.
-  assert.ok(participacoes.includes('{!past && <CompetitionBoxChecklist'));
+  assert.ok(participacoes.includes('{!past && ('));
+  assert.ok(participacoes.includes('<CompetitionBoxChecklist competition={competition} />'));
   assert.ok(participacoes.includes('recolhido />'));
   assert.ok(legado.includes('<details'));
   // Gráficos junto das provas, fora de Premiações, barra por prova.
@@ -295,7 +297,64 @@ check('conquistas por prova: tabela por tipo de competição', () => {
   const legacyUi = readFileSync(
     join(root, 'components/modules/legado.tsx'), 'utf8');
   assert.ok(legacyUi.includes(
-    'Uma tabela por tipo de competição cadastrado'));
+    'Melhor geral separada das sete provas, por tipo de competição.'));
 });
+
+check('CE1 a CE5: aba Competições enxuta sem perder função', () => {
+  const read = (rel) => readFileSync(join(root, rel), 'utf8');
+  const equipe = read('components/modules/equipe.tsx');
+  const legadoUi = read('components/modules/legado.tsx');
+  const historiaUi = read('components/modules/historia.tsx');
+  const participacoes = read('components/modules/participacoes.tsx');
+  const engenharia = read('components/modules/engenharia.tsx');
+  // CE1: faixa de indicadores sai, contagem nos títulos dos grupos,
+  // sem coluna Participantes nem Status, link direto fora da linha.
+  assert.ok(!equipe.includes('Competições em números'));
+  assert.ok(equipe.includes('Próximas competições (${grouped.upcoming.length})'));
+  assert.ok(equipe.includes('Competições passadas (${grouped.past.length})'));
+  assert.ok(equipe.includes('Sem data definida (${grouped.undated.length})'));
+  const competicoes = equipe.slice(
+    equipe.indexOf('export function CompeticoesModule'),
+    equipe.indexOf('export function ConhecimentoModule'));
+  assert.ok(!competicoes.includes("label: 'Participantes'"));
+  assert.ok(!competicoes.includes("key: 'status', label: 'Status', render"));
+  assert.ok(!competicoes.includes('Link direto'));
+  assert.ok(participacoes.includes('Link direto'));
+  // Destaque só com pendência com prazo e status com intenção.
+  assert.ok(historiaUi.includes('Sem participantes registrados'));
+  assert.ok(historiaUi.includes("['Inscrita', 'Em preparação']"));
+  assert.ok(!historiaUi.includes('participantes</Pill>'));
+  // CE2: uma casa para o legado.
+  assert.ok(!legadoUi.includes('Painel de conquistas'));
+  assert.ok(!legadoUi.includes('História para patrocínio'));
+  assert.ok(!legadoUi.includes('Provas: {catalogLine}'));
+  assert.ok(legadoUi.includes('<EventEvolutionPanel recolhido />'));
+  assert.ok(historiaUi.includes('Ligar fonte') || historiaUi.includes('item.action'));
+  assert.ok(historiaUi.includes('sourcePatchIfEmpty'));
+  // CE3: painel enxuto, âncoras, participantes e gráficos recolhidos,
+  // ao vivo junto da grade sem resumo duplicado.
+  for (const id of ['etapa-box', 'etapa-resultado', 'etapa-premiacoes', 'etapa-participantes']) {
+    assert.ok(participacoes.includes(id), id);
+  }
+  assert.ok(historiaUi.includes('Participantes da etapa ({participants.length})'));
+  assert.ok(historiaUi.includes('showForm'));
+  assert.ok(legadoUi.includes('sem dado importado'));
+  assert.ok(participacoes.includes('Abrir no celular do box'));
+  assert.equal(
+    historiaUi.split('de 7 provas registradas').length - 1, 1);
+  // CE4: comparar carros em Protótipos, recolhido, fora de Competições.
+  assert.ok(engenharia.includes('<PrototypeComparison />'));
+  assert.ok(!legadoUi.includes('PrototypeComparison'));
+  assert.ok(historiaUi.includes('Comparar carros'));
+  // CE5: histórico antigo recolhido com completude alta e estado
+  // vazio da próxima etapa em uma linha.
+  assert.ok(equipe.includes('historyCollapsed'));
+  assert.ok(equipe.includes('Mais ações'));
+  assert.ok(historiaUi.includes('Cadastre em Nova competição, na lista abaixo.'));
+  // Não mexer: conquistas por tipo, sete provas, fila acionável.
+  assert.ok(legadoUi.includes('BestPositionsByGroupTables'));
+  assert.ok(historiaUi.includes('Completude do legado'));
+});
+
 
 console.log(`\n${passed} verificações de legado PT2/CP3 aprovadas.`);

@@ -15,7 +15,7 @@ import {
   eventEvolution, legacyCompletenessQueue, liveResultProgress,
   prototypeHref, sponsorshipExport,
 } from '@/lib/historia';
-import { checklistProgress } from '@/lib/legado';
+import { checklistProgress, sourcePatchIfEmpty } from '@/lib/legado';
 import { catalogResultInputs, groupEntryResults } from '@/lib/provas-competicao';
 import { RESULT_STATUSES } from '@/lib/prototypes';
 import { useHub } from '@/lib/store';
@@ -127,11 +127,14 @@ export function NextCompetitionHighlight({
   const { data } = useHub();
   const grouped = groupCompetitions(data.competitions);
   const competition = grouped.upcoming[0];
+  // CE5: sem etapa futura, uma linha só, sem bloco vazio do tamanho
+  // do destaque empurrando a lista para baixo.
   if (!competition) {
     return (
-      <SectionBlock title="Próxima etapa">
-        <CompactEmpty title="Nenhuma competição futura ou em andamento cadastrada." />
-      </SectionBlock>
+      <p className="mb-4 break-words text-sm text-neutral-600 dark:text-neutral-400">
+        Nenhuma competição futura ou em andamento cadastrada.
+        Cadastre em Nova competição, na lista abaixo.
+      </p>
     );
   }
   const timing = competitionTiming(competition);
@@ -144,12 +147,35 @@ export function NextCompetitionHighlight({
     .filter((item) => item.competition_id === competition.id);
   const missingResults = entries.reduce((sum, entry) => sum
     + liveResultProgress(resultsForEntry(data, entry.id)).missing.length, 0);
+  // CE1: status só quando acrescenta intenção que a data não diz;
+  // pílula só para pendência com prazo, sem contagem neutra.
+  const intention = timing === 'futura'
+    && ['Inscrita', 'Em preparação'].includes(competition.status)
+    ? competition.status : null;
+  const pendingPills = [
+    !progress.total
+      ? <Pill key="box" tone="yellow">Box sem checklist</Pill>
+      : progress.done < progress.total
+        ? (
+          <Pill key="box" tone="yellow">
+            Box {progress.done}/{progress.total}
+          </Pill>
+        ) : null,
+    participants.length === 0
+      ? <Pill key="pessoas" tone="yellow">Sem participantes registrados</Pill>
+      : null,
+    timing === 'andamento' && missingResults > 0
+      ? (
+        <Pill key="provas" tone="yellow">
+          {missingResults} {missingResults === 1 ? 'prova faltando' : 'provas faltando'}
+        </Pill>
+      ) : null,
+  ].filter(Boolean);
   return (
     <SectionBlock
       title={timing === 'andamento' ? 'Etapa em andamento' : 'Próxima etapa'}
-      subtitle={timing === 'andamento'
-        ? 'Resultado ao vivo e checklist no painel da etapa.'
-        : days !== null ? `Começa em ${days} ${days === 1 ? 'dia' : 'dias'}.` : undefined}
+      subtitle={timing === 'futura' && days !== null
+        ? `Começa em ${days} ${days === 1 ? 'dia' : 'dias'}.` : undefined}
       className="border-calango/60"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -157,7 +183,7 @@ export function NextCompetitionHighlight({
           <h3 className="font-title text-3xl leading-tight">{competition.name}</h3>
           <p className="mt-1 break-words text-sm text-neutral-600 dark:text-neutral-400">
             {[fmtDate(competition.starts_at ?? competition.ends_at),
-              competition.location, competition.status]
+              competition.location, intention]
               .filter(Boolean).join(' · ')}
           </p>
           <p className="mt-2 break-words text-sm">
@@ -174,34 +200,25 @@ export function NextCompetitionHighlight({
               ) : null;
             }) : 'Sem carro ligado.'}
           </p>
-          <p className="mt-2 flex flex-wrap gap-1.5 text-sm">
-            <Pill tone={progress.total && progress.done === progress.total ? 'green' : 'yellow'}>
-              Box {progress.total ? `${progress.done}/${progress.total}` : 'sem checklist'}
-            </Pill>
-            <Pill>{participants.length} {participants.length === 1 ? 'participante' : 'participantes'}</Pill>
-            <Pill tone={missingResults ? 'yellow' : 'green'}>
-              {missingResults
-                ? `${missingResults} ${missingResults === 1 ? 'prova faltando' : 'provas faltando'}`
-                : 'Sete provas registradas'}
-            </Pill>
-          </p>
+          {pendingPills.length > 0 && (
+            <p className="mt-2 flex flex-wrap gap-1.5 text-sm">
+              {pendingPills}
+            </p>
+          )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnPrimary}
-            onClick={() => onOpen(competition.id)}>
-            Abrir painel da etapa
-          </button>
-          <Link href={competitionHref(competition.id)} className={btnGhost}>
-            Link direto
-          </Link>
-        </div>
+        <button type="button" className={btnPrimary}
+          onClick={() => onOpen(competition.id)}>
+          Abrir painel da etapa
+        </button>
       </div>
     </SectionBlock>
   );
 }
 
 export function LegacyWorkQueue() {
-  const { data } = useHub();
+  const { data, currentUser, updateRecord, toast } = useHub();
+  const canManage = can(currentUser, 'competitions.manage');
+  const [linkingId, setLinkingId] = useState<string | null>(null);
   const [kind, setKind] = useState('');
   const [showAll, setShowAll] = useState(false);
   const queue = useMemo(() => legacyCompletenessQueue({
@@ -249,7 +266,36 @@ export function LegacyWorkQueue() {
                     {item.detail}
                   </span>
                 </span>
-                <Link href={item.href} className={btnGhost}>{item.action}</Link>
+                {item.sourceAction && canManage ? (
+                  <button
+                    type="button" className={btnGhost}
+                    disabled={linkingId === item.id}
+                    onClick={async () => {
+                      const competition = data.competitions.find(
+                        (c) => c.id === item.sourceAction?.competitionId);
+                      if (!competition || !item.sourceAction) return;
+                      const patch = sourcePatchIfEmpty(competition, {
+                        url: item.sourceAction.url,
+                        label: item.sourceAction.label,
+                      });
+                      if (!patch) {
+                        toast('Fonte já cadastrada. Nada foi sobrescrito.');
+                        return;
+                      }
+                      setLinkingId(item.id);
+                      const ok = await updateRecord(
+                        'competitions', competition.id, patch as never);
+                      setLinkingId(null);
+                      if (ok) {
+                        toast('Fonte oficial ligada sem alterar o cadastro manual.');
+                      }
+                    }}
+                  >
+                    {linkingId === item.id ? 'Ligando' : item.action}
+                  </button>
+                ) : (
+                  <Link href={item.href} className={btnGhost}>{item.action}</Link>
+                )}
               </li>
             ))}
           </ol>
@@ -281,9 +327,14 @@ export function PrototypeComparison() {
     ?? data.prototypes.find((item) => item.id !== left?.id);
   if (data.prototypes.length < 2 || !left || !right) {
     return (
-      <SectionBlock title="Comparar carros">
-        <CompactEmpty title="Cadastre ao menos dois carros para comparar." />
-      </SectionBlock>
+      <details className="rounded-xl border border-neutral-200 bg-white px-4 py-3 dark:border-carbon-700 dark:bg-carbon-850">
+        <summary className="cursor-pointer font-title text-xl leading-tight">
+          Comparar carros
+        </summary>
+        <div className="pt-3">
+          <CompactEmpty title="Cadastre ao menos dois carros para comparar." />
+        </div>
+      </details>
     );
   }
   const sides = comparePrototypes(left, right, {
@@ -312,11 +363,14 @@ export function PrototypeComparison() {
         ? `${side.bestByEvent[index].position}º` : 'Sem registro',
     ]),
   ];
+  // CE4: comparação mora em Protótipos e nasce recolhida, aberta por
+  // clique, em vez de tabela permanente.
   return (
-    <SectionBlock
-      title="Comparar carros"
-      subtitle="Especificações e história lado a lado, sem misturar geral com prova."
-    >
+    <details className="rounded-xl border border-neutral-200 bg-white px-4 py-3 dark:border-carbon-700 dark:bg-carbon-850">
+      <summary className="cursor-pointer font-title text-xl leading-tight">
+        Comparar carros
+      </summary>
+      <div className="pt-3">
       <div className="mb-3 grid gap-2 sm:grid-cols-2">
         {[
           ['Primeiro carro', left.id, setLeftId],
@@ -367,7 +421,8 @@ export function PrototypeComparison() {
           </table>
         </div>
       )}
-    </SectionBlock>
+      </div>
+    </details>
   );
 }
 
@@ -511,9 +566,11 @@ export function SponsorshipExport({
 }
 
 export function EventEvolutionPanel({
-  prototypeId,
+  prototypeId, recolhido = false,
 }: {
   prototypeId?: string;
+  /** CE2: na aba Competições nasce fechada; no legado do carro, aberta. */
+  recolhido?: boolean;
 }) {
   const { data } = useHub();
   const [eventKey, setEventKey] = useState('enduro');
@@ -526,11 +583,12 @@ export function EventEvolutionPanel({
   });
   const selected = evolution.find((row) => row.key === eventKey)
     ?? evolution[0];
-  return (
-    <SectionBlock
-      title="Evolução por prova"
-      subtitle="Mesma prova entre etapas, em ordem cronológica. Seta para cima é colocação melhor que a etapa anterior registrada."
-      action={(
+  const body = (
+    <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+          Seta para cima é colocação melhor que a etapa anterior registrada.
+        </p>
         <select aria-label="Prova da evolução" className={selectCls}
           value={selected.key}
           onChange={(event) => setEventKey(event.target.value)}>
@@ -538,8 +596,7 @@ export function EventEvolutionPanel({
             <option key={row.key} value={row.key}>{row.name}</option>
           ))}
         </select>
-      )}
-    >
+      </div>
       {selected.points.length === 0 ? (
         <CompactEmpty title={`Nenhum resultado de ${selected.name} cadastrado.`} />
       ) : (
@@ -574,6 +631,21 @@ export function EventEvolutionPanel({
           ))}
         </ol>
       )}
+    </>
+  );
+  if (recolhido) {
+    return (
+      <details className="rounded-xl border border-neutral-200 bg-white px-4 py-3 dark:border-carbon-700 dark:bg-carbon-850">
+        <summary className="cursor-pointer font-title text-xl leading-tight">
+          Evolução por prova
+        </summary>
+        <div className="pt-3">{body}</div>
+      </details>
+    );
+  }
+  return (
+    <SectionBlock title="Evolução por prova">
+      {body}
     </SectionBlock>
   );
 }
@@ -590,6 +662,7 @@ export function CompetitionParticipantsPanel({
   const [role, setRole] = useState<string>('Apoio');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const participants = (data.competition_participants ?? [])
     .filter((item) => item.competition_id === competition.id)
     .sort((a, b) => a.role.localeCompare(b.role, 'pt-BR')
@@ -608,19 +681,17 @@ export function CompetitionParticipantsPanel({
     });
     setBusy(false);
     if (id) {
-      setMemberId(''); setNotes('');
+      setMemberId(''); setNotes(''); setShowForm(false);
       toast('Participante registrado na etapa.');
     }
   };
+  // CE3: recolhidos com contagem no título; formulário atrás de botão.
   return (
-    <section aria-label="Participantes da etapa" className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-title text-lg leading-tight">
-          Participantes da etapa
-          {participants.length ? ` (${participants.length})` : ''}
-        </h3>
-        <Pill>história da equipe</Pill>
-      </div>
+    <details className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+      <summary className="cursor-pointer font-title text-lg leading-tight">
+        Participantes da etapa ({participants.length})
+      </summary>
+      <div className="space-y-2 pt-2">
       {participants.length === 0 ? (
         <CompactEmpty
           title="Nenhum participante registrado nesta etapa."
@@ -675,7 +746,13 @@ export function CompetitionParticipantsPanel({
           ))}
         </ul>
       )}
-      {canManage && (
+      {canManage && !showForm && (
+        <button type="button" className={btnGhost}
+          onClick={() => setShowForm(true)}>
+          Registrar participante
+        </button>
+      )}
+      {canManage && showForm && (
         <div className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:grid-cols-[minmax(0,1fr)_10rem]">
           <Field label="Pessoa">
             <select className={inputCls} value={memberId}
@@ -704,7 +781,11 @@ export function CompetitionParticipantsPanel({
                 placeholder="Opcional, não entra na exportação" />
             </Field>
           </div>
-          <div className="flex justify-end sm:col-span-2">
+          <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
+            <button type="button" className={btnGhost}
+              onClick={() => setShowForm(false)}>
+              Cancelar
+            </button>
             <button type="button" className={btnPrimary}
               disabled={busy || !memberId} onClick={add}>
               {busy ? 'Registrando' : 'Registrar participante'}
@@ -712,7 +793,8 @@ export function CompetitionParticipantsPanel({
           </div>
         </div>
       )}
-    </section>
+      </div>
+    </details>
   );
 }
 
@@ -723,17 +805,21 @@ function parseLiveNumber(raw: string): number | null {
   return Number.isFinite(value) ? value : Number.NaN;
 }
 
+/**
+ * CE3: o botão mora junto do título da grade das sete, na
+ * participação do carro, e o contador da grade é o único resumo.
+ * Aqui fica só o painel aberto, para a participação escolhida.
+ */
 export function LiveResultMode({
-  competition,
+  competition, entryId,
 }: {
   competition: Competition;
+  entryId: string;
 }) {
   const { data, currentUser, addRecordReturning, updateRecord, toast } = useHub();
   const canManage = can(currentUser, 'competitions.manage');
   const entries = entriesForCompetition(data, competition.id);
-  const [open, setOpen] = useState(false);
-  const [entryId, setEntryId] = useState('');
-  const entry = entries.find((item) => item.id === entryId) ?? entries[0];
+  const entry = entries.find((item) => item.id === entryId);
   const [overall, setOverall] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const rows = entry
@@ -802,44 +888,10 @@ export function LiveResultMode({
     if (ok) { setOverall(''); toast('Colocação geral registrada.'); }
   };
 
-  if (!entries.length) return null;
+  if (!entry || !progress) return null;
   return (
     <section aria-label="Resultado ao vivo" className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-title text-lg leading-tight">Resultado ao vivo</h3>
-        <button type="button" className={open ? btnGhost : btnPrimary}
-          onClick={() => setOpen(!open)}>
-          {open ? 'Fechar modo ao vivo' : 'Abrir no celular do box'}
-        </button>
-      </div>
-      {!open && progress && (
-        <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-          {progress.filled} de 7 provas registradas.
-          {progress.missing.length
-            ? ` Faltam: ${progress.missing.join(', ')}.`
-            : ' Grade completa.'}
-        </p>
-      )}
-      {open && entry && progress && (
-        <div className="space-y-3 rounded-xl border-2 border-calango/70 p-3">
-          {entries.length > 1 && (
-            <Field label="Carro">
-              <select className={inputCls} value={entry.id}
-                onChange={(event) => {
-                  setEntryId(event.target.value); setDrafts({});
-                }}>
-                {entries.map((item) => {
-                  const prototype = data.prototypes.find(
-                    (p) => p.id === item.prototype_id);
-                  return (
-                    <option key={item.id} value={item.id}>
-                      {prototype?.name ?? 'Protótipo não encontrado'}
-                    </option>
-                  );
-                })}
-              </select>
-            </Field>
-          )}
+      <div className="space-y-3 rounded-xl border-2 border-calango/70 p-3">
           <p className="break-words text-sm font-semibold" aria-live="polite">
             {progress.filled} de 7 provas registradas.
             {progress.missing.length
@@ -928,14 +980,13 @@ export function LiveResultMode({
               );
             })}
           </ol>
-          {!canManage && (
-            <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Registrar resultado ao vivo é de Capitania,
-              Vice-capitania e Gerente.
-            </p>
-          )}
-        </div>
-      )}
+        {!canManage && (
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Registrar resultado ao vivo é de Capitania,
+            Vice-capitania e Gerente.
+          </p>
+        )}
+      </div>
     </section>
   );
 }

@@ -124,7 +124,7 @@ check('migration 0046: modelo, migração sem duplicar, RPC e trava', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0046_patrocinios_gestao.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0046'"));
+    .includes("export const SCHEMA_MIGRATION = '0047'"));
 });
 
 check('navegação: Gestão aberta à equipe, verba no Financeiro restrita', () => {

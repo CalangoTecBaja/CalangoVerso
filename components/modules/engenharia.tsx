@@ -26,7 +26,7 @@ import {
   StoredPhoto,
 } from './participacoes';
 import {
-  CurrentPrototypeHighlight, SponsorshipExport,
+  CurrentPrototypeHighlight, PrototypeComparison, SponsorshipExport,
 } from './historia';
 import { LegacySummaryLine } from './legado';
 
@@ -343,6 +343,9 @@ export function PrototiposModule() {
         />
       </SectionBlock>
       <LegacySummaryLine />
+      <div className="mt-4">
+        <PrototypeComparison />
+      </div>
       <PrototypePanelModal
         prototype={panelPrototype}
         open={panelPrototype !== null}

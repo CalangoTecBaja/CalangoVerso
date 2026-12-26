@@ -1639,14 +1639,16 @@ export function DeleteButton({
 // ---------------------------------------------------------------------------
 
 function EntryResultsAndAwards({
-  entry, canManage, past, competitionSourceUrl, onFillEvents,
+  entry, competition, canManage, past, onFillEvents,
+  premiacoesAnchor = false,
 }: {
   entry: CompetitionEntry;
+  competition: Competition;
   canManage: boolean;
   past: boolean;
-  competitionSourceUrl?: string | null;
   /** Abre o editor de participação já nas sete provas. */
   onFillEvents: () => void;
+  premiacoesAnchor?: boolean;
 }) {
   const { data, removeRecord, toast } = useHub();
   const results = resultsForEntry(data, entry.id);
@@ -1666,13 +1668,14 @@ function EntryResultsAndAwards({
     useState<CompetitionResult | null>(null);
   const [editingAward, setEditingAward] =
     useState<CompetitionAward | 'new' | null>(null);
+  const [liveOpen, setLiveOpen] = useState(false);
 
   return (
     <div className="space-y-4">
       <OverallHighlight
         entry={entry} past={past}
         sourceUrl={entry.source_url
-          && entry.source_url !== competitionSourceUrl
+          && entry.source_url !== competition.source_url
           ? entry.source_url : null}
         sourceLabel={entry.source_label}
       />
@@ -1685,15 +1688,27 @@ function EntryResultsAndAwards({
               ({filledCatalogCount(results)} de 7 cadastradas)
             </span>
           </h4>
-          {canManage && (
+          <span className="flex flex-wrap gap-2">
+            {canManage && (
+              <button
+                type="button" className={btnGhost}
+                onClick={onFillEvents}
+              >
+                Preencher as sete provas
+              </button>
+            )}
             <button
-              type="button" className={btnGhost}
-              onClick={onFillEvents}
+              type="button" className={liveOpen ? btnGhost : btnPrimary}
+              aria-expanded={liveOpen}
+              onClick={() => setLiveOpen(!liveOpen)}
             >
-              Preencher as sete provas
+              {liveOpen ? 'Fechar modo ao vivo' : 'Abrir no celular do box'}
             </button>
-          )}
+          </span>
         </div>
+        {liveOpen && (
+          <LiveResultMode competition={competition} entryId={entry.id} />
+        )}
         <CatalogResultsGrid results={results} />
         {!past && filledCatalogCount(results) === 0 && (
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -1772,7 +1787,7 @@ function EntryResultsAndAwards({
         )}
       </section>
 
-      <section aria-label="Premiações" className="space-y-2">
+      <section id={premiacoesAnchor ? 'etapa-premiacoes' : undefined} aria-label="Premiações" className="scroll-mt-4 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-title text-base leading-tight">Premiações</h4>
           {canManage && editingAward === null && (
@@ -1897,9 +1912,14 @@ export function CompetitionEntrySummary({
           .find((p) => p.id === entry.prototype_id);
         const awards = awardsForEntry(data, entry.id).length;
         const filled = filledCatalogCount(resultsForEntry(data, entry.id));
+        const competition = data.competitions
+          .find((c) => c.id === competitionId);
+        const pastOrDisputed = entry.status === 'Competiu'
+          || (competition
+            && competitionTiming(competition) === 'passada');
         const facts = [
           positionLabel(entry) ? `geral ${positionLabel(entry)}` : null,
-          filled ? `provas ${filled} de 7` : null,
+          pastOrDisputed && filled < 7 ? `provas ${filled} de 7` : null,
           ...entryFacts(entry),
           awards ? `${awards} ${awards === 1 ? 'prêmio' : 'prêmios'}` : null,
         ].filter(Boolean);
@@ -1976,30 +1996,62 @@ export function CompetitionPanelModal({
   if (!competition) return null;
   const entries = entriesForCompetition(data, competition.id);
   const past = competitionTiming(competition) === 'passada';
+  const intention = competitionTiming(competition) === 'futura'
+    && ['Inscrita', 'Em preparação'].includes(competition.status)
+    ? competition.status : null;
+  const hasChecklist = (data.competition_checklists ?? [])
+    .some((item) => item.competition_id === competition.id);
+  const anchors = [
+    !past || hasChecklist ? ['etapa-box', 'Box'] : null,
+    ['etapa-resultado', 'Resultado'],
+    entries.length ? ['etapa-premiacoes', 'Premiações'] : null,
+    ['etapa-participantes', 'Participantes'],
+  ].filter((row): row is [string, string] => Boolean(row));
 
   return (
     <Modal open={open} onClose={onClose} title={competition.name} wide>
       <div className="space-y-4">
-        <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-          {[
-            fmtDate(competition.starts_at ?? competition.ends_at),
-            competition.location,
-            competition.status,
-          ].filter(Boolean).join(' · ')}
-        </p>
-        <EntriesMigrationNotice />
-        {competition.source_url && (
-          <p className="text-sm">
-            <a href={competition.source_url} target="_blank" rel="noreferrer"
-              className="font-bold text-yellow-800 hover:underline dark:text-calango">
-              {competition.source_label || 'Fonte oficial do resultado'}
-            </a>
-          </p>
-        )}
-        {!past && <CompetitionBoxChecklist competition={competition} />}
-        <LiveResultMode competition={competition} />
-        <CompetitionParticipantsPanel competition={competition} />
         <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 break-words text-sm text-neutral-600 dark:text-neutral-400">
+            {[
+              fmtDate(competition.starts_at ?? competition.ends_at),
+              competition.location,
+              intention,
+            ].filter(Boolean).join(' · ')}
+            {competition.source_url && (
+              <>
+                {' · '}
+                <a href={competition.source_url} target="_blank" rel="noreferrer"
+                  className="font-bold text-yellow-800 hover:underline dark:text-calango">
+                  {competition.source_label || 'Fonte oficial do resultado'}
+                </a>
+              </>
+            )}
+          </p>
+          <Link href={competitionHref(competition.id)} className={btnGhost}>
+            Link direto
+          </Link>
+        </div>
+        <nav aria-label="Seções do painel da etapa"
+          className="flex flex-wrap gap-1.5">
+          {anchors.map(([id, label]) => (
+            <button
+              key={id} type="button" className={btnGhost}
+              onClick={() => document.getElementById(id)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <EntriesMigrationNotice />
+        {!past && (
+          <div id="etapa-box" className="scroll-mt-4">
+            <CompetitionBoxChecklist competition={competition} />
+          </div>
+        )}
+        <div id="etapa-resultado"
+          className="flex scroll-mt-4 flex-wrap items-center justify-between gap-2">
           <h3 className="font-title text-lg leading-tight">
             Participação da equipe
           </h3>
@@ -2029,7 +2081,7 @@ export function CompetitionPanelModal({
               : 'Capitania, Vice-capitania e Gerente ligam o carro desta etapa.'}
           />
         ) : (
-          entries.map((entry) => {
+          entries.map((entry, entryIndex) => {
             const prototype = data.prototypes
               .find((p) => p.id === entry.prototype_id);
             const season = prototype
@@ -2097,9 +2149,10 @@ export function CompetitionPanelModal({
                 )}
                 <EntryResultsAndAwards
                   entry={entry}
+                  competition={competition}
                   canManage={canManage && editingEntry === null}
                   past={past}
-                  competitionSourceUrl={competition.source_url}
+                  premiacoesAnchor={entryIndex === 0}
                   onFillEvents={() => {
                     setFocusEvents(true);
                     setEditingEntry(entry);
@@ -2109,8 +2162,13 @@ export function CompetitionPanelModal({
             );
           })
         )}
-        {past && (
-          <CompetitionBoxChecklist competition={competition} recolhido />
+        <div id="etapa-participantes" className="scroll-mt-4">
+          <CompetitionParticipantsPanel competition={competition} />
+        </div>
+        {past && hasChecklist && (
+          <div id="etapa-box" className="scroll-mt-4">
+            <CompetitionBoxChecklist competition={competition} recolhido />
+          </div>
         )}
         {!canManage && (
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
