@@ -1,7 +1,9 @@
 'use client';
 
 import { Download, History, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect, useMemo, useRef, useState, type ReactNode,
+} from 'react';
 import {
   civilMonthStart, fmtDate, fmtDateTime, fmtMoney, fmtMonthYear,
 } from '@/lib/format';
@@ -17,9 +19,11 @@ import { toolStatusPatch } from '@/lib/escritas-seguras';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
-  financeYears, FINANCE_FULL_ACCESS_LABEL,
-  normalizeFinanceDashboard, resolveFinanceDashboard,
-  type FinanceDashboard,
+  ARRECADACAO_DISTINCTION, financeYears, FINANCE_FULL_ACCESS_LABEL,
+  FINANCIAL_TRANSACTION_TYPES, financialTransactionTypeLabel,
+  isIncomeTransaction, normalizeFinanceDashboard,
+  resolveFinanceDashboard,
+  type FinanceDashboard, type FinancialTransactionType,
 } from '@/lib/financeiro';
 import { MISSING_0047_MESSAGE, useHub } from '@/lib/store';
 import { purchaseGroups } from '@/lib/schedule';
@@ -28,7 +32,7 @@ import {
 } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
 import { IntegracaoOperacionalPanel } from './integracao-operacional';
-import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
+import { btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
   CompactEmpty, CrudNewButton, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
@@ -1132,6 +1136,49 @@ export function ComprasModule() {
   );
 }
 
+/** Agregado por subsistema no ano (gastos e arrecadação, 0053):
+ *  mesmo desenho, só muda o tipo somado no servidor ou no demo. */
+function SubsystemYearBlock({ title, subtitle, rows, total, year,
+  emptyTitle, action }: {
+  title: string; subtitle: string;
+  rows: FinanceDashboard['subsystem_spending']; total: number;
+  year: number; emptyTitle: string;
+  action?: ReactNode;
+}) {
+  return (
+    <SectionBlock title={title} subtitle={subtitle} action={action}>
+      {rows.length === 0 ? (
+        <CompactEmpty title={emptyTitle} />
+      ) : (
+        <ul className="space-y-3">
+          {rows.map((row) => (
+            <li key={row.subsystem_id ?? 'sem-subsistema'}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                <span className="font-semibold">{row.subsystem_name}</span>
+                <span>
+                  {fmtMoney(row.total)} · {Math.round(row.share * 100)}% do ano
+                </span>
+              </div>
+              <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
+                role="img"
+                aria-label={`${row.subsystem_name}: ${fmtMoney(row.total)} acumulados em ${year}`}>
+                <div className="h-full rounded-full bg-calango"
+                  style={{ width: `${Math.max(Math.round(row.share * 100), 2)}%` }} />
+              </div>
+              <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                Acumulado até dezembro: {fmtMoney(row.cumulative_by_month[11])}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+        Total do ano: {fmtMoney(total)}
+      </p>
+    </SectionBlock>
+  );
+}
+
 export function FinanceiroModule() {
   const {
     mode, data, currentUser, addRecord, updateRecord,
@@ -1151,6 +1198,11 @@ export function FinanceiroModule() {
   } | null>(null);
   const [goalInput, setGoalInput] = useState('');
   const [savingGoal, setSavingGoal] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<
+    '' | FinancialTransactionType>('');
+  const visibleTransactions = typeFilter
+    ? data.financial_transactions.filter((t) => t.type === typeFilter)
+    : data.financial_transactions;
 
   // Fonte única (OR3): o agregado do ano corrente vem da carga
   // inicial (RPC finance_dashboard), o mesmo de Início, Relatórios e
@@ -1217,7 +1269,7 @@ export function FinanceiroModule() {
   const saveGoal = async () => {
     const amount = Number(goalInput.replace(',', '.'));
     if (!Number.isFinite(amount) || amount < 0) {
-      toast('Informe a meta do mês em reais, zero ou mais.', 'erro');
+      toast('Informe a meta de arrecadação do mês em reais, zero ou mais.', 'erro');
       return;
     }
     const month = civilMonthStart();
@@ -1254,7 +1306,7 @@ export function FinanceiroModule() {
         });
       }
       setGoalInput('');
-      toast('Meta de captação do mês atualizada.');
+      toast('Meta de arrecadação do mês atualizada.');
     } finally {
       setSavingGoal(false);
     }
@@ -1303,7 +1355,7 @@ export function FinanceiroModule() {
           <IndicatorStrip label="Financeiro em números" items={[
             {
               label: 'Saldo atual em caixa', value: fmtMoney(dashboard.balance),
-              hint: 'Receitas realizadas menos despesas realizadas',
+              hint: 'Receitas e arrecadações realizadas menos despesas realizadas',
               tone: dashboard.balance < 0 ? 'red' : 'green',
             },
             {
@@ -1314,21 +1366,21 @@ export function FinanceiroModule() {
             },
           ]} />
           <div className="mb-4 grid gap-4 lg:grid-cols-2">
-            <SectionBlock title="Meta de captação do mês"
-              subtitle="Progresso pelas receitas realizadas do mês.">
+            <SectionBlock title="Meta de arrecadação do mês"
+              subtitle="Progresso só pelas arrecadações realizadas do mês.">
               {goal.amount === null ? (
                 <CompactEmpty title="Meta ainda não definida para este mês"
-                  hint={`${fmtMoney(goal.captured)} captado até agora.`} />
+                  hint={`${fmtMoney(goal.captured)} arrecadado até agora.`} />
               ) : (
                 <div>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                    <span className="font-semibold">{fmtMoney(goal.captured)} captado</span>
+                    <span className="font-semibold">{fmtMoney(goal.captured)} arrecadado</span>
                     <span className="text-neutral-600 dark:text-neutral-400">
                       meta de {fmtMoney(goal.amount)} · {Math.round((goal.progress ?? 0) * 100)}%
                     </span>
                   </div>
                   <div className="mt-2 h-3 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
-                    role="progressbar" aria-label="Progresso da meta de captação"
+                    role="progressbar" aria-label="Progresso da meta de arrecadação"
                     aria-valuemin={0} aria-valuemax={100}
                     aria-valuenow={Math.round((goal.progress ?? 0) * 100)}>
                     <div className="h-full rounded-full bg-calango"
@@ -1338,7 +1390,7 @@ export function FinanceiroModule() {
               )}
               {canManage && (
                 <div className="mt-4 flex flex-wrap items-end gap-2">
-                  <Field label="Nova meta do mês (R$)">
+                  <Field label="Nova meta de arrecadação do mês (R$)">
                     <input className={inputCls} inputMode="decimal"
                       value={goalInput}
                       onChange={(event) => setGoalInput(event.target.value)}
@@ -1406,8 +1458,13 @@ export function FinanceiroModule() {
               </dl>
             </SectionBlock>
           </div>
-          <SectionBlock title={`Gastos por subsistema em ${year}`}
+          <SubsystemYearBlock
+            title={`Gastos por subsistema em ${year}`}
             subtitle="Despesas realizadas acumuladas no ano, por subsistema."
+            rows={dashboard.subsystem_spending}
+            total={dashboard.subsystem_spending_total}
+            year={year}
+            emptyTitle="Nenhuma despesa realizada neste ano"
             action={(
               <Field label="Ano">
                 <select className={inputCls} value={year}
@@ -1417,36 +1474,14 @@ export function FinanceiroModule() {
                   ))}
                 </select>
               </Field>
-            )}>
-            {dashboard.subsystem_spending.length === 0 ? (
-              <CompactEmpty title="Nenhuma despesa realizada neste ano" />
-            ) : (
-              <ul className="space-y-3">
-                {dashboard.subsystem_spending.map((row) => (
-                  <li key={row.subsystem_id ?? 'sem-subsistema'}>
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                      <span className="font-semibold">{row.subsystem_name}</span>
-                      <span>
-                        {fmtMoney(row.total)} · {Math.round(row.share * 100)}% do ano
-                      </span>
-                    </div>
-                    <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
-                      role="img"
-                      aria-label={`${row.subsystem_name}: ${fmtMoney(row.total)} acumulados em ${year}`}>
-                      <div className="h-full rounded-full bg-calango"
-                        style={{ width: `${Math.max(Math.round(row.share * 100), 2)}%` }} />
-                    </div>
-                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                      Acumulado até dezembro: {fmtMoney(row.cumulative_by_month[11])}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-              Total do ano: {fmtMoney(dashboard.subsystem_spending_total)}
-            </p>
-          </SectionBlock>
+            )} />
+          <SubsystemYearBlock
+            title={`Arrecadação por subsistema em ${year}`}
+            subtitle="Arrecadações realizadas acumuladas no ano, por subsistema."
+            rows={dashboard.subsystem_fundraising ?? []}
+            total={dashboard.subsystem_fundraising_total ?? 0}
+            year={year}
+            emptyTitle="Nenhuma arrecadação realizada neste ano" />
         </>
       )}
       {!fullAccess && (
@@ -1460,17 +1495,18 @@ export function FinanceiroModule() {
           {totals ? (
             <IndicatorStrip label="Detalhe de quem tem acesso completo" items={[
               { label: 'Receitas realizadas', value: fmtMoney(totals.receitas_realizadas), tone: 'green' },
+              { label: 'Arrecadações realizadas', value: fmtMoney(totals.arrecadacoes_realizadas), tone: 'green' },
               { label: 'Despesas realizadas', value: fmtMoney(totals.despesas_realizadas), tone: totals.despesas_realizadas ? 'red' : 'neutral' },
               {
                 label: 'Lançamentos previstos', value: totals.previstos_count,
-                hint: `${fmtMoney(totals.previstos_net)} previsto, fora do saldo`,
+                hint: `${fmtMoney(totals.previstos_net)} líquido previsto, fora do saldo`,
                 tone: totals.previstos_count ? 'yellow' : 'neutral',
               },
             ]} />
           ) : dashboard && (
             <p role="status" className="mb-4 rounded-lg border border-amber-500/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
               Totais do detalhe indisponíveis neste ambiente: o
-              agregado ainda não traz receitas, despesas e previstos
+              agregado ainda não traz receitas, arrecadações, despesas e previstos
               somados no servidor. A lista abaixo continua completa
               pela paginação, sem soma de subconjunto apresentada
               como total.
@@ -1499,18 +1535,34 @@ export function FinanceiroModule() {
             />
           )}
           <SectionBlock title="Lançamentos"
-            subtitle="Lançamento ligado a compra ou a patrocínio não edita nem exclui aqui: compra muda pelo fluxo operacional e verba de patrocínio muda na Gestão, em Patrocínios.">
+            subtitle={`${ARRECADACAO_DISTINCTION} Lançamento ligado a compra ou a patrocínio não edita nem exclui aqui.`}>
+            <div className="mb-4 flex flex-wrap gap-2" role="group"
+              aria-label="Filtrar lançamentos por tipo">
+              <button type="button" className={chipCls(typeFilter === '')}
+                aria-pressed={typeFilter === ''}
+                onClick={() => setTypeFilter('')}>
+                Todos
+              </button>
+              {FINANCIAL_TRANSACTION_TYPES.map((option) => (
+                <button key={option.value} type="button"
+                  className={chipCls(typeFilter === option.value)}
+                  aria-pressed={typeFilter === option.value}
+                  onClick={() => setTypeFilter(option.value)}>
+                  {option.label}
+                </button>
+              ))}
+            </div>
             <SimpleCrud
               collection="financial_transactions"
-              rows={data.financial_transactions as unknown as Rec[]}
-              searchKeys={['description', 'category']}
+              rows={visibleTransactions as unknown as Rec[]}
+              searchKeys={['description', 'category', 'type']}
               canManage={canManage}
               newLabel="Novo lançamento" newInHeader
               emptyTitle="Nenhum lançamento"
               columns={[
                 { key: 'description', label: 'Descrição', render: (r) => <span className="font-semibold">{String(r.description)}</span> },
                 { key: 'category', label: 'Categoria' },
-                { key: 'type', label: 'Tipo', render: (r) => <Pill tone={r.type === 'receita' ? 'green' : 'red'}>{String(r.type)}</Pill> },
+                { key: 'type', label: 'Tipo', render: (r) => <Pill tone={isIncomeTransaction(String(r.type)) ? 'green' : 'red'}>{financialTransactionTypeLabel(String(r.type))}</Pill> },
                 { key: 'amount', label: 'Valor', render: (r) => fmtMoney(Number(r.amount ?? 0)) },
                 { key: 'status', label: 'Status' },
                 { key: 'subsystem_id', label: 'Subsistema', render: (r) => names.subsystem(r.subsystem_id as string) },
@@ -1531,8 +1583,8 @@ export function FinanceiroModule() {
                   : null)}
               fields={[
                 { key: 'description', label: 'Descrição', required: true },
-                { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },
-                { key: 'type', label: 'Tipo', type: 'select', required: true, options: [{ value: 'receita', label: 'Receita' }, { value: 'despesa', label: 'Despesa' }] },
+                { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Arrecadação', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },
+                { key: 'type', label: 'Tipo', type: 'select', required: true, options: FINANCIAL_TRANSACTION_TYPES },
                 { key: 'amount', label: 'Valor (R$)', type: 'number', step: '0.01', required: true },
                 { key: 'status', label: 'Status', type: 'select', required: true, options: ['previsto', 'realizado', 'cancelado'].map((v) => ({ value: v, label: v })) },
                 { key: 'due_at', label: 'Vencimento', type: 'date' },

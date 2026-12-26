@@ -136,7 +136,7 @@ export const COLLECTION_LABELS: Record<string, string> = {
   tools: 'ferramentas',
   purchase_requests: 'solicitações de compra',
   financial_transactions: 'lançamentos financeiros',
-  finance_goals: 'metas de captação',
+  finance_goals: 'metas de arrecadação',
   finance_goal_history: 'histórico da meta',
   sponsors: 'patrocinadores',
   sponsor_contacts: 'contatos de patrocinadores',

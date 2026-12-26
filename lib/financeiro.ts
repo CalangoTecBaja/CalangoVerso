@@ -11,10 +11,36 @@
 
 import { singleRoleSlug } from './permissions';
 import type {
-  FinanceDashboard, FinanceGoal, FinancialTransaction, GestaoNucleo,
+  FinanceDashboard, FinanceGoal, FinancialTransaction,
+  FinancialTransactionType, GestaoNucleo,
   Member, NucleoMember, SubsystemSpending,
   Subsystem,
 } from './types';
+
+export type { FinancialTransactionType } from './types';
+
+/** Tipos de lançamento (0053), na ordem do formulário e do filtro. */
+export const FINANCIAL_TRANSACTION_TYPES: {
+  value: FinancialTransactionType; label: string;
+}[] = [
+  { value: 'receita', label: 'Receita' },
+  { value: 'arrecadacao', label: 'Arrecadação' },
+  { value: 'despesa', label: 'Despesa' },
+];
+
+export const financialTransactionTypeLabel = (
+  type: string,
+): string => FINANCIAL_TRANSACTION_TYPES
+  .find((option) => option.value === type)?.label ?? type;
+
+/** Entrada de caixa: receita genérica ou arrecadação da equipe. */
+export const isIncomeTransaction = (type: string): boolean =>
+  type === 'receita' || type === 'arrecadacao';
+
+/** Distinção declarada na tela, em uma linha (0053). */
+export const ARRECADACAO_DISTINCTION =
+  'Arrecadação é captação da equipe e alimenta a meta do mês; '
+  + 'patrocínio entra pela Gestão e receita é outra entrada.';
 
 export const FINANCE_NUCLEO_SLUG = 'financeiro-compras-logistica';
 
@@ -87,11 +113,13 @@ export function computeFinanceDashboard(input: {
   const month = `${today.slice(0, 7)}-01`;
   const realized = input.transactions.filter((t) => t.status === 'realizado');
   const balance = realized.reduce(
-    (sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0);
+    (sum, t) => sum + (isIncomeTransaction(t.type) ? t.amount : -t.amount), 0);
 
   const goalRow = input.goals.find((g) => datePart(g.month) === month);
+  // Meta de arrecadação (0053): só arrecadação realizada do mês
+  // alimenta. Receita genérica e verba de patrocínio ficam fora.
   const captured = realized
-    .filter((t) => t.type === 'receita'
+    .filter((t) => t.type === 'arrecadacao'
       && (transactionDate(t) ?? '').slice(0, 7) === month.slice(0, 7))
     .reduce((sum, t) => sum + t.amount, 0);
   const goalAmount = goalRow ? Number(goalRow.amount) : null;
@@ -129,36 +157,45 @@ export function computeFinanceDashboard(input: {
     .sort();
   const nextDueAt = futureDues[0] ?? null;
 
-  const bySubsystem = new Map<string, number[]>();
-  for (const tx of realized) {
-    if (tx.type !== 'despesa') continue;
-    const date = transactionDate(tx);
-    if (!date || Number(date.slice(0, 4)) !== year) continue;
-    const key = tx.subsystem_id ?? '';
-    const months = bySubsystem.get(key) ?? Array(12).fill(0);
-    months[Number(date.slice(5, 7)) - 1] += tx.amount;
-    bySubsystem.set(key, months);
-  }
-  const spendingTotal = [...bySubsystem.values()]
-    .flat().reduce((sum, value) => sum + value, 0);
+  // Agregado por subsistema e ano, acumulado mês a mês: despesa
+  // (gastos) e arrecadação (0053) com a mesma regra de data.
   const nameOf = (id: string) => (id
     ? input.subsystems.find((s) => s.id === id)?.name ?? 'Subsistema removido'
     : 'Sem subsistema');
-  const subsystemSpending: SubsystemSpending[] = [...bySubsystem.entries()]
-    .map(([id, months]) => {
-      let running = 0;
-      const cumulative = months.map((value) => (running += value));
-      const total = cumulative[11];
-      return {
-        subsystem_id: id || null,
-        subsystem_name: nameOf(id),
-        total,
-        share: spendingTotal > 0 ? total / spendingTotal : 0,
-        cumulative_by_month: cumulative,
-      };
-    })
-    .sort((a, b) => b.total - a.total
-      || a.subsystem_name.localeCompare(b.subsystem_name, 'pt-BR'));
+  const bySubsystemOfType = (
+    type: FinancialTransactionType,
+  ): { rows: SubsystemSpending[]; total: number } => {
+    const bySubsystem = new Map<string, number[]>();
+    for (const tx of realized) {
+      if (tx.type !== type) continue;
+      const date = transactionDate(tx);
+      if (!date || Number(date.slice(0, 4)) !== year) continue;
+      const key = tx.subsystem_id ?? '';
+      const months = bySubsystem.get(key) ?? Array(12).fill(0);
+      months[Number(date.slice(5, 7)) - 1] += tx.amount;
+      bySubsystem.set(key, months);
+    }
+    const total = [...bySubsystem.values()]
+      .flat().reduce((sum, value) => sum + value, 0);
+    const rows: SubsystemSpending[] = [...bySubsystem.entries()]
+      .map(([id, months]) => {
+        let running = 0;
+        const cumulative = months.map((value) => (running += value));
+        const rowTotal = cumulative[11];
+        return {
+          subsystem_id: id || null,
+          subsystem_name: nameOf(id),
+          total: rowTotal,
+          share: total > 0 ? rowTotal / total : 0,
+          cumulative_by_month: cumulative,
+        };
+      })
+      .sort((a, b) => b.total - a.total
+        || a.subsystem_name.localeCompare(b.subsystem_name, 'pt-BR'));
+    return { rows, total };
+  };
+  const spending = bySubsystemOfType('despesa');
+  const fundraising = bySubsystemOfType('arrecadacao');
 
   return {
     full_access: input.fullAccess,
@@ -185,8 +222,10 @@ export function computeFinanceDashboard(input: {
           .reduce((sum, t) => sum + t.amount, 0)
         : 0,
     },
-    subsystem_spending: subsystemSpending,
-    subsystem_spending_total: spendingTotal,
+    subsystem_spending: spending.rows,
+    subsystem_spending_total: spending.total,
+    subsystem_fundraising: fundraising.rows,
+    subsystem_fundraising_total: fundraising.total,
     // Mesmos campos da RPC desde a 0049: anos e totais do detalhe
     // saem do agregado, para nenhuma tela somar subconjunto.
     years: [...new Set(input.transactions
@@ -201,14 +240,18 @@ export function computeFinanceDashboard(input: {
       ) => rows.filter((t) => t.type === type)
         .reduce((acc, t) => acc + t.amount, 0);
       const previstosReceitas = sum(previstos, 'receita');
+      const previstosArrecadacoes = sum(previstos, 'arrecadacao');
       const previstosDespesas = sum(previstos, 'despesa');
       return {
         receitas_realizadas: sum(realized, 'receita'),
+        arrecadacoes_realizadas: sum(realized, 'arrecadacao'),
         despesas_realizadas: sum(realized, 'despesa'),
         previstos_count: previstos.length,
         previstos_receitas: previstosReceitas,
+        previstos_arrecadacoes: previstosArrecadacoes,
         previstos_despesas: previstosDespesas,
-        previstos_net: previstosReceitas - previstosDespesas,
+        previstos_net: previstosReceitas + previstosArrecadacoes
+          - previstosDespesas,
         lancamentos_count: input.transactions.length,
       };
     })(),
@@ -290,6 +333,20 @@ export function normalizeFinanceDashboard(
   const payables = (row.payables ?? {}) as Record<string, unknown>;
   const spending = Array.isArray(row.subsystem_spending)
     ? row.subsystem_spending : [];
+  const subsystemRows = (value: unknown): SubsystemSpending[] =>
+    (Array.isArray(value) ? value : []).map((item) => {
+      const entry = item as Record<string, unknown>;
+      const cumulative = Array.isArray(entry.cumulative_by_month)
+        ? entry.cumulative_by_month.map(num) : [];
+      while (cumulative.length < 12) cumulative.push(cumulative.at(-1) ?? 0);
+      return {
+        subsystem_id: entry.subsystem_id ? String(entry.subsystem_id) : null,
+        subsystem_name: String(entry.subsystem_name ?? 'Sem subsistema'),
+        total: num(entry.total),
+        share: num(entry.share),
+        cumulative_by_month: cumulative.slice(0, 12),
+      };
+    });
   return {
     full_access: Boolean(row.full_access),
     year: num(row.year) || year,
@@ -318,20 +375,12 @@ export function normalizeFinanceDashboard(
         ? String(payables.next_due_at).slice(0, 10) : null,
       next_due_total: num(payables.next_due_total),
     },
-    subsystem_spending: spending.map((item) => {
-      const entry = item as Record<string, unknown>;
-      const cumulative = Array.isArray(entry.cumulative_by_month)
-        ? entry.cumulative_by_month.map(num) : [];
-      while (cumulative.length < 12) cumulative.push(cumulative.at(-1) ?? 0);
-      return {
-        subsystem_id: entry.subsystem_id ? String(entry.subsystem_id) : null,
-        subsystem_name: String(entry.subsystem_name ?? 'Sem subsistema'),
-        total: num(entry.total),
-        share: num(entry.share),
-        cumulative_by_month: cumulative.slice(0, 12),
-      };
-    }),
+    subsystem_spending: subsystemRows(spending),
     subsystem_spending_total: num(row.subsystem_spending_total),
+    // 0053: RPC anterior não traz arrecadação por subsistema e o
+    // tipo ainda não podia existir no banco, então vazio é fato.
+    subsystem_fundraising: subsystemRows(row.subsystem_fundraising),
+    subsystem_fundraising_total: num(row.subsystem_fundraising_total),
     // 0049: ausente em RPC antiga fica ausente, para a tela declarar
     // a falta em vez de somar a coleção em memória.
     years: Array.isArray(row.years)
@@ -343,9 +392,11 @@ export function normalizeFinanceDashboard(
         const totals = row.totals as Record<string, unknown>;
         return {
           receitas_realizadas: num(totals.receitas_realizadas),
+          arrecadacoes_realizadas: num(totals.arrecadacoes_realizadas),
           despesas_realizadas: num(totals.despesas_realizadas),
           previstos_count: num(totals.previstos_count),
           previstos_receitas: num(totals.previstos_receitas),
+          previstos_arrecadacoes: num(totals.previstos_arrecadacoes),
           previstos_despesas: num(totals.previstos_despesas),
           previstos_net: num(totals.previstos_net),
           lancamentos_count: num(totals.lancamentos_count),

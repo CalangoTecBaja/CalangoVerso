@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 51 arquivos: 0001–0052, **sem 0022** (número
+Editor do Supabase. São 52 arquivos: 0001–0053, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0051; a 0052 está preparada e pendente de Marcelo rodar.
+produção até a 0052; a 0053 está preparada e pendente de Marcelo rodar.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -61,7 +61,9 @@ produção até a 0051; a 0052 está preparada e pendente de Marcelo rodar.
 | 0050 | `0050_orcamento_calangogpt_reserva_atomica.sql` | Orçamento e reserva atômica do CalangoGPT (OR4): tabela `ai_provider_reservations` sem leitura para papéis da API, RPC `reserve_ai_provider_usage_server` só para `service_role` com trava consultiva serializando reservas, limite diário e orçamento mensal global da equipe contados no banco antes do gasto, `resolve_ai_provider_reservation_server` fecha a reserva e `cali_limits_status` devolve só agregados para quem tem `ai.use`, sem registro de outra pessoa. Sem permissão nova; provedor passa a exigir a 0050 e `SUPABASE_SERVICE_ROLE_KEY` no servidor, sem isso bloqueia declarado e o modo local segue |
 | 0051 | `0051_planos_patrocinio.sql` | Planos de patrocínio Bronze, Prata, Ouro e Diamante: catálogo fixo editável por quem gerencia patrocínios, com nível de contribuição esperado em texto, cor de identidade e contrapartidas do plano, sem valor nem contrapartida inventados; valor esperado em dinheiro em tabela restrita com a leitura do valor financeiro, gravado só pela RPC `save_sponsorship_plan`; empresa vinculada por `sponsors.plan_id` com histórico de troca por gatilho; contrapartidas ativas do plano herdadas como checklist da empresa sem apagar contrapartida própria nem estado já marcado. Plano não projeta lançamento: verba continua fonte única da contribuição financeira (0046). Aplicada por Marcelo em 26/12/2026 |
 
-| 0052 | `0052_temporadas_entidade_oficial.sql` | Temporadas como entidade oficial (T2 e T3 da revisão de temporadas): período civil `starts_at` e `ends_at` podendo cruzar o ano, nascendo pendente sem período inventado, arquivamento, autoria e auditoria de escrita; nome normalizado único e período sem sobreposição entre não arquivadas impostos por gatilho, sem quebrar duplicada legada, que fica para fusão guiada; escrita direta revogada, só pelas RPCs `save_season` e `merge_seasons` para Capitania, Vice ou selo de administrador, com prévia humana dos vínculos movidos e nada apagado; temporada atual derivada do período em America/Bahia, flag manual só como legado de temporada sem período. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0051 até Marcelo rodar |
+| 0052 | `0052_temporadas_entidade_oficial.sql` | Temporadas como entidade oficial (T2 e T3 da revisão de temporadas): período civil `starts_at` e `ends_at` podendo cruzar o ano, nascendo pendente sem período inventado, arquivamento, autoria e auditoria de escrita; nome normalizado único e período sem sobreposição entre não arquivadas impostos por gatilho, sem quebrar duplicada legada, que fica para fusão guiada; escrita direta revogada, só pelas RPCs `save_season` e `merge_seasons` para Capitania, Vice ou selo de administrador, com prévia humana dos vínculos movidos e nada apagado; temporada atual derivada do período em America/Bahia, flag manual só como legado de temporada sem período. Aplicada por Marcelo em 26/12/2026; esquema declarado 0052 |
+
+| 0053 | `0053_arrecadacao_financeiro.sql` | Arrecadação como tipo próprio de lançamento: constraint passa a aceitar `receita`, `arrecadacao` e `despesa`, com arrecadação sem vínculo de compra, patrocinador ou contribuição e sem categoria Patrocínio, para não duplicar a fonte única da Gestão (0046); meta mensal vira meta de arrecadação, alimentada só por arrecadação realizada; `finance_dashboard` soma receita e arrecadação no saldo, separa receitas e arrecadações realizadas e previstas nos totais e devolve arrecadação por subsistema acumulada no ano ao lado dos gastos, corrigindo o total por subsistema que a CTE antiga multiplicava por 12. Sem permissão nova, sem mudança de RLS. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0052 até Marcelo rodar |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -85,7 +87,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0050`, o esquema aplicado em produção (OR1 a OR4 no ar).
+`0052`, o esquema aplicado em produção.
 
 ## Regra de ordem SQL × deploy
 

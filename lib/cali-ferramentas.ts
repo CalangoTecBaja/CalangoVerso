@@ -2,7 +2,10 @@
 // lib/cali.ts): cada ferramenta confere a permissão do módulo dono
 // antes de ler; modo local responde só com dado cadastrado.
 
-import { resolveFinanceDashboard } from './financeiro';
+import {
+  financialTransactionTypeLabel, isIncomeTransaction,
+  resolveFinanceDashboard,
+} from './financeiro';
 import { fmtDate, fmtMoney } from './format';
 import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, getGraph, impactAnalysis, nodeId } from './graph';
 import { displayName } from './members';
@@ -29,7 +32,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'projetos', label: 'Projetos e progresso', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'dados', 'geral'], description: 'Projetos com progresso derivado das tarefas.' },
   { name: 'tarefas', label: 'Atividades', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'geral', 'competicao'], description: 'Atividades, minhas, atrasadas, bloqueadas e prazos.' },
   { name: 'estoque', label: 'Estoque e disponibilidade', kind: 'leitura', permission: 'inventory.view', specialties: ['engenharia', 'dados', 'geral'], description: 'Itens, saldo, mínimo, localização física e itens baixos.' },
-  { name: 'financeiro', label: 'Financeiro', kind: 'leitura', permission: 'dashboard.view', specialties: ['financeiro'], description: 'Agregados para a equipe. Lançamento individual só com finance.view, de Capitania, Vice-capitania ou liderança do núcleo Financeiro.' },
+  { name: 'financeiro', label: 'Financeiro', kind: 'leitura', permission: 'dashboard.view', specialties: ['financeiro'], description: 'Agregados para a equipe, com arrecadação separada de receita e da verba de patrocínio. Lançamento individual só com finance.view, de Capitania, Vice-capitania ou liderança do núcleo Financeiro.' },
   { name: 'patrocinios', label: 'Patrocínios da Gestão', kind: 'leitura', permission: 'dashboard.view', specialties: ['gestao', 'financeiro'], description: 'Empresas, plano Bronze a Diamante, status, tipos de apoio e contrapartidas. Contato nunca; valor só com finance.view.' },
   { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento.' },
   { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status.' },
@@ -305,11 +308,15 @@ function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
     };
   }
   const goalLine = dashboard.goal.amount === null
-    ? `Meta do mês sem definição; captado ${fmtMoney(dashboard.goal.captured)}.`
-    : `Meta do mês: ${fmtMoney(dashboard.goal.captured)} de `
+    ? `Meta de arrecadação do mês sem definição; arrecadado ${fmtMoney(dashboard.goal.captured)}.`
+    : `Meta de arrecadação do mês: ${fmtMoney(dashboard.goal.captured)} de `
       + `${fmtMoney(dashboard.goal.amount)} `
       + `(${Math.round((dashboard.goal.progress ?? 0) * 100)}%).`;
   const spending = dashboard.subsystem_spending.slice(0, 7)
+    .map((row) => `- ${row.subsystem_name}: ${fmtMoney(row.total)} `
+      + `acumulado em ${dashboard.year}`)
+    .join('\n');
+  const fundraising = (dashboard.subsystem_fundraising ?? []).slice(0, 7)
     .map((row) => `- ${row.subsystem_name}: ${fmtMoney(row.total)} `
       + `acumulado em ${dashboard.year}`)
     .join('\n');
@@ -320,7 +327,9 @@ function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
     + `**${fmtMoney(dashboard.payables.total)}** `
     + `(${dashboard.payables.count} em aberto, `
     + `${fmtMoney(dashboard.payables.overdue_total)} vencidas).`
-    + (spending ? `\n\nGastos por subsistema:\n${spending}` : '');
+    + (spending ? `\n\nGastos por subsistema:\n${spending}` : '')
+    + (fundraising
+      ? `\n\nArrecadação por subsistema:\n${fundraising}` : '');
   if (!full) {
     // Sem acesso completo: só agregado, sem linha, descrição,
     // categoria, credor ou citação de lançamento individual.
@@ -339,7 +348,7 @@ function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
             value: dashboard.goal.amount === null
               ? 'Sem meta definida' : fmtMoney(dashboard.goal.amount),
           },
-          { label: 'Captado no mês', value: fmtMoney(dashboard.goal.captured) },
+          { label: 'Arrecadado no mês', value: fmtMoney(dashboard.goal.captured) },
           { label: 'Despesas da semana', value: fmtMoney(dashboard.week_expenses.total) },
           { label: 'Contas a pagar', value: fmtMoney(dashboard.payables.total) },
         ],
@@ -360,15 +369,17 @@ function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
       kind: 'financeiro', title: 'Resumo financeiro', href: '/financeiro?aba=financeiro',
       indicators: totals ? [
         { label: 'Receitas realizadas', value: fmtMoney(totals.receitas_realizadas) },
+        { label: 'Arrecadações realizadas', value: fmtMoney(totals.arrecadacoes_realizadas) },
         { label: 'Despesas realizadas', value: fmtMoney(totals.despesas_realizadas) },
         { label: 'Saldo realizado', value: fmtMoney(dashboard.balance) },
         { label: 'Receitas previstas', value: fmtMoney(totals.previstos_receitas) },
+        { label: 'Arrecadações previstas', value: fmtMoney(totals.previstos_arrecadacoes) },
         { label: 'Despesas previstas', value: fmtMoney(totals.previstos_despesas) },
       ] : [
         { label: 'Saldo realizado', value: fmtMoney(dashboard.balance) },
         { label: 'Receitas e despesas', value: 'indisponível neste ambiente' },
       ],
-      lines: recent.map((t) => `${t.type === 'receita' ? '+' : '-'} ${fmtMoney(t.amount)}: ${t.description} (${t.status})`),
+      lines: recent.map((t) => `${isIncomeTransaction(t.type) ? '+' : '-'} ${fmtMoney(t.amount)}: ${t.description} (${financialTransactionTypeLabel(t.type).toLowerCase()}, ${t.status})`),
     }],
     citations: recent.slice(0, 5).map((t) =>
       cite(t.description, '/financeiro?aba=financeiro', fmtMoney(t.amount))),
@@ -873,7 +884,7 @@ function toolConhecimento(
 
 const INTENT_RULES: { tool: string; re: RegExp }[] = [
   { tool: 'patrocinios', re: /(patrocin|parceria|contrapartida)/ },
-  { tool: 'financeiro', re: /(financeir|receita|despesa|saldo|orcamento)/ },
+  { tool: 'financeiro', re: /(financeir|receita|arrecadac|despesa|saldo|orcamento)/ },
   { tool: 'compras', re: /(compra|solicitac|aprovac|cotac)/ },
   { tool: 'estoque', re: /(estoque|peca|item|parafuso|rolamento|pastilha|tubo|disponivel|saldo de)/ },
   { tool: 'mapa', re: /(mapa|dependencia|dependente|gargalo|caminho critico|impacto|bloqueia|quem trava|travando o carro|nao pode atrasar)/ },

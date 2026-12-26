@@ -143,7 +143,7 @@ check('documentação no estado real: esquema 0051, 63 permissões, 13 hubs', ()
     assert.ok(!texto(rel).includes('0001–0047'),
       `${rel} ainda declara migrations até 0047`);
   }
-  assert.match(texto('docs/migrations.md'), /0001–0052/);
+  assert.match(texto('docs/migrations.md'), /0001–0053/);
   assert.match(texto('docs/permissoes-rbac.md'), /63 permissões/);
   assert.match(texto('docs/arquitetura.md'), /13 hubs/);
 });

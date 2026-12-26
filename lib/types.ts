@@ -523,9 +523,16 @@ export interface PurchaseRequest {
   approved_at?: string | null; purchased_at?: string | null;
 }
 
+/** Tipo do lançamento (0053): receita é outra entrada, arrecadação
+ *  é captação da equipe e alimenta a meta do mês, despesa é saída.
+ *  Patrocínio não é tipo: a verba nasce na Gestão e projeta como
+ *  receita ligada. */
+export type FinancialTransactionType =
+  'receita' | 'arrecadacao' | 'despesa';
+
 export interface FinancialTransaction {
   id: string; description: string; category: string;
-  type: 'receita' | 'despesa'; amount: number; status: 'previsto' | 'realizado' | 'cancelado';
+  type: FinancialTransactionType; amount: number; status: 'previsto' | 'realizado' | 'cancelado';
   due_at?: string; paid_at?: string; subsystem_id?: string; created_at: string;
   /** Compra que gerou o lançamento (migration 0020; um por compra). */
   purchase_request_id?: string | null;
@@ -536,7 +543,8 @@ export interface FinancialTransaction {
   sponsorship_contribution_id?: string | null;
 }
 
-/** Meta de captação do mês (0047). Leitura da tabela só com acesso
+/** Meta de arrecadação do mês (0047, alimentada só por arrecadação
+ *  realizada desde a 0053). Leitura da tabela só com acesso
  *  completo; o dashboard geral recebe meta e progresso agregados
  *  pela RPC finance_dashboard. */
 export interface FinanceGoal {
@@ -562,7 +570,7 @@ export interface FinanceGoalHistory {
 export interface SubsystemSpending {
   subsystem_id: string | null;
   subsystem_name: string;
-  /** Total de despesas realizadas no ano. */
+  /** Total realizado no ano do tipo agregado (despesa ou arrecadação). */
   total: number;
   /** Participação no total do ano, 0 a 1. */
   share: number;
@@ -574,12 +582,14 @@ export interface FinanceDashboard {
   /** true quando quem lê tem acesso completo aos lançamentos. */
   full_access: boolean;
   year: number;
-  /** Saldo em caixa: receitas realizadas menos despesas realizadas. */
+  /** Saldo em caixa: receitas e arrecadações realizadas menos
+   *  despesas realizadas. */
   balance: number;
   goal: {
     month: string;
     amount: number | null;
-    /** Receitas realizadas no mês da meta. */
+    /** Arrecadações realizadas no mês da meta (0053). Receita e
+     *  patrocínio não alimentam a meta de arrecadação. */
     captured: number;
     /** 0 a 1, null sem meta definida ou meta zero. */
     progress: number | null;
@@ -605,6 +615,11 @@ export interface FinanceDashboard {
   };
   subsystem_spending: SubsystemSpending[];
   subsystem_spending_total: number;
+  /** Arrecadação realizada por subsistema no ano (0053), mesmo
+   *  formato acumulado dos gastos. Ausente em RPC anterior à 0053,
+   *  quando arrecadação ainda não podia existir no banco. */
+  subsystem_fundraising?: SubsystemSpending[];
+  subsystem_fundraising_total?: number;
   /** Anos com lançamento, do agregado (0049): o seletor de ano do
    *  Financeiro não depende de enxergar lançamento individual.
    *  Ausente em resposta antiga da RPC, antes da 0049. */
@@ -613,10 +628,13 @@ export interface FinanceDashboard {
    *  Início, Relatórios e CalangoGPT leem daqui, nunca somam a
    *  coleção paginada em memória. Ausente antes da 0049. */
   totals?: {
+    /** Só receita genérica, sem arrecadação (0053). */
     receitas_realizadas: number;
+    arrecadacoes_realizadas: number;
     despesas_realizadas: number;
     previstos_count: number;
     previstos_receitas: number;
+    previstos_arrecadacoes: number;
     previstos_despesas: number;
     /** Previsto líquido, fora do saldo. */
     previstos_net: number;

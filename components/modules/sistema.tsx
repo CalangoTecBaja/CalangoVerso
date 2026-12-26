@@ -28,7 +28,10 @@ import {
 } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import { downloadCsv } from '@/lib/csv';
-import { resolveFinanceDashboard } from '@/lib/financeiro';
+import {
+  financialTransactionTypeLabel, isIncomeTransaction,
+  resolveFinanceDashboard,
+} from '@/lib/financeiro';
 import type { Collection } from '@/lib/types';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
@@ -101,9 +104,13 @@ export function RelatoriosModule() {
       collection: 'financial_transactions',
       count: data.financial_transactions.length,
       run: () => downloadCsv('calangoverso-financeiro.csv',
-        ['descricao', 'categoria', 'tipo', 'valor', 'status'],
+        ['descricao', 'categoria', 'tipo', 'tipo_rotulo', 'sinal',
+          'valor', 'status'],
         data.financial_transactions.map((t) => [
-          t.description, t.category, t.type, t.amount, t.status,
+          t.description, t.category, t.type,
+          financialTransactionTypeLabel(t.type),
+          isIncomeTransaction(t.type) ? '+' : '-',
+          t.amount, t.status,
         ])),
     });
   }

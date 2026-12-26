@@ -538,6 +538,7 @@ export function DashboardModule() {
                       ? [['Receitas e despesas', 'indisponível'] as [string, string]]
                       : [
                         ['Receitas realizadas', fmtMoney(finance.receitasRealizadas)] as [string, string],
+                        ['Arrecadações realizadas', fmtMoney(finance.arrecadacoesRealizadas)] as [string, string],
                         ['Despesas realizadas', fmtMoney(finance.despesasRealizadas)] as [string, string],
                       ]),
                     [

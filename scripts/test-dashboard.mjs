@@ -516,7 +516,9 @@ check('seed demo: capitania deriva marco, radar, financeiro e atividade reais do
   assert.match(milestone.title, /\[DEMO\]/);
   assert.ok(milestone.progress && milestone.progress.total >= 1);
   const finance = dash.financeSummary(input);
-  assert.equal(finance.saldoRealizado, 3940);
+  // Seed com arrecadação realizada de 1250 (0053) somando no saldo.
+  assert.equal(finance.arrecadacoesRealizadas, 1250);
+  assert.equal(finance.saldoRealizado, 5190);
   const radarResult = dash.radar(input);
   const estoque = radarResult.sections.find((s) => s.id === 'estoque');
   assert.equal(estoque.items.length, 2);

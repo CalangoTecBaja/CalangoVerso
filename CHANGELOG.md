@@ -4,6 +4,26 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Arrecadação no Financeiro)
+
+- Arrecadação entra como tipo próprio de lançamento (migration 0053
+  preparada, pendente de Marcelo rodar; esquema declarado segue
+  0052): formulário, filtro por tipo, indicadores e exportação com
+  rótulo e sinal. Distinção declarada na tela em uma linha:
+  arrecadação é captação da equipe, patrocínio entra pela Gestão e
+  receita é outra entrada. No banco, arrecadação não aceita vínculo
+  de compra, patrocinador ou contribuição nem categoria Patrocínio.
+- Meta mensal vira meta de arrecadação, alimentada só por
+  arrecadação realizada do mês; receita genérica e verba de
+  patrocínio ficam fora. Saldo soma receita e arrecadação
+  realizadas menos despesa, totais separam os três tipos e o
+  agregado por subsistema e ano ganha arrecadação ao lado dos
+  gastos, no Financeiro, no Início e no CalangoGPT.
+- Correção achada pela prova em Postgres descartável: o total por
+  subsistema da RPC somava os meses depois do cross join e devolvia
+  o valor multiplicado por 12; a 0053 soma uma vez só, nos gastos e
+  na arrecadação.
+
 ## 2026-12-26 (Cabeçalhos C1 a C4)
 
 - C1, Início e verdade dos números: saudação como h1 único sem

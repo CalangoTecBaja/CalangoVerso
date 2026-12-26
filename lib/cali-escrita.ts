@@ -975,13 +975,17 @@ function draftSections(
     const spending = dashboard.subsystem_spending.slice(0, 7)
       .map((row) => `${row.subsystem_name} ${fmtMoney(row.total)}`)
       .join('; ');
+    const fundraising = (dashboard.subsystem_fundraising ?? []).slice(0, 7)
+      .map((row) => `${row.subsystem_name} ${fmtMoney(row.total)}`)
+      .join('; ');
     return `- Saldo em caixa ${fmtMoney(dashboard.balance)}; `
-      + `meta do mês ${dashboard.goal.amount === null
+      + `meta de arrecadação do mês ${dashboard.goal.amount === null
         ? 'sem definição' : fmtMoney(dashboard.goal.amount)} `
-      + `(captado ${fmtMoney(dashboard.goal.captured)}); `
+      + `(arrecadado ${fmtMoney(dashboard.goal.captured)}); `
       + `despesas da semana ${fmtMoney(dashboard.week_expenses.total)}; `
       + `contas a pagar ${fmtMoney(dashboard.payables.total)}`
       + (spending ? `\n- Gastos por subsistema em ${dashboard.year}: ${spending}` : '')
+      + (fundraising ? `\n- Arrecadação por subsistema em ${dashboard.year}: ${fundraising}` : '')
       + (actor.has('finance.view')
         ? capNote(data.financial_transactions.length, 'lançamentos financeiros')
         : '\n- Lançamentos individuais restritos: só agregados acima.');

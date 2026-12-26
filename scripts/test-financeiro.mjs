@@ -156,8 +156,9 @@ const dashboard = fin.computeFinanceDashboard({
 
 check('agregados: saldo, meta, semana e contas a pagar', () => {
   assert.equal(dashboard.balance, 3000);
-  assert.equal(dashboard.goal.captured, 5000);
-  assert.equal(dashboard.goal.progress, 0.625);
+  // 0053: receita genérica não alimenta a meta de arrecadação.
+  assert.equal(dashboard.goal.captured, 0);
+  assert.equal(dashboard.goal.progress, 0);
   // 23/12/2026 é quarta; semana de segunda 21 a domingo 27.
   assert.equal(dashboard.week_expenses.starts_at, '2026-12-21');
   assert.equal(dashboard.week_expenses.total, 1640);
@@ -201,6 +202,112 @@ check('CalangoGPT sem acesso completo só lê agregado', () => {
   assert.ok(!result.markdown.includes('Segredo'));
   assert.deepEqual(result.citations, []);
   assert.deepEqual(result.cards[0].lines, []);
+});
+
+check('arrecadação: saldo, meta, totais e subsistema no ano', () => {
+  const withFundraising = fin.computeFinanceDashboard({
+    transactions: [
+      ...transactions,
+      tx('i', 'arrecadacao', 1250, 'realizado', {
+        paid_at: '2026-12-18', subsystem_id: 'sub-powertrain',
+        category: 'Arrecadação',
+      }),
+      tx('j', 'arrecadacao', 300, 'realizado', {
+        paid_at: '2026-03-10', subsystem_id: 'sub-powertrain',
+        category: 'Arrecadação',
+      }),
+      tx('k', 'arrecadacao', 800, 'previsto', {
+        due_at: '2027-01-15', category: 'Arrecadação',
+      }),
+      tx('l', 'arrecadacao', 999, 'cancelado', {
+        paid_at: '2026-12-19', category: 'Arrecadação',
+      }),
+    ],
+    subsystems, goals, fullAccess: true,
+    year: 2026, now: new Date(2026, 11, 23),
+  });
+  // Saldo soma receita e arrecadação realizadas, menos despesa.
+  assert.equal(withFundraising.balance, 3000 + 1250 + 300);
+  // Meta só com arrecadação realizada do mês: receita de 5000 fora.
+  assert.equal(withFundraising.goal.captured, 1250);
+  assert.equal(withFundraising.goal.progress, 1250 / 8000);
+  // Totais separados por tipo, previstos líquidos com arrecadação.
+  assert.equal(withFundraising.totals.receitas_realizadas, 5000);
+  assert.equal(withFundraising.totals.arrecadacoes_realizadas, 1550);
+  assert.equal(withFundraising.totals.previstos_arrecadacoes, 800);
+  assert.equal(withFundraising.totals.previstos_net, 9000 + 800 - 3400);
+  assert.equal(
+    withFundraising.totals.receitas_realizadas
+      + withFundraising.totals.arrecadacoes_realizadas
+      - withFundraising.totals.despesas_realizadas,
+    withFundraising.balance);
+  // Agregado por subsistema e ano, acumulado mês a mês.
+  const powertrain = withFundraising.subsystem_fundraising
+    .find((row) => row.subsystem_id === 'sub-powertrain');
+  assert.equal(powertrain.total, 1550);
+  assert.equal(powertrain.cumulative_by_month[2], 300);
+  assert.equal(powertrain.cumulative_by_month[11], 1550);
+  assert.equal(withFundraising.subsystem_fundraising_total, 1550);
+  // Outro ano não mistura: 2027 só tem a prevista, realizada zero.
+  const otherYear = fin.computeFinanceDashboard({
+    transactions: [
+      tx('i', 'arrecadacao', 1250, 'realizado', {
+        paid_at: '2026-12-18', subsystem_id: 'sub-powertrain',
+      }),
+    ],
+    subsystems, goals: [], fullAccess: false,
+    year: 2027, now: new Date(2027, 0, 10),
+  });
+  assert.deepEqual(otherYear.subsystem_fundraising, []);
+  assert.equal(otherYear.subsystem_fundraising_total, 0);
+  // Rótulo, entrada e distinção declarada.
+  assert.equal(fin.financialTransactionTypeLabel('arrecadacao'),
+    'Arrecadação');
+  assert.equal(fin.isIncomeTransaction('arrecadacao'), true);
+  assert.equal(fin.isIncomeTransaction('despesa'), false);
+  assert.match(fin.ARRECADACAO_DISTINCTION, /patrocínio entra pela Gestão/);
+  // Normalização da RPC nova e da antiga sem os campos.
+  const normalized = fin.normalizeFinanceDashboard(
+    JSON.parse(JSON.stringify(withFundraising)), 2026);
+  assert.equal(normalized.totals.arrecadacoes_realizadas, 1550);
+  assert.equal(normalized.subsystem_fundraising_total, 1550);
+  const old = fin.normalizeFinanceDashboard(
+    { balance: 10, year: 2026, totals: { receitas_realizadas: 10 } },
+    2026);
+  assert.equal(old.totals.arrecadacoes_realizadas, 0);
+  assert.deepEqual(old.subsystem_fundraising, []);
+});
+
+check('arrecadação na tela, filtro, exportação e CalangoGPT', () => {
+  const recursos = read('components/modules/recursos.tsx');
+  assert.match(recursos, /FINANCIAL_TRANSACTION_TYPES/);
+  assert.match(recursos, /Filtrar lançamentos por tipo/);
+  assert.match(recursos, /Meta de arrecadação do mês/);
+  assert.match(recursos, /Arrecadação por subsistema em/);
+  assert.match(recursos, /ARRECADACAO_DISTINCTION/);
+  const sistema = read('components/modules/sistema.tsx');
+  assert.match(sistema, /tipo_rotulo/);
+  assert.match(sistema, /financialTransactionTypeLabel\(t\.type\)/);
+  assert.match(read('lib/cali-ferramentas.ts'),
+    /Arrecadações realizadas/);
+  assert.match(read('lib/cali-base.ts'), /arrecadac/);
+});
+
+check('migration 0053 aditiva, baseline anexada, schema segue 0052', () => {
+  const sql = read(
+    'supabase/migrations/0053_arrecadacao_financeiro.sql');
+  assert.match(sql, /type in \('receita', 'arrecadacao', 'despesa'\)/);
+  assert.match(sql, /arrecadacao_sem_vinculo/);
+  assert.match(sql, /where type = 'arrecadacao' and status = 'realizado'/);
+  assert.match(sql, /subsystem_fundraising/);
+  assert.match(sql, /arrecadacoes_realizadas/);
+  assert.ok(!/drop table|delete from/i.test(sql));
+  const baseline = read('supabase/baseline/0000_baseline.sql');
+  assert.ok(baseline.includes(
+    '-- 0053_arrecadacao_financeiro.sql (anexada a baseline)'));
+  assert.ok(baseline.includes(sql.trim()));
+  assert.match(read('lib/platform-status.ts'),
+    /SCHEMA_MIGRATION = '0052'/);
 });
 
 check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', () => {

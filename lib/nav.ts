@@ -148,7 +148,7 @@ export const HUBS: Hub[] = [
       // Financeiro (0047): a aba abre para a equipe com dashboard
       // agregado. Lançamento individual só Capitania, Vice-capitania
       // e liderança do núcleo Financeiro (finance.view derivado).
-      { slug: 'financeiro', label: 'Financeiro', icon: 'Wallet', status: 'completo', permission: 'dashboard.view', description: 'Saldo, meta do mês, contas a pagar e gastos por subsistema. Lançamentos restritos.' },
+      { slug: 'financeiro', label: 'Financeiro', icon: 'Wallet', status: 'completo', permission: 'dashboard.view', description: 'Saldo, meta de arrecadação do mês, contas a pagar, gastos e arrecadação por subsistema. Lançamentos restritos.' },
       // R1: Compras era hub próprio (/compras); compra é fluxo financeiro
       // com aprovação. Permissão por aba: quem só compra não ganha a aba
       // Financeiro, e quem só vê financeiro não ganha Compras. O módulo já

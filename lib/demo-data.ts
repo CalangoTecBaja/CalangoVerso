@@ -245,6 +245,8 @@ export function buildDemoData(): HubData {
       { id: 'fin-3', description: 'Inscrição em competição [DEMO]', category: 'Competição', type: 'despesa', amount: 3200, status: 'previsto', due_at: iso(40), created_at: iso(-7) },
       { id: 'fin-4', description: 'Pastilhas de freio [DEMO]', category: 'Peças', type: 'despesa', amount: 420, status: 'realizado', paid_at: iso(-2), subsystem_id: 'sub-freios', created_at: iso(-2) },
       { id: 'fin-5', description: 'Correia do CVT [DEMO]', category: 'Peças', type: 'despesa', amount: 890, status: 'previsto', due_at: iso(6), subsystem_id: 'sub-powertrain', created_at: iso(-3) },
+      { id: 'fin-6', description: 'Ação de arrecadação da equipe [DEMO]', category: 'Arrecadação', type: 'arrecadacao', amount: 1250, status: 'realizado', paid_at: iso(-4), subsystem_id: 'sub-gestao', created_at: iso(-4) },
+      { id: 'fin-7', description: 'Próxima ação de arrecadação [DEMO]', category: 'Arrecadação', type: 'arrecadacao', amount: 800, status: 'previsto', due_at: iso(12), subsystem_id: 'sub-gestao', created_at: iso(-1) },
     ],
     finance_goals: [
       { id: 'goal-demo-1', month: `${iso(0).slice(0, 7)}-01`, amount: 8000, updated_by: 'm-lider', created_at: iso(-12), updated_at: iso(-12) },

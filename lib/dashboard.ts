@@ -1520,6 +1520,7 @@ export function agenda(input: DashboardInput): Agenda {
 
 export interface FinanceSummary {
   receitasRealizadas: number;
+  arrecadacoesRealizadas: number;
   despesasRealizadas: number;
   saldoRealizado: number;
   previstosCount: number;
@@ -1537,6 +1538,7 @@ export function financeSummary(input: DashboardInput): FinanceSummary | null {
     const totals = aggregate.totals;
     return {
       receitasRealizadas: totals?.receitas_realizadas ?? 0,
+      arrecadacoesRealizadas: totals?.arrecadacoes_realizadas ?? 0,
       despesasRealizadas: totals?.despesas_realizadas ?? 0,
       saldoRealizado: aggregate.balance,
       previstosCount: totals?.previstos_count
@@ -1559,7 +1561,8 @@ export function financeSummary(input: DashboardInput): FinanceSummary | null {
   }
   if (input.data.finance_dashboard_error) {
     return {
-      receitasRealizadas: 0, despesasRealizadas: 0, saldoRealizado: 0,
+      receitasRealizadas: 0, arrecadacoesRealizadas: 0,
+      despesasRealizadas: 0, saldoRealizado: 0,
       previstosCount: 0, previstosNet: 0, nextDue: null,
       hasRecords: false, unavailable: true,
     };
@@ -1569,6 +1572,8 @@ export function financeSummary(input: DashboardInput): FinanceSummary | null {
   const realized = rows.filter((t) => t.status === 'realizado');
   const receitas = realized.filter((t) => t.type === 'receita')
     .reduce((sum, t) => sum + t.amount, 0);
+  const arrecadacoes = realized.filter((t) => t.type === 'arrecadacao')
+    .reduce((sum, t) => sum + t.amount, 0);
   const despesas = realized.filter((t) => t.type === 'despesa')
     .reduce((sum, t) => sum + t.amount, 0);
   const previstos = rows.filter((t) => t.status === 'previsto');
@@ -1577,11 +1582,12 @@ export function financeSummary(input: DashboardInput): FinanceSummary | null {
     .sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? ''))[0];
   return {
     receitasRealizadas: receitas,
+    arrecadacoesRealizadas: arrecadacoes,
     despesasRealizadas: despesas,
-    saldoRealizado: receitas - despesas,
+    saldoRealizado: receitas + arrecadacoes - despesas,
     previstosCount: previstos.length,
     previstosNet: previstos.reduce(
-      (sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0,
+      (sum, t) => sum + (t.type === 'despesa' ? -t.amount : t.amount), 0,
     ),
     nextDue: nextDue
       ? { description: nextDue.description, amount: nextDue.amount, dueAt: nextDue.due_at as string }
