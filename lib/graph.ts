@@ -646,6 +646,19 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
     if (v.prototype_id) derived(nodeId('prototipo', v.prototype_id), nodeId('validacao', v.id), 'VALIDADO_POR');
     if (v.subsystem_id) derived(nodeId('subsistema', v.subsystem_id), nodeId('validacao', v.id), 'VALIDADO_POR');
   }
+  // CP1: participação liga competição e protótipo. O rótulo carrega
+  // status e colocação cadastrados, sem inventar resultado.
+  for (const entry of data.competition_entries ?? []) {
+    const label = entry.overall_position
+      ? `Competiu com este carro · ${entry.overall_position}º`
+      : entry.status === 'Competiu'
+        ? 'Competiu com este carro'
+        : `Participação: ${entry.status}`;
+    derived(
+      nodeId('competicao', entry.competition_id),
+      nodeId('prototipo', entry.prototype_id),
+      'ASSOCIADO_A', label);
+  }
 
   // Temporais: união depends_on_ids (membresia) + task_dependencies
   // (metadados). Uma aresta por par, predecessora → sucessora.

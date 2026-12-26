@@ -1,0 +1,2410 @@
+'use client';
+
+// Participações competição x protótipo (CP1) + resultados por prova e
+// premiações (CP2), 2026-12-25. A participação é o registro central:
+// colocação geral, pontos, número do carro e categoria moram nela, e
+// resultado por prova e premiação penduram nela. Criar e editar pode
+// nascer dos dois lados (aba Competições e aba Protótipos); é o mesmo
+// registro. Escrita segue a permissão do lado de onde se age
+// (competitions.manage na competição, prototypes.manage no protótipo;
+// resultados e premiações são registro da competição). Leitura segue
+// competitions.view/prototypes.view das abas. Sem as migrations
+// 0039/0040 neste ambiente, a tela declara a falta em vez de fingir
+// lista vazia conferida.
+
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { competitionTiming } from '@/lib/competitions';
+import {
+  COMPETITION_PHOTO_BUCKET, COVER_PHOTO_ACCEPT,
+  formatPhotoBytes, optimizeCoverPhoto,
+  PROTOTYPE_PHOTO_BUCKET, removeStoredPhoto, storedPhotoUrl,
+  uploadStoredPhoto, type OptimizedCoverPhoto,
+} from '@/lib/cover-photo';
+import { fmtDate } from '@/lib/format';
+import { canHierarquia as can } from '@/lib/hierarquia';
+import {
+  achievementsSummary, awardPhotoPath, AWARD_TYPES, ENTRY_STATUSES,
+  EVENT_SUGGESTIONS,
+  formatOverallPosition, formatTotalPoints, RESULT_EVENT_KINDS,
+  prototypeCoverPath, RESULT_STATUSES, sortPrototypes,
+  suggestedPrototypeForCompetition,
+  validateAwardCoherence, validateEntryCoherence,
+  validateResultCoherence,
+} from '@/lib/prototypes';
+import { useHub } from '@/lib/store';
+import type {
+  Competition, CompetitionAward, CompetitionEntry, CompetitionResult,
+  HubData, Prototype,
+} from '@/lib/types';
+import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
+import { CompactEmpty, Pill, SeasonSelect } from './shared';
+
+// Tipos e constantes oficiais: lib/types.ts e lib/prototypes.ts
+// (frente de banco, migrations 0039/0040). Valores gravados são texto
+// PT com inicial maiúscula, exatamente os checks do banco.
+
+const ENTRIES = 'competition_entries' as const;
+const RESULTS = 'competition_results' as const;
+const AWARDS = 'competition_awards' as const;
+
+export function competitionEntries(data: HubData): CompetitionEntry[] {
+  return data.competition_entries ?? [];
+}
+export function competitionResults(data: HubData): CompetitionResult[] {
+  return data.competition_results ?? [];
+}
+export function competitionAwards(data: HubData): CompetitionAward[] {
+  return data.competition_awards ?? [];
+}
+export function coverPathOf(
+  prototype: Prototype,
+): string | null {
+  return prototype.cover_photo_path?.trim()
+    ? prototype.cover_photo_path : null;
+}
+
+/** Ordenação declarada: sortPrototypes de lib/prototypes.ts. */
+export const sortPrototypesForDisplay = sortPrototypes;
+
+export function entriesForCompetition(
+  data: HubData, competitionId: string,
+): CompetitionEntry[] {
+  return competitionEntries(data)
+    .filter((e) => e.competition_id === competitionId)
+    .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
+}
+export function entriesForPrototype(
+  data: HubData, prototypeId: string,
+): CompetitionEntry[] {
+  const competitionDate = (id: string) => {
+    const c = data.competitions.find((x) => x.id === id);
+    return c?.starts_at ?? c?.ends_at ?? '';
+  };
+  return competitionEntries(data)
+    .filter((e) => e.prototype_id === prototypeId)
+    .sort((a, b) => competitionDate(b.competition_id)
+      .localeCompare(competitionDate(a.competition_id)));
+}
+export function resultsForEntry(
+  data: HubData, entryId: string,
+): CompetitionResult[] {
+  return competitionResults(data).filter((r) => r.entry_id === entryId);
+}
+export function awardsForEntry(
+  data: HubData, entryId: string,
+): CompetitionAward[] {
+  return competitionAwards(data).filter((a) => a.entry_id === entryId);
+}
+
+/** Melhor colocação geral, ou null sem registro (achievementsSummary). */
+export function bestOverallPosition(
+  entries: CompetitionEntry[],
+): number | null {
+  return achievementsSummary(entries, []).bestPosition;
+}
+
+export function positionLabel(entry: CompetitionEntry): string | null {
+  const formatted = formatOverallPosition(entry);
+  if (!formatted) return null;
+  return entry.teams_count
+    ? `${formatted} equipes`
+    : `${formatted} lugar`;
+}
+
+export function pointsLabel(points?: number | null): string | null {
+  const formatted = formatTotalPoints({ total_points: points });
+  return formatted ? `${formatted} pontos` : null;
+}
+
+/** Carro sugerido: suggestedPrototypeForCompetition (lib/prototypes.ts). */
+export function suggestedPrototypeForCompetitionFor(
+  data: HubData, competition: Competition,
+): Prototype | undefined {
+  return suggestedPrototypeForCompetition(
+    data.prototypes, data.seasons, competition);
+}
+
+function competitionYear(competition?: Competition): number | null {
+  const date = competition?.starts_at ?? competition?.ends_at;
+  if (!date) return null;
+  const year = new Date(date).getFullYear();
+  return Number.isNaN(year) ? null : year;
+}
+
+function parseOptionalNumber(raw: string): number | null {
+  const text = raw.trim().replace(/\./g, '').replace(',', '.');
+  if (!text) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : Number.NaN;
+}
+
+function parseOptionalInt(raw: string): number | null {
+  const value = parseOptionalNumber(raw);
+  return value === null ? null : Math.trunc(value);
+}
+
+interface EntryInput {
+  competition_id: string;
+  prototype_id: string;
+  car_number: string;
+  category: string;
+  overall_position: string;
+  total_points: string;
+  teams_count: string;
+  status: string;
+  notes: string;
+}
+
+/** Coerência da participação: erro em português ou null. */
+function validateEntryInput(
+  data: HubData, input: EntryInput, editingId?: string,
+): string | null {
+  if (!input.competition_id) return 'Escolha a competição.';
+  if (!input.prototype_id) return 'Escolha o protótipo.';
+  const duplicate = competitionEntries(data).some((e) =>
+    e.id !== editingId
+    && e.competition_id === input.competition_id
+    && e.prototype_id === input.prototype_id);
+  if (duplicate) {
+    return 'Este carro já tem participação nesta competição. Edite a participação existente.';
+  }
+  const position = parseOptionalInt(input.overall_position);
+  const teams = parseOptionalInt(input.teams_count);
+  const points = parseOptionalNumber(input.total_points);
+  if (position !== null && (Number.isNaN(position) || position < 1)) {
+    return 'Colocação geral precisa ser um número inteiro a partir de 1.';
+  }
+  if (teams !== null && (Number.isNaN(teams) || teams < 1)) {
+    return 'Total de equipes precisa ser um número inteiro a partir de 1.';
+  }
+  if (points !== null && (Number.isNaN(points) || points < 0)) {
+    return 'Pontuação total não pode ser negativa.';
+  }
+  if (position !== null && teams !== null && position > teams) {
+    return 'Colocação geral maior que o total de equipes. Confira os dois números.';
+  }
+  const coherence = validateEntryCoherence({
+    competition_id: input.competition_id,
+    prototype_id: input.prototype_id,
+    status: input.status,
+    overall_position: position,
+    teams_count: teams,
+    total_points: points,
+  });
+  return coherence.errors[0] ?? null;
+}
+
+function entryPayload(input: EntryInput): Record<string, unknown> {
+  return {
+    competition_id: input.competition_id,
+    prototype_id: input.prototype_id,
+    car_number: input.car_number.trim() || null,
+    category: input.category.trim() || null,
+    overall_position: parseOptionalInt(input.overall_position),
+    total_points: parseOptionalNumber(input.total_points),
+    teams_count: parseOptionalInt(input.teams_count),
+    status: input.status,
+    notes: input.notes.trim() || null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Degradação honesta sem as migrations neste ambiente.
+// ---------------------------------------------------------------------------
+
+export function EntriesMigrationNotice() {
+  const { mode, collectionLoadState } = useHub();
+  if (mode !== 'supabase') return null;
+  const state = collectionLoadState as Partial<Record<string, string>>;
+  const missing39 = state.competition_entries === 'erro';
+  const missing40 = state.competition_results === 'erro'
+    || state.competition_awards === 'erro';
+  if (!missing39 && !missing40) return null;
+  return (
+    <div
+      role="status"
+      className="mb-4 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200"
+    >
+      {missing39 && (
+        <p>
+          Participações indisponíveis neste ambiente: falta aplicar a
+          migration 0039 (participações e foto de capa) no Supabase.
+          O que aparece abaixo não é lista vazia conferida.
+        </p>
+      )}
+      {missing40 && (
+        <p>
+          Resultados por prova e premiações indisponíveis neste
+          ambiente: falta aplicar a migration 0040 no Supabase.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Foto gravada (bucket privado por URL assinada; demo por data URL).
+// ---------------------------------------------------------------------------
+
+export function StoredPhoto({
+  bucket, path, alt, className = '',
+}: {
+  bucket: string; path: string; alt: string; className?: string;
+}) {
+  const [url, setUrl] = useState<string | null>(
+    path.startsWith('data:') ? path : null,
+  );
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setFailed(false);
+    if (path.startsWith('data:')) {
+      setUrl(path);
+      return undefined;
+    }
+    setUrl(null);
+    storedPhotoUrl(bucket, path)
+      .then((signed) => { if (!cancelled) setUrl(signed); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [bucket, path]);
+  if (failed) {
+    return (
+      <span className={`grid place-items-center bg-neutral-200 px-2 text-center text-xs font-semibold text-neutral-600 dark:bg-carbon-800 dark:text-neutral-300 ${className}`}>
+        Foto indisponível neste ambiente
+      </span>
+    );
+  }
+  if (!url) {
+    return (
+      <span className={`grid place-items-center bg-neutral-200 text-xs font-semibold text-neutral-600 dark:bg-carbon-800 dark:text-neutral-300 ${className}`}>
+        Carregando foto
+      </span>
+    );
+  }
+  return (
+    // URL assinada temporária ou data URL do demo: next/image não serve.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt={alt} className={className} loading="lazy" />
+  );
+}
+
+/** Miniatura da capa na tabela de protótipos. */
+export function PrototypeCoverThumb({ prototype }: { prototype: Prototype }) {
+  const path = coverPathOf(prototype);
+  if (!path) {
+    return (
+      <span className="grid aspect-video w-24 place-items-center rounded-md border border-dashed border-neutral-300 px-1 text-center text-[11px] font-semibold leading-snug text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+        Sem foto de capa
+      </span>
+    );
+  }
+  return (
+    <StoredPhoto
+      bucket={PROTOTYPE_PHOTO_BUCKET}
+      path={path}
+      alt={`Foto de capa de ${prototype.name}`}
+      className="aspect-video w-24 rounded-md object-cover"
+    />
+  );
+}
+
+/**
+ * Escolha e otimização da foto no navegador, com prévia. Capa recorta
+ * 16:9 com ponto focal ajustável; premiação mantém a proporção.
+ * Entrada até 10 MB, saída até 1600 px e teto em torno de 500 KB.
+ */
+function PhotoPicker({
+  label, aspect, value, onChange,
+}: {
+  label: string;
+  aspect: '16:9' | 'livre';
+  value: OptimizedCoverPhoto | null;
+  onChange: (photo: OptimizedCoverPhoto | null) => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [focusX, setFocusX] = useState(50);
+  const [focusY, setFocusY] = useState(50);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setBusy(true);
+      optimizeCoverPhoto(file, {
+        aspect, focusX: focusX / 100, focusY: focusY / 100,
+      })
+        .then((photo) => {
+          if (cancelled) return;
+          setError(null);
+          onChange(photo);
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          onChange(null);
+          setError(err instanceof Error
+            ? err.message : 'Não foi possível otimizar essa foto.');
+        })
+        .finally(() => { if (!cancelled) setBusy(false); });
+    }, 200);
+    return () => { cancelled = true; clearTimeout(timer); };
+    // onChange é estável o bastante para este uso; refazer a cada
+    // render do pai recodificaria a foto sem necessidade.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file, aspect, focusX, focusY]);
+
+  return (
+    <div className="space-y-2">
+      <Field label={label}>
+        <input
+          type="file"
+          accept={COVER_PHOTO_ACCEPT}
+          className={inputCls}
+          onChange={(e) => {
+            setError(null);
+            onChange(null);
+            setFile(e.target.files?.[0] ?? null);
+          }}
+        />
+      </Field>
+      <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        {aspect === '16:9'
+          ? 'Recorte de capa 16:9, sem remoção de fundo. '
+          : 'Proporção original mantida. '}
+        Entrada até 10 MB; o navegador otimiza para até 1600 px e
+        teto em torno de 500 KB antes de gravar.
+      </p>
+      {busy && (
+        <p className="text-sm font-semibold" role="status">Otimizando foto</p>
+      )}
+      {error && (
+        <p className="text-sm font-semibold text-red-600 dark:text-red-400" role="alert">
+          {error}
+        </p>
+      )}
+      {value && (
+        <div className="space-y-2">
+          {/* Prévia local da foto otimizada, antes de gravar. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={value.dataUrl}
+            alt="Prévia da foto otimizada"
+            className={aspect === '16:9'
+              ? 'aspect-video w-full rounded-lg object-cover'
+              : 'max-h-64 w-full rounded-lg object-contain'}
+          />
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Prévia: {value.width} x {value.height} px,{' '}
+            {formatPhotoBytes(value.storedBytes)} gravados
+            {value.mime !== 'image/webp'
+              ? ' (este navegador gravou em JPEG, sem WebP de saída)'
+              : ' em WebP'}.
+          </p>
+          {aspect === '16:9' && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label="Ponto focal horizontal">
+                <input
+                  type="range" min={0} max={100} value={focusX}
+                  className="w-full"
+                  onChange={(e) => setFocusX(Number(e.target.value))}
+                />
+              </Field>
+              <Field label="Ponto focal vertical">
+                <input
+                  type="range" min={0} max={100} value={focusY}
+                  className="w-full"
+                  onChange={(e) => setFocusY(Number(e.target.value))}
+                />
+              </Field>
+            </div>
+          )}
+          <button
+            type="button" className={btnGhost}
+            onClick={() => { setFile(null); onChange(null); }}
+          >
+            Descartar foto escolhida
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Formulário da participação, dos dois lados.
+// ---------------------------------------------------------------------------
+
+function EntryEditor({
+  entry, fixedCompetitionId, fixedPrototypeId, onDone, onCancel,
+}: {
+  entry?: CompetitionEntry;
+  fixedCompetitionId?: string;
+  fixedPrototypeId?: string;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const { data, addRecordReturning, updateRecord, toast } = useHub();
+  const fixedCompetition = fixedCompetitionId
+    ? data.competitions.find((c) => c.id === fixedCompetitionId)
+    : undefined;
+  const suggested = !entry && fixedCompetition
+    ? suggestedPrototypeForCompetitionFor(data, fixedCompetition)
+    : undefined;
+  const [form, setForm] = useState<EntryInput>({
+    competition_id: entry?.competition_id ?? fixedCompetitionId ?? '',
+    prototype_id: entry?.prototype_id ?? fixedPrototypeId
+      ?? suggested?.id ?? '',
+    car_number: entry?.car_number ?? '',
+    category: entry?.category ?? '',
+    overall_position: entry?.overall_position?.toString() ?? '',
+    total_points: entry?.total_points?.toString().replace('.', ',') ?? '',
+    teams_count: entry?.teams_count?.toString() ?? '',
+    status: entry?.status ?? 'Inscrita',
+    notes: entry?.notes ?? '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const set = (patch: Partial<EntryInput>) => {
+    setWarnings([]);
+    setForm({ ...form, ...patch });
+  };
+
+  const prototypes = sortPrototypesForDisplay(data.prototypes, data.seasons);
+  const seasonName = (p: Prototype) => {
+    const season = data.seasons.find((s) => s.id === p.season_id);
+    return season ? `${season.name} (${season.year})` : 'sem temporada';
+  };
+  const chosenCompetition = data.competitions
+    .find((c) => c.id === form.competition_id);
+  const chosenPrototype = data.prototypes
+    .find((p) => p.id === form.prototype_id);
+  const chosenSeasonYear = chosenPrototype
+    ? data.seasons.find((s) => s.id === chosenPrototype.season_id)?.year
+    : undefined;
+  const yearMismatch = chosenSeasonYear !== undefined
+    && competitionYear(chosenCompetition) !== null
+    && chosenSeasonYear !== competitionYear(chosenCompetition);
+
+  const save = async () => {
+    const error = validateEntryInput(data, form, entry?.id);
+    if (error) { toast(error, 'erro'); return; }
+    // Avisos de coerência (lib/prototypes.ts) não travam: a tela cobra
+    // conferência e salva na confirmação. O ano divergente já tem
+    // aviso próprio acima, fora desta lista.
+    const coherence = validateEntryCoherence(
+      entryPayload(form) as Partial<CompetitionEntry>,
+      {
+        competitionYear: competitionYear(chosenCompetition),
+        seasonYear: chosenSeasonYear ?? null,
+      },
+    );
+    const pending = coherence.warnings
+      .filter((w) => !w.startsWith('Ano da competição'));
+    if (pending.length && warnings.length === 0) {
+      setWarnings(pending);
+      return;
+    }
+    setSaving(true);
+    const ok = entry
+      ? await updateRecord(ENTRIES, entry.id, entryPayload(form) as never)
+      : (await addRecordReturning(ENTRIES, entryPayload(form))) !== null;
+    setSaving(false);
+    if (ok) {
+      toast(entry ? 'Participação atualizada.' : 'Participação registrada.');
+      onDone();
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+      <h3 className="font-title text-lg leading-tight">
+        {entry ? 'Editar participação' : 'Nova participação'}
+      </h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!fixedCompetitionId && (
+          <Field label="Competição *">
+            <select
+              className={inputCls} value={form.competition_id}
+              onChange={(e) => set({ competition_id: e.target.value })}
+            >
+              <option value="">Selecione</option>
+              {[...data.competitions]
+                .sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({fmtDate(c.starts_at ?? c.ends_at)})
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
+        {!fixedPrototypeId && (
+          <Field label="Protótipo *">
+            <select
+              className={inputCls} value={form.prototype_id}
+              onChange={(e) => set({ prototype_id: e.target.value })}
+            >
+              <option value="">Selecione</option>
+              {prototypes.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {seasonName(p)}
+                  {suggested?.id === p.id ? ' · sugerido' : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <Field label="Status *">
+          <select
+            className={inputCls} value={form.status}
+            onChange={(e) => set({ status: e.target.value })}
+          >
+            {ENTRY_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Número do carro na etapa">
+          <input
+            className={inputCls} value={form.car_number}
+            onChange={(e) => set({ car_number: e.target.value })}
+            placeholder="Ex.: 42"
+          />
+        </Field>
+        <Field label="Categoria">
+          <input
+            className={inputCls} value={form.category}
+            onChange={(e) => set({ category: e.target.value })}
+            placeholder="Classe ou categoria da etapa"
+          />
+        </Field>
+        <Field label="Colocação geral">
+          <input
+            className={inputCls} type="number" min={1} inputMode="numeric"
+            value={form.overall_position}
+            onChange={(e) => set({ overall_position: e.target.value })}
+            placeholder="Só com status Competiu"
+          />
+        </Field>
+        <Field label="Total de equipes">
+          <input
+            className={inputCls} type="number" min={1} inputMode="numeric"
+            value={form.teams_count}
+            onChange={(e) => set({ teams_count: e.target.value })}
+            placeholder="Para ler a colocação no contexto"
+          />
+        </Field>
+        <Field label="Pontuação total oficial">
+          <input
+            className={inputCls} inputMode="decimal"
+            value={form.total_points}
+            onChange={(e) => set({ total_points: e.target.value })}
+            placeholder="Como a organização publicou"
+          />
+        </Field>
+      </div>
+      {suggested && !entry && form.prototype_id === suggested.id && (
+        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Sugerido: carro da temporada do ano desta competição. Confira
+          antes de salvar; carro reaproveitado de outra temporada também
+          pode ser escolhido.
+        </p>
+      )}
+      {yearMismatch && (
+        <p className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+          A temporada do carro ({chosenSeasonYear}) é diferente do ano da
+          competição ({competitionYear(chosenCompetition)}). Se foi carro
+          reaproveitado, siga; se foi engano de seleção, troque o carro.
+        </p>
+      )}
+      <Field label="Observações">
+        <textarea
+          rows={2} className={inputCls} value={form.notes}
+          onChange={(e) => set({ notes: e.target.value })}
+        />
+      </Field>
+      {warnings.length > 0 && (
+        <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+          {warnings.map((warning) => <p key={warning}>{warning}</p>)}
+          <p className="font-semibold">
+            Se está certo assim, toque em Salvar mesmo assim.
+          </p>
+        </div>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={btnGhost} onClick={onCancel}>
+          Cancelar
+        </button>
+        <button
+          type="button" className={btnPrimary} disabled={saving}
+          onClick={save}
+        >
+          {saving
+            ? 'Salvando'
+            : warnings.length ? 'Salvar mesmo assim' : 'Salvar participação'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Resultados por prova e premiações de uma participação.
+// ---------------------------------------------------------------------------
+
+function ResultEditor({
+  entryId, result, onDone, onCancel,
+}: {
+  entryId: string;
+  result?: CompetitionResult;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const { addRecordReturning, updateRecord, toast } = useHub();
+  const [form, setForm] = useState({
+    event_name: result?.event_name ?? '',
+    event_kind: result?.event_kind ?? 'Dinâmica',
+    position: result?.position?.toString() ?? '',
+    points: result?.points?.toString().replace('.', ',') ?? '',
+    measure: result?.measure ?? '',
+    status: result?.status ?? 'Pontuou',
+    notes: result?.notes ?? '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const set = (patch: Partial<typeof form>) => {
+    setWarnings([]);
+    setForm({ ...form, ...patch });
+  };
+
+  const save = async () => {
+    if (!form.event_name.trim()) {
+      toast('Informe o nome da prova.', 'erro');
+      return;
+    }
+    const position = parseOptionalInt(form.position);
+    const points = parseOptionalNumber(form.points);
+    if (position !== null && (Number.isNaN(position) || position < 1)) {
+      toast('Colocação na prova precisa ser um número inteiro a partir de 1.', 'erro');
+      return;
+    }
+    if (points !== null && (Number.isNaN(points) || points < 0)) {
+      toast('Pontos da prova não podem ser negativos.', 'erro');
+      return;
+    }
+    const coherence = validateResultCoherence({
+      event_name: form.event_name, event_kind: form.event_kind,
+      status: form.status, position, points,
+    });
+    if (coherence.errors.length) {
+      toast(coherence.errors[0], 'erro');
+      return;
+    }
+    if (coherence.warnings.length && warnings.length === 0) {
+      setWarnings(coherence.warnings);
+      return;
+    }
+    const payload = {
+      entry_id: entryId,
+      event_name: form.event_name.trim(),
+      event_kind: form.event_kind,
+      position,
+      points,
+      measure: form.measure.trim() || null,
+      status: form.status,
+      notes: form.notes.trim() || null,
+    };
+    setSaving(true);
+    const ok = result
+      ? await updateRecord(RESULTS, result.id, payload as never)
+      : (await addRecordReturning(RESULTS, payload)) !== null;
+    setSaving(false);
+    if (ok) {
+      toast(result ? 'Resultado atualizado.' : 'Resultado registrado.');
+      onDone();
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+      <h4 className="font-title text-base leading-tight">
+        {result ? 'Editar resultado por prova' : 'Novo resultado por prova'}
+      </h4>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Prova *">
+          <input
+            className={inputCls} value={form.event_name}
+            list="provas-sugeridas"
+            onChange={(e) => set({ event_name: e.target.value })}
+            placeholder="Nome como no regulamento da etapa"
+          />
+          <datalist id="provas-sugeridas">
+            {EVENT_SUGGESTIONS.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Tipo *">
+          <select
+            className={inputCls} value={form.event_kind}
+            onChange={(e) => set({ event_kind: e.target.value })}
+          >
+            {RESULT_EVENT_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        </Field>
+        <Field label="Status *">
+          <select
+            className={inputCls} value={form.status}
+            onChange={(e) => set({ status: e.target.value })}
+          >
+            {RESULT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Colocação na prova">
+          <input
+            className={inputCls} type="number" min={1} inputMode="numeric"
+            value={form.position}
+            onChange={(e) => set({ position: e.target.value })}
+          />
+        </Field>
+        <Field label="Pontos da prova">
+          <input
+            className={inputCls} inputMode="decimal" value={form.points}
+            onChange={(e) => set({ points: e.target.value })}
+          />
+        </Field>
+        <Field label="Medida">
+          <input
+            className={inputCls} value={form.measure}
+            onChange={(e) => set({ measure: e.target.value })}
+            placeholder="Tempo, distância ou valor, com unidade"
+          />
+        </Field>
+      </div>
+      <Field label="Observações">
+        <textarea
+          rows={2} className={inputCls} value={form.notes}
+          onChange={(e) => set({ notes: e.target.value })}
+        />
+      </Field>
+      {warnings.length > 0 && (
+        <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+          {warnings.map((warning) => <p key={warning}>{warning}</p>)}
+          <p className="font-semibold">
+            Se está certo assim, toque em Salvar mesmo assim.
+          </p>
+        </div>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={btnGhost} onClick={onCancel}>
+          Cancelar
+        </button>
+        <button
+          type="button" className={btnPrimary} disabled={saving}
+          onClick={save}
+        >
+          {saving
+            ? 'Salvando'
+            : warnings.length ? 'Salvar mesmo assim' : 'Salvar resultado'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AwardEditor({
+  entry, award, onDone, onCancel,
+}: {
+  entry: CompetitionEntry;
+  award?: CompetitionAward;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const { mode, addRecordReturning, updateRecord, toast } = useHub();
+  const [form, setForm] = useState({
+    title: award?.title ?? '',
+    award_type: award?.award_type ?? 'Troféu',
+    category: award?.category ?? '',
+    position: award?.position?.toString() ?? '',
+    received_at: award?.received_at?.slice(0, 10) ?? '',
+    notes: award?.notes ?? '',
+  });
+  const [photo, setPhoto] = useState<OptimizedCoverPhoto | null>(null);
+  const [saving, setSaving] = useState(false);
+  const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
+
+  const save = async () => {
+    if (!form.title.trim()) {
+      toast('Informe o nome do prêmio como foi anunciado.', 'erro');
+      return;
+    }
+    const position = parseOptionalInt(form.position);
+    if (position !== null && (Number.isNaN(position) || position < 1)) {
+      toast('Colocação do prêmio precisa ser um número inteiro a partir de 1.', 'erro');
+      return;
+    }
+    const coherence = validateAwardCoherence({
+      title: form.title, award_type: form.award_type, position,
+      photo_path: photo ? 'nova-foto' : award?.photo_path,
+    });
+    if (coherence.errors.length) {
+      toast(coherence.errors[0], 'erro');
+      return;
+    }
+    setSaving(true);
+    let photoPath: string | null | undefined = award?.photo_path ?? null;
+    let uploadedPath: string | null = null;
+    try {
+      if (photo) {
+        if (mode === 'demo') {
+          // Demo guarda a data URL otimizada no próprio registro.
+          photoPath = photo.dataUrl;
+        } else {
+          uploadedPath = awardPhotoPath(
+            entry.competition_id,
+            `${crypto.randomUUID()}.${photo.mime === 'image/webp' ? 'webp' : 'jpg'}`);
+          await uploadStoredPhoto(
+            COMPETITION_PHOTO_BUCKET, uploadedPath, photo);
+          photoPath = uploadedPath;
+        }
+      }
+      const payload = {
+        entry_id: entry.id,
+        title: form.title.trim(),
+        award_type: form.award_type,
+        category: form.category.trim() || null,
+        position,
+        photo_path: photoPath,
+        received_at: form.received_at
+          ? new Date(`${form.received_at}T12:00:00`).toISOString()
+          : null,
+        notes: form.notes.trim() || null,
+      };
+      const ok = award
+        ? await updateRecord(AWARDS, award.id, payload as never)
+        : (await addRecordReturning(AWARDS, payload)) !== null;
+      if (!ok) {
+        // Registro não gravou: a foto recém-subida não fica órfã.
+        if (uploadedPath) {
+          await removeStoredPhoto(COMPETITION_PHOTO_BUCKET, uploadedPath);
+        }
+        return;
+      }
+      // Foto trocada: a antiga sai do bucket depois do registro salvo.
+      if (uploadedPath && award?.photo_path
+        && !award.photo_path.startsWith('data:')) {
+        await removeStoredPhoto(COMPETITION_PHOTO_BUCKET, award.photo_path);
+      }
+      toast(award ? 'Premiação atualizada.' : 'Premiação registrada.');
+      onDone();
+    } catch (err) {
+      toast(err instanceof Error
+        ? err.message : 'Não foi possível gravar a premiação.', 'erro');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+      <h4 className="font-title text-base leading-tight">
+        {award ? 'Editar premiação' : 'Nova premiação'}
+      </h4>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Nome do prêmio *">
+          <input
+            className={inputCls} value={form.title}
+            onChange={(e) => set({ title: e.target.value })}
+            placeholder="Como foi anunciado"
+          />
+        </Field>
+        <Field label="Tipo *">
+          <select
+            className={inputCls} value={form.award_type}
+            onChange={(e) => set({ award_type: e.target.value })}
+          >
+            {AWARD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </Field>
+        <Field label="Categoria ou prova premiada">
+          <input
+            className={inputCls} value={form.category}
+            onChange={(e) => set({ category: e.target.value })}
+          />
+        </Field>
+        <Field label="Colocação que gerou o prêmio">
+          <input
+            className={inputCls} type="number" min={1} inputMode="numeric"
+            value={form.position}
+            onChange={(e) => set({ position: e.target.value })}
+          />
+        </Field>
+        <Field label="Data do recebimento">
+          <input
+            className={inputCls} type="date" value={form.received_at}
+            onChange={(e) => set({ received_at: e.target.value })}
+          />
+        </Field>
+      </div>
+      {award?.photo_path && !photo && (
+        <div className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+            Foto atual
+          </p>
+          <StoredPhoto
+            bucket={COMPETITION_PHOTO_BUCKET}
+            path={award.photo_path}
+            alt={`Foto da premiação ${award.title}`}
+            className="max-h-48 w-full rounded-lg object-contain"
+          />
+        </div>
+      )}
+      <PhotoPicker
+        label={award?.photo_path
+          ? 'Trocar foto do troféu ou certificado'
+          : 'Foto do troféu ou certificado'}
+        aspect="livre"
+        value={photo}
+        onChange={setPhoto}
+      />
+      <Field label="Observações">
+        <textarea
+          rows={2} className={inputCls} value={form.notes}
+          onChange={(e) => set({ notes: e.target.value })}
+          placeholder="Onde o troféu físico está guardado cabe aqui"
+        />
+      </Field>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={btnGhost} onClick={onCancel}>
+          Cancelar
+        </button>
+        <button
+          type="button" className={btnPrimary} disabled={saving}
+          onClick={save}
+        >
+          {saving ? 'Salvando' : 'Salvar premiação'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Exclusão em dois passos, nomeando o que apaga junto. */
+function DeleteButton({
+  label, confirmLabel, onConfirm,
+}: {
+  label: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<boolean>;
+}) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!armed) {
+    return (
+      <button
+        type="button" className={btnGhost}
+        onClick={() => setArmed(true)}
+      >
+        {label}
+      </button>
+    );
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span className="max-w-64 text-xs leading-snug text-red-700 dark:text-red-300">
+        {confirmLabel}
+      </span>
+      <button
+        type="button" disabled={busy}
+        className="inline-flex min-h-10 items-center rounded-lg bg-red-600 px-3 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
+        onClick={async () => {
+          setBusy(true);
+          try { await onConfirm(); } finally { setBusy(false); }
+        }}
+      >
+        {busy ? 'Excluindo' : 'Confirmar exclusão'}
+      </button>
+      <button
+        type="button" className={btnGhost}
+        onClick={() => setArmed(false)}
+      >
+        Voltar
+      </button>
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Blocos de resultado por prova e premiações de uma participação.
+// ---------------------------------------------------------------------------
+
+function EntryResultsAndAwards({
+  entry, canManage, past,
+}: {
+  entry: CompetitionEntry;
+  canManage: boolean;
+  past: boolean;
+}) {
+  const { data, removeRecord, toast } = useHub();
+  const results = resultsForEntry(data, entry.id);
+  const awards = awardsForEntry(data, entry.id);
+  const [editingResult, setEditingResult] =
+    useState<CompetitionResult | 'new' | null>(null);
+  const [editingAward, setEditingAward] =
+    useState<CompetitionAward | 'new' | null>(null);
+
+  return (
+    <div className="space-y-4">
+      <section aria-label="Resultados por prova" className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-title text-base leading-tight">
+            Resultados por prova
+          </h4>
+          {canManage && editingResult === null && (
+            <button
+              type="button" className={btnGhost}
+              onClick={() => setEditingResult('new')}
+            >
+              Adicionar prova
+            </button>
+          )}
+        </div>
+        {results.length === 0 && editingResult === null ? (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {past
+              ? 'Nenhum resultado por prova cadastrado para esta participação.'
+              : 'Resultados por prova entram depois da etapa, prova a prova.'}
+          </p>
+        ) : (
+          <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
+            {results.map((result) => (
+              <li key={result.id} className="space-y-1 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="min-w-0 break-words font-semibold">
+                    {result.event_name}
+                  </span>
+                  <Pill>{result.event_kind}</Pill>
+                  <Pill tone={result.status === 'Pontuou' ? 'green' : 'neutral'}>
+                    {result.status}
+                  </Pill>
+                  {result.position ? (
+                    <span className="font-semibold">{result.position}º</span>
+                  ) : null}
+                  {pointsLabel(result.points) && (
+                    <span>{pointsLabel(result.points)}</span>
+                  )}
+                  {result.measure && <span>{result.measure}</span>}
+                </div>
+                {result.notes && (
+                  <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                    {result.notes}
+                  </p>
+                )}
+                {canManage && editingResult === null && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button" className={btnGhost}
+                      onClick={() => setEditingResult(result)}
+                    >
+                      Editar prova
+                    </button>
+                    <DeleteButton
+                      label="Excluir prova"
+                      confirmLabel={`Exclui o resultado de ${result.event_name} de forma definitiva.`}
+                      onConfirm={async () => {
+                        const ok = await removeRecord(RESULTS, result.id);
+                        if (ok) toast('Resultado excluído.');
+                        return ok;
+                      }}
+                    />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {editingResult !== null && (
+          <ResultEditor
+            entryId={entry.id}
+            result={editingResult === 'new' ? undefined : editingResult}
+            onDone={() => setEditingResult(null)}
+            onCancel={() => setEditingResult(null)}
+          />
+        )}
+      </section>
+
+      <section aria-label="Premiações" className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-title text-base leading-tight">Premiações</h4>
+          {canManage && editingAward === null && (
+            <button
+              type="button" className={btnGhost}
+              onClick={() => setEditingAward('new')}
+            >
+              Adicionar premiação
+            </button>
+          )}
+        </div>
+        {awards.length === 0 && editingAward === null ? (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Nenhuma premiação cadastrada para esta participação.
+          </p>
+        ) : (
+          <ul className="space-y-2 text-sm">
+            {awards.map((award) => (
+              <li
+                key={award.id}
+                className="flex flex-wrap gap-3 rounded-lg border border-neutral-200 p-2 dark:border-carbon-700"
+              >
+                {award.photo_path && (
+                  <StoredPhoto
+                    bucket={COMPETITION_PHOTO_BUCKET}
+                    path={award.photo_path}
+                    alt={`Foto da premiação ${award.title}`}
+                    className="h-24 w-32 shrink-0 rounded-md object-cover"
+                  />
+                )}
+                <div className="min-w-0 flex-1 basis-48 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="min-w-0 break-words font-semibold">
+                      {award.title}
+                    </span>
+                    <Pill tone="yellow">{award.award_type}</Pill>
+                    {award.position ? (
+                      <span className="font-semibold">{award.position}º</span>
+                    ) : null}
+                  </div>
+                  <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                    {[
+                      award.category,
+                      award.received_at
+                        ? `recebido em ${fmtDate(award.received_at)}`
+                        : null,
+                      award.notes,
+                    ].filter(Boolean).join(' · ') || 'Sem detalhes cadastrados.'}
+                  </p>
+                  {canManage && editingAward === null && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button" className={btnGhost}
+                        onClick={() => setEditingAward(award)}
+                      >
+                        Editar premiação
+                      </button>
+                      <DeleteButton
+                        label="Excluir premiação"
+                        confirmLabel={`Exclui ${award.title} e a foto dela de forma definitiva.`}
+                        onConfirm={async () => {
+                          const ok = await removeRecord(AWARDS, award.id);
+                          if (ok) {
+                            if (award.photo_path
+                              && !award.photo_path.startsWith('data:')) {
+                              await removeStoredPhoto(
+                                COMPETITION_PHOTO_BUCKET, award.photo_path);
+                            }
+                            toast('Premiação excluída.');
+                          }
+                          return ok;
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {editingAward !== null && (
+          <AwardEditor
+            entry={entry}
+            award={editingAward === 'new' ? undefined : editingAward}
+            onDone={() => setEditingAward(null)}
+            onCancel={() => setEditingAward(null)}
+          />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function entryFacts(entry: CompetitionEntry): string[] {
+  return [
+    positionLabel(entry),
+    pointsLabel(entry.total_points),
+    entry.car_number ? `carro nº ${entry.car_number}` : null,
+    entry.category,
+  ].filter((fact): fact is string => Boolean(fact));
+}
+
+/** Resumo compacto para a coluna da tabela de competições. */
+export function CompetitionEntrySummary({
+  competitionId,
+}: {
+  competitionId: string;
+}) {
+  const { data } = useHub();
+  const entries = entriesForCompetition(data, competitionId);
+  if (!entries.length) {
+    return (
+      <span className="text-neutral-600 dark:text-neutral-400">
+        Sem carro ligado
+      </span>
+    );
+  }
+  return (
+    <span className="block space-y-1">
+      {entries.map((entry) => {
+        const prototype = data.prototypes
+          .find((p) => p.id === entry.prototype_id);
+        const awards = awardsForEntry(data, entry.id).length;
+        const facts = [
+          ...entryFacts(entry),
+          awards ? `${awards} ${awards === 1 ? 'prêmio' : 'prêmios'}` : null,
+        ].filter(Boolean);
+        return (
+          <span key={entry.id} className="block min-w-0">
+            <span className="font-semibold">
+              {prototype?.name ?? 'Protótipo não encontrado'}
+            </span>
+            <span className="block break-words text-xs text-neutral-600 dark:text-neutral-400">
+              {entry.status}
+              {facts.length ? ` · ${facts.join(' · ')}` : ''}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Resumo compacto para a coluna da tabela de protótipos. */
+export function PrototypeEntrySummary({
+  prototypeId,
+}: {
+  prototypeId: string;
+}) {
+  const { data } = useHub();
+  const entries = entriesForPrototype(data, prototypeId);
+  if (!entries.length) {
+    return (
+      <span className="text-neutral-600 dark:text-neutral-400">
+        Sem competição ligada
+      </span>
+    );
+  }
+  const best = bestOverallPosition(entries);
+  const awards = entries
+    .reduce((sum, e) => sum + awardsForEntry(data, e.id).length, 0);
+  const facts = [
+    `${entries.length} ${entries.length === 1 ? 'participação' : 'participações'}`,
+    best ? `melhor ${best}º` : null,
+    awards ? `${awards} ${awards === 1 ? 'prêmio' : 'prêmios'}` : null,
+  ].filter(Boolean);
+  return <span className="break-words">{facts.join(' · ')}</span>;
+}
+
+// ---------------------------------------------------------------------------
+// Painel da competição: participações, provas e premiações.
+// ---------------------------------------------------------------------------
+
+export function CompetitionPanelModal({
+  competition, open, onClose,
+}: {
+  competition: Competition | null;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { data, currentUser, removeRecord, toast } = useHub();
+  const canManage = can(currentUser, 'competitions.manage');
+  const [editingEntry, setEditingEntry] =
+    useState<CompetitionEntry | 'new' | null>(null);
+  useEffect(() => { if (!open) setEditingEntry(null); }, [open]);
+  if (!competition) return null;
+  const entries = entriesForCompetition(data, competition.id);
+  const past = competitionTiming(competition) === 'passada';
+
+  return (
+    <Modal open={open} onClose={onClose} title={competition.name} wide>
+      <div className="space-y-4">
+        <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+          {[
+            fmtDate(competition.starts_at ?? competition.ends_at),
+            competition.location,
+            competition.status,
+          ].filter(Boolean).join(' · ')}
+        </p>
+        <EntriesMigrationNotice />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-title text-lg leading-tight">
+            Participação da equipe
+          </h3>
+          {canManage && editingEntry === null && (
+            <button
+              type="button" className={btnPrimary}
+              onClick={() => setEditingEntry('new')}
+            >
+              Ligar protótipo
+            </button>
+          )}
+        </div>
+        {editingEntry !== null && (
+          <EntryEditor
+            entry={editingEntry === 'new' ? undefined : editingEntry}
+            fixedCompetitionId={competition.id}
+            onDone={() => setEditingEntry(null)}
+            onCancel={() => setEditingEntry(null)}
+          />
+        )}
+        {entries.length === 0 && editingEntry === null ? (
+          <CompactEmpty
+            title="Nenhum protótipo ligado a esta competição."
+            hint={canManage
+              ? 'Ligue o carro que foi ou vai para esta etapa, com colocação e pontos quando saírem.'
+              : 'Quem tem competitions.manage liga o carro desta etapa.'}
+          />
+        ) : (
+          entries.map((entry) => {
+            const prototype = data.prototypes
+              .find((p) => p.id === entry.prototype_id);
+            const season = prototype
+              ? data.seasons.find((s) => s.id === prototype.season_id)
+              : undefined;
+            const facts = entryFacts(entry);
+            return (
+              <article
+                key={entry.id}
+                className="space-y-3 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700"
+              >
+                <div className="flex flex-wrap items-start gap-3">
+                  {prototype && <PrototypeCoverThumb prototype={prototype} />}
+                  <div className="min-w-0 flex-1 basis-48">
+                    <h4 className="min-w-0 font-title text-xl leading-tight">
+                      {prototype?.name ?? 'Protótipo não encontrado'}
+                    </h4>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm">
+                      <Pill tone={entry.status === 'Competiu' ? 'green' : 'yellow'}>
+                        {entry.status}
+                      </Pill>
+                      {season && (
+                        <span className="text-neutral-600 dark:text-neutral-400">
+                          {season.name} ({season.year})
+                        </span>
+                      )}
+                    </p>
+                    <p className="mt-1 break-words text-sm font-semibold">
+                      {facts.length
+                        ? facts.join(' · ')
+                        : past
+                          ? 'Colocação e pontos ainda não cadastrados.'
+                          : 'Colocação e pontos entram depois da etapa.'}
+                    </p>
+                    {entry.notes && (
+                      <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        {entry.notes}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {canManage && editingEntry === null && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button" className={btnGhost}
+                      onClick={() => setEditingEntry(entry)}
+                    >
+                      Editar participação
+                    </button>
+                    <DeleteButton
+                      label="Excluir participação"
+                      confirmLabel="Exclui a participação com os resultados por prova e as premiações dela. Não há desfazer."
+                      onConfirm={async () => {
+                        const ok = await removeRecord(ENTRIES, entry.id);
+                        if (ok) toast('Participação excluída.');
+                        return ok;
+                      }}
+                    />
+                  </div>
+                )}
+                <EntryResultsAndAwards
+                  entry={entry} canManage={canManage} past={past}
+                />
+              </article>
+            );
+          })
+        )}
+        {!canManage && (
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Leitura liberada pelo seu cargo. Registrar participação,
+            resultado e premiação é de quem tem competitions.manage
+            (Capitania, Vice-capitania e Gerente).
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Painel do protótipo: capa, histórico resumido e participação pelo
+// lado do carro.
+// ---------------------------------------------------------------------------
+
+export function PrototypePanelModal({
+  prototype, open, onClose,
+}: {
+  prototype: Prototype | null;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const {
+    data, mode, currentUser, updateRecord, removeRecord, toast,
+  } = useHub();
+  const canManagePrototype = can(currentUser, 'prototypes.manage');
+  const canManageCompetition = can(currentUser, 'competitions.manage');
+  const canWriteEntry = canManageCompetition;
+  const [editingEntry, setEditingEntry] =
+    useState<CompetitionEntry | 'new' | null>(null);
+  const [coverPhoto, setCoverPhoto] =
+    useState<OptimizedCoverPhoto | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [changingCover, setChangingCover] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setEditingEntry(null);
+      setCoverPhoto(null);
+      setChangingCover(false);
+    }
+  }, [open]);
+  if (!prototype) return null;
+
+  const season = data.seasons.find((s) => s.id === prototype.season_id);
+  const entries = entriesForPrototype(data, prototype.id);
+  const best = bestOverallPosition(entries);
+  const awardsTotal = entries
+    .reduce((sum, e) => sum + awardsForEntry(data, e.id).length, 0);
+  const competed = entries.filter((e) => e.status === 'Competiu').length;
+  const coverPath = coverPathOf(prototype);
+
+  const saveCover = async () => {
+    if (!coverPhoto) return;
+    setCoverBusy(true);
+    try {
+      let path: string;
+      if (mode === 'demo') {
+        path = coverPhoto.dataUrl;
+      } else {
+        path = prototypeCoverPath(
+          prototype.id, coverPhoto.mime === 'image/webp' ? 'webp' : 'jpg');
+        await uploadStoredPhoto(PROTOTYPE_PHOTO_BUCKET, path, coverPhoto);
+      }
+      const ok = await updateRecord('prototypes', prototype.id, {
+        cover_photo_path: path,
+      } as never);
+      if (ok) {
+        if (mode !== 'demo' && coverPath
+          && !coverPath.startsWith('data:') && coverPath !== path) {
+          await removeStoredPhoto(PROTOTYPE_PHOTO_BUCKET, coverPath);
+        }
+        toast('Foto de capa salva.');
+        setCoverPhoto(null);
+        setChangingCover(false);
+      }
+    } catch (err) {
+      toast(err instanceof Error
+        ? err.message : 'Não foi possível gravar a foto de capa.', 'erro');
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
+  const removeCover = async () => {
+    const ok = await updateRecord('prototypes', prototype.id, {
+      cover_photo_path: null,
+    } as never);
+    if (!ok) return false;
+    if (coverPath && !coverPath.startsWith('data:')) {
+      await removeStoredPhoto(PROTOTYPE_PHOTO_BUCKET, coverPath);
+    }
+    toast('Foto de capa removida.');
+    return true;
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={prototype.name} wide>
+      <div className="space-y-4">
+        <p className="flex flex-wrap items-center gap-1.5 text-sm">
+          <Pill tone="yellow">{prototype.status}</Pill>
+          <span className="text-neutral-600 dark:text-neutral-400">
+            {season
+              ? `${season.name} (${season.year})`
+              : 'Sem temporada cadastrada'}
+            {prototype.started_at
+              ? ` · início em ${fmtDate(prototype.started_at)}`
+              : ''}
+          </span>
+        </p>
+        {prototype.description && (
+          <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {prototype.description}
+          </p>
+        )}
+
+        <section aria-label="Foto de capa" className="space-y-2">
+          {coverPath ? (
+            <StoredPhoto
+              bucket={PROTOTYPE_PHOTO_BUCKET}
+              path={coverPath}
+              alt={`Foto de capa de ${prototype.name}`}
+              className="aspect-video w-full rounded-xl object-cover"
+            />
+          ) : (
+            <div className="grid aspect-video w-full place-items-center rounded-xl border border-dashed border-neutral-300 px-4 text-center dark:border-carbon-700">
+              <p className="max-w-sm break-words text-sm font-semibold text-neutral-600 dark:text-neutral-400">
+                Sem foto de capa cadastrada.
+                {canManagePrototype
+                  ? ' Envie uma foto do carro; o recorte 16:9 e a otimização acontecem aqui no navegador.'
+                  : ''}
+              </p>
+            </div>
+          )}
+          {canManagePrototype && !changingCover && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button" className={btnGhost}
+                onClick={() => setChangingCover(true)}
+              >
+                {coverPath ? 'Trocar foto de capa' : 'Enviar foto de capa'}
+              </button>
+              {coverPath && (
+                <DeleteButton
+                  label="Remover capa"
+                  confirmLabel="Remove a foto de capa deste carro. O arquivo sai do bucket privado."
+                  onConfirm={removeCover}
+                />
+              )}
+            </div>
+          )}
+          {canManagePrototype && changingCover && (
+            <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+              <PhotoPicker
+                label="Foto de capa do carro"
+                aspect="16:9"
+                value={coverPhoto}
+                onChange={setCoverPhoto}
+              />
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button" className={btnGhost}
+                  onClick={() => {
+                    setCoverPhoto(null);
+                    setChangingCover(false);
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button" className={btnPrimary}
+                  disabled={!coverPhoto || coverBusy}
+                  onClick={saveCover}
+                >
+                  {coverBusy ? 'Gravando foto' : 'Salvar foto de capa'}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <EntriesMigrationNotice />
+
+        <section aria-label="Histórico em competições" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-title text-lg leading-tight">
+              Histórico em competições
+            </h3>
+            {canWriteEntry && editingEntry === null && (
+              <button
+                type="button" className={btnPrimary}
+                onClick={() => setEditingEntry('new')}
+              >
+                Ligar competição
+              </button>
+            )}
+          </div>
+          <dl className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700">
+              <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
+                Competições disputadas
+              </dt>
+              <dd className="font-display text-2xl font-bold leading-none">
+                {entries.length ? competed : 'Sem registro'}
+              </dd>
+            </div>
+            <div className="rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700">
+              <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
+                Melhor colocação
+              </dt>
+              <dd className="font-display text-2xl font-bold leading-none">
+                {best ? `${best}º` : 'Sem registro'}
+              </dd>
+            </div>
+            <div className="rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700">
+              <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
+                Premiações
+              </dt>
+              <dd className="font-display text-2xl font-bold leading-none">
+                {awardsTotal ? awardsTotal : 'Sem registro'}
+              </dd>
+            </div>
+          </dl>
+          {editingEntry !== null && (
+            <EntryEditor
+              entry={editingEntry === 'new' ? undefined : editingEntry}
+              fixedPrototypeId={prototype.id}
+              onDone={() => setEditingEntry(null)}
+              onCancel={() => setEditingEntry(null)}
+            />
+          )}
+          {entries.length === 0 && editingEntry === null ? (
+            <CompactEmpty
+              title="Nenhuma competição ligada a este carro."
+              hint={canWriteEntry
+                ? 'Ligue as etapas em que ele correu, com colocação, pontos e número do carro.'
+                : 'Quem tem competitions.manage faz esse vínculo; a capa do carro é de quem tem prototypes.manage.'}
+            />
+          ) : (
+            <ul className="space-y-2">
+              {entries.map((entry) => {
+                const competition = data.competitions
+                  .find((c) => c.id === entry.competition_id);
+                const awards = awardsForEntry(data, entry.id);
+                const results = resultsForEntry(data, entry.id);
+                const facts = entryFacts(entry);
+                return (
+                  <li
+                    key={entry.id}
+                    className="space-y-1 rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="min-w-0 break-words font-semibold">
+                        {competition?.name ?? 'Competição não encontrada'}
+                      </span>
+                      <Pill tone={entry.status === 'Competiu' ? 'green' : 'yellow'}>
+                        {entry.status}
+                      </Pill>
+                      <span className="text-neutral-600 dark:text-neutral-400">
+                        {fmtDate(competition?.starts_at ?? competition?.ends_at)}
+                        {competition?.location ? ` · ${competition.location}` : ''}
+                      </span>
+                    </div>
+                    <p className="break-words font-semibold">
+                      {facts.length
+                        ? facts.join(' · ')
+                        : 'Colocação e pontos ainda não cadastrados.'}
+                    </p>
+                    {awards.length > 0 && (
+                      <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        Premiações: {awards.map((a) => a.title).join(' · ')}
+                      </p>
+                    )}
+                    {results.length > 0 && (
+                      <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        Provas: {results.map((r) =>
+                          `${r.event_name}${r.position ? ` ${r.position}º` : ''}`,
+                        ).join(' · ')}
+                      </p>
+                    )}
+                    {entry.notes && (
+                      <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        {entry.notes}
+                      </p>
+                    )}
+                    {canWriteEntry && editingEntry === null && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button" className={btnGhost}
+                          onClick={() => setEditingEntry(entry)}
+                        >
+                          Editar participação
+                        </button>
+                        <DeleteButton
+                          label="Excluir participação"
+                          confirmLabel="Exclui a participação com os resultados por prova e as premiações dela. Não há desfazer."
+                          onConfirm={async () => {
+                            const ok = await removeRecord(ENTRIES, entry.id);
+                            if (ok) toast('Participação excluída.');
+                            return ok;
+                          }}
+                        />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {!canWriteEntry && (
+            <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Ligar competição e registrar participação é de quem tem
+              competitions.manage (Capitania, Vice-capitania e Gerente).
+              A foto de capa é de quem tem prototypes.manage.
+            </p>
+          )}
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Resultado por prova e foto de premiação são registrados na
+            aba Competições, no painel da etapa. Aqui fica o histórico
+            resumido do carro.
+          </p>
+        </section>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cadastro guiado de histórico antigo: competição passada, carro novo
+// ou existente, participação, colocação e prêmios/provas opcionais em
+// uma tela só, para levantar o legado desde 2017 sem cadastrar duas
+// vezes. Nada é inventado: campo vazio fica vazio.
+// ---------------------------------------------------------------------------
+
+interface GuidedAwardRow {
+  title: string; award_type: string; category: string; position: string;
+}
+interface GuidedResultRow {
+  event_name: string; event_kind: string; position: string;
+  points: string; measure: string; status: string;
+}
+
+export function GuidedHistoryModal({
+  open, onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { data, currentUser, addRecordReturning, toast } = useHub();
+  const canManageCompetition = can(currentUser, 'competitions.manage');
+  const canManagePrototype = can(currentUser, 'prototypes.manage');
+  const [competition, setCompetition] = useState({
+    name: '', location: '', starts_at: '', ends_at: '', notes: '',
+  });
+  const [carMode, setCarMode] = useState<'existente' | 'novo'>('existente');
+  const [existingCarId, setExistingCarId] = useState('');
+  const [newCar, setNewCar] = useState({
+    name: '', season_id: '', status: 'Aposentado', started_at: '',
+  });
+  const [entry, setEntry] = useState({
+    status: 'Competiu', overall_position: '', teams_count: '',
+    total_points: '', car_number: '', category: '', notes: '',
+  });
+  const [awardRows, setAwardRows] = useState<GuidedAwardRow[]>([]);
+  const [resultRows, setResultRows] = useState<GuidedResultRow[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  // Etapas já gravadas numa tentativa anterior: retentar não duplica.
+  const [created, setCreated] = useState<{
+    competitionId?: string;
+    prototypeId?: string;
+    entryId?: string;
+    awardIndexes: number[];
+    resultIndexes: number[];
+  }>({ awardIndexes: [], resultIndexes: [] });
+
+  const prototypes = useMemo(
+    () => sortPrototypesForDisplay(data.prototypes, data.seasons),
+    [data.prototypes, data.seasons],
+  );
+  const seasonName = (p: Prototype) => {
+    const season = data.seasons.find((s) => s.id === p.season_id);
+    return season ? `${season.name} (${season.year})` : 'sem temporada';
+  };
+  const normalize = (text: string) => text.trim().toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  const reset = () => {
+    setCompetition({ name: '', location: '', starts_at: '', ends_at: '', notes: '' });
+    setCarMode('existente');
+    setExistingCarId('');
+    setNewCar({ name: '', season_id: '', status: 'Aposentado', started_at: '' });
+    setEntry({
+      status: 'Competiu', overall_position: '', teams_count: '',
+      total_points: '', car_number: '', category: '', notes: '',
+    });
+    setAwardRows([]);
+    setResultRows([]);
+    setProgress(null);
+    setCreated({ awardIndexes: [], resultIndexes: [] });
+  };
+
+  const save = async () => {
+    if (!canManageCompetition) {
+      toast('Cadastro de histórico é de quem tem competitions.manage.', 'erro');
+      return;
+    }
+    if (!created.competitionId) {
+      if (!competition.name.trim()) {
+        toast('Informe o nome da competição passada.', 'erro');
+        return;
+      }
+      const duplicate = data.competitions.some(
+        (c) => normalize(c.name) === normalize(competition.name));
+      if (duplicate) {
+        toast('Já existe competição com este nome. Abra o painel dela na aba Competições e ligue o carro por lá, sem cadastrar duas vezes.', 'erro');
+        return;
+      }
+    }
+    if (!created.prototypeId) {
+      if (carMode === 'existente' && !existingCarId) {
+        toast('Escolha o carro existente ou troque para carro novo.', 'erro');
+        return;
+      }
+      if (carMode === 'novo') {
+        if (!canManagePrototype) {
+          toast('Criar o carro antigo é de quem tem prototypes.manage. Escolha um carro existente ou peça a quem gerencia protótipos.', 'erro');
+          return;
+        }
+        if (!newCar.name.trim()) {
+          toast('Informe o nome do carro antigo.', 'erro');
+          return;
+        }
+        const duplicateCar = data.prototypes.some(
+          (p) => normalize(p.name) === normalize(newCar.name));
+        if (duplicateCar) {
+          toast('Já existe protótipo com este nome. Troque para carro existente e escolha ele.', 'erro');
+          return;
+        }
+      }
+    }
+    const entryInput: EntryInput = {
+      competition_id: created.competitionId ?? 'nova-competicao',
+      prototype_id: created.prototypeId
+        ?? (carMode === 'existente' ? existingCarId : 'novo-carro'),
+      ...entry,
+    };
+    if (!created.entryId) {
+      const error = validateEntryInput(
+        data,
+        {
+          ...entryInput,
+          competition_id: created.competitionId ?? entryInput.competition_id,
+          prototype_id: entryInput.prototype_id,
+        },
+      );
+      // Duplicidade só é conferível com os dois ids reais; os demais
+      // erros de coerência valem desde já.
+      if (error && !error.startsWith('Este carro já tem')) {
+        toast(error, 'erro');
+        return;
+      }
+    }
+    for (const row of awardRows) {
+      const coherence = validateAwardCoherence({
+        title: row.title, award_type: row.award_type,
+        position: parseOptionalInt(row.position),
+        photo_path: 'depois-no-painel',
+      });
+      if (coherence.errors.length) {
+        toast(coherence.errors[0], 'erro');
+        return;
+      }
+    }
+    for (const row of resultRows) {
+      const coherence = validateResultCoherence({
+        event_name: row.event_name, event_kind: row.event_kind,
+        status: row.status,
+        position: parseOptionalInt(row.position),
+        points: parseOptionalNumber(row.points),
+      });
+      if (coherence.errors.length) {
+        toast(coherence.errors[0], 'erro');
+        return;
+      }
+    }
+
+    setSaving(true);
+    const state = { ...created };
+    try {
+      if (!state.competitionId) {
+        setProgress('Gravando a competição passada');
+        const id = await addRecordReturning('competitions', {
+          name: competition.name.trim(),
+          location: competition.location.trim() || undefined,
+          starts_at: competition.starts_at
+            ? new Date(`${competition.starts_at}T12:00:00`).toISOString()
+            : undefined,
+          ends_at: competition.ends_at
+            ? new Date(`${competition.ends_at}T12:00:00`).toISOString()
+            : undefined,
+          status: 'Encerrada',
+          notes: competition.notes.trim() || undefined,
+        });
+        if (!id) throw new Error('A competição não gravou. Confira o aviso e tente de novo; nada foi duplicado.');
+        state.competitionId = id;
+        setCreated({ ...state });
+      }
+      if (!state.prototypeId) {
+        if (carMode === 'existente') {
+          state.prototypeId = existingCarId;
+        } else {
+          setProgress('Gravando o carro antigo');
+          const id = await addRecordReturning('prototypes', {
+            name: newCar.name.trim(),
+            season_id: newCar.season_id || undefined,
+            status: newCar.status,
+            started_at: newCar.started_at
+              ? new Date(`${newCar.started_at}T12:00:00`).toISOString()
+              : undefined,
+          });
+          if (!id) throw new Error('O carro não gravou. A competição já está salva; tente de novo que ela não duplica.');
+          state.prototypeId = id;
+        }
+        setCreated({ ...state });
+      }
+      if (!state.entryId) {
+        const duplicate = competitionEntries(data).some((e) =>
+          e.competition_id === state.competitionId
+          && e.prototype_id === state.prototypeId);
+        if (duplicate) {
+          throw new Error('Este carro já tem participação nesta competição. Confira no painel da etapa.');
+        }
+        setProgress('Gravando a participação e a colocação');
+        const id = await addRecordReturning(ENTRIES, entryPayload({
+          competition_id: state.competitionId,
+          prototype_id: state.prototypeId,
+          ...entry,
+        }));
+        if (!id) throw new Error('A participação não gravou. Competição e carro já estão salvos; tente de novo sem duplicar.');
+        state.entryId = id;
+        setCreated({ ...state });
+      }
+      for (const [index, row] of awardRows.entries()) {
+        if (state.awardIndexes.includes(index)) continue;
+        setProgress(`Gravando premiação ${index + 1} de ${awardRows.length}`);
+        const id = await addRecordReturning(AWARDS, {
+          entry_id: state.entryId,
+          title: row.title.trim(),
+          award_type: row.award_type,
+          category: row.category.trim() || null,
+          position: parseOptionalInt(row.position),
+        });
+        if (!id) throw new Error(`A premiação "${row.title}" não gravou. O restante já está salvo; tente de novo.`);
+        state.awardIndexes = [...state.awardIndexes, index];
+        setCreated({ ...state });
+      }
+      for (const [index, row] of resultRows.entries()) {
+        if (state.resultIndexes.includes(index)) continue;
+        setProgress(`Gravando prova ${index + 1} de ${resultRows.length}`);
+        const id = await addRecordReturning(RESULTS, {
+          entry_id: state.entryId,
+          event_name: row.event_name.trim(),
+          event_kind: row.event_kind,
+          position: parseOptionalInt(row.position),
+          points: parseOptionalNumber(row.points),
+          measure: row.measure.trim() || null,
+          status: row.status,
+        });
+        if (!id) throw new Error(`A prova "${row.event_name}" não gravou. O restante já está salvo; tente de novo.`);
+        state.resultIndexes = [...state.resultIndexes, index];
+        setCreated({ ...state });
+      }
+      toast('Histórico cadastrado: competição, carro, participação e itens opcionais gravados.');
+      reset();
+      onClose();
+    } catch (err) {
+      setProgress(null);
+      toast(err instanceof Error
+        ? err.message : 'Não foi possível concluir o cadastro.', 'erro');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sectionTitle = (text: string): ReactNode => (
+    <h3 className="font-title text-lg leading-tight">{text}</h3>
+  );
+
+  return (
+    <Modal open={open} onClose={onClose} title="Cadastrar histórico antigo" wide>
+      <div className="space-y-5">
+        <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Uma tela para levantar uma etapa antiga: competição passada,
+          carro, participação e colocação, com premiações e provas
+          opcionais. Preencha só o que a equipe sabe; campo vazio fica
+          vazio, nada é inventado. Foto de capa e de troféu entram
+          depois, nos painéis do carro e da competição.
+        </p>
+        <EntriesMigrationNotice />
+        {!canManageCompetition && (
+          <p className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+            Seu cargo não tem competitions.manage, então este cadastro
+            fica só para leitura do roteiro. Capitania, Vice-capitania
+            e Gerente registram o histórico.
+          </p>
+        )}
+
+        <section className="space-y-3" aria-label="Competição passada">
+          {sectionTitle('1. Competição passada')}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Nome *">
+              <input
+                className={inputCls} value={competition.name}
+                disabled={Boolean(created.competitionId)}
+                onChange={(e) => setCompetition({ ...competition, name: e.target.value })}
+                placeholder="Nome oficial da etapa"
+              />
+            </Field>
+            <Field label="Local">
+              <input
+                className={inputCls} value={competition.location}
+                disabled={Boolean(created.competitionId)}
+                onChange={(e) => setCompetition({ ...competition, location: e.target.value })}
+              />
+            </Field>
+            <Field label="Início">
+              <input
+                className={inputCls} type="date" value={competition.starts_at}
+                disabled={Boolean(created.competitionId)}
+                onChange={(e) => setCompetition({ ...competition, starts_at: e.target.value })}
+              />
+            </Field>
+            <Field label="Fim">
+              <input
+                className={inputCls} type="date" value={competition.ends_at}
+                disabled={Boolean(created.competitionId)}
+                onChange={(e) => setCompetition({ ...competition, ends_at: e.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label="Observações da competição">
+            <textarea
+              rows={2} className={inputCls} value={competition.notes}
+              disabled={Boolean(created.competitionId)}
+              onChange={(e) => setCompetition({ ...competition, notes: e.target.value })}
+            />
+          </Field>
+          {created.competitionId && (
+            <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+              Competição já gravada nesta tentativa.
+            </p>
+          )}
+        </section>
+
+        <section className="space-y-3" aria-label="Carro da etapa">
+          {sectionTitle('2. Carro que correu')}
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Carro existente ou novo">
+            <button
+              type="button"
+              aria-pressed={carMode === 'existente'}
+              className={carMode === 'existente' ? btnPrimary : btnGhost}
+              onClick={() => setCarMode('existente')}
+            >
+              Carro já cadastrado
+            </button>
+            <button
+              type="button"
+              aria-pressed={carMode === 'novo'}
+              className={carMode === 'novo' ? btnPrimary : btnGhost}
+              onClick={() => setCarMode('novo')}
+            >
+              Carro antigo novo no cadastro
+            </button>
+          </div>
+          {carMode === 'existente' ? (
+            <Field label="Protótipo *">
+              <select
+                className={inputCls} value={existingCarId}
+                disabled={Boolean(created.prototypeId)}
+                onChange={(e) => setExistingCarId(e.target.value)}
+              >
+                <option value="">Selecione</option>
+                {prototypes.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {seasonName(p)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Nome do carro *">
+                <input
+                  className={inputCls} value={newCar.name}
+                  disabled={Boolean(created.prototypeId)}
+                  onChange={(e) => setNewCar({ ...newCar, name: e.target.value })}
+                />
+              </Field>
+              <div>
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                  Temporada
+                </span>
+                <SeasonSelect
+                  value={newCar.season_id}
+                  onChange={(seasonId) => setNewCar({ ...newCar, season_id: seasonId })}
+                  emptyLabel="Sem temporada conhecida"
+                />
+              </div>
+              <Field label="Status do carro">
+                <select
+                  className={inputCls} value={newCar.status}
+                  disabled={Boolean(created.prototypeId)}
+                  onChange={(e) => setNewCar({ ...newCar, status: e.target.value })}
+                >
+                  {['Aposentado', 'Em projeto', 'Em construção', 'Em testes', 'Competindo']
+                    .map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </Field>
+              <Field label="Início do carro">
+                <input
+                  className={inputCls} type="date" value={newCar.started_at}
+                  disabled={Boolean(created.prototypeId)}
+                  onChange={(e) => setNewCar({ ...newCar, started_at: e.target.value })}
+                />
+              </Field>
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-3" aria-label="Participação e colocação">
+          {sectionTitle('3. Participação e colocação')}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Status *">
+              <select
+                className={inputCls} value={entry.status}
+                disabled={Boolean(created.entryId)}
+                onChange={(e) => setEntry({ ...entry, status: e.target.value })}
+              >
+                {ENTRY_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
+            <Field label="Colocação geral">
+              <input
+                className={inputCls} type="number" min={1} inputMode="numeric"
+                value={entry.overall_position}
+                disabled={Boolean(created.entryId)}
+                onChange={(e) => setEntry({ ...entry, overall_position: e.target.value })}
+              />
+            </Field>
+            <Field label="Total de equipes">
+              <input
+                className={inputCls} type="number" min={1} inputMode="numeric"
+                value={entry.teams_count}
+                disabled={Boolean(created.entryId)}
+                onChange={(e) => setEntry({ ...entry, teams_count: e.target.value })}
+              />
+            </Field>
+            <Field label="Pontuação total oficial">
+              <input
+                className={inputCls} inputMode="decimal"
+                value={entry.total_points}
+                disabled={Boolean(created.entryId)}
+                onChange={(e) => setEntry({ ...entry, total_points: e.target.value })}
+              />
+            </Field>
+            <Field label="Número do carro na etapa">
+              <input
+                className={inputCls} value={entry.car_number}
+                disabled={Boolean(created.entryId)}
+                onChange={(e) => setEntry({ ...entry, car_number: e.target.value })}
+              />
+            </Field>
+            <Field label="Categoria">
+              <input
+                className={inputCls} value={entry.category}
+                disabled={Boolean(created.entryId)}
+                onChange={(e) => setEntry({ ...entry, category: e.target.value })}
+              />
+            </Field>
+          </div>
+          <Field label="Observações da participação">
+            <textarea
+              rows={2} className={inputCls} value={entry.notes}
+              disabled={Boolean(created.entryId)}
+              onChange={(e) => setEntry({ ...entry, notes: e.target.value })}
+            />
+          </Field>
+        </section>
+
+        <section className="space-y-3" aria-label="Premiações opcionais">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {sectionTitle('4. Premiações (opcional)')}
+            <button
+              type="button" className={btnGhost}
+              onClick={() => setAwardRows([...awardRows, {
+                title: '', award_type: 'Troféu', category: '', position: '',
+              }])}
+            >
+              Adicionar premiação
+            </button>
+          </div>
+          {awardRows.length === 0 && (
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              Sem premiação nesta etapa, ou ainda não levantada: siga sem
+              adicionar. Dá para registrar depois no painel da competição.
+            </p>
+          )}
+          {awardRows.map((row, index) => (
+            <div
+              key={index}
+              className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:grid-cols-2"
+            >
+              <Field label="Nome do prêmio *">
+                <input
+                  className={inputCls} value={row.title}
+                  disabled={created.awardIndexes.includes(index)}
+                  onChange={(e) => setAwardRows(awardRows.map((r, i) =>
+                    i === index ? { ...r, title: e.target.value } : r))}
+                />
+              </Field>
+              <Field label="Tipo">
+                <select
+                  className={inputCls} value={row.award_type}
+                  disabled={created.awardIndexes.includes(index)}
+                  onChange={(e) => setAwardRows(awardRows.map((r, i) =>
+                    i === index ? { ...r, award_type: e.target.value } : r))}
+                >
+                  {AWARD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </Field>
+              <Field label="Categoria ou prova">
+                <input
+                  className={inputCls} value={row.category}
+                  disabled={created.awardIndexes.includes(index)}
+                  onChange={(e) => setAwardRows(awardRows.map((r, i) =>
+                    i === index ? { ...r, category: e.target.value } : r))}
+                />
+              </Field>
+              <Field label="Colocação">
+                <input
+                  className={inputCls} type="number" min={1} inputMode="numeric"
+                  value={row.position}
+                  disabled={created.awardIndexes.includes(index)}
+                  onChange={(e) => setAwardRows(awardRows.map((r, i) =>
+                    i === index ? { ...r, position: e.target.value } : r))}
+                />
+              </Field>
+              {!created.awardIndexes.includes(index) && (
+                <button
+                  type="button" className={btnGhost}
+                  onClick={() => setAwardRows(
+                    awardRows.filter((_, i) => i !== index))}
+                >
+                  Remover linha
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+
+        <section className="space-y-3" aria-label="Provas opcionais">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {sectionTitle('5. Resultados por prova (opcional)')}
+            <button
+              type="button" className={btnGhost}
+              onClick={() => setResultRows([...resultRows, {
+                event_name: '', event_kind: 'Dinâmica', position: '',
+                points: '', measure: '', status: 'Pontuou',
+              }])}
+            >
+              Adicionar prova
+            </button>
+          </div>
+          {resultRows.length === 0 && (
+            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              Sem resultado por prova levantado: siga sem adicionar.
+            </p>
+          )}
+          {resultRows.map((row, index) => (
+            <div
+              key={index}
+              className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:grid-cols-2"
+            >
+              <Field label="Prova *">
+                <input
+                  className={inputCls} value={row.event_name}
+                  list="provas-sugeridas-guiado"
+                  disabled={created.resultIndexes.includes(index)}
+                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
+                    i === index ? { ...r, event_name: e.target.value } : r))}
+                />
+              </Field>
+              <Field label="Tipo">
+                <select
+                  className={inputCls} value={row.event_kind}
+                  disabled={created.resultIndexes.includes(index)}
+                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
+                    i === index ? { ...r, event_kind: e.target.value } : r))}
+                >
+                  {RESULT_EVENT_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+                </select>
+              </Field>
+              <Field label="Status">
+                <select
+                  className={inputCls} value={row.status}
+                  disabled={created.resultIndexes.includes(index)}
+                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
+                    i === index ? { ...r, status: e.target.value } : r))}
+                >
+                  {RESULT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </Field>
+              <Field label="Colocação na prova">
+                <input
+                  className={inputCls} type="number" min={1} inputMode="numeric"
+                  value={row.position}
+                  disabled={created.resultIndexes.includes(index)}
+                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
+                    i === index ? { ...r, position: e.target.value } : r))}
+                />
+              </Field>
+              <Field label="Pontos">
+                <input
+                  className={inputCls} inputMode="decimal" value={row.points}
+                  disabled={created.resultIndexes.includes(index)}
+                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
+                    i === index ? { ...r, points: e.target.value } : r))}
+                />
+              </Field>
+              <Field label="Medida">
+                <input
+                  className={inputCls} value={row.measure}
+                  disabled={created.resultIndexes.includes(index)}
+                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
+                    i === index ? { ...r, measure: e.target.value } : r))}
+                  placeholder="Com unidade"
+                />
+              </Field>
+              {!created.resultIndexes.includes(index) && (
+                <button
+                  type="button" className={btnGhost}
+                  onClick={() => setResultRows(
+                    resultRows.filter((_, i) => i !== index))}
+                >
+                  Remover linha
+                </button>
+              )}
+            </div>
+          ))}
+          <datalist id="provas-sugeridas-guiado">
+            {EVENT_SUGGESTIONS.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </section>
+
+        {progress && (
+          <p className="text-sm font-semibold" role="status">{progress}</p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={btnGhost} onClick={onClose}>
+            Fechar
+          </button>
+          <button
+            type="button" className={btnPrimary}
+            disabled={saving || !canManageCompetition}
+            onClick={save}
+          >
+            {saving ? 'Gravando histórico' : 'Gravar histórico'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

@@ -98,6 +98,11 @@ subsistemas). Mover registro de subsistema confere os dois lados.
   conversa e registro pessoal, não escrita operacional de subsistema.
 - Competições e checklist de competição: Gerente edita para a equipe
   toda na proposta; sem subsistema do registro.
+- Participação competição × protótipo, resultado por prova e
+  premiação (0039/0040, CP1+CP2) e foto de capa do protótipo:
+  registro institucional e estrutura da equipe, escrita por
+  `competitions.manage`/`prototypes.manage` (Capitania, Vice e
+  Gerente), sem subsistema do registro.
 - Protótipos, subsistemas e temporadas: estrutura da equipe, já
   restrita a Capitania/Vice/Gerente por permissão, sem subsistema do
   registro.

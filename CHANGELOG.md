@@ -4,6 +4,28 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (CP1+CP2 banco) - Participação, resultados e premiações
+
+- Migrations 0039 e 0040 (ainda não aplicadas em produção;
+  `SCHEMA_MIGRATION` segue 0038): participação competição × protótipo
+  muitos-para-muitos com número do carro, categoria, colocação geral,
+  pontuação oficial e total de equipes ("5º de 32"); foto de capa do
+  protótipo em bucket privado novo `prototipos` com escrita só no
+  prefixo do próprio carro; resultados por prova e premiações
+  pendurados na participação, foto da premiação no bucket
+  `competicoes` em prefixo reservado. Sem permissão nova: leitura
+  `competitions.view` ou `prototypes.view`, escrita
+  `competitions.manage` e capa `prototypes.manage`, fora da cerca H3
+  como competições e protótipos já eram.
+- Lógica pura em `lib/prototypes.ts` com suíte `test:prototipos`:
+  ordenação dos protótipos (temporada mais recente primeiro, sem
+  temporada por último), leitura de resultado, indicadores de
+  conquista sem zero inventado, sugestões de prova e de protótipo,
+  coerência do cadastro e convenções de caminho do Storage.
+- Baseline anexada até a 0040, `audit:baseline` com zero divergência.
+  Interface das abas é frente separada; nada foi aplicado em produção
+  nem publicado.
+
 ## 2026-12-25 (cargo único) - Um cargo por pessoa e núcleo principal de Gestão
 
 - Cada pessoa tem apenas um cargo. A ficha troca os checkboxes por

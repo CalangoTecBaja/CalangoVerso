@@ -529,7 +529,7 @@ export function SimpleCrud({
             confirmDelete, columns[0]?.key);
           const cascade: Partial<Record<Collection, string>> = {
             documents: ' Versões, associações CAD e o trecho indexado dele no CalangoGPT apagam junto.',
-            competitions: ' O checklist da competição apaga junto; lembretes ligados ficam, desvinculados.',
+            competitions: ' Participações, resultados por prova, premiações e o checklist da competição apagam junto; lembretes ligados ficam, desvinculados.',
             recruitment_processes: ' Os candidatos do processo apagam junto.',
             financial_transactions: ' O vínculo com compra, se houver, sai junto.',
           };

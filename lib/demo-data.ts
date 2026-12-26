@@ -37,6 +37,18 @@ export const DEMO_SUBSYSTEMS = [
   { id: 'sub-gestao', name: 'Gestão', slug: 'gestao', color: '#FFCC00' },
 ];
 
+// Capa [DEMO] gerada: desenho declarado, nunca foto real fingindo ser
+// do carro demo. No uso real a capa é upload otimizado (bucket privado
+// prototipos); no demo, data URL otimizada guardada no registro.
+const DEMO_COVER = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720">'
+  + '<rect width="1280" height="720" fill="#0A0A0A"/>'
+  + '<rect y="520" width="1280" height="200" fill="#FFCC00"/>'
+  + '<text x="64" y="300" font-family="sans-serif" font-size="72" '
+  + 'font-weight="bold" fill="#FFCC00">Protótipo [DEMO]</text>'
+  + '<text x="64" y="380" font-family="sans-serif" font-size="36" '
+  + 'fill="#FFFFFF">Foto de capa fictícia de demonstração</text></svg>');
+
 export function buildDemoData(): HubData {
   return {
     seasons: [
@@ -122,6 +134,7 @@ export function buildDemoData(): HubData {
       {
         id: 'proto-anterior', name: 'Protótipo anterior [DEMO]', season_id: 'season-anterior',
         status: 'Aposentado', description: 'Histórico por temporada [DEMO].',
+        cover_photo_path: DEMO_COVER,
         started_at: iso(-480), created_at: iso(-480),
       },
     ],
@@ -225,6 +238,22 @@ export function buildDemoData(): HubData {
     ],
     competitions: [
       { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data a confirmar [DEMO].', created_at: iso(-10) },
+      { id: 'comp-passada', name: 'Etapa regional passada [DEMO]', location: 'Cidade fictícia [DEMO]', starts_at: iso(-210), ends_at: iso(-207), status: 'Encerrada', notes: 'Histórico fictício para testar participação, colocação e premiação [DEMO].', created_at: iso(-200) },
+    ],
+    // CP1/CP2 [DEMO]: participação futura do 4x4 e participação passada
+    // do carro anterior, com colocação, provas e premiação fictícias e
+    // marcadas. Nenhum número aqui é resultado oficial da equipe.
+    competition_entries: [
+      { id: 'entry-futura', competition_id: 'comp-1', prototype_id: 'proto-4x4', car_number: '00 [DEMO]', status: 'Inscrita', notes: 'Inscrição fictícia [DEMO].', created_at: iso(-9) },
+      { id: 'entry-passada', competition_id: 'comp-passada', prototype_id: 'proto-anterior', car_number: '99 [DEMO]', category: 'Categoria fictícia [DEMO]', overall_position: 7, total_points: 612.5, teams_count: 24, status: 'Competiu', notes: 'Colocação fictícia de demonstração [DEMO].', created_at: iso(-200) },
+    ],
+    competition_results: [
+      { id: 'result-demo-1', entry_id: 'entry-passada', event_name: 'Enduro', event_kind: 'Dinâmica', position: 5, points: 210, measure: 'Voltas fictícias [DEMO]', status: 'Pontuou', notes: 'Resultado fictício [DEMO].', created_at: iso(-200) },
+      { id: 'result-demo-2', entry_id: 'entry-passada', event_name: 'Projeto', event_kind: 'Estática', position: 9, points: 96.5, status: 'Pontuou', notes: 'Resultado fictício [DEMO].', created_at: iso(-200) },
+      { id: 'result-demo-3', entry_id: 'entry-passada', event_name: 'Tração', event_kind: 'Dinâmica', status: 'Não pontuou', notes: 'Sem pontos neste exemplo fictício [DEMO].', created_at: iso(-200) },
+    ],
+    competition_awards: [
+      { id: 'award-demo-1', entry_id: 'entry-passada', title: 'Troféu de participação [DEMO]', award_type: 'Troféu', category: 'Geral [DEMO]', position: 7, received_at: iso(-207), notes: 'Premiação fictícia; troféu guardado na sala da equipe [DEMO].', created_at: iso(-200) },
     ],
     driver_records: [
       { id: 'drv-1', member_id: 'm-piloto', name: 'Piloto Demo', license_category: 'B [DEMO]', license_expires_at: iso(300), medical_clearance_at: iso(-30), training_hours: 12, created_at: iso(-50) },
@@ -280,7 +309,7 @@ export function buildDemoData(): HubData {
     entity_relationships: [
       { id: 'rel-demo-1', source_type: 'tarefa', source_id: 't-5', target_type: 'compra', target_id: 'pr-1', relation_type: 'REQUER', notes: 'Tarefa aguardando o tubo depende desta compra [DEMO].', created_by: 'm-gerente', created_at: iso(-5) },
       { id: 'rel-demo-2', source_type: 'projeto', source_id: 'proj-chassi', target_type: 'item_estoque', target_id: 'inv-4', relation_type: 'UTILIZA', notes: 'Chassi consome o tubo de aço do estoque [DEMO].', created_by: 'm-lider', created_at: iso(-5) },
-      { id: 'rel-demo-3', source_type: 'competicao', source_id: 'comp-1', target_type: 'prototipo', target_id: 'proto-4x4', relation_type: 'ASSOCIADO_A', notes: 'Etapa associada ao protótipo em construção [DEMO].', created_by: 'm-capitania', created_at: iso(-4) },
+      { id: 'rel-demo-3', source_type: 'projeto', source_id: 'proj-gestao', target_type: 'competicao', target_id: 'comp-1', relation_type: 'ASSOCIADO_A', notes: 'Captação associada à próxima etapa [DEMO]. A ligação competição e carro agora é a participação, aresta derivada.', created_by: 'm-capitania', created_at: iso(-4) },
       { id: 'rel-demo-4', source_type: 'tarefa', source_id: 't-1', target_type: 'documento', target_id: 'doc-1', relation_type: 'DOCUMENTADO_POR', notes: 'Gabarito documentado no relatório do chassi [DEMO].', created_by: 'm-lider', created_at: iso(-3) },
     ],
     task_dependencies: [

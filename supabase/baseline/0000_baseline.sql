@@ -1,5 +1,5 @@
--- Calangoverso — baseline de homologação (R2, 2026-12-24; anexos até 0038)
--- Consolidação ORDENADA das migrations 0001-0038 (sem 0022). Equivalente mecânico
+-- Calangoverso — baseline de homologação (R2, 2026-12-24; anexos até 0040)
+-- Consolidação ORDENADA das migrations 0001-0040 (sem 0022). Equivalente mecânico
 -- à soma das migrations (ver scripts/audit-baseline.mjs e
 -- supabase/baseline/INVENTARIO.md).
 -- Uso: rodar UMA vez, inteiro, num projeto Supabase de TESTE vazio.
@@ -15556,3 +15556,422 @@ comment on view public.member_nucleo_pendency is
 
 revoke all on public.member_nucleo_pendency from public, anon;
 grant select on public.member_nucleo_pendency to authenticated;
+
+-- ===== 0039_participacao_competicao_prototipo.sql =====
+-- Calangoverso: 0039, participacao competicao x prototipo e foto de
+-- capa do prototipo (CP1, 2026-12-25). Aditiva e idempotente. Aplicar
+-- depois da 0038, antes do deploy da interface CP1. Nao apaga dado,
+-- nao cria permissao nova e nao muda a matriz: leitura segue
+-- competitions.view/prototypes.view, escrita segue competitions.manage
+-- (participacao) e prototypes.manage (capa). Fora da cerca H3, como
+-- competicoes e prototipos ja eram (docs/CERCA-H3.md): resultado e
+-- registro institucional da equipe, sem subsistema do registro.
+-- SCHEMA_MIGRATION continua 0038 ate Marcelo aplicar em producao.
+--
+-- Desenho (REVISAO-COMPETICOES-PROTOTIPOS.md, aprovada por Marcelo):
+-- * Participacao e muitos-para-muitos: um prototipo corre varias
+--   competicoes e uma competicao pode ter mais de um prototipo no
+--   modelo (a interface sugere um, o do ano da competicao).
+-- * Excluir a competicao apaga a participacao (cascade); excluir
+--   prototipo com participacao e recusado (restrict): historico nao
+--   some em silencio.
+-- * Colocacao, pontos e equipes sao o resultado oficial como a
+--   organizacao publicou, nulos enquanto nao saiu. Nada derivado.
+-- * Capa: coluna cover_photo_path em prototypes (segue a RLS da
+--   tabela: leitura prototypes.view, escrita prototypes.manage) e
+--   bucket privado novo prototipos, leitura prototypes.view, escrita
+--   prototypes.manage so no prefixo do proprio prototipo:
+--   <prototype_id>/capa.<ext>. Limite e mimes de imagem como a 0018
+--   fez em avatars (2 MB; png, jpeg, webp). A otimizacao no navegador
+--   (recorte 16:9, teto em torno de 500 KB) e da interface.
+-- * Bucket competicoes (0005/0018, sem tela ate aqui): escrita passa
+--   a ser so no prefixo reservado de premiacao
+--   premiacoes/<competition_id>/<arquivo>, que a CP2 usa na foto do
+--   trofeu/certificado. Leitura continua competitions.view no bucket
+--   todo e limite/mimes da 0018 nao mudam. Outro uso futuro do bucket
+--   ganha prefixo proprio em migration nova, nao escrita livre
+--   (mesmo desenho da 0018 em documentos).
+-- * Valores de status em texto PT, como prototypes.status e
+--   competitions.status: 'Inscrita', 'Confirmada', 'Competiu',
+--   'Não compareceu' e 'Desclassificada'. A interface usa exatamente
+--   esses textos.
+
+-- ---------------------------------------------------------------------------
+-- 1. Foto de capa do prototipo (coluna; a RLS de prototypes ja decide)
+-- ---------------------------------------------------------------------------
+alter table public.prototypes
+  add column if not exists cover_photo_path text;
+
+comment on column public.prototypes.cover_photo_path is
+  'Caminho da foto de capa no bucket privado prototipos (0039), '
+  'convencao <prototype_id>/capa.<ext>. Nulo = sem capa cadastrada. '
+  'Leitura prototypes.view, escrita prototypes.manage (RLS da tabela).';
+
+-- ---------------------------------------------------------------------------
+-- 2. Participacao competicao x prototipo
+-- ---------------------------------------------------------------------------
+create table if not exists public.competition_entries (
+  id uuid primary key default gen_random_uuid(),
+  competition_id uuid not null
+    references public.competitions (id) on delete cascade,
+  prototype_id uuid not null
+    references public.prototypes (id) on delete restrict,
+  car_number text,
+  category text,
+  overall_position integer
+    check (overall_position is null or overall_position > 0),
+  total_points numeric
+    check (total_points is null or total_points >= 0),
+  teams_count integer
+    check (teams_count is null or teams_count > 0),
+  status text not null default 'Inscrita'
+    check (status in ('Inscrita', 'Confirmada', 'Competiu',
+                      'Não compareceu', 'Desclassificada')),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint competition_entries_pair_unique
+    unique (competition_id, prototype_id),
+  constraint competition_entries_position_within_teams
+    check (overall_position is null or teams_count is null
+           or overall_position <= teams_count)
+);
+
+create index if not exists competition_entries_competition_idx
+  on public.competition_entries (competition_id);
+create index if not exists competition_entries_prototype_idx
+  on public.competition_entries (prototype_id);
+
+comment on table public.competition_entries is
+  'Participacao de um prototipo numa competicao (0039, CP1): numero '
+  'do carro, categoria, colocacao geral, pontuacao oficial e total '
+  'de equipes para ler "5o de 32". Unico por par competicao x '
+  'prototipo. Excluir competicao apaga a participacao; excluir '
+  'prototipo com participacao e recusado. Leitura competitions.view '
+  'ou prototypes.view; escrita competitions.manage. Fora da cerca H3.';
+
+-- updated_at: nao havia funcao generica no projeto (cada guarda fazia
+-- a sua); esta nasce reutilizavel para tabelas novas.
+create or replace function public.touch_updated_at()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+revoke execute on function public.touch_updated_at() from public, anon;
+grant execute on function public.touch_updated_at() to authenticated;
+
+drop trigger if exists competition_entries_touch_updated_at
+  on public.competition_entries;
+create trigger competition_entries_touch_updated_at
+  before update on public.competition_entries
+  for each row execute function public.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- 3. RLS e grants da participacao
+-- ---------------------------------------------------------------------------
+alter table public.competition_entries enable row level security;
+
+drop policy if exists competition_entries_select
+  on public.competition_entries;
+create policy competition_entries_select on public.competition_entries
+  for select to authenticated
+  using (public.has_permission('competitions.view')
+         or public.has_permission('prototypes.view'));
+drop policy if exists competition_entries_insert
+  on public.competition_entries;
+create policy competition_entries_insert on public.competition_entries
+  for insert to authenticated
+  with check (public.has_permission('competitions.manage'));
+drop policy if exists competition_entries_update
+  on public.competition_entries;
+create policy competition_entries_update on public.competition_entries
+  for update to authenticated
+  using (public.has_permission('competitions.manage'))
+  with check (public.has_permission('competitions.manage'));
+drop policy if exists competition_entries_delete
+  on public.competition_entries;
+create policy competition_entries_delete on public.competition_entries
+  for delete to authenticated
+  using (public.has_permission('competitions.manage'));
+
+revoke all on public.competition_entries from anon;
+grant select, insert, update, delete on public.competition_entries
+  to authenticated;
+grant all on public.competition_entries to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 4. Bucket privado prototipos (capa) com prefixo por prototipo
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit,
+                             allowed_mime_types)
+values ('prototipos', 'prototipos', false, 2097152, array[
+  'image/png', 'image/jpeg', 'image/webp'])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "prototipos_select" on storage.objects;
+create policy "prototipos_select" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'prototipos'
+         and public.has_permission('prototypes.view'));
+drop policy if exists "prototipos_insert" on storage.objects;
+create policy "prototipos_insert" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'prototipos'
+              and public.has_permission('prototypes.manage')
+              and name like '%/%'
+              and exists (select 1 from public.prototypes p
+                          where p.id::text
+                            = (storage.foldername(name))[1]));
+drop policy if exists "prototipos_update" on storage.objects;
+create policy "prototipos_update" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'prototipos'
+         and public.has_permission('prototypes.manage')
+         and name like '%/%'
+         and exists (select 1 from public.prototypes p
+                     where p.id::text
+                       = (storage.foldername(name))[1]))
+  with check (bucket_id = 'prototipos'
+              and public.has_permission('prototypes.manage')
+              and name like '%/%'
+              and exists (select 1 from public.prototypes p
+                          where p.id::text
+                            = (storage.foldername(name))[1]));
+drop policy if exists "prototipos_delete" on storage.objects;
+create policy "prototipos_delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'prototipos'
+         and public.has_permission('prototypes.manage')
+         and name like '%/%'
+         and exists (select 1 from public.prototypes p
+                     where p.id::text
+                       = (storage.foldername(name))[1]));
+
+-- ---------------------------------------------------------------------------
+-- 5. Bucket competicoes: prefixo de premiacao reservado (CP2)
+--    premiacoes/<competition_id>/<arquivo>; leitura inalterada.
+-- ---------------------------------------------------------------------------
+drop policy if exists "competicoes_select" on storage.objects;
+create policy "competicoes_select" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'competicoes'
+         and public.has_permission('competitions.view'));
+drop policy if exists "competicoes_insert" on storage.objects;
+create policy "competicoes_insert" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'competicoes'
+              and public.has_permission('competitions.manage')
+              and name like 'premiacoes/%/%'
+              and exists (select 1 from public.competitions c
+                          where c.id::text
+                            = (storage.foldername(name))[2]));
+drop policy if exists "competicoes_update" on storage.objects;
+create policy "competicoes_update" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'competicoes'
+         and public.has_permission('competitions.manage')
+         and name like 'premiacoes/%/%'
+         and exists (select 1 from public.competitions c
+                     where c.id::text
+                       = (storage.foldername(name))[2]))
+  with check (bucket_id = 'competicoes'
+              and public.has_permission('competitions.manage')
+              and name like 'premiacoes/%/%'
+              and exists (select 1 from public.competitions c
+                          where c.id::text
+                            = (storage.foldername(name))[2]));
+drop policy if exists "competicoes_delete" on storage.objects;
+create policy "competicoes_delete" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'competicoes'
+         and public.has_permission('competitions.manage')
+         and name like 'premiacoes/%/%'
+         and exists (select 1 from public.competitions c
+                     where c.id::text
+                       = (storage.foldername(name))[2]));
+
+-- Rollback (apaga participacoes e capas cadastradas; bucket e objetos
+-- do Storage nao caem por SQL de tabela):
+--   drop table public.competition_entries;
+--   alter table public.prototypes drop column cover_photo_path;
+--   e restaurar as policies competicoes_* da 0005 se o prefixo
+--   reservado deixar de valer.
+
+-- ===== 0040_resultados_premiacoes.sql =====
+-- Calangoverso: 0040, resultados por prova e premiacoes da
+-- participacao (CP2, 2026-12-25). Aditiva e idempotente. Aplicar
+-- depois da 0039, antes do deploy da interface CP2. Nao apaga dado,
+-- nao cria permissao nova e nao muda a matriz. Fora da cerca H3,
+-- como competicoes, prototipos e a participacao da 0039
+-- (docs/CERCA-H3.md). SCHEMA_MIGRATION continua 0038 ate Marcelo
+-- aplicar 0039 e 0040 em producao.
+--
+-- Desenho (REVISAO-COMPETICOES-PROTOTIPOS.md, aprovada por Marcelo):
+-- * Resultado por prova e premiacao penduram na participacao
+--   (competition_entries da 0039), nao na competicao nem no
+--   prototipo: cada etapa guarda a propria historia. Excluir a
+--   participacao (ou a competicao, em cascata) apaga os dois.
+-- * RLS espelha a participacao: leitura competitions.view ou
+--   prototypes.view, escrita competitions.manage.
+-- * Foto da premiacao vai no bucket competicoes, prefixo reservado
+--   na 0039: premiacoes/<competition_id>/<arquivo>. photo_path
+--   guarda so o caminho; quem le precisa de competitions.view.
+-- * Valores em texto PT com inicial maiuscula, coerente com o status
+--   da participacao (0039) e com prototypes.status:
+--   event_kind: 'Estática', 'Dinâmica', 'Apresentação', 'Inspeção',
+--   'Geral'. status do resultado: 'Pontuou', 'Não pontuou',
+--   'Não participou', 'Desclassificado'. award_type: 'Troféu',
+--   'Medalha', 'Certificado', 'Menção', 'Prêmio', 'Outro'.
+--   A interface usa exatamente esses textos.
+-- * Nome da prova e livre (regulamento muda); sugestoes de prova
+--   vivem na logica pura (lib/prototypes.ts), nao no banco.
+-- * Medida (tempo, distancia, valor) e texto com unidade declarada,
+--   como veio do resultado oficial. Nada derivado de pontos.
+
+-- ---------------------------------------------------------------------------
+-- 1. Resultado por prova
+-- ---------------------------------------------------------------------------
+create table if not exists public.competition_results (
+  id uuid primary key default gen_random_uuid(),
+  entry_id uuid not null
+    references public.competition_entries (id) on delete cascade,
+  event_name text not null check (btrim(event_name) <> ''),
+  event_kind text not null default 'Geral'
+    check (event_kind in ('Estática', 'Dinâmica', 'Apresentação',
+                          'Inspeção', 'Geral')),
+  position integer check (position is null or position > 0),
+  points numeric check (points is null or points >= 0),
+  measure text,
+  status text not null default 'Pontuou'
+    check (status in ('Pontuou', 'Não pontuou', 'Não participou',
+                      'Desclassificado')),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists competition_results_entry_idx
+  on public.competition_results (entry_id);
+
+comment on table public.competition_results is
+  'Resultado por prova de uma participacao (0040, CP2): prova livre '
+  'com tipo, colocacao, pontos e medida como publicados. Pendura na '
+  'participacao e cai com ela. Leitura competitions.view ou '
+  'prototypes.view; escrita competitions.manage. Fora da cerca H3.';
+
+drop trigger if exists competition_results_touch_updated_at
+  on public.competition_results;
+create trigger competition_results_touch_updated_at
+  before update on public.competition_results
+  for each row execute function public.touch_updated_at();
+
+alter table public.competition_results enable row level security;
+
+drop policy if exists competition_results_select
+  on public.competition_results;
+create policy competition_results_select on public.competition_results
+  for select to authenticated
+  using (public.has_permission('competitions.view')
+         or public.has_permission('prototypes.view'));
+drop policy if exists competition_results_insert
+  on public.competition_results;
+create policy competition_results_insert on public.competition_results
+  for insert to authenticated
+  with check (public.has_permission('competitions.manage'));
+drop policy if exists competition_results_update
+  on public.competition_results;
+create policy competition_results_update on public.competition_results
+  for update to authenticated
+  using (public.has_permission('competitions.manage'))
+  with check (public.has_permission('competitions.manage'));
+drop policy if exists competition_results_delete
+  on public.competition_results;
+create policy competition_results_delete on public.competition_results
+  for delete to authenticated
+  using (public.has_permission('competitions.manage'));
+
+revoke all on public.competition_results from anon;
+grant select, insert, update, delete on public.competition_results
+  to authenticated;
+grant all on public.competition_results to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 2. Premiacao
+-- ---------------------------------------------------------------------------
+create table if not exists public.competition_awards (
+  id uuid primary key default gen_random_uuid(),
+  entry_id uuid not null
+    references public.competition_entries (id) on delete cascade,
+  title text not null check (btrim(title) <> ''),
+  award_type text not null default 'Outro'
+    check (award_type in ('Troféu', 'Medalha', 'Certificado',
+                          'Menção', 'Prêmio', 'Outro')),
+  category text,
+  position integer check (position is null or position > 0),
+  photo_path text,
+  received_at date,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists competition_awards_entry_idx
+  on public.competition_awards (entry_id);
+
+comment on table public.competition_awards is
+  'Premiacao de uma participacao (0040, CP2): titulo como anunciado, '
+  'tipo, categoria ou prova premiada, colocacao que gerou o premio, '
+  'foto no bucket competicoes (prefixo premiacoes/<competition_id>/, '
+  'reservado na 0039) e data de recebimento. Pendura na participacao '
+  'e cai com ela. Leitura competitions.view ou prototypes.view; '
+  'escrita competitions.manage. Fora da cerca H3.';
+
+drop trigger if exists competition_awards_touch_updated_at
+  on public.competition_awards;
+create trigger competition_awards_touch_updated_at
+  before update on public.competition_awards
+  for each row execute function public.touch_updated_at();
+
+alter table public.competition_awards enable row level security;
+
+drop policy if exists competition_awards_select
+  on public.competition_awards;
+create policy competition_awards_select on public.competition_awards
+  for select to authenticated
+  using (public.has_permission('competitions.view')
+         or public.has_permission('prototypes.view'));
+drop policy if exists competition_awards_insert
+  on public.competition_awards;
+create policy competition_awards_insert on public.competition_awards
+  for insert to authenticated
+  with check (public.has_permission('competitions.manage'));
+drop policy if exists competition_awards_update
+  on public.competition_awards;
+create policy competition_awards_update on public.competition_awards
+  for update to authenticated
+  using (public.has_permission('competitions.manage'))
+  with check (public.has_permission('competitions.manage'));
+drop policy if exists competition_awards_delete
+  on public.competition_awards;
+create policy competition_awards_delete on public.competition_awards
+  for delete to authenticated
+  using (public.has_permission('competitions.manage'));
+
+revoke all on public.competition_awards from anon;
+grant select, insert, update, delete on public.competition_awards
+  to authenticated;
+grant all on public.competition_awards to service_role;
+
+-- Rollback (apaga resultados e premiacoes cadastrados; objetos do
+-- Storage nao caem por SQL de tabela):
+--   drop table public.competition_awards;
+--   drop table public.competition_results;

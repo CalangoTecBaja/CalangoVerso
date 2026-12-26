@@ -14,6 +14,12 @@ import {
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
+import { achievementsSummary, sortPrototypes } from '@/lib/prototypes';
+import {
+  competitionAwards, competitionEntries, EntriesMigrationNotice,
+  GuidedHistoryModal, PrototypeCoverThumb, PrototypeEntrySummary,
+  PrototypePanelModal,
+} from './participacoes';
 
 // A aba Projetos (Kanban/detalhe/página do projeto) vive em
 // components/modules/projetos.tsx desde o P1+P2 (2026-12-23).
@@ -35,24 +41,44 @@ function prototypeTone(status: string): 'neutral' | 'yellow' | 'green' | 'red' {
 export function PrototiposModule() {
   const { data, currentUser } = useHub();
   const canManage = can(currentUser, 'prototypes.manage');
+  const canManageCompetition = can(currentUser, 'competitions.manage');
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [panelPrototypeId, setPanelPrototypeId] = useState<string | null>(null);
+  const [guidedOpen, setGuidedOpen] = useState(false);
 
-  const currentSeason = data.seasons.find((s) => s.is_current);
+  // Ordenação declarada (lib/prototypes.ts): temporada mais recente
+  // primeiro, sem temporada por último. O filtro por status entra
+  // sobre a lista já ordenada.
+  const ordered = sortPrototypes(data.prototypes, data.seasons);
+  const currentSeason = data.seasons.find((season) => season.is_current);
   const currentCar = currentSeason
-    ? data.prototypes.find((p) => p.season_id === currentSeason.id)
+    ? ordered.find((proto) => proto.season_id === currentSeason.id)
     : undefined;
   const byStatus = (statuses: readonly string[]) =>
-    data.prototypes.filter((p) => statuses.includes(p.status)).length;
+    data.prototypes.filter((proto) => statuses.includes(proto.status)).length;
   const rows = statusFilter
-    ? data.prototypes.filter((p) => p.status === statusFilter)
-    : data.prototypes;
+    ? ordered.filter((proto) => proto.status === statusFilter)
+    : ordered;
+  const achievements = achievementsSummary(
+    competitionEntries(data), competitionAwards(data));
+  const panelPrototype = data.prototypes
+    .find((proto) => proto.id === panelPrototypeId) ?? null;
 
   return (
     <div>
       <PageHeader
         title="Protótipos" status="completo"
         description="[DEMO] é fictício."
+        actions={canManageCompetition ? (
+          <button
+            type="button" className={btnGhost}
+            onClick={() => setGuidedOpen(true)}
+          >
+            Cadastrar histórico antigo
+          </button>
+        ) : undefined}
       />
+      <EntriesMigrationNotice />
       <IndicatorStrip
         label="Protótipos cadastrados"
         items={[
@@ -66,7 +92,7 @@ export function PrototiposModule() {
             value: byStatus(['Em projeto', 'Em construção']),
             tone: 'yellow',
             onClick: () => setStatusFilter(
-              data.prototypes.some((p) => p.status === 'Em construção') ? 'Em construção' : 'Em projeto',
+              data.prototypes.some((proto) => proto.status === 'Em construção') ? 'Em construção' : 'Em projeto',
             ),
           },
           {
@@ -74,7 +100,7 @@ export function PrototiposModule() {
             value: byStatus(['Em testes', 'Competindo']),
             tone: 'green',
             onClick: () => setStatusFilter(
-              data.prototypes.some((p) => p.status === 'Competindo') ? 'Competindo' : 'Em testes',
+              data.prototypes.some((proto) => proto.status === 'Competindo') ? 'Competindo' : 'Em testes',
             ),
           },
           {
@@ -83,21 +109,28 @@ export function PrototiposModule() {
           },
           {
             label: 'Temporadas com carro',
-            value: new Set(data.prototypes.map((p) => p.season_id).filter(Boolean)).size,
+            value: new Set(data.prototypes.map((proto) => proto.season_id).filter(Boolean)).size,
             hint: currentSeason
               ? `atual: ${currentSeason.name} (${currentSeason.year})${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
               : 'nenhuma temporada marcada como atual',
           },
           {
-            label: 'Projetos ligados',
-            value: data.projects.filter((p) => p.prototype_id).length,
-            href: '/projetos',
+            label: 'Melhor colocação',
+            value: achievements.bestPosition
+              ? `${achievements.bestPosition}º`
+              : 'Sem registro',
+            hint: achievements.awardsCount
+              ? `${achievements.awardsCount} ${achievements.awardsCount === 1 ? 'premiação cadastrada' : 'premiações cadastradas'}`
+              : 'nenhuma premiação cadastrada',
+            tone: achievements.bestPosition ? 'green' : 'neutral',
           },
         ]}
       />
       <SectionBlock
         title="Carros cadastrados"
-        subtitle={statusFilter ? `${rows.length} de ${data.prototypes.length}` : undefined}
+        subtitle={statusFilter
+          ? `${rows.length} de ${data.prototypes.length} · temporada mais recente primeiro, sem temporada por último`
+          : 'Temporada mais recente primeiro, sem temporada por último'}
         action={statusFilter ? (
           <button type="button" className={btnGhost} onClick={() => setStatusFilter(null)}>
             Limpar filtro
@@ -113,10 +146,22 @@ export function PrototiposModule() {
           emptyTitle={statusFilter ? `Nenhum protótipo em “${statusFilter}”` : 'Nenhum protótipo cadastrado'}
           columns={[
             {
+              key: 'cover_photo_path', label: 'Capa',
+              render: (r) => {
+                const proto = data.prototypes.find((x) => x.id === r.id);
+                return proto ? <PrototypeCoverThumb prototype={proto} /> : null;
+              },
+            },
+            {
               key: 'name', label: 'Protótipo',
               render: (r) => (
                 <span className="block min-w-0">
                   <span className="font-semibold">{String(r.name)}</span>
+                  {currentSeason && r.season_id === currentSeason.id && (
+                    <span className="ml-1.5 align-middle">
+                      <Pill tone="yellow">temporada atual</Pill>
+                    </span>
+                  )}
                   {typeof r.description === 'string' && r.description && (
                     <span className="block break-words text-xs text-neutral-600 dark:text-neutral-400">{r.description}</span>
                   )}
@@ -127,17 +172,32 @@ export function PrototiposModule() {
             {
               key: 'season_id', label: 'Temporada',
               render: (r) => {
-                const season = data.seasons.find((s) => s.id === r.season_id);
+                const season = data.seasons.find((x) => x.id === r.season_id);
                 return season ? `${season.name} (${season.year})` : 'não informada';
               },
             },
             {
+              key: 'competicoes', label: 'Competições e prêmios',
+              render: (r) => <PrototypeEntrySummary prototypeId={r.id} />,
+            },
+            {
               key: 'id', label: 'Projetos ligados',
-              render: (r) => String(data.projects.filter((p) => p.prototype_id === r.id).length),
+              render: (r) => String(data.projects.filter((proj) => proj.prototype_id === r.id).length),
             },
             { key: 'started_at', label: 'Início', render: (r) => dateCell(r.started_at) },
           ]}
-          extraActions={(r) => <ViewInMapLink type="prototipo" id={r.id} compact />}
+          extraActions={(r) => (
+            <>
+              <button
+                type="button"
+                className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+                onClick={() => setPanelPrototypeId(r.id)}
+              >
+                Capa e histórico
+              </button>
+              <ViewInMapLink type="prototipo" id={r.id} compact />
+            </>
+          )}
           fields={[
             { key: 'name', label: 'Nome', required: true },
             { key: 'status', label: 'Status', type: 'select', required: true, options: PROTOTYPE_STATUSES.map((v) => ({ value: v, label: v })) },
@@ -147,6 +207,15 @@ export function PrototiposModule() {
           ]}
         />
       </SectionBlock>
+      <PrototypePanelModal
+        prototype={panelPrototype}
+        open={panelPrototype !== null}
+        onClose={() => setPanelPrototypeId(null)}
+      />
+      <GuidedHistoryModal
+        open={guidedOpen}
+        onClose={() => setGuidedOpen(false)}
+      />
     </div>
   );
 }

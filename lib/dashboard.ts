@@ -903,7 +903,15 @@ export function nextMilestone(input: DashboardInput): NextMilestone | null {
       .filter(Boolean).join(' · ');
   } else {
     const competition = data.competitions.find((c) => c.id === candidate.id);
-    detail = [competition?.location, competition?.status].filter(Boolean).join(' · ');
+    const entry = (data.competition_entries ?? [])
+      .find((e) => e.competition_id === candidate.id);
+    const car = entry
+      ? data.prototypes.find((proto) => proto.id === entry.prototype_id)
+      : undefined;
+    detail = [
+      competition?.location, competition?.status,
+      car ? `carro: ${car.name}` : null,
+    ].filter(Boolean).join(' · ');
   }
   return {
     kind: candidate.kind,
@@ -1270,7 +1278,17 @@ export function agenda(input: DashboardInput): Agenda {
         id: `competicao-${competition.id}`,
         kind: 'competicao',
         title: competition.name,
-        detail: [competition.location, competition.status].filter(Boolean).join(' · '),
+        detail: [
+          competition.location, competition.status,
+          (() => {
+            const entry = (data.competition_entries ?? [])
+              .find((e) => e.competition_id === competition.id);
+            const car = entry
+              ? data.prototypes.find((proto) => proto.id === entry.prototype_id)
+              : undefined;
+            return car ? `carro: ${car.name}` : null;
+          })(),
+        ].filter(Boolean).join(' · '),
         at: competition.starts_at as string,
         href: '/competicoes',
         overdue: false,

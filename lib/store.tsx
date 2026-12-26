@@ -90,6 +90,10 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   financial_transactions: 'financial_transactions',
   sponsors: 'sponsors',
   competitions: 'competitions',
+  // CP1/CP2 (0039/0040): participação, resultado por prova e premiação.
+  competition_entries: 'competition_entries',
+  competition_results: 'competition_results',
+  competition_awards: 'competition_awards',
   driver_records: 'driver_records',
   recruitment_processes: 'recruitment_processes',
   candidates: 'candidates',
@@ -155,7 +159,8 @@ const EMPTY: HubData = {
   task_comments: [], task_checklist_items: [], task_links: [], task_history: [],
   announcements: [], events: [], inventory_items: [], inventory_transactions: [],
   tools: [], purchase_requests: [], financial_transactions: [], sponsors: [],
-  competitions: [], driver_records: [], recruitment_processes: [], candidates: [],
+  competitions: [], competition_entries: [],
+  competition_results: [], competition_awards: [], driver_records: [], recruitment_processes: [], candidates: [],
   knowledge_articles: [], documents: [], validation_records: [],
   nonconformities: [], notifications: [], ideas: [], idea_votes: [], reminders: [],
   entity_relationships: [], task_dependencies: [], graph_views: [],
@@ -183,7 +188,9 @@ const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 
 // v10: cargo único e núcleo principal de Gestão (2026-12-25); demo
 // antigo descartado para ninguém ficar com cargos acumulados no seed.
-const DEMO_KEY = 'calangoverso-demo-v10';
+// v11: participações, resultados e premiações [DEMO] (CP1/CP2,
+// 2026-12-25); demo antigo descartado para o seed novo entrar.
+const DEMO_KEY = 'calangoverso-demo-v11';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -214,6 +221,39 @@ const EMPTY_ROLE_CHANGE_REQUESTS: RoleChangeRequestsState = {
 
 export const ROLE_CHANGE_REQUESTS_MISSING_NOTICE =
   'Solicitações de cargo ainda não ativas neste ambiente: falta aplicar a migration 0037_solicitacoes_cargo.sql. Nada foi fingido.';
+
+export const MISSING_0039_MESSAGE =
+  'Participações e foto de capa indisponíveis neste ambiente: falta aplicar a migration 0039 (participação competição e protótipo) no Supabase. Nada foi gravado.';
+
+export const MISSING_0040_MESSAGE =
+  'Resultados por prova e premiações indisponíveis neste ambiente: falta aplicar a migration 0040 no Supabase. Nada foi gravado.';
+
+/** Tabela/coluna das CP1/CP2 ausente neste ambiente (0039/0040 ainda
+ *  não aplicadas): a escrita degrada declarando a falta, nunca finge
+ *  sucesso nem grava sem o vínculo. */
+function missingCompetitionMigrationMessage(
+  collection: Collection,
+  error: { code?: string; message?: string },
+  patch?: Record<string, unknown> | null,
+): string | null {
+  const message = error.message ?? '';
+  const missingTable = error.code === '42P01' || error.code === 'PGRST205'
+    || /relation .* does not exist|Could not find the table/i.test(message);
+  const missingColumn = error.code === '42703' || error.code === 'PGRST204'
+    || /column .* does not exist|Could not find the .* column/i.test(message);
+  if (collection === 'competition_entries' && missingTable) {
+    return MISSING_0039_MESSAGE;
+  }
+  if ((collection === 'competition_results'
+    || collection === 'competition_awards') && missingTable) {
+    return MISSING_0040_MESSAGE;
+  }
+  if (collection === 'prototypes' && missingColumn
+    && patch && 'cover_photo_path' in patch) {
+    return MISSING_0039_MESSAGE;
+  }
+  return null;
+}
 
 export const MISSING_0038_MESSAGE =
   'Alteração indisponível: falta aplicar a migration 0038 (cargo único e núcleo principal de Gestão) no Supabase. Nada foi gravado.';
@@ -543,6 +583,9 @@ function normalizeData(input: HubData): HubData {
     ai_knowledge_chunks: input.ai_knowledge_chunks ?? [],
     ai_drafts: input.ai_drafts ?? [],
     ai_settings: input.ai_settings ?? [],
+    competition_entries: input.competition_entries ?? [],
+    competition_results: input.competition_results ?? [],
+    competition_awards: input.competition_awards ?? [],
     // Completude: no Supabase vem da view; sem linhas (demo ou migration
     // ainda não aplicada) é derivada localmente das coleções presentes.
     member_completeness: (input.member_completeness?.length
@@ -1432,6 +1475,29 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return null;
   }, [actorMember]);
 
+  // Participações, resultados e premiações (0039/0040): escrita é
+  // competitions.manage na RLS, dos dois lados da tela; capa do carro
+  // é prototypes.manage. Espelho no cliente e no demo, para a recusa
+  // chegar em português antes da escrita. Leitura segue as view.
+  const guardCompetitionWrite = useCallback((
+    collection: Collection,
+    record: Record<string, unknown> | null,
+  ): string | null => {
+    const actor = actorMember();
+    if (collection === 'competition_entries'
+      || collection === 'competition_results'
+      || collection === 'competition_awards') {
+      return can(actor, 'competitions.manage') ? null
+        : 'Sem competitions.manage para registrar participação, resultado ou premiação. Capitania, Vice-capitania e Gerente registram.';
+    }
+    if (collection === 'prototypes' && record
+      && 'cover_photo_path' in record) {
+      return can(actor, 'prototypes.manage') ? null
+        : 'Sem prototypes.manage para trocar a foto de capa do carro.';
+    }
+    return null;
+  }, [actorMember]);
+
   // ---- CRUD genérico -------------------------------------------------------
   // Efeitos automáticos de membros: histórico institucional (ingresso) e
   // auditoria de escrita sensível (categoria/ação, nunca o valor). No
@@ -1517,6 +1583,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (sensitiveError) { toast(sensitiveError, 'erro'); return null; }
     const aiError = guardAiWrite(collection, 'add', input, null);
     if (aiError) { toast(aiError, 'erro'); return null; }
+    const competitionError = guardCompetitionWrite(collection, input);
+    if (competitionError) { toast(competitionError, 'erro'); return null; }
     const scopeError = guardScopeFence(collection, 'criar', input, null);
     if (scopeError) { toast(scopeError, 'erro'); return null; }
     if (collection === 'member_data_requests') {
@@ -1575,7 +1643,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
         if (!error) toast(MISSING_0032_MESSAGE, 'erro');
       }
       if (error) {
-        toast(scopeFenceErrorText(error.message)
+        toast(missingCompetitionMigrationMessage(collection, error, dbRec)
+          ?? scopeFenceErrorText(error.message)
           ?? `Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro');
         return null;
       }
@@ -1608,7 +1677,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     applyData(withDemoHistory(next,
       demoHistoryEvents(collection, 'add', null, rec, userRef.current)));
     return rec.id;
-  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
+  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, guardCompetitionWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
 
 
   const addRecord = useCallback<HubContextValue['addRecord']>(
@@ -1635,6 +1704,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const aiError = guardAiWrite(
       collection, 'update', patch as Record<string, unknown>, existing);
     if (aiError) { toast(aiError, 'erro'); return false; }
+    const competitionError = guardCompetitionWrite(
+      collection, patch as Record<string, unknown>);
+    if (competitionError) { toast(competitionError, 'erro'); return false; }
     const scopeError = guardScopeFence(
       collection, 'editar', patch as Record<string, unknown>, existing);
     if (scopeError) { toast(scopeError, 'erro'); return false; }
@@ -1731,7 +1803,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
         const { data: rows, error } = await supabase
           .from('profiles').update(profilePatch).eq('id', id).select('id');
         if (error) {
-          toast(scopeFenceErrorText(error.message)
+          toast(missingCompetitionMigrationMessage(collection, error, clean)
+            ?? scopeFenceErrorText(error.message)
             ?? `Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro');
           return false;
         }
@@ -1757,7 +1830,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
           if (!error) toast(MISSING_0032_MESSAGE, 'erro');
         }
         if (error) {
-          toast(scopeFenceErrorText(error.message)
+          toast(missingCompetitionMigrationMessage(collection, error, clean)
+            ?? scopeFenceErrorText(error.message)
             ?? `Erro ao salvar: ${friendlyMemberSaveError(error.message)}`, 'erro');
           return false;
         }
@@ -1794,7 +1868,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         demoHistoryEvents(collection, 'update', before, after, userRef.current))
       : next);
     return true;
-  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
+  }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, guardCompetitionWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
 
   const removeRecord = useCallback(async (collection: Collection, id: string) => {
     if (collection === 'members') {
@@ -1814,6 +1888,16 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (sensitiveError) { toast(sensitiveError, 'erro'); return false; }
     const aiError = guardAiWrite(collection, 'remove', null, existingRec);
     if (aiError) { toast(aiError, 'erro'); return false; }
+    const competitionError = guardCompetitionWrite(collection, null);
+    if (competitionError) { toast(competitionError, 'erro'); return false; }
+    // Protótipo com participação não some em silêncio (FK restrict da
+    // 0039): histórico esportivo não é apagado junto com o carro.
+    if (collection === 'prototypes'
+      && dataRef.current.competition_entries
+        .some((e) => e.prototype_id === id)) {
+      toast('Este protótipo tem participação em competição registrada. Exclua as participações antes, ou aposente o carro para preservar o histórico.', 'erro');
+      return false;
+    }
     const scopeError = guardScopeFence(collection, 'excluir', null, existingRec);
     if (scopeError) { toast(scopeError, 'erro'); return false; }
     if (mode === 'demo' && !existingRec) {
@@ -1842,7 +1926,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
         const { data: rows, error } = await supabase
           .from(table).delete().eq('id', id).select('id');
         if (error) {
-          toast(scopeFenceErrorText(error.message)
+          toast(missingCompetitionMigrationMessage(collection, error)
+            ?? scopeFenceErrorText(error.message)
             ?? `Erro ao excluir: ${error.message}`, 'erro');
           return false;
         }
@@ -1890,6 +1975,27 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     if (collection === 'ideas') {
       next = { ...next, idea_votes: next.idea_votes.filter((v) => v.idea_id !== id) };
+    }
+    // CP1/CP2: excluir competição apaga participações dela e, com
+    // elas, resultados e premiações (cascade 0039/0040). Excluir a
+    // participação apaga provas e prêmios dela. Protótipo com
+    // participação é recusado antes (restrict), nunca cascata.
+    if (collection === 'competitions' || collection === 'competition_entries') {
+      const removedEntryIds = new Set(
+        next.competition_entries
+          .filter((e) => collection === 'competition_entries'
+            ? e.id === id
+            : e.competition_id === id)
+          .map((e) => e.id));
+      next = {
+        ...next,
+        competition_entries: next.competition_entries
+          .filter((e) => !removedEntryIds.has(e.id)),
+        competition_results: next.competition_results
+          .filter((r) => !removedEntryIds.has(r.entry_id)),
+        competition_awards: next.competition_awards
+          .filter((a) => !removedEntryIds.has(a.entry_id)),
+      };
     }
     if (collection === 'ai_conversations') {
       // Excluir conversa apaga as mensagens dela (LGPD; FK cascade no banco).
@@ -1945,7 +2051,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     recordScopeWarning(collection, 'excluir', null, removed);
     applyData(next);
     return true;
-  }, [mode, applyData, toast, guardSensitiveWrite, guardAiWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
+  }, [mode, applyData, toast, guardSensitiveWrite, guardAiWrite, guardCompetitionWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
 
   // ---- estoque: movimentação transacional, nunca negativa ------------------
   const inventoryMove = useCallback(async (

@@ -16,6 +16,11 @@ import {
   SimpleCrud, SubsystemChip, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
+import { achievementsSummary } from '@/lib/prototypes';
+import {
+  competitionAwards, competitionEntries, CompetitionEntrySummary,
+  CompetitionPanelModal, EntriesMigrationNotice, GuidedHistoryModal,
+} from './participacoes';
 
 // Membros ("Nossa equipe") vive em membros.tsx + membro-perfil.tsx
 // (redesign 2026-12-23); reexportado aqui para preservar os imports do hub.
@@ -348,16 +353,37 @@ export function SeletivosModule() {
 
 export function CompeticoesModule() {
   const { data, currentUser } = useHub();
+  const canManage = can(currentUser, 'competitions.manage');
+  const [panelCompetitionId, setPanelCompetitionId] =
+    useState<string | null>(null);
+  const [guidedOpen, setGuidedOpen] = useState(false);
   const grouped = groupCompetitions(data.competitions);
   const next = nextCompetition(data.competitions);
   const days = daysUntil(next?.starts_at);
   const ongoing = grouped.upcoming.filter((c) => competitionTiming(c) === 'andamento').length;
+  const achievements = achievementsSummary(
+    competitionEntries(data), competitionAwards(data));
+  const panelCompetition = data.competitions
+    .find((c) => c.id === panelCompetitionId) ?? null;
   const asRows = (list: typeof grouped.upcoming) => list as unknown as Rec[];
   return (
     <div>
       <PageHeader title="Competições" status="parcial"
-        actions={<AskCaliButton contextKind="geral" contextLabel="Competições"
-          question="Quando é a próxima competição cadastrada?" specialty="competicao" />} />
+        actions={(
+          <>
+            {canManage && (
+              <button
+                type="button" className={btnGhost}
+                onClick={() => setGuidedOpen(true)}
+              >
+                Cadastrar histórico antigo
+              </button>
+            )}
+            <AskCaliButton contextKind="geral" contextLabel="Competições"
+              question="Quando é a próxima competição cadastrada?" specialty="competicao" />
+          </>
+        )} />
+      <EntriesMigrationNotice />
       <IndicatorStrip label="Competições em números" items={[
         {
           label: 'Próxima em',
@@ -376,6 +402,24 @@ export function CompeticoesModule() {
           value: grouped.undated.length,
           hint: grouped.undated.length > 0 ? 'Cadastre a data oficial' : undefined,
         },
+        {
+          label: 'Melhor colocação',
+          value: achievements.bestPosition
+            ? `${achievements.bestPosition}º`
+            : 'Sem registro',
+          hint: achievements.disputedCount
+            ? `${achievements.disputedCount} ${achievements.disputedCount === 1 ? 'participação disputada' : 'participações disputadas'}`
+            : 'nenhuma participação disputada cadastrada',
+          tone: achievements.bestPosition ? 'green' : 'neutral',
+        },
+        {
+          label: 'Premiações',
+          value: achievements.awardsCount ?? 'Sem registro',
+          hint: achievements.awardsCount
+            ? 'cadastradas nas participações'
+            : 'nenhuma premiação cadastrada',
+          tone: achievements.awardsCount ? 'yellow' : 'neutral',
+        },
       ]} />
       <SimpleCrud
         collection="competitions"
@@ -391,9 +435,13 @@ export function CompeticoesModule() {
           {
             key: 'passadas',
             title: 'Competições passadas',
+            subtitle: 'Carro, colocação, provas e premiações no painel de cada etapa',
             rows: asRows(grouped.past),
             variant: 'discreto',
             emptyTitle: 'Nenhuma competição passada cadastrada',
+            emptyHint: canManage
+              ? 'Use Cadastrar histórico antigo para levantar etapas passadas com carro e colocação.'
+              : undefined,
           },
           ...(grouped.undated.length > 0 ? [{
             key: 'sem-data',
@@ -404,7 +452,7 @@ export function CompeticoesModule() {
           }] : []),
         ]}
         searchKeys={['name', 'location', 'status']}
-        canManage={can(currentUser, 'competitions.manage')}
+        canManage={canManage}
         newLabel="Nova competição"
         emptyTitle="Nenhuma competição cadastrada"
         columns={[
@@ -433,9 +481,24 @@ export function CompeticoesModule() {
             },
           },
           { key: 'location', label: 'Local' },
+          {
+            key: 'carro', label: 'Carro e resultado',
+            render: (r) => <CompetitionEntrySummary competitionId={r.id} />,
+          },
           { key: 'status', label: 'Status', render: (r) => <Pill tone="yellow">{String(r.status)}</Pill> },
         ]}
-        extraActions={(r) => <ViewInMapLink type="competicao" id={r.id} compact />}
+        extraActions={(r) => (
+          <>
+            <button
+              type="button"
+              className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+              onClick={() => setPanelCompetitionId(r.id)}
+            >
+              Participação e resultado
+            </button>
+            <ViewInMapLink type="competicao" id={r.id} compact />
+          </>
+        )}
         fields={[
           { key: 'name', label: 'Nome', required: true },
           { key: 'location', label: 'Local' },
@@ -445,6 +508,15 @@ export function CompeticoesModule() {
           { key: 'notes', label: 'Observações', type: 'textarea' },
         ]}
         defaults={{ status: 'Planejada' }}
+      />
+      <CompetitionPanelModal
+        competition={panelCompetition}
+        open={panelCompetition !== null}
+        onClose={() => setPanelCompetitionId(null)}
+      />
+      <GuidedHistoryModal
+        open={guidedOpen}
+        onClose={() => setGuidedOpen(false)}
       />
     </div>
   );

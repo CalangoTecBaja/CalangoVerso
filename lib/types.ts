@@ -275,6 +275,9 @@ export interface Season { id: string; name: string; year: number; is_current: bo
 export interface Prototype {
   id: string; name: string; season_id?: string; status: string;
   description?: string; started_at?: string; created_at: string;
+  /** Caminho da capa no bucket privado `prototipos` (0039, CP1):
+   * `<prototype_id>/capa.<ext>`. Nulo/ausente = sem capa cadastrada. */
+  cover_photo_path?: string | null;
 }
 
 export interface Subsystem {
@@ -510,6 +513,47 @@ export interface Sponsor {
 export interface Competition {
   id: string; name: string; location?: string; starts_at?: string; ends_at?: string;
   status: string; notes?: string; created_at: string;
+}
+
+/**
+ * Participação de um protótipo numa competição (0039, CP1): muitos
+ * para muitos, único por par. Colocação, pontos e equipes são o
+ * resultado oficial como publicado, nulos enquanto não saiu.
+ * status: 'Inscrita' | 'Confirmada' | 'Competiu' | 'Não compareceu' |
+ * 'Desclassificada' (valores em lib/prototypes.ts).
+ */
+export interface CompetitionEntry {
+  id: string; competition_id: string; prototype_id: string;
+  car_number?: string | null; category?: string | null;
+  overall_position?: number | null; total_points?: number | null;
+  teams_count?: number | null; status: string;
+  notes?: string | null; created_at: string; updated_at?: string;
+}
+
+/**
+ * Resultado por prova de uma participação (0040, CP2).
+ * event_kind: 'Estática' | 'Dinâmica' | 'Apresentação' | 'Inspeção' |
+ * 'Geral'. status: 'Pontuou' | 'Não pontuou' | 'Não participou' |
+ * 'Desclassificado' (valores em lib/prototypes.ts).
+ */
+export interface CompetitionResult {
+  id: string; entry_id: string; event_name: string; event_kind: string;
+  position?: number | null; points?: number | null;
+  measure?: string | null; status: string;
+  notes?: string | null; created_at: string;
+}
+
+/**
+ * Premiação de uma participação (0040, CP2). photo_path é o caminho no
+ * bucket privado `competicoes`, prefixo `premiacoes/<competition_id>/`.
+ * award_type: 'Troféu' | 'Medalha' | 'Certificado' | 'Menção' |
+ * 'Prêmio' | 'Outro' (valores em lib/prototypes.ts).
+ */
+export interface CompetitionAward {
+  id: string; entry_id: string; title: string; award_type: string;
+  category?: string | null; position?: number | null;
+  photo_path?: string | null; received_at?: string | null;
+  notes?: string | null; created_at: string;
 }
 
 export interface DriverRecord {
@@ -875,6 +919,10 @@ export interface HubData {
   financial_transactions: FinancialTransaction[];
   sponsors: Sponsor[];
   competitions: Competition[];
+  // Participações, resultados por prova e premiações (0039/0040, CP1+CP2)
+  competition_entries: CompetitionEntry[];
+  competition_results: CompetitionResult[];
+  competition_awards: CompetitionAward[];
   driver_records: DriverRecord[];
   recruitment_processes: RecruitmentProcess[];
   candidates: Candidate[];
