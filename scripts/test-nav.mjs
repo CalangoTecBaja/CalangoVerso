@@ -161,7 +161,7 @@ check('C2: tabHeader é a fonte única de título e regra do cabeçalho', () => 
     ['financeiro', 'compras'], ['administracao', 'status'],
     ['administracao', 'configuracoes'], ['competicoes', 'competicoes'],
     ['subsistemas', 'subsistemas'], ['prototipos', 'prototipos'],
-    ['inicio', 'lembretes'], ['ideias', 'ideias'],
+    ['ideias', 'ideias'],
   ]) {
     assert.equal(tabHeader(hub, tab).description, undefined, `${hub}/${tab}`);
   }

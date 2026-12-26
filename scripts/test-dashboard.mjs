@@ -291,8 +291,9 @@ check('competição sem vínculo não inventa progresso; com lembretes, calcula'
   const linked = dash.nextMilestone(inputFor(emptyData({
     competitions: [competition],
     reminders: [
-      { id: 'r1', title: 'Docs', due_at: iso(5), competition_id: 'comp', is_done: true, created_at: iso(-2) },
-      { id: 'r2', title: 'Transporte', due_at: iso(6), competition_id: 'comp', is_done: false, created_at: iso(-2) },
+      { id: 'r1', title: 'Docs', due_at: iso(5), owner_id: 'u1', competition_id: 'comp', is_done: true, created_at: iso(-2) },
+      { id: 'r2', title: 'Transporte', due_at: iso(6), owner_id: 'u1', competition_id: 'comp', is_done: false, created_at: iso(-2) },
+      { id: 'r3', title: 'Alheio', due_at: iso(6), owner_id: 'u2', competition_id: 'comp', is_done: false, created_at: iso(-2) },
     ],
   }), member()));
   assert.deepEqual(linked.progress, {

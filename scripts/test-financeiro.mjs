@@ -293,7 +293,7 @@ check('arrecadação na tela, filtro, exportação e CalangoGPT', () => {
   assert.match(read('lib/cali-base.ts'), /arrecadac/);
 });
 
-check('migration 0053 aditiva, baseline anexada, schema segue 0052', () => {
+check('migration 0053 aditiva, baseline anexada, schema segue 0053', () => {
   const sql = read(
     'supabase/migrations/0053_arrecadacao_financeiro.sql');
   assert.match(sql, /type in \('receita', 'arrecadacao', 'despesa'\)/);
@@ -307,7 +307,7 @@ check('migration 0053 aditiva, baseline anexada, schema segue 0052', () => {
     '-- 0053_arrecadacao_financeiro.sql (anexada a baseline)'));
   assert.ok(baseline.includes(sql.trim()));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0052'/);
+    /SCHEMA_MIGRATION = '0053'/);
 });
 
 check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', () => {
@@ -322,7 +322,7 @@ check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', ()
     sql.slice(sql.indexOf('finance_dashboard('))));
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0047_financeiro_restrito_dashboard.sql'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0052'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0053'/);
 });
 
 console.log(`${passed} verificações de financeiro aprovadas.`);

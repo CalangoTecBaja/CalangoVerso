@@ -2,6 +2,7 @@ import { observedBirthday } from './birthdays';
 import { screenContext } from './contexto-tela';
 import { calendarDaysUntil, nextMilestone, ownProfilePending } from './dashboard';
 import { fmtDate } from './format';
+import { ownReminders } from './lembretes';
 import {
   isTipSilenced, type MascotFrequency, type TipDismissal,
 } from './mascote-prefs';
@@ -378,9 +379,9 @@ function tipUnreadNotifications(ctx: Ctx): MascotTip | null {
 
 function tipMyReminders(ctx: Ctx): MascotTip | null {
   if (!ctx.has('dashboard.view')) return null;
-  const mine = ctx.data.reminders.filter(
-    (r) => !r.is_done && r.assignee_id === ctx.user.id,
-  );
+  // Lembrete é individual (0054): dica só dos próprios.
+  const mine = ownReminders(ctx.data.reminders, ctx.user.id)
+    .filter((r) => !r.is_done);
   const overdue = mine
     .filter((r) => time(r.due_at) < ctx.now)
     .sort((a, b) => a.due_at.localeCompare(b.due_at));

@@ -1,5 +1,6 @@
 import { birthdaysOfMonth, type BirthdayOccurrence } from './birthdays';
 import { civilTimeOf, civilToday, fmtMonthYear } from './format';
+import { isOwnReminder, ownReminders } from './lembretes';
 import {
   currentSeasonResolution, type CurrentSeasonResolution,
 } from './seasons';
@@ -783,8 +784,10 @@ export function greetingContext(input: DashboardInput): GreetingContext {
       });
     }
   }
-  const lateReminders = data.reminders.filter(
-    (r) => !r.is_done && r.assignee_id === user.id && time(r.due_at) < now,
+  // Lembrete é individual (0054): só os próprios contam, mesmo se a
+  // coleção trouxer alheio no demo ou em carga antiga.
+  const lateReminders = ownReminders(data.reminders, user.id).filter(
+    (r) => !r.is_done && time(r.due_at) < now,
   ).length;
   if (lateReminders) {
     pending.push({
@@ -1069,7 +1072,10 @@ function milestoneProgress(input: DashboardInput, candidate: DeadlineCandidate) 
       };
     }
   }
-  const reminders = data.reminders.filter((r) => r.competition_id === candidate.id);
+  // Progresso por lembrete só conta os próprios (0054): lembrete de
+  // preparação alheio não existe para quem olha, nem como total.
+  const reminders = ownReminders(data.reminders, input.user.id)
+    .filter((r) => r.competition_id === candidate.id);
   if (reminders.length) {
     return {
       done: reminders.filter((r) => r.is_done).length,
@@ -1411,7 +1417,7 @@ export function agenda(input: DashboardInput): Agenda {
     }
   }
   if (has('dashboard.view')) {
-    for (const reminder of data.reminders) {
+    for (const reminder of ownReminders(data.reminders, user.id)) {
       if (reminder.is_done) continue;
       const at = time(reminder.due_at);
       if (Number.isNaN(at)) continue;
@@ -1422,13 +1428,11 @@ export function agenda(input: DashboardInput): Agenda {
         id: `lembrete-${reminder.id}`,
         kind: 'lembrete',
         title: reminder.title,
-        detail: reminder.assignee_id === user.id
-          ? 'para você'
-          : `responsável: ${data.members.find((m) => m.id === reminder.assignee_id)?.full_name ?? 'não identificado'}`,
+        detail: 'seu lembrete',
         at: reminder.due_at,
         href: '/inicio?aba=lembretes',
         overdue: at < now,
-        mine: reminder.assignee_id === user.id,
+        mine: true,
       });
     }
   }
@@ -1728,7 +1732,7 @@ export function recentActivity(input: DashboardInput, limit = 8): ActivityItem[]
     }
     for (const reminder of data.reminders) {
       if (!reminder.is_done || !reminder.done_at) continue;
-      if (reminder.assignee_id !== user.id && reminder.created_by !== user.id) continue;
+      if (!isOwnReminder(reminder, user.id)) continue;
       push({
         id: `reminder-done-${reminder.id}`,
         kind: 'Lembrete concluído',

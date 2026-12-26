@@ -463,9 +463,13 @@ export interface IdeaVote {
   id: string; idea_id: string; user_id: string; created_at: string;
 }
 
-/** Lembrete com data e responsável; ligação opcional a tarefa/competição. */
+/** Lembrete individual (0054): só o dono vê, nem Capitania nem selo.
+ *  owner_id é a credencial; assignee_id espelha o dono e created_by
+ *  é só histórico. Sem dono, archived_at marca o órfão preservado e
+ *  visível para ninguém. Ligação opcional a tarefa/competição. */
 export interface Reminder {
   id: string; title: string; notes?: string; due_at: string;
+  owner_id?: string; archived_at?: string | null;
   assignee_id?: string; created_by?: string;
   task_id?: string; competition_id?: string;
   is_done: boolean; done_at?: string | null; created_at: string;

@@ -4,6 +4,25 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Lembretes individuais e cards)
+
+- Lembrete vira individual (migration 0054 preparada, pendente de
+  Marcelo rodar; esquema declarado segue 0053): cada pessoa só vê
+  os próprios, com RLS só do dono no servidor. Nem Capitania, nem
+  Vice, nem Gerente, nem selo de administrador leem, editam ou
+  excluem lembrete alheio, e calendar.manage deixa de moderar a
+  aba. Gatilho força dono, responsável e criador para quem grava e
+  impede transferência por edição.
+- Legado sem apagar dado: dono é o responsável atual e, sem
+  responsável, quem criou. Quem criou para outra pessoa perde o
+  acesso na virada. Sem responsável e sem criador, o lembrete fica
+  arquivado, preservado no banco e visível para ninguém.
+- Aba em cards como visualização principal, com alternância para
+  lista, ordenação por vencimento e estado vencido, hoje, futuro e
+  feito com cor de função. Formulário sem campo de responsável:
+  não dá para criar lembrete para outra pessoa. Dashboard, agenda,
+  mascote e CalangoGPT só contam e mostram lembretes próprios.
+
 ## 2026-12-26 (Arrecadação no Financeiro)
 
 - Arrecadação entra como tipo próprio de lançamento (migration 0053

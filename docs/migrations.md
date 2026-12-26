@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 52 arquivos: 0001–0053, **sem 0022** (número
+Editor do Supabase. São 53 arquivos: 0001–0054, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0052; a 0053 está preparada e pendente de Marcelo rodar.
+produção até a 0053; a 0054 está preparada e pendente de Marcelo rodar.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -63,7 +63,9 @@ produção até a 0052; a 0053 está preparada e pendente de Marcelo rodar.
 
 | 0052 | `0052_temporadas_entidade_oficial.sql` | Temporadas como entidade oficial (T2 e T3 da revisão de temporadas): período civil `starts_at` e `ends_at` podendo cruzar o ano, nascendo pendente sem período inventado, arquivamento, autoria e auditoria de escrita; nome normalizado único e período sem sobreposição entre não arquivadas impostos por gatilho, sem quebrar duplicada legada, que fica para fusão guiada; escrita direta revogada, só pelas RPCs `save_season` e `merge_seasons` para Capitania, Vice ou selo de administrador, com prévia humana dos vínculos movidos e nada apagado; temporada atual derivada do período em America/Bahia, flag manual só como legado de temporada sem período. Aplicada por Marcelo em 26/12/2026; esquema declarado 0052 |
 
-| 0053 | `0053_arrecadacao_financeiro.sql` | Arrecadação como tipo próprio de lançamento: constraint passa a aceitar `receita`, `arrecadacao` e `despesa`, com arrecadação sem vínculo de compra, patrocinador ou contribuição e sem categoria Patrocínio, para não duplicar a fonte única da Gestão (0046); meta mensal vira meta de arrecadação, alimentada só por arrecadação realizada; `finance_dashboard` soma receita e arrecadação no saldo, separa receitas e arrecadações realizadas e previstas nos totais e devolve arrecadação por subsistema acumulada no ano ao lado dos gastos, corrigindo o total por subsistema que a CTE antiga multiplicava por 12. Sem permissão nova, sem mudança de RLS. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0052 até Marcelo rodar |
+| 0053 | `0053_arrecadacao_financeiro.sql` | Arrecadação como tipo próprio de lançamento: constraint passa a aceitar `receita`, `arrecadacao` e `despesa`, com arrecadação sem vínculo de compra, patrocinador ou contribuição e sem categoria Patrocínio, para não duplicar a fonte única da Gestão (0046); meta mensal vira meta de arrecadação, alimentada só por arrecadação realizada; `finance_dashboard` soma receita e arrecadação no saldo, separa receitas e arrecadações realizadas e previstas nos totais e devolve arrecadação por subsistema acumulada no ano ao lado dos gastos, corrigindo o total por subsistema que a CTE antiga multiplicava por 12. Sem permissão nova, sem mudança de RLS. Aplicada por Marcelo em 26/12/2026; esquema declarado 0053 |
+
+| 0054 | `0054_lembretes_individuais.sql` | Lembretes individuais: `owner_id` explícito com backfill pelo responsável e, sem responsável, por quem criou; sem nenhum dos dois, lembrete arquivado em `archived_at`, preservado e visível para ninguém, nada apagado. RLS só do dono em leitura, criação, edição e exclusão, sem `calendar.manage`, sem Capitania e sem selo de administrador; gatilho força dono, responsável e criador para quem grava e impede transferência por edição, então nem tela antiga cria lembrete para outra pessoa. Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0053 até Marcelo rodar |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -87,7 +89,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0052`, o esquema aplicado em produção.
+`0053`, o esquema aplicado em produção.
 
 ## Regra de ordem SQL × deploy
 

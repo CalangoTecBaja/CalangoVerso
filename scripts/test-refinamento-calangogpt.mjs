@@ -32,7 +32,7 @@ check('migration 0050 na baseline e esquema declarado segue 0048', () => {
     '-- 0050_orcamento_calangogpt_reserva_atomica.sql (anexada a baseline)'));
   assert.ok(baseline.includes(migration.trim().slice(0, 200)));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0052'/);
+    /SCHEMA_MIGRATION = '0053'/);
 });
 
 check('reserva atômica com trava e sem leitura para papéis da API', () => {

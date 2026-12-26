@@ -14,7 +14,7 @@ Total: **63 permissões × 7 cargos**
 | announcements.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 13 | 22 |
 | announcements.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 14 |
 | calendar.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 15 | 21 |
-| calendar.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 19 |
+| calendar.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 4 | 20 |
 | prototypes.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 14 | 33 |
 | prototypes.manage | 3/7 | capitania, vice-capitania, gerente | 9 | 28 |
 | subsystems.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 18 | 20 |

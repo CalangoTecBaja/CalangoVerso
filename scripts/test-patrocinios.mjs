@@ -128,7 +128,7 @@ check('migration 0046: modelo, migração sem duplicar, RPC e trava', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0046_patrocinios_gestao.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0052'"));
+    .includes("export const SCHEMA_MIGRATION = '0053'"));
 });
 
 check('navegação: Gestão aberta à equipe, verba no Financeiro restrita', () => {
@@ -228,7 +228,7 @@ check('migration 0051: planos, vínculo, histórico, checklist e valor restrito'
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0051_planos_patrocinio.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0052'"));
+    .includes("export const SCHEMA_MIGRATION = '0053'"));
   const ui = read('components/modules/patrocinios.tsx');
   for (const token of [
     'Planos de patrocínio', 'Plano aderido', 'Agrupar por plano',

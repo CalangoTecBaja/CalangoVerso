@@ -1,14 +1,18 @@
 'use client';
 
 import {
-  BellRing, Check, ChevronDown, ExternalLink, HandHeart, Lightbulb, Pencil,
-  Plus, ThumbsUp, Trash2,
+  BellRing, Check, ChevronDown, ExternalLink, HandHeart, LayoutGrid,
+  Lightbulb, List, Pencil, Plus, RotateCcw, ThumbsUp, Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   civilDateOf, civilDateTimeToIso, civilTimeOf, fmtDate, fmtDateTime,
 } from '@/lib/format';
 import { reminderDonePatch } from '@/lib/escritas-seguras';
+import {
+  ownReminders, REMINDER_STATE_LABEL, reminderState, sortReminders,
+  type ReminderState,
+} from '@/lib/lembretes';
 import { canHierarquia as can, singleRoleOf } from '@/lib/hierarquia';
 import {
   canAdoptRicIdea, effectiveRicStatus, RIC_BUTTONS, RIC_FLOW_STEPS, RIC_FORMS,
@@ -30,9 +34,12 @@ import {
 // autor nome/cargo, status do RIC, adoção, Velha derivada após 30 dias,
 // Implementadas separadas). URLs externas só em lib/ric.ts.
 // Sem permissão nova: membro ativo cria/apoia/
-// adota; editar/excluir é do autor ou de quem tem knowledge.manage
-// (lembretes: calendar.manage) — a RLS das migrations 0006/0007 repete a
-// regra no banco e a adoção no Supabase vai pela RPC adopt_idea.
+// adota; editar/excluir ideia é do autor ou de quem tem
+// knowledge.manage — a RLS das migrations 0006/0007 repete a regra
+// no banco e a adoção no Supabase vai pela RPC adopt_idea.
+// Lembrete é outra regra desde a 0054: individual, só o dono lê,
+// edita e exclui, nem Capitania nem selo de administrador. A RLS
+// impõe no servidor e ownReminders repete o recorte na tela.
 
 /** Cargo do RIC sugerido a partir do cargo único da plataforma (editável). */
 function suggestedRicRole(member: Member | null): RicRole {
@@ -577,36 +584,59 @@ export function IdeiasModule() {
   );
 }
 
+const REMINDER_STATE_TONE: Record<ReminderState, 'red' | 'yellow' | 'neutral' | 'green'> = {
+  vencido: 'red',
+  hoje: 'yellow',
+  futuro: 'neutral',
+  feito: 'green',
+};
+
+// Faixa lateral do card com a cor da função do estado: vermelho
+// vencido, amarelo hoje, neutro futuro, verde feito.
+const REMINDER_STATE_BORDER: Record<ReminderState, string> = {
+  vencido: 'border-l-4 border-l-red-500',
+  hoje: 'border-l-4 border-l-calango',
+  futuro: 'border-l-4 border-l-neutral-300 dark:border-l-carbon-600',
+  feito: 'border-l-4 border-l-emerald-500',
+};
+
 export function LembretesModule() {
   const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
-  const names = useNames();
   const [filter, setFilter] = useState<'pendentes' | 'feitos' | 'todos'>('pendentes');
-  const [focus, setFocus] = useState<'' | 'atraso' | 'meus' | 'semana'>('');
+  const [focus, setFocus] = useState<'' | 'vencidos' | 'hoje' | 'semana'>('');
+  const [view, setView] = useState<'cards' | 'lista'>('cards');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Reminder | 'new' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Reminder | null>(null);
   const [form, setForm] = useState({
     title: '', notes: '', date: '', time: '18:00',
-    assignee_id: '', task_id: '', competition_id: '',
+    task_id: '', competition_id: '',
   });
-  const canModerate = can(currentUser, 'calendar.manage');
+  const [now] = useState(() => new Date());
 
-  const pending = data.reminders.filter((r) => !r.is_done);
-  const overdue = pending.filter((r) => new Date(r.due_at).getTime() < Date.now());
-  const mine = pending.filter((r) => r.assignee_id === currentUser?.id);
-  const doneCount = data.reminders.filter((r) => r.is_done).length;
+  // Só os próprios, sempre: a RLS já entrega assim, e o recorte aqui
+  // cobre demo e carga antiga sem mostrar lembrete alheio.
+  const mine = useMemo(
+    () => ownReminders(data.reminders, currentUser?.id),
+    [data.reminders, currentUser?.id]);
+  const pending = mine.filter((r) => !r.is_done);
+  const overdue = pending.filter((r) => reminderState(r, now) === 'vencido');
+  const dueToday = pending.filter((r) => reminderState(r, now) === 'hoje');
   const dueSoon = pending.filter((r) => {
     const due = new Date(r.due_at).getTime();
-    return due >= Date.now() && due <= Date.now() + 7 * 86400000;
+    return due >= now.getTime() && due <= now.getTime() + 7 * 86400000;
   });
-  const rows = useMemo(() => [...data.reminders]
+  const doneCount = mine.filter((r) => r.is_done).length;
+
+  const rows = useMemo(() => sortReminders(mine
     .filter((r) => filter === 'todos' || (filter === 'feitos' ? r.is_done : !r.is_done))
     .filter((r) => {
-      if (focus === 'atraso') return !r.is_done && new Date(r.due_at).getTime() < Date.now();
-      if (focus === 'meus') return !r.is_done && r.assignee_id === currentUser?.id;
+      if (focus === 'vencidos') return reminderState(r, now) === 'vencido';
+      if (focus === 'hoje') return reminderState(r, now) === 'hoje';
       if (focus === 'semana') {
         const due = new Date(r.due_at).getTime();
-        return !r.is_done && due >= Date.now() && due <= Date.now() + 7 * 86400000;
+        return !r.is_done && due >= now.getTime()
+          && due <= now.getTime() + 7 * 86400000;
       }
       return true;
     })
@@ -615,20 +645,17 @@ export function LembretesModule() {
       if (!q) return true;
       const linkedTask = data.tasks.find((t) => t.id === r.task_id)?.title ?? '';
       const linkedCompetition = data.competitions.find((c) => c.id === r.competition_id)?.name ?? '';
-      return `${r.title} ${r.notes ?? ''} ${names.member(r.assignee_id)} ${linkedTask} ${linkedCompetition}`
+      return `${r.title} ${r.notes ?? ''} ${linkedTask} ${linkedCompetition}`
         .toLowerCase().includes(q);
-    })
-    .sort((a, b) => a.due_at.localeCompare(b.due_at)),
-  // names é derivado de data; as dependências reais são estas.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  [data, filter, focus, query, currentUser?.id]);
-  const focusLabel = { atraso: 'Em atraso', meus: 'Para mim', semana: 'Vencem em 7 dias' } as const;
+    })),
+  [mine, data.tasks, data.competitions, filter, focus, query, now]);
+  const focusLabel = { vencidos: 'Vencidos', hoje: 'Hoje', semana: 'Vencem em 7 dias' } as const;
 
   const openForm = (reminder: Reminder | 'new') => {
     if (reminder === 'new') {
       setForm({
         title: '', notes: '', date: '', time: '18:00',
-        assignee_id: currentUser?.id ?? '', task_id: '', competition_id: '',
+        task_id: '', competition_id: '',
       });
     } else {
       setForm({
@@ -637,7 +664,6 @@ export function LembretesModule() {
         // anda um dia a cada salvamento.
         date: civilDateOf(reminder.due_at) ?? '',
         time: civilTimeOf(reminder.due_at) ?? '18:00',
-        assignee_id: reminder.assignee_id ?? '',
         task_id: reminder.task_id ?? '',
         competition_id: reminder.competition_id ?? '',
       });
@@ -648,11 +674,14 @@ export function LembretesModule() {
     if (!form.title.trim() || !form.date) { toast('Preencha título e data.', 'erro'); return; }
     const dueAt = civilDateTimeToIso(form.date, form.time || '18:00');
     if (!dueAt) { toast('Data ou hora do lembrete inválida.', 'erro'); return; }
+    // Sem responsável para escolher: lembrete é seu, o banco força o
+    // dono para quem grava e recusa transferência.
     const payload = {
       title: form.title,
       notes: form.notes || undefined,
       due_at: dueAt,
-      assignee_id: form.assignee_id || undefined,
+      owner_id: currentUser?.id,
+      assignee_id: currentUser?.id,
       task_id: form.task_id || undefined,
       competition_id: form.competition_id || undefined,
     };
@@ -667,8 +696,40 @@ export function LembretesModule() {
       reminderDonePatch(!reminder.is_done, new Date().toISOString()));
     if (ok) toast(reminder.is_done ? 'Lembrete reaberto.' : 'Lembrete feito.');
   };
-  const canEditReminder = (r: Reminder) =>
-    canModerate || r.created_by === currentUser?.id || r.assignee_id === currentUser?.id;
+
+  const linkedLine = (reminder: Reminder) => {
+    const linkedTask = data.tasks.find((t) => t.id === reminder.task_id);
+    const linkedCompetition = data.competitions.find((c) => c.id === reminder.competition_id);
+    const parts = [
+      linkedTask ? `Tarefa: ${linkedTask.title}` : '',
+      linkedCompetition ? `Competição: ${linkedCompetition.name}` : '',
+      reminder.notes ?? '',
+    ].filter(Boolean);
+    return parts.join(' · ');
+  };
+
+  const actions = (reminder: Reminder) => (
+    <>
+      <button type="button"
+        aria-label={reminder.is_done ? `Reabrir ${reminder.title}` : `Marcar como feito: ${reminder.title}`}
+        className={btnGhost}
+        onClick={() => void toggleDone(reminder)}>
+        {reminder.is_done
+          ? <><RotateCcw size={15} aria-hidden /> Reabrir</>
+          : <><Check size={15} aria-hidden /> Feito</>}
+      </button>
+      <button type="button" aria-label={`Editar ${reminder.title}`}
+        className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-neutral-700 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-300 dark:focus-visible:ring-calango/50"
+        onClick={() => openForm(reminder)}>
+        <Pencil size={15} aria-hidden />
+      </button>
+      <button type="button" aria-label={`Excluir ${reminder.title}`}
+        className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50 dark:border-carbon-700 dark:text-red-400"
+        onClick={() => setConfirmDelete(reminder)}>
+        <Trash2 size={15} aria-hidden />
+      </button>
+    </>
+  );
 
   return (
     <div>
@@ -681,21 +742,21 @@ export function LembretesModule() {
         )}
       />
       <IndicatorStrip
-        label="Lembretes"
+        label="Seus lembretes"
         items={[
           {
             label: 'Pendentes', value: pending.length,
             onClick: () => { setFilter('pendentes'); setFocus(''); },
           },
           {
-            label: 'Em atraso', value: overdue.length,
+            label: 'Vencidos', value: overdue.length,
             tone: overdue.length ? 'red' : 'neutral',
-            onClick: () => { setFilter('pendentes'); setFocus('atraso'); },
+            onClick: () => { setFilter('pendentes'); setFocus('vencidos'); },
           },
           {
-            label: 'Para mim', value: mine.length,
-            tone: mine.length ? 'yellow' : 'neutral',
-            onClick: () => { setFilter('pendentes'); setFocus('meus'); },
+            label: 'Hoje', value: dueToday.length,
+            tone: dueToday.length ? 'yellow' : 'neutral',
+            onClick: () => { setFilter('pendentes'); setFocus('hoje'); },
           },
           {
             label: 'Vencem em 7 dias', value: dueSoon.length,
@@ -712,19 +773,15 @@ export function LembretesModule() {
       <FilterBar
         query={query}
         onQuery={setQuery}
-        placeholder="Buscar lembrete, responsável…"
-        searchLabel="Buscar lembretes"
-        count={`${rows.length} ${rows.length === 1 ? 'lembrete' : 'lembretes'}`}
+        placeholder="Buscar nos seus lembretes…"
+        searchLabel="Buscar nos seus lembretes"
+        count={`${rows.length} ${rows.length === 1 ? 'lembrete seu' : 'lembretes seus'}`}
       >
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtro de lembretes">
           {([['pendentes', 'Pendentes'], ['feitos', 'Feitos'], ['todos', 'Todos']] as const).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={filter === key && !focus}
               onClick={() => { setFilter(key); setFocus(''); }}
-              className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
-                filter === key && !focus
-                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
-                  : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
-              }`}>
+              className={`${chipCls(filter === key && !focus)} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
               {label}
             </button>
           ))}
@@ -739,14 +796,23 @@ export function LembretesModule() {
             </button>
           )}
         </div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Visualização de lembretes">
+          {([['cards', 'Cards', LayoutGrid], ['lista', 'Lista', List]] as const).map(([key, label, Icon]) => (
+            <button key={key} type="button" aria-pressed={view === key}
+              onClick={() => setView(key)}
+              className={`${chipCls(view === key)} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
+              <Icon size={15} aria-hidden /> {label}
+            </button>
+          ))}
+        </div>
       </FilterBar>
 
       <SectionBlock
-        title={focus ? focusLabel[focus] : filter === 'feitos' ? 'Feitos' : filter === 'todos' ? 'Todos os lembretes' : 'Pendentes'}
+        title={focus ? focusLabel[focus] : filter === 'feitos' ? 'Feitos' : filter === 'todos' ? 'Todos os seus lembretes' : 'Pendentes'}
       >
       {rows.length === 0 ? (
         <CompactEmpty
-          title="Nenhum lembrete aqui"
+          title="Nenhum lembrete seu aqui"
           action={query || focus || filter !== 'pendentes' ? (
             <button
               type="button" className={btnGhost}
@@ -760,69 +826,60 @@ export function LembretesModule() {
             </button>
           ) : undefined)}
         />
+      ) : view === 'cards' ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {rows.map((reminder) => {
+            const state = reminderState(reminder, now);
+            const linked = linkedLine(reminder);
+            return (
+              <article key={reminder.id}
+                className={`${cardCls} ${REMINDER_STATE_BORDER[state]} flex min-w-0 flex-col gap-2 p-4`}>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 title={reminder.title}
+                    className={`min-w-0 break-words font-semibold leading-snug ${reminder.is_done ? 'text-neutral-600 line-through dark:text-neutral-400' : 'text-neutral-900 dark:text-neutral-50'}`}>
+                    {reminder.title}
+                  </h3>
+                  <Pill tone={REMINDER_STATE_TONE[state]}>
+                    {state === 'hoje' && <BellRing size={11} aria-hidden />}
+                    {REMINDER_STATE_LABEL[state]}
+                  </Pill>
+                </div>
+                <p className="text-sm font-bold text-neutral-700 dark:text-neutral-200">
+                  {fmtDateTime(reminder.due_at)}
+                </p>
+                {linked && (
+                  <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {linked}
+                  </p>
+                )}
+                <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                  {actions(reminder)}
+                </div>
+              </article>
+            );
+          })}
+        </div>
       ) : (
         <div className="divide-y divide-neutral-100 dark:divide-carbon-800">
           {rows.map((reminder) => {
-            const late = !reminder.is_done && new Date(reminder.due_at).getTime() < Date.now();
-            const linkedTask = data.tasks.find((t) => t.id === reminder.task_id);
-            const linkedCompetition = data.competitions.find((c) => c.id === reminder.competition_id);
+            const state = reminderState(reminder, now);
+            const linked = linkedLine(reminder);
             return (
               <div key={reminder.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
-                <button
-                  type="button"
-                  aria-label={reminder.is_done ? `Reabrir ${reminder.title}` : `Marcar como feito: ${reminder.title}`}
-                  aria-pressed={reminder.is_done}
-                  onClick={() => void toggleDone(reminder)}
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50"
-                >
-                  <span
-                    aria-hidden
-                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition ${
-                      reminder.is_done
-                        ? 'border-emerald-500 bg-emerald-700 text-white'
-                        : 'border-neutral-300 hover:border-calango dark:border-carbon-600'
-                    }`}
-                  >
-                    {reminder.is_done && <Check size={15} />}
-                  </span>
-                </button>
                 <div className="min-w-52 flex-1">
                   <p title={reminder.title} className={`break-words font-semibold leading-snug ${reminder.is_done ? 'text-neutral-600 dark:text-neutral-400 line-through' : 'text-neutral-900 dark:text-neutral-50'}`}>
                     {reminder.title}
                   </p>
                   <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    {fmtDateTime(reminder.due_at)} · responsável: {names.member(reminder.assignee_id)}
-                    {reminder.created_by && reminder.created_by !== reminder.assignee_id
-                      ? ` · criado por ${names.member(reminder.created_by)}` : ''}
+                    {fmtDateTime(reminder.due_at)}
+                    {linked ? ` · ${linked}` : ''}
                   </p>
-                  {(linkedTask || linkedCompetition || reminder.notes) && (
-                    <p className="mt-0.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      {linkedTask ? `Tarefa: ${linkedTask.title}` : ''}
-                      {linkedTask && linkedCompetition ? ' · ' : ''}
-                      {linkedCompetition ? `Competição: ${linkedCompetition.name}` : ''}
-                      {reminder.notes ? `${linkedTask || linkedCompetition ? ' · ' : ''}${reminder.notes}` : ''}
-                    </p>
-                  )}
                 </div>
-                {reminder.is_done
-                  ? <Pill tone="green">Feito</Pill>
-                  : late
-                    ? <Pill tone="red">Em atraso</Pill>
-                    : <Pill tone="yellow"><BellRing size={11} /> Pendente</Pill>}
-                {canEditReminder(reminder) && (
-                  <>
-                    <button type="button" aria-label={`Editar ${reminder.title}`}
-                      className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-neutral-700 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-300 dark:focus-visible:ring-calango/50"
-                      onClick={() => openForm(reminder)}>
-                      <Pencil size={15} aria-hidden />
-                    </button>
-                    <button type="button" aria-label={`Excluir ${reminder.title}`}
-                      className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-red-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/50 dark:border-carbon-700 dark:text-red-400"
-                      onClick={() => setConfirmDelete(reminder)}>
-                      <Trash2 size={15} aria-hidden />
-                    </button>
-                  </>
-                )}
+                <Pill tone={REMINDER_STATE_TONE[state]}>
+                  {state === 'hoje' && <BellRing size={11} aria-hidden />}
+                  {REMINDER_STATE_LABEL[state]}
+                </Pill>
+                {actions(reminder)}
               </div>
             );
           })}
@@ -836,7 +893,7 @@ export function LembretesModule() {
             <input className={inputCls} value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </Field>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Data *">
               <input type="date" className={inputCls} value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })} />
@@ -844,15 +901,6 @@ export function LembretesModule() {
             <Field label="Hora">
               <input type="time" className={inputCls} value={form.time}
                 onChange={(e) => setForm({ ...form, time: e.target.value })} />
-            </Field>
-            <Field label="Responsável">
-              <select className={inputCls} value={form.assignee_id}
-                onChange={(e) => setForm({ ...form, assignee_id: e.target.value })}>
-                <option value="">Sem responsável</option>
-                {data.members.filter((m) => m.status === 'ativo').map((m) => (
-                  <option key={m.id} value={m.id}>{m.full_name}</option>
-                ))}
-              </select>
             </Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -875,6 +923,10 @@ export function LembretesModule() {
             <textarea rows={2} className={inputCls} value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </Field>
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Lembrete é individual: só você vê, edita e exclui. Não dá para
+            criar para outra pessoa.
+          </p>
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>Salvar</button>
@@ -882,6 +934,9 @@ export function LembretesModule() {
         </div>
       </Modal>
       <Modal open={confirmDelete !== null} onClose={() => setConfirmDelete(null)} title="Excluir lembrete?">
+        <p className="break-words text-sm text-neutral-600 dark:text-neutral-300">
+          Exclui o seu lembrete “{confirmDelete?.title}”. Não há desfazer.
+        </p>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => setConfirmDelete(null)}>Cancelar</button>
           <button type="button"

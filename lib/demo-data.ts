@@ -383,10 +383,10 @@ export function buildDemoData(): HubData {
       { id: 'vote-4', idea_id: 'idea-5', user_id: 'm-membro', created_at: iso(-30) },
     ],
     reminders: [
-      { id: 'rem-1', title: 'Cobrar cotação dos tubos de aço [DEMO]', notes: 'Fornecedor prometeu retorno; ligar de manhã.', due_at: iso(1, 9), assignee_id: 'm-lider', created_by: 'm-gerente', task_id: 't-5', is_done: false, created_at: iso(-2) },
-      { id: 'rem-2', title: 'Revisar documentos da próxima competição [DEMO]', due_at: iso(12, 18), assignee_id: 'm-capitania', created_by: 'm-capitania', competition_id: 'comp-1', is_done: false, created_at: iso(-1) },
-      { id: 'rem-3', title: 'Lembrete vencido [DEMO]', due_at: iso(-2, 18), assignee_id: 'm-membro', created_by: 'm-lider', is_done: false, created_at: iso(-6) },
-      { id: 'rem-4', title: 'Lembrete feito [DEMO]', due_at: iso(-4, 18), assignee_id: 'm-admin', created_by: 'm-admin', is_done: true, done_at: iso(-4, 17), created_at: iso(-7) },
+      { id: 'rem-1', title: 'Cobrar cotação dos tubos de aço [DEMO]', notes: 'Fornecedor prometeu retorno; ligar de manhã.', due_at: iso(1, 9), owner_id: 'm-lider', assignee_id: 'm-lider', created_by: 'm-gerente', task_id: 't-5', is_done: false, created_at: iso(-2) },
+      { id: 'rem-2', title: 'Revisar documentos da próxima competição [DEMO]', due_at: iso(12, 18), owner_id: 'm-capitania', assignee_id: 'm-capitania', created_by: 'm-capitania', competition_id: 'comp-1', is_done: false, created_at: iso(-1) },
+      { id: 'rem-3', title: 'Lembrete vencido [DEMO]', due_at: iso(-2, 18), owner_id: 'm-membro', assignee_id: 'm-membro', created_by: 'm-lider', is_done: false, created_at: iso(-6) },
+      { id: 'rem-4', title: 'Lembrete feito [DEMO]', due_at: iso(-4, 18), owner_id: 'm-admin', assignee_id: 'm-admin', created_by: 'm-admin', is_done: true, done_at: iso(-4, 17), created_at: iso(-7) },
     ],
     // Mapa de Dependências [DEMO]: relações MANUAIS de exemplo (as derivadas
     // de FK/depends_on_ids não são recadastradas) e metadados temporais de

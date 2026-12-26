@@ -320,7 +320,7 @@ check('migration 0052 aditiva e schema declarado 0052', () => {
   ]) assert.ok(migration.includes(needle), needle);
   assert.ok(!/drop table/i.test(migration));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0052';"));
+    .includes("export const SCHEMA_MIGRATION = '0053';"));
   const store = read('lib/store.tsx');
   assert.ok(store.includes("rpc('save_season'"));
   assert.ok(store.includes("rpc('merge_seasons'"));

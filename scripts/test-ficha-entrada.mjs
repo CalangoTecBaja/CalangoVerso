@@ -141,7 +141,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'ficha-entrada-test-'));
 prepararModulosPuros(root, tmp);
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'nav', 'birthdays',
-  'permissions', 'hierarquia', 'seasons', 'dashboard', 'mascote-prefs',
+  'permissions', 'hierarquia', 'seasons', 'lembretes', 'dashboard', 'mascote-prefs',
   'contexto-tela', 'mascote',
 ];
 async function loadTs(name) {

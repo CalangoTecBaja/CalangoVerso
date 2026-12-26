@@ -30,6 +30,7 @@ import {
   type ToolResult,
 } from './cali';
 import { normalizeFinanceDashboard } from './financeiro';
+import { ownReminders } from './lembretes';
 import {
   fetchPagedRows, stableOrderColumns,
 } from './collection-load';
@@ -735,6 +736,11 @@ export async function loadCaliToolDataWithMeta(
   await Promise.all(jobs);
   data.announcements = data.announcements.filter(
     (a) => a.category !== ANNOUNCEMENT_DRAFT_CATEGORY);
+  // Lembrete é individual (0054): a RLS já só entrega os de quem
+  // pergunta; aqui o recorte repete e fecha sem ator, para nenhuma
+  // ferramenta ou briefing tocar lembrete alheio.
+  data.reminders = ownReminders(
+    data.reminders, scope.actor?.member?.id ?? null);
   if (needsFinanceDashboard) {
     // Financeiro (0047): agregado da RPC para quem não vê
     // lançamento. A RLS já não entrega linha individual sem

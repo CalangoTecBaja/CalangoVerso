@@ -110,7 +110,9 @@
     "test:or7-consolidacao": "node scripts/test-or7-consolidacao.mjs",
     "test:pg-temporadas": "node scripts/temporadas-pg.mjs",
     "test:cabecalhos": "node scripts/test-cabecalhos.mjs",
-    "test:pg-arrecadacao": "node scripts/arrecadacao-pg.mjs"
+    "test:pg-arrecadacao": "node scripts/arrecadacao-pg.mjs",
+    "test:lembretes": "node scripts/test-lembretes.mjs",
+    "test:pg-lembretes": "node scripts/lembretes-pg.mjs"
   },
   "version": "0.1.0"
 }

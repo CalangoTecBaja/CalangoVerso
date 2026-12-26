@@ -83,7 +83,7 @@ export const HUBS: Hub[] = [
       // eventos, tarefas com prazo e marcos (tipos distinguíveis).
       { slug: 'calendario', label: 'Calendário', icon: 'CalendarDays', status: 'completo', permission: 'calendar.view', legacyHref: '/calendario', description: 'Eventos, tarefas com prazo e marcos num calendário só.' },
       { slug: 'comunicados', label: 'Comunicados', icon: 'Megaphone', status: 'completo', permission: 'announcements.view', legacyHref: '/comunicados', description: 'Avisos oficiais da capitania e dos subsistemas.' },
-      { slug: 'lembretes', label: 'Lembretes', icon: 'BellRing', status: 'completo', permission: 'dashboard.view', legacyHref: '/lembretes', description: 'Data, responsável e ligação a tarefa/competição.' },
+      { slug: 'lembretes', label: 'Lembretes', icon: 'BellRing', status: 'completo', permission: 'dashboard.view', legacyHref: '/lembretes', description: 'Seus lembretes, só seus: vencimento e ligação a tarefa ou competição.', headerRule: 'Só você vê os seus lembretes. Nem Capitania nem administrador leem lembrete alheio.' },
     ],
   },
   {

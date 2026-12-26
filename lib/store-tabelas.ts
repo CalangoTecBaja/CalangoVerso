@@ -175,7 +175,8 @@ export const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v17: Financeiro restrito com meta de captação (0047).
 // v18: planos de patrocínio Bronze a Diamante (0051).
 // v19: arrecadação como tipo de lançamento (0053).
-export const DEMO_KEY = 'calangoverso-demo-v19';
+// v20: lembretes individuais com dono (0054).
+export const DEMO_KEY = 'calangoverso-demo-v20';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
