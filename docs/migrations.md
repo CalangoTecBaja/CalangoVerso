@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 43 arquivos: 0001–0044, **sem 0022** (número
+Editor do Supabase. São 44 arquivos: 0001–0045, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -51,6 +51,7 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0042 | `0042_acervo_subsistema_fornecedores.sql` | PT1 e modelo comum de subsistema: `external_url` em documentos e artigos, fornecedor ligado a subsistema com site, regulamento oficial emenda 06/2025 como documento e fornecedores de Powertrain levantados no site antigo |
 | 0043 | `0043_legado_pt2_cp3.sql` | PT2 restante e CP3 sobre o cadastro manual: fonte oficial em competição, participação e prova sem sobrescrever dado manual, especificações mínimas e galeria do protótipo, valor e unidade do gráfico como dado de prova, checklist de box reutilizável na tabela da 0003 e prefixo `manuais/` no bucket privado de documentos |
 | 0044 | `0044_provas_catalogo.sql` | Catálogo fixo das sete provas definidas por Marcelo (Aceleração, Velocidade máxima, Tração, Manobrabilidade, Suspensão, Super Prime e Enduro): `event_key` em `competition_results` com check das sete chaves e índice único parcial por participação e prova, nome equivalente já cadastrado migrado para chave e nome canônico sem duplicar, duplicado equivalente e registro fora do catálogo preservados sem chave, colocação geral continua na participação |
+| 0045 | `0045_participantes_competicao.sql` | R4 história utilizável: `competition_participants` liga pessoa e etapa com função exercida (Capitania, Piloto, Box, Mecânica, Eletrônica, Estratégia, Comunicação, Apoio, Outro), único por etapa e pessoa, leitura `competitions.view`, escrita `competitions.manage`, observação interna fora da exportação para patrocínio. Sem permissão nova, fora da cerca H3 |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -73,7 +74,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0043`; a 0044 entra na declaração depois que Marcelo aplicar
+`0044`; a 0045 entra na declaração depois que Marcelo aplicar
 em produção e confirmar.
 
 ## Regra de ordem SQL × deploy

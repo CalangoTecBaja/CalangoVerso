@@ -487,7 +487,7 @@ const TOOL_TABLES = [
   'announcements', 'events', 'inventory_items', 'purchase_requests',
   'financial_transactions', 'competitions', 'competition_entries',
   'competition_results', 'competition_awards', 'competition_checklists',
-  'prototype_photos', 'knowledge_articles',
+  'competition_participants', 'prototype_photos', 'knowledge_articles',
   'documents', 'validation_records', 'ideas', 'entity_relationships',
   'task_dependencies',
 ] as const;
@@ -500,7 +500,8 @@ function emptyHubData(): HubData {
     'announcements', 'events', 'inventory_items', 'inventory_transactions',
     'tools', 'purchase_requests', 'financial_transactions', 'sponsors',
     'competitions', 'competition_entries', 'competition_results',
-    'competition_awards', 'competition_checklists', 'prototype_photos',
+    'competition_awards', 'competition_checklists',
+    'competition_participants', 'prototype_photos',
     'driver_records', 'recruitment_processes', 'candidates',
     'knowledge_articles', 'documents', 'validation_records',
     'nonconformities', 'notifications', 'ideas', 'idea_votes', 'reminders',
@@ -634,6 +635,7 @@ const TOOL_TABLES_BY_TOOL: Record<string, string[]> = {
   competicoes: [
     'competitions', 'competition_entries', 'competition_results',
     'competition_awards', 'competition_checklists',
+    'competition_participants',
   ],
   calendario: ['events'],
   comunicados: ['announcements'],

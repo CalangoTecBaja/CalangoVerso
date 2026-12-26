@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { competitionTiming, groupCompetitions, nextCompetition } from '@/lib/competitions';
 import { daysUntil, fmtDate } from '@/lib/format';
 import { canHierarquia as can, isPilot } from '@/lib/hierarquia';
@@ -21,6 +22,13 @@ import {
   EntriesMigrationNotice, GuidedHistoryModal,
 } from './participacoes';
 import { LegacyOverview, SourceReconciliation } from './legado';
+import {
+  competitionHref, filterCompetitions,
+} from '@/lib/historia';
+import { competitionScope, competitionYear } from '@/lib/legado';
+import {
+  NextCompetitionHighlight, SponsorshipExport,
+} from './historia';
 
 // Membros ("Nossa equipe") vive em membros.tsx + membro-perfil.tsx
 // (redesign 2026-12-23); reexportado aqui para preservar os imports do hub.
@@ -354,21 +362,65 @@ export function SeletivosModule() {
 export function CompeticoesModule() {
   const { data, currentUser } = useHub();
   const canManage = can(currentUser, 'competitions.manage');
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const panelParam = searchParams.get('etapa');
   const [panelCompetitionId, setPanelCompetitionId] =
-    useState<string | null>(null);
+    useState<string | null>(panelParam);
   const [guidedOpen, setGuidedOpen] = useState(false);
-  const grouped = groupCompetitions(data.competitions);
+  const [query, setQuery] = useState('');
+  const [yearFilter, setYearFilter] = useState('');
+  const [scopeFilter, setScopeFilter] = useState('');
+  const [prototypeFilter, setPrototypeFilter] = useState('');
+
+  useEffect(() => {
+    setPanelCompetitionId(panelParam);
+  }, [panelParam]);
+
+  const openPanel = (id: string | null) => {
+    setPanelCompetitionId(id);
+    const params = new URLSearchParams(searchParams.toString());
+    if (id) params.set('etapa', id);
+    else params.delete('etapa');
+    const queryString = params.toString();
+    router.replace(queryString ? `${pathname}?${queryString}` : pathname,
+      { scroll: false });
+  };
+
+  const entries = data.competition_entries ?? [];
+  const filteredCompetitions = filterCompetitions(
+    data.competitions, entries, data.prototypes, {
+      query, year: yearFilter, scope: scopeFilter,
+      prototypeId: prototypeFilter,
+    });
+  const grouped = groupCompetitions(filteredCompetitions);
+  const allGrouped = groupCompetitions(data.competitions);
   const next = nextCompetition(data.competitions);
   const days = daysUntil(next?.starts_at);
-  const ongoing = grouped.upcoming.filter((c) => competitionTiming(c) === 'andamento').length;
+  const ongoing = allGrouped.upcoming
+    .filter((c) => competitionTiming(c) === 'andamento').length;
   const panelCompetition = data.competitions
     .find((c) => c.id === panelCompetitionId) ?? null;
   const asRows = (list: typeof grouped.upcoming) => list as unknown as Rec[];
+  const years = [...new Set(data.competitions
+    .map(competitionYear)
+    .filter((year): year is number => year !== null))]
+    .sort((a, b) => b - a);
+  const hasFilters = Boolean(
+    query || yearFilter || scopeFilter || prototypeFilter);
+  const clearFilters = () => {
+    setQuery(''); setYearFilter(''); setScopeFilter('');
+    setPrototypeFilter('');
+  };
+  const selectCls = 'min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850';
+
   return (
     <div>
       <PageHeader title="Competições" status="completo"
         actions={(
           <>
+            <SponsorshipExport />
             {canManage && (
               <button
                 type="button" className={btnGhost}
@@ -382,35 +434,79 @@ export function CompeticoesModule() {
           </>
         )} />
       <EntriesMigrationNotice />
-      <IndicatorStrip label="Competições em números" items={[
-        {
-          label: 'Próxima em',
-          value: days !== null ? `${days}d` : 'Sem data',
-          hint: next ? `${next.name} · ${fmtDate(next.starts_at)}` : undefined,
-          tone: days !== null ? 'yellow' : 'neutral',
-        },
-        {
-          label: 'Próximas',
-          value: grouped.upcoming.length,
-          hint: ongoing > 0 ? `${ongoing} em andamento agora` : 'Com data de hoje em diante',
-        },
-        { label: 'Passadas', value: grouped.past.length },
-        {
-          label: 'Sem data definida',
-          value: grouped.undated.length,
-          hint: grouped.undated.length > 0 ? 'Cadastre a data oficial' : undefined,
-        },
-      ]} />
+      <NextCompetitionHighlight onOpen={openPanel} />
+      <div className="mt-4">
+        <IndicatorStrip label="Competições em números" items={[
+          {
+            label: 'Próxima em',
+            value: days !== null ? `${days}d` : 'Sem data',
+            hint: next ? `${next.name} · ${fmtDate(next.starts_at)}` : undefined,
+            tone: days !== null ? 'yellow' : 'neutral',
+          },
+          {
+            label: 'Próximas',
+            value: allGrouped.upcoming.length,
+            hint: ongoing > 0 ? `${ongoing} em andamento agora` : 'Com data de hoje em diante',
+          },
+          { label: 'Passadas', value: allGrouped.past.length },
+          {
+            label: 'Sem data definida',
+            value: allGrouped.undated.length,
+            hint: allGrouped.undated.length > 0 ? 'Cadastre a data oficial' : undefined,
+          },
+        ]} />
+      </div>
+      <FilterBar
+        query={query}
+        onQuery={setQuery}
+        placeholder="Buscar etapa, local, carro, ano ou tipo"
+        searchLabel="Buscar competição"
+        count={`${filteredCompetitions.length} de ${data.competitions.length}`}
+        action={hasFilters ? (
+          <button type="button" className={btnGhost} onClick={clearFilters}>
+            Limpar filtros
+          </button>
+        ) : undefined}
+      >
+        <select aria-label="Filtrar ano da competição" className={selectCls}
+          value={yearFilter}
+          onChange={(event) => setYearFilter(event.target.value)}>
+          <option value="">Todos os anos</option>
+          {years.map((year) => (
+            <option key={year} value={year}>{year}</option>
+          ))}
+        </select>
+        <select aria-label="Filtrar tipo da competição" className={selectCls}
+          value={scopeFilter}
+          onChange={(event) => setScopeFilter(event.target.value)}>
+          <option value="">Nacional e Regional</option>
+          <option value="Nacional">Nacional</option>
+          <option value="Regional">Regional</option>
+        </select>
+        <select aria-label="Filtrar carro da competição" className={selectCls}
+          value={prototypeFilter}
+          onChange={(event) => setPrototypeFilter(event.target.value)}>
+          <option value="">Todos os carros</option>
+          {data.prototypes.map((prototype) => (
+            <option key={prototype.id} value={prototype.id}>
+              {prototype.name}
+            </option>
+          ))}
+        </select>
+      </FilterBar>
       <SimpleCrud
         collection="competitions"
-        rows={asRows(data.competitions)}
+        rows={asRows(filteredCompetitions)}
+        hideSearch
         groups={[
           {
             key: 'proximas',
             title: 'Próximas competições',
             rows: asRows(grouped.upcoming),
             variant: 'destaque',
-            emptyTitle: 'Nenhuma competição futura cadastrada',
+            emptyTitle: hasFilters
+              ? 'Nenhuma competição futura neste recorte'
+              : 'Nenhuma competição futura cadastrada',
           },
           {
             key: 'passadas',
@@ -418,8 +514,10 @@ export function CompeticoesModule() {
             subtitle: 'Carro, colocação, provas e premiações no painel de cada etapa',
             rows: asRows(grouped.past),
             variant: 'discreto',
-            emptyTitle: 'Nenhuma competição passada cadastrada',
-            emptyHint: canManage
+            emptyTitle: hasFilters
+              ? 'Nenhuma competição passada neste recorte'
+              : 'Nenhuma competição passada cadastrada',
+            emptyHint: canManage && !hasFilters
               ? 'Use Cadastrar histórico antigo para levantar etapas passadas com carro e colocação.'
               : undefined,
           },
@@ -434,9 +532,26 @@ export function CompeticoesModule() {
         searchKeys={['name', 'location', 'status']}
         canManage={canManage}
         newLabel="Nova competição"
-        emptyTitle="Nenhuma competição cadastrada"
+        emptyTitle={hasFilters ? 'Nenhuma competição neste recorte' : 'Nenhuma competição cadastrada'}
         columns={[
-          { key: 'name', label: 'Competição', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
+          {
+            key: 'name', label: 'Competição',
+            render: (r) => {
+              const competition = data.competitions.find((c) => c.id === r.id);
+              const scope = competition ? competitionScope(competition) : null;
+              const year = competition ? competitionYear(competition) : null;
+              return (
+                <span className="block min-w-0">
+                  <span className="font-semibold">{String(r.name)}</span>
+                  {(scope || year) && (
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                      {[scope, year].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </span>
+              );
+            },
+          },
           {
             key: 'starts_at', label: 'Quando',
             render: (r) => {
@@ -451,6 +566,7 @@ export function CompeticoesModule() {
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   <span>{period}</span>
                   {timing === 'andamento' && <Pill tone="yellow">Em andamento</Pill>}
+                  {timing === 'passada' && <Pill>Passada</Pill>}
                   {countdown !== null && (
                     <span className="font-display text-lg font-bold leading-none text-yellow-800 dark:text-calango">
                       {countdown === 0 ? 'é hoje' : `em ${countdown}d`}
@@ -465,6 +581,11 @@ export function CompeticoesModule() {
             key: 'carro', label: 'Carro e resultado',
             render: (r) => <CompetitionEntrySummary competitionId={r.id} />,
           },
+          {
+            key: 'participantes', label: 'Participantes',
+            render: (r) => String((data.competition_participants ?? [])
+              .filter((item) => item.competition_id === r.id).length),
+          },
           { key: 'status', label: 'Status', render: (r) => <Pill tone="yellow">{String(r.status)}</Pill> },
         ]}
         extraActions={(r) => (
@@ -472,10 +593,16 @@ export function CompeticoesModule() {
             <button
               type="button"
               className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
-              onClick={() => setPanelCompetitionId(r.id)}
+              onClick={() => openPanel(r.id)}
             >
               Participação e resultado
             </button>
+            <a
+              href={competitionHref(r.id)}
+              className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+            >
+              Link direto
+            </a>
             <ViewInMapLink type="competicao" id={r.id} compact />
           </>
         )}
@@ -496,7 +623,7 @@ export function CompeticoesModule() {
       <CompetitionPanelModal
         competition={panelCompetition}
         open={panelCompetition !== null}
-        onClose={() => setPanelCompetitionId(null)}
+        onClose={() => openPanel(null)}
       />
       <GuidedHistoryModal
         open={guidedOpen}

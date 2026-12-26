@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { dependencyState, isTaskOverdue, subsystemColor } from '@/lib/schedule';
 import { subsystemEditPatch, toolStatusPatch } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -16,10 +17,16 @@ import {
 import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { sortPrototypes } from '@/lib/prototypes';
+import { filterPrototypes, prototypeHref } from '@/lib/historia';
+import { PROTOTYPE_PHOTO_BUCKET } from '@/lib/cover-photo';
 import {
-  EntriesMigrationNotice, GuidedHistoryModal, PrototypeCoverThumb,
-  PrototypeEntrySummary, PrototypePanelModal,
+  coverPathOf, EntriesMigrationNotice, GuidedHistoryModal,
+  PrototypeCoverThumb, PrototypeEntrySummary, PrototypePanelModal,
+  StoredPhoto,
 } from './participacoes';
+import {
+  CurrentPrototypeHighlight, SponsorshipExport,
+} from './historia';
 import { LegacySummaryLine } from './legado';
 
 // A aba Projetos (Kanban/detalhe/página do projeto) vive em
@@ -43,14 +50,35 @@ export function PrototiposModule() {
   const { data, currentUser } = useHub();
   const canManage = can(currentUser, 'prototypes.manage');
   const canManageCompetition = can(currentUser, 'competitions.manage');
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const panelParam = searchParams.get('carro');
   const [statusFilter, setStatusFilter] =
     useState<readonly string[] | null>(null);
-  const [panelPrototypeId, setPanelPrototypeId] = useState<string | null>(null);
+  const [seasonFilter, setSeasonFilter] = useState('');
+  const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'cartoes' | 'tabela'>('cartoes');
+  const [panelPrototypeId, setPanelPrototypeId] =
+    useState<string | null>(panelParam);
   const [guidedOpen, setGuidedOpen] = useState(false);
 
+  useEffect(() => {
+    setPanelPrototypeId(panelParam);
+  }, [panelParam]);
+
+  const openPanel = (id: string | null) => {
+    setPanelPrototypeId(id);
+    const params = new URLSearchParams(searchParams.toString());
+    if (id) params.set('carro', id);
+    else params.delete('carro');
+    const queryString = params.toString();
+    router.replace(queryString ? `${pathname}?${queryString}` : pathname,
+      { scroll: false });
+  };
+
   // Ordenação declarada (lib/prototypes.ts): temporada mais recente
-  // primeiro, sem temporada por último. O filtro por status entra
-  // sobre a lista já ordenada.
+  // primeiro, sem temporada por último. Filtros entram sobre ela.
   const ordered = sortPrototypes(data.prototypes, data.seasons);
   const currentSeason = data.seasons.find((season) => season.is_current);
   const currentCar = currentSeason
@@ -58,79 +86,198 @@ export function PrototiposModule() {
     : undefined;
   const byStatus = (statuses: readonly string[]) =>
     data.prototypes.filter((proto) => statuses.includes(proto.status)).length;
+  const filtered = filterPrototypes(ordered, data.seasons, {
+    query,
+    seasonId: seasonFilter,
+    status: '',
+  });
   const rows = statusFilter
-    ? ordered.filter((proto) => statusFilter.includes(proto.status))
-    : ordered;
+    ? filtered.filter((proto) => statusFilter.includes(proto.status))
+    : filtered;
   const statusFilterLabel = statusFilter?.join(' / ');
   const panelPrototype = data.prototypes
     .find((proto) => proto.id === panelPrototypeId) ?? null;
+  const hasFilters = Boolean(query || seasonFilter || statusFilter);
+  const clearFilters = () => {
+    setQuery(''); setSeasonFilter(''); setStatusFilter(null);
+  };
 
   return (
     <div>
       <PageHeader
         title="Protótipos" status="completo"
         description="Construir um Baja é nosso evento canônico"
-        actions={canManageCompetition ? (
-          <button
-            type="button" className={btnGhost}
-            onClick={() => setGuidedOpen(true)}
-          >
-            Cadastrar histórico antigo
-          </button>
-        ) : undefined}
+        actions={(
+          <>
+            <SponsorshipExport />
+            {canManageCompetition && (
+              <button
+                type="button" className={btnGhost}
+                onClick={() => setGuidedOpen(true)}
+              >
+                Cadastrar histórico antigo
+              </button>
+            )}
+          </>
+        )}
       />
       <EntriesMigrationNotice />
-      <IndicatorStrip
-        label="Protótipos cadastrados"
-        items={[
-          {
-            label: 'Carros cadastrados', value: data.prototypes.length,
-            hint: statusFilterLabel ? `filtrando: ${statusFilterLabel}` : undefined,
-            onClick: () => setStatusFilter(null),
-          },
-          {
-            label: 'Em projeto / construção',
-            value: byStatus(['Em projeto', 'Em construção']),
-            tone: 'yellow',
-            onClick: () => setStatusFilter(['Em projeto', 'Em construção']),
-          },
-          {
-            label: 'Em testes / competindo',
-            value: byStatus(['Em testes', 'Competindo']),
-            tone: 'green',
-            onClick: () => setStatusFilter(['Em testes', 'Competindo']),
-          },
-          {
-            label: 'Aposentados', value: byStatus(['Aposentado']),
-            onClick: () => setStatusFilter(['Aposentado']),
-          },
-          {
-            label: 'Temporadas com carro',
-            value: new Set(data.prototypes.map((proto) => proto.season_id).filter(Boolean)).size,
-            hint: currentSeason
-              ? `atual: ${currentSeason.name} (${currentSeason.year})${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
-              : 'nenhuma temporada marcada como atual',
-          },
-        ]}
-      />
+      <CurrentPrototypeHighlight prototype={currentCar} onOpen={openPanel} />
+      <div className="mt-4">
+        <IndicatorStrip
+          label="Protótipos cadastrados"
+          items={[
+            {
+              label: 'Carros cadastrados', value: data.prototypes.length,
+              hint: statusFilterLabel ? `filtrando: ${statusFilterLabel}` : undefined,
+              onClick: () => setStatusFilter(null),
+            },
+            {
+              label: 'Em projeto / construção',
+              value: byStatus(['Em projeto', 'Em construção']),
+              tone: 'yellow',
+              onClick: () => setStatusFilter(['Em projeto', 'Em construção']),
+            },
+            {
+              label: 'Em testes / competindo',
+              value: byStatus(['Em testes', 'Competindo']),
+              tone: 'green',
+              onClick: () => setStatusFilter(['Em testes', 'Competindo']),
+            },
+            {
+              label: 'Aposentados', value: byStatus(['Aposentado']),
+              onClick: () => setStatusFilter(['Aposentado']),
+            },
+            {
+              label: 'Temporadas com carro',
+              value: new Set(data.prototypes.map((proto) => proto.season_id).filter(Boolean)).size,
+              hint: currentSeason
+                ? `atual: ${currentSeason.name} (${currentSeason.year})${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
+                : 'nenhuma temporada marcada como atual',
+            },
+          ]}
+        />
+      </div>
       <SectionBlock
         title="Carros cadastrados"
-        subtitle={statusFilter
-          ? `${rows.length} de ${data.prototypes.length} · temporada mais recente primeiro, sem temporada por último`
+        subtitle={hasFilters
+          ? `${rows.length} de ${data.prototypes.length} neste recorte`
           : 'Temporada mais recente primeiro, sem temporada por último'}
-        action={statusFilter ? (
-          <button type="button" className={btnGhost} onClick={() => setStatusFilter(null)}>
-            Limpar filtro
-          </button>
-        ) : undefined}
+        action={(
+          <span className="flex flex-wrap gap-2">
+            <button type="button" className={viewMode === 'cartoes' ? btnPrimary : btnGhost}
+              aria-pressed={viewMode === 'cartoes'}
+              onClick={() => setViewMode('cartoes')}>
+              Cartões
+            </button>
+            <button type="button" className={viewMode === 'tabela' ? btnPrimary : btnGhost}
+              aria-pressed={viewMode === 'tabela'}
+              onClick={() => setViewMode('tabela')}>
+              Tabela
+            </button>
+            {hasFilters && (
+              <button type="button" className={btnGhost} onClick={clearFilters}>
+                Limpar filtros
+              </button>
+            )}
+          </span>
+        )}
       >
+        <FilterBar
+          query={query}
+          onQuery={setQuery}
+          placeholder="Buscar carro, status, temporada ou ano"
+          searchLabel="Buscar protótipo"
+          count={`${rows.length} de ${data.prototypes.length}`}
+        >
+          <select
+            aria-label="Filtrar temporada do protótipo"
+            className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850"
+            value={seasonFilter}
+            onChange={(event) => setSeasonFilter(event.target.value)}
+          >
+            <option value="">Todas as temporadas</option>
+            {data.seasons.map((season) => (
+              <option key={season.id} value={season.id}>
+                {season.name} ({season.year})
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar status do protótipo"
+            className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850"
+            value={statusFilter?.length === 1 ? statusFilter[0] : ''}
+            onChange={(event) => setStatusFilter(
+              event.target.value ? [event.target.value] : null)}
+          >
+            <option value="">Todos os status</option>
+            {PROTOTYPE_STATUSES.map((status) => (
+              <option key={status} value={status}>{status}</option>
+            ))}
+          </select>
+        </FilterBar>
         <SimpleCrud
           collection="prototypes"
           rows={rows as unknown as Rec[]}
           searchKeys={['name', 'status']}
           canManage={canManage}
           newLabel="Novo protótipo"
-          emptyTitle={statusFilterLabel ? `Nenhum protótipo em “${statusFilterLabel}”` : 'Nenhum protótipo cadastrado'}
+          viewMode={viewMode}
+          hideSearch
+          emptyTitle={hasFilters ? 'Nenhum protótipo neste recorte' : 'Nenhum protótipo cadastrado'}
+          renderCard={(r, actions) => {
+            const proto = data.prototypes.find((x) => x.id === r.id);
+            if (!proto) return null;
+            const season = data.seasons.find((x) => x.id === proto.season_id);
+            const cover = coverPathOf(proto);
+            return (
+              <article className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none">
+                {cover ? (
+                  <StoredPhoto
+                    bucket={PROTOTYPE_PHOTO_BUCKET}
+                    path={cover}
+                    alt={`Foto de capa de ${proto.name}`}
+                    className="aspect-video w-full bg-neutral-900 object-contain"
+                  />
+                ) : (
+                  <div className="grid aspect-video place-items-center border-b border-dashed border-neutral-300 px-4 text-center text-sm font-semibold text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+                    Sem foto de capa
+                  </div>
+                )}
+                <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="min-w-0 font-title text-2xl leading-tight">
+                      {proto.name}
+                    </h3>
+                    <Pill tone={prototypeTone(proto.status)}>{proto.status}</Pill>
+                  </div>
+                  <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+                    {season ? `${season.name} (${season.year})` : 'Temporada não informada'}
+                    {currentSeason && proto.season_id === currentSeason.id
+                      ? ' · temporada atual' : ''}
+                  </p>
+                  {proto.description && (
+                    <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                      {proto.description}
+                    </p>
+                  )}
+                  <p className="break-words text-sm">
+                    <PrototypeEntrySummary prototypeId={proto.id} />
+                  </p>
+                  <div className="mt-auto flex flex-wrap gap-2 pt-2">
+                    <button type="button" className={btnPrimary}
+                      onClick={() => openPanel(proto.id)}>
+                      Legado do protótipo
+                    </button>
+                    <Link href={prototypeHref(proto.id)} className={btnGhost}>
+                      Link direto
+                    </Link>
+                    {actions}
+                  </div>
+                </div>
+              </article>
+            );
+          }}
           columns={[
             {
               key: 'cover_photo_path', label: 'Capa',
@@ -178,7 +325,7 @@ export function PrototiposModule() {
               <button
                 type="button"
                 className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
-                onClick={() => setPanelPrototypeId(r.id)}
+                onClick={() => openPanel(r.id)}
               >
                 Legado do protótipo
               </button>
@@ -198,7 +345,7 @@ export function PrototiposModule() {
       <PrototypePanelModal
         prototype={panelPrototype}
         open={panelPrototype !== null}
-        onClose={() => setPanelPrototypeId(null)}
+        onClose={() => openPanel(null)}
       />
       <GuidedHistoryModal
         open={guidedOpen}

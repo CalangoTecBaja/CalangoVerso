@@ -4,6 +4,34 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Protótipos e Competições) - Revisão R3 + R4
+
+- R3, navegação e leitura: URL direta de carro
+  (`/prototipos?carro=id`) e etapa (`/competicoes?etapa=id`), com
+  links cruzados entre painel da etapa, legado do carro e linha do
+  tempo. Âncoras de capa, especificações, galeria, competições e
+  evolução no painel do carro. Linha do tempo com capa de cada
+  carro. Filtros de carro por busca, temporada e status; filtros de
+  etapa por busca, ano, Nacional ou Regional e carro. Carro da
+  temporada atual e próxima etapa em destaque. Lista de carros em
+  cartões com capa protagonista e tabela densa como alternativa.
+- R4, história utilizável: completude do legado como fila única de
+  pendências acionáveis com link direto para corrigir, comparação
+  entre dois carros, exportação imprimível para patrocínio só com
+  história esportiva, ficha e fontes, evolução da mesma prova
+  entre etapas, participantes da etapa com função exercida e modo
+  de resultado ao vivo no celular do box, com registro rápido por
+  prova, geral separada e faltantes declaradas.
+- CalangoGPT cita participantes e função na etapa, sem observação
+  interna, com a mesma permissão da aba.
+- Conquistas por prova em tabelas separadas por tipo de competição
+  cadastrado, Etapa Nordeste, Nacional e outros tipos com tabela
+  própria, em Competições e no legado do carro. Cada tabela calcula
+  melhor geral e melhor de cada prova só do grupo dela, com
+  competição do recorde, pódios e participações.
+- Migration 0045 aditiva, baseline anexada. `SCHEMA_MIGRATION`
+  continua 0044 até Marcelo rodar a 0045.
+
 ## 2026-12-26 (Protótipos e Competições) - Revisão R1 + R2
 
 - R1, ordem e repetição: o legado da equipe ganhou casa única em

@@ -96,6 +96,7 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   competition_awards: 'competition_awards',
   prototype_photos: 'prototype_photos',
   competition_checklists: 'competition_checklists',
+  competition_participants: 'competition_participants',
   driver_records: 'driver_records',
   recruitment_processes: 'recruitment_processes',
   candidates: 'candidates',
@@ -165,6 +166,7 @@ const EMPTY: HubData = {
   competitions: [], competition_entries: [],
   competition_results: [], competition_awards: [],
   prototype_photos: [], competition_checklists: [],
+  competition_participants: [],
   driver_records: [], recruitment_processes: [], candidates: [],
   knowledge_articles: [], documents: [], suppliers: [], validation_records: [],
   nonconformities: [], notifications: [], ideas: [], idea_votes: [], reminders: [],
@@ -197,7 +199,9 @@ const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // 2026-12-25); demo antigo descartado para o seed novo entrar.
 // v12: fornecedores por subsistema no modelo comum (PT1, 2026-12-25).
 // v13: galeria, checklist de box e fontes do legado (PT2/CP3).
-const DEMO_KEY = 'calangoverso-demo-v14';
+// v14: catálogo das sete provas no seed.
+// v15: participantes da etapa (R4).
+const DEMO_KEY = 'calangoverso-demo-v15';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -240,6 +244,8 @@ export const MISSING_0043_MESSAGE =
   'Legado PT2/CP3 indisponível neste ambiente: falta aplicar a migration 0043 (fontes, galeria, especificações e checklist de box) no Supabase. Nada foi gravado.';
 export const MISSING_0044_MESSAGE =
   'Catálogo das sete provas indisponível neste ambiente: falta aplicar a migration 0044 (event_key das provas) no Supabase. Nada foi gravado.';
+export const MISSING_0045_MESSAGE =
+  'Participantes da etapa indisponíveis neste ambiente: falta aplicar a migration 0045 (participantes da competição) no Supabase. Nada foi gravado.';
 
 /** Tabela/coluna das CP1/CP2 ausente neste ambiente (0039/0040 ainda
  *  não aplicadas): a escrita degrada declarando a falta, nunca finge
@@ -264,6 +270,9 @@ function missingCompetitionMigrationMessage(
   if ((collection === 'prototype_photos'
     || collection === 'competition_checklists') && missingTable) {
     return MISSING_0043_MESSAGE;
+  }
+  if (collection === 'competition_participants' && missingTable) {
+    return MISSING_0045_MESSAGE;
   }
   if (missingColumn && patch
     && collection === 'competition_results' && 'event_key' in patch) {
@@ -630,6 +639,7 @@ function normalizeData(input: HubData): HubData {
     competition_checklists: (input.competition_checklists ?? []).map((i) => ({
       ...i, is_done: Boolean(i.is_done), sort_order: i.sort_order ?? 0,
     })),
+    competition_participants: input.competition_participants ?? [],
     // Completude: no Supabase vem da view; sem linhas (demo ou migration
     // ainda não aplicada) é derivada localmente das coleções presentes.
     member_completeness: (input.member_completeness?.length
@@ -1531,9 +1541,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (collection === 'competition_entries'
       || collection === 'competition_results'
       || collection === 'competition_awards'
-      || collection === 'competition_checklists') {
+      || collection === 'competition_checklists'
+      || collection === 'competition_participants') {
       return can(actor, 'competitions.manage') ? null
-        : 'Sem competitions.manage para registrar participação, resultado, premiação ou checklist de box. Capitania, Vice-capitania e Gerente registram.';
+        : 'Sem competitions.manage para registrar participação, resultado, premiação, checklist de box ou participantes da etapa. Capitania, Vice-capitania e Gerente registram.';
     }
     if (collection === 'prototype_photos') {
       return can(actor, 'prototypes.manage') ? null
@@ -2035,6 +2046,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
       next = {
         ...next,
         competition_checklists: next.competition_checklists
+          .filter((i) => i.competition_id !== id),
+        competition_participants: next.competition_participants
           .filter((i) => i.competition_id !== id),
       };
     }

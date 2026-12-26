@@ -784,6 +784,7 @@ function toolCompeticoes(data: HubData, q: string): ToolResult {
   const results = data.competition_results ?? [];
   const awards = data.competition_awards ?? [];
   const checklist = data.competition_checklists ?? [];
+  const participants = data.competition_participants ?? [];
   const lines = comps.map((competition) => {
     const compEntries = entries.filter(
       (entry) => entry.competition_id === competition.id);
@@ -811,11 +812,18 @@ function toolCompeticoes(data: HubData, q: string): ToolResult {
         + `${entryAwards.length ? ` · premiações: ${entryAwards.map((a) => a.title).join(', ')}` : ''}`;
     });
     const box = checklist.filter((item) => item.competition_id === competition.id);
+    const people = participants
+      .filter((item) => item.competition_id === competition.id)
+      .map((item) => {
+        const member = data.members.find((m) => m.id === item.member_id);
+        return `${member?.display_name?.trim() || member?.full_name || 'Pessoa não encontrada'} (${item.role})`;
+      });
     return `- **${competition.name}**: ${competition.status}`
       + `${competition.starts_at ? ` · ${fmtDate(competition.starts_at)}` : ' · data não cadastrada'}`
       + `${competition.location ? ` · ${competition.location}` : ''}`
       + `${competition.source_url ? ` · fonte: ${competition.source_label || competition.source_url}` : ' · fonte não cadastrada'}`
       + `${box.length ? ` · checklist de box ${box.filter((i) => i.is_done).length}/${box.length}` : ''}`
+      + `${people.length ? ` · participantes: ${people.join(', ')}` : ''}`
       + `${entryText.length ? `\n${entryText.join('\n')}` : '\n  - Sem participação cadastrada.'}`;
   });
   const disputed = entries.filter((entry) => entry.status === 'Competiu');

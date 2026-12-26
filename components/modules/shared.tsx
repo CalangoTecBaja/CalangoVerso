@@ -255,6 +255,7 @@ export interface CrudGroup {
 export function SimpleCrud({
   collection, rows, columns, fields, canManage, newLabel, emptyTitle, emptyHint,
   searchKeys, defaults, extraActions, groups, rowLocked, transformPayload,
+  viewMode = 'tabela', renderCard, hideSearch = false,
 }: {
   collection: Collection;
   rows: Rec[];
@@ -278,6 +279,12 @@ export function SimpleCrud({
   transformPayload?: (
     payload: Record<string, unknown>, editing: Rec | 'new',
   ) => Record<string, unknown>;
+  /** Lista principal em cartões ou tabela densa (R3, Protótipos). */
+  viewMode?: 'tabela' | 'cartoes';
+  /** Cartão próprio da aba; ações de editar e excluir continuam do CRUD. */
+  renderCard?: (row: Rec, actions: ReactNode) => ReactNode;
+  /** A aba já filtra fora; sem segunda caixa de busca. */
+  hideSearch?: boolean;
 }) {
   const { addRecord, updateRecord, removeRecord, toast } = useHub();
   const [query, setQuery] = useState('');
@@ -389,7 +396,11 @@ export function SimpleCrud({
 
   const renderCards = (list: Rec[]) => (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {list.map((row) => (
+      {list.map((row) => renderCard ? (
+        <div key={row.id} className="min-w-0">
+          {renderCard(row, rowActions(row))}
+        </div>
+      ) : (
         <article key={row.id}
           className="density-card min-w-0 rounded-xl border-2 border-calango/70 bg-white shadow-sm dark:bg-carbon-850 dark:shadow-none">
           <div className="flex items-start justify-between gap-2">
@@ -414,8 +425,8 @@ export function SimpleCrud({
   return (
     <div>
       <FilterBar
-        query={query}
-        onQuery={setQuery}
+        query={hideSearch ? undefined : query}
+        onQuery={hideSearch ? undefined : setQuery}
         count={`${filteredTotal} ${filteredTotal === 1 ? 'registro' : 'registros'}`}
         action={canManage ? (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
@@ -446,6 +457,8 @@ export function SimpleCrud({
         )
       ) : filtered.length === 0 ? (
         <EmptyState title={emptyTitle} hint={emptyHint} />
+      ) : viewMode === 'cartoes' ? (
+        renderCards(filtered)
       ) : (
         renderTable(filtered)
       )}
@@ -529,7 +542,7 @@ export function SimpleCrud({
             confirmDelete, columns[0]?.key);
           const cascade: Partial<Record<Collection, string>> = {
             documents: ' Versões, associações CAD e o trecho indexado dele no CalangoGPT apagam junto.',
-            competitions: ' Participações, resultados por prova, premiações e o checklist da competição apagam junto; lembretes ligados ficam, desvinculados.',
+            competitions: ' Participações, resultados por prova, premiações, participantes e o checklist da competição apagam junto; lembretes ligados ficam, desvinculados.',
             recruitment_processes: ' Os candidatos do processo apagam junto.',
             financial_transactions: ' O vínculo com compra, se houver, sai junto.',
           };

@@ -199,7 +199,7 @@ check('interface: sete prontas, geral destacada, legado por prova', () => {
   const legacyUi = readFileSync(
     join(root, 'components/modules/legado.tsx'), 'utf8');
   assert.ok(legacyUi.includes('Conquistas por prova'));
-  assert.ok(legacyUi.includes('BestPositionsGrid'));
+  assert.ok(legacyUi.includes('BestPositionsByGroupTables'));
 });
 
 check('CalangoGPT cita geral separada e colocação por prova', () => {

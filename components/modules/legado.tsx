@@ -24,12 +24,19 @@ import { useHub } from '@/lib/store';
 import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
 import {
-  awardsForEntry, BestPositionsGrid, competitionAwards,
+  awardsForEntry, BestPositionsByGroupTables, competitionAwards,
   competitionEntries, competitionResults, DeleteButton,
-  entriesForPrototype, PhotoPicker, positionLabel, resultsForEntry,
-  StoredPhoto,
+  entriesForPrototype, PhotoPicker, positionLabel,
+  PrototypeCoverThumb, resultsForEntry, StoredPhoto,
 } from './participacoes';
 import { CompactEmpty, Pill, SectionBlock, useNames } from './shared';
+import {
+  competitionHref, prototypeHref,
+} from '@/lib/historia';
+import {
+  EventEvolutionPanel, LegacyWorkQueue, PrototypeComparison,
+  SponsorshipExport,
+} from './historia';
 
 const linkCls = 'font-bold text-yellow-800 hover:underline dark:text-calango';
 
@@ -201,16 +208,20 @@ export function LegacyOverview() {
         )}
       </SectionBlock>
 
+      <LegacyWorkQueue />
       <SectionBlock
         title="Conquistas por prova"
-        subtitle="Melhor colocação geral destacada e separada, e a melhor de cada uma das sete provas, calculadas do cadastro."
+        subtitle="Uma tabela por tipo de competição cadastrado. Em cada uma, melhor colocação geral destacada e separada, e a melhor de cada uma das sete provas, só daquele grupo."
       >
-        <BestPositionsGrid
-          entries={entries}
-          results={results}
-          competitionNameOf={(entry) => data.competitions
-            .find((c) => c.id === entry.competition_id)?.name}
-        />
+        {entries.length ? (
+          <BestPositionsByGroupTables
+            competitions={data.competitions}
+            entries={entries}
+            results={results}
+          />
+        ) : (
+          <CompactEmpty title="Nenhuma participação cadastrada ainda" />
+        )}
       </SectionBlock>
 
       <SectionBlock
@@ -228,10 +239,23 @@ export function LegacyOverview() {
                 </span>
                 <div className="min-w-0 space-y-1 text-sm">
                   {row.prototypes.length > 0 && (
-                    <p className="break-words">
-                      <strong>Carro:</strong>{' '}
-                      {row.prototypes.map((p) => p.name).join(' · ')}
-                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      {row.prototypes.map((prototype) => (
+                        <span key={prototype.id}
+                          className="inline-flex min-w-0 items-center gap-2">
+                          <PrototypeCoverThumb prototype={prototype} />
+                          <span className="min-w-0">
+                            <strong className="block text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                              Carro
+                            </strong>
+                            <Link href={prototypeHref(prototype.id)}
+                              className={linkCls}>
+                              {prototype.name}
+                            </Link>
+                          </span>
+                        </span>
+                      ))}
+                    </div>
                   )}
                   {row.competitions.map((competition) => {
                     const entry = row.entries.find(
@@ -250,7 +274,10 @@ export function LegacyOverview() {
                     return (
                       <div key={competition.id} className="space-y-0.5">
                         <p className="break-words">
-                          <strong>{competition.name}</strong>
+                          <Link href={competitionHref(competition.id)}
+                            className={linkCls}>
+                            {competition.name}
+                          </Link>
                           {entry && positionLabel(entry)
                             ? ` · geral ${positionLabel(entry)}` : ''}
                           {awardTitles.length
@@ -275,6 +302,18 @@ export function LegacyOverview() {
             ))}
           </ol>
         )}
+      </SectionBlock>
+      <EventEvolutionPanel />
+      <PrototypeComparison />
+      <SectionBlock
+        title="História para patrocínio"
+        subtitle="Folha imprimível da equipe ou de um carro, só com história esportiva, ficha e fontes."
+        action={<SponsorshipExport />}
+      >
+        <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+          Participantes, observações internas e dados de membro ficam
+          fora da exportação.
+        </p>
       </SectionBlock>
     </div>
   );

@@ -8,8 +8,9 @@
 // Sem registro, devolve ausência declarada, nunca número inventado.
 
 import {
-  competitionEvent, eventKeyForName, eventKeyOfResult,
-  foldEventName, type CompetitionEventKey,
+  bestByEvent, bestOverall, competitionEvent, eventKeyForName,
+  eventKeyOfResult, foldEventName, type CompetitionEventKey,
+  type EventBest, type OverallBest,
 } from './provas-competicao';
 import type {
   CalendarEvent, Competition, CompetitionAward, CompetitionChecklistItem,
@@ -86,6 +87,141 @@ export function competitionScope(
   if (/nordeste|regional/.test(text)) return 'Regional';
   if (/nacional|brasil/.test(text)) return 'Nacional';
   return null;
+}
+
+export interface CompetitionGroup {
+  key: string;
+  label: string;
+}
+
+function titleWords(value: string): string {
+  return value.split(/\s+/).filter(Boolean).map((word) => {
+    const folded = foldText(word);
+    if (['de', 'do', 'da', 'dos', 'das', 'e'].includes(folded)) return folded;
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }).join(' ');
+}
+
+/**
+ * Tipo de competição para agrupar conquistas, derivado do cadastro.
+ * Etapa Nordeste e Nacional são os grupos naturais; outra etapa
+ * nomeada no cadastro ganha tabela própria com o nome dela, e tipo
+ * fora desses padrões agrupa pelo nome da série sem edição nem ano,
+ * sem lista fixa inventada. Nome sem pista nenhuma cai em tipo não
+ * identificado, declarado em vez de fingido como nacional.
+ */
+export function competitionGroup(
+  competition: Pick<Competition, 'name' | 'location' | 'notes'>,
+): CompetitionGroup {
+  const name = competition.name ?? '';
+  const foldedName = foldText(name);
+  if (/\bnordeste\b/.test(foldedName)) {
+    return { key: 'etapa-nordeste', label: 'Etapa Nordeste' };
+  }
+  if (/\bnacional\b/.test(foldedName)) {
+    return { key: 'nacional', label: 'Nacional' };
+  }
+  const stage = name.match(
+    /\betapa\s+([A-Za-zÀ-ÖØ-öø-ÿ]+(?:-[A-Za-zÀ-ÖØ-öø-ÿ]+)?(?:\s+(?:de|do|da|dos|das)\s+[A-Za-zÀ-ÖØ-öø-ÿ]+)?)/i);
+  if (stage && !/^(powered|by)$/i.test(stage[1])) {
+    const label = `Etapa ${titleWords(stage[1])}`;
+    return { key: foldText(label).replace(/[^a-z0-9]+/g, '-'), label };
+  }
+  if (/\bregional\b/.test(foldedName)) {
+    return { key: 'regional', label: 'Regional' };
+  }
+  if (/\bbrasil\b/.test(foldedName)) {
+    return { key: 'nacional', label: 'Nacional' };
+  }
+  const scope = competitionScope(competition);
+  if (scope === 'Regional') return { key: 'regional', label: 'Regional' };
+  if (scope === 'Nacional') return { key: 'nacional', label: 'Nacional' };
+  const series = name
+    .replace(/\bpowered\s+by\b.*$/i, '')
+    .replace(/\b\d+\s*[ªº°]\b/g, '')
+    .replace(/\b20\d{2}\b/g, '')
+    .replace(/\bcompetição\b/gi, '')
+    .replace(/[\s\-\u2013\u2014|:·/]+$/g, '')
+    .replace(/^[\s\-\u2013\u2014|:·/]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const generic = new Set([
+    'baja', 'sae', 'competicao', 'etapa', 'campeonato', 'prova',
+  ]);
+  const meaningful = foldText(series).split(/[^a-z0-9]+/)
+    .filter((word) => word && !generic.has(word));
+  if (!series || meaningful.length === 0) {
+    return { key: 'sem-tipo', label: 'Tipo não identificado' };
+  }
+  return {
+    key: foldText(series).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+    label: series,
+  };
+}
+
+export interface BestPositionsGroup {
+  group: CompetitionGroup;
+  entries: CompetitionEntry[];
+  /** Competições distintas do grupo com participação no recorte. */
+  competitionCount: number;
+  /** Participações disputadas (status Competiu) no grupo. */
+  disputedCount: number;
+  overall: OverallBest;
+  byEvent: EventBest[];
+}
+
+const GROUP_ORDER: Record<string, number> = {
+  'etapa-nordeste': 0, nacional: 1, regional: 2, 'sem-tipo': 99,
+};
+
+/**
+ * Conquistas por prova em tabelas separadas por tipo de competição:
+ * cada grupo calcula melhor geral e melhor de cada uma das sete
+ * provas só com as participações dele, sem misturar Nordeste com
+ * Nacional. Grupo só aparece com participação cadastrada no recorte.
+ */
+export function bestPositionsByCompetitionGroup(input: {
+  competitions: Competition[];
+  entries: CompetitionEntry[];
+  results: CompetitionResult[];
+}): BestPositionsGroup[] {
+  const competitionById = new Map(
+    input.competitions.map((c) => [c.id, c]));
+  const grouped = new Map<string, {
+    group: CompetitionGroup;
+    entries: CompetitionEntry[];
+    competitionIds: Set<string>;
+  }>();
+  for (const entry of input.entries) {
+    const competition = competitionById.get(entry.competition_id);
+    const group = competition
+      ? competitionGroup(competition)
+      : { key: 'sem-competicao', label: 'Competição não identificada' };
+    const row = grouped.get(group.key) ?? {
+      group, entries: [], competitionIds: new Set<string>(),
+    };
+    row.entries.push(entry);
+    row.competitionIds.add(entry.competition_id);
+    grouped.set(group.key, row);
+  }
+  return [...grouped.values()]
+    .map((row) => {
+      const entryIds = new Set(row.entries.map((e) => e.id));
+      return {
+        group: row.group,
+        entries: row.entries,
+        competitionCount: row.competitionIds.size,
+        disputedCount: row.entries
+          .filter((e) => e.status === 'Competiu').length,
+        overall: bestOverall(row.entries),
+        byEvent: bestByEvent(
+          row.entries,
+          input.results.filter((r) => entryIds.has(r.entry_id))),
+      };
+    })
+    .sort((a, b) =>
+      (GROUP_ORDER[a.group.key] ?? 50) - (GROUP_ORDER[b.group.key] ?? 50)
+      || a.group.label.localeCompare(b.group.label, 'pt-BR'));
 }
 
 /** Fonte sugerida para uma competição cadastrada, ou null sem pista. */

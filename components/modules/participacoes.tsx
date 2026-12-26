@@ -16,6 +16,7 @@
 // 0039/0040 neste ambiente, a tela declara a falta em vez de fingir
 // lista vazia conferida.
 
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { competitionTiming } from '@/lib/competitions';
 import {
@@ -50,6 +51,12 @@ import {
   CompetitionBoxChecklist, GuidedChartResults, PrototypeGallery,
   PrototypeSpecs,
 } from './legado';
+import { bestPositionsByCompetitionGroup } from '@/lib/legado';
+import { competitionHref, prototypeHref } from '@/lib/historia';
+import {
+  CompetitionParticipantsPanel, EventEvolutionPanel, LiveResultMode,
+  SponsorshipExport,
+} from './historia';
 
 // Tipos e constantes oficiais: lib/types.ts e lib/prototypes.ts
 // (frente de banco, migrations 0039/0040). Valores gravados são texto
@@ -465,6 +472,15 @@ export function CatalogResultsGrid({
   );
 }
 
+function podiumParticipationLabel(podiums: number, positioned: number): string {
+  return [
+    podiums ? `${podiums} ${podiums === 1 ? 'pódio' : 'pódios'}` : '',
+    positioned
+      ? `${positioned} ${positioned === 1 ? 'participação' : 'participações'}`
+      : '',
+  ].filter(Boolean).join(' · ');
+}
+
 /**
  * Melhor colocação geral e por prova de um recorte, geral destacada
  * e separada das sete. Usado no painel e no legado do protótipo.
@@ -478,6 +494,22 @@ export function BestPositionsGrid({
 }) {
   const overall = bestOverall(entries);
   const byEvent = bestByEvent(entries, results);
+  return (
+    <BestPositionsTable
+      overall={overall}
+      byEvent={byEvent}
+      competitionNameOf={competitionNameOf}
+    />
+  );
+}
+
+function BestPositionsTable({
+  overall, byEvent, competitionNameOf,
+}: {
+  overall: ReturnType<typeof bestOverall>;
+  byEvent: ReturnType<typeof bestByEvent>;
+  competitionNameOf?: (entry: CompetitionEntry) => string | undefined;
+}) {
   const cell = (
     label: string,
     position: number | null,
@@ -510,22 +542,67 @@ export function BestPositionsGrid({
         'Melhor colocação geral',
         overall.bestPosition,
         overall.bestEntry,
-        overall.podiums
-          ? `${overall.podiums} ${overall.podiums === 1 ? 'pódio' : 'pódios'}`
-          : '',
+        podiumParticipationLabel(overall.podiums, overall.positionedCount),
         true,
       )}
       {byEvent.map((row) => cell(
         `Melhor em ${row.event.name}`,
         row.bestPosition,
         row.bestEntry,
-        row.podiums
-          ? `${row.podiums} ${row.podiums === 1 ? 'pódio' : 'pódios'}`
-          : row.positionedCount
-            ? `${row.positionedCount} ${row.positionedCount === 1 ? 'participação' : 'participações'}`
-            : '',
+        podiumParticipationLabel(row.podiums, row.positionedCount),
       ))}
     </dl>
+  );
+}
+
+/**
+ * Conquistas por prova em tabelas empilhadas, uma por tipo de
+ * competição cadastrado: Etapa Nordeste, Nacional e qualquer outro
+ * tipo com participação no recorte. Cada tabela calcula só o grupo
+ * dela, com geral destacada e separada das sete provas.
+ */
+export function BestPositionsByGroupTables({
+  competitions, entries, results,
+}: {
+  competitions: Competition[];
+  entries: CompetitionEntry[];
+  results: CompetitionResult[];
+}) {
+  const groups = bestPositionsByCompetitionGroup({
+    competitions, entries, results,
+  });
+  if (!groups.length) return null;
+  const competitionNameOf = (entry: CompetitionEntry) => competitions
+    .find((c) => c.id === entry.competition_id)?.name;
+  return (
+    <div className="space-y-4">
+      {groups.map((row) => (
+        <section
+          key={row.group.key}
+          aria-label={`Conquistas: ${row.group.label}`}
+          className="space-y-2"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <h3 className="font-title text-lg leading-tight">
+              {row.group.label}
+            </h3>
+            <span className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+              {row.disputedCount
+                ? `${row.disputedCount} ${row.disputedCount === 1
+                  ? 'participação disputada' : 'participações disputadas'}`
+                : 'sem participação disputada cadastrada'}
+              {` · ${row.competitionCount} ${row.competitionCount === 1
+                ? 'competição' : 'competições'}`}
+            </span>
+          </div>
+          <BestPositionsTable
+            overall={row.overall}
+            byEvent={row.byEvent}
+            competitionNameOf={competitionNameOf}
+          />
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -542,7 +619,8 @@ export function EntriesMigrationNotice() {
     || state.competition_awards === 'erro';
   const missing43 = state.prototype_photos === 'erro'
     || state.competition_checklists === 'erro';
-  if (!missing39 && !missing40 && !missing43) return null;
+  const missing45 = state.competition_participants === 'erro';
+  if (!missing39 && !missing40 && !missing43 && !missing45) return null;
   return (
     <div
       role="status"
@@ -565,6 +643,12 @@ export function EntriesMigrationNotice() {
         <p>
           Galeria, fontes e checklist de box indisponíveis neste
           ambiente: falta aplicar a migration 0043 no Supabase.
+        </p>
+      )}
+      {missing45 && (
+        <p>
+          Participantes da etapa indisponíveis neste ambiente:
+          falta aplicar a migration 0045 no Supabase.
         </p>
       )}
     </div>
@@ -1912,6 +1996,8 @@ export function CompetitionPanelModal({
           </p>
         )}
         {!past && <CompetitionBoxChecklist competition={competition} />}
+        <LiveResultMode competition={competition} />
+        <CompetitionParticipantsPanel competition={competition} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-title text-lg leading-tight">
             Participação da equipe
@@ -1958,7 +2044,14 @@ export function CompetitionPanelModal({
                   {prototype && <PrototypeCoverThumb prototype={prototype} />}
                   <div className="min-w-0 flex-1 basis-48">
                     <h4 className="min-w-0 font-title text-xl leading-tight">
-                      {prototype?.name ?? 'Protótipo não encontrado'}
+                      {prototype ? (
+                        <Link
+                          href={prototypeHref(prototype.id)}
+                          className="hover:text-yellow-800 hover:underline dark:hover:text-calango"
+                        >
+                          {prototype.name}
+                        </Link>
+                      ) : 'Protótipo não encontrado'}
                     </h4>
                     <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm">
                       <Pill tone={entry.status === 'Competiu' ? 'green' : 'yellow'}>
@@ -2134,8 +2227,27 @@ export function PrototypePanelModal({
             {prototype.description}
           </p>
         )}
+        <nav aria-label="Seções do legado do protótipo"
+          className="flex flex-wrap gap-2">
+          {[
+            ['carro-capa', 'Capa'],
+            ['carro-especificacoes', 'Especificações'],
+            ['carro-galeria', 'Galeria'],
+            ['carro-competicoes', 'Competições'],
+            ['carro-evolucao', 'Evolução'],
+          ].map(([id, label]) => (
+            <button
+              key={id} type="button" className={btnGhost}
+              onClick={() => document.getElementById(id)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >
+              {label}
+            </button>
+          ))}
+          <SponsorshipExport prototype={prototype} />
+        </nav>
 
-        <section aria-label="Foto de capa" className="space-y-2">
+        <section id="carro-capa" aria-label="Foto de capa" className="scroll-mt-4 space-y-2">
           {coverPath ? (
             <StoredPhoto
               bucket={PROTOTYPE_PHOTO_BUCKET}
@@ -2200,11 +2312,15 @@ export function PrototypePanelModal({
           )}
         </section>
 
-        <PrototypeSpecs prototype={prototype} />
-        <PrototypeGallery prototype={prototype} />
+        <div id="carro-especificacoes" className="scroll-mt-4">
+          <PrototypeSpecs prototype={prototype} />
+        </div>
+        <div id="carro-galeria" className="scroll-mt-4">
+          <PrototypeGallery prototype={prototype} />
+        </div>
         <EntriesMigrationNotice />
 
-        <section aria-label="Histórico em competições" className="space-y-3">
+        <section id="carro-competicoes" aria-label="Histórico em competições" className="scroll-mt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-title text-lg leading-tight">
               Histórico em competições
@@ -2226,13 +2342,19 @@ export function PrototypePanelModal({
               ? ` · ${awardsTotal} ${awardsTotal === 1 ? 'premiação' : 'premiações'}`
               : ' · sem premiação cadastrada'}
           </p>
-          <BestPositionsGrid
-            entries={entries}
-            results={competitionResults(data).filter(
-              (r) => entries.some((e) => e.id === r.entry_id))}
-            competitionNameOf={(entry) => data.competitions
-              .find((c) => c.id === entry.competition_id)?.name}
-          />
+          {entries.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="font-title text-base leading-tight">
+                Melhores colocações por tipo de competição
+              </h4>
+              <BestPositionsByGroupTables
+                competitions={data.competitions}
+                entries={entries}
+                results={competitionResults(data).filter(
+                  (r) => entries.some((e) => e.id === r.entry_id))}
+              />
+            </div>
+          )}
           {editingEntry !== null && (
             <EntryEditor
               entry={editingEntry === 'new' ? undefined : editingEntry}
@@ -2262,9 +2384,18 @@ export function PrototypePanelModal({
                     className="space-y-1 rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="min-w-0 break-words font-semibold">
-                        {competition?.name ?? 'Competição não encontrada'}
-                      </span>
+                      {competition ? (
+                        <Link
+                          href={competitionHref(competition.id)}
+                          className="min-w-0 break-words font-semibold text-yellow-800 hover:underline dark:text-calango"
+                        >
+                          {competition.name}
+                        </Link>
+                      ) : (
+                        <span className="min-w-0 break-words font-semibold">
+                          Competição não encontrada
+                        </span>
+                      )}
                       <Pill tone={entry.status === 'Competiu' ? 'green' : 'yellow'}>
                         {entry.status}
                       </Pill>
@@ -2335,6 +2466,9 @@ export function PrototypePanelModal({
             aba Competições, no painel da etapa.
           </p>
         </section>
+        <div id="carro-evolucao" className="scroll-mt-4">
+          <EventEvolutionPanel prototypeId={prototype.id} />
+        </div>
       </div>
     </Modal>
   );

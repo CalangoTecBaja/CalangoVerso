@@ -204,3 +204,22 @@ html.density-confortavel {
   word-break: normal;
   hyphens: none;
 }
+
+/* Exportação para patrocínio (R4): imprimir leva só a folha do
+   legado, sem navegação, modal ou controles. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-export,
+  .print-export * {
+    visibility: visible;
+  }
+  .print-export {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0;
+    box-shadow: none;
+  }
+}

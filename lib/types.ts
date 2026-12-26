@@ -587,6 +587,17 @@ export interface CompetitionAward {
   notes?: string | null; created_at: string;
 }
 
+/**
+ * Pessoa da equipe presente numa etapa (0045, R4). Liga membro e
+ * função na competição para história, certificado e currículo
+ * interno. Observação é interna e nunca entra na exportação.
+ */
+export interface CompetitionParticipant {
+  id: string; competition_id: string; member_id: string;
+  role: string; notes?: string | null;
+  created_at: string; updated_at?: string;
+}
+
 export interface DriverRecord {
   id: string; member_id?: string; name: string; license_category?: string;
   license_expires_at?: string; medical_clearance_at?: string;
@@ -971,6 +982,7 @@ export interface HubData {
   competition_awards: CompetitionAward[];
   prototype_photos: PrototypePhoto[];
   competition_checklists: CompetitionChecklistItem[];
+  competition_participants: CompetitionParticipant[];
   driver_records: DriverRecord[];
   recruitment_processes: RecruitmentProcess[];
   candidates: Candidate[];

@@ -265,6 +265,11 @@ export function buildDemoData(): HubData {
       { id: 'box-demo-1', competition_id: 'comp-1', title: 'Freios testados [DEMO]', category: 'Testes', is_done: false, template_key: 'freios', sort_order: 2, created_at: iso(-2) },
       { id: 'box-demo-2', competition_id: 'comp-1', title: 'Documentos conferidos [DEMO]', category: 'Administração', is_done: true, template_key: 'documentacao', sort_order: 0, completed_at: iso(-1), created_at: iso(-2) },
     ],
+    competition_participants: [
+      { id: 'participant-demo-1', competition_id: 'comp-passada', member_id: 'm-piloto', role: 'Piloto', notes: 'Presença fictícia [DEMO].', created_at: iso(-200) },
+      { id: 'participant-demo-2', competition_id: 'comp-passada', member_id: 'm-membro', role: 'Box', notes: 'Presença fictícia [DEMO].', created_at: iso(-200) },
+      { id: 'participant-demo-3', competition_id: 'comp-1', member_id: 'm-capitania', role: 'Capitania', notes: 'Escala fictícia [DEMO].', created_at: iso(-2) },
+    ],
     driver_records: [
       { id: 'drv-1', member_id: 'm-piloto', name: 'Piloto Demo', license_category: 'B [DEMO]', license_expires_at: iso(300), medical_clearance_at: iso(-30), training_hours: 12, created_at: iso(-50) },
     ],

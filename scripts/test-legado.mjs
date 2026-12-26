@@ -238,4 +238,64 @@ check('R1+R2: ordem, repetição, correções e cadastro único', () => {
   assert.ok(!participacoes.includes('quem tem prototypes.manage'));
 });
 
+check('conquistas por prova: tabela por tipo de competição', () => {
+  const comps = [
+    { id: 'ne15', name: '15ª competição Baja SAE BRASIL - Etapa Nordeste - Powered by Ford', status: 'Encerrada', created_at: '2025-01-01' },
+    { id: 'br28', name: '28ª Competição Baja SAE BRASIL', status: 'Encerrada', created_at: '2025-01-01' },
+    { id: 'sul25', name: 'Baja SAE - Etapa Sul 2025', status: 'Encerrada', created_at: '2025-01-01' },
+    { id: 'copa25', name: 'Copa Baja SAE 2025', status: 'Encerrada', created_at: '2025-01-01' },
+    { id: 'copa26', name: 'Copa Baja SAE 2026', status: 'Encerrada', created_at: '2026-01-01' },
+  ];
+  assert.equal(legado.competitionGroup(comps[0]).label, 'Etapa Nordeste');
+  assert.equal(legado.competitionGroup(comps[1]).label, 'Nacional');
+  assert.equal(legado.competitionGroup(comps[2]).label, 'Etapa Sul');
+  assert.equal(legado.competitionGroup(comps[3]).key,
+    legado.competitionGroup(comps[4]).key);
+  const groupEntries = [
+    { id: 'ene', competition_id: 'ne15', prototype_id: 'p1', overall_position: 4, status: 'Competiu', created_at: '2025-08-02' },
+    { id: 'ebr', competition_id: 'br28', prototype_id: 'p1', overall_position: 1, status: 'Competiu', created_at: '2025-03-02' },
+    { id: 'esul', competition_id: 'sul25', prototype_id: 'p1', overall_position: 7, status: 'Competiu', created_at: '2025-09-02' },
+    { id: 'ecopa', competition_id: 'copa25', prototype_id: 'p1', overall_position: 3, status: 'Competiu', created_at: '2025-10-02' },
+  ];
+  const groupResults = [
+    { id: 'rne', entry_id: 'ene', event_name: 'Tração', event_key: 'tracao', event_kind: 'Dinâmica', position: 2, status: 'Pontuou', created_at: '2025-08-02' },
+    { id: 'rbr', entry_id: 'ebr', event_name: 'Tração', event_key: 'tracao', event_kind: 'Dinâmica', position: 12, status: 'Pontuou', created_at: '2025-03-02' },
+  ];
+  const groups = legado.bestPositionsByCompetitionGroup({
+    competitions: comps, entries: groupEntries, results: groupResults,
+  });
+  assert.deepEqual(groups.map((row) => row.group.label),
+    ['Etapa Nordeste', 'Nacional', 'Copa Baja SAE', 'Etapa Sul']);
+  const nordeste = groups[0];
+  const nacional = groups[1];
+  // Recorde de um grupo não vaza para o outro.
+  assert.equal(nordeste.overall.bestPosition, 4);
+  assert.equal(nacional.overall.bestPosition, 1);
+  const tracao = (row) => row.byEvent
+    .find((event) => event.event.key === 'tracao');
+  assert.equal(tracao(nordeste).bestPosition, 2);
+  assert.equal(tracao(nordeste).podiums, 1);
+  assert.equal(tracao(nacional).bestPosition, 12);
+  assert.equal(tracao(nacional).podiums, 0);
+  // Prova sem colocação no grupo declara ausência, não herda do outro.
+  const suspensao = nacional.byEvent
+    .find((event) => event.event.key === 'suspensao');
+  assert.equal(suspensao.bestPosition, null);
+  assert.equal(nordeste.disputedCount, 1);
+  assert.equal(nordeste.competitionCount, 1);
+  // Competição cadastrada sem participação não gera tabela vazia.
+  const semParticipacao = legado.bestPositionsByCompetitionGroup({
+    competitions: comps, entries: [], results: [],
+  });
+  assert.equal(semParticipacao.length, 0);
+  const ui = readFileSync(
+    join(root, 'components/modules/participacoes.tsx'), 'utf8');
+  assert.ok(ui.includes('BestPositionsByGroupTables'));
+  assert.ok(ui.includes('Melhores colocações por tipo de competição'));
+  const legacyUi = readFileSync(
+    join(root, 'components/modules/legado.tsx'), 'utf8');
+  assert.ok(legacyUi.includes(
+    'Uma tabela por tipo de competição cadastrado'));
+});
+
 console.log(`\n${passed} verificações de legado PT2/CP3 aprovadas.`);
