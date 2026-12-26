@@ -559,9 +559,13 @@ export interface CompetitionEntry {
  * event_kind: 'Estática' | 'Dinâmica' | 'Apresentação' | 'Inspeção' |
  * 'Geral'. status: 'Pontuou' | 'Não pontuou' | 'Não participou' |
  * 'Desclassificado' (valores em lib/prototypes.ts).
+ * event_key (0044): chave do catálogo fixo das sete provas
+ * (lib/provas-competicao.ts), nula em registro fora do catálogo
+ * preservado. A colocação geral mora na participação, nunca aqui.
  */
 export interface CompetitionResult {
   id: string; entry_id: string; event_name: string; event_kind: string;
+  event_key?: string | null;
   position?: number | null; points?: number | null;
   measure?: string | null; status: string;
   notes?: string | null; created_at: string;

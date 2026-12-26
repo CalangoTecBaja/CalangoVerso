@@ -118,7 +118,7 @@ export function PrototiposModule() {
               : 'nenhuma temporada marcada como atual',
           },
           {
-            label: 'Melhor colocação',
+            label: 'Melhor colocação geral',
             value: achievements.bestPosition
               ? `${achievements.bestPosition}º`
               : 'Sem registro',

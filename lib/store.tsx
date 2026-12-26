@@ -197,7 +197,7 @@ const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // 2026-12-25); demo antigo descartado para o seed novo entrar.
 // v12: fornecedores por subsistema no modelo comum (PT1, 2026-12-25).
 // v13: galeria, checklist de box e fontes do legado (PT2/CP3).
-const DEMO_KEY = 'calangoverso-demo-v13';
+const DEMO_KEY = 'calangoverso-demo-v14';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -238,6 +238,8 @@ export const MISSING_0040_MESSAGE =
   'Resultados por prova e premiações indisponíveis neste ambiente: falta aplicar a migration 0040 no Supabase. Nada foi gravado.';
 export const MISSING_0043_MESSAGE =
   'Legado PT2/CP3 indisponível neste ambiente: falta aplicar a migration 0043 (fontes, galeria, especificações e checklist de box) no Supabase. Nada foi gravado.';
+export const MISSING_0044_MESSAGE =
+  'Catálogo das sete provas indisponível neste ambiente: falta aplicar a migration 0044 (event_key das provas) no Supabase. Nada foi gravado.';
 
 /** Tabela/coluna das CP1/CP2 ausente neste ambiente (0039/0040 ainda
  *  não aplicadas): a escrita degrada declarando a falta, nunca finge
@@ -262,6 +264,10 @@ function missingCompetitionMigrationMessage(
   if ((collection === 'prototype_photos'
     || collection === 'competition_checklists') && missingTable) {
     return MISSING_0043_MESSAGE;
+  }
+  if (missingColumn && patch
+    && collection === 'competition_results' && 'event_key' in patch) {
+    return MISSING_0044_MESSAGE;
   }
   if (missingColumn && patch && (
     ((collection === 'competitions' || collection === 'competition_entries'

@@ -249,9 +249,11 @@ export function buildDemoData(): HubData {
       { id: 'entry-passada', competition_id: 'comp-passada', prototype_id: 'proto-anterior', car_number: '99 [DEMO]', category: 'Categoria fictícia [DEMO]', overall_position: 7, total_points: 612.5, teams_count: 24, status: 'Competiu', notes: 'Colocação fictícia de demonstração [DEMO].', created_at: iso(-200) },
     ],
     competition_results: [
-      { id: 'result-demo-1', entry_id: 'entry-passada', event_name: 'Enduro', event_kind: 'Dinâmica', position: 5, points: 210, measure: 'Voltas fictícias [DEMO]', status: 'Pontuou', notes: 'Resultado fictício [DEMO].', created_at: iso(-200) },
-      { id: 'result-demo-2', entry_id: 'entry-passada', event_name: 'Projeto', event_kind: 'Estática', position: 9, points: 96.5, status: 'Pontuou', notes: 'Resultado fictício [DEMO].', created_at: iso(-200) },
-      { id: 'result-demo-3', entry_id: 'entry-passada', event_name: 'Tração', event_kind: 'Dinâmica', status: 'Não pontuou', notes: 'Sem pontos neste exemplo fictício [DEMO].', created_at: iso(-200) },
+      { id: 'result-demo-1', entry_id: 'entry-passada', event_name: 'Aceleração', event_key: 'aceleracao', event_kind: 'Dinâmica', position: 4, points: 88, measure: 'Tempo fictício [DEMO]', status: 'Pontuou', notes: 'Resultado fictício [DEMO].', created_at: iso(-200) },
+      { id: 'result-demo-2', entry_id: 'entry-passada', event_name: 'Velocidade máxima', event_key: 'velocidade-maxima', event_kind: 'Dinâmica', position: 6, points: 74, measure: 'Velocidade fictícia [DEMO]', status: 'Pontuou', notes: 'Resultado fictício [DEMO].', created_at: iso(-200) },
+      { id: 'result-demo-3', entry_id: 'entry-passada', event_name: 'Tração', event_key: 'tracao', event_kind: 'Dinâmica', status: 'Não pontuou', notes: 'Sem pontos neste exemplo fictício [DEMO].', created_at: iso(-200) },
+      { id: 'result-demo-4', entry_id: 'entry-passada', event_name: 'Enduro', event_key: 'enduro', event_kind: 'Dinâmica', position: 5, points: 210, measure: 'Voltas fictícias [DEMO]', status: 'Pontuou', notes: 'Resultado fictício [DEMO].', created_at: iso(-200) },
+      { id: 'result-demo-5', entry_id: 'entry-passada', event_name: 'Projeto', event_kind: 'Estática', position: 9, points: 96.5, status: 'Pontuou', notes: 'Fora do catálogo das sete provas, preservado [DEMO].', created_at: iso(-200) },
     ],
     competition_awards: [
       { id: 'award-demo-1', entry_id: 'entry-passada', title: 'Troféu de participação [DEMO]', award_type: 'Troféu', category: 'Geral [DEMO]', position: 7, received_at: iso(-207), notes: 'Premiação fictícia; troféu guardado na sala da equipe [DEMO].', created_at: iso(-200) },

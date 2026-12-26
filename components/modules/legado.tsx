@@ -18,13 +18,14 @@ import {
   missingBoxChecklistItems, parseGuidedResults,
   POWERTRAIN_CHART_EVENTS, sourcePatchIfEmpty, sourceSuggestions,
 } from '@/lib/legado';
+import { groupEntryResults } from '@/lib/provas-competicao';
 import { useHub } from '@/lib/store';
 import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
 import {
-  awardsForEntry, competitionAwards, competitionEntries,
-  competitionResults, entriesForPrototype, PhotoPicker,
-  positionLabel, resultsForEntry, StoredPhoto,
+  awardsForEntry, BestPositionsGrid, competitionAwards,
+  competitionEntries, competitionResults, entriesForPrototype,
+  PhotoPicker, positionLabel, resultsForEntry, StoredPhoto,
 } from './participacoes';
 import { CompactEmpty, Pill, SectionBlock } from './shared';
 
@@ -142,9 +143,9 @@ export function LegacyOverview() {
         <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
           {[
             ['Competições disputadas', achievements.disputed || 'Sem registro'],
-            ['Melhor colocação', achievements.bestPosition
+            ['Melhor colocação geral', achievements.bestPosition
               ? `${achievements.bestPosition}º` : 'Sem registro'],
-            ['Pódios cadastrados', achievements.podiums || 'Sem registro'],
+            ['Pódios na geral', achievements.podiums || 'Sem registro'],
             ['Premiações', achievements.awards || 'Sem registro'],
             ['Prêmios com foto', achievements.awardsWithPhoto || 'Sem registro'],
             ['Resultados por prova', achievements.results || 'Sem registro'],
@@ -164,11 +165,23 @@ export function LegacyOverview() {
         </dl>
         {bestCompetition && achievements.bestEntry && (
           <p className="mt-2 break-words text-sm">
-            Melhor resultado cadastrado: {positionLabel(achievements.bestEntry)}
+            Melhor colocação geral cadastrada: {positionLabel(achievements.bestEntry)}
             {' '}em {bestCompetition.name}.
             {' '}<SourceLink url={bestCompetition.source_url} label={bestCompetition.source_label} />
           </p>
         )}
+      </SectionBlock>
+
+      <SectionBlock
+        title="Conquistas por prova"
+        subtitle="Melhor colocação geral destacada e separada, e a melhor de cada uma das sete provas, calculadas do cadastro."
+      >
+        <BestPositionsGrid
+          entries={entries}
+          results={results}
+          competitionNameOf={(entry) => data.competitions
+            .find((c) => c.id === entry.competition_id)?.name}
+        />
       </SectionBlock>
 
       <SectionBlock
@@ -197,15 +210,30 @@ export function LegacyOverview() {
                     const awardTitles = entry
                       ? awardsForEntry(data, entry.id).map((a) => a.title)
                       : [];
+                    const catalogLine = entry
+                      ? groupEntryResults(resultsForEntry(data, entry.id))
+                        .catalog
+                        .filter((row) => row.result?.position)
+                        .map((row) =>
+                          `${row.event.name} ${row.result?.position}º`)
+                        .join(' · ')
+                      : '';
                     return (
-                      <p key={competition.id} className="break-words">
-                        <strong>{competition.name}</strong>
-                        {entry && positionLabel(entry)
-                          ? ` · ${positionLabel(entry)}` : ''}
-                        {awardTitles.length
-                          ? ` · ${awardTitles.join(' · ')}` : ''}
-                        {' '}<SourceLink url={competition.source_url} label="fonte" />
-                      </p>
+                      <div key={competition.id} className="space-y-0.5">
+                        <p className="break-words">
+                          <strong>{competition.name}</strong>
+                          {entry && positionLabel(entry)
+                            ? ` · geral ${positionLabel(entry)}` : ''}
+                          {awardTitles.length
+                            ? ` · ${awardTitles.join(' · ')}` : ''}
+                          {' '}<SourceLink url={competition.source_url} label="fonte" />
+                        </p>
+                        {catalogLine && (
+                          <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                            Provas: {catalogLine}
+                          </p>
+                        )}
+                      </div>
                     );
                   })}
                   {row.competitions.length === 0 && (
@@ -637,6 +665,7 @@ export function GuidedChartResults({ entry }: { entry: CompetitionEntry }) {
       const id = await addRecordReturning('competition_results', {
         entry_id: entry.id,
         event_name: row.event_name,
+        event_key: row.event_key,
         event_kind: row.event_kind,
         position: row.position,
         points: row.points,
@@ -665,8 +694,10 @@ export function GuidedChartResults({ entry }: { entry: CompetitionEntry }) {
         )}
       </div>
       <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        Tração, velocidade, aceleração, enduro e geral vivem como
-        resultado por prova. Os cinco gráficos do site antigo seguem
+        Aceleração, velocidade máxima, tração e enduro vivem como
+        resultado por prova do catálogo; o gráfico geral é a
+        colocação geral da participação, cadastrada separada. Os
+        gráficos do site antigo seguem
         atrás de login: extração logada é pendência declarada, e nada
         entra sem a pessoa colar e revisar os números.
       </p>

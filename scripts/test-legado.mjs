@@ -26,7 +26,10 @@ async function loadTs(relative, dependencies = {}) {
   return import(pathToFileURL(out).href);
 }
 
-const legado = await loadTs('lib/legado.ts');
+await loadTs('lib/provas-competicao.ts');
+const legado = await loadTs('lib/legado.ts', {
+  "from './provas-competicao'": "from './lib-provas-competicao.mjs'",
+});
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
@@ -149,7 +152,7 @@ check('migration 0043: aditiva, sem semear histórico, baseline anexada', () => 
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0043_legado_pt2_cp3.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0042'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0043'/);
 });
 
 check('interface: legado, fontes, box, manuais e importação guiada', () => {

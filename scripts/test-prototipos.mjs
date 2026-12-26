@@ -17,7 +17,8 @@ const tmp = mkdtempSync(join(tmpdir(), 'prototipos-test-'));
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
-    .replaceAll("from './types'", "from './types.mjs'");
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replaceAll("from './provas-competicao'", "from './provas-competicao.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -27,6 +28,7 @@ async function loadTs(relPath, outName) {
 }
 
 await loadTs('lib/types.ts', 'types.mjs');
+await loadTs('lib/provas-competicao.ts', 'provas-competicao.mjs');
 const proto = await loadTs('lib/prototypes.ts', 'prototypes.mjs');
 
 let passed = 0;

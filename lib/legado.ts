@@ -7,6 +7,10 @@
 // box reutilizável e prepara importações guiadas com revisão humana.
 // Sem registro, devolve ausência declarada, nunca número inventado.
 
+import {
+  competitionEvent, eventKeyForName, eventKeyOfResult,
+  foldEventName, type CompetitionEventKey,
+} from './provas-competicao';
 import type {
   CalendarEvent, Competition, CompetitionAward, CompetitionChecklistItem,
   CompetitionEntry, CompetitionResult, Prototype, Season, Task,
@@ -312,6 +316,7 @@ function parseNumber(raw: string): number | null {
 
 export interface GuidedResultRow {
   event_name: string;
+  event_key: CompetitionEventKey | null;
   event_kind: string;
   position: number | null;
   points: number | null;
@@ -333,8 +338,11 @@ export function parseGuidedResults(
   text: string,
   existing: CompetitionResult[],
 ): GuidedResultRow[] {
-  const existingKeys = new Set(existing.map(
-    (r) => foldText(`${r.event_name}|${r.position ?? ''}|${r.points ?? ''}`)));
+  // Uma linha do catálogo por prova e participação: prova já
+  // cadastrada é duplicada na importação, mesmo com número diferente.
+  const existingKeys = new Set(existing
+    .map((r) => eventKeyOfResult(r))
+    .filter((key): key is CompetitionEventKey => key !== null));
   return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
     .filter((line) => !/^prova\b/i.test(foldText(line)))
     .map((line) => {
@@ -348,8 +356,11 @@ export function parseGuidedResults(
       const measure = value !== null
         ? `${value.toLocaleString('pt-BR')}${unit ? ` ${unit}` : ''}`
         : measureValue || null;
+      const event_key = eventKeyForName(event_name);
       const row: GuidedResultRow = {
-        event_name,
+        event_name: event_key
+          ? competitionEvent(event_key).name : event_name,
+        event_key,
         event_kind: event_kind || 'Dinâmica',
         position: parsedPosition === null ? null : Math.trunc(parsedPosition),
         points: parsedPoints,
@@ -361,9 +372,14 @@ export function parseGuidedResults(
         duplicate: false,
         error: null,
       };
-      row.duplicate = existingKeys.has(foldText(
-        `${row.event_name}|${row.position ?? ''}|${row.points ?? ''}`));
+      row.duplicate = event_key !== null && existingKeys.has(event_key);
       if (!row.event_name) row.error = 'Prova sem nome.';
+      if (row.event_name && !event_key) {
+        row.error = foldEventName(row.event_name) === 'geral'
+          || foldEventName(row.event_name) === 'classificacao geral'
+          ? 'Geral é a colocação geral da participação, não uma prova. Cadastre na participação.'
+          : 'Prova fora do catálogo das sete. Confira o nome: Aceleração, Velocidade máxima, Tração, Manobrabilidade, Suspensão, Super Prime e Enduro.';
+      }
       if (row.position !== null && row.position < 1) {
         row.error = 'Colocação precisa ser maior que zero.';
       }
@@ -375,7 +391,7 @@ export function parseGuidedResults(
 }
 
 export const POWERTRAIN_CHART_EVENTS = [
-  'Tração', 'Velocidade máxima', 'Aceleração', 'Enduro', 'Geral',
+  'Aceleração', 'Velocidade máxima', 'Tração', 'Enduro',
 ] as const;
 
 export interface GuidedTaskRow {

@@ -33,6 +33,9 @@ import {
 import { displayName } from './members';
 import { memberPermissions, singleRoleSlug } from './permissions';
 import { derivedProjectStatus, projectProgress } from './projects';
+import {
+  bestByEvent, bestOverall, displayEventName, groupEntryResults,
+} from './provas-competicao';
 import { dependencyState, isTaskOverdue } from './schedule';
 import {
   ROLE_LABELS, TASK_STATUS_LABELS,
@@ -788,10 +791,23 @@ function toolCompeticoes(data: HubData, q: string): ToolResult {
       const prototype = data.prototypes.find((p) => p.id === entry.prototype_id);
       const entryResults = results.filter((r) => r.entry_id === entry.id);
       const entryAwards = awards.filter((a) => a.entry_id === entry.id);
+      const grouped = groupEntryResults(entryResults);
+      const catalogText = grouped.catalog
+        .filter((row) => row.result)
+        .map(({ event, result }) =>
+          `${event.name}${result?.position ? ` ${result.position}º` : ''}`
+          + `${result?.points !== null && result?.points !== undefined ? ` (${result.points} pontos)` : ''}`
+          + `${result?.measure ? ` (${result.measure})` : ''}`
+          + `${result && result.status !== 'Pontuou' ? ` (${result.status})` : ''}`)
+        .join(', ');
+      const extrasText = grouped.extras
+        .map((r) => `${displayEventName(r)}${r.position ? ` ${r.position}º` : ''}`)
+        .join(', ');
       return `  - ${prototype?.name ?? 'Protótipo não encontrado'}: ${entry.status}`
-        + `${entry.overall_position ? ` · ${entry.overall_position}º${entry.teams_count ? ` de ${entry.teams_count}` : ''}` : ''}`
-        + `${entry.total_points !== null && entry.total_points !== undefined ? ` · ${entry.total_points} pontos` : ''}`
-        + `${entryResults.length ? ` · provas: ${entryResults.map((r) => `${r.event_name}${r.position ? ` ${r.position}º` : ''}${r.measure ? ` (${r.measure})` : ''}`).join(', ')}` : ''}`
+        + `${entry.overall_position ? ` · colocação geral ${entry.overall_position}º${entry.teams_count ? ` de ${entry.teams_count}` : ''}` : ' · colocação geral não cadastrada'}`
+        + `${entry.total_points !== null && entry.total_points !== undefined ? ` · ${entry.total_points} pontos no total` : ''}`
+        + `${catalogText ? ` · provas: ${catalogText}` : ' · sem colocação nas sete provas cadastrada'}`
+        + `${extrasText ? ` · outros registros preservados: ${extrasText}` : ''}`
         + `${entryAwards.length ? ` · premiações: ${entryAwards.map((a) => a.title).join(', ')}` : ''}`;
     });
     const box = checklist.filter((item) => item.competition_id === competition.id);
@@ -803,16 +819,20 @@ function toolCompeticoes(data: HubData, q: string): ToolResult {
       + `${entryText.length ? `\n${entryText.join('\n')}` : '\n  - Sem participação cadastrada.'}`;
   });
   const disputed = entries.filter((entry) => entry.status === 'Competiu');
-  const best = disputed.map((entry) => entry.overall_position)
-    .filter((position): position is number => Boolean(position));
+  const overall = bestOverall(entries);
+  const bestEvents = bestByEvent(entries, results)
+    .filter((row) => row.bestPosition !== null)
+    .map((row) => `${row.event.name} ${row.bestPosition}º`)
+    .join(', ');
   return {
     tool: 'competicoes',
     markdown: (comps.length
       ? `### Competições e resultados cadastrados (${comps.length})\n\n`
         + lines.join('\n')
         + `\n\nResumo do cadastro: ${disputed.length} participações disputadas`
-        + `${best.length ? `, melhor colocação ${Math.min(...best)}º` : ', sem colocação cadastrada'}`
-        + `, ${awards.length} premiações e ${results.length} resultados por prova.`
+        + `${overall.bestPosition ? `, melhor colocação geral ${overall.bestPosition}º` : ', sem colocação geral cadastrada'}`
+        + `${bestEvents ? `. Melhor colocação por prova: ${bestEvents}` : '. Sem colocação por prova cadastrada'}`
+        + `. ${awards.length} premiações e ${results.length} resultados registrados.`
       : '### Competições\n\nNenhuma competição cadastrada.')
       + (/checklist|box|falta|pendente/.test(q)
         ? `\n\nChecklist de box cadastrado: ${checklist.filter((i) => i.is_done).length}/${checklist.length} itens concluídos.`
@@ -2264,10 +2284,18 @@ function draftSections(
             ? (data.competition_awards ?? [])
               .filter((a) => a.entry_id === entry.id).length
             : 0;
+          const catalogText = entry
+            ? groupEntryResults((data.competition_results ?? [])
+              .filter((r) => r.entry_id === entry.id)).catalog
+              .filter((row) => row.result?.position)
+              .map((row) => `${row.event.name} ${row.result?.position}º`)
+              .join(', ')
+            : '';
           return `- ${c.name}: ${c.status}`
             + `${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · data não cadastrada'}`
             + `${prototype ? ` · ${prototype.name}` : ''}`
-            + `${entry?.overall_position ? ` · ${entry.overall_position}º` : ''}`
+            + `${entry?.overall_position ? ` · colocação geral ${entry.overall_position}º` : ''}`
+            + `${catalogText ? ` · provas: ${catalogText}` : ''}`
             + `${awardCount ? ` · ${awardCount} premiações` : ''}`
             + `${c.source_url ? ` · fonte: ${c.source_label || c.source_url}` : ''}`;
         }).join('\n')

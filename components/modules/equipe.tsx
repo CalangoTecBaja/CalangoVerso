@@ -406,7 +406,7 @@ export function CompeticoesModule() {
           hint: grouped.undated.length > 0 ? 'Cadastre a data oficial' : undefined,
         },
         {
-          label: 'Melhor colocação',
+          label: 'Melhor colocação geral',
           value: achievements.bestPosition
             ? `${achievements.bestPosition}º`
             : 'Sem registro',

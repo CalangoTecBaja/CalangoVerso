@@ -1,6 +1,6 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 42 (0001_core.sql … 0043_legado_pt2_cp3.sql)
+Migrations: 43 (0001_core.sql … 0044_provas_catalogo.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
@@ -8,7 +8,7 @@ Migrations: 42 (0001_core.sql … 0043_legado_pt2_cp3.sql)
 | policies | 265 | 265 | idêntico |
 | funcoes | 148 | 148 | idêntico |
 | triggers | 102 | 102 | idêntico |
-| indices | 96 | 96 | idêntico |
+| indices | 97 | 97 | idêntico |
 | rls | 91 | 91 | idêntico |
 | tipos | 0 | 0 | idêntico |
 

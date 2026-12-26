@@ -4,6 +4,28 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (Sete provas) - Catálogo fixo e colocação por prova
+
+- As provas da competição são o catálogo fixo definido por Marcelo,
+  nesta ordem: Aceleração, Velocidade máxima, Tração,
+  Manobrabilidade, Suspensão, Super Prime e Enduro. Cada uma tem
+  colocação, pontos e medida próprios por participação.
+- Ao registrar participação, no cadastro guiado de histórico e no
+  painel da etapa, as sete provas aparecem prontas para preencher,
+  sem prova solta digitada. Linha vazia não cria registro.
+- Colocação geral da competição destacada e separada das provas no
+  formulário, no painel da etapa, no histórico do protótipo e no
+  legado. Protótipo e legado mostram a melhor colocação geral e a
+  melhor de cada prova, com painel de conquistas por prova.
+- Cadastro manual anterior preservado: nome equivalente migra para
+  a chave e o nome canônico sem duplicar; duplicado equivalente e
+  registro fora do catálogo, como Projeto, ficam visíveis como
+  outros registros preservados, sem apagamento automático.
+- CalangoGPT cita colocação geral separada, colocação por prova na
+  ordem do catálogo e a melhor colocação de cada prova.
+- Migration 0044 aditiva, baseline anexada. `SCHEMA_MIGRATION`
+  continua 0043 até Marcelo rodar a 0044.
+
 ## 2026-12-25 (PT2 restante + CP3) - Legado sobre o cadastro manual
 
 - Sem duplicar competição ou protótipo já cadastrado: reconciliação

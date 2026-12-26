@@ -88,7 +88,8 @@
     "test:cargo-unico": "node scripts/test-cargo-unico.mjs",
     "test:prototipos": "node scripts/test-prototipos.mjs",
     "test:subsistemas-pagina": "node scripts/test-subsistemas-pagina.mjs",
-    "test:legado": "node scripts/test-legado.mjs"
+    "test:legado": "node scripts/test-legado.mjs",
+    "test:provas": "node scripts/test-provas.mjs"
   },
   "version": "0.1.0"
 }

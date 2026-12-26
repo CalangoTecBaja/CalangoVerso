@@ -1,3 +1,6 @@
+import {
+  competitionEvent, eventKeyForName, isCompetitionEventKey,
+} from './provas-competicao';
 import type {
   Competition,
   CompetitionAward,
@@ -50,16 +53,18 @@ export const AWARD_TYPES = [
   'Outro',
 ] as const;
 
-/** Sugestões de prova para pré-preencher; nome da prova continua livre. */
+/**
+ * Catálogo fixo das sete provas, na ordem definida por Marcelo.
+ * A fonte da verdade é lib/provas-competicao.ts (chave, equivalências
+ * e agrupamento); aqui ficam só os nomes, para compatibilidade.
+ */
 export const EVENT_SUGGESTIONS = [
-  'Projeto',
-  'Custo',
-  'Apresentação',
   'Aceleração',
   'Velocidade máxima',
   'Tração',
   'Manobrabilidade',
   'Suspensão',
+  'Super Prime',
   'Enduro',
 ] as const;
 
@@ -300,6 +305,15 @@ export function validateResultCoherence(
   const errors: string[] = [];
   const warnings: string[] = [];
   if (!result.event_name?.trim()) errors.push('Informe o nome da prova.');
+  if (result.event_key != null && !isCompetitionEventKey(result.event_key)) {
+    errors.push(`Prova fora do catálogo das sete: ${result.event_key}.`);
+  }
+  if (isCompetitionEventKey(result.event_key)
+      && result.event_name?.trim()
+      && eventKeyForName(result.event_name) !== result.event_key) {
+    errors.push(
+      `Nome da prova diferente do catálogo: use ${competitionEvent(result.event_key).name}.`);
+  }
   if (result.event_kind
       && !(RESULT_EVENT_KINDS as readonly string[]).includes(result.event_kind)) {
     errors.push(`Tipo de prova desconhecido: ${result.event_kind}.`);

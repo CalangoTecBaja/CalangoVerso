@@ -3,7 +3,11 @@
 // Participações competição x protótipo (CP1) + resultados por prova e
 // premiações (CP2), 2026-12-25. A participação é o registro central:
 // colocação geral, pontos, número do carro e categoria moram nela, e
-// resultado por prova e premiação penduram nela. Criar e editar pode
+// resultado por prova e premiação penduram nela. As provas são o
+// catálogo fixo das sete (lib/provas-competicao.ts, migration 0044):
+// Aceleração, Velocidade máxima, Tração, Manobrabilidade, Suspensão,
+// Super Prime e Enduro, cada uma com colocação própria, separadas da
+// colocação geral. Registro fora do catálogo é preservado. Criar e editar pode
 // nascer dos dois lados (aba Competições e aba Protótipos); é o mesmo
 // registro. Escrita segue a permissão do lado de onde se age
 // (competitions.manage na competição, prototypes.manage no protótipo;
@@ -23,8 +27,12 @@ import {
 import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
+  bestByEvent, bestOverall, catalogResultInputs,
+  displayEventName, filledCatalogCount, groupEntryResults,
+  isEmptyCatalogInput, type CatalogResultInput,
+} from '@/lib/provas-competicao';
+import {
   achievementsSummary, awardPhotoPath, AWARD_TYPES, ENTRY_STATUSES,
-  EVENT_SUGGESTIONS,
   formatOverallPosition, formatTotalPoints, RESULT_EVENT_KINDS,
   prototypeCoverPath, RESULT_STATUSES, sortPrototypes,
   suggestedPrototypeForCompetition,
@@ -214,6 +222,300 @@ function entryPayload(input: EntryInput): Record<string, unknown> {
     source_url: input.source_url.trim() || null,
     source_label: input.source_label.trim() || null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Catálogo fixo das sete provas: formulário guiado e salvamento.
+// A colocação geral mora na participação e aparece destacada, fora
+// desta lista. Linha vazia não cria resultado; linha existente
+// esvaziada por completo é excluída ao salvar, com aviso na tela.
+// ---------------------------------------------------------------------------
+
+export function OverallHighlight({
+  entry, past = false,
+}: {
+  entry: Pick<CompetitionEntry, 'overall_position' | 'teams_count' | 'total_points'>;
+  past?: boolean;
+}) {
+  const position = positionLabel(entry as CompetitionEntry);
+  const points = pointsLabel(entry.total_points);
+  return (
+    <div className="rounded-xl border-2 border-yellow-500/70 bg-yellow-500/10 px-3 py-2">
+      <p className="text-[11px] font-bold uppercase tracking-wide text-yellow-800 dark:text-calango">
+        Colocação geral da competição
+      </p>
+      <p className="break-words font-display text-2xl font-bold leading-tight">
+        {position ?? (past
+          ? 'Ainda não cadastrada'
+          : 'Entra depois da etapa')}
+        {points ? (
+          <span className="ml-2 align-middle text-sm font-semibold">
+            {points}
+          </span>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
+function validateCatalogRows(rows: CatalogResultInput[]): string | null {
+  for (const row of rows) {
+    if (isEmptyCatalogInput(row)) continue;
+    const position = parseOptionalInt(row.position);
+    const points = parseOptionalNumber(row.points);
+    if (position !== null && (Number.isNaN(position) || position < 1)) {
+      return `Colocação de ${row.name} precisa ser um número inteiro a partir de 1.`;
+    }
+    if (points !== null && (Number.isNaN(points) || points < 0)) {
+      return `Pontos de ${row.name} não podem ser negativos.`;
+    }
+    const coherence = validateResultCoherence({
+      event_name: row.name, event_key: row.key, event_kind: 'Dinâmica',
+      status: row.status, position, points,
+    });
+    if (coherence.errors.length) return coherence.errors[0];
+  }
+  return null;
+}
+
+/**
+ * Grava as sete linhas: cria a preenchida sem registro, atualiza a
+ * existente, exclui a existente esvaziada e ignora a vazia nova.
+ * Devolve as linhas com ids atualizados para retentar sem duplicar,
+ * ou a mensagem de erro da primeira falha.
+ */
+async function applyCatalogRows(
+  entryId: string,
+  rows: CatalogResultInput[],
+  existing: CompetitionResult[],
+  io: {
+    addRecordReturning: (collection: typeof RESULTS, record: Record<string, unknown>) => Promise<string | null>;
+    updateRecord: (collection: typeof RESULTS, id: string, patch: Record<string, unknown>) => Promise<boolean>;
+    removeRecord: (collection: typeof RESULTS, id: string) => Promise<boolean>;
+  },
+): Promise<{ rows: CatalogResultInput[]; error: string | null }> {
+  const next = rows.map((row) => ({ ...row }));
+  const existingById = new Map(existing.map((r) => [r.id, r]));
+  for (const row of next) {
+    if (isEmptyCatalogInput(row)) {
+      if (row.resultId) {
+        const ok = await io.removeRecord(RESULTS, row.resultId);
+        if (!ok) {
+          return { rows: next, error: `Não foi possível excluir o resultado de ${row.name}. O restante já gravado não duplica ao retentar.` };
+        }
+        row.resultId = null;
+      }
+      continue;
+    }
+    const previous = row.resultId ? existingById.get(row.resultId) : undefined;
+    const measure = row.measure.trim() || null;
+    const payload: Record<string, unknown> = {
+      entry_id: entryId,
+      event_name: row.name,
+      event_key: row.key,
+      event_kind: 'Dinâmica',
+      position: parseOptionalInt(row.position),
+      points: parseOptionalNumber(row.points),
+      measure,
+      // Medida numérica do gráfico só continua se o texto não mudou.
+      measure_value: previous && previous.measure === measure
+        ? previous.measure_value ?? null : null,
+      measure_unit: previous && previous.measure === measure
+        ? previous.measure_unit ?? null : null,
+      source_url: previous?.source_url ?? null,
+      source_label: previous?.source_label ?? null,
+      status: row.status,
+      notes: previous?.notes ?? null,
+    };
+    if (row.resultId) {
+      const ok = await io.updateRecord(RESULTS, row.resultId, payload);
+      if (!ok) {
+        return { rows: next, error: `Não foi possível gravar ${row.name}. O restante já gravado não duplica ao retentar.` };
+      }
+    } else {
+      const id = await io.addRecordReturning(RESULTS, payload);
+      if (!id) {
+        return { rows: next, error: `Não foi possível gravar ${row.name}. O restante já gravado não duplica ao retentar.` };
+      }
+      row.resultId = id;
+    }
+  }
+  return { rows: next, error: null };
+}
+
+export function CatalogResultsFields({
+  rows, onChange, disabled = false,
+}: {
+  rows: CatalogResultInput[];
+  onChange: (rows: CatalogResultInput[]) => void;
+  disabled?: boolean;
+}) {
+  const setRow = (index: number, patch: Partial<CatalogResultInput>) => {
+    onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        As sete provas já vêm prontas, na ordem do catálogo. Preencha
+        só o que saiu no resultado oficial: linha vazia não cria
+        registro, e linha existente esvaziada por completo é excluída
+        ao salvar. A colocação geral fica separada, na participação.
+      </p>
+      <ul className="space-y-2">
+        {rows.map((row, index) => (
+          <li
+            key={row.key}
+            className="grid gap-2 rounded-lg border border-neutral-200 p-2 dark:border-carbon-700 sm:grid-cols-[minmax(9rem,1fr)_6rem_7rem_minmax(8rem,1fr)_9rem] sm:items-end"
+          >
+            <span className="min-w-0 break-words pb-2 font-semibold">
+              {index + 1}. {row.name}
+              {row.resultId ? (
+                <span className="block text-[11px] font-normal text-neutral-600 dark:text-neutral-400">
+                  já cadastrada
+                </span>
+              ) : null}
+            </span>
+            <Field label="Colocação">
+              <input
+                className={inputCls} type="number" min={1} inputMode="numeric"
+                aria-label={`Colocação em ${row.name}`}
+                value={row.position} disabled={disabled}
+                onChange={(e) => setRow(index, { position: e.target.value })}
+                placeholder="Ex.: 3"
+              />
+            </Field>
+            <Field label="Pontos">
+              <input
+                className={inputCls} inputMode="decimal"
+                aria-label={`Pontos em ${row.name}`}
+                value={row.points} disabled={disabled}
+                onChange={(e) => setRow(index, { points: e.target.value })}
+              />
+            </Field>
+            <Field label="Medida">
+              <input
+                className={inputCls}
+                aria-label={`Medida em ${row.name}`}
+                value={row.measure} disabled={disabled}
+                onChange={(e) => setRow(index, { measure: e.target.value })}
+                placeholder="Tempo, velocidade, voltas, com unidade"
+              />
+            </Field>
+            <Field label="Status">
+              <select
+                className={inputCls} value={row.status} disabled={disabled}
+                aria-label={`Status em ${row.name}`}
+                onChange={(e) => setRow(index, { status: e.target.value })}
+              >
+                {RESULT_STATUSES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </Field>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Grade compacta das sete provas de uma participação, em ordem. */
+export function CatalogResultsGrid({
+  results,
+}: {
+  results: CompetitionResult[];
+}) {
+  const { catalog } = groupEntryResults(results);
+  return (
+    <ol className="grid grid-cols-2 gap-1.5 text-sm sm:grid-cols-4 lg:grid-cols-7">
+      {catalog.map(({ event, result }) => (
+        <li
+          key={event.key}
+          className="min-w-0 rounded-lg border border-neutral-200 px-2 py-1.5 dark:border-carbon-700"
+        >
+          <span className="block break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
+            {event.name}
+          </span>
+          <span className="block break-words font-display text-xl font-bold leading-tight">
+            {result?.position ? `${result.position}º` : 'Sem registro'}
+          </span>
+          <span className="block break-words text-xs text-neutral-600 dark:text-neutral-400">
+            {result
+              ? [
+                pointsLabel(result.points),
+                result.measure,
+                result.status !== 'Pontuou' ? result.status : null,
+              ].filter(Boolean).join(' · ') || 'Sem pontos cadastrados'
+              : 'Sem resultado cadastrado'}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * Melhor colocação geral e por prova de um recorte, geral destacada
+ * e separada das sete. Usado no painel e no legado do protótipo.
+ */
+export function BestPositionsGrid({
+  entries, results, competitionNameOf,
+}: {
+  entries: CompetitionEntry[];
+  results: CompetitionResult[];
+  competitionNameOf?: (entry: CompetitionEntry) => string | undefined;
+}) {
+  const overall = bestOverall(entries);
+  const byEvent = bestByEvent(entries, results);
+  const cell = (
+    label: string,
+    position: number | null,
+    entry: CompetitionEntry | null,
+    extra: string,
+    highlighted = false,
+  ) => (
+    <div
+      key={label}
+      className={highlighted
+        ? 'min-w-0 rounded-lg border-2 border-yellow-500/70 bg-yellow-500/10 px-2 py-2'
+        : 'min-w-0 rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700'}
+    >
+      <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
+        {label}
+      </dt>
+      <dd className="break-words font-display text-2xl font-bold leading-tight">
+        {position ? `${position}º` : 'Sem registro'}
+      </dd>
+      <dd className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+        {position && entry
+          ? [competitionNameOf?.(entry), extra].filter(Boolean).join(' · ')
+          : 'Nenhuma colocação cadastrada'}
+      </dd>
+    </div>
+  );
+  return (
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {cell(
+        'Melhor colocação geral',
+        overall.bestPosition,
+        overall.bestEntry,
+        overall.podiums
+          ? `${overall.podiums} ${overall.podiums === 1 ? 'pódio' : 'pódios'}`
+          : '',
+        true,
+      )}
+      {byEvent.map((row) => cell(
+        `Melhor em ${row.event.name}`,
+        row.bestPosition,
+        row.bestEntry,
+        row.podiums
+          ? `${row.podiums} ${row.podiums === 1 ? 'pódio' : 'pódios'}`
+          : row.positionedCount
+            ? `${row.positionedCount} ${row.positionedCount === 1 ? 'participação' : 'participações'}`
+            : '',
+      ))}
+    </dl>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -546,7 +848,9 @@ function EntryEditor({
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const { data, addRecordReturning, updateRecord, toast } = useHub();
+  const {
+    data, addRecordReturning, updateRecord, removeRecord, toast,
+  } = useHub();
   const fixedCompetition = fixedCompetitionId
     ? data.competitions.find((c) => c.id === fixedCompetitionId)
     : undefined;
@@ -569,6 +873,13 @@ function EntryEditor({
   });
   const [saving, setSaving] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  // As sete provas prontas: existentes preenchidas, novas vazias.
+  const [eventRows, setEventRows] = useState<CatalogResultInput[]>(
+    () => catalogResultInputs(
+      entry ? resultsForEntry(data, entry.id) : []));
+  // Participação já gravada numa tentativa parcial: retentar atualiza
+  // em vez de duplicar, e as provas já gravadas têm id nas linhas.
+  const [createdEntryId, setCreatedEntryId] = useState<string | null>(null);
   const set = (patch: Partial<EntryInput>) => {
     setWarnings([]);
     setForm({ ...form, ...patch });
@@ -609,15 +920,34 @@ function EntryEditor({
       setWarnings(pending);
       return;
     }
+    const catalogError = validateCatalogRows(eventRows);
+    if (catalogError) { toast(catalogError, 'erro'); return; }
     setSaving(true);
-    const ok = entry
-      ? await updateRecord(ENTRIES, entry.id, entryPayload(form) as never)
-      : (await addRecordReturning(ENTRIES, entryPayload(form))) !== null;
-    setSaving(false);
-    if (ok) {
-      toast(entry ? 'Participação atualizada.' : 'Participação registrada.');
-      onDone();
+    let entryId = entry?.id ?? createdEntryId;
+    if (entryId) {
+      const ok = await updateRecord(
+        ENTRIES, entryId, entryPayload(form) as never);
+      if (!ok) { setSaving(false); return; }
+    } else {
+      entryId = await addRecordReturning(ENTRIES, entryPayload(form));
+      if (!entryId) { setSaving(false); return; }
+      setCreatedEntryId(entryId);
     }
+    const applied = await applyCatalogRows(
+      entryId, eventRows, resultsForEntry(data, entryId), {
+        addRecordReturning: (collection, record) =>
+          addRecordReturning(collection, record),
+        updateRecord: (collection, id, patch) =>
+          updateRecord(collection, id, patch as never),
+        removeRecord: (collection, id) => removeRecord(collection, id),
+      });
+    setEventRows(applied.rows);
+    setSaving(false);
+    if (applied.error) { toast(applied.error, 'erro'); return; }
+    toast(entry || createdEntryId
+      ? 'Participação e provas atualizadas.'
+      : 'Participação registrada com as provas preenchidas.');
+    onDone();
   };
 
   return (
@@ -681,31 +1011,55 @@ function EntryEditor({
             placeholder="Classe ou categoria da etapa"
           />
         </Field>
-        <Field label="Colocação geral">
-          <input
-            className={inputCls} type="number" min={1} inputMode="numeric"
-            value={form.overall_position}
-            onChange={(e) => set({ overall_position: e.target.value })}
-            placeholder="Só com status Competiu"
-          />
-        </Field>
-        <Field label="Total de equipes">
-          <input
-            className={inputCls} type="number" min={1} inputMode="numeric"
-            value={form.teams_count}
-            onChange={(e) => set({ teams_count: e.target.value })}
-            placeholder="Para ler a colocação no contexto"
-          />
-        </Field>
-        <Field label="Pontuação total oficial">
-          <input
-            className={inputCls} inputMode="decimal"
-            value={form.total_points}
-            onChange={(e) => set({ total_points: e.target.value })}
-            placeholder="Como a organização publicou"
-          />
-        </Field>
       </div>
+      <section
+        aria-label="Colocação geral da competição"
+        className="space-y-3 rounded-xl border-2 border-yellow-500/70 bg-yellow-500/10 p-3"
+      >
+        <h4 className="font-title text-base leading-tight">
+          Colocação geral da competição
+        </h4>
+        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Resultado final da etapa, separado da colocação de cada
+          prova abaixo.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Colocação geral">
+            <input
+              className={inputCls} type="number" min={1} inputMode="numeric"
+              value={form.overall_position}
+              onChange={(e) => set({ overall_position: e.target.value })}
+              placeholder="Só com status Competiu"
+            />
+          </Field>
+          <Field label="Total de equipes">
+            <input
+              className={inputCls} type="number" min={1} inputMode="numeric"
+              value={form.teams_count}
+              onChange={(e) => set({ teams_count: e.target.value })}
+              placeholder="Para ler a colocação no contexto"
+            />
+          </Field>
+          <Field label="Pontuação total oficial">
+            <input
+              className={inputCls} inputMode="decimal"
+              value={form.total_points}
+              onChange={(e) => set({ total_points: e.target.value })}
+              placeholder="Como a organização publicou"
+            />
+          </Field>
+        </div>
+      </section>
+      <section aria-label="Colocação nas sete provas" className="space-y-2">
+        <h4 className="font-title text-base leading-tight">
+          Colocação nas sete provas
+        </h4>
+        <CatalogResultsFields
+          rows={eventRows}
+          onChange={setEventRows}
+          disabled={saving}
+        />
+      </section>
       {suggested && !entry && form.prototype_id === suggested.id && (
         <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
           Sugerido: carro da temporada do ano desta competição. Confira
@@ -825,6 +1179,7 @@ function ResultEditor({
     const payload = {
       entry_id: entryId,
       event_name: form.event_name.trim(),
+      event_key: result?.event_key ?? null,
       event_kind: form.event_kind,
       position,
       points,
@@ -850,21 +1205,21 @@ function ResultEditor({
   return (
     <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
       <h4 className="font-title text-base leading-tight">
-        {result ? 'Editar resultado por prova' : 'Novo resultado por prova'}
+        Editar registro preservado
       </h4>
+      <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        Registro fora do catálogo das sete provas, ou duplicado
+        equivalente preservado. O nome fica como cadastrado: prova do
+        catálogo se preenche na lista das sete, sem prova solta
+        digitada.
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Prova *">
+        <Field label="Registro">
           <input
             className={inputCls} value={form.event_name}
-            list="provas-sugeridas"
-            onChange={(e) => set({ event_name: e.target.value })}
-            placeholder="Nome como no regulamento da etapa"
+            disabled
+            aria-label="Nome do registro preservado"
           />
-          <datalist id="provas-sugeridas">
-            {EVENT_SUGGESTIONS.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
         </Field>
         <Field label="Tipo *">
           <select
@@ -1184,88 +1539,169 @@ function EntryResultsAndAwards({
   canManage: boolean;
   past: boolean;
 }) {
-  const { data, removeRecord, toast } = useHub();
+  const {
+    data, addRecordReturning, updateRecord, removeRecord, toast,
+  } = useHub();
   const results = resultsForEntry(data, entry.id);
   const awards = awardsForEntry(data, entry.id);
+  const grouped = groupEntryResults(results);
+  const preserved = [
+    ...grouped.extras.map((result) => ({
+      result, reason: 'fora do catálogo das sete provas',
+    })),
+    ...grouped.catalog.flatMap(({ event, duplicates }) =>
+      duplicates.map((result) => ({
+        result,
+        reason: `duplicado equivalente de ${event.name}, a conferir`,
+      }))),
+  ];
   const [editingResult, setEditingResult] =
-    useState<CompetitionResult | 'new' | null>(null);
+    useState<CompetitionResult | null>(null);
   const [editingAward, setEditingAward] =
     useState<CompetitionAward | 'new' | null>(null);
+  const [catalogRows, setCatalogRows] =
+    useState<CatalogResultInput[] | null>(null);
+  const [savingCatalog, setSavingCatalog] = useState(false);
+
+  const saveCatalog = async () => {
+    if (!catalogRows) return;
+    const error = validateCatalogRows(catalogRows);
+    if (error) { toast(error, 'erro'); return; }
+    setSavingCatalog(true);
+    const applied = await applyCatalogRows(entry.id, catalogRows, results, {
+      addRecordReturning: (collection, record) =>
+        addRecordReturning(collection, record),
+      updateRecord: (collection, id, patch) =>
+        updateRecord(collection, id, patch as never),
+      removeRecord: (collection, id) => removeRecord(collection, id),
+    });
+    setCatalogRows(applied.rows);
+    setSavingCatalog(false);
+    if (applied.error) { toast(applied.error, 'erro'); return; }
+    toast('Colocações das sete provas salvas.');
+    setCatalogRows(null);
+  };
 
   return (
     <div className="space-y-4">
-      <section aria-label="Resultados por prova" className="space-y-2">
+      <OverallHighlight entry={entry} past={past} />
+      <section aria-label="Colocação nas sete provas" className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-title text-base leading-tight">
-            Resultados por prova
+            Colocação nas sete provas
+            {' '}
+            <span className="text-sm font-normal text-neutral-600 dark:text-neutral-400">
+              ({filledCatalogCount(results)} de 7 cadastradas)
+            </span>
           </h4>
-          {canManage && editingResult === null && (
+          {canManage && catalogRows === null && (
             <button
               type="button" className={btnGhost}
-              onClick={() => setEditingResult('new')}
+              onClick={() => setCatalogRows(catalogResultInputs(results))}
             >
-              Adicionar prova
+              Preencher as sete provas
             </button>
           )}
         </div>
-        {results.length === 0 && editingResult === null ? (
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            {past
-              ? 'Nenhum resultado por prova cadastrado para esta participação.'
-              : 'Resultados por prova entram depois da etapa, prova a prova.'}
-          </p>
+        {catalogRows === null ? (
+          <>
+            <CatalogResultsGrid results={results} />
+            {!past && filledCatalogCount(results) === 0 && (
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                As colocações por prova entram depois da etapa, nas
+                sete provas do catálogo.
+              </p>
+            )}
+          </>
         ) : (
-          <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-            {results.map((result) => (
-              <li key={result.id} className="space-y-1 py-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="min-w-0 break-words font-semibold">
-                    {result.event_name}
-                  </span>
-                  <Pill>{result.event_kind}</Pill>
-                  <Pill tone={result.status === 'Pontuou' ? 'green' : 'neutral'}>
-                    {result.status}
-                  </Pill>
-                  {result.position ? (
-                    <span className="font-semibold">{result.position}º</span>
-                  ) : null}
-                  {pointsLabel(result.points) && (
-                    <span>{pointsLabel(result.points)}</span>
-                  )}
-                  {result.measure && <span>{result.measure}</span>}
-                </div>
-                {result.notes && (
-                  <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
-                    {result.notes}
-                  </p>
-                )}
-                {canManage && editingResult === null && (
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button" className={btnGhost}
-                      onClick={() => setEditingResult(result)}
-                    >
-                      Editar prova
-                    </button>
-                    <DeleteButton
-                      label="Excluir prova"
-                      confirmLabel={`Exclui o resultado de ${result.event_name} de forma definitiva.`}
-                      onConfirm={async () => {
-                        const ok = await removeRecord(RESULTS, result.id);
-                        if (ok) toast('Resultado excluído.');
-                        return ok;
-                      }}
-                    />
+          <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+            <CatalogResultsFields
+              rows={catalogRows}
+              onChange={setCatalogRows}
+              disabled={savingCatalog}
+            />
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button" className={btnGhost}
+                onClick={() => setCatalogRows(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button" className={btnPrimary}
+                disabled={savingCatalog}
+                onClick={saveCatalog}
+              >
+                {savingCatalog ? 'Salvando' : 'Salvar as sete provas'}
+              </button>
+            </div>
+          </div>
+        )}
+        {preserved.length > 0 && (
+          <div className="space-y-1">
+            <h5 className="text-sm font-semibold">
+              Outros registros preservados
+            </h5>
+            <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Nada foi apagado na migração para o catálogo. Confira o
+              duplicado equivalente e exclua só depois de confirmar
+              qual registro vale.
+            </p>
+            <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
+              {preserved.map(({ result, reason }) => (
+                <li key={result.id} className="space-y-1 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="min-w-0 break-words font-semibold">
+                      {displayEventName(result)}
+                    </span>
+                    <Pill>{result.event_kind}</Pill>
+                    <Pill tone={result.status === 'Pontuou' ? 'green' : 'neutral'}>
+                      {result.status}
+                    </Pill>
+                    {result.position ? (
+                      <span className="font-semibold">{result.position}º</span>
+                    ) : null}
+                    {pointsLabel(result.points) && (
+                      <span>{pointsLabel(result.points)}</span>
+                    )}
+                    {result.measure && <span>{result.measure}</span>}
+                    <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                      {reason}
+                    </span>
                   </div>
-                )}
-              </li>
-            ))}
-          </ul>
+                  {result.notes && (
+                    <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                      {result.notes}
+                    </p>
+                  )}
+                  {canManage && editingResult === null && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button" className={btnGhost}
+                        onClick={() => setEditingResult(result)}
+                      >
+                        Editar registro
+                      </button>
+                      <DeleteButton
+                        label="Excluir registro"
+                        confirmLabel={`Exclui o registro ${result.event_name} de forma definitiva.`}
+                        onConfirm={async () => {
+                          const ok = await removeRecord(RESULTS, result.id);
+                          if (ok) toast('Registro excluído.');
+                          return ok;
+                        }}
+                      />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {editingResult !== null && (
           <ResultEditor
             entryId={entry.id}
-            result={editingResult === 'new' ? undefined : editingResult}
+            result={editingResult}
             onDone={() => setEditingResult(null)}
             onCancel={() => setEditingResult(null)}
           />
@@ -1368,9 +1804,9 @@ function EntryResultsAndAwards({
 }
 
 function entryFacts(entry: CompetitionEntry): string[] {
+  // Colocação geral e pontos aparecem no destaque próprio, separados
+  // das provas. Aqui ficam só carro e categoria.
   return [
-    positionLabel(entry),
-    pointsLabel(entry.total_points),
     entry.car_number ? `carro nº ${entry.car_number}` : null,
     entry.category,
   ].filter((fact): fact is string => Boolean(fact));
@@ -1397,7 +1833,10 @@ export function CompetitionEntrySummary({
         const prototype = data.prototypes
           .find((p) => p.id === entry.prototype_id);
         const awards = awardsForEntry(data, entry.id).length;
+        const filled = filledCatalogCount(resultsForEntry(data, entry.id));
         const facts = [
+          positionLabel(entry) ? `geral ${positionLabel(entry)}` : null,
+          filled ? `provas ${filled} de 7` : null,
           ...entryFacts(entry),
           awards ? `${awards} ${awards === 1 ? 'prêmio' : 'prêmios'}` : null,
         ].filter(Boolean);
@@ -1435,9 +1874,18 @@ export function PrototypeEntrySummary({
   const best = bestOverallPosition(entries);
   const awards = entries
     .reduce((sum, e) => sum + awardsForEntry(data, e.id).length, 0);
+  const entryIds = new Set(entries.map((e) => e.id));
+  const bestEvent = bestByEvent(
+    entries,
+    competitionResults(data).filter((r) => entryIds.has(r.entry_id)),
+  ).filter((row) => row.bestPosition !== null)
+    .sort((a, b) => (a.bestPosition ?? 999) - (b.bestPosition ?? 999))[0];
   const facts = [
     `${entries.length} ${entries.length === 1 ? 'participação' : 'participações'}`,
-    best ? `melhor ${best}º` : null,
+    best ? `melhor geral ${best}º` : null,
+    bestEvent
+      ? `melhor prova ${bestEvent.event.name} ${bestEvent.bestPosition}º`
+      : null,
     awards ? `${awards} ${awards === 1 ? 'prêmio' : 'prêmios'}` : null,
   ].filter(Boolean);
   return <span className="break-words">{facts.join(' · ')}</span>;
@@ -1540,13 +1988,11 @@ export function CompetitionPanelModal({
                         </span>
                       )}
                     </p>
-                    <p className="mt-1 break-words text-sm font-semibold">
-                      {facts.length
-                        ? facts.join(' · ')
-                        : past
-                          ? 'Colocação e pontos ainda não cadastrados.'
-                          : 'Colocação e pontos entram depois da etapa.'}
-                    </p>
+                    {facts.length > 0 && (
+                      <p className="mt-1 break-words text-sm font-semibold">
+                        {facts.join(' · ')}
+                      </p>
+                    )}
                     {competition?.source_url && (
                       <p className="mt-1 text-xs">
                         <a href={competition.source_url} target="_blank" rel="noreferrer"
@@ -1635,7 +2081,6 @@ export function PrototypePanelModal({
 
   const season = data.seasons.find((s) => s.id === prototype.season_id);
   const entries = entriesForPrototype(data, prototype.id);
-  const best = bestOverallPosition(entries);
   const awardsTotal = entries
     .reduce((sum, e) => sum + awardsForEntry(data, e.id).length, 0);
   const competed = entries.filter((e) => e.status === 'Competiu').length;
@@ -1788,32 +2233,21 @@ export function PrototypePanelModal({
               </button>
             )}
           </div>
-          <dl className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700">
-              <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
-                Competições disputadas
-              </dt>
-              <dd className="font-display text-2xl font-bold leading-none">
-                {entries.length ? competed : 'Sem registro'}
-              </dd>
-            </div>
-            <div className="rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700">
-              <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
-                Melhor colocação
-              </dt>
-              <dd className="font-display text-2xl font-bold leading-none">
-                {best ? `${best}º` : 'Sem registro'}
-              </dd>
-            </div>
-            <div className="rounded-lg border border-neutral-200 px-2 py-2 dark:border-carbon-700">
-              <dt className="break-words text-[11px] font-bold uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">
-                Premiações
-              </dt>
-              <dd className="font-display text-2xl font-bold leading-none">
-                {awardsTotal ? awardsTotal : 'Sem registro'}
-              </dd>
-            </div>
-          </dl>
+          <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+            {entries.length
+              ? `${competed} ${competed === 1 ? 'competição disputada' : 'competições disputadas'}`
+              : 'Nenhuma competição disputada cadastrada'}
+            {awardsTotal
+              ? ` · ${awardsTotal} ${awardsTotal === 1 ? 'premiação' : 'premiações'}`
+              : ' · sem premiação cadastrada'}
+          </p>
+          <BestPositionsGrid
+            entries={entries}
+            results={competitionResults(data).filter(
+              (r) => entries.some((e) => e.id === r.entry_id))}
+            competitionNameOf={(entry) => data.competitions
+              .find((c) => c.id === entry.competition_id)?.name}
+          />
           {editingEntry !== null && (
             <EntryEditor
               entry={editingEntry === 'new' ? undefined : editingEntry}
@@ -1854,21 +2288,21 @@ export function PrototypePanelModal({
                         {competition?.location ? ` · ${competition.location}` : ''}
                       </span>
                     </div>
-                    <p className="break-words font-semibold">
-                      {facts.length
-                        ? facts.join(' · ')
-                        : 'Colocação e pontos ainda não cadastrados.'}
-                    </p>
+                    {facts.length > 0 && (
+                      <p className="break-words font-semibold">
+                        {facts.join(' · ')}
+                      </p>
+                    )}
+                    <OverallHighlight
+                      entry={entry}
+                      past={competition
+                        ? competitionTiming(competition) === 'passada'
+                        : false}
+                    />
+                    <CatalogResultsGrid results={results} />
                     {awards.length > 0 && (
                       <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
                         Premiações: {awards.map((a) => a.title).join(' · ')}
-                      </p>
-                    )}
-                    {results.length > 0 && (
-                      <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
-                        Provas: {results.map((r) =>
-                          `${r.event_name}${r.position ? ` ${r.position}º` : ''}`,
-                        ).join(' · ')}
                       </p>
                     )}
                     {entry.notes && (
@@ -1908,9 +2342,9 @@ export function PrototypePanelModal({
             </p>
           )}
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Resultado por prova e foto de premiação são registrados na
-            aba Competições, no painel da etapa. Aqui fica o histórico
-            resumido do carro.
+            Editar participação aqui também preenche as sete provas.
+            Foto de premiação e outros registros preservados ficam na
+            aba Competições, no painel da etapa.
           </p>
         </section>
       </div>
@@ -1928,10 +2362,6 @@ export function PrototypePanelModal({
 interface GuidedAwardRow {
   title: string; award_type: string; category: string; position: string;
 }
-interface GuidedResultRow {
-  event_name: string; event_kind: string; position: string;
-  points: string; measure: string; status: string;
-}
 
 export function GuidedHistoryModal({
   open, onClose,
@@ -1939,7 +2369,10 @@ export function GuidedHistoryModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { data, currentUser, addRecordReturning, toast } = useHub();
+  const {
+    data, currentUser, addRecordReturning, updateRecord, removeRecord,
+    toast,
+  } = useHub();
   const canManageCompetition = can(currentUser, 'competitions.manage');
   const canManagePrototype = can(currentUser, 'prototypes.manage');
   const [competition, setCompetition] = useState({
@@ -1956,7 +2389,8 @@ export function GuidedHistoryModal({
     source_url: '', source_label: '',
   });
   const [awardRows, setAwardRows] = useState<GuidedAwardRow[]>([]);
-  const [resultRows, setResultRows] = useState<GuidedResultRow[]>([]);
+  const [resultRows, setResultRows] = useState<CatalogResultInput[]>(
+    () => catalogResultInputs());
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   // Etapas já gravadas numa tentativa anterior: retentar não duplica.
@@ -1965,8 +2399,7 @@ export function GuidedHistoryModal({
     prototypeId?: string;
     entryId?: string;
     awardIndexes: number[];
-    resultIndexes: number[];
-  }>({ awardIndexes: [], resultIndexes: [] });
+  }>({ awardIndexes: [] });
 
   const prototypes = useMemo(
     () => sortPrototypesForDisplay(data.prototypes, data.seasons),
@@ -1990,9 +2423,9 @@ export function GuidedHistoryModal({
       source_url: '', source_label: '',
     });
     setAwardRows([]);
-    setResultRows([]);
+    setResultRows(catalogResultInputs());
     setProgress(null);
-    setCreated({ awardIndexes: [], resultIndexes: [] });
+    setCreated({ awardIndexes: [] });
   };
 
   const save = async () => {
@@ -2067,18 +2500,8 @@ export function GuidedHistoryModal({
         return;
       }
     }
-    for (const row of resultRows) {
-      const coherence = validateResultCoherence({
-        event_name: row.event_name, event_kind: row.event_kind,
-        status: row.status,
-        position: parseOptionalInt(row.position),
-        points: parseOptionalNumber(row.points),
-      });
-      if (coherence.errors.length) {
-        toast(coherence.errors[0], 'erro');
-        return;
-      }
-    }
+    const catalogError = validateCatalogRows(resultRows);
+    if (catalogError) { toast(catalogError, 'erro'); return; }
 
     setSaving(true);
     const state = { ...created };
@@ -2150,22 +2573,17 @@ export function GuidedHistoryModal({
         state.awardIndexes = [...state.awardIndexes, index];
         setCreated({ ...state });
       }
-      for (const [index, row] of resultRows.entries()) {
-        if (state.resultIndexes.includes(index)) continue;
-        setProgress(`Gravando prova ${index + 1} de ${resultRows.length}`);
-        const id = await addRecordReturning(RESULTS, {
-          entry_id: state.entryId,
-          event_name: row.event_name.trim(),
-          event_kind: row.event_kind,
-          position: parseOptionalInt(row.position),
-          points: parseOptionalNumber(row.points),
-          measure: row.measure.trim() || null,
-          status: row.status,
+      setProgress('Gravando as colocações das sete provas');
+      const applied = await applyCatalogRows(
+        state.entryId, resultRows, [], {
+          addRecordReturning: (collection, record) =>
+            addRecordReturning(collection, record),
+          updateRecord: (collection, id, patch) =>
+            updateRecord(collection, id, patch as never),
+          removeRecord: (collection, id) => removeRecord(collection, id),
         });
-        if (!id) throw new Error(`A prova "${row.event_name}" não gravou. O restante já está salvo; tente de novo.`);
-        state.resultIndexes = [...state.resultIndexes, index];
-        setCreated({ ...state });
-      }
+      setResultRows(applied.rows);
+      if (applied.error) throw new Error(applied.error);
       toast('Histórico cadastrado: competição, carro, participação e itens opcionais gravados.');
       reset();
       onClose();
@@ -2335,30 +2753,6 @@ export function GuidedHistoryModal({
                 {ENTRY_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </Field>
-            <Field label="Colocação geral">
-              <input
-                className={inputCls} type="number" min={1} inputMode="numeric"
-                value={entry.overall_position}
-                disabled={Boolean(created.entryId)}
-                onChange={(e) => setEntry({ ...entry, overall_position: e.target.value })}
-              />
-            </Field>
-            <Field label="Total de equipes">
-              <input
-                className={inputCls} type="number" min={1} inputMode="numeric"
-                value={entry.teams_count}
-                disabled={Boolean(created.entryId)}
-                onChange={(e) => setEntry({ ...entry, teams_count: e.target.value })}
-              />
-            </Field>
-            <Field label="Pontuação total oficial">
-              <input
-                className={inputCls} inputMode="decimal"
-                value={entry.total_points}
-                disabled={Boolean(created.entryId)}
-                onChange={(e) => setEntry({ ...entry, total_points: e.target.value })}
-              />
-            </Field>
             <Field label="Número do carro na etapa">
               <input
                 className={inputCls} value={entry.car_number}
@@ -2373,6 +2767,41 @@ export function GuidedHistoryModal({
                 onChange={(e) => setEntry({ ...entry, category: e.target.value })}
               />
             </Field>
+          </div>
+          <div className="space-y-3 rounded-xl border-2 border-yellow-500/70 bg-yellow-500/10 p-3">
+            <h4 className="font-title text-base leading-tight">
+              Colocação geral da competição
+            </h4>
+            <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Resultado final da etapa, separado da colocação de cada
+              prova na seção 5.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Colocação geral">
+                <input
+                  className={inputCls} type="number" min={1} inputMode="numeric"
+                  value={entry.overall_position}
+                  disabled={Boolean(created.entryId)}
+                  onChange={(e) => setEntry({ ...entry, overall_position: e.target.value })}
+                />
+              </Field>
+              <Field label="Total de equipes">
+                <input
+                  className={inputCls} type="number" min={1} inputMode="numeric"
+                  value={entry.teams_count}
+                  disabled={Boolean(created.entryId)}
+                  onChange={(e) => setEntry({ ...entry, teams_count: e.target.value })}
+                />
+              </Field>
+              <Field label="Pontuação total oficial">
+                <input
+                  className={inputCls} inputMode="decimal"
+                  value={entry.total_points}
+                  disabled={Boolean(created.entryId)}
+                  onChange={(e) => setEntry({ ...entry, total_points: e.target.value })}
+                />
+              </Field>
+            </div>
           </div>
           <Field label="Observações da participação">
             <textarea
@@ -2454,100 +2883,13 @@ export function GuidedHistoryModal({
           ))}
         </section>
 
-        <section className="space-y-3" aria-label="Provas opcionais">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {sectionTitle('5. Resultados por prova (opcional)')}
-            <button
-              type="button" className={btnGhost}
-              onClick={() => setResultRows([...resultRows, {
-                event_name: '', event_kind: 'Dinâmica', position: '',
-                points: '', measure: '', status: 'Pontuou',
-              }])}
-            >
-              Adicionar prova
-            </button>
-          </div>
-          {resultRows.length === 0 && (
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Sem resultado por prova levantado: siga sem adicionar.
-            </p>
-          )}
-          {resultRows.map((row, index) => (
-            <div
-              key={index}
-              className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:grid-cols-2"
-            >
-              <Field label="Prova *">
-                <input
-                  className={inputCls} value={row.event_name}
-                  list="provas-sugeridas-guiado"
-                  disabled={created.resultIndexes.includes(index)}
-                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
-                    i === index ? { ...r, event_name: e.target.value } : r))}
-                />
-              </Field>
-              <Field label="Tipo">
-                <select
-                  className={inputCls} value={row.event_kind}
-                  disabled={created.resultIndexes.includes(index)}
-                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
-                    i === index ? { ...r, event_kind: e.target.value } : r))}
-                >
-                  {RESULT_EVENT_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-                </select>
-              </Field>
-              <Field label="Status">
-                <select
-                  className={inputCls} value={row.status}
-                  disabled={created.resultIndexes.includes(index)}
-                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
-                    i === index ? { ...r, status: e.target.value } : r))}
-                >
-                  {RESULT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </Field>
-              <Field label="Colocação na prova">
-                <input
-                  className={inputCls} type="number" min={1} inputMode="numeric"
-                  value={row.position}
-                  disabled={created.resultIndexes.includes(index)}
-                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
-                    i === index ? { ...r, position: e.target.value } : r))}
-                />
-              </Field>
-              <Field label="Pontos">
-                <input
-                  className={inputCls} inputMode="decimal" value={row.points}
-                  disabled={created.resultIndexes.includes(index)}
-                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
-                    i === index ? { ...r, points: e.target.value } : r))}
-                />
-              </Field>
-              <Field label="Medida">
-                <input
-                  className={inputCls} value={row.measure}
-                  disabled={created.resultIndexes.includes(index)}
-                  onChange={(e) => setResultRows(resultRows.map((r, i) =>
-                    i === index ? { ...r, measure: e.target.value } : r))}
-                  placeholder="Com unidade"
-                />
-              </Field>
-              {!created.resultIndexes.includes(index) && (
-                <button
-                  type="button" className={btnGhost}
-                  onClick={() => setResultRows(
-                    resultRows.filter((_, i) => i !== index))}
-                >
-                  Remover linha
-                </button>
-              )}
-            </div>
-          ))}
-          <datalist id="provas-sugeridas-guiado">
-            {EVENT_SUGGESTIONS.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
+        <section className="space-y-3" aria-label="Colocação nas sete provas">
+          {sectionTitle('5. Colocação nas sete provas')}
+          <CatalogResultsFields
+            rows={resultRows}
+            onChange={setResultRows}
+            disabled={saving}
+          />
         </section>
 
         {progress && (
