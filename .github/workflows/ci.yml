@@ -139,3 +139,4 @@ jobs:
       - run: npm run test:ficha-navegacao
       - run: npm run test:cargo-unico
       - run: npm run test:prototipos
+      - run: npm run test:subsistemas-pagina
