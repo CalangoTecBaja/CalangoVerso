@@ -143,6 +143,8 @@ jobs:
         run: npm run test:cabecalhos
       - name: Testes — Lembretes individuais e cards
         run: npm run test:lembretes
+      - name: Testes — NAAB, apoio e acolhimento ao bajeiro
+        run: npm run test:naab
       - name: Testes — Aniversários e privacidade do ano
         run: npm run test:aniversarios
       - name: Testes — Competições futuras e passadas
@@ -269,3 +271,5 @@ jobs:
         run: npm run test:pg-arrecadacao
       - name: "Testes — Postgres: lembretes individuais (0054)"
         run: npm run test:pg-lembretes
+      - name: "Testes — Postgres: NAAB (0055)"
+        run: npm run test:pg-naab
