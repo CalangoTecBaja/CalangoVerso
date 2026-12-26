@@ -5,6 +5,7 @@
 // do cadastro manual existente; aplicar fonte ou importar linha é
 // ação humana revisada, sem sobrescrever nem duplicar.
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
   COMPETITION_PHOTO_BUCKET, PROTOTYPE_PHOTO_BUCKET,
@@ -24,10 +25,11 @@ import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
 import {
   awardsForEntry, BestPositionsGrid, competitionAwards,
-  competitionEntries, competitionResults, entriesForPrototype,
-  PhotoPicker, positionLabel, resultsForEntry, StoredPhoto,
+  competitionEntries, competitionResults, DeleteButton,
+  entriesForPrototype, PhotoPicker, positionLabel, resultsForEntry,
+  StoredPhoto,
 } from './participacoes';
-import { CompactEmpty, Pill, SectionBlock } from './shared';
+import { CompactEmpty, Pill, SectionBlock, useNames } from './shared';
 
 const linkCls = 'font-bold text-yellow-800 hover:underline dark:text-calango';
 
@@ -48,7 +50,9 @@ export function SourceReconciliation() {
     () => sourceSuggestions(data.competitions), [data.competitions]);
   const pending = suggestions.filter((row) => !row.alreadyLinked);
   const [busy, setBusy] = useState<string | null>(null);
-  if (!suggestions.length) return null;
+  // Sem pendência, o bloco sai da tela: fonte ligada já aparece no
+  // painel da etapa e na linha do tempo.
+  if (!pending.length) return null;
 
   const apply = async (competition: Competition) => {
     const row = suggestions.find((item) => item.competition.id === competition.id);
@@ -67,10 +71,10 @@ export function SourceReconciliation() {
   return (
     <SectionBlock
       title="Fontes dos resultados antigos"
-      subtitle="Sugestão pelo ano e pelo tipo da etapa. Aplicar só preenche fonte vazia, nunca sobrescreve cadastro manual."
+      subtitle="Aplicar só preenche fonte vazia, nunca sobrescreve cadastro manual."
     >
       <ul className="space-y-2 text-sm">
-        {suggestions.map(({ competition, source, alreadyLinked }) => (
+        {pending.map(({ competition, source, alreadyLinked }) => (
           <li key={competition.id} className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 flex-1 break-words font-medium">
               {competition.name}
@@ -105,12 +109,37 @@ export function SourceReconciliation() {
           </li>
         ))}
       </ul>
-      {pending.length === 0 && (
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-          Todas as etapas reconhecíveis já têm fonte ou pendência declarada.
-        </p>
-      )}
     </SectionBlock>
+  );
+}
+
+/** Resumo do legado para a aba Protótipos: a casa única é Competições. */
+export function LegacySummaryLine() {
+  const { data } = useHub();
+  const achievements = legacyAchievements({
+    competitions: data.competitions,
+    entries: competitionEntries(data),
+    results: competitionResults(data),
+    awards: competitionAwards(data),
+  });
+  const facts = [
+    achievements.disputed
+      ? `${achievements.disputed} ${achievements.disputed === 1 ? 'competição disputada' : 'competições disputadas'}`
+      : 'nenhuma competição disputada cadastrada',
+    achievements.bestPosition
+      ? `melhor colocação geral ${achievements.bestPosition}º`
+      : 'sem colocação geral cadastrada',
+    achievements.awards
+      ? `${achievements.awards} ${achievements.awards === 1 ? 'premiação' : 'premiações'}`
+      : 'sem premiação cadastrada',
+  ];
+  return (
+    <p className="mt-4 break-words text-sm text-neutral-600 dark:text-neutral-400">
+      Legado da equipe: {facts.join(' · ')}.{' '}
+      <Link href="/competicoes" className={linkCls}>
+        Conquistas e linha do tempo em Competições
+      </Link>
+    </p>
   );
 }
 
@@ -424,18 +453,18 @@ export function PrototypeGallery({ prototype }: { prototype: Prototype }) {
                 {item.taken_at ? ` · ${fmtDate(item.taken_at)}` : ''}
               </figcaption>
               {canManage && (
-                <button
-                  type="button" className={btnGhost}
-                  onClick={async () => {
+                <DeleteButton
+                  label="Remover"
+                  confirmLabel="Remove esta foto da galeria e o arquivo dela. Não há desfazer."
+                  onConfirm={async () => {
                     const ok = await removeRecord('prototype_photos', item.id);
                     if (ok && !item.photo_path.startsWith('data:')) {
                       await removeStoredPhoto(PROTOTYPE_PHOTO_BUCKET, item.photo_path);
                     }
                     if (ok) toast('Foto removida da galeria.');
+                    return ok;
                   }}
-                >
-                  Remover
-                </button>
+                />
               )}
             </figure>
           ))}
@@ -478,9 +507,16 @@ export function PrototypeGallery({ prototype }: { prototype: Prototype }) {
 }
 
 /** Checklist de box reutilizável por evento. */
-export function CompetitionBoxChecklist({ competition }: { competition: Competition }) {
+export function CompetitionBoxChecklist({
+  competition, recolhido = false,
+}: {
+  competition: Competition;
+  /** Etapa passada: registro recolhido no fim do painel. */
+  recolhido?: boolean;
+}) {
   const { data, currentUser, addRecordReturning, updateRecord, removeRecord, toast } = useHub();
   const canManage = can(currentUser, 'competitions.manage');
+  const names = useNames();
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const items = (data.competition_checklists ?? [])
@@ -544,13 +580,15 @@ export function CompetitionBoxChecklist({ competition }: { competition: Competit
       : 'Nada novo para copiar deste evento.');
   };
 
-  return (
-    <section aria-label="Checklist de box" className="space-y-2">
+  const body = (
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-title text-lg leading-tight">
-          Checklist de box
-          {progress.total ? ` (${progress.done}/${progress.total})` : ''}
-        </h3>
+        {!recolhido && (
+          <h3 className="font-title text-lg leading-tight">
+            Checklist de box
+            {progress.total ? ` (${progress.done}/${progress.total})` : ''}
+          </h3>
+        )}
         {canManage && (
           <span className="flex flex-wrap gap-2">
             <button type="button" className={btnGhost} disabled={busy} onClick={applyTemplate}>
@@ -563,8 +601,7 @@ export function CompetitionBoxChecklist({ competition }: { competition: Competit
         )}
       </div>
       <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        Modelo de testes e manutenção reutilizável por evento. Reaplicar
-        não duplica item; copiar traz desmarcado para conferir de novo.
+        Reaplicar o modelo não duplica item; copiar traz desmarcado.
       </p>
       {items.length === 0 ? (
         <CompactEmpty title="Nenhum item de box neste evento" />
@@ -587,20 +624,30 @@ export function CompetitionBoxChecklist({ competition }: { competition: Competit
                     if (ok) toast(done ? 'Item de box concluído.' : 'Item de box reaberto.');
                   }}
                 />
-                <span className={`min-w-0 break-words ${item.is_done ? 'line-through opacity-70' : ''}`}>
-                  {item.title}
-                  {item.category ? <span className="ml-2"><Pill>{item.category}</Pill></span> : null}
+                <span className="min-w-0">
+                  <span className={`break-words ${item.is_done ? 'line-through opacity-70' : ''}`}>
+                    {item.title}
+                    {item.category ? <span className="ml-2"><Pill>{item.category}</Pill></span> : null}
+                  </span>
+                  {item.is_done && (item.completed_by || item.completed_at) && (
+                    <span className="block break-words text-xs text-neutral-600 dark:text-neutral-400">
+                      Concluído
+                      {item.completed_by ? ` por ${names.member(item.completed_by)}` : ''}
+                      {item.completed_at ? ` em ${fmtDate(item.completed_at)}` : ''}
+                    </span>
+                  )}
                 </span>
               </label>
               {canManage && (
-                <button type="button" className={btnGhost}
-                  onClick={async () => {
-                    if (await removeRecord('competition_checklists', item.id)) {
-                      toast('Item de box removido.');
-                    }
-                  }}>
-                  Remover
-                </button>
+                <DeleteButton
+                  label="Remover"
+                  confirmLabel={`Remove o item “${item.title}” deste checklist.`}
+                  onConfirm={async () => {
+                    const ok = await removeRecord('competition_checklists', item.id);
+                    if (ok) toast('Item de box removido.');
+                    return ok;
+                  }}
+                />
               )}
             </li>
           ))}
@@ -631,7 +678,21 @@ export function CompetitionBoxChecklist({ competition }: { competition: Competit
           </button>
         </div>
       )}
-    </section>
+    </div>
+  );
+  if (recolhido) {
+    return (
+      <details className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+        <summary className="cursor-pointer font-title text-lg leading-tight">
+          Checklist de box
+          {progress.total ? ` (${progress.done}/${progress.total})` : ''}
+        </summary>
+        <div className="pt-2">{body}</div>
+      </details>
+    );
+  }
+  return (
+    <section aria-label="Checklist de box">{body}</section>
   );
 }
 
@@ -651,7 +712,20 @@ export function GuidedChartResults({ entry }: { entry: CompetitionEntry }) {
   const chartRows = existing.filter(
     (result) => result.measure_value !== null
       && result.measure_value !== undefined);
-  const max = Math.max(...chartRows.map((r) => Math.abs(r.measure_value ?? 0)), 0);
+  // Barra só compara a mesma prova na mesma unidade, contra o maior
+  // valor cadastrado dela. Unidade diferente nunca divide escala.
+  const historyMax = (result: (typeof chartRows)[number]) => {
+    const peers = competitionResults(data).filter((peer) =>
+      peer.measure_value !== null && peer.measure_value !== undefined
+      && (peer.measure_unit ?? '') === (result.measure_unit ?? '')
+      && (result.event_key
+        ? peer.event_key === result.event_key
+        : peer.event_name === result.event_name));
+    return {
+      count: peers.length,
+      max: Math.max(...peers.map((p) => Math.abs(p.measure_value ?? 0)), 0),
+    };
+  };
 
   const importRows = async () => {
     const valid = rows.filter((row) => !row.error && !row.duplicate);
@@ -694,38 +768,43 @@ export function GuidedChartResults({ entry }: { entry: CompetitionEntry }) {
         )}
       </div>
       <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        Aceleração, velocidade máxima, tração e enduro vivem como
-        resultado por prova do catálogo; o gráfico geral é a
-        colocação geral da participação, cadastrada separada. Os
-        gráficos do site antigo seguem
-        atrás de login: extração logada é pendência declarada, e nada
-        entra sem a pessoa colar e revisar os números.
+        Gráficos do site antigo seguem atrás de login: extração
+        logada é pendência declarada.
       </p>
       {chartRows.length > 0 && (
         <ul className="space-y-1.5 text-sm">
-          {chartRows.map((result) => (
-            <li key={result.id}>
-              <span className="flex flex-wrap justify-between gap-2">
-                <span className="break-words font-medium">{result.event_name}</span>
-                <span>{result.measure}</span>
-              </span>
-              <span className="mt-1 block h-2 overflow-hidden rounded bg-neutral-200 dark:bg-carbon-800">
-                <span
-                  className="block h-full bg-calango"
-                  style={{ width: `${max ? Math.max(4, Math.abs(result.measure_value ?? 0) / max * 100) : 0}%` }}
-                />
-              </span>
-            </li>
-          ))}
+          {chartRows.map((result) => {
+            const history = historyMax(result);
+            return (
+              <li key={result.id}>
+                <span className="flex flex-wrap justify-between gap-2">
+                  <span className="break-words font-medium">{result.event_name}</span>
+                  <span>{result.measure}</span>
+                </span>
+                {history.count > 1 && history.max > 0 && (
+                  <span
+                    className="mt-1 block h-2 overflow-hidden rounded bg-neutral-200 dark:bg-carbon-800"
+                    title={`Magnitude comparada ao maior valor cadastrado de ${result.event_name} na mesma unidade`}
+                  >
+                    <span
+                      className="block h-full bg-calango"
+                      style={{ width: `${Math.max(4, Math.abs(result.measure_value ?? 0) / history.max * 100)}%` }}
+                    />
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       {open && (
         <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Uma linha por prova, separada por ponto e vírgula: prova;
-            tipo; colocação; pontos; valor; unidade. Exemplo de formato
-            com os nomes esperados: {POWERTRAIN_CHART_EVENTS.join(', ')}.
-            Confira a prévia antes de gravar.
+            Uma linha por prova: prova; tipo; colocação; pontos;
+            valor; unidade. Nomes esperados:{' '}
+            {POWERTRAIN_CHART_EVENTS.join(', ')}. A colocação geral
+            se cadastra na participação, separada das provas. Confira
+            a prévia antes de gravar.
           </p>
           <textarea
             rows={6} className={inputCls} value={text}

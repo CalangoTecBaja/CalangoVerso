@@ -426,7 +426,7 @@ for (const [label, options] of [
   const ui = readFileSync(
     join(root, 'components/modules/participacoes.tsx'), 'utf8');
   assert.match(ui, /fundo transparente original mantido/);
-  assert.match(ui, /já vem com fundo transparente mantém a/);
+  assert.match(ui, /Foto já transparente mantém a\s+transparência/);
   passed += 1;
   console.log('ok - tela declara a transparência original mantida');
 }

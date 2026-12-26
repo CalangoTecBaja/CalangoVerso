@@ -16,7 +16,7 @@
 // 0039/0040 neste ambiente, a tela declara a falta em vez de fingir
 // lista vazia conferida.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { competitionTiming } from '@/lib/competitions';
 import {
   chooseCoverVariant, COMPETITION_PHOTO_BUCKET, COVER_PHOTO_ACCEPT,
@@ -232,10 +232,13 @@ function entryPayload(input: EntryInput): Record<string, unknown> {
 // ---------------------------------------------------------------------------
 
 export function OverallHighlight({
-  entry, past = false,
+  entry, past = false, sourceUrl, sourceLabel,
 }: {
   entry: Pick<CompetitionEntry, 'overall_position' | 'teams_count' | 'total_points'>;
   past?: boolean;
+  /** Fonte própria da participação, só quando difere da fonte da etapa. */
+  sourceUrl?: string | null;
+  sourceLabel?: string | null;
 }) {
   const position = positionLabel(entry as CompetitionEntry);
   const points = pointsLabel(entry.total_points);
@@ -254,6 +257,14 @@ export function OverallHighlight({
           </span>
         ) : null}
       </p>
+      {sourceUrl && (
+        <p className="mt-1 text-xs">
+          <a href={sourceUrl} target="_blank" rel="noreferrer"
+            className="font-bold text-yellow-800 hover:underline dark:text-calango">
+            {sourceLabel || 'Fonte oficial do resultado'}
+          </a>
+        </p>
+      )}
     </div>
   );
 }
@@ -714,13 +725,11 @@ export function PhotoPicker({
         {aspect === '16:9'
           ? 'Recorte de capa 16:9. '
           : 'Proporção original mantida. '}
-        Entrada até 10 MB; o navegador otimiza para até 1600 px e
-        teto em torno de 500 KB antes de gravar. Remover o fundo roda
-        no seu aparelho e a foto não é enviada para ninguém; fundo
-        uniforme sai pelo algoritmo clássico e fundo movimentado
-        pelo modelo local, que pode errar borda fina da gaiola e do
-        pneu. Foto que já vem com fundo transparente mantém a
-        transparência, sem remoção. Confira na prévia quadriculada.
+        Até 10 MB; otimiza para até 1600 px antes de gravar.
+        Remover o fundo roda no seu aparelho e a foto não é enviada
+        para ninguém; pode errar borda fina da gaiola e do pneu.
+        Foto já transparente mantém a transparência. Confira na
+        prévia quadriculada.
       </p>
       {busy && (
         <p className="text-sm font-semibold" role="status">{stageLabel}</p>
@@ -840,11 +849,14 @@ export function PhotoPicker({
 // ---------------------------------------------------------------------------
 
 function EntryEditor({
-  entry, fixedCompetitionId, fixedPrototypeId, onDone, onCancel,
+  entry, fixedCompetitionId, fixedPrototypeId, focusEvents = false,
+  onDone, onCancel,
 }: {
   entry?: CompetitionEntry;
   fixedCompetitionId?: string;
   fixedPrototypeId?: string;
+  /** Abre já na seção das sete provas (caminho único de cadastro). */
+  focusEvents?: boolean;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -884,6 +896,12 @@ function EntryEditor({
     setWarnings([]);
     setForm({ ...form, ...patch });
   };
+  const eventsRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!focusEvents) return;
+    eventsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    eventsRef.current?.querySelector('input')?.focus({ preventScroll: true });
+  }, [focusEvents]);
 
   const prototypes = sortPrototypesForDisplay(data.prototypes, data.seasons);
   const seasonName = (p: Prototype) => {
@@ -1050,7 +1068,10 @@ function EntryEditor({
           </Field>
         </div>
       </section>
-      <section aria-label="Colocação nas sete provas" className="space-y-2">
+      <section
+        aria-label="Colocação nas sete provas" className="space-y-2"
+        ref={eventsRef}
+      >
         <h4 className="font-title text-base leading-tight">
           Colocação nas sete provas
         </h4>
@@ -1484,7 +1505,7 @@ function AwardEditor({
 }
 
 /** Exclusão em dois passos, nomeando o que apaga junto. */
-function DeleteButton({
+export function DeleteButton({
   label, confirmLabel, onConfirm,
 }: {
   label: string;
@@ -1533,15 +1554,16 @@ function DeleteButton({
 // ---------------------------------------------------------------------------
 
 function EntryResultsAndAwards({
-  entry, canManage, past,
+  entry, canManage, past, competitionSourceUrl, onFillEvents,
 }: {
   entry: CompetitionEntry;
   canManage: boolean;
   past: boolean;
+  competitionSourceUrl?: string | null;
+  /** Abre o editor de participação já nas sete provas. */
+  onFillEvents: () => void;
 }) {
-  const {
-    data, addRecordReturning, updateRecord, removeRecord, toast,
-  } = useHub();
+  const { data, removeRecord, toast } = useHub();
   const results = resultsForEntry(data, entry.id);
   const awards = awardsForEntry(data, entry.id);
   const grouped = groupEntryResults(results);
@@ -1559,32 +1581,16 @@ function EntryResultsAndAwards({
     useState<CompetitionResult | null>(null);
   const [editingAward, setEditingAward] =
     useState<CompetitionAward | 'new' | null>(null);
-  const [catalogRows, setCatalogRows] =
-    useState<CatalogResultInput[] | null>(null);
-  const [savingCatalog, setSavingCatalog] = useState(false);
-
-  const saveCatalog = async () => {
-    if (!catalogRows) return;
-    const error = validateCatalogRows(catalogRows);
-    if (error) { toast(error, 'erro'); return; }
-    setSavingCatalog(true);
-    const applied = await applyCatalogRows(entry.id, catalogRows, results, {
-      addRecordReturning: (collection, record) =>
-        addRecordReturning(collection, record),
-      updateRecord: (collection, id, patch) =>
-        updateRecord(collection, id, patch as never),
-      removeRecord: (collection, id) => removeRecord(collection, id),
-    });
-    setCatalogRows(applied.rows);
-    setSavingCatalog(false);
-    if (applied.error) { toast(applied.error, 'erro'); return; }
-    toast('Colocações das sete provas salvas.');
-    setCatalogRows(null);
-  };
 
   return (
     <div className="space-y-4">
-      <OverallHighlight entry={entry} past={past} />
+      <OverallHighlight
+        entry={entry} past={past}
+        sourceUrl={entry.source_url
+          && entry.source_url !== competitionSourceUrl
+          ? entry.source_url : null}
+        sourceLabel={entry.source_label}
+      />
       <section aria-label="Colocação nas sete provas" className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-title text-base leading-tight">
@@ -1594,49 +1600,22 @@ function EntryResultsAndAwards({
               ({filledCatalogCount(results)} de 7 cadastradas)
             </span>
           </h4>
-          {canManage && catalogRows === null && (
+          {canManage && (
             <button
               type="button" className={btnGhost}
-              onClick={() => setCatalogRows(catalogResultInputs(results))}
+              onClick={onFillEvents}
             >
               Preencher as sete provas
             </button>
           )}
         </div>
-        {catalogRows === null ? (
-          <>
-            <CatalogResultsGrid results={results} />
-            {!past && filledCatalogCount(results) === 0 && (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                As colocações por prova entram depois da etapa, nas
-                sete provas do catálogo.
-              </p>
-            )}
-          </>
-        ) : (
-          <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
-            <CatalogResultsFields
-              rows={catalogRows}
-              onChange={setCatalogRows}
-              disabled={savingCatalog}
-            />
-            <div className="flex flex-wrap justify-end gap-2">
-              <button
-                type="button" className={btnGhost}
-                onClick={() => setCatalogRows(null)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button" className={btnPrimary}
-                disabled={savingCatalog}
-                onClick={saveCatalog}
-              >
-                {savingCatalog ? 'Salvando' : 'Salvar as sete provas'}
-              </button>
-            </div>
-          </div>
+        <CatalogResultsGrid results={results} />
+        {!past && filledCatalogCount(results) === 0 && (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            As colocações por prova entram depois da etapa.
+          </p>
         )}
+        <GuidedChartResults entry={entry} />
         {preserved.length > 0 && (
           <div className="space-y-1">
             <h5 className="text-sm font-semibold">
@@ -1789,7 +1768,6 @@ function EntryResultsAndAwards({
             ))}
           </ul>
         )}
-        <GuidedChartResults entry={entry} />
         {editingAward !== null && (
           <AwardEditor
             entry={entry}
@@ -1906,7 +1884,10 @@ export function CompetitionPanelModal({
   const canManage = can(currentUser, 'competitions.manage');
   const [editingEntry, setEditingEntry] =
     useState<CompetitionEntry | 'new' | null>(null);
-  useEffect(() => { if (!open) setEditingEntry(null); }, [open]);
+  const [focusEvents, setFocusEvents] = useState(false);
+  useEffect(() => {
+    if (!open) { setEditingEntry(null); setFocusEvents(false); }
+  }, [open]);
   if (!competition) return null;
   const entries = entriesForCompetition(data, competition.id);
   const past = competitionTiming(competition) === 'passada';
@@ -1930,7 +1911,7 @@ export function CompetitionPanelModal({
             </a>
           </p>
         )}
-        <CompetitionBoxChecklist competition={competition} />
+        {!past && <CompetitionBoxChecklist competition={competition} />}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-title text-lg leading-tight">
             Participação da equipe
@@ -1938,7 +1919,7 @@ export function CompetitionPanelModal({
           {canManage && editingEntry === null && (
             <button
               type="button" className={btnPrimary}
-              onClick={() => setEditingEntry('new')}
+              onClick={() => { setFocusEvents(false); setEditingEntry('new'); }}
             >
               Ligar protótipo
             </button>
@@ -1948,8 +1929,9 @@ export function CompetitionPanelModal({
           <EntryEditor
             entry={editingEntry === 'new' ? undefined : editingEntry}
             fixedCompetitionId={competition.id}
-            onDone={() => setEditingEntry(null)}
-            onCancel={() => setEditingEntry(null)}
+            focusEvents={focusEvents}
+            onDone={() => { setEditingEntry(null); setFocusEvents(false); }}
+            onCancel={() => { setEditingEntry(null); setFocusEvents(false); }}
           />
         )}
         {entries.length === 0 && editingEntry === null ? (
@@ -1957,7 +1939,7 @@ export function CompetitionPanelModal({
             title="Nenhum protótipo ligado a esta competição."
             hint={canManage
               ? 'Ligue o carro que foi ou vai para esta etapa, com colocação e pontos quando saírem.'
-              : 'Quem tem competitions.manage liga o carro desta etapa.'}
+              : 'Capitania, Vice-capitania e Gerente ligam o carro desta etapa.'}
           />
         ) : (
           entries.map((entry) => {
@@ -1993,14 +1975,6 @@ export function CompetitionPanelModal({
                         {facts.join(' · ')}
                       </p>
                     )}
-                    {competition?.source_url && (
-                      <p className="mt-1 text-xs">
-                        <a href={competition.source_url} target="_blank" rel="noreferrer"
-                          className="font-bold text-yellow-800 hover:underline dark:text-calango">
-                          {competition.source_label || 'Fonte oficial do resultado'}
-                        </a>
-                      </p>
-                    )}
                     {entry.notes && (
                       <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
                         {entry.notes}
@@ -2012,7 +1986,7 @@ export function CompetitionPanelModal({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button" className={btnGhost}
-                      onClick={() => setEditingEntry(entry)}
+                      onClick={() => { setFocusEvents(false); setEditingEntry(entry); }}
                     >
                       Editar participação
                     </button>
@@ -2028,17 +2002,26 @@ export function CompetitionPanelModal({
                   </div>
                 )}
                 <EntryResultsAndAwards
-                  entry={entry} canManage={canManage} past={past}
+                  entry={entry}
+                  canManage={canManage && editingEntry === null}
+                  past={past}
+                  competitionSourceUrl={competition.source_url}
+                  onFillEvents={() => {
+                    setFocusEvents(true);
+                    setEditingEntry(entry);
+                  }}
                 />
               </article>
             );
           })
         )}
+        {past && (
+          <CompetitionBoxChecklist competition={competition} recolhido />
+        )}
         {!canManage && (
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Leitura liberada pelo seu cargo. Registrar participação,
-            resultado e premiação é de quem tem competitions.manage
-            (Capitania, Vice-capitania e Gerente).
+            Registrar participação, resultado e premiação é de
+            Capitania, Vice-capitania e Gerente.
           </p>
         )}
       </div>
@@ -2095,7 +2078,9 @@ export function PrototypePanelModal({
         path = coverPhoto.dataUrl;
       } else {
         path = prototypeCoverPath(
-          prototype.id, coverPhoto.mime === 'image/webp' ? 'webp' : 'jpg');
+          prototype.id,
+          coverPhoto.mime === 'image/png' ? 'png'
+            : coverPhoto.mime === 'image/jpeg' ? 'jpg' : 'webp');
         await uploadStoredPhoto(PROTOTYPE_PHOTO_BUCKET, path, coverPhoto);
       }
       const ok = await updateRecord('prototypes', prototype.id, {
@@ -2261,7 +2246,7 @@ export function PrototypePanelModal({
               title="Nenhuma competição ligada a este carro."
               hint={canWriteEntry
                 ? 'Ligue as etapas em que ele correu, com colocação, pontos e número do carro.'
-                : 'Quem tem competitions.manage faz esse vínculo; a capa do carro é de quem tem prototypes.manage.'}
+                : 'Capitania, Vice-capitania e Gerente fazem esse vínculo.'}
             />
           ) : (
             <ul className="space-y-2">
@@ -2298,6 +2283,10 @@ export function PrototypePanelModal({
                       past={competition
                         ? competitionTiming(competition) === 'passada'
                         : false}
+                      sourceUrl={entry.source_url
+                        && entry.source_url !== competition?.source_url
+                        ? entry.source_url : null}
+                      sourceLabel={entry.source_label}
                     />
                     <CatalogResultsGrid results={results} />
                     {awards.length > 0 && (
@@ -2336,9 +2325,8 @@ export function PrototypePanelModal({
           )}
           {!canWriteEntry && (
             <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Ligar competição e registrar participação é de quem tem
-              competitions.manage (Capitania, Vice-capitania e Gerente).
-              A foto de capa é de quem tem prototypes.manage.
+              Ligar competição e registrar participação é de
+              Capitania, Vice-capitania e Gerente.
             </p>
           )}
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -2430,7 +2418,7 @@ export function GuidedHistoryModal({
 
   const save = async () => {
     if (!canManageCompetition) {
-      toast('Cadastro de histórico é de quem tem competitions.manage.', 'erro');
+      toast('Cadastro de histórico é de Capitania, Vice-capitania e Gerente.', 'erro');
       return;
     }
     if (!created.competitionId) {
@@ -2452,7 +2440,7 @@ export function GuidedHistoryModal({
       }
       if (carMode === 'novo') {
         if (!canManagePrototype) {
-          toast('Criar o carro antigo é de quem tem prototypes.manage. Escolha um carro existente ou peça a quem gerencia protótipos.', 'erro');
+          toast('Seu cargo não cria carro antigo. Escolha um carro existente ou peça a quem gerencia protótipos.', 'erro');
           return;
         }
         if (!newCar.name.trim()) {
@@ -2613,9 +2601,9 @@ export function GuidedHistoryModal({
         <EntriesMigrationNotice />
         {!canManageCompetition && (
           <p className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
-            Seu cargo não tem competitions.manage, então este cadastro
+            Seu cargo não registra histórico, então este cadastro
             fica só para leitura do roteiro. Capitania, Vice-capitania
-            e Gerente registram o histórico.
+            e Gerente registram.
           </p>
         )}
 

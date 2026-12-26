@@ -15,13 +15,12 @@ import {
 } from './shared';
 import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
-import { achievementsSummary, sortPrototypes } from '@/lib/prototypes';
+import { sortPrototypes } from '@/lib/prototypes';
 import {
-  competitionAwards, competitionEntries, EntriesMigrationNotice,
-  GuidedHistoryModal, PrototypeCoverThumb, PrototypeEntrySummary,
-  PrototypePanelModal,
+  EntriesMigrationNotice, GuidedHistoryModal, PrototypeCoverThumb,
+  PrototypeEntrySummary, PrototypePanelModal,
 } from './participacoes';
-import { LegacyOverview } from './legado';
+import { LegacySummaryLine } from './legado';
 
 // A aba Projetos (Kanban/detalhe/página do projeto) vive em
 // components/modules/projetos.tsx desde o P1+P2 (2026-12-23).
@@ -44,7 +43,8 @@ export function PrototiposModule() {
   const { data, currentUser } = useHub();
   const canManage = can(currentUser, 'prototypes.manage');
   const canManageCompetition = can(currentUser, 'competitions.manage');
-  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] =
+    useState<readonly string[] | null>(null);
   const [panelPrototypeId, setPanelPrototypeId] = useState<string | null>(null);
   const [guidedOpen, setGuidedOpen] = useState(false);
 
@@ -59,10 +59,9 @@ export function PrototiposModule() {
   const byStatus = (statuses: readonly string[]) =>
     data.prototypes.filter((proto) => statuses.includes(proto.status)).length;
   const rows = statusFilter
-    ? ordered.filter((proto) => proto.status === statusFilter)
+    ? ordered.filter((proto) => statusFilter.includes(proto.status))
     : ordered;
-  const achievements = achievementsSummary(
-    competitionEntries(data), competitionAwards(data));
+  const statusFilterLabel = statusFilter?.join(' / ');
   const panelPrototype = data.prototypes
     .find((proto) => proto.id === panelPrototypeId) ?? null;
 
@@ -81,34 +80,29 @@ export function PrototiposModule() {
         ) : undefined}
       />
       <EntriesMigrationNotice />
-      <LegacyOverview />
       <IndicatorStrip
         label="Protótipos cadastrados"
         items={[
           {
             label: 'Carros cadastrados', value: data.prototypes.length,
-            hint: statusFilter ? `filtrando: ${statusFilter}` : undefined,
+            hint: statusFilterLabel ? `filtrando: ${statusFilterLabel}` : undefined,
             onClick: () => setStatusFilter(null),
           },
           {
             label: 'Em projeto / construção',
             value: byStatus(['Em projeto', 'Em construção']),
             tone: 'yellow',
-            onClick: () => setStatusFilter(
-              data.prototypes.some((proto) => proto.status === 'Em construção') ? 'Em construção' : 'Em projeto',
-            ),
+            onClick: () => setStatusFilter(['Em projeto', 'Em construção']),
           },
           {
             label: 'Em testes / competindo',
             value: byStatus(['Em testes', 'Competindo']),
             tone: 'green',
-            onClick: () => setStatusFilter(
-              data.prototypes.some((proto) => proto.status === 'Competindo') ? 'Competindo' : 'Em testes',
-            ),
+            onClick: () => setStatusFilter(['Em testes', 'Competindo']),
           },
           {
             label: 'Aposentados', value: byStatus(['Aposentado']),
-            onClick: () => setStatusFilter('Aposentado'),
+            onClick: () => setStatusFilter(['Aposentado']),
           },
           {
             label: 'Temporadas com carro',
@@ -116,16 +110,6 @@ export function PrototiposModule() {
             hint: currentSeason
               ? `atual: ${currentSeason.name} (${currentSeason.year})${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
               : 'nenhuma temporada marcada como atual',
-          },
-          {
-            label: 'Melhor colocação geral',
-            value: achievements.bestPosition
-              ? `${achievements.bestPosition}º`
-              : 'Sem registro',
-            hint: achievements.awardsCount
-              ? `${achievements.awardsCount} ${achievements.awardsCount === 1 ? 'premiação cadastrada' : 'premiações cadastradas'}`
-              : 'nenhuma premiação cadastrada',
-            tone: achievements.bestPosition ? 'green' : 'neutral',
           },
         ]}
       />
@@ -146,7 +130,7 @@ export function PrototiposModule() {
           searchKeys={['name', 'status']}
           canManage={canManage}
           newLabel="Novo protótipo"
-          emptyTitle={statusFilter ? `Nenhum protótipo em “${statusFilter}”` : 'Nenhum protótipo cadastrado'}
+          emptyTitle={statusFilterLabel ? `Nenhum protótipo em “${statusFilterLabel}”` : 'Nenhum protótipo cadastrado'}
           columns={[
             {
               key: 'cover_photo_path', label: 'Capa',
@@ -210,6 +194,7 @@ export function PrototiposModule() {
           ]}
         />
       </SectionBlock>
+      <LegacySummaryLine />
       <PrototypePanelModal
         prototype={panelPrototype}
         open={panelPrototype !== null}

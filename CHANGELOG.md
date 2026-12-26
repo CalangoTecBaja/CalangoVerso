@@ -4,6 +4,31 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Protótipos e Competições) - Revisão R1 + R2
+
+- R1, ordem e repetição: o legado da equipe ganhou casa única em
+  Competições, depois da lista de etapas; Protótipos mostra resumo
+  de uma linha com link. Indicadores das duas abas sem repetir
+  melhor colocação geral e premiações do painel de conquistas.
+  Fonte oficial uma vez no painel da etapa, com a fonte própria da
+  participação junto da colocação geral quando difere. Checklist
+  de box abre o painel em etapa futura ou em andamento e fica
+  recolhido no fim em etapa passada. Gráficos do subsistema junto
+  das sete provas, fora de Premiações. Reconciliação de fontes só
+  aparece com pendência. Selo de Competições alinhado ao completo
+  da navegação.
+- R2, correções e cadastro único: indicador combinado de status
+  filtra o conjunto inteiro que o número soma. Extensão do arquivo
+  da capa coerente com os bytes, PNG transparente grava em caminho
+  .png. Remoção de foto da galeria e de item de box em dois
+  passos, e item concluído mostra quem concluiu e quando. Barra
+  de medida só compara a mesma prova na mesma unidade, contra o
+  maior valor cadastrado dela. Um caminho só para cadastrar as
+  sete provas: o botão do painel abre o editor de participação já
+  na seção das provas. Textos de ajuda e de permissão enxutos, sem
+  nome técnico de permissão na tela.
+- Sem migration: `SCHEMA_MIGRATION` continua 0044.
+
 ## 2026-12-25 (Protótipos) - Slogan no subtítulo
 
 - Subtítulo da aba Protótipos trocado de "[DEMO] é fictício." para

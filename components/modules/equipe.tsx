@@ -16,10 +16,9 @@ import {
   SimpleCrud, SubsystemChip, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
-import { achievementsSummary } from '@/lib/prototypes';
 import {
-  competitionAwards, competitionEntries, CompetitionEntrySummary,
-  CompetitionPanelModal, EntriesMigrationNotice, GuidedHistoryModal,
+  CompetitionEntrySummary, CompetitionPanelModal,
+  EntriesMigrationNotice, GuidedHistoryModal,
 } from './participacoes';
 import { LegacyOverview, SourceReconciliation } from './legado';
 
@@ -362,14 +361,12 @@ export function CompeticoesModule() {
   const next = nextCompetition(data.competitions);
   const days = daysUntil(next?.starts_at);
   const ongoing = grouped.upcoming.filter((c) => competitionTiming(c) === 'andamento').length;
-  const achievements = achievementsSummary(
-    competitionEntries(data), competitionAwards(data));
   const panelCompetition = data.competitions
     .find((c) => c.id === panelCompetitionId) ?? null;
   const asRows = (list: typeof grouped.upcoming) => list as unknown as Rec[];
   return (
     <div>
-      <PageHeader title="Competições" status="parcial"
+      <PageHeader title="Competições" status="completo"
         actions={(
           <>
             {canManage && (
@@ -385,8 +382,6 @@ export function CompeticoesModule() {
           </>
         )} />
       <EntriesMigrationNotice />
-      <LegacyOverview />
-      <SourceReconciliation />
       <IndicatorStrip label="Competições em números" items={[
         {
           label: 'Próxima em',
@@ -404,24 +399,6 @@ export function CompeticoesModule() {
           label: 'Sem data definida',
           value: grouped.undated.length,
           hint: grouped.undated.length > 0 ? 'Cadastre a data oficial' : undefined,
-        },
-        {
-          label: 'Melhor colocação geral',
-          value: achievements.bestPosition
-            ? `${achievements.bestPosition}º`
-            : 'Sem registro',
-          hint: achievements.disputedCount
-            ? `${achievements.disputedCount} ${achievements.disputedCount === 1 ? 'participação disputada' : 'participações disputadas'}`
-            : 'nenhuma participação disputada cadastrada',
-          tone: achievements.bestPosition ? 'green' : 'neutral',
-        },
-        {
-          label: 'Premiações',
-          value: achievements.awardsCount ?? 'Sem registro',
-          hint: achievements.awardsCount
-            ? 'cadastradas nas participações'
-            : 'nenhuma premiação cadastrada',
-          tone: achievements.awardsCount ? 'yellow' : 'neutral',
         },
       ]} />
       <SimpleCrud
@@ -514,6 +491,8 @@ export function CompeticoesModule() {
         ]}
         defaults={{ status: 'Planejada' }}
       />
+      <SourceReconciliation />
+      <LegacyOverview />
       <CompetitionPanelModal
         competition={panelCompetition}
         open={panelCompetition !== null}

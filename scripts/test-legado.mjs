@@ -152,7 +152,7 @@ check('migration 0043: aditiva, sem semear histórico, baseline anexada', () => 
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0043_legado_pt2_cp3.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0043'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0044'/);
 });
 
 check('interface: legado, fontes, box, manuais e importação guiada', () => {
@@ -162,7 +162,7 @@ check('interface: legado, fontes, box, manuais e importação guiada', () => {
     'Painel de conquistas', 'Linha do tempo da equipe',
     'Fontes dos resultados antigos', 'Especificações mínimas',
     'Galeria', 'Checklist de box', 'Gráficos do subsistema',
-    'extração logada é pendência declarada',
+    'pendência declarada',
   ]) assert.ok(legacyUi.includes(text), text);
   const pt2 = readFileSync(
     join(root, 'components/modules/pt2-subsistema.tsx'), 'utf8');
@@ -180,6 +180,62 @@ check('CalangoGPT cita resultado, premiação, fonte e checklist', () => {
   const server = readFileSync(join(root, 'lib/cali-context-server.ts'), 'utf8');
   assert.match(server, /competition_entries/);
   assert.match(server, /competition_checklists/);
+});
+
+check('R1+R2: ordem, repetição, correções e cadastro único', () => {
+  const read = (rel) => readFileSync(join(root, rel), 'utf8');
+  const engenharia = read('components/modules/engenharia.tsx');
+  const equipe = read('components/modules/equipe.tsx');
+  const legado = read('components/modules/legado.tsx');
+  const participacoes = read('components/modules/participacoes.tsx');
+  // Casa única do legado: completo em Competições depois da lista,
+  // resumo com link em Protótipos, sem repetir no topo.
+  assert.ok(!engenharia.includes('<LegacyOverview'));
+  assert.ok(engenharia.includes('<LegacySummaryLine'));
+  assert.ok(equipe.indexOf('<LegacyOverview') > equipe.indexOf('<SimpleCrud'));
+  assert.ok(legado.includes('href="/competicoes"'));
+  // Indicadores sem repetir melhor geral e premiações do painel.
+  assert.ok(!engenharia.includes("label: 'Melhor colocação geral'"));
+  assert.ok(!equipe.includes("label: 'Melhor colocação geral'"));
+  assert.ok(!equipe.includes("label: 'Premiações'"));
+  // Selo alinhado com a navegação e reconciliação só com pendência.
+  assert.ok(equipe.includes('<PageHeader title="Competições" status="completo"'));
+  assert.ok(legado.includes('if (!pending.length) return null;'));
+  // Filtro combinado filtra o conjunto inteiro que o número soma.
+  assert.ok(engenharia.includes("setStatusFilter(['Em projeto', 'Em construção'])"));
+  assert.ok(engenharia.includes("setStatusFilter(['Em testes', 'Competindo'])"));
+  assert.ok(engenharia.includes('statusFilter.includes(proto.status)'));
+  // Fonte da etapa uma vez; fonte própria junto da geral.
+  assert.equal(
+    participacoes.split('competition.source_label').length - 1, 1);
+  assert.ok(participacoes.includes('entry.source_url !== competitionSourceUrl'));
+  // Checklist por tempo: passado recolhido no fim do painel.
+  assert.ok(participacoes.includes('{!past && <CompetitionBoxChecklist'));
+  assert.ok(participacoes.includes('recolhido />'));
+  assert.ok(legado.includes('<details'));
+  // Gráficos junto das provas, fora de Premiações, barra por prova.
+  assert.ok(participacoes.indexOf('<GuidedChartResults')
+    < participacoes.indexOf('aria-label="Premiações"'));
+  assert.ok(legado.includes('history.count > 1'));
+  assert.ok(!legado.includes('const max = Math.max(...chartRows'));
+  // Um caminho só para as sete provas: botão abre o editor focado.
+  assert.ok(participacoes.includes('onFillEvents'));
+  assert.ok(participacoes.includes('focusEvents={focusEvents}'));
+  assert.ok(!participacoes.includes('Salvar as sete provas'));
+  // Campos das sete só no editor de participação e no cadastro
+  // guiado de histórico, sem terceiro caminho no painel.
+  assert.equal(
+    participacoes.split('<CatalogResultsFields').length - 1, 2);
+  // Extensão da capa coerente com os bytes.
+  assert.ok(participacoes.includes("coverPhoto.mime === 'image/png' ? 'png'"));
+  // Remoções confirmadas e quem/quando no item de box.
+  assert.ok(legado.includes('Remove esta foto da galeria'));
+  assert.ok(legado.includes('deste checklist'));
+  assert.ok(legado.includes('names.member(item.completed_by)'));
+  assert.ok(legado.includes('fmtDate(item.completed_at)'));
+  // Permissão sem nome técnico na tela das duas abas.
+  assert.ok(!participacoes.includes('quem tem competitions.manage'));
+  assert.ok(!participacoes.includes('quem tem prototypes.manage'));
 });
 
 console.log(`\n${passed} verificações de legado PT2/CP3 aprovadas.`);
