@@ -7,7 +7,7 @@
 // box reutilizável e prepara importações guiadas com revisão humana.
 // Sem registro, devolve ausência declarada, nunca número inventado.
 
-import { fmtNumber } from './format';
+import { civilDateOf, fmtNumber } from './format';
 import {
   bestByEvent, bestOverall, competitionEvent, eventKeyForName,
   eventKeyOfResult, foldEventName, type CompetitionEventKey,
@@ -71,11 +71,9 @@ export const OFFICIAL_RESULT_SOURCES: OfficialResultSource[] = [
 export function competitionYear(
   competition: Pick<Competition, 'starts_at' | 'ends_at' | 'name'>,
 ): number | null {
-  const date = competition.starts_at ?? competition.ends_at;
-  if (date) {
-    const year = new Date(date).getFullYear();
-    if (!Number.isNaN(year)) return year;
-  }
+  const civil = civilDateOf(competition.starts_at)
+    ?? civilDateOf(competition.ends_at);
+  if (civil) return Number(civil.slice(0, 4));
   const match = competition.name.match(/\b(20\d{2})\b/);
   return match ? Number(match[1]) : null;
 }
@@ -311,7 +309,8 @@ export function legacyTimeline(input: {
     const year = prototype.season_id
       ? seasonYear.get(prototype.season_id)
       : prototype.started_at
-        ? new Date(prototype.started_at).getFullYear() : undefined;
+        ? Number(civilDateOf(prototype.started_at)?.slice(0, 4)) || undefined
+        : undefined;
     if (year && year >= since && !Number.isNaN(year)) {
       ensure(year).prototypes.push(prototype);
     }

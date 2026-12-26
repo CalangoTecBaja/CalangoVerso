@@ -1,5 +1,6 @@
-// Seletor de temporadas extenso (2026-12-25): ordenação, rótulo,
-// sugestões de anos passados/futuros e validação de criação na hora.
+// Temporadas T1, T2 e T3 (2026-12-26): entidade oficial com período
+// civil, status e atual derivadas em America/Bahia, validação única
+// de criação e edição, rótulo único e verdade de escopo.
 // Uso: npm run test:temporadas
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,55 +11,320 @@ import ts from 'typescript';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'temporadas-test-'));
-const source = readFileSync(join(root, 'lib/seasons.ts'), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+
+async function loadTs(relPath, outName) {
+  const source = readFileSync(join(root, relPath), 'utf8')
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const out = join(tmp, outName);
+  writeFileSync(out, outputText);
+  return import(pathToFileURL(out).href);
+}
+
+await loadTs('lib/format.ts', 'format.mjs');
+const seasons = await loadTs('lib/seasons.ts', 'seasons.mjs');
+
+let checks = 0;
+function check(name, fn) {
+  fn();
+  checks += 1;
+  void name;
+}
+
+const TODAY = '2026-12-26';
+const current = {
+  id: 'atual', name: 'Temporada 2026', year: 2026, is_current: false,
+  starts_at: '2026-08-01', ends_at: '2027-07-31',
+};
+const past = {
+  id: 'passada', name: 'Temporada 2025', year: 2025, is_current: true,
+  starts_at: '2025-08-01', ends_at: '2026-07-31',
+};
+const future = {
+  id: 'futura', name: 'Temporada 2027', year: 2027, is_current: false,
+  starts_at: '2027-08-01', ends_at: '2028-07-31',
+};
+const pending = {
+  id: 'pendente', name: 'Temporada 2024', year: 2024, is_current: false,
+};
+const archived = {
+  id: 'arquivada', name: 'Temporada 2023', year: 2023, is_current: false,
+  starts_at: '2023-01-01', ends_at: '2023-12-31',
+  archived_at: '2026-01-01T00:00:00Z',
+};
+const list = [past, current, pending, archived];
+
+check('atual derivada do período que cruza o ano', () => {
+  const r = seasons.currentSeasonResolution(list, TODAY);
+  assert.equal(r.season.id, 'atual');
+  assert.equal(r.source, 'periodo');
+  assert.equal(r.successorMissing, true);
+  assert.equal(r.lastEnded.id, 'passada');
+  assert.deepEqual(r.pendingPeriod.map((s) => s.id), ['pendente']);
 });
-writeFileSync(join(tmp, 'seasons.mjs'), outputText);
-const seasons = await import(pathToFileURL(join(tmp, 'seasons.mjs')).href);
 
-const list = [
-  { id: 'a', name: 'Temporada 2024', year: 2024, is_current: false },
-  { id: 'b', name: 'Temporada 2026', year: 2026, is_current: true },
-  { id: 'c', name: 'Temporada 2025', year: 2025, is_current: false },
-];
+check('sucessora planejada apaga o aviso', () => {
+  const r = seasons.currentSeasonResolution([...list, future], TODAY);
+  assert.equal(r.next.id, 'futura');
+  assert.equal(r.successorMissing, false);
+});
 
-// 1. Lista extensa ordenada: mais recente primeiro.
-assert.deepEqual(seasons.sortSeasons(list).map((s) => s.year), [2026, 2025, 2024]);
+check('flag legada com período vencido não volta a ser atual', () => {
+  const r = seasons.currentSeasonResolution([past], TODAY);
+  assert.equal(r.season, null);
+  assert.equal(r.source, 'nenhuma');
+});
 
-// 2. Rótulo sinaliza a atual e não duplica o ano.
-assert.equal(seasons.seasonLabel(list[1]), 'Temporada 2026 · atual');
-assert.equal(seasons.seasonLabel(list[0]), 'Temporada 2024');
-assert.equal(
-  seasons.seasonLabel({ id: 'x', name: 'Estreia 4x4', year: 2027, is_current: false }),
-  'Estreia 4x4 (2027)',
-);
+check('legado sem período segura a leitura, declarado', () => {
+  const legacy = { ...pending, is_current: true };
+  const r = seasons.currentSeasonResolution([legacy], TODAY);
+  assert.equal(r.season.id, 'pendente');
+  assert.equal(r.source, 'legado');
+});
 
-// 3. Sugestões cobrem passado e futuro, sem anos já cadastrados.
-const suggested = seasons.suggestedSeasonYears(list, 2026);
-assert.ok(suggested.includes(2023) && suggested.includes(2029));
-assert.ok(!suggested.includes(2026) && !suggested.includes(2025));
+check('nenhuma cobre hoje: ausência declarada com vizinhas', () => {
+  const r = seasons.currentSeasonResolution([past, future], TODAY);
+  assert.equal(r.season, null);
+  assert.equal(r.next.id, 'futura');
+  assert.equal(r.lastEnded.id, 'passada');
+});
 
-// 4. Criação válida de temporada anterior e futura.
-assert.deepEqual(
-  seasons.validateNewSeason(list, 'Temporada 2023', '2023'),
-  { ok: true, value: { name: 'Temporada 2023', year: 2023 } },
-);
-assert.equal(seasons.validateNewSeason(list, 'Temporada 2027', '2027').ok, true);
+check('sobreposição legada é ambiguidade declarada', () => {
+  const overlap = {
+    id: 'sobreposta', name: 'Extra', year: 2026, is_current: false,
+    starts_at: '2026-12-01', ends_at: '2027-01-31',
+  };
+  const r = seasons.currentSeasonResolution([current, overlap], TODAY);
+  assert.equal(r.ambiguous.length, 2);
+  assert.equal(r.season.id, 'sobreposta');
+});
 
-// 5. Duplicada por ano ou nome é recusada apontando a existente.
-assert.equal(seasons.validateNewSeason(list, 'Outra', '2025').ok, false);
-assert.equal(seasons.validateNewSeason(list, 'temporada 2024', '2030').ok, false);
+check('status derivado de cada estado', () => {
+  assert.equal(seasons.seasonStatus(current, TODAY), 'atual');
+  assert.equal(seasons.seasonStatus(past, TODAY), 'encerrada');
+  assert.equal(seasons.seasonStatus(future, TODAY), 'planejada');
+  assert.equal(seasons.seasonStatus(pending, TODAY), 'sem_periodo');
+  assert.equal(seasons.seasonStatus(archived, TODAY), 'arquivada');
+});
 
-// 6. Nome vazio e ano inválido recusados.
-assert.equal(seasons.validateNewSeason(list, '  ', '2023').ok, false);
-assert.equal(seasons.validateNewSeason(list, 'X', 'abc').ok, false);
+check('rótulo único sem ano duplicado e com estado', () => {
+  assert.equal(
+    seasons.seasonLabel(current, TODAY), 'Temporada 2026 · atual');
+  assert.equal(
+    seasons.seasonLabel(
+      { id: 'x', name: 'Estreia 4x4', year: 2027, is_current: false },
+      TODAY),
+    'Estreia 4x4 (2027) · sem período');
+  assert.equal(
+    seasons.seasonLabel({ ...pending, is_current: true }, TODAY),
+    'Temporada 2024 · atual legada, período pendente');
+  assert.equal(
+    seasons.prototypeSeasonLabel(
+      { name: 'Calango 4x4', season_id: 'atual' }, list, TODAY),
+    'Calango 4x4 · Temporada 2026 · atual');
+  assert.equal(
+    seasons.prototypeSeasonLabel(
+      { name: 'Calango 4x4', season_id: null }, list, TODAY),
+    'Calango 4x4 · sem temporada');
+});
 
-// 7. O formulário de protótipo usa o seletor com criação na hora.
-const engenharia = readFileSync(join(root, 'components/modules/engenharia.tsx'), 'utf8');
-assert.ok(engenharia.includes("type: 'season'"));
-const shared = readFileSync(join(root, 'components/modules/shared.tsx'), 'utf8');
-assert.ok(shared.includes('+ Nova temporada…'));
-assert.ok(shared.includes("can(currentUser, 'admin.access')"));
+check('ordenação: recente primeiro, arquivada por último', () => {
+  assert.deepEqual(
+    seasons.sortSeasons(list).map((s) => s.id),
+    ['atual', 'passada', 'pendente', 'arquivada']);
+});
 
-console.log('test:temporadas ok (7 verificações)');
+check('período sugerido é o ano civil inteiro editável', () => {
+  assert.deepEqual(seasons.suggestedPeriodForYear(2027), {
+    startsAt: '2027-01-01', endsAt: '2027-12-31',
+  });
+});
+
+check('sugestões de ano cobrem passado e futuro', () => {
+  const suggested = seasons.suggestedSeasonYears(list, 2026);
+  assert.ok(suggested.includes(2022) && suggested.includes(2029));
+  assert.ok(!suggested.includes(2026));
+});
+
+check('criação válida cruzando o ano', () => {
+  const r = seasons.validateSeasonInput([past], {
+    name: ' Temporada   2026 ', year: 2026,
+    startsAt: '2026-08-01', endsAt: '2027-07-31',
+  });
+  assert.deepEqual(r, {
+    ok: true,
+    value: {
+      name: 'Temporada 2026', year: 2026,
+      starts_at: '2026-08-01', ends_at: '2027-07-31',
+    },
+  });
+});
+
+check('mesmo ano permitido com nome e período distintos', () => {
+  const r = seasons.validateSeasonInput([current], {
+    name: 'Temporada de testes', year: 2027,
+    startsAt: '2027-08-01', endsAt: '2027-12-31',
+  });
+  assert.equal(r.ok, true);
+});
+
+check('nome normalizado duplicado recusado', () => {
+  const r = seasons.validateSeasonInput(list, {
+    name: 'temporada   2026', year: 2028,
+    startsAt: null, endsAt: null,
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Já existe/);
+});
+
+check('período sobreposto recusado', () => {
+  const r = seasons.validateSeasonInput(list, {
+    name: 'Outra', year: 2027,
+    startsAt: '2027-07-31', endsAt: '2027-12-31',
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /sobrepõe/);
+});
+
+check('arquivada não bloqueia nome nem período', () => {
+  const r = seasons.validateSeasonInput([archived], {
+    name: 'Temporada 2023', year: 2023,
+    startsAt: '2023-01-01', endsAt: '2023-12-31',
+  });
+  assert.equal(r.ok, true);
+});
+
+check('período incompleto, invertido e ano fora recusados', () => {
+  const base = { name: 'Nova', year: 2028 };
+  assert.equal(seasons.validateSeasonInput([], {
+    ...base, startsAt: '2028-01-01', endsAt: null,
+  }).ok, false);
+  assert.equal(seasons.validateSeasonInput([], {
+    ...base, startsAt: '2028-12-31', endsAt: '2028-01-01',
+  }).ok, false);
+  assert.equal(seasons.validateSeasonInput([], {
+    ...base, year: 2030, startsAt: '2028-01-01', endsAt: '2028-12-31',
+  }).ok, false);
+  assert.equal(seasons.validateSeasonInput([], {
+    name: ' ', year: 2028, startsAt: null, endsAt: null,
+  }).ok, false);
+  assert.equal(seasons.validateSeasonInput([], {
+    name: 'Nova', year: 'abc', startsAt: null, endsAt: null,
+  }).ok, false);
+});
+
+check('edição ignora a própria linha na unicidade', () => {
+  const r = seasons.validateSeasonInput(list, {
+    name: 'Temporada 2026', year: 2026,
+    startsAt: '2026-08-01', endsAt: '2027-07-31',
+  }, 'atual');
+  assert.equal(r.ok, true);
+});
+
+check('validateNewSeason compartilha a mesma validação', () => {
+  assert.deepEqual(
+    seasons.validateNewSeason([], 'Temporada 2028', '2028',
+      '2028-01-01', '2028-12-31'),
+    {
+      ok: true,
+      value: {
+        name: 'Temporada 2028', year: 2028,
+        starts_at: '2028-01-01', ends_at: '2028-12-31',
+      },
+    });
+  assert.equal(
+    seasons.validateNewSeason(list, 'Temporada 2026', '2026').ok, false);
+});
+
+check('fila de duplicadas agrupa por nome normalizado', () => {
+  const dup = { ...current, id: 'dup', name: ' temporada  2026 ' };
+  const groups = seasons.duplicateSeasonGroups([current, dup, past]);
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].map((s) => s.id).sort(), ['atual', 'dup']);
+  assert.deepEqual(
+    seasons.duplicateSeasonGroups([current, { ...dup, archived_at: 'x' }]),
+    []);
+});
+
+check('temporada da data civil pelo período', () => {
+  assert.equal(
+    seasons.seasonForCivilDate(list, '2027-02-10').id, 'atual');
+  assert.equal(seasons.seasonForCivilDate(list, '2030-01-01'), null);
+});
+
+const read = (rel) => readFileSync(join(root, rel), 'utf8');
+
+check('criação inline e Administração usam a mesma validação e RPC', () => {
+  const shared = read('components/modules/shared.tsx');
+  assert.ok(shared.includes('validateNewSeason'));
+  assert.ok(shared.includes('saveSeason(check.value)'));
+  assert.ok(!shared.includes("addRecordReturning('seasons'"));
+  const admin = read('components/modules/temporadas-admin.tsx');
+  assert.ok(admin.includes('validateSeasonInput'));
+  assert.ok(admin.includes('mergeSeasons'));
+  assert.ok(admin.includes('ConfirmModal'));
+  const sistema = read('components/modules/sistema.tsx');
+  assert.ok(sistema.includes('TemporadasAdminPanel'));
+  assert.ok(!sistema.includes('Tornar atual'));
+});
+
+check('selecionada separada da atual no dashboard e no cabeçalho', () => {
+  const dashboard = read('lib/dashboard.ts');
+  assert.ok(dashboard.includes('currentSeasonResolution'));
+  assert.ok(dashboard.includes('selectedSeason'));
+  assert.ok(!dashboard.includes('s.is_current'));
+  const shell = read('components/shell.tsx');
+  assert.ok(shell.includes('Recorte de visualização'));
+  assert.ok(shell.includes('prototypeSeasonLabel'));
+  const inicio = read('components/modules/inicio-dashboard.tsx');
+  assert.ok(inicio.includes('Vendo:'));
+  assert.ok(inicio.includes('Sem temporada atual hoje'));
+});
+
+check('carro de outra temporada não vira atual nem sugestão', () => {
+  const dashboard = read('lib/dashboard.ts');
+  assert.ok(!dashboard.includes("active.find((p) => /constru/i"));
+  const prototypes = read('lib/prototypes.ts');
+  assert.ok(prototypes.includes('seasonForCivilDate'));
+  assert.ok(!prototypes.includes('s.is_current'));
+  assert.ok(prototypes.includes('civilDateOf(competition.starts_at)'));
+});
+
+check('ano de competição civil em America/Bahia', () => {
+  const legado = read('lib/legado.ts');
+  assert.ok(legado.includes('civilDateOf(competition.starts_at)'));
+  const base = read('components/modules/participacoes-base.tsx');
+  assert.ok(base.includes('civilCompetitionYear'));
+});
+
+check('briefing do CalangoGPT declara escopo não aplicado', () => {
+  const cali = read('lib/cali-escrita.ts');
+  assert.ok(cali.includes('Escopo de temporada ainda não aplicado'));
+  assert.ok(!cali.includes("x.is_current ? ' (atual)'"));
+  const caliBase = read('lib/cali-base.ts');
+  assert.ok(caliBase.includes("actor.has('dashboard.view')"));
+  assert.ok(caliBase.includes('seasonLabel(season)'));
+});
+
+check('migration 0052 aditiva e schema segue 0051', () => {
+  const migration = read(
+    'supabase/migrations/0052_temporadas_entidade_oficial.sql');
+  for (const needle of [
+    'starts_at', 'ends_at', 'archived_at', 'save_season',
+    'merge_seasons', 'can_manage_seasons', 'audit_season_write',
+    'guard_season_write',
+  ]) assert.ok(migration.includes(needle), needle);
+  assert.ok(!/drop table/i.test(migration));
+  assert.ok(read('lib/platform-status.ts')
+    .includes("export const SCHEMA_MIGRATION = '0051';"));
+  const store = read('lib/store.tsx');
+  assert.ok(store.includes("rpc('save_season'"));
+  assert.ok(store.includes("rpc('merge_seasons'"));
+  assert.ok(!store.includes('setCurrentSeason'));
+});
+
+console.log(`test:temporadas ok (${checks} verificações)`);

@@ -1,4 +1,5 @@
-import { fmtNumber } from './format';
+import { civilDateOf, fmtNumber } from './format';
+import { seasonForCivilDate } from './seasons';
 import {
   competitionEvent, eventKeyForName, isCompetitionEventKey,
 } from './provas-competicao';
@@ -119,10 +120,11 @@ export function sortPrototypes(prototypes: Prototype[], seasons: Season[]): Prot
 }
 
 /**
- * Protótipo sugerido para uma competição: o carro da temporada do ano
- * da competição (mais recente pela ordenação declarada); sem ano ou
- * sem carro daquele ano, o carro da temporada atual; sem nenhum,
- * undefined. Sugestão, nunca trava: participação é muitos-para-muitos.
+ * Protótipo sugerido para uma competição: o carro da temporada cujo
+ * período contém a data civil da etapa; sem período que cubra, o
+ * carro da temporada do ano civil da etapa. Nunca cai para o carro
+ * da temporada atual em etapa de outro período: sem carro no recorte,
+ * a sugestão é ausência declarada. Sugestão, nunca trava.
  */
 export function suggestedPrototypeForCompetition(
   prototypes: Prototype[],
@@ -130,16 +132,18 @@ export function suggestedPrototypeForCompetition(
   competition: Pick<Competition, 'starts_at' | 'ends_at'>,
 ): Prototype | undefined {
   const ordered = sortPrototypes(prototypes, seasons);
-  const when = timeKey(competition.starts_at) ?? timeKey(competition.ends_at);
-  if (when !== null) {
-    const year = new Date(when).getFullYear();
-    const seasonIds = new Set(seasons.filter((s) => s.year === year).map((s) => s.id));
-    const ofYear = ordered.find((p) => p.season_id && seasonIds.has(p.season_id));
-    if (ofYear) return ofYear;
+  const civil = civilDateOf(competition.starts_at)
+    ?? civilDateOf(competition.ends_at);
+  if (!civil) return undefined;
+  const byPeriod = seasonForCivilDate(seasons, civil);
+  if (byPeriod) {
+    return ordered.find((p) => p.season_id === byPeriod.id);
   }
-  const current = seasons.find((s) => s.is_current);
-  if (current) return ordered.find((p) => p.season_id === current.id);
-  return undefined;
+  const year = Number(civil.slice(0, 4));
+  const seasonIds = new Set(
+    seasons.filter((s) => s.year === year && !s.archived_at)
+      .map((s) => s.id));
+  return ordered.find((p) => p.season_id && seasonIds.has(p.season_id));
 }
 
 /** Participações de um protótipo, competição mais recente primeiro. */

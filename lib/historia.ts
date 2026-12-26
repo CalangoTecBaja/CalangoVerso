@@ -13,6 +13,7 @@ import {
   bestByEvent, bestOverall, groupEntryResults,
   type CompetitionEventKey,
 } from './provas-competicao';
+import { seasonLabel } from './seasons';
 import type {
   Competition, CompetitionAward, CompetitionChecklistItem,
   CompetitionEntry, CompetitionParticipant, CompetitionResult,
@@ -55,7 +56,7 @@ export function filterPrototypes(
       ? seasonById.get(prototype.season_id) : undefined;
     return foldText([
       prototype.name, prototype.status, prototype.description ?? '',
-      season ? `${season.name} ${season.year}` : '',
+      season ? seasonLabel(season) : '',
       prototype.started_at?.slice(0, 4) ?? '',
     ].join(' ')).includes(query);
   });
@@ -350,7 +351,7 @@ export function comparePrototypes(
       (item) => item.id === prototype.season_id);
     return {
       prototype,
-      seasonLabel: season ? `${season.name} (${season.year})` : 'Não informada',
+      seasonLabel: season ? seasonLabel(season) : 'Não informada',
       entries: entries.length,
       disputed: entries.filter((entry) => entry.status === 'Competiu').length,
       bestOverall: overall.bestPosition,
@@ -515,7 +516,7 @@ export function sponsorshipExport(input: {
     title: input.prototype
       ? input.prototype.name : 'CalangoTec Baja: conquistas da equipe',
     subtitle: input.prototype
-      ? [season ? `${season.name} (${season.year})` : null,
+      ? [season ? seasonLabel(season) : null,
         input.prototype.status].filter(Boolean).join(' · ')
       : 'Histórico calculado do cadastro da equipe',
     facts: [

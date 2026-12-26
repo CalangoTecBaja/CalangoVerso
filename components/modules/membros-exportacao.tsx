@@ -14,6 +14,7 @@ import { canHierarquia as can, effectiveMemberPermissions as memberPermissions, 
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import { downloadCsvText } from '@/lib/csv';
 import { downloadUrl } from '@/lib/download';
+import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { useHub, type MemberSensitiveData } from '@/lib/store';
 import { ROLE_LABELS, type AllergyStatus, type BloodType, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal, RestrictedNotice } from '../ui';
@@ -802,7 +803,7 @@ export function CarteirinhaModal({ member, onClose }: {
   onClose: () => void;
 }) {
   const { data, toast, gestaoNucleos, nucleoMembers } = useHub();
-  const season = data.seasons.find((s) => s.is_current);
+  const season = currentSeasonResolution(data.seasons).season;
   const primary = member.primary_subsystem_id ?? member.subsystem_ids[0];
   const subsystemName = data.subsystems.find((s) => s.id === primary)?.name
     ?? 'CalangoTec Baja';
@@ -907,7 +908,7 @@ export function CarteirinhaModal({ member, onClose }: {
     ctx.fillText(subsystemName, 292, 414);
     ctx.font = `500 26px ${displayFont}`;
     ctx.fillText(`ID interno: ${internalId(member.id)}`, 292, 472);
-    ctx.fillText(`Temporada: ${(season?.name ?? 'não informada').replace(/\s*\[DEMO\]/g, '')}`, 292, 512);
+    ctx.fillText(`Temporada: ${(season ? seasonLabel(season) : 'sem temporada atual').replace(/\s*\[DEMO\]/g, '')}`, 292, 512);
     ctx.fillText(`Verificação: ${code}`, 292, 552);
     ctx.font = `italic 500 22px ${displayFont}`;
     ctx.fillStyle = '#A3A3A3';
@@ -943,7 +944,7 @@ export function CarteirinhaModal({ member, onClose }: {
       <h1>${esc(displayName(member))}</h1>
       <p class="y">${esc(role)} · ${esc(subsystemName)}</p>
       <p>ID interno: ${internalId(member.id)}<br>
-      Temporada: ${esc((season?.name ?? 'não informada').replace(/\s*\[DEMO\]/g, ''))}<br>
+      Temporada: ${esc((season ? seasonLabel(season) : 'sem temporada atual').replace(/\s*\[DEMO\]/g, ''))}<br>
       Verificação: ${code}</p>
       <p><em>Documento interno da equipe, não oficial.</em></p>
       </div></div></body></html>`);
@@ -976,7 +977,7 @@ export function CarteirinhaModal({ member, onClose }: {
             <p className="text-sm text-neutral-300">{subsystemName}</p>
             <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
               ID interno {internalId(member.id)} ·{' '}
-              {(season?.name ?? 'Temporada atual').replace(/\s*\[DEMO\]/g, '')} ·{' '}
+              {(season ? seasonLabel(season) : 'Sem temporada atual').replace(/\s*\[DEMO\]/g, '')} ·{' '}
               Verificação <span className="font-mono font-bold text-neutral-100">{code}</span>
             </p>
           </div>

@@ -20,7 +20,8 @@ import { btnGhost, btnPrimary, Field, inputCls, labelCls, Modal, MediaPipeWeight
 import { MemberIdentityPills, PilotFunctionControl } from './hierarquia-panels';
 import { SeasonSelect } from './shared';
 import { ScopeNotice } from './escopo';
-import { sortSeasons } from '@/lib/seasons';
+import { seasonForCivilDate, sortSeasons } from '@/lib/seasons';
+import type { Season } from '@/lib/types';
 import { MemberAvatar, useMemberDerived } from './membros-paineis';
 
 
@@ -52,17 +53,15 @@ const ALLERGY_OPTIONS: { value: string; label: string }[] = [
   { value: 'nao_sabe', label: 'Não sabe' },
 ];
 
-/** Temporada sugerida pela data de ingresso: a do mesmo ano; se
- *  houver mais de uma no ano, a atual quando for desse ano, senão a
- *  primeira na ordem das temporadas. Editável depois. */
-function suggestedSeasonId(
-  entryDate: string,
-  seasons: { id: string; year: number; is_current: boolean }[],
-): string {
+/** Temporada sugerida pela data civil de ingresso: a cujo período
+ *  contém o ingresso; sem período que cubra, a do ano de referência.
+ *  A flag manual legada nunca decide. Editável depois. */
+function suggestedSeasonId(entryDate: string, seasons: Season[]): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) return '';
+  const byPeriod = seasonForCivilDate(seasons, entryDate);
+  if (byPeriod) return byPeriod.id;
   const year = Number(entryDate.slice(0, 4));
-  if (!year) return '';
-  const sameYear = seasons.filter((x) => x.year === year);
-  return (sameYear.find((x) => x.is_current) ?? sameYear[0])?.id ?? '';
+  return seasons.find((x) => x.year === year && !x.archived_at)?.id ?? '';
 }
 
 /** Validação ao sair do campo e ao avançar. Só é chamada para etapa

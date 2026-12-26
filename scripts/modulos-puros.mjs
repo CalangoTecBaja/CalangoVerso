@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const MODULOS = [
-  'download', 'format',
+  'download', 'format', 'seasons',
   'graph-base', 'graph-montagem', 'graph-espera', 'graph-analise',
   'graph-layout', 'graph-entrada',
   'cali-base', 'cali-ferramentas', 'cali-escrita', 'cali-apresentacao',

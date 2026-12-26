@@ -29,7 +29,7 @@ import {
   visibleHubs, type Hub, type NavGroup,
 } from '@/lib/nav';
 import { NAV_ICONS } from './nav-icons';
-import { seasonLabel, sortSeasons } from '@/lib/seasons';
+import { prototypeSeasonLabel, seasonLabel, sortSeasons } from '@/lib/seasons';
 import { notificationsForUser } from '@/lib/notifications';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
@@ -574,17 +574,17 @@ export default function Shell({ children }: { children: ReactNode }) {
               || selectedSeasonId || selectedPrototypeId) && (
             <div className="order-4 flex w-full items-center gap-2 md:order-none md:w-auto">
               <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
-                <span className="hidden shrink-0 xl:inline">Temporada</span>
+                <span className="hidden shrink-0 xl:inline">Vendo</span>
                 <select
-                  aria-label="Selecionar temporada"
+                  aria-label="Selecionar temporada do recorte"
                   title={selectedSeason
-                    ? `Temporada: ${selectedSeason.name}. Restringe os protótipos e o que filtra por eles`
-                    : 'Temporada: todas'}
+                    ? `Recorte de visualização: ${seasonLabel(selectedSeason)}. Restringe os protótipos e o que filtra por eles. Não é a temporada atual.`
+                    : 'Recorte de visualização: todas as temporadas'}
                   value={selectedSeasonId ?? ''}
                   onChange={(e) => onSeasonChange(e.target.value || null)}
                   className={`${selectCls} md:w-36`}
                 >
-                  <option value="">Todas as temporadas</option>
+                  <option value="">Todas as temporadas (recorte)</option>
                   {sortSeasons(data.seasons).map((s) => (
                     <option key={s.id} value={s.id}>{seasonLabel(s)}</option>
                   ))}
@@ -607,7 +607,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                     {selectedSeason ? 'Todos da temporada' : 'Todos os protótipos'}
                   </option>
                   {seasonPrototypes.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
+                    <option key={p.id} value={p.id}>{prototypeSeasonLabel(p, data.seasons)}</option>
                   ))}
                 </select>
               </label>

@@ -18,6 +18,7 @@ import {
 import { checklistProgress, sourcePatchIfEmpty } from '@/lib/legado';
 import { catalogResultInputs, groupEntryResults } from '@/lib/provas-competicao';
 import { RESULT_STATUSES } from '@/lib/prototypes';
+import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
 import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
@@ -40,9 +41,12 @@ export function CurrentPrototypeHighlight({
 }) {
   const { data } = useHub();
   if (!prototype) {
+    const resolution = currentSeasonResolution(data.seasons);
     return (
       <SectionBlock title="Carro da temporada atual">
-        <CompactEmpty title="Nenhum carro ligado à temporada atual." />
+        <CompactEmpty title={resolution.season
+          ? 'Nenhum carro ligado à temporada atual.'
+          : 'Sem temporada atual hoje, nenhum carro é eleito como atual.'} />
       </SectionBlock>
     );
   }
@@ -61,7 +65,7 @@ export function CurrentPrototypeHighlight({
   return (
     <SectionBlock
       title="Carro da temporada atual"
-      subtitle={season ? `${season.name} (${season.year})` : undefined}
+      subtitle={season ? seasonLabel(season) : undefined}
       className="border-calango/60"
     >
       <div className="grid gap-4 md:grid-cols-[minmax(0,1.35fr)_minmax(16rem,1fr)]">

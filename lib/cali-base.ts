@@ -3,6 +3,7 @@
 // e contexto de tela. Sensível de membro nunca entra aqui.
 
 import { displayName } from './members';
+import { seasonLabel } from './seasons';
 import { memberPermissions, singleRoleSlug } from './permissions';
 import { ROLE_LABELS, type AiSpecialty, type HubData, type Member, type Permission } from './types';
 import { cite } from './cali-ferramentas';
@@ -260,8 +261,15 @@ export function resolveContextRefs(
         break;
       }
       case 'temporada': {
-        const season = data.seasons.find((x) => x.id === ref.id);
-        if (season) out.push({ kind: 'temporada', id: season.id, label: `Temporada: ${season.name}` });
+        // Mesmo recorte da leitura de temporadas na tela. Sem a
+        // permissão ou sem o registro, a referência não resolve e
+        // nenhuma existência é afirmada.
+        const season = actor.has('dashboard.view')
+          ? data.seasons.find((x) => x.id === ref.id) : undefined;
+        if (season) out.push({
+          kind: 'temporada', id: season.id,
+          label: `Temporada: ${seasonLabel(season)}`,
+        });
         break;
       }
       case 'competicao': {

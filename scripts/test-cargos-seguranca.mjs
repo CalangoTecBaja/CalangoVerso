@@ -287,16 +287,19 @@ check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a aplicada', () => {
   // A constante declara a última migration APLICADA em produção:
   // só muda depois de rodar o SQL, nunca junto do código.
   assert.match(status, /a cada migration aplicada em produção/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0051';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0052';/);
 });
 
 check('cliente: assignRoles e temporada só pela RPC, sem fallback', () => {
   assert.match(store, /rpc\(\s*'assign_member_roles_subsystems'/);
-  assert.match(store, /rpc\('set_current_season'/);
+  assert.match(store, /rpc\('save_season'/);
+  assert.match(store, /rpc\('merge_seasons'/);
+  assert.doesNotMatch(store, /set_current_season/);
   assert.match(store, /MISSING_0029_MESSAGE/);
   assert.doesNotMatch(store, /from\('user_roles'\)\.(insert|delete)/);
   assert.doesNotMatch(store, /from\('subsystem_members'\)\.(insert|delete|update)/);
-  assert.match(sistema, /setCurrentSeason\(s\.id\)/);
+  assert.match(sistema, /TemporadasAdminPanel/);
+  assert.doesNotMatch(sistema, /setCurrentSeason/);
   assert.doesNotMatch(sistema, /updateRecord\('seasons'/);
 });
 

@@ -1,5 +1,8 @@
 import { birthdaysOfMonth, type BirthdayOccurrence } from './birthdays';
-import { fmtMonthYear } from './format';
+import { civilTimeOf, civilToday, fmtMonthYear } from './format';
+import {
+  currentSeasonResolution, type CurrentSeasonResolution,
+} from './seasons';
 import { dashboardStorageKey } from './preferences';
 import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
 import type {
@@ -561,8 +564,14 @@ export interface GreetingContext {
   greeting: string;
   firstName: string;
   roleLabels: string[];
+  /** Atual derivada do período (legado declarado na resolução). */
   season: Season | null;
+  seasonResolution: CurrentSeasonResolution;
+  /** Recorte de visualização do cabeçalho, nunca chamado de atual. */
+  selectedSeason: Season | null;
   prototype: Prototype | null;
+  /** O protótipo exibido é o selecionado, não necessariamente o atual. */
+  prototypeSelected: boolean;
   /** Pendências pessoais derivadas (só contagens > 0 viram chip). */
   pending: { label: string; count: number; href: string; tone: 'red' | 'yellow' | 'neutral' }[];
   shortcuts: { label: string; href: string }[];
@@ -570,25 +579,26 @@ export interface GreetingContext {
 
 const INACTIVE_PROTOTYPE = /aposent|conclu|arquiv|encerr/i;
 
-export function currentSeason(data: HubData, selectedSeasonId?: string | null): Season | null {
-  return data.seasons.find((s) => s.id === selectedSeasonId)
-    ?? data.seasons.find((s) => s.is_current)
-    ?? null;
+/** Atual derivada do período em America/Bahia. A selecionada no
+ *  cabeçalho é recorte de visualização e nunca vence a atual aqui. */
+export function currentSeason(
+  data: HubData, today: string = civilToday(),
+): Season | null {
+  return currentSeasonResolution(data.seasons, today).season;
 }
 
-/** Protótipo atual: o selecionado no shell; senão o da temporada atual que
- *  não esteja aposentado/concluído; senão um "em construção". Nunca elege
- *  um protótipo aposentado como atual só por ser o primeiro da lista. */
+/** Protótipo exibido: o selecionado no shell, declarado como
+ *  selecionado; senão o ativo da temporada atual derivada. Sem carro
+ *  na atual, nenhum é eleito de outra temporada como atual. */
 export function currentPrototype(
   data: HubData, season: Season | null, selectedPrototypeId?: string | null,
 ): Prototype | null {
   const selected = data.prototypes.find((p) => p.id === selectedPrototypeId);
   if (selected) return selected;
-  const active = data.prototypes.filter((p) => !INACTIVE_PROTOTYPE.test(p.status));
-  return active.find((p) => season && p.season_id === season.id)
-    ?? active.find((p) => /constru/i.test(p.status))
-    ?? active[0]
-    ?? null;
+  if (!season) return null;
+  return data.prototypes.find(
+    (p) => p.season_id === season.id
+      && !INACTIVE_PROTOTYPE.test(p.status)) ?? null;
 }
 
 export function relevantNotifications(data: HubData, userId: string) {
@@ -605,13 +615,21 @@ function safeInternalHref(href?: string): string | null {
 export function greetingContext(input: DashboardInput): GreetingContext {
   const { data, user, has } = input;
   const now = input.now ?? Date.now();
-  const hour = new Date(now).getHours();
+  const hour = Number((civilTimeOf(new Date(now).toISOString()) ?? '12:00')
+    .slice(0, 2));
   const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
   const display = user.display_name?.trim() || user.full_name;
-  const season = has('prototypes.view') || has('dashboard.view')
-    ? currentSeason(data, input.selectedSeasonId) : null;
+  const canSeeSeason = has('prototypes.view') || has('dashboard.view');
+  const seasonResolution = currentSeasonResolution(
+    canSeeSeason ? data.seasons : [], civilToday(new Date(now)));
+  const season = seasonResolution.season;
+  const selectedSeason = canSeeSeason
+    ? data.seasons.find((s) => s.id === input.selectedSeasonId) ?? null
+    : null;
   const prototype = has('prototypes.view')
     ? currentPrototype(data, season, input.selectedPrototypeId) : null;
+  const prototypeSelected = Boolean(
+    prototype && input.selectedPrototypeId === prototype.id);
 
   const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
   const pending: GreetingContext['pending'] = [];
@@ -671,7 +689,10 @@ export function greetingContext(input: DashboardInput): GreetingContext {
       ? memberRoleSummary(user).split(' · ')
       : [],
     season,
+    seasonResolution,
+    selectedSeason,
     prototype,
+    prototypeSelected,
     pending,
     shortcuts,
   };

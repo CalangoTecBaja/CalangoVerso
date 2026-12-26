@@ -1,3 +1,4 @@
+import { civilToday } from './format';
 import type { HubData } from './types';
 
 // Dados de DEMONSTRAÇÃO. Tudo aqui é fictício e marcado [DEMO] na interface.
@@ -51,10 +52,21 @@ const DEMO_COVER = 'data:image/svg+xml;utf8,' + encodeURIComponent(
 
 export function buildDemoData(): HubData {
   return {
-    seasons: [
-      { id: 'season-atual', name: 'Temporada atual [DEMO]', year: new Date().getFullYear(), is_current: true },
-      { id: 'season-anterior', name: 'Temporada anterior [DEMO]', year: new Date().getFullYear() - 1, is_current: false },
-    ],
+    seasons: (() => {
+      const year = Number(civilToday().slice(0, 4));
+      return [
+        {
+          id: 'season-atual', name: 'Temporada atual [DEMO]', year,
+          is_current: true,
+          starts_at: `${year}-01-01`, ends_at: `${year}-12-31`,
+        },
+        {
+          id: 'season-anterior', name: 'Temporada anterior [DEMO]',
+          year: year - 1, is_current: false,
+          starts_at: `${year - 1}-01-01`, ends_at: `${year - 1}-12-31`,
+        },
+      ];
+    })(),
     subsystems: DEMO_SUBSYSTEMS.map((s, i) => ({
       ...s,
       description: 'Nome editável em Administração [DEMO].',

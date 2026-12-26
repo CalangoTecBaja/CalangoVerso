@@ -17,8 +17,8 @@ import type { Member, Permission, RoleSlug } from './types';
 // configuração do sistema, status e logs; não dá comando, não aprova
 // cadastro/cargo e não abre dado sensível (nem logs de acesso a dado
 // sensível: members.view_access_logs é só Capitania/Vice). Temporadas
-// são do comando (members.approve) ou do selo (admin.access), na RPC
-// set_current_season e nas policies de seasons. Qualquer pessoa
+// são do comando (members.approve) ou do selo (admin.access), nas RPCs
+// save_season e merge_seasons (0052); a atual é derivada do período. Qualquer pessoa
 // designada exceto trainee pode receber o selo, aprovado por outro
 // administrador (RPC na 0034).
 //

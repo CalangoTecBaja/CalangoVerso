@@ -49,7 +49,8 @@ const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
 const DAY = 86400000;
 // Meio-dia local: saudação determinística independente do fuso da máquina.
-const now = new Date(2026, 11, 24, 12, 0, 0).getTime();
+// Meio-dia em America/Bahia: a saudação é civil, não do servidor.
+const now = Date.UTC(2026, 11, 24, 15, 0, 0);
 const iso = (offsetDays) => new Date(now + offsetDays * DAY).toISOString();
 
 const member = (over = {}) => ({

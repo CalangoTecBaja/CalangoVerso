@@ -18,6 +18,7 @@ import {
 import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { sortPrototypes } from '@/lib/prototypes';
+import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { filterPrototypes, prototypeHref } from '@/lib/historia';
 import { PROTOTYPE_PHOTO_BUCKET } from '@/lib/cover-photo';
 import {
@@ -81,7 +82,8 @@ export function PrototiposModule() {
   // Ordenação declarada (lib/prototypes.ts): temporada mais recente
   // primeiro, sem temporada por último. Filtros entram sobre ela.
   const ordered = sortPrototypes(data.prototypes, data.seasons);
-  const currentSeason = data.seasons.find((season) => season.is_current);
+  const seasonResolution = currentSeasonResolution(data.seasons);
+  const currentSeason = seasonResolution.season;
   const currentCar = currentSeason
     ? ordered.find((proto) => proto.season_id === currentSeason.id)
     : undefined;
@@ -153,8 +155,8 @@ export function PrototiposModule() {
               label: 'Temporadas com carro',
               value: new Set(data.prototypes.map((proto) => proto.season_id).filter(Boolean)).size,
               hint: currentSeason
-                ? `atual: ${currentSeason.name} (${currentSeason.year})${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
-                : 'nenhuma temporada marcada como atual',
+                ? `${seasonResolution.source === 'legado' ? 'atual legada, período pendente' : 'atual pelo período'}: ${seasonLabel(currentSeason)}${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
+                : 'sem temporada atual hoje',
             },
           ]}
         />
@@ -200,7 +202,7 @@ export function PrototiposModule() {
             <option value="">Todas as temporadas</option>
             {data.seasons.map((season) => (
               <option key={season.id} value={season.id}>
-                {season.name} ({season.year})
+                {seasonLabel(season)}
               </option>
             ))}
           </select>
@@ -253,7 +255,7 @@ export function PrototiposModule() {
                     <Pill tone={prototypeTone(proto.status)}>{proto.status}</Pill>
                   </div>
                   <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-                    {season ? `${season.name} (${season.year})` : 'Temporada não informada'}
+                    {season ? seasonLabel(season) : 'Temporada não informada'}
                     {currentSeason && proto.season_id === currentSeason.id
                       ? ' · temporada atual' : ''}
                   </p>
@@ -308,7 +310,7 @@ export function PrototiposModule() {
               key: 'season_id', label: 'Temporada',
               render: (r) => {
                 const season = data.seasons.find((x) => x.id === r.season_id);
-                return season ? `${season.name} (${season.year})` : 'não informada';
+                return season ? seasonLabel(season) : 'não informada';
               },
             },
             {

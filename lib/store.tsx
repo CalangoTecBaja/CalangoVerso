@@ -16,6 +16,7 @@ import { birthdayFromBirthDate } from './birthdays';
 import { canApproveAiMemory } from './cali-guard';
 import { fetchPagedRows, type CollectionLoadInfo, type CollectionLoadState } from './collection-load';
 import { normalizeFinanceDashboard } from './financeiro';
+import { validateSeasonInput, type SeasonInput } from './seasons';
 import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import { canTransitionPurchase, isMissing0030Rpc, MISSING_0030_MESSAGE, newIdempotencyKey, type PurchaseStatus } from './integracao-operacional';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
@@ -204,10 +205,16 @@ interface HubContextValue {
     memberId: string, roles: RoleSlug[], subsystemIds: string[],
     primarySubsystemId?: string | null, nucleoId?: string | null,
   ) => Promise<boolean>;
-  /** Temporada atual (0029): Supabase pela RPC set_current_season
-   *  (admin.access, transacional); sem a RPC, recusa declarada, nunca
-   *  dois updates soltos. Demo: espelho local com a mesma permissão. */
-  setCurrentSeason: (seasonId: string) => Promise<boolean>;
+  /** Temporada oficial (T2/T3, 0052): cria ou edita pela RPC
+   *  save_season, com a validação única de nome, ano e período.
+   *  Atual é derivada do período, sem troca manual. Demo: espelho
+   *  local com a mesma validação e permissão. */
+  saveSeason: (input: SeasonInput & {
+    id?: string | null; archived?: boolean;
+  }) => Promise<string | null>;
+  /** Fusão guiada de duplicadas (0052): move vínculos para a que
+   *  fica e arquiva a outra, com contagens. Nada é excluído. */
+  mergeSeasons: (keepId: string, mergeId: string) => Promise<boolean>;
   /** Auditoria de acesso sensível (consulta/revelação/exportação/emergência):
    *  grava categoria/ação/finalidade, nunca o valor. Supabase: RPC
    *  log_sensitive_access (confere permissão no servidor); demo: log local.
@@ -308,6 +315,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [pendingRegistrations, setPendingRegistrations] = useState<PendingRegistration[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
   const [selectedPrototypeId, setSelectedPrototypeId] = useState<string | null>(null);
+  const pendingPrefsRef = useRef<{
+    userId: string; seasonId: string | null; prototypeId: string | null;
+  } | null>(null);
   const [toasts, setToasts] = useState<{ id: number; message: string; kind: 'ok' | 'erro' }[]>([]);
   // Hierarquia H1+H2: selo técnico, núcleos de Gestão e vínculos vivem
   // fora de HubData (tabelas próprias), com degradação declarada sem
@@ -392,6 +402,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
     dataRef.current = EMPTY;
     setData(EMPTY);
     setPendingRegistrations([]);
+    setSelectedSeasonId(null);
+    setSelectedPrototypeId(null);
     setCurrentUserId(null);
     userRef.current = null;
     clearLazyLoaded();
@@ -961,13 +973,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
     applyHierarchy, applyScopeFence, applyRoleChangeRequests]);
 
   useEffect(() => {
-    // Preferências (temporada/protótipo selecionados) — não são dado sensível.
+    // Recorte de visualização (temporada/protótipo selecionados) com
+    // dono: só restaura para a mesma conta que salvou. Preferência
+    // antiga sem dono é descartada, nunca herdada por outra conta.
     try {
       const prefs = JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}') as {
-        seasonId?: string; prototypeId?: string;
+        userId?: string | null; seasonId?: string; prototypeId?: string;
       };
-      if (prefs.seasonId) setSelectedSeasonId(prefs.seasonId);
-      if (prefs.prototypeId) setSelectedPrototypeId(prefs.prototypeId);
+      if (prefs.userId) {
+        pendingPrefsRef.current = {
+          userId: prefs.userId,
+          seasonId: prefs.seasonId ?? null,
+          prototypeId: prefs.prototypeId ?? null,
+        };
+      }
     } catch { /* ignora */ }
 
     if (mode === 'demo') {
@@ -1024,12 +1043,43 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [mode]);
 
   useEffect(() => {
+    if (!currentUserId) return;
     try {
       localStorage.setItem(PREF_KEY, JSON.stringify({
+        userId: currentUserId,
         seasonId: selectedSeasonId, prototypeId: selectedPrototypeId,
       }));
     } catch { /* ignora */ }
-  }, [selectedSeasonId, selectedPrototypeId]);
+  }, [currentUserId, selectedSeasonId, selectedPrototypeId]);
+
+  // Restaura o recorte só para a conta dona e valida contra o
+  // cadastro lido: id que não existe mais limpa a seleção com aviso,
+  // igual em todas as telas, em vez de lista vazia contraditória.
+  useEffect(() => {
+    const pending = pendingPrefsRef.current;
+    if (pending && currentUserId) {
+      pendingPrefsRef.current = null;
+      if (pending.userId === currentUserId) {
+        setSelectedSeasonId(pending.seasonId);
+        setSelectedPrototypeId(pending.prototypeId);
+      }
+    }
+  }, [currentUserId]);
+  useEffect(() => {
+    if (loading) return;
+    if (selectedSeasonId
+      && collectionLoadState.seasons === 'carregada'
+      && !data.seasons.some((season) => season.id === selectedSeasonId)) {
+      setSelectedSeasonId(null);
+      toast('A temporada do recorte salvo não existe mais. Recorte limpo.', 'erro');
+    }
+    if (selectedPrototypeId
+      && collectionLoadState.prototypes === 'carregada'
+      && !data.prototypes.some((proto) => proto.id === selectedPrototypeId)) {
+      setSelectedPrototypeId(null);
+    }
+  }, [loading, data.seasons, data.prototypes, selectedSeasonId,
+    selectedPrototypeId, collectionLoadState, toast]);
 
   const currentUser = useMemo<CurrentUser | null>(() => {
     const member = data.members.find((m) => m.id === currentUserId) ?? null;
@@ -1370,6 +1420,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Registro do sistema: sem cadastro manual.', 'erro');
       return null;
     }
+    if (collection === 'seasons') {
+      toast('Temporada se cria e edita pelo caminho oficial, com validação de nome e período.', 'erro');
+      return null;
+    }
     if (collection === 'members') {
       if (mode === 'supabase') {
         toast('Novo membro entra por convite e aguarda aprovação na Administração.', 'erro');
@@ -1541,6 +1595,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
     [addRecordInternal]);
 
   const updateRecord = useCallback<HubContextValue['updateRecord']>(async (collection, id, patch) => {
+    if (collection === 'seasons') {
+      toast('Temporada se edita pelo caminho oficial, com validação de nome e período.', 'erro');
+      return false;
+    }
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
       || collection === 'member_completeness'
       || collection === 'member_birthdays') {
@@ -1763,6 +1821,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [mode, applyData, toast, actorMember, guardSensitiveWrite, guardAiWrite, guardCompetitionWrite, withMemberSideEffects, guardScopeFence, recordScopeWarning]);
 
   const removeRecord = useCallback(async (collection: Collection, id: string) => {
+    if (collection === 'seasons') {
+      toast('Temporada não é excluída: arquive para preservar o histórico.', 'erro');
+      return false;
+    }
     if (collection === 'members') {
       toast('Membro não é excluído: arquive para preservar o histórico.', 'erro');
       return false;
@@ -3179,42 +3241,130 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
 
   const selectDemoProfile = useCallback((memberId: string) => {
+    if (userRef.current !== memberId) {
+      setSelectedSeasonId(null);
+      setSelectedPrototypeId(null);
+    }
     setCurrentUserId(memberId);
     if (mode === 'demo') persistDemo(dataRef.current, memberId);
   }, [mode, persistDemo]);
 
-  const setCurrentSeason = useCallback(async (
-    seasonId: string,
+  const canManageSeasons = useCallback(() => (
+    can(actorMember(), 'members.approve')
+    || can(actorMember(), 'admin.access')
+  ), [actorMember]);
+
+  const saveSeason = useCallback(async (
+    input: SeasonInput & { id?: string | null; archived?: boolean },
+  ): Promise<string | null> => {
+    if (!canManageSeasons()) {
+      toast('Sem permissão para gerenciar temporadas. Temporadas são do comando e do selo técnico.', 'erro');
+      return null;
+    }
+    const check = validateSeasonInput(dataRef.current.seasons, {
+      name: input.name, year: input.year,
+      startsAt: input.starts_at, endsAt: input.ends_at,
+    }, input.id ?? null);
+    if (!check.ok) { toast(check.error, 'erro'); return null; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { data: row, error } = await supabase.rpc('save_season', {
+        p_id: input.id ?? null,
+        p_name: check.value.name,
+        p_year: check.value.year,
+        p_starts_at: check.value.starts_at,
+        p_ends_at: check.value.ends_at,
+        p_archived: Boolean(input.archived),
+      });
+      if (error) {
+        toast(/save_season|schema cache|function/i.test(error.message)
+          ? 'Temporadas oficiais exigem a migration 0052 neste ambiente. Nada foi gravado.'
+          : friendlyMemberSaveError(error.message), 'erro');
+        return null;
+      }
+      const saved = (Array.isArray(row) ? row[0] : row) as Rec;
+      const seasons = dataRef.current.seasons.some((x) => x.id === saved.id)
+        ? dataRef.current.seasons.map((x) => (
+          x.id === saved.id ? { ...x, ...saved } : x))
+        : [saved, ...dataRef.current.seasons];
+      applyData({ ...dataRef.current, seasons } as HubData);
+      return String(saved.id);
+    }
+    const existing = input.id
+      ? dataRef.current.seasons.find((x) => x.id === input.id) : undefined;
+    if (input.id && !existing) {
+      toast('Temporada não encontrada.', 'erro');
+      return null;
+    }
+    const saved = {
+      ...(existing ?? { id: uid('seas'), is_current: false }),
+      ...check.value,
+      archived_at: input.archived
+        ? existing?.archived_at ?? new Date().toISOString() : null,
+      created_by: existing?.created_by ?? userRef.current,
+      updated_at: new Date().toISOString(),
+    };
+    applyData({
+      ...dataRef.current,
+      seasons: existing
+        ? dataRef.current.seasons.map((x) => (x.id === saved.id ? saved : x))
+        : [saved, ...dataRef.current.seasons],
+    } as HubData);
+    return saved.id;
+  }, [mode, applyData, toast, canManageSeasons]);
+
+  const mergeSeasons = useCallback(async (
+    keepId: string, mergeId: string,
   ): Promise<boolean> => {
-    if (!can(actorMember(), 'members.approve')
-      && !can(actorMember(), 'admin.access')) {
-      toast('Sem permissão para definir a temporada atual. Temporadas são do comando e do selo técnico.', 'erro');
+    if (!canManageSeasons()) {
+      toast('Sem permissão para gerenciar temporadas. Temporadas são do comando e do selo técnico.', 'erro');
       return false;
     }
-    if (!dataRef.current.seasons.some((s) => s.id === seasonId)) {
+    if (keepId === mergeId) {
+      toast('Escolha duas temporadas diferentes para fundir.', 'erro');
+      return false;
+    }
+    const keep = dataRef.current.seasons.find((x) => x.id === keepId);
+    const merged = dataRef.current.seasons.find((x) => x.id === mergeId);
+    if (!keep || !merged) {
       toast('Temporada não encontrada.', 'erro');
+      return false;
+    }
+    if (keep.archived_at) {
+      toast('A temporada que fica está arquivada. Desarquive antes de fundir.', 'erro');
       return false;
     }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
-      const { error } = await supabase.rpc('set_current_season', {
-        p_season_id: seasonId,
+      const { error } = await supabase.rpc('merge_seasons', {
+        p_keep_id: keepId, p_merge_id: mergeId,
       });
       if (error) {
-        toast(isMissingGovernanceRpc(error)
-          ? MISSING_0029_MESSAGE
+        toast(/merge_seasons|schema cache|function/i.test(error.message)
+          ? 'Fusão de temporadas exige a migration 0052 neste ambiente. Nada foi movido.'
           : friendlyMemberSaveError(error.message), 'erro');
         return false;
       }
+      await refreshCollections(['seasons', 'prototypes', 'members']);
+      return true;
     }
     applyData({
       ...dataRef.current,
-      seasons: dataRef.current.seasons.map((s) => ({
-        ...s, is_current: s.id === seasonId,
-      })),
-    });
+      prototypes: dataRef.current.prototypes.map((proto) => (
+        proto.season_id === mergeId ? { ...proto, season_id: keepId } : proto)),
+      members: dataRef.current.members.map((member) => (
+        member.entry_season_id === mergeId
+          ? { ...member, entry_season_id: keepId } : member)),
+      seasons: dataRef.current.seasons.map((season) => (
+        season.id === mergeId
+          ? {
+            ...season, is_current: false,
+            archived_at: season.archived_at ?? new Date().toISOString(),
+          }
+          : season)),
+    } as HubData);
     return true;
-  }, [mode, applyData, toast, actorMember]);
+  }, [mode, applyData, toast, canManageSeasons, refreshCollections]);
 
   const approveRegistration = useCallback(async (
     userId: string, roleSlug: RoleSlug, subsystemId?: string | null,
@@ -3379,7 +3529,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     selectedSeasonId, selectedPrototypeId,
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
-    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles, setCurrentSeason,
+    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates,
@@ -3395,7 +3545,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     rejectRegistration, selectedSeasonId, selectedPrototypeId,
     selectDemoProfile, signOut, resetDemo, addRecord,
     addRecordReturning, updateRecord, removeRecord, inventoryMove,
-    deleteInventoryItem, adoptIdea, assignRoles, setCurrentSeason,
+    deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates, toast, loadSupabase, refreshCollections,

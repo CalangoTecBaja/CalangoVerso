@@ -8,6 +8,9 @@ import { displayName } from './members';
 import { singleRoleSlug } from './permissions';
 import { derivedProjectStatus, projectProgress } from './projects';
 import { groupEntryResults } from './provas-competicao';
+import {
+  currentSeasonResolution, prototypeSeasonLabel, seasonLabel,
+} from './seasons';
 import { dependencyState, isTaskOverdue } from './schedule';
 import { TASK_STATUS_LABELS, type AiActionRun, type AiCard, type AiMemory, type AiMemoryScope, type HubData, type Permission, type Task } from './types';
 import { CALI_LIMITS, CaliActor, CaliContextRef, containsSensitivePattern, contextProjectIds, contextSubsystemIds, normalizeText, redactSensitive } from './cali-base';
@@ -1234,15 +1237,33 @@ export function generateBriefing(
       + 'projeto no seletor para gerar este briefing com escopo real; '
       + 'sem seleção, nenhum dado de projeto é resumido como se fosse dele.');
   } else if (scopeKind === 'temporada') {
+    // T1: verdade de escopo. O recorte por temporada ainda não é
+    // aplicado às seções gerais (isso é o T5 da revisão). Este
+    // briefing lista só o inventário de temporadas e protótipos e
+    // declara o limite, em vez de resumir o período inteiro como se
+    // fosse da temporada.
+    const resolution = currentSeasonResolution(data.seasons);
+    sections.push('## Escopo\n'
+      + 'Escopo de temporada ainda não aplicado: este rascunho lista '
+      + 'o inventário de temporadas e protótipos, sem filtrar tarefas, '
+      + 'financeiro ou competições por temporada. Não leia os números '
+      + 'gerais do Calangoverso como números desta temporada.\n'
+      + (resolution.season
+        ? `Temporada atual ${resolution.source === 'legado'
+            ? 'legada, com período pendente'
+            : 'derivada do período'}: ${seasonLabel(resolution.season)}.`
+        : 'Sem temporada atual hoje: nenhuma temporada cobre a data '
+          + 'de hoje em America/Bahia.'));
     sections.push(gatedSection(actor, missing, 'Temporadas',
-      'competitions.view', () => data.seasons.length
-        ? data.seasons.map((x) => `- ${x.name}${x.is_current ? ' (atual)' : ''}`).join('\n')
+      'dashboard.view', () => data.seasons.length
+        ? data.seasons.map((x) => `- ${seasonLabel(x)}`).join('\n')
         : '- Nenhuma temporada cadastrada.'));
-    sections.push(gatedSection(actor, missing, 'Protótipos',
+    sections.push(gatedSection(actor, missing, 'Protótipos por temporada',
       'prototypes.view', () => data.prototypes.length
-        ? data.prototypes.map((x) => `- ${x.name}: ${x.status}`).join('\n')
+        ? data.prototypes.map(
+            (x) => `- ${prototypeSeasonLabel(x, data.seasons)}: ${x.status}`,
+          ).join('\n')
         : '- Nenhum protótipo cadastrado.'));
-    sections.push(...draftSections(data, actor, scope, missing, { now }));
   } else {
     // Subsistema, projeto e competição: seções completas já filtradas
     // pelo escopo real (competições entram na seção própria).

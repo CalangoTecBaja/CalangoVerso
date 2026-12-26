@@ -4,6 +4,7 @@
 // leitura das coleções, rótulos e validação do formulário de
 // participação. Sem tela; quem renderiza importa daqui.
 
+import { competitionYear as civilCompetitionYear } from '@/lib/legado';
 import { achievementsSummary, formatOverallPosition, formatTotalPoints, sortPrototypes, suggestedPrototypeForCompetition, validateEntryCoherence } from '@/lib/prototypes';
 import type { Competition, CompetitionAward, CompetitionEntry, CompetitionResult, HubData, Prototype } from '@/lib/types';
 
@@ -92,11 +93,12 @@ export function suggestedPrototypeForCompetitionFor(
     data.prototypes, data.seasons, competition);
 }
 
+/** Ano civil da competição em America/Bahia, mesma implementação
+ *  do legado: data pura não desloca e ano do nome é o último recurso
+ *  declarado na revisão de temporadas. */
 export function competitionYear(competition?: Competition): number | null {
-  const date = competition?.starts_at ?? competition?.ends_at;
-  if (!date) return null;
-  const year = new Date(date).getFullYear();
-  return Number.isNaN(year) ? null : year;
+  if (!competition) return null;
+  return civilCompetitionYear(competition);
 }
 
 export function parseOptionalNumber(raw: string): number | null {

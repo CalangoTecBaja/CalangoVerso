@@ -20,6 +20,7 @@ import {
 } from '@/lib/dashboard';
 import { readPref, writePref } from '@/lib/preferences';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
+import { seasonLabel } from '@/lib/seasons';
 import { resolveLegacyHref } from '@/lib/nav';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { subsystemColor } from '@/lib/schedule';
@@ -669,13 +670,24 @@ export function DashboardModule() {
           </p>
           <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
             {greeting.roleLabels.join(' · ')}
-            {greeting.season && <> · {greeting.season.name} ({greeting.season.year})</>}
+            {greeting.season
+              ? <> · {greeting.seasonResolution.source === 'legado'
+                  ? 'Atual legada, período pendente'
+                  : 'Temporada atual'}: {seasonLabel(greeting.season)}</>
+              : ' · Sem temporada atual hoje'}
+            {greeting.selectedSeason
+              && greeting.selectedSeason.id !== greeting.season?.id && (
+              <> · Vendo: {seasonLabel(greeting.selectedSeason)}</>
+            )}
             {greeting.prototype && (
-              <> · Protótipo atual: <strong className="text-neutral-800 dark:text-neutral-100">
+              <> · {greeting.prototypeSelected
+                  ? 'Protótipo selecionado'
+                  : 'Protótipo atual'}: <strong className="text-neutral-800 dark:text-neutral-100">
                 {greeting.prototype.name}
               </strong> ({greeting.prototype.status})</>
             )}
-            {!greeting.season && !greeting.prototype && ' · Temporada e protótipo ainda não cadastrados.'}
+            {greeting.season && !greeting.prototype
+              && ' · Sem carro ativo ligado à temporada atual.'}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {greeting.pending.length === 0 ? (

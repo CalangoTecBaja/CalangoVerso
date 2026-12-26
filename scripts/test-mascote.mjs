@@ -20,7 +20,7 @@ prepararModulosPuros(root, tmp);
 
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'permissions',
-  'hierarquia', 'nav', 'birthdays',
+  'hierarquia', 'nav', 'birthdays', 'seasons',
   'dashboard', 'mascote-prefs', 'contexto-tela', 'mascote',
 ];
 

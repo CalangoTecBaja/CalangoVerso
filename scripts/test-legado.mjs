@@ -157,7 +157,7 @@ check('migration 0043: aditiva, sem semear histórico, baseline anexada', () => 
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0043_legado_pt2_cp3.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0050'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0051'/);
 });
 
 check('interface: legado, fontes, box, manuais e importação guiada', () => {

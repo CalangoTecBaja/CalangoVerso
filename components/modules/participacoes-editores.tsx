@@ -9,6 +9,7 @@ import { COMPETITION_PHOTO_BUCKET, removeStoredPhoto, uploadStoredPhoto, type Op
 import { civilDateOf, civilDateTimeToIso, fmtDate } from '@/lib/format';
 import { catalogResultInputs, type CatalogResultInput } from '@/lib/provas-competicao';
 import { awardPhotoPath, AWARD_TYPES, ENTRY_STATUSES, RESULT_EVENT_KINDS, RESULT_STATUSES, validateAwardCoherence, validateEntryCoherence, validateResultCoherence } from '@/lib/prototypes';
+import { seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
 import type { CompetitionAward, CompetitionEntry, CompetitionResult, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
@@ -81,7 +82,7 @@ export function EntryEditor({
   const prototypes = sortPrototypesForDisplay(data.prototypes, data.seasons);
   const seasonName = (p: Prototype) => {
     const season = data.seasons.find((s) => s.id === p.season_id);
-    return season ? `${season.name} (${season.year})` : 'sem temporada';
+    return season ? seasonLabel(season) : 'sem temporada';
   };
   const chosenCompetition = data.competitions
     .find((c) => c.id === form.competition_id);

@@ -4,7 +4,8 @@ import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DensityControl, useTheme } from '@/components/preferences';
 import { LoadingNotice } from '@/components/brand-loading';
-import { sortSeasons } from '@/lib/seasons';
+import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
+import { TemporadasAdminPanel } from './temporadas-admin';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { HUBS, tabHref } from '@/lib/nav';
 import {
@@ -580,7 +581,7 @@ function RoleChangeRequestsPanel() {
 
 export function AdministracaoModule() {
   const {
-    data, currentUser, mode, addRecord, setCurrentSeason, toast,
+    data, currentUser, mode, addRecord, toast,
     pendingRegistrations, approveRegistration, rejectRegistration,
     gestaoNucleos, systemAdminIds, scopeFence, roleChangeRequests,
   } = useHub();
@@ -590,7 +591,6 @@ export function AdministracaoModule() {
   const [deciding, setDeciding] = useState<string | null>(null);
   const [confirmReject, setConfirmReject] = useState<
     { id: string; label: string } | null>(null);
-  const [seasonName, setSeasonName] = useState('');
   // Aba do comando ou do selo, com seções separadas: aprovação e
   // cargos são de Capitania e Vice-capitania (members.approve);
   // status, configuração e logs são do selo técnico (admin.access).
@@ -621,7 +621,8 @@ export function AdministracaoModule() {
           .map((m) => ({ id: m.id, full_name: m.full_name, email: m.email, created_at: '' }));
 
   const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
-  const currentSeason = data.seasons.find((season) => season.is_current);
+  const seasonResolution = currentSeasonResolution(data.seasons);
+  const currentSeason = seasonResolution.season;
   const scrollToBlock = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -706,11 +707,13 @@ export function AdministracaoModule() {
               ? 'yellow' as const : 'neutral' as const,
             onClick: () => scrollToBlock('cerca-escopo'),
           }] : []),
-          ...(isCommandUser ? [{
+          ...((isCommandUser || isSeloUser) ? [{
             label: 'Temporadas', value: data.seasons.length,
             hint: currentSeason
-              ? `Atual: ${currentSeason.name} (${currentSeason.year})`
-              : 'Nenhuma temporada marcada como atual',
+              ? seasonResolution.source === 'legado'
+                ? `Atual legada, período pendente: ${seasonLabel(currentSeason)}`
+                : `Atual pelo período: ${seasonLabel(currentSeason)}`
+              : 'Sem temporada atual hoje',
             onClick: () => scrollToBlock('temporadas'),
           }] : []),
         ]}
@@ -890,47 +893,7 @@ export function AdministracaoModule() {
         </div>
         <div className="space-y-4">
           <NucleosGestaoPanel />
-          {isCommandUser && (
-            <SectionBlock id="temporadas" title="Temporadas">
-              {data.seasons.length === 0 ? (
-                <CompactEmpty title="Nenhuma temporada cadastrada" />
-              ) : (
-                <ul className="space-y-2 text-sm">
-                  {sortSeasons(data.seasons).map((s) => (
-                    <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0 break-words font-medium leading-snug">{s.name} <span className="text-neutral-600 dark:text-neutral-400">({s.year})</span></span>
-                      {s.is_current
-                        ? <Pill tone="green">atual</Pill>
-                        : (
-                          <button type="button" className="inline-flex min-h-10 items-center px-2 font-bold text-yellow-800 hover:underline dark:text-calango"
-                            onClick={async () => {
-                              if (await setCurrentSeason(s.id)) {
-                                toast('Temporada atual atualizada.');
-                              }
-                            }}>
-                            Tornar atual
-                          </button>
-                        )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <input className={`${inputCls} min-w-52 flex-1`} placeholder="Nova temporada (ex.: 2027)" value={seasonName}
-                  onChange={(e) => setSeasonName(e.target.value)} aria-label="Nome da nova temporada" />
-                <button type="button" className={btnPrimary} disabled={!seasonName.trim()}
-                  onClick={async () => {
-                    const year = Number(seasonName.match(/\d{4}/)?.[0]) || new Date().getFullYear();
-                    if (await addRecord('seasons', { name: seasonName, year, is_current: false })) {
-                      toast('Temporada criada.');
-                      setSeasonName('');
-                    }
-                  }}>
-                  Criar
-                </button>
-              </div>
-            </SectionBlock>
-          )}
+          {(isCommandUser || isSeloUser) && <TemporadasAdminPanel />}
         </div>
       </div>
 

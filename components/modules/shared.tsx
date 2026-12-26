@@ -9,7 +9,7 @@ import {
 import { mapHref } from '@/lib/graph';
 import { recordDisplayName } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
-import { seasonLabel, sortSeasons, suggestedSeasonYears, validateNewSeason } from '@/lib/seasons';
+import { seasonLabel, sortSeasons, suggestedPeriodForYear, suggestedSeasonYears, validateNewSeason } from '@/lib/seasons';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Collection, GraphEntityType } from '@/lib/types';
@@ -606,35 +606,38 @@ export function SimpleCrud({
 
 /** Seletor de temporada extenso: todas as cadastradas, mais recentes
  *  primeiro, e criação na hora para comando (members.approve) ou selo
- *  técnico (admin.access). Sem permissão, declara o caminho em
- *  vez de botão morto. Sugestão de ano só pré-preenche nome e ano. */
+ *  técnico (admin.access), com a mesma validação da Administração.
+ *  Sem permissão, declara o caminho em vez de botão morto. Arquivada
+ *  sai do cadastro novo e só aparece se já for o valor gravado. */
 export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
   value: string;
   onChange: (seasonId: string) => void;
   emptyLabel?: string;
 }) {
-  const { data, currentUser, addRecordReturning, toast } = useHub();
+  const { data, currentUser, saveSeason, toast } = useHub();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [year, setYear] = useState('');
+  const [startsAt, setStartsAt] = useState('');
+  const [endsAt, setEndsAt] = useState('');
   const [saving, setSaving] = useState(false);
   const canCreate = can(currentUser, 'members.approve')
     || can(currentUser, 'admin.access');
-  const seasons = sortSeasons(data.seasons);
+  const seasons = sortSeasons(data.seasons)
+    .filter((season) => !season.archived_at || season.id === value);
   const suggestions = suggestedSeasonYears(data.seasons);
 
   const create = async () => {
-    const check = validateNewSeason(data.seasons, name, year);
+    const check = validateNewSeason(
+      data.seasons, name, year, startsAt || null, endsAt || null);
     if (!check.ok) { toast(check.error, 'erro'); return; }
     setSaving(true);
-    const id = await addRecordReturning('seasons', {
-      name: check.value.name, year: check.value.year, is_current: false,
-    });
+    const id = await saveSeason(check.value);
     setSaving(false);
     if (id) {
       onChange(id);
       setCreating(false);
-      setName(''); setYear('');
+      setName(''); setYear(''); setStartsAt(''); setEndsAt('');
       toast(`Temporada “${check.value.name}” criada e selecionada.`);
     }
   };
@@ -665,8 +668,9 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
       {canCreate && creating && (
         <div className="space-y-2 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Nova temporada nasce sem virar a atual. Toque em um ano para
-            pré-preencher, confira e crie.
+            A atual é derivada do período. Toque em um ano para
+            pré-preencher nome, ano e a sugestão do ano civil inteiro,
+            confira as datas reais e crie.
           </p>
           <div className="flex flex-wrap gap-1.5">
             {suggestions.map((y) => (
@@ -674,7 +678,13 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
                 key={y}
                 type="button"
                 className="density-target inline-flex min-w-10 items-center justify-center rounded-lg border border-neutral-300 px-2 text-xs font-bold hover:border-calango-dark dark:border-carbon-700"
-                onClick={() => { setYear(String(y)); setName(`Temporada ${y}`); }}
+                onClick={() => {
+                  const suggested = suggestedPeriodForYear(y);
+                  setYear(String(y));
+                  setName(`Temporada ${y}`);
+                  setStartsAt(suggested.startsAt);
+                  setEndsAt(suggested.endsAt);
+                }}
               >
                 {y}
               </button>
@@ -696,6 +706,22 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
               aria-label="Ano da nova temporada"
               value={year}
               onChange={(e) => setYear(e.target.value)}
+            />
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input
+              className={inputCls}
+              type="date"
+              aria-label="Início do período da nova temporada"
+              value={startsAt}
+              onChange={(e) => setStartsAt(e.target.value)}
+            />
+            <input
+              className={inputCls}
+              type="date"
+              aria-label="Fim do período da nova temporada"
+              value={endsAt}
+              onChange={(e) => setEndsAt(e.target.value)}
             />
           </div>
           <div className="flex flex-wrap justify-end gap-2">

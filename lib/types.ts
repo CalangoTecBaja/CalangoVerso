@@ -274,7 +274,19 @@ export interface MemberCompleteness {
   created_at: string;
 }
 
-export interface Season { id: string; name: string; year: number; is_current: boolean }
+/** Temporada oficial (T2, 0052): período civil podendo cruzar o
+ *  ano, arquivamento e autoria. Status e atual são derivados do
+ *  período em America/Bahia (lib/seasons.ts); is_current é legado
+ *  que só segura temporada ainda sem período preenchido. */
+export interface Season {
+  id: string; name: string; year: number; is_current: boolean;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  archived_at?: string | null;
+  created_by?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
 
 export interface Prototype {
   id: string; name: string; season_id?: string; status: string;

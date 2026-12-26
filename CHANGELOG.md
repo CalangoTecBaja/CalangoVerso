@@ -4,11 +4,32 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Temporadas T1, T2 e T3)
+
+- Verdade e segurança sem migration (T1): criação de temporada
+  unificada com a mesma validação no formulário inline e na
+  Administração, rótulo único com ano e estado em todos os seletores,
+  temporada selecionada no cabeçalho declarada como recorte e separada
+  da atual, briefing de temporada do CalangoGPT declarando que o
+  escopo ainda não é aplicado, datas civis em America/Bahia no ano de
+  competição, na sugestão de carro e no ingresso de membro. Carro de
+  outra temporada não é mais eleito como atual.
+- Entidade oficial (T2, migration 0052 preparada e pendente de
+  Marcelo rodar; esquema declarado segue 0051): período civil podendo
+  cruzar o ano, status derivado e arquivamento, nome normalizado único
+  e período sem sobreposição impostos no banco, edição e fusão guiada
+  de duplicadas com prévia dos vínculos e auditoria, período sugerido
+  a partir do ano como ponto de partida editável. Nada é apagado nem
+  movido sem prévia humana.
+- Atual derivada (T3): a temporada atual sai do período em
+  America/Bahia, sem flag manual; quando nenhuma cobre hoje a tela
+  declara, e a ausência de sucessora planejada vira aviso na
+  Administração.
+
 ## 2026-12-26 (Planos de patrocínio)
 
 - Aba Patrocínios com planos Bronze, Prata, Ouro e Diamante
-  (migration 0051 preparada, pendente de Marcelo rodar; esquema
-  declarado segue 0050). Catálogo editável por quem gerencia
+  (migration 0051 aplicada por Marcelo; esquema declarado 0051). Catálogo editável por quem gerencia
   patrocínios: nível de contribuição esperado, cor de identidade e
   contrapartidas do plano, nascendo vazios declarados sem valor
   inventado. Valor esperado em dinheiro restrito ao Financeiro,

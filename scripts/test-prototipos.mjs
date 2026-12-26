@@ -78,18 +78,19 @@ check('ordenação: cadastro desc e nome desempatam', () => {
     ['d', 'c', 'a', 'b']);
 });
 
-check('sugestão de protótipo: carro do ano, senão temporada atual', () => {
+check('sugestão de protótipo: carro do recorte, sem cair para a atual', () => {
   assert.equal(
     proto.suggestedPrototypeForCompetition(prototypes, seasons,
       { starts_at: '2025-11-01T12:00:00Z' })?.id,
     'meio');
+  // Etapa de outro período não sugere o carro da temporada atual.
   assert.equal(
     proto.suggestedPrototypeForCompetition(prototypes, seasons,
-      { starts_at: '2030-11-01T12:00:00Z' })?.id,
-    'atual-tarde');
+      { starts_at: '2030-11-01T12:00:00Z' }),
+    undefined);
   assert.equal(
-    proto.suggestedPrototypeForCompetition(prototypes, seasons, {})?.id,
-    'atual-tarde');
+    proto.suggestedPrototypeForCompetition(prototypes, seasons, {}),
+    undefined);
   assert.equal(
     proto.suggestedPrototypeForCompetition([], seasons,
       { starts_at: '2026-11-01T12:00:00Z' }),

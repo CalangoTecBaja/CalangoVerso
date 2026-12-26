@@ -231,7 +231,7 @@ check('baseline anexa 0033/0034 e SCHEMA_MIGRATION segue a aplicada (0038)', () 
   assert.match(baseline, /0033_hierarquia_matriz_transicao\.sql/);
   assert.match(baseline, /0034_hierarquia_governanca\.sql/);
   assert.match(baseline, /create table if not exists public\.system_admins/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0050';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0051';/);
 });
 
 console.log(`\n${passed} verificações da hierarquia H1+H2 verdes.`);
