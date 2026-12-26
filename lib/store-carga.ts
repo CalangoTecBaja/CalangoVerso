@@ -236,6 +236,9 @@ export function buildMembersFromRows(input: {
       finance_leader: links.some((link) => link.is_leader
         && input.nucleoRows.some((row) => row.id === link.nucleo_id
           && row.slug === 'financeiro-compras-logistica')),
+      rh_leader: links.some((link) => link.is_leader
+        && input.nucleoRows.some((row) => row.id === link.nucleo_id
+          && row.slug === 'recursos-humanos')),
     } as Member;
   });
 }

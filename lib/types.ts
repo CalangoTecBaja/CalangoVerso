@@ -107,6 +107,10 @@ export interface Member {
    *  Capitania e Vice-capitania, é quem vê todos os lançamentos.
    *  Resolvido pelo store a partir do slug do núcleo. */
   finance_leader?: boolean;
+  /** Lidera o núcleo Recursos Humanos (0055): responsável pelo NAAB.
+   *  Função, não cargo: Capitania, Vice, Gerente e selo não leem
+   *  registro do NAAB sem esta liderança. Resolvido pelo store. */
+  rh_leader?: boolean;
   /** Subsistema principal (destaque no card/organograma); os demais de
    *  subsystem_ids são adicionais. */
   primary_subsystem_id?: string;

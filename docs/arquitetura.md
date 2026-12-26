@@ -42,7 +42,7 @@ components/     Shell/sidebar, busca global (Ctrl+K), ui (Modal e
                 ConfirmModal únicos), modules/ (abas, fatiadas por
                 responsabilidade: membros-*, participacoes-*,
                 projetos-*), cad/ e cali/ (um painel por arquivo)
-lib/            Lógica pura e acesso a dados: nav.ts (13 hubs, 33 abas),
+lib/            Lógica pura e acesso a dados: nav.ts (14 hubs, 34 abas),
                 permissions.ts (7 cargos, 63 permissões), store.tsx +
                 store-tabelas.ts + store-carga.ts (estado/demo ×
                 Supabase), ric.ts, cad.ts/cad-optimize.ts/cad-tree.ts,
@@ -51,7 +51,7 @@ lib/            Lógica pura e acesso a dados: nav.ts (13 hubs, 33 abas),
                 submódulos), format.ts e download.ts (formatação e
                 download únicos), integracao-operacional.ts,
                 dashboard.ts, demo-data.ts
-supabase/       migrations/ (0001–0050, sem 0022), baseline/ consolidada,
+supabase/       migrations/ (0001–0055, sem 0022), baseline/ consolidada,
                 seed.sql ([DEMO], opcional, fora da sequência)
 scripts/        Testes de lógica pura e auditorias (npm run test:*,
                 audit:baseline, audit:permissions) e provas de banco
@@ -61,9 +61,9 @@ middleware.ts   Sessão Supabase e proteção de rotas
 next.config.js  Headers de segurança (CSP etc.)
 ```
 
-Navegação: 13 hubs e 33 abas por frequência de uso (Início, Projetos,
+Navegação: 14 hubs e 34 abas por frequência de uso (Início, Projetos,
 CalangoGPT, RIC, Protótipos, Subsistemas, Engenharia, Oficina e estoque,
-Financeiro, Patrocínios, Equipe, Competições, Administração), definidos
+Financeiro, Patrocínios, Equipe, NAAB, Competições, Administração), definidos
 em `lib/nav.ts` com a permissão de cada aba. Oficina e Ferramentas são
 uma aba só (Oficina e ferramentas, OR6); link antigo `?aba=ferramentas`
 cai nela. Cada aba carrega em chunk próprio (dynamic por aba, OR7).

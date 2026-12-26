@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (NAAB)
+
+- Nova aba na barra lateral: NAAB, Núcleo de Apoio e Acolhimento
+  ao Bajeiro (migration 0055 preparada, pendente de Marcelo rodar;
+  esquema declarado segue 0054), responsável a liderança de
+  Recursos Humanos. Registro de ocorrência que a pessoa viveu ou
+  viu, mediação de conflito e proposta de melhoria no âmbito
+  pessoal, com urgência declarada por quem registra.
+- Privacidade imposta no servidor: só quem enviou e a liderança
+  atual de RH veem o registro e a conversa dele. Capitania, Vice,
+  Gerente e selo de administrador não leem por cargo ou selo; se a
+  mesma pessoa acumular a liderança de RH, entra por essa função.
+  A liderança vê quem mandou: não é anônimo, e isso é declarado.
+  Fora das coleções globais, da exportação geral e do CalangoGPT,
+  sem log genérico com metadado de quem registrou.
+- Conversa dentro do próprio registro, estados de acolhimento,
+  encaminhamento só com consentimento marcado e sem liberar
+  leitura de ninguém aqui dentro, indicador agregado sem conteúdo
+  só para a liderança e regras declaradas sem promessa clínica.
+- Horários de conversa publicados pela liderança de RH, presencial
+  ou virtual, com reserva atômica, cancelamento e local ou link
+  visível só para quem reservou e para a liderança.
+
 ## 2026-12-26 (Lembretes individuais e cards)
 
 - Lembrete vira individual (migration 0054 preparada, pendente de

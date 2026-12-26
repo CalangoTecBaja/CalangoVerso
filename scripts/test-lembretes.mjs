@@ -115,7 +115,7 @@ check('dashboard, mascote e CalangoGPT só com lembretes próprios', () => {
     /data\.reminders = ownReminders\(/);
 });
 
-check('migration 0054 aditiva, baseline anexada, schema segue 0053', () => {
+check('migration 0054 aditiva, baseline anexada, schema declarado 0054', () => {
   const mig = texto('supabase/migrations/0054_lembretes_individuais.sql');
   assert.match(mig, /add column if not exists owner_id/);
   assert.match(mig, /using \(owner_id = auth\.uid\(\)\)/);
@@ -126,7 +126,7 @@ check('migration 0054 aditiva, baseline anexada, schema segue 0053', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0054_lembretes_individuais.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0053';/);
+    /export const SCHEMA_MIGRATION = '0054';/);
 });
 
 check('demo com dono e regra declarada no nav', () => {

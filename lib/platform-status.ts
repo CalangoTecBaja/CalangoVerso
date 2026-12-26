@@ -6,7 +6,7 @@ import { HUBS, type Hub } from './nav';
 // esquema foi. Nada aqui é segredo nem estado inventado: o que o
 // navegador não verifica entra como pendência conhecida, declarada.
 
-export const SCHEMA_MIGRATION = '0054';
+export const SCHEMA_MIGRATION = '0055';
 
 export interface HubStatusSummary {
   hub: Hub;
@@ -16,7 +16,7 @@ export interface HubStatusSummary {
   planejado: number;
 }
 
-/** Resumo por hub com contagem real, no lugar da lista das 33 abas. */
+/** Resumo por hub com contagem real, no lugar da lista das 34 abas. */
 export function hubStatusSummary(hubs: Hub[] = HUBS): HubStatusSummary[] {
   return hubs.map((hub) => ({
     hub,

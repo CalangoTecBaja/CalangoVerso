@@ -6,10 +6,13 @@ export type ModuleStatus = 'completo' | 'parcial' | 'planejado';
 // Fonte única da navegação (R1 — reorganização visível, 2026-12-23).
 //
 // Antes (Onda A + CalangoGPT): 15 hubs / 33 abas, na ordem do spec original.
-// Agora: 13 hubs / 34 abas, ordenados por frequência de uso, em 3 grupos:
+// Agora: 14 hubs / 34 abas, ordenados por frequência de uso, em 3 grupos:
 //   Dia a dia: Início, Projetos, CalangoGPT, Repositório de Ideias (RIC)
 //   Carro:     Protótipos, Subsistemas, Engenharia, Oficina e estoque
-//   Gestão:    Financeiro, Patrocínios, Equipe, Competições, Administração
+//   Gestão:    Financeiro, Patrocínios, Equipe, NAAB, Competições,
+//              Administração. NAAB (0055) é hub próprio na barra
+//              lateral: registro para a liderança de RH, visível só
+//              para quem enviou e para essa liderança.
 // Fusões da R1 (nenhuma função real removida):
 //   Calendário virou aba do Início; Compras virou aba do Financeiro;
 //   Oficina + Ferramentas + Estoque viraram o hub "Oficina e estoque"
@@ -177,6 +180,17 @@ export const HUBS: Hub[] = [
       // (drivers.own, lib/hierarquia.ts). Piloto é função, não cargo.
       { slug: 'pilotos', label: 'Pilotos', icon: 'Flag', status: 'completo', permission: ['drivers.view', 'drivers.own' as Permission], legacyHref: '/pilotos', description: 'Habilitação, aptidão e treinos. Lista completa restrita ao comando e ao Orientador; piloto vê a própria ficha.' },
       { slug: 'processos-seletivos', label: 'Seletivos', icon: 'UserPlus', status: 'completo', permission: 'recruitment.view', legacyHref: '/processos-seletivos', description: 'Candidatos por etapa.', headerRule: 'Banco de talentos do site segue independente.' },
+    ],
+  },
+  {
+    // NAAB (0055): Núcleo de Apoio e Acolhimento ao Bajeiro. Toda
+    // pessoa ativa abre a aba para registrar e ver os próprios
+    // registros; a caixa completa é só da liderança atual de RH,
+    // imposto no servidor. Capitania, Vice, Gerente e selo não
+    // leem registro alheio por cargo ou selo.
+    slug: 'naab', href: '/naab', label: 'NAAB', icon: 'HeartHandshake', group: 'Gestão', defaultTab: 'naab',
+    tabs: [
+      { slug: 'naab', label: 'NAAB', icon: 'HeartHandshake', status: 'completo', permission: 'dashboard.view', description: 'Núcleo de Apoio e Acolhimento ao Bajeiro: registro para a liderança de Recursos Humanos e conversa agendada.', headerRule: 'Só você e a liderança atual de RH veem o seu registro. A liderança vê quem mandou: não é anônimo.' },
     ],
   },
   {

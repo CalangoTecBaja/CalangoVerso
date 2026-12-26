@@ -1,5 +1,5 @@
 // Exercita a lógica pura da navegação (lib/nav.ts + lib/permissions.ts +
-// calendarItems de lib/schedule.ts): contagem 13 hubs/33 abas (R1 + Status + Patrocínios na Gestão),
+// calendarItems de lib/schedule.ts): contagem 14 hubs/34 abas (R1 + Status + Patrocínios na Gestão + NAAB),
 // ordem por frequência e grupos, fusões (Calendário em Início, Compras em
 // Financeiro, Oficina+Ferramentas+Estoque), remoção das prévias do Em
 // breve, aliases antigos, permissão por aba na matriz real de cargos,
@@ -85,19 +85,19 @@ const orientador = hasFor('orientador');
 const ninguem = () => false;
 
 // --- Contagem e ordem: 15/33 -> 12/32 --------------------------------------
-check('13 hubs na ordem de frequência aprovada, slugs e rotas únicos', () => {
-  assert.equal(HUBS.length, 13);
-  assert.equal(new Set(HUBS.map((h) => h.slug)).size, 13);
-  assert.equal(new Set(HUBS.map((h) => h.href)).size, 13);
+check('14 hubs na ordem de frequência aprovada, slugs e rotas únicos', () => {
+  assert.equal(HUBS.length, 14);
+  assert.equal(new Set(HUBS.map((h) => h.slug)).size, 14);
+  assert.equal(new Set(HUBS.map((h) => h.href)).size, 14);
   assert.deepEqual(HUBS.map((h) => h.label), [
     'Início', 'Projetos', 'CalangoGPT', 'Repositório de Ideias (RIC)',
     'Protótipos', 'Subsistemas', 'Engenharia', 'Oficina e estoque',
-    'Financeiro', 'Patrocínios', 'Equipe', 'Competições', 'Administração',
+    'Financeiro', 'Patrocínios', 'Equipe', 'NAAB', 'Competições', 'Administração',
   ]);
   assert.deepEqual(HUBS.map((h) => h.href), [
     '/inicio', '/projetos', '/cali', '/ideias', '/prototipos',
     '/subsistemas', '/engenharia', '/oficina-e-estoque', '/financeiro',
-    '/patrocinios', '/equipe', '/competicoes', '/administracao',
+    '/patrocinios', '/equipe', '/naab', '/competicoes', '/administracao',
   ]);
 });
 
@@ -105,11 +105,11 @@ check('grupos Dia a dia/Carro/Gestão contíguos na ordem', () => {
   assert.deepEqual(HUBS.map((h) => h.group), [
     'Dia a dia', 'Dia a dia', 'Dia a dia', 'Dia a dia',
     'Carro', 'Carro', 'Carro', 'Carro',
-    'Gestão', 'Gestão', 'Gestão', 'Gestão', 'Gestão',
+    'Gestão', 'Gestão', 'Gestão', 'Gestão', 'Gestão', 'Gestão',
   ]);
 });
 
-check('33 abas: mapa exato por hub, sem função perdida (OR6 fundiu Oficina e Ferramentas)', () => {
+check('34 abas: mapa exato por hub, sem função perdida (OR6 fundiu Oficina e Ferramentas; NAAB entrou)', () => {
   const byHub = Object.fromEntries(HUBS.map((h) => [h.slug, h.tabs.map((t) => t.slug)]));
   assert.deepEqual(byHub, {
     inicio: ['dashboard', 'minhas-atividades', 'calendario', 'comunicados', 'lembretes'],
@@ -123,10 +123,11 @@ check('33 abas: mapa exato por hub, sem função perdida (OR6 fundiu Oficina e F
     financeiro: ['financeiro', 'compras', 'patrocinios'],
     patrocinios: ['patrocinios'],
     equipe: ['membros', 'pilotos', 'processos-seletivos'],
+    naab: ['naab'],
     competicoes: ['competicoes'],
     administracao: ['relatorios', 'configuracoes', 'administracao', 'status'],
   });
-  assert.equal(HUBS.flatMap((h) => h.tabs).length, 33);
+  assert.equal(HUBS.flatMap((h) => h.tabs).length, 34);
   for (const hub of HUBS) {
     assert.equal(new Set(hub.tabs.map((t) => t.slug)).size, hub.tabs.length, hub.slug);
     assert.ok(hub.tabs.some((t) => t.slug === hub.defaultTab), `defaultTab de ${hub.slug}`);
@@ -198,7 +199,7 @@ check('Em breve removido: sem aba, sem PLANNED_MODULES, sem prévia na navegaç�
   assert.ok(!tabs.some((t) => t.status === 'planejado'));
 });
 
-check('rotas no filesystem são exatamente as 13 bases de hub', () => {
+check('rotas no filesystem são exatamente as 14 bases de hub', () => {
   const dirs = readdirSync(join(root, 'app/(app)'), { withFileTypes: true })
     .filter((e) => e.isDirectory()).map((e) => `/${e.name}`).sort();
   assert.deepEqual(dirs, HUBS.map((h) => h.href).sort());
@@ -378,9 +379,9 @@ check('entrada do hub cai na primeira aba permitida sem a padrão', () => {
 });
 
 // --- Permissão por aba na matriz real ----------------------------------------
-check('capitania com selo vê 13 hubs e 33 abas', () => {
-  assert.equal(visibleHubs(admin).length, 13);
-  assert.equal(searchableTabs(admin).length, 33);
+check('capitania com selo vê 14 hubs e 34 abas', () => {
+  assert.equal(visibleHubs(admin).length, 14);
+  assert.equal(searchableTabs(admin).length, 34);
   assert.equal(selo('admin.access'), true);
   assert.equal(selo('members.approve'), false);
   assert.equal(vice('members.approve'), true);

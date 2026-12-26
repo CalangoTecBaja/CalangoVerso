@@ -345,6 +345,19 @@ export function financeLeaderOf(
       && link.nucleo_id === nucleo.id && link.is_leader));
 }
 
+/** Liderança do núcleo Recursos Humanos (0055), responsável pelo
+ *  NAAB. Na demonstração o slug é fictício e o nome oficial decide. */
+export function rhLeaderOf(
+  memberId: string, hierarchy: HierarchyState,
+): boolean {
+  const nucleo = hierarchy.gestaoNucleos.find(
+    (n) => n.slug === 'recursos-humanos'
+      || n.name === 'Recursos Humanos');
+  return Boolean(nucleo && hierarchy.nucleoMembers.some(
+    (link) => link.user_id === memberId
+      && link.nucleo_id === nucleo.id && link.is_leader));
+}
+
 export const EMPTY_HIERARCHY: HierarchyState = {
   gestaoNucleos: [], nucleoMembers: [], systemAdminIds: [],
   available: false, notice: null,

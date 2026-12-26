@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 53 arquivos: 0001–0054, **sem 0022** (número
+Editor do Supabase. São 54 arquivos: 0001–0055, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0053; a 0054 está preparada e pendente de Marcelo rodar.
+produção até a 0054; a 0055 está preparada e pendente de Marcelo rodar.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -65,7 +65,9 @@ produção até a 0053; a 0054 está preparada e pendente de Marcelo rodar.
 
 | 0053 | `0053_arrecadacao_financeiro.sql` | Arrecadação como tipo próprio de lançamento: constraint passa a aceitar `receita`, `arrecadacao` e `despesa`, com arrecadação sem vínculo de compra, patrocinador ou contribuição e sem categoria Patrocínio, para não duplicar a fonte única da Gestão (0046); meta mensal vira meta de arrecadação, alimentada só por arrecadação realizada; `finance_dashboard` soma receita e arrecadação no saldo, separa receitas e arrecadações realizadas e previstas nos totais e devolve arrecadação por subsistema acumulada no ano ao lado dos gastos, corrigindo o total por subsistema que a CTE antiga multiplicava por 12. Sem permissão nova, sem mudança de RLS. Aplicada por Marcelo em 26/12/2026; esquema declarado 0053 |
 
-| 0054 | `0054_lembretes_individuais.sql` | Lembretes individuais: `owner_id` explícito com backfill pelo responsável e, sem responsável, por quem criou; sem nenhum dos dois, lembrete arquivado em `archived_at`, preservado e visível para ninguém, nada apagado. RLS só do dono em leitura, criação, edição e exclusão, sem `calendar.manage`, sem Capitania e sem selo de administrador; gatilho força dono, responsável e criador para quem grava e impede transferência por edição, então nem tela antiga cria lembrete para outra pessoa. Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0053 até Marcelo rodar |
+| 0054 | `0054_lembretes_individuais.sql` | Lembretes individuais: `owner_id` explícito com backfill pelo responsável e, sem responsável, por quem criou; sem nenhum dos dois, lembrete arquivado em `archived_at`, preservado e visível para ninguém, nada apagado. RLS só do dono em leitura, criação, edição e exclusão, sem `calendar.manage`, sem Capitania e sem selo de administrador; gatilho força dono, responsável e criador para quem grava e impede transferência por edição, então nem tela antiga cria lembrete para outra pessoa. Sem permissão nova. Aplicada por Marcelo em 26/12/2026; esquema declarado 0054 |
+
+| 0055 | `0055_naab.sql` | NAAB, Núcleo de Apoio e Acolhimento ao Bajeiro: hub próprio na barra lateral, responsável a liderança atual de Recursos Humanos por vínculo de núcleo, não por cargo. Registro de ocorrência vivida ou vista, mediação de conflito e proposta de melhoria pessoal, com urgência declarada, estados, conversa dentro do registro e encaminhamento só com consentimento, sem liberar leitura de ninguém. Leitura por RLS só de quem enviou e da liderança atual de RH: Capitania, Vice, Gerente e selo de administrador não leem por cargo ou selo. Escrita direta revogada, só por RPC; horários de conversa presencial ou virtual publicados pela liderança, com local e link escondidos de quem não reservou e reserva atômica; indicador agregado sem conteúdo só para a liderança. Sem gatilho de auditoria genérico, fora de exportação geral e do CalangoGPT. Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0054 até Marcelo rodar |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
