@@ -40,7 +40,7 @@ app/            Rotas (App Router): (app)/ hubs autenticados, login,
                 cadastro, recuperar-senha, auth/, api/cali (CalangoGPT)
 components/     Shell/sidebar, busca global (Ctrl+K), ui, modules/ (abas),
                 cad/ e cali/
-lib/            Lógica pura e acesso a dados: nav.ts (12 hubs/abas),
+lib/            Lógica pura e acesso a dados: nav.ts (13 hubs/abas),
                 permissions.ts (matriz RBAC), store.tsx (estado/demo ×
                 Supabase), ric.ts, cad.ts/cad-optimize.ts/cad-tree.ts,
                 cali*.ts (CalangoGPT), members.ts, graph.ts (mapa),
@@ -53,9 +53,9 @@ middleware.ts   Sessão Supabase e proteção de rotas
 next.config.js  Headers de segurança (CSP etc.)
 ```
 
-Navegação: 12 hubs por frequência de uso (Início, Projetos, CalangoGPT,
+Navegação: 13 hubs por frequência de uso (Início, Projetos, CalangoGPT,
 RIC, Protótipos, Subsistemas, Engenharia, Oficina e estoque, Financeiro,
-Equipe, Competições, Administração), definidos em `lib/nav.ts` com a
+Patrocínios, Equipe, Competições, Administração), definidos em `lib/nav.ts` com a
 permissão de cada aba. A UI esconde o que a pessoa não pode ver, mas quem
 decide é o banco (RLS) + server actions — esconder botão não é segurança.
 

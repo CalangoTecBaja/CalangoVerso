@@ -68,6 +68,7 @@ const SPECIALTY_BY_SCREEN: Record<string, AiSpecialty> = {
   'financeiro/financeiro': 'financeiro',
   'financeiro/compras': 'financeiro',
   'financeiro/patrocinios': 'financeiro',
+  'patrocinios/patrocinios': 'gestao',
   'equipe/membros': 'gestao',
   'equipe/pilotos': 'competicao',
   'equipe/processos-seletivos': 'gestao',

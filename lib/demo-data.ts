@@ -228,14 +228,32 @@ export function buildDemoData(): HubData {
       { id: 'pr-7', title: 'Item recusado [DEMO]', subsystem_id: 'sub-gestao', estimated_value: 150, status: 'rejeitada', requested_by: 'm-gerente', created_at: iso(-9) },
     ],
     financial_transactions: [
-      { id: 'fin-1', description: 'Patrocínio recebido [DEMO]', category: 'Patrocínio', type: 'receita', amount: 5000, status: 'realizado', paid_at: iso(-15), created_at: iso(-15) },
+      { id: 'fin-1', description: 'Patrocínio de Empresa C [DEMO]', category: 'Patrocínio', type: 'receita', amount: 5000, status: 'realizado', paid_at: iso(-15), sponsor_id: 'sp-3', sponsorship_contribution_id: 'spc-3', created_at: iso(-15) },
       { id: 'fin-2', description: 'Material de soldagem [DEMO]', category: 'Oficina', type: 'despesa', amount: 640, status: 'realizado', paid_at: iso(-9), subsystem_id: 'sub-estrutura', created_at: iso(-9) },
       { id: 'fin-3', description: 'Inscrição em competição [DEMO]', category: 'Competição', type: 'despesa', amount: 3200, status: 'previsto', due_at: iso(40), created_at: iso(-7) },
     ],
     sponsors: [
-      { id: 'sp-1', name: 'Empresa A [DEMO]', segment: 'Indústria', stage: 'proposta', estimated_value: 8000, created_at: iso(-20) },
-      { id: 'sp-2', name: 'Empresa B [DEMO]', segment: 'Varejo', stage: 'contato', estimated_value: 3000, created_at: iso(-12) },
-      { id: 'sp-3', name: 'Empresa C [DEMO]', segment: 'Serviços', stage: 'fechado', estimated_value: 5000, created_at: iso(-40) },
+      { id: 'sp-1', name: 'Empresa A [DEMO]', segment: 'Indústria', stage: 'negociacao', status: 'negociacao', created_at: iso(-20) },
+      { id: 'sp-2', name: 'Empresa B [DEMO]', segment: 'Varejo', stage: 'encerrado', status: 'nao_renovou', created_at: iso(-220) },
+      { id: 'sp-3', name: 'Empresa C [DEMO]', segment: 'Serviços', stage: 'fechado', status: 'ativo', starts_at: iso(-40).slice(0, 10), renewal_at: iso(320).slice(0, 10), created_at: iso(-40) },
+    ],
+    sponsor_contacts: [
+      { id: 'spct-3', sponsor_id: 'sp-3', contact_name: 'Contato fictício [DEMO]', created_at: iso(-40) },
+    ],
+    sponsorship_contributions: [
+      { id: 'spc-1', sponsor_id: 'sp-1', kind: 'financeiro', description: 'Apoio financeiro em negociação [DEMO].', status: 'previsto', counterparty_promised: 'Logo no carro e post de agradecimento [DEMO].', counterparty_status: 'pendente', created_at: iso(-20) },
+      { id: 'spc-2', sponsor_id: 'sp-2', kind: 'materiais', description: 'Material entregue na temporada passada [DEMO].', estimated_value: 3000, status: 'entregue', counterparty_status: 'entregue', created_at: iso(-220) },
+      { id: 'spc-3', sponsor_id: 'sp-3', kind: 'financeiro', description: 'Verba da temporada [DEMO].', status: 'entregue', received_at: iso(-15).slice(0, 10), counterparty_promised: 'Logo no carro [DEMO].', counterparty_status: 'pendente', created_at: iso(-40) },
+      { id: 'spc-4', sponsor_id: 'sp-3', kind: 'mentoria', description: 'Mentoria técnica mensal [DEMO].', status: 'confirmado', counterparty_status: 'nao_aplica', created_at: iso(-35) },
+    ],
+    sponsorship_financial_amounts: [
+      { id: 'spfa-1', contribution_id: 'spc-1', amount: 8000, created_at: iso(-20) },
+      { id: 'spfa-3', contribution_id: 'spc-3', amount: 5000, created_at: iso(-40) },
+    ],
+    sponsor_status_history: [
+      { id: 'sph-1', sponsor_id: 'sp-1', from_status: null, to_status: 'negociacao', created_at: iso(-20) },
+      { id: 'sph-2', sponsor_id: 'sp-2', from_status: 'ativo', to_status: 'nao_renovou', note: 'Não renovou para a temporada atual [DEMO].', created_at: iso(-30) },
+      { id: 'sph-3', sponsor_id: 'sp-3', from_status: 'negociacao', to_status: 'ativo', created_at: iso(-40) },
     ],
     competitions: [
       { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data a confirmar [DEMO].', created_at: iso(-10) },

@@ -876,9 +876,9 @@ function tipFinanceOverdue(ctx: Ctx): MascotTip | null {
 }
 
 function tipSponsors(ctx: Ctx): MascotTip | null {
-  if (!ctx.has('sponsors.view') || !ctx.loaded.has('sponsors')) return null;
+  if (!ctx.loaded.has('sponsors')) return null;
   const negotiating = ctx.data.sponsors.filter(
-    (s) => s.stage === 'negociacao' || s.stage === 'proposta',
+    (s) => (s.status ?? (s.stage === 'fechado' ? 'ativo' : 'negociacao')) === 'negociacao',
   );
   if (!negotiating.length) return null;
   return {
@@ -886,9 +886,9 @@ function tipSponsors(ctx: Ctx): MascotTip | null {
     actionable: false,
     count: negotiating.length,
     importance: 'normal',
-    title: `${negotiating.length} ${plural(negotiating.length, 'patrocinador', 'patrocinadores')} em proposta/negociação`,
+    title: `${negotiating.length} ${plural(negotiating.length, 'patrocinador', 'patrocinadores')} em negociação`,
     detail: `Ex.: ${negotiating[0].name}${negotiating[0].segment ? ` (${negotiating[0].segment})` : ''}.`,
-    href: '/financeiro?aba=patrocinios',
+    href: '/patrocinios',
     actionLabel: 'Abrir Patrocínios',
   };
 }
@@ -1266,7 +1266,8 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'financeiro/compras': [
     tipPurchasesAwaiting, tipMyPurchases, tipLowStock,
   ],
-  'financeiro/patrocinios': [tipSponsors, tipFinanceOverdue],
+  'financeiro/patrocinios': [tipFinanceOverdue],
+  'patrocinios/patrocinios': [tipSponsors],
   'equipe/membros': [
     tipMyProfileIncomplete, tipDataRequests, tipBirthdayToday,
     tipBirthdayWeek, tipMembers, tipPendingRegistrations,
@@ -1289,7 +1290,7 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
 const SCREEN_LAZY_COLLECTIONS: Record<string, Collection[]> = {
   'oficina-estoque/oficina': ['tools'],
   'oficina-estoque/ferramentas': ['tools'],
-  'financeiro/patrocinios': ['sponsors'],
+  'patrocinios/patrocinios': ['sponsors'],
   'equipe/pilotos': ['driver_records'],
   'equipe/processos-seletivos': ['recruitment_processes'],
   'cali/memoria': ['ai_memories'],
@@ -1460,7 +1461,7 @@ export const TIP_QUESTIONS: Record<string, string> = {
   'compras-aprovacao': 'Quais compras aguardam decisão?',
   'minhas-compras': 'Como estão as minhas solicitações de compra em aberto?',
   'financeiro-previstos-vencidos': 'Quantos lançamentos previstos estão vencidos?',
-  'patrocinios-funil': 'Quais patrocinadores estão em proposta ou negociação?',
+  'patrocinios-funil': 'Quais patrocinadores estão em negociação?',
   'membros-sem-subsistema': 'Quais membros ativos estão sem subsistema?',
   'equipe-ativa': 'Quantos membros ativos a equipe tem?',
   'solicitacoes-dados': 'Quantas solicitações de dados de membro estão em aberto?',

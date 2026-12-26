@@ -1106,7 +1106,7 @@ export function FinanceiroModule() {
         />
       )}
       <SectionBlock title="Lançamentos"
-        subtitle="Lançamento ligado a compra não edita nem exclui aqui: valor real entra ao marcar a compra como comprada e o estorno entra ao cancelar a compra, no fluxo operacional.">
+        subtitle="Lançamento ligado a compra ou a patrocínio não edita nem exclui aqui: compra muda pelo fluxo operacional e verba de patrocínio muda na Gestão, em Patrocínios.">
       <SimpleCrud
         collection="financial_transactions"
         rows={data.financial_transactions as unknown as Rec[]}
@@ -1126,12 +1126,16 @@ export function FinanceiroModule() {
             key: 'purchase_request_id', label: 'Vínculo',
             render: (r) => (r.purchase_request_id
               ? <Pill tone="yellow">compra ligada</Pill>
-              : 'avulso'),
+              : r.sponsorship_contribution_id
+                ? <Pill tone="yellow">patrocínio da Gestão</Pill>
+                : 'avulso'),
           },
         ]}
         rowLocked={(row) => (row.purchase_request_id
-          ? 'Ligado a compra: ajuste pelo fluxo operacional.'
-          : null)}
+          ? 'Ligado a compra: ajuste pelo fluxo operacional; estorno entra ao cancelar a compra.'
+          : row.sponsorship_contribution_id
+            ? 'Ligado a patrocínio: ajuste a contribuição em Patrocínios, na Gestão.'
+            : null)}
         fields={[
           { key: 'description', label: 'Descrição', required: true },
           { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },
@@ -1148,81 +1152,3 @@ export function FinanceiroModule() {
   );
 }
 
-const SPONSOR_STAGES = [
-  { value: 'prospecto', label: 'Prospecto' },
-  { value: 'contato', label: 'Contato' },
-  { value: 'proposta', label: 'Proposta enviada' },
-  { value: 'negociacao', label: 'Negociação' },
-  { value: 'fechado', label: 'Fechado' },
-  { value: 'encerrado', label: 'Encerrado' },
-] as const;
-
-export function PatrociniosModule() {
-  const { data, currentUser, updateRecord, toast } = useHub();
-  const canManage = can(currentUser, 'sponsors.manage');
-  if (!can(currentUser, 'sponsors.view')) {
-    return (
-      <div>
-        <PageHeader title="Patrocínios" status="parcial" />
-        <RestrictedNotice what="ver o funil de patrocínios" />
-      </div>
-    );
-  }
-  return (
-    <div>
-      <PageHeader title="Patrocínios" status="parcial" />
-      <IndicatorStrip label="Funil por etapa" items={SPONSOR_STAGES.map((stage) => {
-        const rows = data.sponsors.filter((sp) => sp.stage === stage.value);
-        return {
-          label: stage.label, value: rows.length,
-          hint: fmtMoney(rows.reduce((sum, r) => sum + (r.estimated_value ?? 0), 0)),
-          tone: stage.value === 'fechado' && rows.length ? 'green' as const : 'neutral' as const,
-        };
-      })} />
-      {canManage && (
-        <ScopeNotice
-          className="mb-4"
-          target={{ area: 'patrocinio', action: 'editar' }}
-        />
-      )}
-      <SectionBlock title="Patrocinadores">
-      <SimpleCrud
-        collection="sponsors"
-        rows={data.sponsors as unknown as Rec[]}
-        searchKeys={['name', 'segment']}
-        canManage={canManage}
-        newLabel="Novo patrocinador"
-        emptyTitle="Nenhum patrocinador no funil"
-        columns={[
-          { key: 'name', label: 'Empresa', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
-          { key: 'segment', label: 'Segmento' },
-          { key: 'stage', label: 'Etapa', render: (r) => <Pill tone={r.stage === 'fechado' ? 'green' : 'yellow'}>{SPONSOR_STAGES.find((s) => s.value === r.stage)?.label ?? String(r.stage)}</Pill> },
-          { key: 'estimated_value', label: 'Valor estimado', render: (r) => (r.estimated_value ? fmtMoney(Number(r.estimated_value)) : 'não informado') },
-        ]}
-        fields={[
-          { key: 'name', label: 'Empresa', required: true },
-          { key: 'segment', label: 'Segmento' },
-          { key: 'contact_name', label: 'Contato' },
-          { key: 'stage', label: 'Etapa', type: 'select', required: true, options: SPONSOR_STAGES.map((s) => ({ ...s })) },
-          { key: 'estimated_value', label: 'Valor estimado (R$)', type: 'number', step: '0.01' },
-          { key: 'notes', label: 'Observações', type: 'textarea' },
-        ]}
-        defaults={{ stage: 'prospecto' }}
-        extraActions={canManage ? (row) => {
-          const idx = SPONSOR_STAGES.findIndex((s) => s.value === row.stage);
-          const next = SPONSOR_STAGES[idx + 1];
-          if (!next || row.stage === 'fechado' || row.stage === 'encerrado') return null;
-          return (
-            <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-calango px-2.5 py-1.5 text-xs font-bold text-black"
-              onClick={async () => {
-                if (await updateRecord('sponsors', row.id, { stage: next.value })) toast(`Movido para ${next.label}.`);
-              }}>
-              Avançar →
-            </button>
-          );
-        } : undefined}
-      />
-      </SectionBlock>
-    </div>
-  );
-}

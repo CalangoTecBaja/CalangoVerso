@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 44 arquivos: 0001–0045, **sem 0022** (número
+Editor do Supabase. São 45 arquivos: 0001–0046, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -53,6 +53,8 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0044 | `0044_provas_catalogo.sql` | Catálogo fixo das sete provas definidas por Marcelo (Aceleração, Velocidade máxima, Tração, Manobrabilidade, Suspensão, Super Prime e Enduro): `event_key` em `competition_results` com check das sete chaves e índice único parcial por participação e prova, nome equivalente já cadastrado migrado para chave e nome canônico sem duplicar, duplicado equivalente e registro fora do catálogo preservados sem chave, colocação geral continua na participação |
 | 0045 | `0045_participantes_competicao.sql` | R4 história utilizável: `competition_participants` liga pessoa e etapa com função exercida (Capitania, Piloto, Box, Mecânica, Eletrônica, Estratégia, Comunicação, Apoio, Outro), único por etapa e pessoa, leitura `competitions.view`, escrita `competitions.manage`, observação interna fora da exportação para patrocínio. Sem permissão nova, fora da cerca H3 |
 
+| 0046 | `0046_patrocinios_gestao.sql` | Patrocínios na Gestão como fonte única: status ativo/em negociação/não renovou/encerrado/recusado com histórico, período, contato restrito, contribuições por tipo com contrapartidas, valor financeiro restrito e projeção única da verba confirmada ou recebida em `financial_transactions`, ligando lançamento antigo sem ambiguidade e preservando legado sem vínculo |
+
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
 
@@ -74,7 +76,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0044`; a 0045 entra na declaração depois que Marcelo aplicar
+`0045`; a 0046 entra na declaração depois que Marcelo aplicar
 em produção e confirmar.
 
 ## Regra de ordem SQL × deploy

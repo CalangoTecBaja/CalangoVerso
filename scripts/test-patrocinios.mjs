@@ -1,0 +1,149 @@
+// Patrocínios na Gestão: status, fonte única da verba e privacidade.
+// Uso: npm run test:patrocinios
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const tmp = mkdtempSync(join(tmpdir(), 'patrocinios-test-'));
+async function loadTs(rel, out) {
+  const { outputText } = ts.transpileModule(read(rel), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  const file = join(tmp, out);
+  writeFileSync(file, outputText);
+  return import(pathToFileURL(file).href);
+}
+const p = await loadTs('lib/patrocinios.ts', 'patrocinios.mjs');
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+const sponsor = (id, status, stage = 'prospeccao') => ({
+  id, name: id, stage, status, contact_name: null, contact_email: null,
+  segment: null, estimated_value: null, notes: null, created_at: '2026-01-01',
+});
+const contribution = (id, sponsorId, kind, status, extra = {}) => ({
+  id, sponsor_id: sponsorId, kind, description: id, estimated_value: null,
+  status, period_start: null, period_end: null, received_at: null,
+  counterparty_promised: null, counterparty_status: 'nao_aplica',
+  counterparty_due_at: null, counterparty_delivered_at: null,
+  created_at: '2026-01-01', ...extra,
+});
+const tx = (id, amount, status, extra = {}) => ({
+  id, type: 'receita', category: 'Patrocínio', description: id, amount,
+  status, due_at: null, paid_at: null, sponsor_id: null,
+  sponsorship_contribution_id: null, created_at: '2026-01-01', ...extra,
+});
+
+check('status canônico manda e etapa antiga é só fallback', () => {
+  assert.equal(p.sponsorStatus(sponsor('a', 'nao_renovou', 'fechado')), 'nao_renovou');
+  assert.equal(p.sponsorStatus({ stage: 'fechado' }), 'ativo');
+  assert.equal(p.sponsorStatus({ stage: 'proposta' }), 'negociacao');
+  assert.equal(p.legacyStageForStatus('recusado'), 'encerrado');
+});
+
+check('fonte única: projeção ligada e legado contam uma vez', () => {
+  const sponsors = [sponsor('a', 'ativo'), sponsor('b', 'negociacao'),
+    sponsor('c', 'nao_renovou')];
+  const contributions = [
+    contribution('c1', 'a', 'financeiro', 'entregue', {
+      counterparty_promised: 'Logo', counterparty_status: 'pendente',
+    }),
+    contribution('c2', 'b', 'financeiro', 'previsto'),
+    contribution('c3', 'b', 'financeiro', 'confirmado'),
+    contribution('c4', 'c', 'materiais', 'entregue', {
+      counterparty_promised: 'Post', counterparty_status: 'entregue',
+    }),
+  ];
+  const amounts = [
+    { id: 'v1', contribution_id: 'c1', amount: 5000, created_at: '' },
+    { id: 'v2', contribution_id: 'c2', amount: 8000, created_at: '' },
+    { id: 'v3', contribution_id: 'c3', amount: 2000, created_at: '' },
+  ];
+  const transactions = [
+    tx('t1', 5000, 'realizado', { sponsor_id: 'a', sponsorship_contribution_id: 'c1' }),
+    tx('t2', 2000, 'previsto', { sponsor_id: 'b', sponsorship_contribution_id: 'c3' }),
+    tx('t3', 700, 'realizado'),
+    tx('t4', 300, 'previsto'),
+  ];
+  const s = p.sponsorshipSummary({ sponsors, contributions,
+    financialAmounts: amounts, transactions });
+  assert.deepEqual([s.ativos, s.negociacao, s.naoRenovaram], [1, 1, 1]);
+  assert.equal(s.verbaRecebida, 5700);
+  assert.equal(s.verbaConfirmada, 2300);
+  assert.equal(s.pipeline, 8000);
+  assert.equal(s.contrapartidasPendentes, 1);
+  assert.equal(s.contrapartidasEntregues, 1);
+});
+
+check('pipeline não projeta e confirmação vira previsto', () => {
+  assert.equal(p.projectedTransactionStatus('previsto'), null);
+  assert.equal(p.projectedTransactionStatus('confirmado'), 'previsto');
+  assert.equal(p.projectedTransactionStatus('entregue'), 'realizado');
+  assert.equal(p.projectedTransactionStatus('cancelado'), 'cancelado');
+});
+
+check('filtros por status, tipo e busca', () => {
+  const sponsors = [sponsor('Alpha', 'ativo'), sponsor('Beta', 'recusado')];
+  const contributions = [contribution('c1', 'Alpha', 'mentoria', 'confirmado')];
+  assert.deepEqual(p.filterSponsors({ sponsors, contributions, status: 'ativo' })
+    .map((s) => s.id), ['Alpha']);
+  assert.deepEqual(p.filterSponsors({ sponsors, contributions, kind: 'mentoria' })
+    .map((s) => s.id), ['Alpha']);
+  assert.deepEqual(p.filterSponsors({ sponsors, contributions, query: 'bet' })
+    .map((s) => s.id), ['Beta']);
+});
+
+check('verba por período usa recebimento ou vencimento do lançamento', () => {
+  const rows = p.sponsorshipVerbaByYear([
+    tx('t1', 1000, 'realizado',
+      { sponsorship_contribution_id: 'c1', paid_at: '2025-03-01' }),
+    tx('t2', 500, 'realizado', { paid_at: '2026-01-10' }),
+    tx('t3', 250, 'previsto', { due_at: '2026-02-01' }),
+  ]);
+  assert.deepEqual(rows, [
+    { year: 2026, received: 500, confirmed: 250 },
+    { year: 2025, received: 1000, confirmed: 0 },
+  ]);
+});
+
+check('migration 0046: modelo, migração sem duplicar, RPC e trava', () => {
+  const sql = read('supabase/migrations/0046_patrocinios_gestao.sql');
+  for (const token of [
+    'sponsorship_contributions', 'sponsor_contacts',
+    'sponsorship_financial_amounts', 'sponsor_status_history',
+    'save_sponsorship_contribution', 'delete_sponsorship_contribution',
+    'guard_sponsorship_financial', 'sponsorship_contribution_id',
+    "when 'fechado' then 'ativo'", 'v_candidates = 1 and v_sponsors_same_amount = 1',
+    'app.sponsorship_sync', 'enable row level security',
+  ]) assert.ok(sql.includes(token), token);
+  assert.ok(read('supabase/baseline/0000_baseline.sql')
+    .includes('0046_patrocinios_gestao.sql'));
+  assert.ok(read('lib/platform-status.ts')
+    .includes("export const SCHEMA_MIGRATION = '0045'"));
+});
+
+check('navegação: Gestão aberta à equipe, verba no Financeiro restrita', () => {
+  const nav = read('lib/nav.ts');
+  assert.ok(nav.includes("slug: 'patrocinios', label: 'Patrocínios'"));
+  assert.ok(nav.includes("group: 'Gestão'"));
+  assert.ok(nav.includes("permission: 'finance.view'"));
+  assert.ok(read('app/(app)/patrocinios/page.tsx')
+    .includes('GestaoPatrociniosModule'));
+});
+
+check('CalangoGPT sem contato e valor só com finance.view', () => {
+  const cali = read('lib/cali.ts');
+  const server = read('lib/cali-context-server.ts');
+  assert.ok(cali.includes("actor.has('finance.view')"));
+  assert.ok(!cali.includes('sponsor_contacts'));
+  assert.ok(server.includes("'sponsor_contacts'"));
+  assert.ok(server.includes('patrocinios: ['));
+  assert.ok(!server.includes("patrocinios: ['sponsors', 'sponsor_contacts'"));
+});
+
+console.log(`test-patrocinios: ${passed} verificações OK`);

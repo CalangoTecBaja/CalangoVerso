@@ -99,7 +99,6 @@ const nextConfig = {
       { source: '/ferramentas', destination: '/oficina-e-estoque?aba=ferramentas', permanent: false },
       { source: '/estoque', destination: '/oficina-e-estoque?aba=estoque', permanent: false },
       { source: '/compras', destination: '/financeiro?aba=compras', permanent: false },
-      { source: '/patrocinios', destination: '/financeiro?aba=patrocinios', permanent: false },
       { source: '/membros', destination: '/equipe?aba=membros', permanent: false },
       { source: '/pilotos', destination: '/equipe?aba=pilotos', permanent: false },
       { source: '/processos-seletivos', destination: '/equipe?aba=processos-seletivos', permanent: false },

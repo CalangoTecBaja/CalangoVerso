@@ -485,7 +485,8 @@ export async function buildCaliActor(
 const TOOL_TABLES = [
   'seasons', 'prototypes', 'subsystems', 'projects', 'tasks',
   'announcements', 'events', 'inventory_items', 'purchase_requests',
-  'financial_transactions', 'competitions', 'competition_entries',
+  'financial_transactions', 'sponsors', 'sponsorship_contributions',
+  'sponsorship_financial_amounts', 'competitions', 'competition_entries',
   'competition_results', 'competition_awards', 'competition_checklists',
   'competition_participants', 'prototype_photos', 'knowledge_articles',
   'documents', 'validation_records', 'ideas', 'entity_relationships',
@@ -499,6 +500,8 @@ function emptyHubData(): HubData {
     'task_comments', 'task_checklist_items', 'task_links', 'task_history',
     'announcements', 'events', 'inventory_items', 'inventory_transactions',
     'tools', 'purchase_requests', 'financial_transactions', 'sponsors',
+    'sponsor_contacts', 'sponsorship_contributions',
+    'sponsorship_financial_amounts', 'sponsor_status_history',
     'competitions', 'competition_entries', 'competition_results',
     'competition_awards', 'competition_checklists',
     'competition_participants', 'prototype_photos',
@@ -630,6 +633,8 @@ const TOOL_TABLES_BY_TOOL: Record<string, string[]> = {
   projetos: ['projects', 'tasks'],
   estoque: ['inventory_items'],
   financeiro: ['financial_transactions'],
+  patrocinios: ['sponsors', 'sponsorship_contributions',
+    'sponsorship_financial_amounts', 'financial_transactions'],
   compras: ['purchase_requests'],
   documentos: ['documents'],
   competicoes: [

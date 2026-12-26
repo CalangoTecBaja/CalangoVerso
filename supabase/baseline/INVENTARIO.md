@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 44 (0001_core.sql … 0045_participantes_competicao.sql)
+Migrations: 45 (0001_core.sql … 0046_patrocinios_gestao.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 89 | 89 | idêntico |
-| policies | 265 | 265 | idêntico |
-| funcoes | 148 | 148 | idêntico |
-| triggers | 103 | 103 | idêntico |
-| indices | 99 | 99 | idêntico |
-| rls | 92 | 92 | idêntico |
+| tabelas | 93 | 93 | idêntico |
+| policies | 270 | 270 | idêntico |
+| funcoes | 153 | 153 | idêntico |
+| triggers | 111 | 111 | idêntico |
+| indices | 105 | 105 | idêntico |
+| rls | 96 | 96 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

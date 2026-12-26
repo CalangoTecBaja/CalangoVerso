@@ -273,7 +273,7 @@ check('compras e painel: cancelar compra com confirmação pela RPC', () => {
 
 check('financeiro ligado sem editar nem excluir genérico, com caminho', () => {
   assert.ok(recursos.includes('rowLocked={(row) => (row.purchase_request_id'));
-  assert.ok(recursos.includes('Ligado a compra: ajuste pelo fluxo operacional.'));
+  assert.ok(recursos.includes('Ligado a compra: ajuste pelo fluxo operacional;'));
   assert.ok(recursos.includes('estorno entra ao cancelar a compra'));
   assert.ok(shared.includes('rowLocked'));
 });

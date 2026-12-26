@@ -513,12 +513,69 @@ export interface FinancialTransaction {
   due_at?: string; paid_at?: string; subsystem_id?: string; created_at: string;
   /** Compra que gerou o lançamento (migration 0020; um por compra). */
   purchase_request_id?: string | null;
+  /** Patrocínio que gerou o lançamento (0046): projeção da
+   *  contribuição financeira da Gestão, um por contribuição. Lançamento
+   *  ligado não edita nem exclui no Financeiro. */
+  sponsor_id?: string | null;
+  sponsorship_contribution_id?: string | null;
 }
 
 export interface Sponsor {
-  id: string; name: string; segment?: string; contact_name?: string;
+  id: string; name: string; segment?: string | null;
+  /** Etapa legada do funil, sincronizada a partir de status (0046). */
   stage: 'prospecto' | 'contato' | 'proposta' | 'negociacao' | 'fechado' | 'encerrado';
-  estimated_value?: number; notes?: string; created_at: string;
+  /** Status canônico na Gestão (0046). */
+  status?: 'ativo' | 'negociacao' | 'nao_renovou' | 'encerrado' | 'recusado';
+  starts_at?: string | null; ends_at?: string | null;
+  renewal_at?: string | null;
+  owner_id?: string | null;
+  notes?: string | null; created_at: string; updated_at?: string;
+}
+
+/** Contato da empresa (0046): leitura só de quem gerencia patrocínio,
+ *  do núcleo Patrocínios e Parcerias ou do Financeiro. Nunca entra no
+ *  CalangoGPT. */
+export interface SponsorContact {
+  id: string; sponsor_id: string;
+  contact_name?: string | null; contact_email?: string | null;
+  contact_phone?: string | null; private_notes?: string | null;
+  created_at: string; updated_at?: string;
+}
+
+/** O que a empresa patrocinou (0046): uma linha por tipo de apoio.
+ *  Valor financeiro não mora aqui: fica em
+ *  SponsorshipFinancialAmount, com a permissão do Financeiro. */
+export interface SponsorshipContribution {
+  id: string; sponsor_id: string;
+  kind: 'financeiro' | 'materiais' | 'licencas' | 'mentoria'
+    | 'servicos' | 'equipamentos' | 'outro';
+  description?: string | null;
+  /** Valor estimado só de apoio não financeiro. */
+  estimated_value?: number | null;
+  status: 'previsto' | 'confirmado' | 'entregue' | 'cancelado';
+  starts_at?: string | null; ends_at?: string | null;
+  received_at?: string | null;
+  counterparty_promised?: string | null;
+  counterparty_status?: 'nao_aplica' | 'pendente' | 'entregue';
+  counterparty_due_at?: string | null;
+  counterparty_delivered_at?: string | null;
+  created_at: string; updated_at?: string;
+}
+
+/** Valor da contribuição financeira (0046), leitura com
+ *  finance.view, sponsors.manage ou núcleo de Patrocínios. */
+export interface SponsorshipFinancialAmount {
+  id: string; contribution_id: string; amount: number;
+  created_at: string; updated_at?: string;
+}
+
+/** Histórico de mudança de status do patrocinador (0046), gravado
+ *  pelo banco a cada troca. */
+export interface SponsorStatusHistory {
+  id: string; sponsor_id: string;
+  from_status?: string | null; to_status: string;
+  note?: string | null; changed_by?: string | null;
+  created_at: string;
 }
 
 export interface Competition {
@@ -975,6 +1032,10 @@ export interface HubData {
   purchase_requests: PurchaseRequest[];
   financial_transactions: FinancialTransaction[];
   sponsors: Sponsor[];
+  sponsor_contacts: SponsorContact[];
+  sponsorship_contributions: SponsorshipContribution[];
+  sponsorship_financial_amounts: SponsorshipFinancialAmount[];
+  sponsor_status_history: SponsorStatusHistory[];
   competitions: Competition[];
   // Participações, resultados por prova e premiações (0039/0040, CP1+CP2)
   competition_entries: CompetitionEntry[];

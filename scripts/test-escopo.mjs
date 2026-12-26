@@ -302,7 +302,8 @@ check('aviso de escopo presente nas telas que escrevem', () => {
   const read = (rel) => readFileSync(join(root, rel), 'utf8');
   const expectations = [
     ['components/modules/projetos.tsx', /area: 'tarefa'/, /area: 'projeto'/],
-    ['components/modules/recursos.tsx', /area: 'compra'/, /area: 'estoque'/, /area: 'patrocinio'/],
+    ['components/modules/recursos.tsx', /area: 'compra'/, /area: 'estoque'/],
+    ['components/modules/patrocinios.tsx', /area: 'patrocinio'/],
     ['components/modules/central.tsx', /area: 'comunicado'/, /area: 'calendario'/],
     ['components/modules/equipe.tsx', /area: 'conhecimento'/],
     ['components/modules/membros.tsx', /area: 'membros'/],

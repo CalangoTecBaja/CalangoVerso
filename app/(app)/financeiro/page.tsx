@@ -5,8 +5,9 @@ import { Suspense } from 'react';
 
 import { HubView } from '@/components/hub-view';
 import { ModuleLoading } from '@/components/module-loading';
+import { FinanceiroPatrociniosModule } from '@/components/modules/patrocinios';
 import {
-  ComprasModule, FinanceiroModule, PatrociniosModule,
+  ComprasModule, FinanceiroModule,
 } from '@/components/modules/recursos';
 
 // Hub Financeiro (R1): Financeiro, Compras e Patrocínios como abas com
@@ -21,7 +22,7 @@ function Hub() {
       {(tab) => {
         switch (tab.slug) {
           case 'compras': return <ComprasModule />;
-          case 'patrocinios': return <PatrociniosModule />;
+          case 'patrocinios': return <FinanceiroPatrociniosModule />;
           default: return <FinanceiroModule />;
         }
       }}

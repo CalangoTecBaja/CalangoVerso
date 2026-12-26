@@ -31,6 +31,10 @@ import {
   getGraph, impactAnalysis, nodeId,
 } from './graph';
 import { displayName } from './members';
+import {
+  contributionStatusLabel, sponsorStatus, sponsorStatusLabel,
+  sponsorshipKindLabel, sponsorshipSummary,
+} from './patrocinios';
 import { memberPermissions, singleRoleSlug } from './permissions';
 import { derivedProjectStatus, projectProgress } from './projects';
 import {
@@ -182,8 +186,8 @@ export interface SpecialtyDef {
 export const SPECIALTIES: SpecialtyDef[] = [
   { slug: 'geral', label: 'CalangoGPT Geral', icon: 'Bot', description: 'Visão da equipe inteira: prazos, tarefas, comunicados e próximos passos.', instructions: 'Responda com o panorama da equipe e indique o registro de origem de cada fato.', tools: ['tarefas', 'calendario', 'comunicados', 'membros'], sources: ['Registros internos'] },
   { slug: 'engenharia', label: 'CalangoGPT Engenharia', icon: 'FileCog', description: 'Documentação, testes, mapa de dependências e base técnica.', instructions: 'Priorize documentos, versões, validações e dependências; cite documento e versão.', tools: ['documentos', 'mapa', 'conhecimento', 'estoque'], sources: ['Documentação', 'Mapa de Dependências', 'Base de conhecimento'] },
-  { slug: 'gestao', label: 'CalangoGPT Gestão', icon: 'KanbanSquare', description: 'Projetos, atividades, bloqueios, progresso e responsáveis.', instructions: 'Foque em progresso derivado, bloqueios, atrasos e responsáveis; nunca invente percentual.', tools: ['projetos', 'tarefas', 'mapa', 'compras'], sources: ['Projetos e atividades'] },
-  { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Receitas, despesas, compras e aprovações, só para quem já tem acesso ao Financeiro.', instructions: 'Só responda com registros que a pessoa já pode abrir; sem finance.view, negue sem revelar valores.', tools: ['financeiro', 'compras'], sources: ['Financeiro (restrito)', 'Compras'] },
+  { slug: 'gestao', label: 'CalangoGPT Gestão', icon: 'KanbanSquare', description: 'Projetos, atividades, bloqueios, progresso e responsáveis.', instructions: 'Foque em progresso derivado, bloqueios, atrasos e responsáveis; nunca invente percentual.', tools: ['projetos', 'tarefas', 'mapa', 'compras', 'patrocinios'], sources: ['Projetos e atividades', 'Patrocínios'] },
+  { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Receitas, despesas, compras e aprovações, só para quem já tem acesso ao Financeiro.', instructions: 'Só responda com registros que a pessoa já pode abrir; sem finance.view, negue sem revelar valores.', tools: ['financeiro', 'compras', 'patrocinios'], sources: ['Financeiro (restrito)', 'Compras', 'Patrocínios'] },
   { slug: 'competicao', label: 'CalangoGPT Competição', icon: 'Trophy', description: 'Etapas Baja SAE, prazos, checklists e preparação.', instructions: 'Foque em datas cadastradas, prazos e pendências; data não cadastrada é declarada como falta.', tools: ['competicoes', 'calendario', 'tarefas'], sources: ['Competições', 'Calendário'] },
   { slug: 'academy', label: 'CalangoGPT Academy', icon: 'BookOpen', description: 'Aprendizado: base de conhecimento, guias e procedimentos.', instructions: 'Ensine a partir da base indexada e cite o artigo; conhecimento geral é rotulado como tal.', tools: ['conhecimento', 'documentos'], sources: ['Base de conhecimento'] },
   { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, quem trava quem e a sequência que não pode atrasar.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque'], sources: ['Indicadores derivados'] },
@@ -199,7 +203,8 @@ export function specialtyDef(slug: AiSpecialty): SpecialtyDef {
 export function classifySpecialty(question: string): AiSpecialty {
   const q = normalizeText(question);
   const rules: [AiSpecialty, RegExp][] = [
-    ['financeiro', /(financeir|receita|despesa|orcamento|saldo|patrocin|compra|aprovac|cotac)/],
+    ['gestao', /(patrocin|parceria|contrapartida)/],
+    ['financeiro', /(financeir|receita|despesa|orcamento|saldo|compra|aprovac|cotac)/],
     ['competicao', /(competica|baja|etapa|prova|inscricao|checklist da compet)/],
     ['engenharia', /(documento|desenho|revisao|teste|validac|requisito|mapa|dependencia|chassi|freio|suspensao|powertrain|eletronic)/],
     ['inovacao', /(ideia|ric|inovac|melhoria|proposta)/],
@@ -439,6 +444,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'tarefas', label: 'Atividades', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'geral', 'competicao'], description: 'Atividades, minhas, atrasadas, bloqueadas e prazos.' },
   { name: 'estoque', label: 'Estoque e disponibilidade', kind: 'leitura', permission: 'inventory.view', specialties: ['engenharia', 'dados', 'geral'], description: 'Itens, saldo, mínimo, localização física e itens baixos.' },
   { name: 'financeiro', label: 'Financeiro autorizado', kind: 'leitura', permission: 'finance.view', specialties: ['financeiro'], description: 'Receitas/despesas previstas e realizadas. Restrito: sem finance.view, nada é lido.' },
+  { name: 'patrocinios', label: 'Patrocínios da Gestão', kind: 'leitura', permission: 'dashboard.view', specialties: ['gestao', 'financeiro'], description: 'Empresas, status, tipos de apoio e contrapartidas. Contato nunca; valor só com finance.view.' },
   { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento.' },
   { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status.' },
   { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas, participações, colocações, provas, premiações, fontes e checklist de box cadastrados.' },
@@ -711,6 +717,42 @@ function toolFinanceiro(data: HubData): ToolResult {
     }],
     citations: recent.slice(0, 5).map((t) =>
       cite(t.description, '/financeiro?aba=financeiro', fmtMoney(t.amount))),
+  };
+}
+
+function toolPatrocinios(data: HubData, actor: CaliActor): ToolResult {
+  const summary = sponsorshipSummary({
+    sponsors: data.sponsors,
+    contributions: data.sponsorship_contributions ?? [],
+    financialAmounts: data.sponsorship_financial_amounts ?? [],
+    transactions: data.financial_transactions,
+  });
+  const shown = [...data.sponsors]
+    .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 12);
+  const lines = shown.map((sponsor) => {
+    const kinds = [...new Set((data.sponsorship_contributions ?? [])
+      .filter((c) => c.sponsor_id === sponsor.id)
+      .map((c) => `${sponsorshipKindLabel(c.kind)} (${contributionStatusLabel(c.status).toLowerCase()})`))];
+    return `- **${sponsor.name}**: ${sponsorStatusLabel(sponsorStatus(sponsor))}`
+      + (kinds.length ? ` · ${kinds.join(', ')}` : ' · apoio não registrado');
+  });
+  const valueLine = actor.has('finance.view')
+    ? ` Verba recebida: **${fmtMoney(summary.verbaRecebida)}**; confirmada a receber: **${fmtMoney(summary.verbaConfirmada)}**.`
+    : ' Valor financeiro só com acesso ao Financeiro.';
+  return {
+    tool: 'patrocinios',
+    markdown: '### Patrocínios\n\n'
+      + `${summary.ativos} ativos, ${summary.negociacao} em negociação, `
+      + `${summary.naoRenovaram} não renovaram, ${summary.encerrados} encerrados `
+      + `e ${summary.recusados} recusados. Contrapartidas: `
+      + `${summary.contrapartidasPendentes} pendentes e `
+      + `${summary.contrapartidasEntregues} entregues.` + valueLine
+      + (lines.length ? `\n\n${lines.join('\n')}` : '\n\nNenhum patrocinador cadastrado.')
+      + capNote(data.sponsors.length, 'patrocinadores'),
+    cards: [],
+    citations: shown.slice(0, 5).map((sponsor) => cite(
+      sponsor.name, '/patrocinios',
+      sponsorStatusLabel(sponsorStatus(sponsor)))),
   };
 }
 
@@ -1160,7 +1202,8 @@ function toolConhecimento(
 // ---------------------------------------------------------------------------
 
 const INTENT_RULES: { tool: string; re: RegExp }[] = [
-  { tool: 'financeiro', re: /(financeir|receita|despesa|saldo|orcamento|patrocin)/ },
+  { tool: 'patrocinios', re: /(patrocin|parceria|contrapartida)/ },
+  { tool: 'financeiro', re: /(financeir|receita|despesa|saldo|orcamento)/ },
   { tool: 'compras', re: /(compra|solicitac|aprovac|cotac)/ },
   { tool: 'estoque', re: /(estoque|peca|item|parafuso|rolamento|pastilha|tubo|disponivel|saldo de)/ },
   { tool: 'mapa', re: /(mapa|dependencia|dependente|gargalo|caminho critico|impacto|bloqueia|quem trava|travando o carro|nao pode atrasar)/ },
@@ -1189,7 +1232,7 @@ export function detectReadTools(
       tarefas: 'tarefas', calendario: 'calendario', comunicados: 'comunicados',
       membros: 'membros_diretorio', documentos: 'documentos', mapa: 'mapa',
       conhecimento: 'conhecimento', estoque: 'estoque', projetos: 'projetos',
-      compras: 'compras', financeiro: 'financeiro', competicoes: 'competicoes',
+      compras: 'compras', financeiro: 'financeiro', patrocinios: 'patrocinios', competicoes: 'competicoes',
       ideias: 'ideias',
     };
     for (const t of def.tools) if (map[t]) found.push(map[t]);
@@ -1216,6 +1259,7 @@ const RUNNERS: Record<string, (
   projetos: (d, _a, _q, r) => toolProjetos(d, r),
   estoque: (d, _a, q) => toolEstoque(d, q),
   financeiro: (d) => toolFinanceiro(d),
+  patrocinios: (d, a) => toolPatrocinios(d, a),
   compras: (d, a, q) => toolCompras(d, a, q),
   documentos: (d, _a, q) => toolDocumentos(d, q),
   competicoes: (d, _a, q) => toolCompeticoes(d, q),

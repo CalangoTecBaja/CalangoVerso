@@ -89,6 +89,10 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   purchase_requests: 'purchase_requests',
   financial_transactions: 'financial_transactions',
   sponsors: 'sponsors',
+  sponsor_contacts: 'sponsor_contacts',
+  sponsorship_contributions: 'sponsorship_contributions',
+  sponsorship_financial_amounts: 'sponsorship_financial_amounts',
+  sponsor_status_history: 'sponsor_status_history',
   competitions: 'competitions',
   // CP1/CP2 (0039/0040): participação, resultado por prova e premiação.
   competition_entries: 'competition_entries',
@@ -163,6 +167,8 @@ const EMPTY: HubData = {
   task_comments: [], task_checklist_items: [], task_links: [], task_history: [],
   announcements: [], events: [], inventory_items: [], inventory_transactions: [],
   tools: [], purchase_requests: [], financial_transactions: [], sponsors: [],
+  sponsor_contacts: [], sponsorship_contributions: [],
+  sponsorship_financial_amounts: [], sponsor_status_history: [],
   competitions: [], competition_entries: [],
   competition_results: [], competition_awards: [],
   prototype_photos: [], competition_checklists: [],
@@ -201,7 +207,8 @@ const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v13: galeria, checklist de box e fontes do legado (PT2/CP3).
 // v14: catálogo das sete provas no seed.
 // v15: participantes da etapa (R4).
-const DEMO_KEY = 'calangoverso-demo-v15';
+// v16: Patrocínios na Gestão com contribuições e histórico (0046).
+const DEMO_KEY = 'calangoverso-demo-v16';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -246,6 +253,8 @@ export const MISSING_0044_MESSAGE =
   'Catálogo das sete provas indisponível neste ambiente: falta aplicar a migration 0044 (event_key das provas) no Supabase. Nada foi gravado.';
 export const MISSING_0045_MESSAGE =
   'Participantes da etapa indisponíveis neste ambiente: falta aplicar a migration 0045 (participantes da competição) no Supabase. Nada foi gravado.';
+export const MISSING_0046_MESSAGE =
+  'Patrocínios na Gestão indisponível neste ambiente: falta aplicar a migration 0046 (patrocínios na Gestão) no Supabase. Nada foi gravado.';
 
 /** Tabela/coluna das CP1/CP2 ausente neste ambiente (0039/0040 ainda
  *  não aplicadas): a escrita degrada declarando a falta, nunca finge
@@ -289,6 +298,21 @@ function missingCompetitionMigrationMessage(
     || (collection === 'competition_checklists'
       && ('template_key' in patch || 'completed_at' in patch)))) {
     return MISSING_0043_MESSAGE;
+  }
+  if ((collection === 'sponsor_contacts'
+    || collection === 'sponsorship_contributions'
+    || collection === 'sponsorship_financial_amounts'
+    || collection === 'sponsor_status_history') && missingTable) {
+    return MISSING_0046_MESSAGE;
+  }
+  if (missingColumn && patch
+    && ((collection === 'sponsors'
+      && ('status' in patch || 'starts_at' in patch
+        || 'ends_at' in patch || 'renewal_at' in patch))
+      || (collection === 'financial_transactions'
+        && ('sponsor_id' in patch
+          || 'sponsorship_contribution_id' in patch)))) {
+    return MISSING_0046_MESSAGE;
   }
   if (collection === 'prototypes' && missingColumn
     && patch && 'cover_photo_path' in patch) {
@@ -640,6 +664,10 @@ function normalizeData(input: HubData): HubData {
       ...i, is_done: Boolean(i.is_done), sort_order: i.sort_order ?? 0,
     })),
     competition_participants: input.competition_participants ?? [],
+    sponsor_contacts: input.sponsor_contacts ?? [],
+    sponsorship_contributions: input.sponsorship_contributions ?? [],
+    sponsorship_financial_amounts: input.sponsorship_financial_amounts ?? [],
+    sponsor_status_history: input.sponsor_status_history ?? [],
     // Completude: no Supabase vem da view; sem linhas (demo ou migration
     // ainda não aplicada) é derivada localmente das coleções presentes.
     member_completeness: (input.member_completeness?.length
@@ -1346,6 +1374,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
       nonconformities: 'qualidade', members: 'membros',
       member_personal_data: 'membros', member_health_data: 'membros',
       member_emergency_contacts: 'membros', sponsors: 'patrocinio',
+      sponsor_contacts: 'patrocinio',
+      sponsorship_contributions: 'patrocinio',
       announcements: 'comunicado', knowledge_articles: 'conhecimento',
       financial_transactions: 'financeiro', tools: 'oficina',
       candidates: 'seletivo', recruitment_processes: 'seletivo',
@@ -1735,6 +1765,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
       });
     }
     next = withMemberSideEffects(next, collection, 'criacao', rec);
+    if (collection === 'sponsors') {
+      next = {
+        ...next,
+        sponsor_status_history: [{
+          id: uid('sponhist'), sponsor_id: rec.id,
+          from_status: null,
+          to_status: String(rec.status ?? 'negociacao'),
+          changed_by: userRef.current,
+          created_at: new Date().toISOString(),
+        }, ...next.sponsor_status_history],
+      };
+    }
     recordScopeWarning(collection, 'criar', rec, null);
     applyData(withDemoHistory(next,
       demoHistoryEvents(collection, 'add', null, rec, userRef.current)));
@@ -1924,6 +1966,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (after) next = withMemberSideEffects(next, collection, 'alteracao', after, before);
     recordScopeWarning(
       collection, 'editar', patch as Record<string, unknown>, before);
+    if (mode === 'demo' && collection === 'sponsors' && before && after
+      && before.status !== after.status) {
+      next = {
+        ...next,
+        sponsor_status_history: [{
+          id: uid('sponhist'), sponsor_id: id,
+          from_status: String(before.status ?? 'negociacao'),
+          to_status: String(after.status ?? 'negociacao'),
+          changed_by: userRef.current,
+          created_at: new Date().toISOString(),
+        }, ...next.sponsor_status_history],
+      };
+    }
     // No Supabase o histórico é do trigger da 0009; aqui só o demo registra.
     applyData(mode === 'demo'
       ? withDemoHistory(next,
@@ -2037,6 +2092,30 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     if (collection === 'ideas') {
       next = { ...next, idea_votes: next.idea_votes.filter((v) => v.idea_id !== id) };
+    }
+    if (collection === 'sponsors' || collection === 'sponsorship_contributions') {
+      const removedContributionIds = new Set(
+        next.sponsorship_contributions
+          .filter((c) => collection === 'sponsorship_contributions'
+            ? c.id === id
+            : c.sponsor_id === id)
+          .map((c) => c.id));
+      next = {
+        ...next,
+        sponsorship_contributions: next.sponsorship_contributions
+          .filter((c) => !removedContributionIds.has(c.id)),
+        sponsorship_financial_amounts: next.sponsorship_financial_amounts
+          .filter((a) => !removedContributionIds.has(a.contribution_id)),
+        financial_transactions: next.financial_transactions
+          .filter((t) => !t.sponsorship_contribution_id
+            || !removedContributionIds.has(t.sponsorship_contribution_id)),
+        ...(collection === 'sponsors' ? {
+          sponsor_contacts: next.sponsor_contacts
+            .filter((c) => c.sponsor_id !== id),
+          sponsor_status_history: next.sponsor_status_history
+            .filter((h) => h.sponsor_id !== id),
+        } : {}),
+      };
     }
     // CP1/CP2: excluir competição apaga participações dela e, com
     // elas, resultados e premiações (cascade 0039/0040). Excluir a

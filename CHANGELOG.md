@@ -4,6 +4,30 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Patrocínios na Gestão)
+
+- Nova aba Patrocínios no grupo Gestão, com todos os patrocínios e
+  em que pé estão: ativo, em negociação, não renovou, encerrado e
+  recusado, com histórico de mudança de status, período, renovação,
+  contato restrito e o que cada empresa patrocinou por tipo
+  (financeiro, materiais, licenças, mentoria, serviços,
+  equipamentos ou outro), com descrição, valor estimado do apoio
+  não financeiro e contrapartidas prometidas e entregues.
+- Fonte única: contribuição financeira confirmada ou recebida
+  projeta a verba em Financeiro › Patrocínios e nos lançamentos,
+  sem escrever nos dois. Pipeline em negociação fica fora do saldo.
+  Lançamento antigo de patrocínio sem vínculo é preservado como
+  legado e contado uma vez; casamento inequívoco na migração liga o
+  lançamento existente em vez de duplicar.
+- Leitura da equipe no relacionamento; contato restrito a quem
+  gerencia patrocínio, ao núcleo Patrocínios e Parcerias ou ao
+  Financeiro; valor financeiro só com acesso ao Financeiro na tela.
+  Escrita cercada pela H3. CalangoGPT cita status, tipo e
+  contrapartida, sem contato e sem valor para quem não tem
+  Financeiro.
+- Migration 0046 aditiva, baseline anexada. `SCHEMA_MIGRATION`
+  continua 0045 até Marcelo rodar a 0046.
+
 ## 2026-12-26 (Mapa MP1 + MP2)
 
 - MP1, cada porta entrega o recorte que promete: indicador

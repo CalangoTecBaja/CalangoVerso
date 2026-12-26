@@ -6,10 +6,10 @@ export type ModuleStatus = 'completo' | 'parcial' | 'planejado';
 // Fonte única da navegação (R1 — reorganização visível, 2026-12-23).
 //
 // Antes (Onda A + CalangoGPT): 15 hubs / 33 abas, na ordem do spec original.
-// Agora: 12 hubs / 33 abas, ordenados por frequência de uso, em 3 grupos:
+// Agora: 13 hubs / 34 abas, ordenados por frequência de uso, em 3 grupos:
 //   Dia a dia: Início, Projetos, CalangoGPT, Repositório de Ideias (RIC)
 //   Carro:     Protótipos, Subsistemas, Engenharia, Oficina e estoque
-//   Gestão:    Financeiro, Equipe, Competições, Administração
+//   Gestão:    Financeiro, Patrocínios, Equipe, Competições, Administração
 // Fusões da R1 (nenhuma função real removida):
 //   Calendário virou aba do Início; Compras virou aba do Financeiro;
 //   Oficina + Ferramentas + Estoque viraram o hub "Oficina e estoque"
@@ -142,7 +142,17 @@ export const HUBS: Hub[] = [
       // aceitava quem só solicita (purchases.request); a aba reflete isso
       // para não esconder função existente de membro com solicitação.
       { slug: 'compras', label: 'Compras', icon: 'ShoppingCart', status: 'completo', permission: ['purchases.view', 'purchases.request', 'purchases.approve'], legacyHref: '/compras', description: 'Por subsistema, com total estimado e aprovação.' },
-      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'sponsors.view', legacyHref: '/patrocinios', description: 'Funil de patrocinadores e interações.' },
+      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'finance.view', description: 'Verba conseguida por patrocínio, lida do registro da Gestão.' },
+    ],
+  },
+  {
+    // Patrocínios na Gestão (0046): casa do relacionamento com a
+    // empresa, leitura da equipe. Contato e valor financeiro seguem
+    // restritos no módulo e no banco. A aba homônima do Financeiro só
+    // lê a verba projetada daqui, sem cadastro duplicado.
+    slug: 'patrocinios', href: '/patrocinios', label: 'Patrocínios', icon: 'Handshake', group: 'Gestão', defaultTab: 'patrocinios',
+    tabs: [
+      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'dashboard.view', description: 'Todos os patrocínios, status, tipos de apoio e contrapartidas.' },
     ],
   },
   {
@@ -201,7 +211,8 @@ export const REMOVED_PREVIEW_DESTINATIONS: Record<string, string> = {
 // Rotas antigas -> hub+aba exata (redirect 307 em next.config.js, espelho
 // conferido por scripts/test-nav.mjs). As bases que continuam hub
 // (/inicio, /projetos, /cali, /ideias, /prototipos, /subsistemas,
-// /engenharia, /financeiro, /equipe, /competicoes, /administracao) não
+// /engenharia, /financeiro, /patrocinios, /equipe, /competicoes,
+// /administracao) não
 // redirecionam: a própria base abre a aba padrão ou a primeira permitida.
 export interface LegacyRedirect {
   source: string;
@@ -228,7 +239,6 @@ export const LEGACY_REDIRECTS: LegacyRedirect[] = [
   { source: '/ferramentas', destination: '/oficina-e-estoque?aba=ferramentas' },
   { source: '/estoque', destination: '/oficina-e-estoque?aba=estoque' },
   { source: '/compras', destination: '/financeiro?aba=compras' },
-  { source: '/patrocinios', destination: '/financeiro?aba=patrocinios' },
   { source: '/membros', destination: '/equipe?aba=membros' },
   { source: '/pilotos', destination: '/equipe?aba=pilotos' },
   { source: '/processos-seletivos', destination: '/equipe?aba=processos-seletivos' },

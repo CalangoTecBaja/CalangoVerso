@@ -1,5 +1,5 @@
 // Exercita a lógica pura da navegação (lib/nav.ts + lib/permissions.ts +
-// calendarItems de lib/schedule.ts): contagem 12 hubs/33 abas (R1 + Status da Plataforma P1),
+// calendarItems de lib/schedule.ts): contagem 13 hubs/34 abas (R1 + Status + Patrocínios na Gestão),
 // ordem por frequência e grupos, fusões (Calendário em Início, Compras em
 // Financeiro, Oficina+Ferramentas+Estoque), remoção das prévias do Em
 // breve, aliases antigos, permissão por aba na matriz real de cargos,
@@ -81,31 +81,31 @@ const orientador = hasFor('orientador');
 const ninguem = () => false;
 
 // --- Contagem e ordem: 15/33 -> 12/32 --------------------------------------
-check('12 hubs na ordem de frequência aprovada, slugs e rotas únicos', () => {
-  assert.equal(HUBS.length, 12);
-  assert.equal(new Set(HUBS.map((h) => h.slug)).size, 12);
-  assert.equal(new Set(HUBS.map((h) => h.href)).size, 12);
+check('13 hubs na ordem de frequência aprovada, slugs e rotas únicos', () => {
+  assert.equal(HUBS.length, 13);
+  assert.equal(new Set(HUBS.map((h) => h.slug)).size, 13);
+  assert.equal(new Set(HUBS.map((h) => h.href)).size, 13);
   assert.deepEqual(HUBS.map((h) => h.label), [
     'Início', 'Projetos', 'CalangoGPT', 'Repositório de Ideias (RIC)',
     'Protótipos', 'Subsistemas', 'Engenharia', 'Oficina e estoque',
-    'Financeiro', 'Equipe', 'Competições', 'Administração',
+    'Financeiro', 'Patrocínios', 'Equipe', 'Competições', 'Administração',
   ]);
   assert.deepEqual(HUBS.map((h) => h.href), [
     '/inicio', '/projetos', '/cali', '/ideias', '/prototipos',
     '/subsistemas', '/engenharia', '/oficina-e-estoque', '/financeiro',
-    '/equipe', '/competicoes', '/administracao',
+    '/patrocinios', '/equipe', '/competicoes', '/administracao',
   ]);
 });
 
-check('grupos Dia a dia/Carro/Gestão, 4 hubs cada, contíguos na ordem', () => {
+check('grupos Dia a dia/Carro/Gestão contíguos na ordem', () => {
   assert.deepEqual(HUBS.map((h) => h.group), [
     'Dia a dia', 'Dia a dia', 'Dia a dia', 'Dia a dia',
     'Carro', 'Carro', 'Carro', 'Carro',
-    'Gestão', 'Gestão', 'Gestão', 'Gestão',
+    'Gestão', 'Gestão', 'Gestão', 'Gestão', 'Gestão',
   ]);
 });
 
-check('33 abas (32 da R1 + Status da Plataforma): mapa exato por hub, sem função perdida', () => {
+check('34 abas: mapa exato por hub, sem função perdida', () => {
   const byHub = Object.fromEntries(HUBS.map((h) => [h.slug, h.tabs.map((t) => t.slug)]));
   assert.deepEqual(byHub, {
     inicio: ['dashboard', 'minhas-atividades', 'calendario', 'comunicados', 'lembretes'],
@@ -117,11 +117,12 @@ check('33 abas (32 da R1 + Status da Plataforma): mapa exato por hub, sem funç�
     engenharia: ['modelo-cad', 'documentacao', 'mapa-dependencias', 'testes', 'conhecimento'],
     'oficina-estoque': ['oficina', 'ferramentas', 'estoque'],
     financeiro: ['financeiro', 'compras', 'patrocinios'],
+    patrocinios: ['patrocinios'],
     equipe: ['membros', 'pilotos', 'processos-seletivos'],
     competicoes: ['competicoes'],
     administracao: ['relatorios', 'configuracoes', 'administracao', 'status'],
   });
-  assert.equal(HUBS.flatMap((h) => h.tabs).length, 33);
+  assert.equal(HUBS.flatMap((h) => h.tabs).length, 34);
   for (const hub of HUBS) {
     assert.equal(new Set(hub.tabs.map((t) => t.slug)).size, hub.tabs.length, hub.slug);
     assert.ok(hub.tabs.some((t) => t.slug === hub.defaultTab), `defaultTab de ${hub.slug}`);
@@ -149,7 +150,7 @@ check('Em breve removido: sem aba, sem PLANNED_MODULES, sem prévia na navegaç�
   assert.ok(!tabs.some((t) => t.status === 'planejado'));
 });
 
-check('rotas no filesystem são exatamente as 12 bases de hub', () => {
+check('rotas no filesystem são exatamente as 13 bases de hub', () => {
   const dirs = readdirSync(join(root, 'app/(app)'), { withFileTypes: true })
     .filter((e) => e.isDirectory()).map((e) => `/${e.name}`).sort();
   assert.deepEqual(dirs, HUBS.map((h) => h.href).sort());
@@ -326,9 +327,9 @@ check('entrada do hub cai na primeira aba permitida sem a padrão', () => {
 });
 
 // --- Permissão por aba na matriz real ----------------------------------------
-check('capitania com selo vê 12 hubs e 33 abas', () => {
-  assert.equal(visibleHubs(admin).length, 12);
-  assert.equal(searchableTabs(admin).length, 33);
+check('capitania com selo vê 13 hubs e 34 abas', () => {
+  assert.equal(visibleHubs(admin).length, 13);
+  assert.equal(searchableTabs(admin).length, 34);
   assert.equal(selo('admin.access'), true);
   assert.equal(selo('members.approve'), false);
   assert.equal(vice('members.approve'), true);
@@ -348,9 +349,12 @@ check('membro: Financeiro abre em Compras, sem ganhar Financeiro/Patrocínios', 
   assert.equal(resolveHubTab('financeiro', 'compras', membro).state, 'ok');
 });
 
-check('líder: Compras + Patrocínios, Financeiro restrito sem vazar', () => {
+check('líder: Compras no Financeiro, verba restrita, Gestão aberta', () => {
   assert.deepEqual(permittedTabs(findHub('financeiro'), lider).map((t) => t.slug),
-    ['compras', 'patrocinios']);
+    ['compras']);
+  assert.equal(resolveHubTab('financeiro', 'patrocinios', lider).state, 'restricted');
+  assert.equal(resolveHubTab('patrocinios', null, lider).state, 'ok');
+  assert.equal(resolveHubTab('patrocinios', null, trainee).state, 'ok');
   assert.equal(hubEntryHref(findHub('financeiro'), lider), '/financeiro?aba=compras');
   const r = resolveHubTab('financeiro', 'financeiro', lider);
   assert.equal(r.state, 'restricted');
@@ -379,7 +383,7 @@ check('trainee: sem Financeiro e sem Compras (matriz não dá purchases.*)', () 
 check('quem só tem finance.view não ganha Compras (e vice-versa)', () => {
   const soFinanceiro = hasOnly('finance.view');
   assert.deepEqual(permittedTabs(findHub('financeiro'), soFinanceiro).map((t) => t.slug),
-    ['financeiro']);
+    ['financeiro', 'patrocinios']);
   assert.equal(resolveHubTab('financeiro', 'compras', soFinanceiro).state, 'restricted');
   const soCompras = hasOnly('purchases.request');
   assert.deepEqual(permittedTabs(findHub('financeiro'), soCompras).map((t) => t.slug),
@@ -483,7 +487,9 @@ check('busca só oferece abas permitidas, com URL da aba exata', () => {
   const labels = membroTabs.map(({ tab }) => tab.label);
   assert.ok(!labels.includes('Financeiro'));
   assert.ok(!labels.includes('Pilotos'));
-  assert.ok(!labels.includes('Patrocínios'));
+  assert.ok(labels.includes('Patrocínios'));
+  assert.equal(membroTabs.find(({ hub }) => hub.slug === 'patrocinios').href,
+    '/patrocinios');
   assert.ok(labels.includes('Compras'));
   assert.equal(membroTabs.find(({ tab }) => tab.slug === 'compras').href,
     '/financeiro?aba=compras');

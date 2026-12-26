@@ -33,6 +33,10 @@ export const LAZY_COLLECTIONS: readonly Collection[] = [
   'task_links',
   'tools',
   'sponsors',
+  'sponsor_contacts',
+  'sponsorship_contributions',
+  'sponsorship_financial_amounts',
+  'sponsor_status_history',
   'driver_records',
   'recruitment_processes',
   'idea_votes',
@@ -103,7 +107,14 @@ export function collectionsForHub(
       // Oficina lista ferramentas/responsáveis; Estoque não lê `tools`.
       return tabSlug === 'estoque' ? [] : ['tools'];
     case 'financeiro':
-      return tabSlug === 'patrocinios' ? ['sponsors'] : [];
+      return tabSlug === 'patrocinios'
+        ? ['sponsors', 'sponsorship_contributions',
+          'sponsorship_financial_amounts']
+        : [];
+    case 'patrocinios':
+      return ['sponsors', 'sponsor_contacts',
+        'sponsorship_contributions', 'sponsorship_financial_amounts',
+        'sponsor_status_history'];
     case 'equipe':
       if (pathname?.startsWith('/equipe/membros/')) return ['driver_records'];
       if (tabSlug === 'pilotos') return ['driver_records'];

@@ -91,7 +91,8 @@
     "test:subsistemas-pagina": "node scripts/test-subsistemas-pagina.mjs",
     "test:legado": "node scripts/test-legado.mjs",
     "test:provas": "node scripts/test-provas.mjs",
-    "test:historia": "node scripts/test-historia.mjs"
+    "test:historia": "node scripts/test-historia.mjs",
+    "test:patrocinios": "node scripts/test-patrocinios.mjs"
   },
   "version": "0.1.0"
 }

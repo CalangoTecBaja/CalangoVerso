@@ -24,7 +24,7 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 async function loadTs(relPath, outName) {
   let source = read(relPath);
   for (const mod of ['format', 'graph', 'members', 'permissions', 'hierarquia', 'projects',
-    'schedule', 'types', 'birthdays', 'provas-competicao', 'ric', 'cali', 'cali-guard', 'lazy-collections',
+    'schedule', 'types', 'birthdays', 'provas-competicao', 'patrocinios', 'ric', 'cali', 'cali-guard', 'lazy-collections',
     'pwa']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
   }
@@ -46,6 +46,7 @@ await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
 await loadTs('lib/members.ts', 'members.mjs');
 await loadTs('lib/graph.ts', 'graph.mjs');
 await loadTs('lib/provas-competicao.ts', 'provas-competicao.mjs');
+await loadTs('lib/patrocinios.ts', 'patrocinios.mjs');
 const cali = await loadTs('lib/cali.ts', 'cali.mjs');
 const guard = await loadTs('lib/cali-guard.ts', 'cali-guard.mjs');
 const lazy = await loadTs('lib/lazy-collections.ts', 'lazy-collections.mjs');
@@ -55,13 +56,15 @@ let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
 // --- 1) coleções preguiçosas -------------------------------------------
-check('preguiçosas são exatamente as 19 de módulo', () => {
+check('preguiçosas são exatamente as 23 de módulo', () => {
   assert.deepEqual([...lazy.LAZY_COLLECTIONS].sort(), [
     'ai_action_runs', 'ai_audit_logs', 'ai_conversations',
     'ai_drafts', 'ai_knowledge_chunks', 'ai_memories', 'ai_messages',
     'ai_settings', 'ai_usage_records', 'driver_records',
     'graph_node_positions', 'graph_views', 'idea_votes',
-    'impact_simulations', 'recruitment_processes', 'sponsors',
+    'impact_simulations', 'recruitment_processes', 'sponsor_contacts',
+    'sponsor_status_history', 'sponsors', 'sponsorship_contributions',
+    'sponsorship_financial_amounts',
     'task_comments', 'task_links', 'tools',
   ]);
 });
@@ -111,7 +114,12 @@ check('mapa hub+aba -> coleções', () => {
   eq('oficina-estoque', 'oficina', '/oficina-e-estoque', ['tools']);
   eq('oficina-estoque', 'ferramentas', '/oficina-e-estoque', ['tools']);
   eq('oficina-estoque', 'estoque', '/oficina-e-estoque', []);
-  eq('financeiro', 'patrocinios', '/financeiro', ['sponsors']);
+  eq('financeiro', 'patrocinios', '/financeiro',
+    ['sponsors', 'sponsorship_contributions',
+      'sponsorship_financial_amounts']);
+  eq('patrocinios', 'patrocinios', '/patrocinios',
+    ['sponsors', 'sponsor_contacts', 'sponsorship_contributions',
+      'sponsorship_financial_amounts', 'sponsor_status_history']);
   eq('financeiro', 'financeiro', '/financeiro', []);
   eq('equipe', 'membros', '/equipe', []);
   eq('equipe', 'membros', '/equipe/membros/abc', ['driver_records']);
@@ -123,7 +131,7 @@ check('mapa hub+aba -> coleções', () => {
   eq('competicoes', 'competicoes', '/competicoes', []);
   // Toda coleção pedida por algum hub é preguiçosa de verdade.
   for (const hub of ['projetos', 'ideias', 'cali', 'engenharia',
-    'oficina-estoque', 'financeiro', 'equipe', 'administracao']) {
+    'oficina-estoque', 'financeiro', 'patrocinios', 'equipe', 'administracao']) {
     for (const tab of ['conversa', 'memoria', 'rascunhos', 'base-indexada',
       'controle', 'mapa-dependencias', 'oficina', 'patrocinios', 'pilotos',
       'processos-seletivos', 'status']) {
