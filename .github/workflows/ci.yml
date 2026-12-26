@@ -92,6 +92,9 @@ jobs:
       - name: Competições futuras e passadas
         run: npm run test:competicoes
 
+      - name: Legado PT2 e CP3
+        run: npm run test:legado
+
       - name: Aniversários e privacidade do ano
         run: npm run test:aniversarios
 
