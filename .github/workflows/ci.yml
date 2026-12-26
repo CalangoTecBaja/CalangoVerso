@@ -139,6 +139,8 @@ jobs:
         run: npm run test:estoque-excluir
       - name: Testes — Temporadas
         run: npm run test:temporadas
+      - name: Testes — Cabeçalhos C1 a C4
+        run: npm run test:cabecalhos
       - name: Testes — Aniversários e privacidade do ano
         run: npm run test:aniversarios
       - name: Testes — Competições futuras e passadas
