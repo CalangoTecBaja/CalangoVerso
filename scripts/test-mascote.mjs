@@ -188,14 +188,14 @@ check('sem registro: lista vazia e fallback honesto, sem número inventado', () 
   assert.doesNotMatch(result.emptyText, /\d/);
 });
 
-check('permissão manda: trainee não vê estoque/financeiro/compras', () => {
+check('permissão manda: trainee não vê estoque/compras nem lançamento financeiro', () => {
   const trainee = member({ roles: ['trainee'] });
   const estoque = tipsFor(richData, trainee, '/oficina-e-estoque',
     { aba: 'estoque' });
   assert.ok(!ids(estoque).includes('estoque-minimo'));
   const financeiro = tipsFor(richData, trainee, '/financeiro',
     { aba: 'financeiro' });
-  // Aba restrita cai nas dicas pessoais, sem dado do módulo restrito.
+  // Dashboard agregado aberto, dicas de lançamento continuam restritas.
   assert.equal(financeiro.screenLabel, 'Financeiro');
   assert.ok(ids(financeiro).includes('minhas-atrasadas'));
   for (const restricted of [
@@ -692,8 +692,14 @@ check('contexto de tela: permissão manda e especialidade é sugestão', () => {
   assert.equal(estoque.suggestedSpecialty, 'engenharia');
   assert.deepEqual(estoque.references, []);
   const trainee = member({ roles: ['trainee'] });
-  const restrita = contexto.screenContext({
+  const dashboard = contexto.screenContext({
     pathname: '/financeiro', aba: 'financeiro', has: hasFor(trainee),
+  });
+  assert.equal(dashboard.permitted, true);
+  assert.equal(dashboard.tabSlug, 'financeiro');
+  assert.equal(dashboard.suggestedSpecialty, 'financeiro');
+  const restrita = contexto.screenContext({
+    pathname: '/financeiro', aba: 'patrocinios', has: hasFor(trainee),
   });
   assert.equal(restrita.permitted, false);
   assert.equal(restrita.tabSlug, null);

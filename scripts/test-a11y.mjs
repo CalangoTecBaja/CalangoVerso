@@ -288,9 +288,11 @@ check('busca global (parte pura): searchableTabs só oferece aba permitida, href
         href.includes('?aba=') ? tab.slug : null, has).state, 'ok');
     }
   }
-  // Trainee não encontra Financeiro/Pilotos/Control Center nem pela busca.
+  // Trainee encontra só o dashboard agregado do Financeiro, nunca
+  // Compras/Pilotos/Control Center pela busca.
   const traineeTabs = nav.searchableTabs(hasFor('trainee')).map((t) => t.tab.slug);
-  for (const slug of ['financeiro', 'compras', 'pilotos', 'controle', 'administracao']) {
+  assert.ok(traineeTabs.includes('financeiro'));
+  for (const slug of ['compras', 'pilotos', 'controle', 'administracao']) {
     assert.ok(!traineeTabs.includes(slug), slug);
   }
 });

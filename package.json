@@ -92,7 +92,8 @@
     "test:legado": "node scripts/test-legado.mjs",
     "test:provas": "node scripts/test-provas.mjs",
     "test:historia": "node scripts/test-historia.mjs",
-    "test:patrocinios": "node scripts/test-patrocinios.mjs"
+    "test:patrocinios": "node scripts/test-patrocinios.mjs",
+    "test:financeiro": "node scripts/test-financeiro.mjs"
   },
   "version": "0.1.0"
 }

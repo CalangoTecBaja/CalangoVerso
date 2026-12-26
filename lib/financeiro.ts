@@ -1,0 +1,252 @@
+// Financeiro (0047): lançamentos individuais são exclusivos de
+// Capitania, Vice-capitania e liderança do núcleo Financeiro,
+// Compras e Logística. Gerente de Gestão, Orientador, membro do
+// núcleo sem liderança e selo técnico NÃO entram por cargo ou selo:
+// quem é Gerente e também lidera esse núcleo entra pela liderança,
+// nunca pelo cargo de Gerente. Os demais leem só agregados.
+//
+// Este módulo é a regra pura compartilhada pela interface, pelo demo
+// e pelos testes. No Supabase quem decide é a RLS e a RPC
+// finance_dashboard (migration 0047), com a mesma derivação.
+
+import { singleRoleSlug } from './permissions';
+import type {
+  FinanceDashboard, FinanceGoal, FinancialTransaction, GestaoNucleo,
+  Member, NucleoMember, SubsystemSpending,
+  Subsystem,
+} from './types';
+
+export const FINANCE_NUCLEO_SLUG = 'financeiro-compras-logistica';
+
+export const FINANCE_FULL_ACCESS_LABEL =
+  'Capitania, Vice-capitania e liderança do núcleo Financeiro, Compras e Logística';
+
+/** Liderança do núcleo Financeiro resolvida dos vínculos reais. */
+export function isFinanceNucleoLeader(
+  member: Member | null | undefined,
+  nucleos: readonly GestaoNucleo[] = [],
+  links: readonly NucleoMember[] = [],
+): boolean {
+  if (!member || member.status !== 'ativo') return false;
+  if (singleRoleSlug(member.roles) === 'trainee') return false;
+  if (member.finance_leader) return true;
+  const nucleo = nucleos.find((n) => n.slug === FINANCE_NUCLEO_SLUG);
+  if (!nucleo) return false;
+  return links.some((link) => link.user_id === member.id
+    && link.nucleo_id === nucleo.id && link.is_leader);
+}
+
+/** Acesso completo aos lançamentos. Espelho de has_permission
+ *  (finance.view/finance.manage) na migration 0047. */
+export function hasFullFinanceAccess(
+  member: Member | null | undefined,
+  nucleos: readonly GestaoNucleo[] = [],
+  links: readonly NucleoMember[] = [],
+): boolean {
+  if (!member || member.status !== 'ativo') return false;
+  const role = singleRoleSlug(member.roles);
+  if (role === 'capitania' || role === 'vice-capitania') return true;
+  return isFinanceNucleoLeader(member, nucleos, links);
+}
+
+export type { FinanceDashboard, SubsystemSpending } from './types';
+
+const datePart = (value?: string | null): string | null => {
+  if (!value) return null;
+  const part = value.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(part) ? part : null;
+};
+
+/** Data que conta para o lançamento realizado: pagamento, depois
+ *  vencimento, depois criação. Mesma regra da RPC 0047. */
+export function transactionDate(
+  tx: Pick<FinancialTransaction, 'paid_at' | 'due_at' | 'created_at'>,
+): string | null {
+  return datePart(tx.paid_at) ?? datePart(tx.due_at)
+    ?? datePart(tx.created_at);
+}
+
+function isoOf(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Agregados do dashboard a partir dos lançamentos. Só números:
+ *  nenhuma descrição, categoria ou credor sai daqui. */
+export function computeFinanceDashboard(input: {
+  transactions: readonly FinancialTransaction[];
+  subsystems: readonly Subsystem[];
+  goals: readonly FinanceGoal[];
+  fullAccess: boolean;
+  year?: number;
+  now?: Date;
+}): FinanceDashboard {
+  const now = input.now ?? new Date();
+  const today = isoOf(now);
+  const year = input.year ?? now.getFullYear();
+  const month = `${today.slice(0, 7)}-01`;
+  const realized = input.transactions.filter((t) => t.status === 'realizado');
+  const balance = realized.reduce(
+    (sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0);
+
+  const goalRow = input.goals.find((g) => datePart(g.month) === month);
+  const captured = realized
+    .filter((t) => t.type === 'receita'
+      && (transactionDate(t) ?? '').slice(0, 7) === month.slice(0, 7))
+    .reduce((sum, t) => sum + t.amount, 0);
+  const goalAmount = goalRow ? Number(goalRow.amount) : null;
+
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const sunday = new Date(monday);
+  sunday.setDate(sunday.getDate() + 6);
+  const weekStart = isoOf(monday);
+  const weekEnd = isoOf(sunday);
+  const weekTotal = realized
+    .filter((t) => {
+      if (t.type !== 'despesa') return false;
+      const date = transactionDate(t);
+      return date !== null && date >= weekStart && date <= weekEnd;
+    })
+    .reduce((sum, t) => sum + t.amount, 0);
+
+  const in30 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  in30.setDate(in30.getDate() + 30);
+  const in30Iso = isoOf(in30);
+  const payables = input.transactions.filter(
+    (t) => t.type === 'despesa' && t.status === 'previsto');
+  const overdue = payables.filter((t) => {
+    const due = datePart(t.due_at);
+    return due !== null && due < today;
+  });
+  const next30 = payables.filter((t) => {
+    const due = datePart(t.due_at);
+    return due !== null && due >= today && due <= in30Iso;
+  });
+  const futureDues = payables
+    .map((t) => datePart(t.due_at))
+    .filter((due): due is string => due !== null && due >= today)
+    .sort();
+  const nextDueAt = futureDues[0] ?? null;
+
+  const bySubsystem = new Map<string, number[]>();
+  for (const tx of realized) {
+    if (tx.type !== 'despesa') continue;
+    const date = transactionDate(tx);
+    if (!date || Number(date.slice(0, 4)) !== year) continue;
+    const key = tx.subsystem_id ?? '';
+    const months = bySubsystem.get(key) ?? Array(12).fill(0);
+    months[Number(date.slice(5, 7)) - 1] += tx.amount;
+    bySubsystem.set(key, months);
+  }
+  const spendingTotal = [...bySubsystem.values()]
+    .flat().reduce((sum, value) => sum + value, 0);
+  const nameOf = (id: string) => (id
+    ? input.subsystems.find((s) => s.id === id)?.name ?? 'Subsistema removido'
+    : 'Sem subsistema');
+  const subsystemSpending: SubsystemSpending[] = [...bySubsystem.entries()]
+    .map(([id, months]) => {
+      let running = 0;
+      const cumulative = months.map((value) => (running += value));
+      const total = cumulative[11];
+      return {
+        subsystem_id: id || null,
+        subsystem_name: nameOf(id),
+        total,
+        share: spendingTotal > 0 ? total / spendingTotal : 0,
+        cumulative_by_month: cumulative,
+      };
+    })
+    .sort((a, b) => b.total - a.total
+      || a.subsystem_name.localeCompare(b.subsystem_name, 'pt-BR'));
+
+  return {
+    full_access: input.fullAccess,
+    year,
+    balance,
+    goal: {
+      month,
+      amount: goalAmount,
+      captured,
+      progress: goalAmount && goalAmount > 0
+        ? Math.min(captured / goalAmount, 1) : null,
+    },
+    week_expenses: { starts_at: weekStart, ends_at: weekEnd, total: weekTotal },
+    payables: {
+      total: payables.reduce((sum, t) => sum + t.amount, 0),
+      count: payables.length,
+      overdue_total: overdue.reduce((sum, t) => sum + t.amount, 0),
+      overdue_count: overdue.length,
+      next_30_total: next30.reduce((sum, t) => sum + t.amount, 0),
+      next_30_count: next30.length,
+      next_due_at: nextDueAt,
+      next_due_total: nextDueAt
+        ? payables.filter((t) => datePart(t.due_at) === nextDueAt)
+          .reduce((sum, t) => sum + t.amount, 0)
+        : 0,
+    },
+    subsystem_spending: subsystemSpending,
+    subsystem_spending_total: spendingTotal,
+  };
+}
+
+/** Normaliza o jsonb da RPC finance_dashboard. Campo ausente vira
+ *  zero ou null declarado, nunca número inventado. */
+export function normalizeFinanceDashboard(
+  raw: unknown, year: number,
+): FinanceDashboard | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const num = (value: unknown) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const goal = (row.goal ?? {}) as Record<string, unknown>;
+  const week = (row.week_expenses ?? {}) as Record<string, unknown>;
+  const payables = (row.payables ?? {}) as Record<string, unknown>;
+  const spending = Array.isArray(row.subsystem_spending)
+    ? row.subsystem_spending : [];
+  return {
+    full_access: Boolean(row.full_access),
+    year: num(row.year) || year,
+    balance: num(row.balance),
+    goal: {
+      month: String(goal.month ?? ''),
+      amount: goal.amount === null || goal.amount === undefined
+        ? null : num(goal.amount),
+      captured: num(goal.captured),
+      progress: goal.progress === null || goal.progress === undefined
+        ? null : num(goal.progress),
+    },
+    week_expenses: {
+      starts_at: String(week.starts_at ?? ''),
+      ends_at: String(week.ends_at ?? ''),
+      total: num(week.total),
+    },
+    payables: {
+      total: num(payables.total),
+      count: num(payables.count),
+      overdue_total: num(payables.overdue_total),
+      overdue_count: num(payables.overdue_count),
+      next_30_total: num(payables.next_30_total),
+      next_30_count: num(payables.next_30_count),
+      next_due_at: payables.next_due_at
+        ? String(payables.next_due_at).slice(0, 10) : null,
+      next_due_total: num(payables.next_due_total),
+    },
+    subsystem_spending: spending.map((item) => {
+      const entry = item as Record<string, unknown>;
+      const cumulative = Array.isArray(entry.cumulative_by_month)
+        ? entry.cumulative_by_month.map(num) : [];
+      while (cumulative.length < 12) cumulative.push(cumulative.at(-1) ?? 0);
+      return {
+        subsystem_id: entry.subsystem_id ? String(entry.subsystem_id) : null,
+        subsystem_name: String(entry.subsystem_name ?? 'Sem subsistema'),
+        total: num(entry.total),
+        share: num(entry.share),
+        cumulative_by_month: cumulative.slice(0, 12),
+      };
+    }),
+    subsystem_spending_total: num(row.subsystem_spending_total),
+  };
+}

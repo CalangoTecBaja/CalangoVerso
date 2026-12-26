@@ -44,7 +44,7 @@ check('contagens da matriz H1 por cargo', () => {
   assert.equal(ROLE_PERMISSIONS.gerente.length, 47);
   assert.equal(ROLE_PERMISSIONS.lider_subsistema.length, 37);
   assert.equal(ROLE_PERMISSIONS.membro.length, 22);
-  assert.equal(ROLE_PERMISSIONS.orientador.length, 27);
+  assert.equal(ROLE_PERMISSIONS.orientador.length, 26);
   assert.equal(ROLE_PERMISSIONS.trainee.length, 12);
 });
 
@@ -130,7 +130,7 @@ check('orientador consulta, publica e não opera', () => {
   assert.equal(has('orientador', 'drivers.manage'), false);
   assert.equal(has('orientador', 'announcements.manage'), true);
   assert.equal(has('orientador', 'calendar.manage'), true);
-  assert.equal(has('orientador', 'finance.view'), true);
+  assert.equal(has('orientador', 'finance.view'), false);
   assert.equal(has('orientador', 'reports.view'), true);
   for (const perm of ['tasks.manage', 'inventory.move',
     'purchases.request', 'knowledge.manage', 'ai.execute_actions',
@@ -228,7 +228,7 @@ check('baseline anexa 0033/0034 e SCHEMA_MIGRATION segue a aplicada (0038)', () 
   assert.match(baseline, /0033_hierarquia_matriz_transicao\.sql/);
   assert.match(baseline, /0034_hierarquia_governanca\.sql/);
   assert.match(baseline, /create table if not exists public\.system_admins/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0045';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0046';/);
 });
 
 console.log(`\n${passed} verificações da hierarquia H1+H2 verdes.`);

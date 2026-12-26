@@ -103,6 +103,10 @@ export interface Member {
   primary_nucleo_id?: string;
   /** Núcleos em que a pessoa é líder (nucleo_members.is_leader). */
   nucleo_leader_ids?: string[];
+  /** Lidera o núcleo Financeiro, Compras e Logística (0047): com
+   *  Capitania e Vice-capitania, é quem vê todos os lançamentos.
+   *  Resolvido pelo store a partir do slug do núcleo. */
+  finance_leader?: boolean;
   /** Subsistema principal (destaque no card/organograma); os demais de
    *  subsystem_ids são adicionais. */
   primary_subsystem_id?: string;
@@ -518,6 +522,77 @@ export interface FinancialTransaction {
    *  ligado não edita nem exclui no Financeiro. */
   sponsor_id?: string | null;
   sponsorship_contribution_id?: string | null;
+}
+
+/** Meta de captação do mês (0047). Leitura da tabela só com acesso
+ *  completo; o dashboard geral recebe meta e progresso agregados
+ *  pela RPC finance_dashboard. */
+export interface FinanceGoal {
+  id: string;
+  /** Mês da meta, primeiro dia (AAAA-MM-01). */
+  month: string;
+  amount: number;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+/** Histórico de troca da meta (0047), só acesso completo. */
+export interface FinanceGoalHistory {
+  id: string;
+  month: string;
+  previous_amount?: number | null;
+  amount: number;
+  changed_by?: string | null;
+  created_at: string;
+}
+
+export interface SubsystemSpending {
+  subsystem_id: string | null;
+  subsystem_name: string;
+  /** Total de despesas realizadas no ano. */
+  total: number;
+  /** Participação no total do ano, 0 a 1. */
+  share: number;
+  /** Acumulado mês a mês, janeiro a dezembro. */
+  cumulative_by_month: number[];
+}
+
+export interface FinanceDashboard {
+  /** true quando quem lê tem acesso completo aos lançamentos. */
+  full_access: boolean;
+  year: number;
+  /** Saldo em caixa: receitas realizadas menos despesas realizadas. */
+  balance: number;
+  goal: {
+    month: string;
+    amount: number | null;
+    /** Receitas realizadas no mês da meta. */
+    captured: number;
+    /** 0 a 1, null sem meta definida ou meta zero. */
+    progress: number | null;
+  };
+  week_expenses: {
+    /** Segunda a domingo da semana corrente. */
+    starts_at: string;
+    ends_at: string;
+    total: number;
+  };
+  payables: {
+    /** Despesas previstas em aberto, todas. */
+    total: number;
+    count: number;
+    overdue_total: number;
+    overdue_count: number;
+    /** Próximos 30 dias, incluindo hoje, sem as vencidas. */
+    next_30_total: number;
+    next_30_count: number;
+    /** Vencimento futuro mais próximo, agregado do dia. Sem credor. */
+    next_due_at: string | null;
+    next_due_total: number;
+  };
+  subsystem_spending: SubsystemSpending[];
+  subsystem_spending_total: number;
 }
 
 export interface Sponsor {
@@ -1031,6 +1106,11 @@ export interface HubData {
   tools: Tool[];
   purchase_requests: PurchaseRequest[];
   financial_transactions: FinancialTransaction[];
+  finance_goals: FinanceGoal[];
+  finance_goal_history: FinanceGoalHistory[];
+  /** Agregados da RPC finance_dashboard (0047), quando o servidor
+   *  injeta para o CalangoGPT de quem não vê lançamento. */
+  finance_dashboard?: FinanceDashboard | null;
   sponsors: Sponsor[];
   sponsor_contacts: SponsorContact[];
   sponsorship_contributions: SponsorshipContribution[];
@@ -1081,4 +1161,4 @@ export interface HubData {
   ai_settings: AiSettings[];
 }
 
-export type Collection = keyof HubData;
+export type Collection = Exclude<keyof HubData, 'finance_dashboard'>;

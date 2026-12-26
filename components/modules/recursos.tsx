@@ -2,7 +2,7 @@
 
 import { Download, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fmtDateTime, fmtMoney } from '@/lib/format';
+import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import {
   inventoryDeleteSummary, type InventoryDeleteCounts,
 } from '@/lib/inventory-delete';
@@ -12,7 +12,11 @@ import {
 } from '@/lib/integracao-operacional';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { canHierarquia as can } from '@/lib/hierarquia';
-import { useHub } from '@/lib/store';
+import {
+  computeFinanceDashboard, FINANCE_FULL_ACCESS_LABEL,
+  normalizeFinanceDashboard, type FinanceDashboard,
+} from '@/lib/financeiro';
+import { MISSING_0047_MESSAGE, useHub } from '@/lib/store';
 import { purchaseGroups } from '@/lib/schedule';
 import {
   INVENTORY_CATEGORIES, type InventoryItem, type InventoryMoveType, type PurchaseRequest,
@@ -1066,89 +1070,373 @@ export function ComprasModule() {
 }
 
 export function FinanceiroModule() {
-  const { data, currentUser } = useHub();
+  const {
+    mode, data, currentUser, addRecord, updateRecord, refresh, toast,
+  } = useHub();
   const names = useNames();
-  if (!can(currentUser, 'finance.view')) {
-    return (
-      <div>
-        <PageHeader title="Financeiro" status="parcial" />
-        <RestrictedNotice what="ver o financeiro da equipe" />
-      </div>
-    );
-  }
-  const realized = data.financial_transactions.filter((t) => t.status === 'realizado');
-  const receitas = realized.filter((t) => t.type === 'receita').reduce((s, t) => s + t.amount, 0);
-  const despesas = realized.filter((t) => t.type === 'despesa').reduce((s, t) => s + t.amount, 0);
-  const previsto = data.financial_transactions.filter((t) => t.status === 'previsto');
+  const fullAccess = can(currentUser, 'finance.view');
+  const canManage = can(currentUser, 'finance.manage');
+  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(currentYear);
+  const [remote, setRemote] = useState<FinanceDashboard | null>(null);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [goalInput, setGoalInput] = useState('');
+  const [savingGoal, setSavingGoal] = useState(false);
+
+  // Dashboard agregado: no Supabase vem da RPC finance_dashboard,
+  // que devolve só números. Lançamento individual nunca entra aqui
+  // para quem não tem acesso completo. No demo, o mesmo cálculo roda
+  // sobre o seed fictício.
+  useEffect(() => {
+    if (mode !== 'supabase') return;
+    let cancelled = false;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    void supabase.rpc('finance_dashboard', { p_year: year })
+      .then(({ data: row, error }) => {
+        if (cancelled) return;
+        if (error) {
+          setRemote(null);
+          setRemoteError(/finance_dashboard|schema cache|does not exist|42P01|PGRST|Could not find the function/i
+            .test(error.message)
+            ? MISSING_0047_MESSAGE
+            : `Dashboard do Financeiro indisponível: ${error.message}`);
+          return;
+        }
+        setRemoteError(null);
+        setRemote(normalizeFinanceDashboard(row, year));
+      });
+    return () => { cancelled = true; };
+  }, [mode, year, data.financial_transactions, data.finance_goals]);
+
+  const dashboard = mode === 'demo'
+    ? computeFinanceDashboard({
+      transactions: data.financial_transactions,
+      subsystems: data.subsystems,
+      goals: data.finance_goals,
+      fullAccess, year,
+    })
+    : remote;
+  const goal = dashboard?.goal;
+  const monthLabel = goal?.month
+    ? new Date(`${goal.month}T12:00:00`).toLocaleDateString('pt-BR', {
+      month: 'long', year: 'numeric',
+    })
+    : '';
+  const years = [...new Set([
+    currentYear,
+    ...data.financial_transactions.map((t) => Number(
+      (t.paid_at ?? t.due_at ?? t.created_at).slice(0, 4))),
+  ])].filter((value) => Number.isFinite(value) && value > 2000)
+    .sort((a, b) => b - a);
+  if (!years.includes(year)) years.unshift(year);
+
+  const saveGoal = async () => {
+    const amount = Number(goalInput.replace(',', '.'));
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast('Informe a meta do mês em reais, zero ou mais.', 'erro');
+      return;
+    }
+    const month = `${new Date().toISOString().slice(0, 7)}-01`;
+    setSavingGoal(true);
+    try {
+      if (mode === 'supabase') {
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) return;
+        const { error } = await supabase.rpc('set_finance_goal', {
+          p_month: month, p_amount: amount,
+        });
+        if (error) {
+          toast(/set_finance_goal|schema cache|does not exist|42P01|PGRST|Could not find the function/i
+            .test(error.message)
+            ? MISSING_0047_MESSAGE
+            : `Meta não gravada: ${error.message}`, 'erro');
+          return;
+        }
+        await refresh();
+      } else {
+        const existing = data.finance_goals.find(
+          (g) => g.month.slice(0, 10) === month);
+        const ok = existing
+          ? await updateRecord('finance_goals', existing.id, { amount })
+          : await addRecord('finance_goals', { month, amount });
+        if (!ok) return;
+        await addRecord('finance_goal_history', {
+          month,
+          previous_amount: existing?.amount ?? null,
+          amount,
+          changed_by: currentUser?.id ?? null,
+        });
+      }
+      setGoalInput('');
+      toast('Meta de captação do mês atualizada.');
+    } finally {
+      setSavingGoal(false);
+    }
+  };
+
+  const realized = data.financial_transactions
+    .filter((t) => t.status === 'realizado');
+  const receitas = realized.filter((t) => t.type === 'receita')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const despesas = realized.filter((t) => t.type === 'despesa')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const previsto = data.financial_transactions
+    .filter((t) => t.status === 'previsto');
+
   return (
     <div>
-      <PageHeader title="Financeiro" status="parcial"
-        description="Saldo só com realizados. Acesso restrito."
+      <PageHeader title="Financeiro" status="completo"
+        description={fullAccess
+          ? 'Dashboard da equipe e lançamentos completos. Saldo só com realizados.'
+          : 'Visão geral da equipe. Lançamentos individuais restritos.'}
         actions={<AskCaliButton contextKind="geral" contextLabel="Financeiro"
-          question="Como está o financeiro realizado × previsto?" specialty="financeiro" />} />
-      <IndicatorStrip label="Financeiro em números" items={[
-        { label: 'Receitas realizadas', value: fmtMoney(receitas), tone: 'green' },
-        { label: 'Despesas realizadas', value: fmtMoney(despesas), tone: despesas ? 'red' : 'neutral' },
-        {
-          label: 'Saldo realizado', value: fmtMoney(receitas - despesas),
-          tone: receitas - despesas < 0 ? 'red' : 'green',
-        },
-        {
-          label: 'Lançamentos previstos', value: previsto.length,
-          hint: `${fmtMoney(previsto.reduce((sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0))} previsto, fora do saldo`,
-          tone: previsto.length ? 'yellow' : 'neutral',
-        },
-      ]} />
-      {can(currentUser, 'finance.manage') && (
-        <ScopeNotice
-          className="mb-4"
-          target={{ area: 'financeiro', action: 'editar' }}
-        />
+          question="Como está o financeiro da equipe?" specialty="financeiro" />} />
+      {remoteError && (
+        <p role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+          {remoteError}
+        </p>
       )}
-      <SectionBlock title="Lançamentos"
-        subtitle="Lançamento ligado a compra ou a patrocínio não edita nem exclui aqui: compra muda pelo fluxo operacional e verba de patrocínio muda na Gestão, em Patrocínios.">
-      <SimpleCrud
-        collection="financial_transactions"
-        rows={data.financial_transactions as unknown as Rec[]}
-        searchKeys={['description', 'category']}
-        canManage={can(currentUser, 'finance.manage')}
-        newLabel="Novo lançamento"
-        emptyTitle="Nenhum lançamento"
-        columns={[
-          { key: 'description', label: 'Descrição', render: (r) => <span className="font-semibold">{String(r.description)}</span> },
-          { key: 'category', label: 'Categoria' },
-          { key: 'type', label: 'Tipo', render: (r) => <Pill tone={r.type === 'receita' ? 'green' : 'red'}>{String(r.type)}</Pill> },
-          { key: 'amount', label: 'Valor', render: (r) => fmtMoney(Number(r.amount ?? 0)) },
-          { key: 'status', label: 'Status' },
-          { key: 'subsystem_id', label: 'Subsistema', render: (r) => names.subsystem(r.subsystem_id as string) },
-          { key: 'due_at', label: 'Vencimento', render: (r) => dateCell(r.due_at) },
-          {
-            key: 'purchase_request_id', label: 'Vínculo',
-            render: (r) => (r.purchase_request_id
-              ? <Pill tone="yellow">compra ligada</Pill>
-              : r.sponsorship_contribution_id
-                ? <Pill tone="yellow">patrocínio da Gestão</Pill>
-                : 'avulso'),
-          },
-        ]}
-        rowLocked={(row) => (row.purchase_request_id
-          ? 'Ligado a compra: ajuste pelo fluxo operacional; estorno entra ao cancelar a compra.'
-          : row.sponsorship_contribution_id
-            ? 'Ligado a patrocínio: ajuste a contribuição em Patrocínios, na Gestão.'
-            : null)}
-        fields={[
-          { key: 'description', label: 'Descrição', required: true },
-          { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },
-          { key: 'type', label: 'Tipo', type: 'select', required: true, options: [{ value: 'receita', label: 'Receita' }, { value: 'despesa', label: 'Despesa' }] },
-          { key: 'amount', label: 'Valor (R$)', type: 'number', step: '0.01', required: true },
-          { key: 'status', label: 'Status', type: 'select', required: true, options: ['previsto', 'realizado', 'cancelado'].map((v) => ({ value: v, label: v })) },
-          { key: 'due_at', label: 'Vencimento', type: 'date' },
-          { key: 'subsystem_id', label: 'Subsistema', type: 'select', options: data.subsystems.map((s) => ({ value: s.id, label: s.name })) },
-        ]}
-        defaults={{ type: 'despesa', status: 'previsto' }}
-      />
-      </SectionBlock>
+      {!dashboard && !remoteError && (
+        <CompactEmpty title="Carregando o dashboard do Financeiro" />
+      )}
+      {dashboard && goal && (
+        <>
+          <IndicatorStrip label="Financeiro em números" items={[
+            {
+              label: 'Saldo atual em caixa', value: fmtMoney(dashboard.balance),
+              hint: 'Receitas realizadas menos despesas realizadas',
+              tone: dashboard.balance < 0 ? 'red' : 'green',
+            },
+            {
+              label: `Meta de captação de ${monthLabel}`,
+              value: goal.amount === null
+                ? 'Sem meta definida' : fmtMoney(goal.amount),
+              hint: goal.amount === null
+                ? `${fmtMoney(goal.captured)} captado no mês`
+                : `${fmtMoney(goal.captured)} captado · ${Math.round((goal.progress ?? 0) * 100)}% da meta`,
+              tone: goal.progress !== null && goal.progress >= 1
+                ? 'green' : 'yellow',
+            },
+            {
+              label: 'Despesas da semana',
+              value: fmtMoney(dashboard.week_expenses.total),
+              hint: `${fmtDate(dashboard.week_expenses.starts_at)} a ${fmtDate(dashboard.week_expenses.ends_at)}, realizadas`,
+              tone: dashboard.week_expenses.total ? 'red' : 'neutral',
+            },
+            {
+              label: 'Contas a pagar',
+              value: fmtMoney(dashboard.payables.total),
+              hint: dashboard.payables.count === 0
+                ? 'Nenhuma despesa prevista em aberto'
+                : `${dashboard.payables.count} em aberto · ${fmtMoney(dashboard.payables.next_30_total)} nos próximos 30 dias`,
+              tone: dashboard.payables.overdue_count ? 'red' : 'yellow',
+            },
+          ]} />
+          <div className="mb-4 grid gap-4 lg:grid-cols-2">
+            <SectionBlock title="Meta de captação do mês"
+              subtitle="Progresso pelas receitas realizadas do mês.">
+              {goal.amount === null ? (
+                <CompactEmpty title="Meta ainda não definida para este mês"
+                  hint={`${fmtMoney(goal.captured)} captado até agora.`} />
+              ) : (
+                <div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                    <span className="font-semibold">{fmtMoney(goal.captured)} captado</span>
+                    <span className="text-neutral-600 dark:text-neutral-400">
+                      meta de {fmtMoney(goal.amount)} · {Math.round((goal.progress ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-3 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
+                    role="progressbar" aria-label="Progresso da meta de captação"
+                    aria-valuemin={0} aria-valuemax={100}
+                    aria-valuenow={Math.round((goal.progress ?? 0) * 100)}>
+                    <div className="h-full rounded-full bg-calango"
+                      style={{ width: `${Math.round((goal.progress ?? 0) * 100)}%` }} />
+                  </div>
+                </div>
+              )}
+              {canManage && (
+                <div className="mt-4 flex flex-wrap items-end gap-2">
+                  <Field label="Nova meta do mês (R$)">
+                    <input className={inputCls} inputMode="decimal"
+                      value={goalInput}
+                      onChange={(event) => setGoalInput(event.target.value)}
+                      placeholder={goal.amount === null ? '0,00' : String(goal.amount)} />
+                  </Field>
+                  <button type="button" className={btnPrimary}
+                    disabled={savingGoal} onClick={() => void saveGoal()}>
+                    {savingGoal ? 'Gravando…' : 'Salvar meta'}
+                  </button>
+                </div>
+              )}
+              {fullAccess && data.finance_goal_history.length > 0 && (
+                <div className="mt-4">
+                  <p className="mb-1 text-xs font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+                    Histórico da meta
+                  </p>
+                  <ul className="space-y-1 text-sm text-neutral-700 dark:text-neutral-300">
+                    {[...data.finance_goal_history]
+                      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                      .slice(0, 6)
+                      .map((entry) => (
+                        <li key={entry.id}>
+                          {fmtDate(entry.month)}: {entry.previous_amount === null
+                            || entry.previous_amount === undefined
+                            ? 'definida em' : `${fmtMoney(entry.previous_amount)} para`}{' '}
+                          {fmtMoney(entry.amount)} · {fmtDateTime(entry.created_at)}
+                          {entry.changed_by
+                            ? ` · ${names.member(entry.changed_by)}` : ''}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+            </SectionBlock>
+            <SectionBlock title="Contas a pagar"
+              subtitle="Dívidas agregadas, sem credor nem lançamento individual.">
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="text-neutral-600 dark:text-neutral-400">Total em aberto</dt>
+                  <dd className="text-lg font-bold">{fmtMoney(dashboard.payables.total)}</dd>
+                  <dd className="text-xs text-neutral-600 dark:text-neutral-400">{dashboard.payables.count} contas</dd>
+                </div>
+                <div>
+                  <dt className="text-neutral-600 dark:text-neutral-400">Vencidas</dt>
+                  <dd className="text-lg font-bold">{fmtMoney(dashboard.payables.overdue_total)}</dd>
+                  <dd className="text-xs text-neutral-600 dark:text-neutral-400">{dashboard.payables.overdue_count} contas</dd>
+                </div>
+                <div>
+                  <dt className="text-neutral-600 dark:text-neutral-400">Próximos 30 dias</dt>
+                  <dd className="text-lg font-bold">{fmtMoney(dashboard.payables.next_30_total)}</dd>
+                  <dd className="text-xs text-neutral-600 dark:text-neutral-400">{dashboard.payables.next_30_count} contas</dd>
+                </div>
+                <div>
+                  <dt className="text-neutral-600 dark:text-neutral-400">Próximo vencimento</dt>
+                  <dd className="text-lg font-bold">
+                    {dashboard.payables.next_due_at
+                      ? fmtDate(dashboard.payables.next_due_at) : 'Sem vencimento futuro'}
+                  </dd>
+                  {dashboard.payables.next_due_at && (
+                    <dd className="text-xs text-neutral-600 dark:text-neutral-400">
+                      {fmtMoney(dashboard.payables.next_due_total)} no dia
+                    </dd>
+                  )}
+                </div>
+              </dl>
+            </SectionBlock>
+          </div>
+          <SectionBlock title={`Gastos por subsistema em ${year}`}
+            subtitle="Despesas realizadas acumuladas no ano, por subsistema."
+            action={(
+              <Field label="Ano">
+                <select className={inputCls} value={year}
+                  onChange={(event) => setYear(Number(event.target.value))}>
+                  {years.map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              </Field>
+            )}>
+            {dashboard.subsystem_spending.length === 0 ? (
+              <CompactEmpty title="Nenhuma despesa realizada neste ano" />
+            ) : (
+              <ul className="space-y-3">
+                {dashboard.subsystem_spending.map((row) => (
+                  <li key={row.subsystem_id ?? 'sem-subsistema'}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                      <span className="font-semibold">{row.subsystem_name}</span>
+                      <span>
+                        {fmtMoney(row.total)} · {Math.round(row.share * 100)}% do ano
+                      </span>
+                    </div>
+                    <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
+                      role="img"
+                      aria-label={`${row.subsystem_name}: ${fmtMoney(row.total)} acumulados em ${year}`}>
+                      <div className="h-full rounded-full bg-calango"
+                        style={{ width: `${Math.max(Math.round(row.share * 100), 2)}%` }} />
+                    </div>
+                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                      Acumulado até dezembro: {fmtMoney(row.cumulative_by_month[11])}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+              Total do ano: {fmtMoney(dashboard.subsystem_spending_total)}
+            </p>
+          </SectionBlock>
+        </>
+      )}
+      {!fullAccess && (
+        <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
+          Lançamentos individuais só para {FINANCE_FULL_ACCESS_LABEL}.
+          Esta visão mostra apenas números gerais.
+        </p>
+      )}
+      {fullAccess && (
+        <>
+          <IndicatorStrip label="Detalhe de quem tem acesso completo" items={[
+            { label: 'Receitas realizadas', value: fmtMoney(receitas), tone: 'green' },
+            { label: 'Despesas realizadas', value: fmtMoney(despesas), tone: despesas ? 'red' : 'neutral' },
+            {
+              label: 'Lançamentos previstos', value: previsto.length,
+              hint: `${fmtMoney(previsto.reduce((sum, t) => sum + (t.type === 'receita' ? t.amount : -t.amount), 0))} previsto, fora do saldo`,
+              tone: previsto.length ? 'yellow' : 'neutral',
+            },
+          ]} />
+          {canManage && (
+            <ScopeNotice
+              className="mb-4"
+              target={{ area: 'financeiro', action: 'editar' }}
+            />
+          )}
+          <SectionBlock title="Lançamentos"
+            subtitle="Lançamento ligado a compra ou a patrocínio não edita nem exclui aqui: compra muda pelo fluxo operacional e verba de patrocínio muda na Gestão, em Patrocínios.">
+            <SimpleCrud
+              collection="financial_transactions"
+              rows={data.financial_transactions as unknown as Rec[]}
+              searchKeys={['description', 'category']}
+              canManage={canManage}
+              newLabel="Novo lançamento"
+              emptyTitle="Nenhum lançamento"
+              columns={[
+                { key: 'description', label: 'Descrição', render: (r) => <span className="font-semibold">{String(r.description)}</span> },
+                { key: 'category', label: 'Categoria' },
+                { key: 'type', label: 'Tipo', render: (r) => <Pill tone={r.type === 'receita' ? 'green' : 'red'}>{String(r.type)}</Pill> },
+                { key: 'amount', label: 'Valor', render: (r) => fmtMoney(Number(r.amount ?? 0)) },
+                { key: 'status', label: 'Status' },
+                { key: 'subsystem_id', label: 'Subsistema', render: (r) => names.subsystem(r.subsystem_id as string) },
+                { key: 'due_at', label: 'Vencimento', render: (r) => dateCell(r.due_at) },
+                {
+                  key: 'purchase_request_id', label: 'Vínculo',
+                  render: (r) => (r.purchase_request_id
+                    ? <Pill tone="yellow">compra ligada</Pill>
+                    : r.sponsorship_contribution_id
+                      ? <Pill tone="yellow">patrocínio da Gestão</Pill>
+                      : 'avulso'),
+                },
+              ]}
+              rowLocked={(row) => (row.purchase_request_id
+                ? 'Ligado a compra: ajuste pelo fluxo operacional; estorno entra ao cancelar a compra.'
+                : row.sponsorship_contribution_id
+                  ? 'Ligado a patrocínio: ajuste a contribuição em Patrocínios, na Gestão.'
+                  : null)}
+              fields={[
+                { key: 'description', label: 'Descrição', required: true },
+                { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },
+                { key: 'type', label: 'Tipo', type: 'select', required: true, options: [{ value: 'receita', label: 'Receita' }, { value: 'despesa', label: 'Despesa' }] },
+                { key: 'amount', label: 'Valor (R$)', type: 'number', step: '0.01', required: true },
+                { key: 'status', label: 'Status', type: 'select', required: true, options: ['previsto', 'realizado', 'cancelado'].map((v) => ({ value: v, label: v })) },
+                { key: 'due_at', label: 'Vencimento', type: 'date' },
+                { key: 'subsystem_id', label: 'Subsistema', type: 'select', options: data.subsystems.map((s) => ({ value: s.id, label: s.name })) },
+              ]}
+              defaults={{ type: 'despesa', status: 'previsto' }}
+            />
+          </SectionBlock>
+        </>
+      )}
     </div>
   );
 }
-

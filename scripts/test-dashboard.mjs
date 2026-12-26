@@ -109,11 +109,11 @@ check('cargos acumulados: maior responsabilidade institucional vence', () => {
 
 // --- Disponibilidade: widget nunca concede acesso ---------------------------
 check('financeiro só com finance.view, em qualquer preset', () => {
-  for (const roles of [['membro'], ['trainee'], ['lider_subsistema'], ['gerente']]) {
+  for (const roles of [['membro'], ['trainee'], ['lider_subsistema'], ['gerente'], ['orientador']]) {
     const available = dash.availableWidgets(hasFor(...roles), dash.presetForRoles(roles));
     assert.ok(!available.includes('financeiro'), roles.join(','));
   }
-  for (const roles of [['capitania'], ['vice-capitania'], ['orientador']]) {
+  for (const roles of [['capitania'], ['vice-capitania']]) {
     const available = dash.availableWidgets(hasFor(...roles), dash.presetForRoles(roles));
     assert.ok(available.includes('financeiro'), roles.join(','));
   }
@@ -507,7 +507,7 @@ check('seed demo: capitania deriva marco, radar, financeiro e atividade reais do
   assert.match(milestone.title, /\[DEMO\]/);
   assert.ok(milestone.progress && milestone.progress.total >= 1);
   const finance = dash.financeSummary(input);
-  assert.equal(finance.saldoRealizado, 4360);
+  assert.equal(finance.saldoRealizado, 3940);
   const radarResult = dash.radar(input);
   const estoque = radarResult.sections.find((s) => s.id === 'estoque');
   assert.equal(estoque.items.length, 2);

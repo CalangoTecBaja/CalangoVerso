@@ -339,49 +339,51 @@ check('capitania com selo vê 13 hubs e 34 abas', () => {
   assert.equal(resolveHubTab('administracao', 'status', vice).state, 'restricted');
 });
 
-check('membro: Financeiro abre em Compras, sem ganhar Financeiro/Patrocínios', () => {
+check('membro: dashboard do Financeiro e Compras, sem verba de Patrocínios', () => {
   assert.deepEqual(permittedTabs(findHub('financeiro'), membro).map((t) => t.slug),
-    ['compras']);
-  assert.equal(hubEntryHref(findHub('financeiro'), membro), '/financeiro?aba=compras');
-  assert.equal(resolveHubTab('financeiro', null, membro).active.slug, 'compras');
-  assert.equal(resolveHubTab('financeiro', 'financeiro', membro).state, 'restricted');
+    ['financeiro', 'compras']);
+  assert.equal(hubEntryHref(findHub('financeiro'), membro), '/financeiro?aba=financeiro');
+  assert.equal(resolveHubTab('financeiro', null, membro).active.slug, 'financeiro');
+  assert.equal(resolveHubTab('financeiro', 'financeiro', membro).state, 'ok');
+  assert.equal(membro('finance.view'), false);
   assert.equal(resolveHubTab('financeiro', 'patrocinios', membro).state, 'restricted');
   assert.equal(resolveHubTab('financeiro', 'compras', membro).state, 'ok');
 });
 
-check('líder: Compras no Financeiro, verba restrita, Gestão aberta', () => {
+check('líder: dashboard e Compras no Financeiro, verba restrita, Gestão aberta', () => {
   assert.deepEqual(permittedTabs(findHub('financeiro'), lider).map((t) => t.slug),
-    ['compras']);
+    ['financeiro', 'compras']);
   assert.equal(resolveHubTab('financeiro', 'patrocinios', lider).state, 'restricted');
   assert.equal(resolveHubTab('patrocinios', null, lider).state, 'ok');
   assert.equal(resolveHubTab('patrocinios', null, trainee).state, 'ok');
-  assert.equal(hubEntryHref(findHub('financeiro'), lider), '/financeiro?aba=compras');
-  const r = resolveHubTab('financeiro', 'financeiro', lider);
-  assert.equal(r.state, 'restricted');
-  assert.equal(r.requested.slug, 'financeiro');
-  assert.equal(resolveHubTab('financeiro', null, lider).active.slug, 'compras');
+  assert.equal(hubEntryHref(findHub('financeiro'), lider), '/financeiro?aba=financeiro');
+  assert.equal(resolveHubTab('financeiro', 'financeiro', lider).state, 'ok');
+  assert.equal(resolveHubTab('financeiro', null, lider).active.slug, 'financeiro');
 });
 
-check('orientador vê as 3 abas do Financeiro e abre na padrão', () => {
+check('orientador vê dashboard e Compras, sem lançamento nem verba', () => {
+  assert.equal(orientador('finance.view'), false);
   assert.deepEqual(permittedTabs(findHub('financeiro'), orientador).map((t) => t.slug),
-    ['financeiro', 'compras', 'patrocinios']);
+    ['financeiro', 'compras']);
+  assert.equal(resolveHubTab('financeiro', 'patrocinios', orientador).state, 'restricted');
   assert.equal(hubEntryHref(findHub('financeiro'), orientador),
     '/financeiro?aba=financeiro');
 });
 
-check('trainee: sem Financeiro e sem Compras (matriz não dá purchases.*)', () => {
+check('trainee: só dashboard agregado do Financeiro, sem Compras', () => {
   assert.equal(trainee('finance.view'), false);
   assert.equal(trainee('purchases.view'), false);
   assert.equal(trainee('purchases.request'), false);
   assert.equal(trainee('purchases.approve'), false);
-  assert.equal(hubEntryHref(findHub('financeiro'), trainee), null);
-  assert.ok(!visibleHubs(trainee).some((h) => h.slug === 'financeiro'));
-  assert.equal(resolveHubTab('financeiro', 'compras', trainee).state, 'hidden');
-  assert.equal(resolveHubTab('financeiro', 'financeiro', trainee).state, 'hidden');
+  assert.deepEqual(permittedTabs(findHub('financeiro'), trainee).map((t) => t.slug),
+    ['financeiro']);
+  assert.equal(hubEntryHref(findHub('financeiro'), trainee), '/financeiro?aba=financeiro');
+  assert.equal(resolveHubTab('financeiro', 'compras', trainee).state, 'restricted');
+  assert.equal(resolveHubTab('financeiro', 'financeiro', trainee).state, 'ok');
 });
 
 check('quem só tem finance.view não ganha Compras (e vice-versa)', () => {
-  const soFinanceiro = hasOnly('finance.view');
+  const soFinanceiro = hasOnly('finance.view', 'dashboard.view');
   assert.deepEqual(permittedTabs(findHub('financeiro'), soFinanceiro).map((t) => t.slug),
     ['financeiro', 'patrocinios']);
   assert.equal(resolveHubTab('financeiro', 'compras', soFinanceiro).state, 'restricted');
@@ -392,7 +394,7 @@ check('quem só tem finance.view não ganha Compras (e vice-versa)', () => {
   assert.equal(resolveHubTab('financeiro', 'financeiro', soCompras).state, 'restricted');
 });
 
-check('membro sem Pilotos; função Piloto com a própria ficha e sem Financeiro', () => {
+check('membro sem Pilotos; função Piloto com a própria ficha e só dashboard financeiro', () => {
   assert.deepEqual(permittedTabs(findHub('equipe'), membro).map((t) => t.slug), ['membros']);
   assert.equal(resolveHubTab('equipe', 'pilotos', membro).state, 'restricted');
   assert.ok(permittedTabs(findHub('equipe'), piloto).some((t) => t.slug === 'pilotos'));
@@ -400,7 +402,8 @@ check('membro sem Pilotos; função Piloto com a própria ficha e sem Financeiro
   assert.equal(resolveHubTab('equipe', 'processos-seletivos', lider).state, 'ok');
   assert.equal(piloto('drivers.own'), true);
   assert.equal(piloto('drivers.view'), false);
-  assert.equal(resolveHubTab('financeiro', 'financeiro', piloto).state, 'restricted');
+  assert.equal(resolveHubTab('financeiro', 'financeiro', piloto).state, 'ok');
+  assert.equal(piloto('finance.view'), false);
 });
 
 check('Oficina e estoque: permissões por aba preservadas', () => {
@@ -474,7 +477,8 @@ check('breadcrumb hub › aba nos lugares novos; restrita fora da trilha', () =>
   const com = findHubTab('/financeiro', 'compras', membro);
   assert.equal(com.hub.label, 'Financeiro');
   assert.equal(com.tab.label, 'Compras');
-  assert.equal(findHubTab('/financeiro', 'financeiro', membro).tab, null);
+  assert.equal(findHubTab('/financeiro', 'financeiro', membro).tab.slug, 'financeiro');
+  assert.equal(findHubTab('/financeiro', 'patrocinios', membro).tab, null);
   assert.equal(findHubTab('/equipe', 'pilotos', membro).tab, null);
   assert.equal(findHubTab('/projetos', null, admin).tab, null);
   assert.equal(findHubTab('/subsistemas/abc', null, admin).hub.slug, 'subsistemas');
@@ -485,7 +489,7 @@ check('breadcrumb hub › aba nos lugares novos; restrita fora da trilha', () =>
 check('busca só oferece abas permitidas, com URL da aba exata', () => {
   const membroTabs = searchableTabs(membro);
   const labels = membroTabs.map(({ tab }) => tab.label);
-  assert.ok(!labels.includes('Financeiro'));
+  assert.ok(labels.includes('Financeiro'));
   assert.ok(!labels.includes('Pilotos'));
   assert.ok(labels.includes('Patrocínios'));
   assert.equal(membroTabs.find(({ hub }) => hub.slug === 'patrocinios').href,
@@ -500,7 +504,7 @@ check('busca só oferece abas permitidas, com URL da aba exata', () => {
   const traineeLabels = searchableTabs(trainee).map(({ tab }) => tab.label);
   assert.ok(!traineeLabels.includes('Compras'));
   assert.ok(!traineeLabels.includes('Estoque'));
-  assert.ok(!traineeLabels.includes('Financeiro'));
+  assert.ok(traineeLabels.includes('Financeiro'));
   assert.ok(traineeLabels.includes('Calendário'));
   const cad = searchableTabs(admin).find(({ tab }) => tab.slug === 'modelo-cad');
   assert.equal(cad.href, '/engenharia?aba=modelo-cad');

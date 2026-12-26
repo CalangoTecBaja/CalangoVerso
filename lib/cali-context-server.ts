@@ -27,6 +27,7 @@ import {
   type CaliActor, type CaliContextRef, type CaliLimitsStatus,
   type ToolResult,
 } from './cali';
+import { normalizeFinanceDashboard } from './financeiro';
 import {
   buildCaliSystemPrompt, dataBlock, type CaliChatRequest,
   type CaliLocalChatResponse,
@@ -499,7 +500,8 @@ function emptyHubData(): HubData {
     'seasons', 'members', 'prototypes', 'subsystems', 'projects', 'tasks',
     'task_comments', 'task_checklist_items', 'task_links', 'task_history',
     'announcements', 'events', 'inventory_items', 'inventory_transactions',
-    'tools', 'purchase_requests', 'financial_transactions', 'sponsors',
+    'tools', 'purchase_requests', 'financial_transactions', 'finance_goals',
+    'finance_goal_history', 'sponsors',
     'sponsor_contacts', 'sponsorship_contributions',
     'sponsorship_financial_amounts', 'sponsor_status_history',
     'competitions', 'competition_entries', 'competition_results',
@@ -551,6 +553,23 @@ export async function loadCaliToolDataWithMeta(
   }));
   data.announcements = data.announcements.filter(
     (a) => a.category !== ANNOUNCEMENT_DRAFT_CATEGORY);
+  // Financeiro (0047): agregado da RPC para quem não vê lançamento.
+  // A RLS já não entrega linha individual sem finance.view; aqui a
+  // coleção ainda é zerada quando o agregado declara acesso parcial,
+  // para nenhuma ferramenta ou contexto tocar lançamento por engano.
+  const year = new Date().getFullYear();
+  const { data: dashboardRow, error: dashboardError } = await supabase
+    .rpc('finance_dashboard', { p_year: year });
+  if (!dashboardError) {
+    data.finance_dashboard = normalizeFinanceDashboard(dashboardRow, year);
+    if (data.finance_dashboard && !data.finance_dashboard.full_access) {
+      data.financial_transactions = [];
+      data.finance_goals = [];
+      data.finance_goal_history = [];
+    }
+  } else {
+    console.warn(`[cali] finance_dashboard: ${dashboardError.message}`);
+  }
   data.tasks = data.tasks.map((t) => ({
     ...t,
     is_milestone: Boolean(t.is_milestone),

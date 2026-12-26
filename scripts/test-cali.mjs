@@ -17,7 +17,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'cali-test-'));
 async function loadTs(relPath, outName) {
   let source = readFileSync(join(root, relPath), 'utf8');
   for (const mod of ['format', 'graph', 'members', 'permissions', 'hierarquia', 'projects',
-    'schedule', 'types', 'birthdays', 'provas-competicao', 'patrocinios', 'ric', 'demo-data', 'cali', 'cali-contract']) {
+    'schedule', 'types', 'birthdays', 'provas-competicao', 'patrocinios', 'financeiro', 'ric', 'demo-data', 'cali', 'cali-contract']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
   }
   source = source.replaceAll("from 'zod'",
@@ -41,6 +41,7 @@ await loadTs('lib/members.ts', 'members.mjs');
 await loadTs('lib/graph.ts', 'graph.mjs');
 await loadTs('lib/provas-competicao.ts', 'provas-competicao.mjs');
 await loadTs('lib/patrocinios.ts', 'patrocinios.mjs');
+await loadTs('lib/financeiro.ts', 'financeiro.mjs');
 const cali = await loadTs('lib/cali.ts', 'cali.mjs');
 const demo = await loadTs('lib/demo-data.ts', 'demo-data.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
@@ -100,29 +101,34 @@ check('classificação automática por regra local declarada', () => {
 });
 
 // --- Permissão por ferramenta: financeiro/pilotos não vazam -----------------
-check('financeiro negado para membro, sem revelar valor', () => {
+check('financeiro para membro é só agregado, sem lançamento', () => {
   const a = cali.answerLocal(data, membro, 'Como está o financeiro realizado?', 'financeiro', geral);
-  assert.ok(a.deniedTools.includes('financeiro'));
-  assert.doesNotMatch(a.markdown, /5\.000|R\$/);
-  assert.match(a.markdown, /especialidade não amplia/i);
+  assert.ok(a.toolsUsed.includes('financeiro'));
+  assert.match(a.markdown, /Saldo atual em caixa/);
+  assert.doesNotMatch(a.markdown, /Patrocínio de Empresa|Material de soldagem|Pastilhas de freio/);
+  assert.match(a.markdown, /Lançamentos individuais são restritos/);
 });
 check('financeiro liberado para quem tem finance.view (capitania)', () => {
   const a = cali.answerLocal(data, capitania, 'Como está o financeiro realizado?', 'financeiro', geral);
   assert.ok(a.toolsUsed.includes('financeiro'));
-  assert.match(a.markdown, /Saldo realizado/);
+  assert.match(a.markdown, /Saldo atual em caixa/);
 });
-check('gerente sem financeiro global na CalangoGPT (H1)', () => {
+check('gerente sem lançamento financeiro na CalangoGPT, só agregado', () => {
   const a = cali.answerLocal(data, gerente, 'Como está o financeiro realizado?', 'financeiro', geral);
-  assert.ok(a.deniedTools.includes('financeiro'));
+  assert.ok(a.toolsUsed.includes('financeiro'));
+  assert.doesNotMatch(a.markdown, /Patrocínio de Empresa|Material de soldagem/);
 });
 check('pilotos não têm ferramenta e nada vaza', () => {
   assert.ok(!cali.READ_TOOLS.some((t) => /piloto|driver/.test(t.name)));
   const a = cali.answerLocal(data, capitania, 'Qual a habilitação dos pilotos?', 'geral', geral);
   assert.doesNotMatch(a.markdown, /license|habilitação B|aptidão/i);
 });
-check('trainee não lê compras alheias nem financeiro pela CalangoGPT', () => {
+check('trainee não lê compras alheias nem lançamento financeiro', () => {
   const results = cali.runReadTools(data, trainee, ['financeiro', 'compras'], 'compras e financeiro', geral);
-  assert.ok(results.find((r) => r.tool === 'financeiro').denied);
+  const financeiro = results.find((r) => r.tool === 'financeiro');
+  assert.ok(!financeiro.denied);
+  assert.doesNotMatch(financeiro.markdown, /Patrocínio de Empresa|Material de soldagem/);
+  assert.deepEqual(financeiro.citations, []);
   const compras = results.find((r) => r.tool === 'compras');
   assert.doesNotMatch(compras.markdown, /Tubos de aço/);
 });
@@ -302,10 +308,10 @@ check('custo: local zero, provedor sem preço é nulo (nunca inventado)', () => 
     inputPricePerMillion: 2, outputPricePerMillion: 4,
   }) - 2) < 1e-9);
 });
-check('sugestões respeitam permissão (8, sem financeiro p/ membro)', () => {
+check('sugestões respeitam permissão (8, financeiro agregado p/ membro)', () => {
   const s = cali.suggestionsFor(membro);
   assert.equal(s.length, 8);
-  assert.ok(!s.some((x) => /financeiro/i.test(x)));
+  assert.ok(s.some((x) => /financeiro/i.test(x)));
   assert.ok(cali.suggestionsFor(gerente).some((x) => /compras|financeiro/i.test(x)));
 });
 check('rascunho indica faltas e nunca se diz oficial', () => {
@@ -520,11 +526,11 @@ check('rascunho do trainee declara seções sem permissão, sem dado', () => {
   const draft = cali.generateDraft('relatorio_semanal', data, trainee);
   assert.match(draft.content, /## Estoque\nNão incluído: sem inventory\.view/);
   assert.match(draft.content, /## Documentos\nNão incluído: sem engineering\.view/);
-  assert.match(draft.content, /## Financeiro\nNão incluído: sem finance\.view/);
+  assert.match(draft.content, /## Financeiro\n- Saldo em caixa/);
+  assert.doesNotMatch(draft.content, /Patrocínio de Empresa|Material de soldagem/);
   assert.match(draft.content, /## Pilotos\nNão incluído/);
   assert.doesNotMatch(draft.content, /Parafuso|Rolamento|Pastilha/);
   assert.doesNotMatch(draft.content, /Relatório de projeto do chassi/);
-  assert.doesNotMatch(draft.content, /R\$/);
 });
 check('briefing subsistema/projeto com escopo real e sem seleção declara', () => {
   const sub = data.subsystems.find((x) => x.slug === 'freios')

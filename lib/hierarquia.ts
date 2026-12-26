@@ -95,6 +95,8 @@ export interface MemberLike {
   primary_subsystem_id?: string | null;
   nucleo_ids?: readonly string[] | null;
   primary_nucleo_id?: string | null;
+  /** Lidera o núcleo Financeiro, Compras e Logística (0047). */
+  finance_leader?: boolean;
 }
 
 export function normalizedRoles(
@@ -284,6 +286,9 @@ export function effectivePermissions(
     roles: baseRoles,
     status: 'ativo',
     is_system_admin: selo,
+    // Lançamento financeiro completo (0047) também deriva da
+    // liderança do núcleo Financeiro, não só do cargo.
+    finance_leader: Boolean(member.finance_leader),
   } as Member)) {
     set.add(permission);
   }

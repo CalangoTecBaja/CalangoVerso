@@ -26,7 +26,16 @@ import type { Member, Permission, RoleSlug } from './types';
 // members.manage (ficha institucional, arquivamento, tratativa LGPD)
 // ficam só com Capitania e Vice-capitania. Gerente perdeu os dois e o
 // financeiro global (finance.view/manage); mantém purchases.approve do
-// fluxo operacional. A cerca de escrita por subsistema/núcleo é a onda
+// fluxo operacional.
+//
+// FINANCEIRO (0047): finance.view/manage são os lançamentos
+// individuais, exclusivos de Capitania, Vice-capitania e liderança do
+// núcleo Financeiro, Compras e Logística. A matriz por cargo só dá os
+// dois ao comando; a liderança do núcleo entra por derivação em
+// memberPermissions (Member.finance_leader, resolvido pelo store) e
+// em has_permission no banco. Gerente de Gestão, Orientador, membro
+// do núcleo sem liderança e selo técnico não ganham lançamento: para
+// eles o Financeiro é dashboard agregado, sem linha individual. A cerca de escrita por subsistema/núcleo é a onda
 // H3: até lá, permissão de escrita de Gerente/Líder vale sem cerca,
 // como hoje — o que muda agora é QUEM tem a permissão.
 //
@@ -160,12 +169,13 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, Permission[]> = {
     'ai.execute_actions',
   ],
   // Consulta e orientação: saúde/emergência e lista de pilotos em
-  // consulta, publica comunicado/calendário, relatórios e financeiro em
-  // leitura, sem escrita operacional (sem tasks/inventory/purchases
+  // consulta, publica comunicado/calendário e relatórios, sem
+  // lançamento financeiro individual (0047: só o dashboard agregado)
+  // e sem escrita operacional (sem tasks/inventory/purchases
   // request/knowledge manage/ai execute).
   orientador: [
     ...BASE_VIEW, 'announcements.manage', 'calendar.manage', 'reports.view',
-    'finance.view', 'sponsors.view', 'purchases.view', 'recruitment.view',
+    'sponsors.view', 'purchases.view', 'recruitment.view',
     'drivers.view',
     // Consulta designada de saúde/emergência (sem edição de terceiros).
     'members.view_health_data', 'members.view_emergency_contacts',
@@ -203,6 +213,14 @@ export function memberPermissions(member: Member | null): Set<Permission> {
   const role = singleRoleSlug(member.roles);
   if (role) {
     for (const p of ROLE_PERMISSIONS[role] ?? []) set.add(p);
+  }
+  // Financeiro completo (0047): liderança do núcleo Financeiro,
+  // Compras e Logística soma finance.view/manage ao cargo que tiver,
+  // exceto trainee. Capitania e Vice já têm os dois pela matriz.
+  // Gerente de Gestão sem essa liderança não entra.
+  if (member.finance_leader && role !== 'trainee') {
+    set.add('finance.view');
+    set.add('finance.manage');
   }
   // Selo técnico: única fonte de admin.access, espelho do has_permission
   // do banco. Trainee nunca sustenta o selo (ele cai na concessão do

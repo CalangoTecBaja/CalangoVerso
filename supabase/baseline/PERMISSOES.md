@@ -10,7 +10,7 @@ Total: **63 permissões × 7 cargos**
 
 | Permissão | Cargos | Quem tem | Usos no app | Usos no SQL |
 |---|---|---|---|---|
-| dashboard.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 24 | 22 |
+| dashboard.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 28 | 22 |
 | announcements.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 13 | 22 |
 | announcements.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 14 |
 | calendar.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 16 | 21 |
@@ -37,8 +37,8 @@ Total: **63 permissões × 7 cargos**
 | purchases.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 14 | 18 |
 | purchases.request | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 14 | 18 |
 | purchases.approve | 3/7 | capitania, vice-capitania, gerente | 20 | 23 |
-| finance.view | 3/7 | capitania, vice-capitania, orientador | 17 | 17 |
-| finance.manage | 2/7 | capitania, vice-capitania | 3 | 12 |
+| finance.view | 2/7 | capitania, vice-capitania | 16 | 27 |
+| finance.manage | 2/7 | capitania, vice-capitania | 2 | 17 |
 | sponsors.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 0 | 14 |
 | sponsors.manage | 3/7 | capitania, vice-capitania, gerente | 3 | 19 |
 | members.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 1 | 87 |
@@ -62,8 +62,8 @@ Total: **63 permissões × 7 cargos**
 | knowledge.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 12 | 22 |
 | knowledge.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 6 | 23 |
 | reports.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 3 | 13 |
-| settings.manage | 0/7 | — (selo técnico) | 0 | 11 |
-| admin.access | 0/7 | — (selo técnico) | 9 | 36 |
+| settings.manage | 0/7 | — (selo técnico) | 0 | 14 |
+| admin.access | 0/7 | — (selo técnico) | 9 | 39 |
 | ai.use | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 17 | 50 |
 | ai.use_internal_tools | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 6 | 9 |
 | ai.use_external_search | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 5 | 6 |

@@ -1261,7 +1261,7 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'oficina-estoque/ferramentas': [tipTools, tipLowStock],
   'oficina-estoque/estoque': [tipLowStock, tipMyWithdrawals, tipPurchasesAwaiting],
   'financeiro/financeiro': [
-    tipFinanceOverdue, tipPurchasesAwaiting, tipMyPurchases,
+    tipFinanceOverdue, tipPurchasesAwaiting, tipMyPurchases, tipMyOverdue,
   ],
   'financeiro/compras': [
     tipPurchasesAwaiting, tipMyPurchases, tipLowStock,

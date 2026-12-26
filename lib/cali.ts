@@ -25,6 +25,7 @@
 //    idempotência → auditoria → resultado real. Nunca cargo, privilégio,
 //    credencial, segurança ou pagamento.
 
+import { computeFinanceDashboard } from './financeiro';
 import { fmtDate, fmtDateTime, fmtMoney } from './format';
 import {
   blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents,
@@ -187,7 +188,7 @@ export const SPECIALTIES: SpecialtyDef[] = [
   { slug: 'geral', label: 'CalangoGPT Geral', icon: 'Bot', description: 'Visão da equipe inteira: prazos, tarefas, comunicados e próximos passos.', instructions: 'Responda com o panorama da equipe e indique o registro de origem de cada fato.', tools: ['tarefas', 'calendario', 'comunicados', 'membros'], sources: ['Registros internos'] },
   { slug: 'engenharia', label: 'CalangoGPT Engenharia', icon: 'FileCog', description: 'Documentação, testes, mapa de dependências e base técnica.', instructions: 'Priorize documentos, versões, validações e dependências; cite documento e versão.', tools: ['documentos', 'mapa', 'conhecimento', 'estoque'], sources: ['Documentação', 'Mapa de Dependências', 'Base de conhecimento'] },
   { slug: 'gestao', label: 'CalangoGPT Gestão', icon: 'KanbanSquare', description: 'Projetos, atividades, bloqueios, progresso e responsáveis.', instructions: 'Foque em progresso derivado, bloqueios, atrasos e responsáveis; nunca invente percentual.', tools: ['projetos', 'tarefas', 'mapa', 'compras', 'patrocinios'], sources: ['Projetos e atividades', 'Patrocínios'] },
-  { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Receitas, despesas, compras e aprovações, só para quem já tem acesso ao Financeiro.', instructions: 'Só responda com registros que a pessoa já pode abrir; sem finance.view, negue sem revelar valores.', tools: ['financeiro', 'compras', 'patrocinios'], sources: ['Financeiro (restrito)', 'Compras', 'Patrocínios'] },
+  { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Saldo, meta do mês, contas a pagar e gastos por subsistema. Lançamento individual só com acesso completo.', instructions: 'Sem finance.view, responda só com agregados do dashboard, sem descrição, categoria ou credor de lançamento. Com finance.view, pode detalhar.', tools: ['financeiro', 'compras', 'patrocinios'], sources: ['Financeiro (agregado ou completo)', 'Compras', 'Patrocínios'] },
   { slug: 'competicao', label: 'CalangoGPT Competição', icon: 'Trophy', description: 'Etapas Baja SAE, prazos, checklists e preparação.', instructions: 'Foque em datas cadastradas, prazos e pendências; data não cadastrada é declarada como falta.', tools: ['competicoes', 'calendario', 'tarefas'], sources: ['Competições', 'Calendário'] },
   { slug: 'academy', label: 'CalangoGPT Academy', icon: 'BookOpen', description: 'Aprendizado: base de conhecimento, guias e procedimentos.', instructions: 'Ensine a partir da base indexada e cite o artigo; conhecimento geral é rotulado como tal.', tools: ['conhecimento', 'documentos'], sources: ['Base de conhecimento'] },
   { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, quem trava quem e a sequência que não pode atrasar.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque'], sources: ['Indicadores derivados'] },
@@ -443,7 +444,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'projetos', label: 'Projetos e progresso', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'dados', 'geral'], description: 'Projetos com progresso derivado das tarefas.' },
   { name: 'tarefas', label: 'Atividades', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'geral', 'competicao'], description: 'Atividades, minhas, atrasadas, bloqueadas e prazos.' },
   { name: 'estoque', label: 'Estoque e disponibilidade', kind: 'leitura', permission: 'inventory.view', specialties: ['engenharia', 'dados', 'geral'], description: 'Itens, saldo, mínimo, localização física e itens baixos.' },
-  { name: 'financeiro', label: 'Financeiro autorizado', kind: 'leitura', permission: 'finance.view', specialties: ['financeiro'], description: 'Receitas/despesas previstas e realizadas. Restrito: sem finance.view, nada é lido.' },
+  { name: 'financeiro', label: 'Financeiro', kind: 'leitura', permission: 'dashboard.view', specialties: ['financeiro'], description: 'Agregados para a equipe. Lançamento individual só com finance.view, de Capitania, Vice-capitania ou liderança do núcleo Financeiro.' },
   { name: 'patrocinios', label: 'Patrocínios da Gestão', kind: 'leitura', permission: 'dashboard.view', specialties: ['gestao', 'financeiro'], description: 'Empresas, status, tipos de apoio e contrapartidas. Contato nunca; valor só com finance.view.' },
   { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento.' },
   { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status.' },
@@ -688,7 +689,58 @@ function toolEstoque(data: HubData, q: string): ToolResult {
   };
 }
 
-function toolFinanceiro(data: HubData): ToolResult {
+function toolFinanceiro(data: HubData, actor: CaliActor): ToolResult {
+  const full = actor.has('finance.view');
+  const dashboard = data.finance_dashboard ?? computeFinanceDashboard({
+    transactions: data.financial_transactions,
+    subsystems: data.subsystems,
+    goals: data.finance_goals ?? [],
+    fullAccess: full,
+  });
+  const goalLine = dashboard.goal.amount === null
+    ? `Meta do mês sem definição; captado ${fmtMoney(dashboard.goal.captured)}.`
+    : `Meta do mês: ${fmtMoney(dashboard.goal.captured)} de `
+      + `${fmtMoney(dashboard.goal.amount)} `
+      + `(${Math.round((dashboard.goal.progress ?? 0) * 100)}%).`;
+  const spending = dashboard.subsystem_spending.slice(0, 7)
+    .map((row) => `- ${row.subsystem_name}: ${fmtMoney(row.total)} `
+      + `acumulado em ${dashboard.year}`)
+    .join('\n');
+  const aggregate = '### Financeiro\n\n'
+    + `Saldo atual em caixa: **${fmtMoney(dashboard.balance)}**. `
+    + `${goalLine} Despesas da semana: `
+    + `**${fmtMoney(dashboard.week_expenses.total)}**. Contas a pagar: `
+    + `**${fmtMoney(dashboard.payables.total)}** `
+    + `(${dashboard.payables.count} em aberto, `
+    + `${fmtMoney(dashboard.payables.overdue_total)} vencidas).`
+    + (spending ? `\n\nGastos por subsistema:\n${spending}` : '');
+  if (!full) {
+    // Sem acesso completo: só agregado, sem linha, descrição,
+    // categoria, credor ou citação de lançamento individual.
+    return {
+      tool: 'financeiro',
+      markdown: aggregate
+        + '\n\nLançamentos individuais são restritos a Capitania, '
+        + 'Vice-capitania e liderança do núcleo Financeiro.',
+      cards: [{
+        kind: 'financeiro', title: 'Resumo financeiro',
+        href: '/financeiro?aba=financeiro',
+        indicators: [
+          { label: 'Saldo atual em caixa', value: fmtMoney(dashboard.balance) },
+          {
+            label: 'Meta do mês',
+            value: dashboard.goal.amount === null
+              ? 'Sem meta definida' : fmtMoney(dashboard.goal.amount),
+          },
+          { label: 'Captado no mês', value: fmtMoney(dashboard.goal.captured) },
+          { label: 'Despesas da semana', value: fmtMoney(dashboard.week_expenses.total) },
+          { label: 'Contas a pagar', value: fmtMoney(dashboard.payables.total) },
+        ],
+        lines: [],
+      }],
+      citations: [],
+    };
+  }
   const tx = data.financial_transactions;
   const sum = (type: string, status: string) => tx
     .filter((t) => t.type === type && t.status === status)
@@ -701,9 +753,7 @@ function toolFinanceiro(data: HubData): ToolResult {
     b.created_at.localeCompare(a.created_at)).slice(0, 8);
   return {
     tool: 'financeiro',
-    markdown: '### Financeiro\n\n'
-      + `Saldo realizado: **${fmtMoney(recReal - despReal)}**.`
-      + capNote(tx.length, 'lançamentos financeiros'),
+    markdown: aggregate + capNote(tx.length, 'lançamentos financeiros'),
     cards: [{
       kind: 'financeiro', title: 'Resumo financeiro', href: '/financeiro?aba=financeiro',
       indicators: [
@@ -1258,7 +1308,7 @@ const RUNNERS: Record<string, (
   tarefas: (d, a, q, r) => toolTarefas(d, a, q, r),
   projetos: (d, _a, _q, r) => toolProjetos(d, r),
   estoque: (d, _a, q) => toolEstoque(d, q),
-  financeiro: (d) => toolFinanceiro(d),
+  financeiro: (d, a) => toolFinanceiro(d, a),
   patrocinios: (d, a) => toolPatrocinios(d, a),
   compras: (d, a, q) => toolCompras(d, a, q),
   documentos: (d, _a, q) => toolDocumentos(d, q),
@@ -2301,15 +2351,26 @@ function draftSections(
         : '')
       + capNote(data.purchase_requests.length, 'solicitações de compra');
   })());
-  sections.push(gatedSection(actor, missing, 'Financeiro', 'finance.view', () => {
-    const tx = data.financial_transactions.filter((x) => inScope(scope, x));
-    const sum = (type: string) => tx
-      .filter((t) => t.type === type && t.status === 'realizado')
-      .reduce((acc, t) => acc + t.amount, 0);
-    return `- Realizado: receitas ${fmtMoney(sum('receita'))} `
-      + `e despesas ${fmtMoney(sum('despesa'))} `
-      + `(saldo ${fmtMoney(sum('receita') - sum('despesa'))})`
-      + capNote(data.financial_transactions.length, 'lançamentos financeiros');
+  sections.push(gatedSection(actor, missing, 'Financeiro', 'dashboard.view', () => {
+    const dashboard = data.finance_dashboard ?? computeFinanceDashboard({
+      transactions: data.financial_transactions,
+      subsystems: data.subsystems,
+      goals: data.finance_goals ?? [],
+      fullAccess: actor.has('finance.view'),
+    });
+    const spending = dashboard.subsystem_spending.slice(0, 7)
+      .map((row) => `${row.subsystem_name} ${fmtMoney(row.total)}`)
+      .join('; ');
+    return `- Saldo em caixa ${fmtMoney(dashboard.balance)}; `
+      + `meta do mês ${dashboard.goal.amount === null
+        ? 'sem definição' : fmtMoney(dashboard.goal.amount)} `
+      + `(captado ${fmtMoney(dashboard.goal.captured)}); `
+      + `despesas da semana ${fmtMoney(dashboard.week_expenses.total)}; `
+      + `contas a pagar ${fmtMoney(dashboard.payables.total)}`
+      + (spending ? `\n- Gastos por subsistema em ${dashboard.year}: ${spending}` : '')
+      + (actor.has('finance.view')
+        ? capNote(data.financial_transactions.length, 'lançamentos financeiros')
+        : '\n- Lançamentos individuais restritos: só agregados acima.');
   }));
   sections.push(gatedSection(
     actor, missing, 'Membros', 'members.view_directory', () => {
@@ -3153,7 +3214,7 @@ const SUGGESTION_CATALOG: SuggestionDef[] = [
     modules: { estoque: { specialty: 'engenharia', order: 0 }, financeiro: { specialty: 'engenharia', order: 2 } } },
   { question: 'Compras aguardam aprovação?', permission: 'purchases.view', generic: 3,
     modules: { estoque: { specialty: 'financeiro', order: 2 }, financeiro: { specialty: 'financeiro', order: 1 } } },
-  { question: 'Financeiro realizado × previsto?', permission: 'finance.view', generic: 4,
+  { question: 'Como está o financeiro da equipe?', permission: 'dashboard.view', generic: 4,
     modules: { financeiro: { specialty: 'financeiro', order: 0 } } },
   { question: 'Progresso dos projetos?', permission: 'projects.view', generic: 5,
     modules: { projetos: { specialty: 'gestao', order: 0 } } },

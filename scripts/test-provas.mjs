@@ -180,7 +180,7 @@ check('migration 0044: aditiva, migra equivalente, baseline anexada', () => {
   assert.ok(baseline.includes('0044_provas_catalogo.sql'));
   assert.ok(baseline.includes('competition_results_entry_event_key_unique'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0045'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0046'/);
 });
 
 check('interface: sete prontas, geral destacada, legado por prova', () => {

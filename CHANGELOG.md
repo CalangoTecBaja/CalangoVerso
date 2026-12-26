@@ -4,6 +4,27 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Financeiro restrito e dashboard da equipe)
+
+- Lançamentos individuais exclusivos de Capitania, Vice-capitania
+  e liderança do núcleo Financeiro, Compras e Logística. Gerente
+  de Gestão não entra pelo cargo, Orientador perde o acesso que
+  tinha, membro do núcleo sem liderança perde o CRUD do núcleo
+  inteiro e o selo técnico continua sem abrir financeiro.
+- Para os demais, a aba Financeiro vira dashboard só de leitura:
+  saldo atual em caixa, meta de captação do mês com progresso,
+  despesas da semana, contas a pagar agregadas com vencimento
+  próximo sem credor e gastos por subsistema acumulados durante
+  o ano, com recorte por ano. O servidor manda: RLS fecha a
+  tabela e a RPC `finance_dashboard` devolve só números, sem
+  descrição, categoria ou credor. CalangoGPT, exportação e busca
+  seguem o mesmo corte.
+- Meta de captação editável por quem tem acesso completo, com
+  histórico de troca visível só para esse grupo.
+- Migration 0047 aditiva, baseline anexada, provada em Postgres
+  descartável. `SCHEMA_MIGRATION` continua 0046 até Marcelo rodar
+  a 0047.
+
 ## 2026-12-26 (Patrocínios na Gestão)
 
 - Nova aba Patrocínios no grupo Gestão, com todos os patrocínios e
@@ -25,8 +46,8 @@ Migrations citadas em cada item; detalhe em
   Escrita cercada pela H3. CalangoGPT cita status, tipo e
   contrapartida, sem contato e sem valor para quem não tem
   Financeiro.
-- Migration 0046 aditiva, baseline anexada. `SCHEMA_MIGRATION`
-  continua 0045 até Marcelo rodar a 0046.
+- Migration 0046 aditiva, baseline anexada, aplicada por Marcelo
+  em 2026-12-26. `SCHEMA_MIGRATION` em 0046.
 
 ## 2026-12-26 (Mapa MP1 + MP2)
 

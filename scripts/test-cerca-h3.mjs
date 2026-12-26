@@ -106,7 +106,7 @@ check('trava recusa em português, sem nome de tabela na mensagem', () => {
 check('baseline anexa 0035/0036 e SCHEMA_MIGRATION segue a aplicada (0038)', () => {
   assert.match(baseline, /0035_cerca_escopo_base\.sql/);
   assert.match(baseline, /0036_cerca_escopo_gatilhos\.sql/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0045';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0046';/);
 });
 
 check('documentação da cerca declara áreas, exceções e fora', () => {

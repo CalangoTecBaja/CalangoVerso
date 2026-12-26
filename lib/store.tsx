@@ -88,6 +88,8 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   tools: 'tools',
   purchase_requests: 'purchase_requests',
   financial_transactions: 'financial_transactions',
+  finance_goals: 'finance_goals',
+  finance_goal_history: 'finance_goal_history',
   sponsors: 'sponsors',
   sponsor_contacts: 'sponsor_contacts',
   sponsorship_contributions: 'sponsorship_contributions',
@@ -166,7 +168,8 @@ const EMPTY: HubData = {
   seasons: [], members: [], prototypes: [], subsystems: [], projects: [], tasks: [],
   task_comments: [], task_checklist_items: [], task_links: [], task_history: [],
   announcements: [], events: [], inventory_items: [], inventory_transactions: [],
-  tools: [], purchase_requests: [], financial_transactions: [], sponsors: [],
+  tools: [], purchase_requests: [], financial_transactions: [],
+  finance_goals: [], finance_goal_history: [], sponsors: [],
   sponsor_contacts: [], sponsorship_contributions: [],
   sponsorship_financial_amounts: [], sponsor_status_history: [],
   competitions: [], competition_entries: [],
@@ -208,7 +211,8 @@ const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v14: catálogo das sete provas no seed.
 // v15: participantes da etapa (R4).
 // v16: Patrocínios na Gestão com contribuições e histórico (0046).
-const DEMO_KEY = 'calangoverso-demo-v16';
+// v17: Financeiro restrito com meta de captação (0047).
+const DEMO_KEY = 'calangoverso-demo-v17';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -255,6 +259,8 @@ export const MISSING_0045_MESSAGE =
   'Participantes da etapa indisponíveis neste ambiente: falta aplicar a migration 0045 (participantes da competição) no Supabase. Nada foi gravado.';
 export const MISSING_0046_MESSAGE =
   'Patrocínios na Gestão indisponível neste ambiente: falta aplicar a migration 0046 (patrocínios na Gestão) no Supabase. Nada foi gravado.';
+export const MISSING_0047_MESSAGE =
+  'Dashboard do Financeiro indisponível neste ambiente: falta aplicar a migration 0047 (financeiro restrito e meta de captação) no Supabase. Nada foi gravado.';
 
 /** Tabela/coluna das CP1/CP2 ausente neste ambiente (0039/0040 ainda
  *  não aplicadas): a escrita degrada declarando a falta, nunca finge
@@ -298,6 +304,10 @@ function missingCompetitionMigrationMessage(
     || (collection === 'competition_checklists'
       && ('template_key' in patch || 'completed_at' in patch)))) {
     return MISSING_0043_MESSAGE;
+  }
+  if ((collection === 'finance_goals'
+    || collection === 'finance_goal_history') && missingTable) {
+    return MISSING_0047_MESSAGE;
   }
   if ((collection === 'sponsor_contacts'
     || collection === 'sponsorship_contributions'
@@ -344,6 +354,18 @@ function isMissingNucleoRpc(
         .test(message));
 }
 
+
+/** Liderança do núcleo Financeiro (0047) a partir dos vínculos. */
+function financeLeaderOf(
+  memberId: string, hierarchy: HierarchyState,
+): boolean {
+  const nucleo = hierarchy.gestaoNucleos.find(
+    (n) => n.slug === 'financeiro-compras-logistica');
+  return Boolean(nucleo && hierarchy.nucleoMembers.some(
+    (link) => link.user_id === memberId
+      && link.nucleo_id === nucleo.id && link.is_leader));
+}
+
 const EMPTY_HIERARCHY: HierarchyState = {
   gestaoNucleos: [], nucleoMembers: [], systemAdminIds: [],
   available: false, notice: null,
@@ -368,6 +390,7 @@ function demoHierarchy(): HierarchyState {
       link('m-vice', 0, true, true),
       link('m-admin', 2, true, true),
       link('m-gerente', 3, true),
+      link('m-lider', 3, true, true),
       link('m-gerente', 0, false),
       link('m-capitania', 4, true),
     ],
@@ -668,6 +691,8 @@ function normalizeData(input: HubData): HubData {
     sponsorship_contributions: input.sponsorship_contributions ?? [],
     sponsorship_financial_amounts: input.sponsorship_financial_amounts ?? [],
     sponsor_status_history: input.sponsor_status_history ?? [],
+    finance_goals: input.finance_goals ?? [],
+    finance_goal_history: input.finance_goal_history ?? [],
     // Completude: no Supabase vem da view; sem linhas (demo ou migration
     // ainda não aplicada) é derivada localmente das coleções presentes.
     member_completeness: (input.member_completeness?.length
@@ -1140,6 +1165,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
           primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id,
           nucleo_leader_ids: links.filter((link) => link.is_leader)
             .map((link) => link.nucleo_id),
+          // Financeiro completo (0047) só para a liderança deste
+          // núcleo, além de Capitania e Vice-capitania.
+          finance_leader: links.some((link) => link.is_leader
+            && ((nucleoRows ?? []) as Record<string, unknown>[])
+              .some((row) => row.id === link.nucleo_id
+                && row.slug === 'financeiro-compras-logistica')),
         } as Member;
       });
       // Fila de aprovação é do comando (Capitania e Vice-capitania):
@@ -1332,12 +1363,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return {
       ...member,
       is_pilot: isPilot(member),
+      finance_leader: financeLeaderOf(member.id, hierarchy),
       is_system_admin: hierarchy.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
       isSystemAdmin: hierarchy.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
     };
-  }, [data.members, currentUserId, hierarchy.systemAdminIds]);
+  }, [data.members, currentUserId, hierarchy]);
 
   // ---- guardas de membros/sensível (mesmas regras da RLS, também no demo) --
   const actorMember = useCallback((): CurrentUser | null => {
@@ -1347,6 +1379,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return {
       ...member,
       is_pilot: isPilot(member),
+      finance_leader: financeLeaderOf(member.id, hierarchyRef.current),
       is_system_admin: hierarchyRef.current.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
       isSystemAdmin: hierarchyRef.current.systemAdminIds.includes(member.id)

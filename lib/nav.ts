@@ -135,14 +135,17 @@ export const HUBS: Hub[] = [
   {
     slug: 'financeiro', href: '/financeiro', label: 'Financeiro', icon: 'Wallet', group: 'Gestão', defaultTab: 'financeiro',
     tabs: [
-      { slug: 'financeiro', label: 'Financeiro', icon: 'Wallet', status: 'completo', permission: 'finance.view', description: 'Receitas, despesas e orçamento (acesso restrito).' },
+      // Financeiro (0047): a aba abre para a equipe com dashboard
+      // agregado. Lançamento individual só Capitania, Vice-capitania
+      // e liderança do núcleo Financeiro (finance.view derivado).
+      { slug: 'financeiro', label: 'Financeiro', icon: 'Wallet', status: 'completo', permission: 'dashboard.view', description: 'Saldo, meta do mês, contas a pagar e gastos por subsistema. Lançamentos restritos.' },
       // R1: Compras era hub próprio (/compras); compra é fluxo financeiro
       // com aprovação. Permissão por aba: quem só compra não ganha a aba
       // Financeiro, e quem só vê financeiro não ganha Compras. O módulo já
       // aceitava quem só solicita (purchases.request); a aba reflete isso
       // para não esconder função existente de membro com solicitação.
       { slug: 'compras', label: 'Compras', icon: 'ShoppingCart', status: 'completo', permission: ['purchases.view', 'purchases.request', 'purchases.approve'], legacyHref: '/compras', description: 'Por subsistema, com total estimado e aprovação.' },
-      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'finance.view', description: 'Verba conseguida por patrocínio, lida do registro da Gestão.' },
+      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'finance.view', description: 'Verba conseguida por patrocínio, lida do registro da Gestão. Só acesso completo ao Financeiro.' },
     ],
   },
   {
