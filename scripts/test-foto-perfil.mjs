@@ -25,7 +25,7 @@ const {
   PROFILE_PHOTO_OUTPUT_SIZE, validateProfilePhotoFile,
   planProfilePhotoCrop, dataUrlBytes, formatPhotoBytes,
   confidenceToAlpha, maskCoverage, applyConfidenceMask,
-  floodFillPersonMask,
+  floodFillPersonMask, cornerColorSpread,
 } = photo;
 
 let passed = 0;
@@ -208,5 +208,47 @@ check('CSP libera o loader do modelo e qualidade preserva detalhe', () => {
     'teto gravado continua razoável para o diretório');
 });
 
+
+check('carro em fundo branco: dispersão baixa e clássico recorta o carro', () => {
+  // Sintético no espírito do print ao vivo: carro escuro e amarelo
+  // sobre fundo branco de estúdio, rodas encostando perto da base.
+  const w = 320; const h = 180;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  const isCar = (x, y) => (x > 60 && x < 260 && y > 70 && y < 140)
+    || (x > 120 && x < 210 && y > 35 && y < 75)
+    || (Math.hypot(x - 95, y - 140) < 26)
+    || (Math.hypot(x - 230, y - 140) < 26);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (isCar(x, y)) {
+        rgba.set(x < 150 ? [20, 20, 20, 255] : [240, 200, 0, 255],
+          (y * w + x) * 4);
+      } else {
+        rgba.set([252, 252, 252, 255], (y * w + x) * 4);
+      }
+    }
+  }
+  assert.ok(cornerColorSpread(rgba, w, h) <= 18,
+    'fundo branco é uniforme e dispensa o modelo');
+  const mask = floodFillPersonMask(rgba, w, h);
+  const coverage = maskCoverage(mask);
+  assert.ok(coverage > 0.2 && coverage < 0.6,
+    `cobertura plausível de carro: ${coverage}`);
+  applyConfidenceMask(rgba, w, h, mask, w, h);
+  assert.equal(rgba[3], 0, 'canto branco fica transparente');
+  assert.equal(rgba[(100 * w + 160) * 4 + 3], 255, 'carro continua opaco');
+  // Fundo movimentado dispersa: pede o modelo.
+  const busy = new Uint8ClampedArray(rgba);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (!isCar(x, y)) {
+        busy.set([(x * 7) % 255, (y * 11) % 255, ((x + y) * 5) % 255, 255],
+          (y * w + x) * 4);
+      }
+    }
+  }
+  assert.ok(cornerColorSpread(busy, w, h) > 18,
+    'fundo movimentado não é uniforme');
+});
 
 console.log(`\n${passed} verificações de foto de perfil aprovadas.`);

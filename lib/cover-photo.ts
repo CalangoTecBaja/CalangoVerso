@@ -5,9 +5,21 @@
 // gravar e teto declarado do que fica gravado. Diferenças: capa é
 // paisagem 16:9 com ponto focal ajustável, lado maior até 1600 px e
 // teto em torno de 500 KB; foto de troféu/certificado mantém a
-// proporção original. SEM remoção de fundo: o segmentador atual é de
-// pessoa, não de carro, e o fundo de oficina, pista e pódio é
-// contexto que conta a história.
+// proporção original.
+//
+// Fundo transparente (pedido de Marcelo, 2026-12-25): a capa remove
+// o fundo por padrão, como a foto de perfil. Fundo uniforme (branco
+// de foto de estúdio) sai pelo algoritmo clássico ancorado na cor
+// do fundo, em resolução cheia; fundo movimentado vai para a
+// segmentação geral DeepLab v3 local (lib/background-removal.ts),
+// que mantém veículo e pessoa. A foto nunca sai do aparelho.
+// Limite honesto: modelo geral de 257 px erra borda fina (gaiola,
+// pneu, suspensão) e carro muito diferente do Pascal VOC pode
+// recortar parcial; a prévia quadriculada com alternância
+// transparente e original deixa rejeitar resultado ruim, e falha
+// total declara em vez de gravar fundo branco calado. Foto de
+// premiação nasce com o fundo original (troféu e certificado não
+// são classe do modelo), com a mesma caixa disponível para ligar.
 //
 // Onde grava (modo Supabase): bucket privado `prototipos`, caminho
 // `<prototype_id>/capa.<ext>` (migration 0039); premiação no bucket
@@ -18,7 +30,9 @@
 
 import { getSupabaseBrowserClient } from './supabase/client';
 import {
-  dataUrlBytes, formatPhotoBytes, validateProfilePhotoFile,
+  applyConfidenceMask, cornerColorSpread, dataUrlBytes,
+  floodFillPersonMask, formatPhotoBytes, maskCoverage,
+  validateProfilePhotoFile,
 } from './profile-photo';
 
 export { formatPhotoBytes };
@@ -116,15 +130,43 @@ export function planFreePhotoSize(
   };
 }
 
-export interface OptimizedCoverPhoto {
+export interface CoverPhotoVariant {
   blob: Blob;
   dataUrl: string;
   mime: string;
   width: number;
   height: number;
-  /** Tamanho do binário que será gravado, sem o inchaço do base64. */
   storedBytes: number;
+}
+
+export interface OptimizedCoverPhoto extends CoverPhotoVariant {
+  /** Tamanho do binário que será gravado, sem o inchaço do base64. */
   inputBytes: number;
+  /** true quando a variante escolhida é a transparente. */
+  transparent: boolean;
+  /** Como o fundo saiu: modelo local, algoritmo clássico ou nada. */
+  backgroundMethod: 'modelo' | 'classico' | null;
+  /** Remoção pedida e não conseguida: a tela oferece tentar de novo
+   * ou manter o original como escolha explícita, nunca silencioso. */
+  backgroundFailed: boolean;
+  original: CoverPhotoVariant;
+  transparentVariant: CoverPhotoVariant | null;
+}
+
+/** Troca a variante escolhida sem recodificar: a prévia alterna e o
+ * que grava é exatamente a variante mostrada. */
+export function chooseCoverVariant(
+  photo: OptimizedCoverPhoto,
+  transparent: boolean,
+): OptimizedCoverPhoto {
+  const variant = transparent && photo.transparentVariant
+    ? photo.transparentVariant
+    : photo.original;
+  return {
+    ...photo,
+    ...variant,
+    transparent: Boolean(transparent && photo.transparentVariant),
+  };
 }
 
 interface DecodedPhoto {
@@ -174,6 +216,9 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
+export type CoverPhotoStage =
+  | 'otimizando' | 'baixando-modelo' | 'removendo-fundo';
+
 export interface OptimizeCoverPhotoOptions {
   /** '16:9' para capa do carro; 'livre' para troféu/certificado. */
   aspect?: '16:9' | 'livre';
@@ -181,12 +226,18 @@ export interface OptimizeCoverPhotoOptions {
   focusY?: number;
   maxDimension?: number;
   maxStoredBytes?: number;
+  /** Remover o fundo e gravar com transparência. Padrão: ligado na
+   * capa 16:9, desligado na foto livre de premiação. */
+  removeBackground?: boolean;
+  onStage?: (stage: CoverPhotoStage) => void;
 }
 
 /**
  * Otimiza no navegador: recorte (capa), redimensiona e codifica em
  * WebP descendo qualidade e dimensão até caber no teto gravado.
- * Navegador sem WebP de saída cai para JPEG, declarado no mime.
+ * Com remoção de fundo, devolve as duas variantes (transparente
+ * escolhida por padrão e original) para a prévia alternar.
+ * Transparente nunca vira JPEG: WebP com alfa, PNG de reserva.
  * Lança Error com mensagem em português pronta para a tela.
  */
 export async function optimizeCoverPhoto(
@@ -198,12 +249,16 @@ export async function optimizeCoverPhoto(
   const aspect = options.aspect ?? '16:9';
   const maxDimension = options.maxDimension ?? COVER_PHOTO_MAX_DIMENSION;
   const maxStoredBytes = options.maxStoredBytes ?? COVER_PHOTO_MAX_STORED_BYTES;
+  const removeBackground = options.removeBackground ?? aspect === '16:9';
+  options.onStage?.('otimizando');
   const decoded = await decodePhoto(file);
   try {
     if (!decoded.width || !decoded.height) {
       throw new Error('Não foi possível ler essa imagem. Tente JPG ou PNG.');
     }
-    const draw = (dimension: number): HTMLCanvasElement => {
+    const draw = (
+      dimension: number, whiteBackground: boolean,
+    ): HTMLCanvasElement => {
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('O navegador não conseguiu otimizar a foto.');
@@ -214,9 +269,11 @@ export async function optimizeCoverPhoto(
         );
         canvas.width = plan.width;
         canvas.height = plan.height;
-        // Fundo branco: transparência não vira preto no fallback JPEG.
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, plan.width, plan.height);
+        if (whiteBackground) {
+          // Fundo branco: transparência não vira preto no fallback JPEG.
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, plan.width, plan.height);
+        }
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(
@@ -227,43 +284,145 @@ export async function optimizeCoverPhoto(
         const size = planFreePhotoSize(decoded.width, decoded.height, dimension);
         canvas.width = size.width;
         canvas.height = size.height;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, size.width, size.height);
+        if (whiteBackground) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size.width, size.height);
+        }
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(decoded.source, 0, 0, size.width, size.height);
       }
       return canvas;
     };
-    // Qualidade alta primeiro; só desce se estourar o teto gravado.
-    const attempts: Array<{ dimension: number; quality: number }> = [
-      { dimension: maxDimension, quality: 0.9 },
-      { dimension: maxDimension, quality: 0.82 },
-      { dimension: Math.round(maxDimension * 0.8), quality: 0.82 },
-      { dimension: Math.round(maxDimension * 0.62), quality: 0.78 },
-      { dimension: Math.round(maxDimension * 0.5), quality: 0.72 },
-    ];
-    let best: OptimizedCoverPhoto | null = null;
-    for (const attempt of attempts) {
-      const canvas = draw(attempt.dimension);
-      let dataUrl = canvas.toDataURL('image/webp', attempt.quality);
-      if (!dataUrl.startsWith('data:image/webp')) {
-        dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
+    const encode = (
+      makeCanvas: (dimension: number) => HTMLCanvasElement,
+      transparent: boolean,
+    ): CoverPhotoVariant => {
+      // Qualidade alta primeiro; só desce se estourar o teto gravado.
+      const attempts: Array<{ dimension: number; quality: number }> = [
+        { dimension: maxDimension, quality: 0.9 },
+        { dimension: maxDimension, quality: 0.82 },
+        { dimension: Math.round(maxDimension * 0.8), quality: 0.82 },
+        { dimension: Math.round(maxDimension * 0.62), quality: 0.78 },
+        { dimension: Math.round(maxDimension * 0.5), quality: 0.72 },
+        { dimension: Math.round(maxDimension * 0.38), quality: 0.7 },
+      ];
+      let best: CoverPhotoVariant | null = null;
+      for (const attempt of attempts) {
+        const canvas = makeCanvas(attempt.dimension);
+        let dataUrl = canvas.toDataURL('image/webp', attempt.quality);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = transparent
+            ? canvas.toDataURL('image/png')
+            : canvas.toDataURL('image/jpeg', attempt.quality);
+        }
+        const blob = dataUrlToBlob(dataUrl);
+        best = {
+          blob,
+          dataUrl,
+          mime: blob.type,
+          width: canvas.width,
+          height: canvas.height,
+          storedBytes: dataUrlBytes(dataUrl),
+        };
+        if (best.storedBytes <= maxStoredBytes) break;
       }
-      const blob = dataUrlToBlob(dataUrl);
-      best = {
-        blob,
-        dataUrl,
-        mime: blob.type,
-        width: canvas.width,
-        height: canvas.height,
-        storedBytes: dataUrlBytes(dataUrl),
-        inputBytes: file.size,
-      };
-      if (best.storedBytes <= maxStoredBytes) break;
+      if (!best) throw new Error('O navegador não conseguiu otimizar a foto.');
+      return best;
+    };
+    const original = encode((d) => draw(d, true), false);
+    let transparentVariant: CoverPhotoVariant | null = null;
+    let backgroundMethod: OptimizedCoverPhoto['backgroundMethod'] = null;
+    let backgroundFailed = false;
+    if (removeBackground) {
+      options.onStage?.('removendo-fundo');
+      const work = draw(maxDimension, false);
+      const ctx = work.getContext('2d');
+      if (!ctx) {
+        backgroundFailed = true;
+      } else {
+        const image = ctx.getImageData(0, 0, work.width, work.height);
+        const plausible = (c: ArrayLike<number>) => {
+          const coverage = maskCoverage(c);
+          return coverage >= 0.02 && coverage <= 0.98;
+        };
+        let confidence: ArrayLike<number> | null = null;
+        let maskWidth = work.width;
+        let maskHeight = work.height;
+        // Fundo uniforme: o clássico recorta em resolução cheia e
+        // dispensa o modelo. Dispersão de canto baixa é a prova.
+        const uniform = cornerColorSpread(
+          image.data, work.width, work.height) <= 18;
+        if (uniform) {
+          const classic = floodFillPersonMask(
+            image.data, work.width, work.height);
+          if (plausible(classic)) {
+            confidence = classic;
+            backgroundMethod = 'classico';
+          }
+        }
+        if (!confidence) {
+          try {
+            const { segmentVehicle } = await import('./background-removal');
+            const mask = await segmentVehicle(work, options.onStage);
+            if (plausible(mask.confidence)) {
+              confidence = mask.confidence;
+              maskWidth = mask.width;
+              maskHeight = mask.height;
+              backgroundMethod = 'modelo';
+            }
+          } catch {
+            // Modelo não carregou (rede, CSP, runtime): clássico abaixo.
+          }
+        }
+        if (!confidence && !uniform) {
+          const classic = floodFillPersonMask(
+            image.data, work.width, work.height);
+          if (plausible(classic)) {
+            confidence = classic;
+            maskWidth = work.width;
+            maskHeight = work.height;
+            backgroundMethod = 'classico';
+          }
+        }
+        if (!confidence) {
+          backgroundFailed = true;
+          backgroundMethod = null;
+        } else {
+          applyConfidenceMask(
+            image.data, work.width, work.height,
+            confidence, maskWidth, maskHeight);
+          ctx.putImageData(image, 0, 0);
+          transparentVariant = encode((dimension) => {
+            if (dimension >= work.width && dimension >= work.height) {
+              return work;
+            }
+            const scale = dimension / Math.max(work.width, work.height);
+            const smaller = document.createElement('canvas');
+            smaller.width = Math.max(1, Math.round(work.width * scale));
+            smaller.height = Math.max(1, Math.round(work.height * scale));
+            const sctx = smaller.getContext('2d');
+            if (!sctx) {
+              throw new Error('O navegador não conseguiu otimizar a foto.');
+            }
+            sctx.imageSmoothingEnabled = true;
+            sctx.imageSmoothingQuality = 'high';
+            sctx.drawImage(work, 0, 0, smaller.width, smaller.height);
+            return smaller;
+          }, true);
+        }
+      }
     }
-    if (!best) throw new Error('O navegador não conseguiu otimizar a foto.');
-    return best;
+    const chosen = transparentVariant ?? original;
+    return {
+      ...chosen,
+      inputBytes: file.size,
+      transparent: Boolean(transparentVariant),
+      backgroundMethod: transparentVariant ? backgroundMethod : null,
+      backgroundFailed,
+      original,
+      transparentVariant,
+    };
   } finally {
     decoded.release();
   }
@@ -283,7 +442,10 @@ function storageErrorText(bucket: string, message: string): string {
       : 'Foto indisponível neste ambiente: o bucket privado de competições não foi encontrado. Nada foi gravado.';
   }
   if (/row-level security|unauthorized|permission/i.test(message)) {
-    return 'Sem permissão para gravar esta foto com o seu cargo.';
+    // A tela só oferece o envio a quem tem a permissão de escrita;
+    // recusa do banco aqui é a policy antiga da 0039 sem a correção
+    // da 0041 (ambiguidade de coluna), ou cargo sem a permissão.
+    return 'O banco recusou gravar esta foto. Se o seu cargo deveria gravar, falta aplicar a migration 0041 no Supabase. Nada foi gravado.';
   }
   return `Erro ao gravar a foto: ${message}`;
 }

@@ -4,6 +4,33 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (capa do protótipo) - Correção de policy e fundo transparente
+
+- Defeito ao vivo: Capitania com selo de administrador recebia
+  "Sem permissão para gravar esta foto com o seu cargo" ao salvar a
+  capa. Causa provada em Postgres descartável: nas policies da
+  0039, dentro do EXISTS, `name` solto resolvia para
+  `prototypes.name` (e `competitions.name` no bucket de
+  premiações), então a comparação era id contra a primeira pasta
+  do nome do carro e recusava todo mundo. Migration 0041 qualifica
+  `objects.name` nos oito usos dos dois buckets, mesma regra e
+  mesma matriz; baseline anexada, prova em
+  `scripts/fotos-policies-pg.mjs` com Capitania gravando,
+  sobrescrevendo e apagando capa e foto de premiação, e Membro
+  continuando recusado. `SCHEMA_MIGRATION` segue 0040 até Marcelo
+  rodar a 0041.
+- Fundo transparente na foto do protótipo, como na foto de perfil:
+  capa remove o fundo por padrão, fundo uniforme pelo algoritmo
+  clássico ancorado na cor do fundo em resolução cheia, fundo
+  movimentado pela segmentação geral DeepLab v3 local no navegador
+  (classes de veículo e pessoa), foto nunca sai do aparelho.
+  Prévia quadriculada com alternância transparente e original,
+  falha declarada com tentar de novo ou manter o original, capa
+  exibida sobre fundo escuro. Foto de premiação nasce com fundo
+  original e a mesma caixa disponível, porque troféu e certificado
+  não são classe do modelo. Limite declarado: modelo de 257 px
+  pode errar borda fina da gaiola e do pneu em fundo movimentado.
+
 ## 2026-12-25 (CP1+CP2 banco) - Participação, resultados e premiações
 
 - Migrations 0039 e 0040 (ainda não aplicadas em produção;

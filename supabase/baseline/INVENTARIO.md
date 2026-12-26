@@ -1,11 +1,11 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 39 (0001_core.sql … 0040_resultados_premiacoes.sql)
+Migrations: 40 (0001_core.sql … 0041_corrige_policies_fotos.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
 | tabelas | 87 | 87 | idêntico |
-| policies | 252 | 252 | idêntico |
+| policies | 258 | 258 | idêntico |
 | funcoes | 148 | 148 | idêntico |
 | triggers | 102 | 102 | idêntico |
 | indices | 92 | 92 | idêntico |

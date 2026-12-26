@@ -15,10 +15,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { competitionTiming } from '@/lib/competitions';
 import {
-  COMPETITION_PHOTO_BUCKET, COVER_PHOTO_ACCEPT,
+  chooseCoverVariant, COMPETITION_PHOTO_BUCKET, COVER_PHOTO_ACCEPT,
   formatPhotoBytes, optimizeCoverPhoto,
   PROTOTYPE_PHOTO_BUCKET, removeStoredPhoto, storedPhotoUrl,
-  uploadStoredPhoto, type OptimizedCoverPhoto,
+  uploadStoredPhoto, type CoverPhotoStage, type OptimizedCoverPhoto,
 } from '@/lib/cover-photo';
 import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -304,14 +304,17 @@ export function PrototypeCoverThumb({ prototype }: { prototype: Prototype }) {
       bucket={PROTOTYPE_PHOTO_BUCKET}
       path={path}
       alt={`Foto de capa de ${prototype.name}`}
-      className="aspect-video w-24 rounded-md object-cover"
+      className="aspect-video w-24 rounded-md bg-neutral-900 object-cover"
     />
   );
 }
 
 /**
  * Escolha e otimização da foto no navegador, com prévia. Capa recorta
- * 16:9 com ponto focal ajustável; premiação mantém a proporção.
+ * 16:9 com ponto focal ajustável e remove o fundo por padrão, como a
+ * foto de perfil; premiação mantém a proporção e o fundo original,
+ * com a mesma caixa disponível. Prévia quadriculada mostra a
+ * transparência e a alternância troca a variante que grava.
  * Entrada até 10 MB, saída até 1600 px e teto em torno de 500 KB.
  */
 function PhotoPicker({
@@ -325,16 +328,21 @@ function PhotoPicker({
   const [file, setFile] = useState<File | null>(null);
   const [focusX, setFocusX] = useState(50);
   const [focusY, setFocusY] = useState(50);
-  const [busy, setBusy] = useState(false);
+  const [removeBg, setRemoveBg] = useState(aspect === '16:9');
+  const [stage, setStage] = useState<CoverPhotoStage | null>(null);
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const busy = stage !== null;
 
   useEffect(() => {
     if (!file) return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
-      setBusy(true);
+      setStage('otimizando');
       optimizeCoverPhoto(file, {
         aspect, focusX: focusX / 100, focusY: focusY / 100,
+        removeBackground: removeBg,
+        onStage: (next) => { if (!cancelled) setStage(next); },
       })
         .then((photo) => {
           if (cancelled) return;
@@ -347,13 +355,19 @@ function PhotoPicker({
           setError(err instanceof Error
             ? err.message : 'Não foi possível otimizar essa foto.');
         })
-        .finally(() => { if (!cancelled) setBusy(false); });
+        .finally(() => { if (!cancelled) setStage(null); });
     }, 200);
     return () => { cancelled = true; clearTimeout(timer); };
     // onChange é estável o bastante para este uso; refazer a cada
     // render do pai recodificaria a foto sem necessidade.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file, aspect, focusX, focusY]);
+  }, [file, aspect, focusX, focusY, removeBg, retry]);
+
+  const stageLabel = stage === 'baixando-modelo'
+    ? 'Baixando modelo de segmentação (só no primeiro uso)'
+    : stage === 'removendo-fundo'
+      ? 'Removendo o fundo no seu aparelho'
+      : 'Otimizando foto';
 
   return (
     <div className="space-y-2">
@@ -369,15 +383,28 @@ function PhotoPicker({
           }}
         />
       </Field>
+      <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold">
+        <input
+          type="checkbox"
+          className="h-5 w-5 shrink-0 accent-yellow-400"
+          checked={removeBg}
+          onChange={(e) => setRemoveBg(e.target.checked)}
+        />
+        Remover o fundo da foto ao enviar
+      </label>
       <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
         {aspect === '16:9'
-          ? 'Recorte de capa 16:9, sem remoção de fundo. '
+          ? 'Recorte de capa 16:9. '
           : 'Proporção original mantida. '}
         Entrada até 10 MB; o navegador otimiza para até 1600 px e
-        teto em torno de 500 KB antes de gravar.
+        teto em torno de 500 KB antes de gravar. Remover o fundo roda
+        no seu aparelho e a foto não é enviada para ninguém; fundo
+        uniforme sai pelo algoritmo clássico e fundo movimentado
+        pelo modelo local, que pode errar borda fina da gaiola e do
+        pneu. Confira na prévia quadriculada.
       </p>
       {busy && (
-        <p className="text-sm font-semibold" role="status">Otimizando foto</p>
+        <p className="text-sm font-semibold" role="status">{stageLabel}</p>
       )}
       {error && (
         <p className="text-sm font-semibold text-red-600 dark:text-red-400" role="alert">
@@ -386,22 +413,77 @@ function PhotoPicker({
       )}
       {value && (
         <div className="space-y-2">
-          {/* Prévia local da foto otimizada, antes de gravar. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={value.dataUrl}
-            alt="Prévia da foto otimizada"
-            className={aspect === '16:9'
-              ? 'aspect-video w-full rounded-lg object-cover'
-              : 'max-h-64 w-full rounded-lg object-contain'}
-          />
+          {/* Prévia local da variante escolhida, antes de gravar. */}
+          <span className={value.transparent
+            ? 'checkerboard block overflow-hidden rounded-lg'
+            : 'block overflow-hidden rounded-lg'}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={value.dataUrl}
+              alt="Prévia da foto otimizada"
+              className={aspect === '16:9'
+                ? 'aspect-video w-full object-cover'
+                : 'max-h-64 w-full object-contain'}
+            />
+          </span>
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
             Prévia: {value.width} x {value.height} px,{' '}
             {formatPhotoBytes(value.storedBytes)} gravados
-            {value.mime !== 'image/webp'
-              ? ' (este navegador gravou em JPEG, sem WebP de saída)'
-              : ' em WebP'}.
+            {value.mime === 'image/webp'
+              ? ' em WebP'
+              : value.mime === 'image/png'
+                ? ' em PNG (este navegador não gravou WebP com transparência)'
+                : ' em JPEG (este navegador não gravou WebP de saída)'}
+            {value.transparent
+              ? `, fundo transparente pelo ${value.backgroundMethod === 'modelo'
+                ? 'modelo local' : 'algoritmo clássico'}.`
+              : ', fundo original.'}
           </p>
+          {value.backgroundFailed && (
+            <div
+              role="alert"
+              className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200"
+            >
+              <p>
+                Não consegui remover o fundo desta foto. Tente de novo
+                ou mantenha o fundo original como escolha sua.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button" className={btnGhost}
+                  onClick={() => setRetry((n) => n + 1)}
+                >
+                  Tentar remover de novo
+                </button>
+                <button
+                  type="button" className={btnGhost}
+                  onClick={() => setRemoveBg(false)}
+                >
+                  Manter fundo original
+                </button>
+              </div>
+            </div>
+          )}
+          {value.transparentVariant && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Variante da foto">
+              <button
+                type="button"
+                className={value.transparent ? btnPrimary : btnGhost}
+                aria-pressed={value.transparent}
+                onClick={() => onChange(chooseCoverVariant(value, true))}
+              >
+                Fundo transparente
+              </button>
+              <button
+                type="button"
+                className={!value.transparent ? btnPrimary : btnGhost}
+                aria-pressed={!value.transparent}
+                onClick={() => onChange(chooseCoverVariant(value, false))}
+              >
+                Fundo original
+              </button>
+            </div>
+          )}
           {aspect === '16:9' && (
             <div className="grid gap-2 sm:grid-cols-2">
               <Field label="Ponto focal horizontal">
@@ -1554,7 +1636,7 @@ export function PrototypePanelModal({
               bucket={PROTOTYPE_PHOTO_BUCKET}
               path={coverPath}
               alt={`Foto de capa de ${prototype.name}`}
-              className="aspect-video w-full rounded-xl object-cover"
+              className="aspect-video w-full rounded-xl bg-neutral-900 object-cover"
             />
           ) : (
             <div className="grid aspect-video w-full place-items-center rounded-xl border border-dashed border-neutral-300 px-4 text-center dark:border-carbon-700">

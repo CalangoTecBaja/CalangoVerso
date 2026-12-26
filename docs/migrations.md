@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 39 arquivos: 0001–0040, **sem 0022** (número
+Editor do Supabase. São 40 arquivos: 0001–0041, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -47,6 +47,8 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0039 | `0039_participacao_competicao_prototipo.sql` | CP1 competições × protótipos: `competition_entries` muitos-para-muitos (único por par, competição cascade, protótipo restrict, colocação/pontos/equipes com checks, status Inscrita/Confirmada/Competiu/Não compareceu/Desclassificada, leitura `competitions.view` ou `prototypes.view`, escrita `competitions.manage`), `prototypes.cover_photo_path` + bucket privado `prototipos` (leitura `prototypes.view`, escrita `prototypes.manage` só em `<prototype_id>/...`, 2 MB, png/jpeg/webp), prefixo de premiação `premiacoes/<competition_id>/...` reservado no bucket `competicoes`, função reutilizável `touch_updated_at`. Sem permissão nova, fora da cerca H3 |
 | 0040 | `0040_resultados_premiacoes.sql` | CP2: `competition_results` (prova livre, tipo Estática/Dinâmica/Apresentação/Inspeção/Geral, colocação/pontos/medida, status Pontuou/Não pontuou/Não participou/Desclassificado) e `competition_awards` (título, tipo Troféu/Medalha/Certificado/Menção/Prêmio/Outro, categoria, colocação, `photo_path` no bucket `competicoes`, data), pendurados na participação com cascade, RLS espelhando a participação. Sem permissão nova, fora da cerca H3 |
 
+| 0041 | `0041_corrige_policies_fotos.sql` | Corrige as policies de escrita dos buckets `prototipos` e `competicoes` da 0039: dentro do EXISTS, `name` solto resolvia para `prototypes.name`/`competitions.name` e recusava toda escrita, inclusive Capitania; a 0041 qualifica `objects.name` nos oito usos, mesma regra e mesma matriz. Provada em Postgres descartável (`scripts/fotos-policies-pg.mjs`) |
+
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
 
@@ -68,8 +70,8 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0038`; a 0039 e a 0040 (CP1+CP2) entram na declaração depois que
-Marcelo aplicar em produção e confirmar.
+`0040`; a 0041 entra na declaração depois que Marcelo aplicar
+em produção e confirmar.
 
 ## Regra de ordem SQL × deploy
 

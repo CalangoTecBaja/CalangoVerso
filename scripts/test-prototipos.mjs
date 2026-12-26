@@ -239,4 +239,55 @@ check('contrato de tipos CP1+CP2 presente em lib/types.ts', () => {
   assert.match(types, /competition_awards: CompetitionAward\[\]/);
 });
 
+check('0041 corrige a ambiguidade de coluna das policies de foto', () => {
+  const mig41 = readFileSync(
+    join(root, 'supabase/migrations/0041_corrige_policies_fotos.sql'), 'utf8');
+  // A causa ao vivo: dentro do EXISTS, name solto resolvia para
+  // prototypes.name e competitions.name, recusando até Capitania.
+  const mig41Code = mig41.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
+  assert.ok(!mig41Code.includes('storage.foldername(name)'),
+    'nenhum foldername sem qualificar na 0041');
+  assert.equal(
+    (mig41Code.match(/storage\.foldername\(objects\.name\)/g) ?? []).length, 8,
+    'oito usos qualificados: insert, update x2 e delete dos dois buckets');
+  for (const policy of ['prototipos_insert', 'prototipos_update',
+    'prototipos_delete', 'competicoes_insert', 'competicoes_update',
+    'competicoes_delete']) {
+    assert.ok(mig41.includes(`create policy "${policy}"`), policy);
+  }
+  assert.match(mig41, /has_permission\('prototypes\.manage'\)/);
+  assert.match(mig41, /has_permission\('competitions\.manage'\)/);
+  const baseline = readFileSync(
+    join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
+  assert.ok(baseline.includes('0041_corrige_policies_fotos'),
+    'baseline anexa a 0041');
+  const cover = readFileSync(join(root, 'lib/cover-photo.ts'), 'utf8');
+  assert.match(cover, /migration 0041/,
+    'erro de RLS aponta a migration que corrige');
+});
+
+check('capa remove o fundo e premiação nasce com fundo original', () => {
+  const cover = readFileSync(join(root, 'lib/cover-photo.ts'), 'utf8');
+  assert.match(cover, /removeBackground \?\? aspect === '16:9'/,
+    'capa remove por padrão, foto livre não');
+  assert.match(cover, /segmentVehicle/, 'modelo geral para fundo movimentado');
+  assert.match(cover, /cornerColorSpread/, 'fundo uniforme dispensa modelo');
+  assert.match(cover, /backgroundFailed/, 'falha declarada, nunca silenciosa');
+  assert.match(cover, /chooseCoverVariant/, 'alternância sem recodificar');
+  const removal = readFileSync(
+    join(root, 'lib/background-removal.ts'), 'utf8');
+  assert.match(removal, /deeplab_v3/, 'DeepLab v3 local');
+  assert.match(removal, /VEHICLE_SEGMENT_CLASSES = \[1, 2, 4, 6, 7, 14, 15, 19\]/,
+    'classes de veículo e pessoa mantidas');
+  const ui = readFileSync(
+    join(root, 'components/modules/participacoes.tsx'), 'utf8');
+  assert.match(ui, /Remover o fundo da foto ao enviar/);
+  assert.match(ui, /checkerboard/, 'prévia quadriculada');
+  assert.match(ui, /Fundo transparente/);
+  assert.match(ui, /Fundo original/);
+  assert.match(ui, /Tentar remover de novo/);
+  assert.match(ui, /useState\(aspect === '16:9'\)/,
+    'caixa ligada na capa e desligada na premiação');
+});
+
 console.log(`\n${passed} verificações de protótipos passaram.`);

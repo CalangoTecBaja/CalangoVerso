@@ -194,6 +194,41 @@ export function applyConfidenceMask(
  * fundo movimentado ou roupa da cor do fundo. Devolve confiança de
  * pessoa por pixel, com rampa suave perto da cor do fundo.
  */
+/**
+ * Dispersão da cor nos quatro cantos: distância média de cada pixel
+ * de canto até a cor mediana dos cantos. Fundo uniforme (branco de
+ * foto de estúdio, parede lisa) fica perto de zero e o algoritmo
+ * clássico recorta em resolução cheia, melhor que a máscara do
+ * modelo. Fundo movimentado dispersa e pede o modelo. Lógica pura.
+ */
+export function cornerColorSpread(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+): number {
+  const corner: number[] = [];
+  const patch = Math.max(2, Math.floor(Math.min(width, height) * 0.06));
+  for (const [cx, cy] of [[0, 0], [width - patch, 0],
+    [0, height - patch], [width - patch, height - patch]]) {
+    for (let y = cy; y < cy + patch; y += 1) {
+      for (let x = cx; x < cx + patch; x += 1) corner.push(y * width + x);
+    }
+  }
+  if (!corner.length) return 0;
+  const median = (channel: number) => {
+    const values = corner.map((i) => rgba[i * 4 + channel])
+      .sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)];
+  };
+  const bg = [median(0), median(1), median(2)];
+  let sum = 0;
+  for (const i of corner) {
+    sum += Math.hypot(
+      rgba[i * 4] - bg[0], rgba[i * 4 + 1] - bg[1], rgba[i * 4 + 2] - bg[2]);
+  }
+  return sum / corner.length;
+}
+
 export function floodFillPersonMask(
   rgba: Uint8ClampedArray,
   width: number,
