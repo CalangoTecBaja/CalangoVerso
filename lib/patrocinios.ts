@@ -177,10 +177,14 @@ export function filterSponsors(input: {
   query?: string;
   status?: string;
   kind?: string;
+  planId?: string;
 }): Sponsor[] {
   const q = (input.query ?? '').trim().toLowerCase();
   return input.sponsors.filter((sponsor) => {
     if (input.status && sponsorStatus(sponsor) !== input.status) return false;
+    if (input.planId === 'sem-plano' && sponsor.plan_id) return false;
+    if (input.planId && input.planId !== 'sem-plano'
+      && sponsor.plan_id !== input.planId) return false;
     if (input.kind && !input.contributions.some(
       (c) => c.sponsor_id === sponsor.id && c.kind === input.kind)) {
       return false;
@@ -206,4 +210,112 @@ export function projectedTransactionStatus(
   if (status === 'entregue') return 'realizado';
   if (status === 'cancelado') return 'cancelado';
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Planos de patrocínio (0051): Bronze, Prata, Ouro e Diamante.
+// Catálogo fixo e editável; nenhum valor ou contrapartida nasce
+// inventado, os campos começam vazios para a equipe preencher.
+// ---------------------------------------------------------------------------
+
+import type {
+  SponsorPlanCounterparty, SponsorshipPlan,
+  SponsorshipPlanCounterparty,
+} from './types';
+
+export const SPONSORSHIP_PLAN_SLUGS = [
+  'bronze', 'prata', 'ouro', 'diamante',
+] as const;
+export type SponsorshipPlanSlug = typeof SPONSORSHIP_PLAN_SLUGS[number];
+
+/** Catálogo padrão quando a 0051 ainda não existe no ambiente ou no
+ *  demo antigo: os quatro planos com cor de identidade, nível e
+ *  contrapartidas vazios declarados, nunca valor inventado. */
+export const DEFAULT_SPONSORSHIP_PLANS: SponsorshipPlan[] = [
+  { id: 'plan-bronze', slug: 'bronze', name: 'Bronze', sort_order: 1, color: '#CD7F32', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-prata', slug: 'prata', name: 'Prata', sort_order: 2, color: '#9CA3AF', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-ouro', slug: 'ouro', name: 'Ouro', sort_order: 3, color: '#D4AF37', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-diamante', slug: 'diamante', name: 'Diamante', sort_order: 4, color: '#38BDF8', contribution_description: null, is_active: true, created_at: '' },
+];
+
+/** Planos vigentes em ordem, completando com o padrão o que ainda
+ *  não veio do banco para a aba nunca abrir sem o catálogo. */
+export function sponsorshipPlans(
+  plans: SponsorshipPlan[],
+): SponsorshipPlan[] {
+  const bySlug = new Map(plans.map((p) => [p.slug, p]));
+  return DEFAULT_SPONSORSHIP_PLANS
+    .map((fallback) => bySlug.get(fallback.slug) ?? fallback)
+    .sort((a, b) => a.sort_order - b.sort_order);
+}
+
+export function planOfSponsor(
+  sponsor: Sponsor,
+  plans: SponsorshipPlan[],
+): SponsorshipPlan | null {
+  if (!sponsor.plan_id) return null;
+  return sponsorshipPlans(plans)
+    .find((p) => p.id === sponsor.plan_id) ?? null;
+}
+
+export interface SponsorshipPlanSummary {
+  plan: SponsorshipPlan;
+  empresas: number;
+  ativas: number;
+  negociacao: number;
+  contrapartidasPendentes: number;
+  contrapartidasEntregues: number;
+}
+
+/** Indicadores por plano, contados do vínculo atual da empresa.
+ *  Empresa sem plano fica fora daqui e declarada à parte na tela. */
+export function sponsorshipPlanSummaries(input: {
+  plans: SponsorshipPlan[];
+  sponsors: Sponsor[];
+  checklist: SponsorPlanCounterparty[];
+}): SponsorshipPlanSummary[] {
+  return sponsorshipPlans(input.plans).map((plan) => {
+    const linked = input.sponsors.filter((s) => s.plan_id === plan.id);
+    const linkedIds = new Set(linked.map((s) => s.id));
+    const items = input.checklist.filter(
+      (item) => linkedIds.has(item.sponsor_id));
+    return {
+      plan,
+      empresas: linked.length,
+      ativas: linked.filter((s) => sponsorStatus(s) === 'ativo').length,
+      negociacao: linked.filter(
+        (s) => sponsorStatus(s) === 'negociacao').length,
+      contrapartidasPendentes: items.filter(
+        (item) => item.status === 'pendente').length,
+      contrapartidasEntregues: items.filter(
+        (item) => item.status === 'entregue').length,
+    };
+  });
+}
+
+/** Contrapartidas vigentes do plano, em ordem. */
+export function activePlanCounterparties(
+  planId: string,
+  counterparties: SponsorshipPlanCounterparty[],
+): SponsorshipPlanCounterparty[] {
+  return counterparties
+    .filter((c) => c.plan_id === planId && c.is_active !== false)
+    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
+      || a.title.localeCompare(b.title));
+}
+
+/** Títulos que faltam herdar para a empresa, espelhando o gatilho da
+ *  0051 no demo: soma o novo sem apagar nem resetar o já herdado. */
+export function missingPlanChecklist(input: {
+  sponsorId: string;
+  planId: string | null | undefined;
+  planCounterparties: SponsorshipPlanCounterparty[];
+  checklist: SponsorPlanCounterparty[];
+}): SponsorshipPlanCounterparty[] {
+  if (!input.planId) return [];
+  const have = new Set(input.checklist
+    .filter((item) => item.sponsor_id === input.sponsorId)
+    .map((item) => item.plan_counterparty_id));
+  return activePlanCounterparties(input.planId, input.planCounterparties)
+    .filter((c) => !have.has(c.id));
 }

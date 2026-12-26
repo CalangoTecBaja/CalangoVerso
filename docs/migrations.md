@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 49 arquivos: 0001–0050, **sem 0022** (número
+Editor do Supabase. São 50 arquivos: 0001–0051, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando).
 
 | # | Arquivo | Propósito |
@@ -58,6 +58,7 @@ pulado na sequência do spec; não é arquivo faltando).
 | 0048 | `0048_leitura_sensivel_auditada.sql` | Leitura sensível auditada (OR1 e OR2): select direto revogado nas tabelas sensíveis (resta `id, member_id` para confirmar escrita), leitura só pelas RPCs `get_member_sensitive` e `get_members_sensitive_for_export` com log; exportação institucional sem campo sensível liberada à Vice com log distinguindo sensível de institucional (sensível continua só Capitania); diretório `member_directory` sem e-mail de login nem telefone legado e select de `profiles` só nas colunas institucionais; colunas legadas de contato e valor em `sponsors` migradas, anuladas e travadas por trigger; duplicidade de importação conferida no servidor sem devolver e-mail ou CPF cadastrado. Recorte do Gerente em documentos segue decisão pendente de Marcelo, sem mudança |
 | 0049 | `0049_verdade_dos_numeros.sql` | Verdade dos números (OR3): `finance_dashboard` passa a devolver também `years` (anos com lançamento, seletor de ano de quem só tem agregado) e `totals` (receitas e despesas realizadas, previstos e contagem somados no servidor), fonte única de Financeiro, Início, Relatórios e CalangoGPT, sem lançamento individual; índices `(created_at, id)` nas coleções que crescem e são lidas paginadas com ordem estável. Sem permissão nova, sem mudança de RLS |
 | 0050 | `0050_orcamento_calangogpt_reserva_atomica.sql` | Orçamento e reserva atômica do CalangoGPT (OR4): tabela `ai_provider_reservations` sem leitura para papéis da API, RPC `reserve_ai_provider_usage_server` só para `service_role` com trava consultiva serializando reservas, limite diário e orçamento mensal global da equipe contados no banco antes do gasto, `resolve_ai_provider_reservation_server` fecha a reserva e `cali_limits_status` devolve só agregados para quem tem `ai.use`, sem registro de outra pessoa. Sem permissão nova; provedor passa a exigir a 0050 e `SUPABASE_SERVICE_ROLE_KEY` no servidor, sem isso bloqueia declarado e o modo local segue |
+| 0051 | `0051_planos_patrocinio.sql` | Planos de patrocínio Bronze, Prata, Ouro e Diamante: catálogo fixo editável por quem gerencia patrocínios, com nível de contribuição esperado em texto, cor de identidade e contrapartidas do plano, sem valor nem contrapartida inventados; valor esperado em dinheiro em tabela restrita com a leitura do valor financeiro, gravado só pela RPC `save_sponsorship_plan`; empresa vinculada por `sponsors.plan_id` com histórico de troca por gatilho; contrapartidas ativas do plano herdadas como checklist da empresa sem apagar contrapartida própria nem estado já marcado. Plano não projeta lançamento: verba continua fonte única da contribuição financeira (0046). **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0050 até Marcelo rodar |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.

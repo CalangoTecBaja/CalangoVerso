@@ -105,6 +105,7 @@
     "test:pg-leitura-sensivel": "node scripts/leitura-sensivel-pg.mjs",
     "test:pg-verdade-numeros": "node scripts/verdade-numeros-pg.mjs",
     "test:pg-orcamento-calangogpt": "node scripts/orcamento-calangogpt-pg.mjs",
+    "test:pg-planos-patrocinio": "node scripts/planos-patrocinio-pg.mjs",
     "test:or6-visual": "node scripts/test-or6-visual.mjs",
     "test:or7-consolidacao": "node scripts/test-or7-consolidacao.mjs"
   },

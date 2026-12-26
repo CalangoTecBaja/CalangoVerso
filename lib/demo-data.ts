@@ -241,9 +241,9 @@ export function buildDemoData(): HubData {
       { id: 'goal-hist-demo-1', month: `${iso(0).slice(0, 7)}-01`, previous_amount: null, amount: 8000, changed_by: 'm-lider', created_at: iso(-12) },
     ],
     sponsors: [
-      { id: 'sp-1', name: 'Empresa A [DEMO]', segment: 'Indústria', stage: 'negociacao', status: 'negociacao', created_at: iso(-20) },
-      { id: 'sp-2', name: 'Empresa B [DEMO]', segment: 'Varejo', stage: 'encerrado', status: 'nao_renovou', created_at: iso(-220) },
-      { id: 'sp-3', name: 'Empresa C [DEMO]', segment: 'Serviços', stage: 'fechado', status: 'ativo', starts_at: iso(-40).slice(0, 10), renewal_at: iso(320).slice(0, 10), created_at: iso(-40) },
+      { id: 'sp-1', name: 'Empresa A [DEMO]', segment: 'Indústria', stage: 'negociacao', status: 'negociacao', plan_id: 'plan-prata', created_at: iso(-20) },
+      { id: 'sp-2', name: 'Empresa B [DEMO]', segment: 'Varejo', stage: 'encerrado', status: 'nao_renovou', plan_id: 'plan-bronze', created_at: iso(-220) },
+      { id: 'sp-3', name: 'Empresa C [DEMO]', segment: 'Serviços', stage: 'fechado', status: 'ativo', plan_id: 'plan-ouro', starts_at: iso(-40).slice(0, 10), renewal_at: iso(320).slice(0, 10), created_at: iso(-40) },
     ],
     sponsor_contacts: [
       { id: 'spct-3', sponsor_id: 'sp-3', contact_name: 'Contato fictício [DEMO]', created_at: iso(-40) },
@@ -262,6 +262,33 @@ export function buildDemoData(): HubData {
       { id: 'sph-1', sponsor_id: 'sp-1', from_status: null, to_status: 'negociacao', created_at: iso(-20) },
       { id: 'sph-2', sponsor_id: 'sp-2', from_status: 'ativo', to_status: 'nao_renovou', note: 'Não renovou para a temporada atual [DEMO].', created_at: iso(-30) },
       { id: 'sph-3', sponsor_id: 'sp-3', from_status: 'negociacao', to_status: 'ativo', created_at: iso(-40) },
+    ],
+    sponsorship_plans: [
+      { id: 'plan-bronze', slug: 'bronze', name: 'Bronze', sort_order: 1, color: '#CD7F32', contribution_description: 'Nível de entrada fictício [DEMO], a equipe define o real.', is_active: true, created_at: iso(-60) },
+      { id: 'plan-prata', slug: 'prata', name: 'Prata', sort_order: 2, color: '#9CA3AF', contribution_description: 'Nível intermediário fictício [DEMO], a equipe define o real.', is_active: true, created_at: iso(-60) },
+      { id: 'plan-ouro', slug: 'ouro', name: 'Ouro', sort_order: 3, color: '#D4AF37', contribution_description: 'Nível alto fictício [DEMO], a equipe define o real.', is_active: true, created_at: iso(-60) },
+      { id: 'plan-diamante', slug: 'diamante', name: 'Diamante', sort_order: 4, color: '#38BDF8', contribution_description: null, is_active: true, created_at: iso(-60) },
+    ],
+    sponsorship_plan_amounts: [
+      { id: 'sppa-ouro', plan_id: 'plan-ouro', expected_amount: 5000, created_at: iso(-60) },
+    ],
+    sponsorship_plan_counterparties: [
+      { id: 'sppcat-bronze-1', plan_id: 'plan-bronze', title: 'Logo no site da equipe [DEMO]', sort_order: 1, is_active: true, created_at: iso(-60) },
+      { id: 'sppcat-prata-1', plan_id: 'plan-prata', title: 'Logo no carro [DEMO]', sort_order: 1, is_active: true, created_at: iso(-60) },
+      { id: 'sppcat-prata-2', plan_id: 'plan-prata', title: 'Post de agradecimento [DEMO]', sort_order: 2, is_active: true, created_at: iso(-60) },
+      { id: 'sppcat-ouro-1', plan_id: 'plan-ouro', title: 'Logo em destaque no carro [DEMO]', sort_order: 1, is_active: true, created_at: iso(-60) },
+      { id: 'sppcat-ouro-2', plan_id: 'plan-ouro', title: 'Visita técnica à empresa [DEMO]', sort_order: 2, is_active: true, created_at: iso(-60) },
+    ],
+    sponsor_plan_history: [
+      { id: 'spph-1', sponsor_id: 'sp-1', from_plan_id: null, to_plan_id: 'plan-prata', created_at: iso(-20) },
+      { id: 'spph-2', sponsor_id: 'sp-2', from_plan_id: null, to_plan_id: 'plan-bronze', created_at: iso(-220) },
+      { id: 'spph-3', sponsor_id: 'sp-3', from_plan_id: 'plan-prata', to_plan_id: 'plan-ouro', note: 'Subiu de plano na renovação fictícia [DEMO].', created_at: iso(-40) },
+    ],
+    sponsor_plan_counterparties: [
+      { id: 'sppch-1', sponsor_id: 'sp-1', plan_counterparty_id: 'sppcat-prata-1', title: 'Logo no carro [DEMO]', status: 'pendente', created_at: iso(-20) },
+      { id: 'sppch-2', sponsor_id: 'sp-1', plan_counterparty_id: 'sppcat-prata-2', title: 'Post de agradecimento [DEMO]', status: 'pendente', created_at: iso(-20) },
+      { id: 'sppch-3', sponsor_id: 'sp-3', plan_counterparty_id: 'sppcat-ouro-1', title: 'Logo em destaque no carro [DEMO]', status: 'pendente', created_at: iso(-40) },
+      { id: 'sppch-4', sponsor_id: 'sp-3', plan_counterparty_id: 'sppcat-ouro-2', title: 'Visita técnica à empresa [DEMO]', status: 'entregue', delivered_at: iso(-10).slice(0, 10), created_at: iso(-40) },
     ],
     competitions: [
       { id: 'comp-1', name: 'Etapa Baja SAE [DEMO]', location: 'A definir [DEMO]', starts_at: iso(90), status: 'Planejada', notes: 'Data a confirmar [DEMO].', created_at: iso(-10) },

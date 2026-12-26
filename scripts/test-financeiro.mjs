@@ -44,6 +44,8 @@ export const contributionStatusLabel = (s) => s;
 export const sponsorStatus = (s) => s.status ?? 'negociacao';
 export const sponsorStatusLabel = (s) => s;
 export const sponsorshipKindLabel = (s) => s;
+export const planOfSponsor = () => null;
+export const sponsorshipPlanSummaries = () => [];
 export const sponsorshipSummary = () => ({
   ativos: 0, negociacao: 0, naoRenovaram: 0, encerrados: 0, recusados: 0,
   contrapartidasPendentes: 0, contrapartidasEntregues: 0,

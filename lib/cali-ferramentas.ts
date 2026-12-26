@@ -6,7 +6,7 @@ import { resolveFinanceDashboard } from './financeiro';
 import { fmtDate, fmtMoney } from './format';
 import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, getGraph, impactAnalysis, nodeId } from './graph';
 import { displayName } from './members';
-import { contributionStatusLabel, sponsorStatus, sponsorStatusLabel, sponsorshipKindLabel, sponsorshipSummary } from './patrocinios';
+import { contributionStatusLabel, planOfSponsor, sponsorStatus, sponsorStatusLabel, sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipSummary } from './patrocinios';
 import { derivedProjectStatus, projectProgress } from './projects';
 import { bestByEvent, bestOverall, displayEventName, groupEntryResults } from './provas-competicao';
 import { dependencyState, isTaskOverdue } from './schedule';
@@ -30,7 +30,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'tarefas', label: 'Atividades', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'geral', 'competicao'], description: 'Atividades, minhas, atrasadas, bloqueadas e prazos.' },
   { name: 'estoque', label: 'Estoque e disponibilidade', kind: 'leitura', permission: 'inventory.view', specialties: ['engenharia', 'dados', 'geral'], description: 'Itens, saldo, mínimo, localização física e itens baixos.' },
   { name: 'financeiro', label: 'Financeiro', kind: 'leitura', permission: 'dashboard.view', specialties: ['financeiro'], description: 'Agregados para a equipe. Lançamento individual só com finance.view, de Capitania, Vice-capitania ou liderança do núcleo Financeiro.' },
-  { name: 'patrocinios', label: 'Patrocínios da Gestão', kind: 'leitura', permission: 'dashboard.view', specialties: ['gestao', 'financeiro'], description: 'Empresas, status, tipos de apoio e contrapartidas. Contato nunca; valor só com finance.view.' },
+  { name: 'patrocinios', label: 'Patrocínios da Gestão', kind: 'leitura', permission: 'dashboard.view', specialties: ['gestao', 'financeiro'], description: 'Empresas, plano Bronze a Diamante, status, tipos de apoio e contrapartidas. Contato nunca; valor só com finance.view.' },
   { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento.' },
   { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status.' },
   { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas, participações, colocações, provas, premiações, fontes e checklist de box cadastrados.' },
@@ -388,8 +388,17 @@ function toolPatrocinios(data: HubData, actor: CaliActor): ToolResult {
     const kinds = [...new Set((data.sponsorship_contributions ?? [])
       .filter((c) => c.sponsor_id === sponsor.id)
       .map((c) => `${sponsorshipKindLabel(c.kind)} (${contributionStatusLabel(c.status).toLowerCase()})`))];
+    const plan = planOfSponsor(sponsor, data.sponsorship_plans ?? []);
+    const checklist = (data.sponsor_plan_counterparties ?? [])
+      .filter((item) => item.sponsor_id === sponsor.id);
+    const pending = checklist.filter(
+      (item) => item.status === 'pendente').length;
     return `- **${sponsor.name}**: ${sponsorStatusLabel(sponsorStatus(sponsor))}`
-      + (kinds.length ? ` · ${kinds.join(', ')}` : ' · apoio não registrado');
+      + (plan ? ` · Plano ${plan.name}` : ' · sem plano vinculado')
+      + (kinds.length ? ` · ${kinds.join(', ')}` : ' · apoio não registrado')
+      + (checklist.length
+        ? ` · contrapartidas do plano: ${pending} pendentes de ${checklist.length}`
+        : '');
   });
   const valueLine = actor.has('finance.view')
     ? ` Verba recebida: **${fmtMoney(summary.verbaRecebida)}**; confirmada a receber: **${fmtMoney(summary.verbaConfirmada)}**.`
@@ -401,7 +410,13 @@ function toolPatrocinios(data: HubData, actor: CaliActor): ToolResult {
       + `${summary.naoRenovaram} não renovaram, ${summary.encerrados} encerrados `
       + `e ${summary.recusados} recusados. Contrapartidas: `
       + `${summary.contrapartidasPendentes} pendentes e `
-      + `${summary.contrapartidasEntregues} entregues.` + valueLine
+      + `${summary.contrapartidasEntregues} entregues.`
+      + ' Planos: ' + sponsorshipPlanSummaries({
+        plans: data.sponsorship_plans ?? [],
+        sponsors: data.sponsors,
+        checklist: data.sponsor_plan_counterparties ?? [],
+      }).map((row) => `${row.plan.name} ${row.empresas}`).join(', ')
+      + ' empresas.' + valueLine
       + (lines.length ? `\n\n${lines.join('\n')}` : '\n\nNenhum patrocinador cadastrado.')
       + capNote(data.sponsors.length, 'patrocinadores'),
     cards: [],

@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 49 (0001_core.sql … 0050_orcamento_calangogpt_reserva_atomica.sql)
+Migrations: 50 (0001_core.sql … 0051_planos_patrocinio.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 96 | 96 | idêntico |
-| policies | 271 | 271 | idêntico |
-| funcoes | 169 | 169 | idêntico |
-| triggers | 112 | 112 | idêntico |
-| indices | 120 | 120 | idêntico |
-| rls | 99 | 99 | idêntico |
+| tabelas | 101 | 101 | idêntico |
+| policies | 272 | 272 | idêntico |
+| funcoes | 173 | 173 | idêntico |
+| triggers | 121 | 121 | idêntico |
+| indices | 126 | 126 | idêntico |
+| rls | 103 | 103 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

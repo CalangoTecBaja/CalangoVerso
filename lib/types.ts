@@ -620,6 +620,8 @@ export interface Sponsor {
   status?: 'ativo' | 'negociacao' | 'nao_renovou' | 'encerrado' | 'recusado';
   starts_at?: string | null; ends_at?: string | null;
   renewal_at?: string | null;
+  /** Plano aderido (0051): Bronze, Prata, Ouro ou Diamante. */
+  plan_id?: string | null;
   owner_id?: string | null;
   notes?: string | null; created_at: string; updated_at?: string;
 }
@@ -668,6 +670,56 @@ export interface SponsorStatusHistory {
   from_status?: string | null; to_status: string;
   note?: string | null; changed_by?: string | null;
   created_at: string;
+}
+
+/** Plano de patrocínio (0051): catálogo fixo Bronze, Prata, Ouro e
+ *  Diamante, editável por quem gerencia patrocínios. Nível esperado
+ *  em texto qualitativo; valor esperado em dinheiro mora em
+ *  SponsorshipPlanAmount, restrito, nunca nesta linha pública. */
+export interface SponsorshipPlan {
+  id: string;
+  slug: 'bronze' | 'prata' | 'ouro' | 'diamante';
+  name: string; sort_order: number; color: string;
+  contribution_description?: string | null;
+  is_active?: boolean;
+  created_at: string; updated_at?: string;
+}
+
+/** Valor esperado do plano (0051), leitura com finance.view,
+ *  sponsors.manage ou núcleo de Patrocínios. Não projeta lançamento:
+ *  verba continua nascendo da contribuição financeira (0046). */
+export interface SponsorshipPlanAmount {
+  id: string; plan_id: string; expected_amount: number;
+  created_at: string; updated_at?: string;
+}
+
+/** Contrapartida do plano (0051), herdada como checklist da empresa
+ *  vinculada. Desativada sai do plano vigente sem apagar checklist. */
+export interface SponsorshipPlanCounterparty {
+  id: string; plan_id: string; title: string;
+  description?: string | null; sort_order?: number;
+  is_active?: boolean;
+  created_at: string; updated_at?: string;
+}
+
+/** Histórico de troca de plano (0051), gravado pelo banco. */
+export interface SponsorPlanHistory {
+  id: string; sponsor_id: string;
+  from_plan_id?: string | null; to_plan_id?: string | null;
+  note?: string | null; changed_by?: string | null;
+  created_at: string;
+}
+
+/** Item do checklist herdado do plano (0051), título em retrato.
+ *  Contrapartida própria das contribuições fica onde estava. */
+export interface SponsorPlanCounterparty {
+  id: string; sponsor_id: string;
+  plan_counterparty_id?: string | null;
+  title: string;
+  status: 'pendente' | 'entregue' | 'nao_aplica';
+  due_at?: string | null; delivered_at?: string | null;
+  notes?: string | null;
+  created_at: string; updated_at?: string;
 }
 
 export interface Competition {
@@ -1138,6 +1190,11 @@ export interface HubData {
   sponsorship_contributions: SponsorshipContribution[];
   sponsorship_financial_amounts: SponsorshipFinancialAmount[];
   sponsor_status_history: SponsorStatusHistory[];
+  sponsorship_plans: SponsorshipPlan[];
+  sponsorship_plan_amounts: SponsorshipPlanAmount[];
+  sponsorship_plan_counterparties: SponsorshipPlanCounterparty[];
+  sponsor_plan_history: SponsorPlanHistory[];
+  sponsor_plan_counterparties: SponsorPlanCounterparty[];
   competitions: Competition[];
   // Participações, resultados por prova e premiações (0039/0040, CP1+CP2)
   competition_entries: CompetitionEntry[];

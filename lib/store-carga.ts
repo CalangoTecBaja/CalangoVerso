@@ -408,6 +408,12 @@ export function normalizeData(input: HubData): HubData {
     sponsorship_contributions: input.sponsorship_contributions ?? [],
     sponsorship_financial_amounts: input.sponsorship_financial_amounts ?? [],
     sponsor_status_history: input.sponsor_status_history ?? [],
+    sponsorship_plans: input.sponsorship_plans ?? [],
+    sponsorship_plan_amounts: input.sponsorship_plan_amounts ?? [],
+    sponsorship_plan_counterparties:
+      input.sponsorship_plan_counterparties ?? [],
+    sponsor_plan_history: input.sponsor_plan_history ?? [],
+    sponsor_plan_counterparties: input.sponsor_plan_counterparties ?? [],
     finance_goals: input.finance_goals ?? [],
     finance_goal_history: input.finance_goal_history ?? [],
     // Completude: no Supabase vem da view; sem linhas (demo ou migration

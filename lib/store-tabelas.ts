@@ -41,6 +41,11 @@ export const TABLE_OF: Partial<Record<Collection, string>> = {
   sponsorship_contributions: 'sponsorship_contributions',
   sponsorship_financial_amounts: 'sponsorship_financial_amounts',
   sponsor_status_history: 'sponsor_status_history',
+  sponsorship_plans: 'sponsorship_plans',
+  sponsorship_plan_amounts: 'sponsorship_plan_amounts',
+  sponsorship_plan_counterparties: 'sponsorship_plan_counterparties',
+  sponsor_plan_history: 'sponsor_plan_history',
+  sponsor_plan_counterparties: 'sponsor_plan_counterparties',
   competitions: 'competitions',
   // CP1/CP2 (0039/0040): participação, resultado por prova e premiação.
   competition_entries: 'competition_entries',
@@ -125,6 +130,9 @@ export const EMPTY: HubData = {
   finance_goals: [], finance_goal_history: [], sponsors: [],
   sponsor_contacts: [], sponsorship_contributions: [],
   sponsorship_financial_amounts: [], sponsor_status_history: [],
+  sponsorship_plans: [], sponsorship_plan_amounts: [],
+  sponsorship_plan_counterparties: [], sponsor_plan_history: [],
+  sponsor_plan_counterparties: [],
   competitions: [], competition_entries: [],
   competition_results: [], competition_awards: [],
   prototype_photos: [], competition_checklists: [],
@@ -165,7 +173,8 @@ export const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v15: participantes da etapa (R4).
 // v16: Patrocínios na Gestão com contribuições e histórico (0046).
 // v17: Financeiro restrito com meta de captação (0047).
-export const DEMO_KEY = 'calangoverso-demo-v17';
+// v18: planos de patrocínio Bronze a Diamante (0051).
+export const DEMO_KEY = 'calangoverso-demo-v18';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -214,6 +223,8 @@ export const MISSING_0046_MESSAGE =
   'Patrocínios na Gestão indisponível neste ambiente: falta aplicar a migration 0046 (patrocínios na Gestão) no Supabase. Nada foi gravado.';
 export const MISSING_0047_MESSAGE =
   'Dashboard do Financeiro indisponível neste ambiente: falta aplicar a migration 0047 (financeiro restrito e meta de captação) no Supabase. Nada foi gravado.';
+export const MISSING_0051_MESSAGE =
+  'Planos de patrocínio indisponíveis neste ambiente: falta aplicar a migration 0051 (planos de patrocínio) no Supabase. Nada foi gravado.';
 export const MISSING_0048_MESSAGE =
   'Leitura sensível auditada indisponível neste ambiente: falta aplicar a migration 0048 (leitura sensível auditada) no Supabase. Nada foi revelado.';
 
@@ -263,6 +274,17 @@ export function missingCompetitionMigrationMessage(
   if ((collection === 'finance_goals'
     || collection === 'finance_goal_history') && missingTable) {
     return MISSING_0047_MESSAGE;
+  }
+  if ((collection === 'sponsorship_plans'
+    || collection === 'sponsorship_plan_amounts'
+    || collection === 'sponsorship_plan_counterparties'
+    || collection === 'sponsor_plan_history'
+    || collection === 'sponsor_plan_counterparties') && missingTable) {
+    return MISSING_0051_MESSAGE;
+  }
+  if (missingColumn && patch && collection === 'sponsors'
+    && 'plan_id' in patch) {
+    return MISSING_0051_MESSAGE;
   }
   if ((collection === 'sponsor_contacts'
     || collection === 'sponsorship_contributions'

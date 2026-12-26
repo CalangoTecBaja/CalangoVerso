@@ -62,6 +62,48 @@ export {
 
 export type { CollectionLoadInfo, CollectionLoadState };
 
+/** Espelho demo dos gatilhos da 0051: histórico de troca de plano e
+ *  checklist herdado somando o novo sem apagar nem resetar o já
+ *  herdado. No Supabase quem faz é o banco. */
+function inheritPlanChecklist(
+  next: HubData, sponsorIds: string[], planId: string | null,
+): HubData {
+  if (!planId || sponsorIds.length === 0) return next;
+  const active = next.sponsorship_plan_counterparties
+    .filter((c) => c.plan_id === planId && c.is_active !== false);
+  const have = new Set(next.sponsor_plan_counterparties
+    .map((item) => `${item.sponsor_id}:${item.plan_counterparty_id}`));
+  const added = sponsorIds.flatMap((sponsorId) => active
+    .filter((c) => !have.has(`${sponsorId}:${c.id}`))
+    .map((c) => ({
+      id: uid('sppc'), sponsor_id: sponsorId,
+      plan_counterparty_id: c.id, title: c.title,
+      status: 'pendente' as const,
+      created_at: new Date().toISOString(),
+    })));
+  return added.length
+    ? { ...next, sponsor_plan_counterparties:
+        [...added, ...next.sponsor_plan_counterparties] }
+    : next;
+}
+
+function withSponsorPlanChange(
+  next: HubData, sponsorId: string,
+  fromPlanId: string | null, toPlanId: string | null,
+  actorId: string | null,
+): HubData {
+  const withHistory = {
+    ...next,
+    sponsor_plan_history: [{
+      id: uid('spplanhist'), sponsor_id: sponsorId,
+      from_plan_id: fromPlanId, to_plan_id: toPlanId,
+      changed_by: actorId, created_at: new Date().toISOString(),
+    }, ...next.sponsor_plan_history],
+  };
+  return inheritPlanChecklist(withHistory, [sponsorId], toPlanId);
+}
+
+
 /** Sensível de UMA pessoa, carregado sob demanda e guardado só no
  *  estado local de quem abriu. Campo ausente (undefined) é categoria
  *  não pedida ou sem permissão; null é categoria lida e sem cadastro. */
@@ -1041,6 +1083,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
       member_emergency_contacts: 'membros', sponsors: 'patrocinio',
       sponsor_contacts: 'patrocinio',
       sponsorship_contributions: 'patrocinio',
+      sponsorship_plans: 'patrocinio',
+      sponsorship_plan_counterparties: 'patrocinio',
+      sponsor_plan_counterparties: 'patrocinio',
       announcements: 'comunicado', knowledge_articles: 'conhecimento',
       financial_transactions: 'financeiro', tools: 'oficina',
       candidates: 'seletivo', recruitment_processes: 'seletivo',
@@ -1455,6 +1500,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     next = withMemberSideEffects(next, collection, 'criacao', rec);
     if (collection === 'sponsors') {
+      if (rec.plan_id) {
+        next = withSponsorPlanChange(
+          next, rec.id, null, String(rec.plan_id), userRef.current);
+      }
       next = {
         ...next,
         sponsor_status_history: [{
@@ -1465,6 +1514,15 @@ export function HubProvider({ children }: { children: ReactNode }) {
           created_at: new Date().toISOString(),
         }, ...next.sponsor_status_history],
       };
+    }
+    if (collection === 'sponsorship_plan_counterparties'
+      && rec.is_active !== false) {
+      next = inheritPlanChecklist(
+        next,
+        next.sponsors
+          .filter((sp) => sp.plan_id === rec.plan_id)
+          .map((sp) => sp.id),
+        rec.plan_id ? String(rec.plan_id) : null);
     }
     recordScopeWarning(collection, 'criar', rec, null);
     applyData(withDemoHistory(next,
@@ -1673,6 +1731,29 @@ export function HubProvider({ children }: { children: ReactNode }) {
         }, ...next.sponsor_status_history],
       };
     }
+    if (mode === 'demo' && collection === 'sponsors' && before && after
+      && (before.plan_id ?? null) !== (after.plan_id ?? null)) {
+      next = withSponsorPlanChange(
+        next, id,
+        before.plan_id ? String(before.plan_id) : null,
+        after.plan_id ? String(after.plan_id) : null,
+        userRef.current);
+    }
+    if (mode === 'demo' && collection === 'sponsorship_plan_counterparties'
+      && after && after.is_active !== false) {
+      next = inheritPlanChecklist(
+        next,
+        next.sponsors
+          .filter((sp) => sp.plan_id === after.plan_id)
+          .map((sp) => sp.id),
+        after.plan_id ? String(after.plan_id) : null);
+      if (before && before.title !== after.title) {
+        next = { ...next, sponsor_plan_counterparties:
+          next.sponsor_plan_counterparties.map((item) =>
+            item.plan_counterparty_id === id
+              ? { ...item, title: String(after.title) } : item) };
+      }
+    }
     // No Supabase o histórico é do trigger da 0009; aqui só o demo registra.
     applyData(mode === 'demo'
       ? withDemoHistory(next,
@@ -1808,6 +1889,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
             .filter((c) => c.sponsor_id !== id),
           sponsor_status_history: next.sponsor_status_history
             .filter((h) => h.sponsor_id !== id),
+          sponsor_plan_history: next.sponsor_plan_history
+            .filter((h) => h.sponsor_id !== id),
+          sponsor_plan_counterparties: next.sponsor_plan_counterparties
+            .filter((item) => item.sponsor_id !== id),
         } : {}),
       };
     }

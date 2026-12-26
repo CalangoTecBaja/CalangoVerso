@@ -4,6 +4,22 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Planos de patrocínio)
+
+- Aba Patrocínios com planos Bronze, Prata, Ouro e Diamante
+  (migration 0051 preparada, pendente de Marcelo rodar; esquema
+  declarado segue 0050). Catálogo editável por quem gerencia
+  patrocínios: nível de contribuição esperado, cor de identidade e
+  contrapartidas do plano, nascendo vazios declarados sem valor
+  inventado. Valor esperado em dinheiro restrito ao Financeiro,
+  fora da linha pública do plano.
+- Empresa vinculada ao plano aderido, com histórico de troca,
+  filtro por plano, agrupamento da lista por plano e indicadores
+  por plano. Contrapartidas do plano herdadas como checklist da
+  empresa, marcando entregue e pendente, sem apagar contrapartida
+  própria das contribuições. Verba continua fonte única no
+  Financeiro; plano não projeta lançamento.
+
 ## 2026-12-26 (Operação Refinamento OR7)
 
 - Fatiamento e consolidação, sem migration (esquema segue 0050), sem

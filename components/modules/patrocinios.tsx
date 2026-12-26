@@ -7,9 +7,11 @@ import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   CONTRIBUTION_STATUSES, COUNTERPARTY_STATUSES, SPONSORSHIP_KINDS,
-  SPONSOR_STATUSES, contributionStatusLabel, counterpartyStatusLabel,
-  filterSponsors, legacyStageForStatus, projectedTransactionStatus,
-  sponsorStatus, sponsorStatusLabel, sponsorshipKindLabel,
+  SPONSOR_STATUSES, activePlanCounterparties,
+  contributionStatusLabel, counterpartyStatusLabel,
+  filterSponsors, legacyStageForStatus, planOfSponsor,
+  projectedTransactionStatus, sponsorStatus, sponsorStatusLabel,
+  sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipPlans,
   sponsorshipSummary, sponsorshipVerbaByYear,
   type ContributionStatus, type CounterpartyStatus,
   type SponsorshipKind, type SponsorStatus,
@@ -17,7 +19,7 @@ import {
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import type {
-  Sponsor, SponsorshipContribution,
+  Sponsor, SponsorshipContribution, SponsorshipPlan,
 } from '@/lib/types';
 import { AskCaliButton } from '../cali/cali-shared';
 import {
@@ -51,14 +53,14 @@ function useSponsorshipAccess() {
 }
 
 interface SponsorForm {
-  name: string; segment: string; status: SponsorStatus;
+  name: string; segment: string; status: SponsorStatus; plan_id: string;
   starts_at: string; ends_at: string; renewal_at: string;
   notes: string; contact_name: string; contact_email: string;
   contact_phone: string; private_notes: string;
 }
 
 const emptySponsorForm: SponsorForm = {
-  name: '', segment: '', status: 'negociacao', starts_at: '',
+  name: '', segment: '', status: 'negociacao', plan_id: '', starts_at: '',
   ends_at: '', renewal_at: '', notes: '', contact_name: '',
   contact_email: '', contact_phone: '', private_notes: '',
 };
@@ -80,6 +82,11 @@ const emptyContributionForm: ContributionForm = {
   counterparty_delivered_at: '',
 };
 
+interface PlanForm {
+  name: string; color: string; contribution_description: string;
+  expected_amount: string; counterparties: string;
+}
+
 const dateInput = (value?: string | null) =>
   value ? value.slice(0, 10) : '';
 const orNull = (value: string) => value.trim() ? value.trim() : null;
@@ -98,6 +105,14 @@ export function GestaoPatrociniosModule() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [kindFilter, setKindFilter] = useState('');
+  const [planFilter, setPlanFilter] = useState('');
+  const [groupByPlan, setGroupByPlan] = useState(true);
+  const [editingPlan, setEditingPlan] =
+    useState<SponsorshipPlan | null>(null);
+  const [planForm, setPlanForm] = useState<PlanForm>({
+    name: '', color: '#FFCC00', contribution_description: '',
+    expected_amount: '', counterparties: '',
+  });
   const [editingSponsor, setEditingSponsor] =
     useState<Sponsor | 'new' | null>(null);
   const [sponsorForm, setSponsorForm] = useState(emptySponsorForm);
@@ -119,15 +134,31 @@ export function GestaoPatrociniosModule() {
     financialAmounts: data.sponsorship_financial_amounts,
     transactions: data.financial_transactions,
   }), [data]);
+  const plans = useMemo(
+    () => sponsorshipPlans(data.sponsorship_plans),
+    [data.sponsorship_plans]);
+  const planSummaries = useMemo(() => sponsorshipPlanSummaries({
+    plans: data.sponsorship_plans,
+    sponsors: data.sponsors,
+    checklist: data.sponsor_plan_counterparties,
+  }), [data]);
+  const expectedByPlan = useMemo(() => new Map(
+    data.sponsorship_plan_amounts.map(
+      (a) => [a.plan_id, a.expected_amount])),
+  [data.sponsorship_plan_amounts]);
   const sponsors = useMemo(() => filterSponsors({
     sponsors: data.sponsors,
     contributions: data.sponsorship_contributions,
-    query, status: statusFilter, kind: kindFilter,
+    query, status: statusFilter, kind: kindFilter, planId: planFilter,
   }).sort((a, b) => {
     const order = ['ativo', 'negociacao', 'nao_renovou', 'encerrado', 'recusado'];
-    return order.indexOf(sponsorStatus(a)) - order.indexOf(sponsorStatus(b))
+    const planOrder = (sponsor: Sponsor) => groupByPlan
+      ? planOfSponsor(sponsor, data.sponsorship_plans)?.sort_order ?? 99
+      : 0;
+    return planOrder(a) - planOrder(b)
+      || order.indexOf(sponsorStatus(a)) - order.indexOf(sponsorStatus(b))
       || a.name.localeCompare(b.name);
-  }), [data, query, statusFilter, kindFilter]);
+  }), [data, query, statusFilter, kindFilter, planFilter, groupByPlan]);
   const amountByContribution = useMemo(() => new Map(
     data.sponsorship_financial_amounts.map(
       (a) => [a.contribution_id, a.amount])),
@@ -145,6 +176,7 @@ export function GestaoPatrociniosModule() {
         name: sponsor.name,
         segment: sponsor.segment ?? '',
         status: sponsorStatus(sponsor),
+        plan_id: sponsor.plan_id ?? '',
         starts_at: dateInput(sponsor.starts_at),
         ends_at: dateInput(sponsor.ends_at),
         renewal_at: dateInput(sponsor.renewal_at),
@@ -173,6 +205,7 @@ export function GestaoPatrociniosModule() {
       name: sponsorForm.name.trim(),
       segment: orNull(sponsorForm.segment),
       status: sponsorForm.status,
+      plan_id: sponsorForm.plan_id || null,
       stage: legacyStageForStatus(sponsorForm.status),
       starts_at: orNull(sponsorForm.starts_at),
       ends_at: orNull(sponsorForm.ends_at),
@@ -211,6 +244,7 @@ export function GestaoPatrociniosModule() {
     if (mode === 'supabase') {
       await refreshCollections([
         'sponsors', 'sponsor_contacts', 'sponsor_status_history',
+        'sponsor_plan_history', 'sponsor_plan_counterparties',
       ]);
     }
   };
@@ -412,6 +446,133 @@ export function GestaoPatrociniosModule() {
     return true;
   };
 
+  const openPlan = (plan: SponsorshipPlan) => {
+    setPlanForm({
+      name: plan.name,
+      color: plan.color,
+      contribution_description: plan.contribution_description ?? '',
+      expected_amount: access.canSeeValue
+        && expectedByPlan.has(plan.id)
+        ? String(expectedByPlan.get(plan.id)) : '',
+      counterparties: activePlanCounterparties(
+        plan.id, data.sponsorship_plan_counterparties)
+        .map((c) => c.title).join('\n'),
+    });
+    setEditingPlan(plan);
+  };
+
+  const savePlan = async () => {
+    if (!editingPlan) return;
+    if (!/^#[0-9A-Fa-f]{6}$/.test(planForm.color.trim())) {
+      toast('Informe a cor do plano em hexadecimal, como #D4AF37.', 'erro');
+      return;
+    }
+    const titles = [...new Set(planForm.counterparties
+      .split('\n').map((t) => t.trim()).filter(Boolean))];
+    const expected = numberOrNull(planForm.expected_amount);
+    setSaving(true);
+    let ok = false;
+    if (mode === 'demo') {
+      ok = await updateRecord('sponsorship_plans', editingPlan.id, {
+        name: planForm.name.trim() || editingPlan.name,
+        color: planForm.color.trim(),
+        contribution_description:
+          orNull(planForm.contribution_description),
+      });
+      if (ok && access.canSeeValue) {
+        const existingAmount = data.sponsorship_plan_amounts.find(
+          (a) => a.plan_id === editingPlan.id);
+        if (expected !== null && existingAmount) {
+          await updateRecord('sponsorship_plan_amounts',
+            existingAmount.id, { expected_amount: expected });
+        } else if (expected !== null) {
+          await addRecordReturning('sponsorship_plan_amounts', {
+            plan_id: editingPlan.id, expected_amount: expected,
+          });
+        } else if (existingAmount) {
+          await removeRecord(
+            'sponsorship_plan_amounts', existingAmount.id);
+        }
+      }
+      if (ok) {
+        const current = data.sponsorship_plan_counterparties
+          .filter((c) => c.plan_id === editingPlan.id);
+        for (const item of current) {
+          const wanted = titles.some((t) =>
+            t.toLowerCase() === item.title.trim().toLowerCase());
+          if (item.is_active !== false && !wanted) {
+            await updateRecord('sponsorship_plan_counterparties',
+              item.id, { is_active: false });
+          }
+        }
+        for (const [index, title] of titles.entries()) {
+          const existing = current.find((c) =>
+            c.title.trim().toLowerCase() === title.toLowerCase());
+          if (existing) {
+            await updateRecord('sponsorship_plan_counterparties',
+              existing.id, { is_active: true, sort_order: index + 1 });
+          } else {
+            await addRecordReturning(
+              'sponsorship_plan_counterparties', {
+                plan_id: editingPlan.id, title,
+                sort_order: index + 1, is_active: true,
+              });
+          }
+        }
+      }
+    } else {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) {
+        toast('Supabase não configurado neste ambiente.', 'erro');
+      } else {
+        const { error } = await supabase.rpc('save_sponsorship_plan', {
+          p_plan_id: editingPlan.id,
+          p_name: planForm.name.trim() || editingPlan.name,
+          p_color: planForm.color.trim(),
+          p_contribution_description:
+            orNull(planForm.contribution_description),
+          p_expected_amount: access.canSeeValue ? expected : null,
+          p_counterparties: titles,
+          p_clear_expected: access.canSeeValue && expected === null,
+        });
+        if (error) {
+          toast(/save_sponsorship_plan|function .* does not exist/i
+            .test(error.message)
+            ? 'Planos de patrocínio indisponíveis neste ambiente: falta aplicar a migration 0051 no Supabase. Nada foi gravado.'
+            : `Erro ao salvar o plano: ${error.message}`, 'erro');
+        } else {
+          ok = true;
+          await refreshCollections([
+            'sponsorship_plans', 'sponsorship_plan_amounts',
+            'sponsorship_plan_counterparties',
+            'sponsor_plan_counterparties',
+          ]);
+        }
+      }
+    }
+    setSaving(false);
+    if (ok) {
+      setEditingPlan(null);
+      toast(`Plano ${planForm.name.trim() || editingPlan.name} atualizado.`);
+    }
+  };
+
+  const toggleChecklist = async (
+    itemId: string, status: 'pendente' | 'entregue',
+  ) => {
+    const ok = await updateRecord('sponsor_plan_counterparties', itemId, {
+      status,
+      delivered_at: status === 'entregue'
+        ? new Date().toISOString().slice(0, 10) : null,
+    });
+    if (ok) {
+      toast(status === 'entregue'
+        ? 'Contrapartida do plano marcada como entregue.'
+        : 'Contrapartida do plano voltou para pendente.');
+    }
+  };
+
+
   return (
     <div>
       <PageHeader
@@ -462,6 +623,79 @@ export function GestaoPatrociniosModule() {
         <ScopeNotice className="mb-4"
           target={{ area: 'patrocinio', action: 'editar' }} />
       )}
+      <SectionBlock title="Planos de patrocínio"
+        subtitle="Bronze, Prata, Ouro e Diamante: nível de contribuição esperado e contrapartidas de cada plano. Valor esperado só aparece com acesso ao Financeiro."
+        className="mb-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {planSummaries.map((summaryPlan) => {
+            const plan = summaryPlan.plan;
+            const counterparties = activePlanCounterparties(
+              plan.id, data.sponsorship_plan_counterparties);
+            const active = planFilter === plan.id;
+            return (
+              <article key={plan.id}
+                className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700"
+                style={{ borderTop: `4px solid ${plan.color}` }}>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="font-title text-xl leading-tight">
+                    <span aria-hidden="true"
+                      className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle"
+                      style={{ backgroundColor: plan.color }} />
+                    {plan.name}
+                  </h3>
+                  <Pill tone={summaryPlan.ativas ? 'green' : 'neutral'}>
+                    {summaryPlan.empresas}{' '}
+                    {summaryPlan.empresas === 1 ? 'empresa' : 'empresas'}
+                  </Pill>
+                </div>
+                <p className="mt-1.5 break-words text-sm text-neutral-600 dark:text-neutral-300">
+                  {plan.contribution_description
+                    || 'Nível de contribuição esperado ainda não definido pela equipe.'}
+                </p>
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  {access.canSeeValue
+                    ? expectedByPlan.has(plan.id)
+                      ? `Valor esperado: ${fmtMoney(expectedByPlan.get(plan.id)!)}`
+                      : 'Valor esperado ainda não definido.'
+                    : 'Valor esperado restrito ao Financeiro.'}
+                </p>
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  {summaryPlan.ativas} ativas, {summaryPlan.negociacao} em
+                  negociação. Contrapartidas do plano:{' '}
+                  {summaryPlan.contrapartidasPendentes} pendentes,{' '}
+                  {summaryPlan.contrapartidasEntregues} entregues.
+                </p>
+                {counterparties.length === 0 ? (
+                  <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                    Contrapartidas do plano ainda não definidas.
+                  </p>
+                ) : (
+                  <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs">
+                    {counterparties.map((item) => (
+                      <li key={item.id} className="break-words">
+                        {item.title}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={btnGhost}
+                    aria-pressed={active}
+                    onClick={() => setPlanFilter(active ? '' : plan.id)}>
+                    {active ? 'Mostrar todos' : 'Ver empresas do plano'}
+                  </button>
+                  {access.canManage && (
+                    <button type="button" className={btnGhost}
+                      onClick={() => openPlan(plan)}>
+                      <Pencil size={14} /> Editar plano
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </SectionBlock>
       <FilterBar
         query={query} onQuery={setQuery}
         placeholder="Buscar empresa, segmento ou apoio"
@@ -482,6 +716,22 @@ export function GestaoPatrociniosModule() {
             <option key={s.value} value={s.value}>{s.label}</option>
           ))}
         </select>
+        <select className={`${inputCls} w-auto`} value={planFilter}
+          aria-label="Filtrar por plano"
+          onChange={(e) => setPlanFilter(e.target.value)}>
+          <option value="">Todos os planos</option>
+          {plans.map((plan) => (
+            <option key={plan.id} value={plan.id}>
+              Plano {plan.name}
+            </option>
+          ))}
+          <option value="sem-plano">Sem plano</option>
+        </select>
+        <button type="button" className={btnGhost}
+          aria-pressed={groupByPlan}
+          onClick={() => setGroupByPlan(!groupByPlan)}>
+          {groupByPlan ? 'Agrupado por plano' : 'Agrupar por plano'}
+        </button>
         <select className={`${inputCls} w-auto`} value={kindFilter}
           aria-label="Filtrar por tipo de apoio"
           onChange={(e) => setKindFilter(e.target.value)}>
@@ -509,14 +759,34 @@ export function GestaoPatrociniosModule() {
         />
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
-          {sponsors.map((sponsor) => {
+          {sponsors.map((sponsor, sponsorIndex) => {
             const contributions = data.sponsorship_contributions
               .filter((c) => c.sponsor_id === sponsor.id);
             const contact = access.canSeeContact
               ? data.sponsor_contacts.find(
                 (c) => c.sponsor_id === sponsor.id) : undefined;
             const status = sponsorStatus(sponsor);
+            const plan = planOfSponsor(sponsor, data.sponsorship_plans);
+            const previousPlanId = sponsorIndex > 0
+              ? sponsors[sponsorIndex - 1].plan_id ?? null : undefined;
+            const showPlanHeading = groupByPlan
+              && (sponsor.plan_id ?? null) !== previousPlanId;
+            const checklist = data.sponsor_plan_counterparties
+              .filter((item) => item.sponsor_id === sponsor.id);
             return (
+              <>
+              {showPlanHeading && (
+                <h3 className="col-span-full mt-2 flex items-center gap-2 font-title text-xl leading-tight">
+                  {plan ? (
+                    <>
+                      <span aria-hidden="true"
+                        className="inline-block h-3 w-3 rounded-full"
+                        style={{ backgroundColor: plan.color }} />
+                      Plano {plan.name}
+                    </>
+                  ) : 'Sem plano vinculado'}
+                </h3>
+              )}
               <article key={sponsor.id} className={`${cardCls} density-card`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -533,9 +803,19 @@ export function GestaoPatrociniosModule() {
                       ].filter(Boolean).join(' · ') || 'Período não informado'}
                     </p>
                   </div>
-                  <Pill tone={statusTone(status)}>
-                    {sponsorStatusLabel(status)}
-                  </Pill>
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {plan && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/15 px-2 py-0.5 text-[11px] font-bold text-neutral-700 dark:text-neutral-200">
+                        <span aria-hidden="true"
+                          className="inline-block h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: plan.color }} />
+                        Plano {plan.name}
+                      </span>
+                    )}
+                    <Pill tone={statusTone(status)}>
+                      {sponsorStatusLabel(status)}
+                    </Pill>
+                  </div>
                 </div>
                 {contact?.contact_name && (
                   <p className="mt-2 break-words text-sm">
@@ -605,6 +885,49 @@ export function GestaoPatrociniosModule() {
                     </div>
                   ))}
                 </div>
+                {checklist.length > 0 && (
+                  <div className="mt-3 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+                    <p className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                      Contrapartidas do plano
+                    </p>
+                    <ul className="mt-1.5 space-y-1.5">
+                      {checklist.map((item) => (
+                        <li key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                          <span className="min-w-0 break-words">
+                            {item.title}
+                            {item.status === 'entregue'
+                              && item.delivered_at
+                              ? ` · entregue em ${fmtDate(item.delivered_at)}`
+                              : item.due_at
+                                ? ` · prazo ${fmtDate(item.due_at)}` : ''}
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <Pill tone={item.status === 'entregue'
+                              ? 'green' : item.status === 'pendente'
+                                ? 'red' : 'neutral'}>
+                              {item.status === 'entregue' ? 'Entregue'
+                                : item.status === 'pendente'
+                                  ? 'Pendente' : 'Não se aplica'}
+                            </Pill>
+                            {access.canManage
+                              && item.status !== 'nao_aplica' && (
+                              <button type="button" className={btnGhost}
+                                onClick={() => void toggleChecklist(
+                                  item.id,
+                                  item.status === 'entregue'
+                                    ? 'pendente' : 'entregue')}>
+                                {item.status === 'entregue'
+                                  ? 'Voltar para pendente'
+                                  : 'Marcar entregue'}
+                              </button>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" className={btnGhost}
                     onClick={() => setDetail(sponsor)}>
@@ -628,6 +951,7 @@ export function GestaoPatrociniosModule() {
                   )}
                 </div>
               </article>
+              </>
             );
           })}
         </div>
@@ -655,6 +979,19 @@ export function GestaoPatrociniosModule() {
               })}>
               {SPONSOR_STATUSES.map((s) => (
                 <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Plano aderido">
+            <select className={inputCls} value={sponsorForm.plan_id}
+              onChange={(e) => setSponsorForm({
+                ...sponsorForm, plan_id: e.target.value,
+              })}>
+              <option value="">Sem plano vinculado</option>
+              {plans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  Plano {plan.name}
+                </option>
               ))}
             </select>
           </Field>
@@ -718,6 +1055,77 @@ export function GestaoPatrociniosModule() {
           <button type="button" className={btnPrimary} disabled={saving}
             onClick={() => void saveSponsor()}>
             {saving ? 'Salvando…' : 'Salvar'}
+          </button>
+        </div>
+      </Modal>
+
+      <Modal open={editingPlan !== null}
+        onClose={() => setEditingPlan(null)}
+        title={editingPlan
+          ? `Editar plano ${editingPlan.name}` : 'Editar plano'} wide>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nome do plano">
+            <input className={inputCls} value={planForm.name}
+              onChange={(e) => setPlanForm(
+                { ...planForm, name: e.target.value })} />
+          </Field>
+          <Field label="Cor de identidade">
+            <span className="flex items-center gap-2">
+              <input type="color" aria-label="Cor do plano"
+                className="h-10 w-14 shrink-0 cursor-pointer rounded border border-neutral-300 bg-transparent dark:border-carbon-700"
+                value={/^#[0-9A-Fa-f]{6}$/.test(planForm.color)
+                  ? planForm.color : '#FFCC00'}
+                onChange={(e) => setPlanForm(
+                  { ...planForm, color: e.target.value })} />
+              <input className={inputCls} value={planForm.color}
+                aria-label="Cor do plano em hexadecimal"
+                onChange={(e) => setPlanForm(
+                  { ...planForm, color: e.target.value })} />
+            </span>
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Nível de contribuição esperado">
+              <textarea rows={2} className={inputCls}
+                placeholder="Exemplo: apoio anual com verba, materiais ou licenças equivalentes ao nível do plano."
+                value={planForm.contribution_description}
+                onChange={(e) => setPlanForm({
+                  ...planForm,
+                  contribution_description: e.target.value,
+                })} />
+            </Field>
+          </div>
+          {access.canSeeValue && (
+            <Field label="Valor esperado (R$), restrito ao Financeiro">
+              <input type="number" min="0" step="0.01" className={inputCls}
+                placeholder="Vazio apaga o valor esperado"
+                value={planForm.expected_amount}
+                onChange={(e) => setPlanForm(
+                  { ...planForm, expected_amount: e.target.value })} />
+            </Field>
+          )}
+          <div className="sm:col-span-2">
+            <Field label="Contrapartidas do plano, uma por linha">
+              <textarea rows={5} className={inputCls}
+                placeholder={'Logo no carro\nPost de agradecimento'}
+                value={planForm.counterparties}
+                onChange={(e) => setPlanForm(
+                  { ...planForm, counterparties: e.target.value })} />
+            </Field>
+            <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Contrapartida nova entra no checklist de quem já aderiu ao
+              plano. Tirar uma da lista desativa no plano sem apagar o
+              checklist já herdado nem contrapartida própria registrada.
+            </p>
+          </div>
+        </div>
+        <ScopeNotice className="mt-3"
+          target={{ area: 'patrocinio', action: 'editar' }} />
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" className={btnGhost}
+            onClick={() => setEditingPlan(null)}>Cancelar</button>
+          <button type="button" className={btnPrimary} disabled={saving}
+            onClick={() => void savePlan()}>
+            {saving ? 'Salvando…' : 'Salvar plano'}
           </button>
         </div>
       </Modal>
@@ -857,6 +1265,29 @@ export function GestaoPatrociniosModule() {
         title={detailSponsor ? `Histórico de ${detailSponsor.name}` : 'Histórico'}>
         {detailSponsor && (
           <div className="space-y-3">
+            {data.sponsor_plan_history
+              .filter((h) => h.sponsor_id === detailSponsor.id)
+              .sort((a, b) => b.created_at.localeCompare(a.created_at))
+              .map((history) => {
+                const from = plans.find(
+                  (plan) => plan.id === history.from_plan_id);
+                const to = plans.find(
+                  (plan) => plan.id === history.to_plan_id);
+                return (
+                  <div key={history.id}
+                    className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+                    <p className="text-sm font-semibold">
+                      Plano: {from ? from.name : 'sem plano'}
+                      {' para '}
+                      {to ? to.name : 'sem plano'}
+                    </p>
+                    <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+                      {fmtDateTime(history.created_at)}
+                      {history.note ? ` · ${history.note}` : ''}
+                    </p>
+                  </div>
+                );
+              })}
             {data.sponsor_status_history
               .filter((h) => h.sponsor_id === detailSponsor.id)
               .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -876,8 +1307,11 @@ export function GestaoPatrociniosModule() {
                 </div>
               ))}
             {!data.sponsor_status_history.some(
-              (h) => h.sponsor_id === detailSponsor.id) && (
-              <CompactEmpty title="Sem mudança de status registrada" />
+              (h) => h.sponsor_id === detailSponsor.id)
+              && !data.sponsor_plan_history.some(
+                (h) => h.sponsor_id === detailSponsor.id) && (
+              <CompactEmpty
+                title="Sem mudança de status ou de plano registrada" />
             )}
           </div>
         )}
@@ -1004,6 +1438,14 @@ export function FinanceiroPatrociniosModule() {
                       {tx.sponsor_id ? sponsorName(tx.sponsor_id) : tx.description}
                     </p>
                     <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                      {(() => {
+                        const sponsor = data.sponsors.find(
+                          (s) => s.id === tx.sponsor_id);
+                        const plan = sponsor
+                          ? planOfSponsor(sponsor, data.sponsorship_plans)
+                          : null;
+                        return plan ? `Plano ${plan.name} · ` : '';
+                      })()}
                       {tx.description} · {fmtDate(
                         tx.paid_at ?? tx.due_at ?? tx.created_at)}
                       {tx.sponsorship_contribution_id

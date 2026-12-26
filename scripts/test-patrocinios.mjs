@@ -150,4 +150,91 @@ check('CalangoGPT sem contato e valor só com finance.view', () => {
   assert.ok(!server.includes("patrocinios: ['sponsors', 'sponsor_contacts'"));
 });
 
+check('planos: catálogo Bronze a Diamante sem valor inventado', () => {
+  const plans = p.sponsorshipPlans([]);
+  assert.deepEqual(plans.map((x) => x.slug),
+    ['bronze', 'prata', 'ouro', 'diamante']);
+  assert.ok(plans.every((x) => x.contribution_description === null));
+  assert.ok(plans.every((x) => /^#[0-9A-F]{6}$/i.test(x.color)));
+  const custom = p.sponsorshipPlans([
+    { id: 'db-ouro', slug: 'ouro', name: 'Ouro', sort_order: 3,
+      color: '#FFCC00', contribution_description: 'Nível definido',
+      is_active: true, created_at: '' },
+  ]);
+  assert.equal(custom[2].id, 'db-ouro');
+  assert.equal(custom[0].slug, 'bronze');
+});
+
+check('planos: filtro, indicadores e herança sem apagar o próprio', () => {
+  const plans = p.sponsorshipPlans([]);
+  const sponsors = [
+    { ...sponsor('a', 'ativo'), plan_id: 'plan-ouro' },
+    { ...sponsor('b', 'negociacao'), plan_id: 'plan-ouro' },
+    { ...sponsor('c', 'ativo'), plan_id: null },
+  ];
+  assert.deepEqual(p.filterSponsors({
+    sponsors, contributions: [], planId: 'plan-ouro',
+  }).map((x) => x.id), ['a', 'b']);
+  assert.deepEqual(p.filterSponsors({
+    sponsors, contributions: [], planId: 'sem-plano',
+  }).map((x) => x.id), ['c']);
+  const checklist = [
+    { id: 'i1', sponsor_id: 'a', plan_counterparty_id: 'pc1',
+      title: 'Logo', status: 'entregue', created_at: '' },
+    { id: 'i2', sponsor_id: 'a', plan_counterparty_id: 'pc2',
+      title: 'Post', status: 'pendente', created_at: '' },
+  ];
+  const rows = p.sponsorshipPlanSummaries({ plans, sponsors, checklist });
+  const ouro = rows.find((r) => r.plan.slug === 'ouro');
+  assert.deepEqual(
+    [ouro.empresas, ouro.ativas, ouro.negociacao,
+      ouro.contrapartidasPendentes, ouro.contrapartidasEntregues],
+    [2, 1, 1, 1, 1]);
+  const planCounterparties = [
+    { id: 'pc1', plan_id: 'plan-ouro', title: 'Logo', sort_order: 1,
+      is_active: true, created_at: '' },
+    { id: 'pc2', plan_id: 'plan-ouro', title: 'Post', sort_order: 2,
+      is_active: true, created_at: '' },
+    { id: 'pc3', plan_id: 'plan-ouro', title: 'Visita', sort_order: 3,
+      is_active: true, created_at: '' },
+    { id: 'pc4', plan_id: 'plan-ouro', title: 'Antiga', sort_order: 4,
+      is_active: false, created_at: '' },
+  ];
+  assert.deepEqual(p.missingPlanChecklist({
+    sponsorId: 'a', planId: 'plan-ouro',
+    planCounterparties, checklist,
+  }).map((x) => x.id), ['pc3']);
+  assert.deepEqual(p.missingPlanChecklist({
+    sponsorId: 'a', planId: null, planCounterparties, checklist,
+  }), []);
+});
+
+check('migration 0051: planos, vínculo, histórico, checklist e valor restrito', () => {
+  const sql = read('supabase/migrations/0051_planos_patrocinio.sql');
+  for (const token of [
+    'sponsorship_plans', 'sponsorship_plan_amounts',
+    'sponsorship_plan_counterparties', 'sponsor_plan_history',
+    'sponsor_plan_counterparties', 'plan_id uuid',
+    "'bronze', 'Bronze'", "'diamante', 'Diamante'",
+    'save_sponsorship_plan', 'p_clear_expected',
+    'inherit_sponsor_plan_counterparties',
+    'record_sponsor_plan_change',
+    'sync_plan_counterparty_checklist',
+    "scope_fence_trigger('patrocinio')",
+    'enable row level security',
+  ]) assert.ok(sql.includes(token), token);
+  assert.ok(!sql.includes('expected_amount numeric not null check')
+    || sql.includes('sponsorship_plan_amounts'));
+  assert.ok(read('supabase/baseline/0000_baseline.sql')
+    .includes('0051_planos_patrocinio.sql'));
+  assert.ok(read('lib/platform-status.ts')
+    .includes("export const SCHEMA_MIGRATION = '0050'"));
+  const ui = read('components/modules/patrocinios.tsx');
+  for (const token of [
+    'Planos de patrocínio', 'Plano aderido', 'Agrupar por plano',
+    'Contrapartidas do plano', 'Editar plano',
+    'Valor esperado restrito ao Financeiro',
+  ]) assert.ok(ui.includes(token), token);
+});
+
 console.log(`test-patrocinios: ${passed} verificações OK`);

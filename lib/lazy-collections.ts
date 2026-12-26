@@ -38,6 +38,11 @@ export const LAZY_COLLECTIONS: readonly Collection[] = [
   'sponsorship_contributions',
   'sponsorship_financial_amounts',
   'sponsor_status_history',
+  'sponsorship_plans',
+  'sponsorship_plan_amounts',
+  'sponsorship_plan_counterparties',
+  'sponsor_plan_history',
+  'sponsor_plan_counterparties',
   'driver_records',
   'recruitment_processes',
   'idea_votes',
@@ -110,12 +115,15 @@ export function collectionsForHub(
     case 'financeiro':
       return tabSlug === 'patrocinios'
         ? ['sponsors', 'sponsorship_contributions',
-          'sponsorship_financial_amounts']
+          'sponsorship_financial_amounts', 'sponsorship_plans']
         : [];
     case 'patrocinios':
       return ['sponsors', 'sponsor_contacts',
         'sponsorship_contributions', 'sponsorship_financial_amounts',
-        'sponsor_status_history'];
+        'sponsor_status_history', 'sponsorship_plans',
+        'sponsorship_plan_amounts',
+        'sponsorship_plan_counterparties', 'sponsor_plan_history',
+        'sponsor_plan_counterparties'];
     case 'equipe':
       if (pathname?.startsWith('/equipe/membros/')) return ['driver_records'];
       if (tabSlug === 'pilotos') return ['driver_records'];
