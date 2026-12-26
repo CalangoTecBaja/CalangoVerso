@@ -79,7 +79,7 @@ mesmo com o código no ar.
 - **Subsistemas 5 × 7**: divisão definitiva (hoje 7 configuráveis).
 - **Importar as 62 tarefas do cronograma** (ideias incorporadas; tarefas
   reais não importadas).
-- **Proposta enxuta de permissões** (62 → ~30): documentada, aguardando
+- **Proposta enxuta de permissões** (63 → ~30): documentada, aguardando
   aprovação item a item; matriz atual segue vigente.
 - **Limpeza dos dados de teste restantes** da homologação e **piloto
   com grupo pequeno** em dado real antes da abertura geral.
@@ -96,3 +96,32 @@ operação/LGPD, CalangoGPT, CAD, RIC, limites conhecidos e este
 relatório), `README.md` atualizado apontando para `docs/` e
 `CHANGELOG.md` com o histórico real. Sem segredos nem valores de
 ambiente em nenhum documento.
+
+
+## Operação Refinamento (OR1 a OR7, 26/12/2026)
+
+Diagnóstico e relatório final completos ficam no brief da operação
+(`OPERACAO-REFINAMENTO-DIAGNOSTICO.md` e
+`OPERACAO-REFINAMENTO-RELATORIO-FINAL.md`). Resumo honesto:
+
+- **OR1 a OR4 no ar, esquema 0050**: exportação sem escalação, carga
+  com geração e dono, CSV antifórmula, datas civis em America/Bahia,
+  leitura sensível só por RPC auditada com select direto revogado
+  (0048), verdade dos números com paginação e estado parcial
+  declarado e fonte financeira única (0049), orçamento do CalangoGPT
+  global com reserva atômica (0050) e recarga escopada.
+- **OR5 e OR6 locais, aguardando publicação**: CI completa com guarda
+  de cobertura e Postgres descartável (o `ci.yml` novo entra pela web
+  do GitHub, por Marcelo) e visual/redundância sem redesign (amarelo
+  com função única, RIC com lista primeiro, Oficina e Ferramentas
+  fundidas numa aba, Relatórios só exportação).
+- **OR7 local, aguardando publicação**: fatiamento dos arquivos
+  grandes por responsabilidade com re-export compatível, confirmação
+  padronizada sem `window.confirm`, download e formatação únicos,
+  painéis do CalangoGPT separados, dynamic por aba em todos os hubs,
+  código morto comprovado removido e documentação no estado real
+  (esquema 0050, 7 cargos, 63 permissões, 13 hubs e 33 abas).
+- **Não homologado ao vivo**: OR5, OR6 e OR7 foram validadas por
+  typecheck, lint, build e suítes locais; o smoke em produção com
+  cargos diferentes continua pendente e nada disso é declarado
+  validado ao vivo.

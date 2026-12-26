@@ -9,12 +9,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'next-datas-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
-  const source = readFileSync(join(root, relPath), 'utf8');
+  const source = readFileSync(join(root, relPath), 'utf8')
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -76,7 +81,7 @@ check('telas públicas de entrada e raiz não viram destino pós-login', () => {
 });
 
 check('middleware, login, callback e casca usam o validador único', () => {
-  const read = (rel) => readFileSync(join(root, rel), 'utf8');
+  const read = (rel) => lerFonteExpandida(root, rel);
   assert.match(read('middleware.ts'), /safeInternalNext\(/);
   assert.match(read('middleware.ts'), /request\.nextUrl\.search/);
   assert.match(read('app/login/page.tsx'), /safeInternalNext\(searchParams\.get\('next'\)\)/);

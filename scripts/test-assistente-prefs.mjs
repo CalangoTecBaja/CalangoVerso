@@ -12,13 +12,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'assistente-prefs-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
-    .replaceAll("from './types'", "from './types.mjs'");
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -33,7 +38,7 @@ const notifs = await loadTs('lib/notifications.ts', 'notifications.mjs');
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 
 // --- Chave e padrão --------------------------------------------------------
 
@@ -76,7 +81,7 @@ check('migração parcial: só o que a chave antiga diz muda', () => {
   assert.equal(migrated.calangoGptVisivel, false);
   assert.equal(migrated.mascoteVisivel, true);
   assert.equal(migrated.dicasMapaVisiveis, true);
-  assert.equal(migrated.quaisDicas, 'sempre');
+  assert.equal(migrated.quaisDicas, 'importantes'); // OR6: padrão só importantes
 });
 
 check('unificada válida vence as antigas, inclusive para mostrar de novo', () => {
@@ -89,7 +94,8 @@ check('unificada válida vence as antigas, inclusive para mostrar de novo', () =
     widget: JSON.stringify({ hidden: true }),
     mapaOff: '1',
   });
-  assert.deepEqual(resolved, prefs.DEFAULT_ASSISTENTE_PREFS);
+  // OR6: escolha guardada "todas" é preservada, não vira o padrão novo.
+  assert.deepEqual(resolved, { ...prefs.DEFAULT_ASSISTENTE_PREFS, quaisDicas: 'sempre' });
 });
 
 check('unificada vazia ou ilegível não ressuscita o que a antiga ocultou', () => {
@@ -111,7 +117,7 @@ check('parse: false explícito nunca vira true e valor inválido cai no padrão'
   }));
   assert.equal(parsed.mascoteVisivel, false);
   assert.equal(parsed.calangoGptVisivel, true);
-  assert.equal(parsed.quaisDicas, 'sempre');
+  assert.equal(parsed.quaisDicas, 'importantes');
   assert.equal(parsed.silencio, false);
   assert.equal(parsed.movimentoReduzido, true);
 });
@@ -153,7 +159,7 @@ check('silêncio desliga as dicas sem apagar a escolha guardada', () => {
   assert.equal(prefs.frequenciaEfetiva(silenciado), 'desligado');
   assert.equal(prefs.dicasAtivas(silenciado), false);
   assert.equal(silenciado.quaisDicas, 'importantes');
-  assert.equal(prefs.frequenciaEfetiva(prefs.DEFAULT_ASSISTENTE_PREFS), 'sempre');
+  assert.equal(prefs.frequenciaEfetiva(prefs.DEFAULT_ASSISTENTE_PREFS), 'importantes');
   assert.equal(prefs.dicasAtivas({
     ...prefs.DEFAULT_ASSISTENTE_PREFS, quaisDicas: 'desligado',
   }), false);

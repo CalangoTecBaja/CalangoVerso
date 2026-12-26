@@ -91,6 +91,32 @@ export function AssistenteLauncher() {
   const [busy, setBusy] = useState(false);
   const [mascot, setMascot] = useState<MascotState>('idle');
   const [tick, setTick] = useState(0);
+  // OR6: mascote menos interruptivo. Com modal aberto ou digitando
+  // num formulário fora do painel, o botão recolhe; volta ao sair.
+  // Painel já aberto por escolha da pessoa não é fechado.
+  const [suppressed, setSuppressed] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const modalOpen = Boolean(
+        document.querySelector('[aria-modal="true"]'));
+      const active = document.activeElement;
+      const typing = active instanceof HTMLElement
+        && !rootRef.current?.contains(active)
+        && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
+          || active.tagName === 'SELECT' || active.isContentEditable);
+      setSuppressed(modalOpen || typing);
+    };
+    check();
+    document.addEventListener('focusin', check);
+    document.addEventListener('focusout', check);
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      document.removeEventListener('focusin', check);
+      document.removeEventListener('focusout', check);
+      observer.disconnect();
+    };
+  }, []);
   const rateRef = useRef<number[]>([]);
   // Status sob demanda (OR4): só com o painel aberto no modo
   // Perguntar; fechado, nenhuma tela chama /api/cali/status.
@@ -425,7 +451,7 @@ export function AssistenteLauncher() {
   const tabCls = (active: boolean, disabled: boolean) =>
     `density-target inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold ${
       active
-        ? 'bg-calango text-black'
+        ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
         : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-carbon-800'
     } ${disabled ? 'cursor-not-allowed opacity-50' : ''}`;
 
@@ -550,7 +576,7 @@ export function AssistenteLauncher() {
                         <p className="break-words text-sm font-bold leading-snug">
                           {tip.title}
                           {tip.importance === 'importante' && (
-                            <span className="ml-2 inline-flex rounded-full bg-calango px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase leading-none tracking-wide text-black">
+                            <span className="ml-2 inline-flex rounded-full border border-amber-500/70 bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase leading-none tracking-wide text-amber-900 dark:bg-amber-950 dark:text-amber-100">
                               Importante
                             </span>
                           )}
@@ -793,6 +819,7 @@ export function AssistenteLauncher() {
           )}
         </section>
       )}
+      {(!suppressed || open) && (
       <button
         ref={toggleRef}
         type="button"
@@ -821,7 +848,7 @@ export function AssistenteLauncher() {
           {badge > 0 && (
             <span
               aria-hidden
-              className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-calango px-1 text-[11px] font-bold leading-none text-black ring-2 ring-white dark:ring-carbon-950"
+              className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[11px] font-bold leading-none text-white ring-2 ring-white dark:ring-carbon-950"
             >
               {badge > 9 ? '9+' : badge}
             </span>
@@ -834,6 +861,7 @@ export function AssistenteLauncher() {
           Assistente
         </span>
       </button>
+      )}
     </div>
   );
 }

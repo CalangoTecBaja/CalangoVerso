@@ -179,13 +179,35 @@ export function fmtPlural(count: number, singular: string, plural: string): stri
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-export function isOverdue(iso?: string | null): boolean {
-  if (!iso) return false;
-  // Data pura vence no fim do dia civil; timestamp vence no instante.
-  if (DATE_ONLY.test(iso.trim())) {
-    const civil = civilDateOf(iso);
-    return civil !== null && civil < civilToday();
-  }
-  const time = new Date(iso).getTime();
-  return !Number.isNaN(time) && time < Date.now();
+/** Número pt-BR (OR7): separador de milhar e casas declaradas por quem
+ *  chama; substitui os toLocaleString('pt-BR') espalhados pelas telas. */
+export function fmtNumber(
+  value: number,
+  options?: Intl.NumberFormatOptions,
+): string {
+  return value.toLocaleString('pt-BR', options);
+}
+
+/** "janeiro de 2026" a partir de um Date (rótulo de mês do calendário). */
+export function fmtMonthYear(date: Date): string {
+  return date.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+}
+
+/** "jan. de 2026" a partir de um Date (ingresso, resumo curto). */
+export function fmtMonthYearShort(date: Date): string {
+  return date.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
+}
+
+/** "05/01" a partir de um Date ou timestamp (eixo de gráfico). */
+export function fmtDayMonth(value: Date | string | number): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return 'não informada';
+  return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+}
+
+/** Data e hora completas pt-BR de um instante (carimbo de exportação). */
+export function fmtDateTimeFull(value: Date | string = new Date()): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return 'não informada';
+  return date.toLocaleString('pt-BR');
 }

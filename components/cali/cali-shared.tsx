@@ -319,7 +319,7 @@ export function AskCaliButton({
   const suggestions = contextualSuggestions(
     contextLabel, caliActor(currentUser))
     .filter((s) => s.question !== question);
-  const btnCls = 'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-center text-sm font-bold leading-snug text-yellow-800 transition hover:bg-calango hover:text-black dark:text-calango dark:hover:text-black';
+  const btnCls = 'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-center text-sm font-bold leading-snug text-yellow-800 transition hover:bg-neutral-900 hover:text-white dark:text-amber-200 dark:hover:bg-neutral-100 dark:hover:text-black';
   return (
     <span className="relative inline-flex max-w-full flex-wrap items-center gap-1.5">
       <Link

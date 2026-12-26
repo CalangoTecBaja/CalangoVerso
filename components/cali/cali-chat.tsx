@@ -31,6 +31,7 @@ import {
 import {
   caliQuestionError, requestCaliAnswer,
 } from '@/lib/cali-client';
+import { downloadText } from '@/lib/download';
 import { fmtDateTime } from '@/lib/format';
 import { displayName } from '@/lib/members';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -696,12 +697,7 @@ export function CaliChat({
           : 'modo local';
       return `## ${m.role === 'user' ? 'Você' : 'CalangoGPT'} (${modo})\n\n${m.content}${fontes}`;
     }).join('\n\n')}\n`;
-    const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'conversa-cali.md';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadText('conversa-cali.md', md, 'text/markdown');
   }
 
   const lastUserQuestion = [...messages].reverse()
@@ -733,7 +729,7 @@ export function CaliChat({
           {myConversations.map((c) => (
             <li key={c.id} className={`rounded-lg border px-2 py-1.5 ${
               c.id === conversationId
-                ? 'border-calango bg-calango/10'
+                ? 'border-neutral-900 bg-neutral-900/5 dark:border-neutral-100 dark:bg-neutral-100/10'
                 : 'border-transparent hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}>
               <button type="button" title={c.title} className="block w-full break-words text-left text-sm font-medium leading-snug"
                 onClick={() => {
@@ -927,7 +923,7 @@ export function CaliChat({
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {contextRefs.map((ref, i) => (
                   <span key={`${ref.kind}-${ref.id ?? i}`}
-                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-calango/50 bg-calango/10 px-2 py-0.5 text-xs leading-snug">
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-2 py-0.5 text-xs leading-snug">
                     <span className="min-w-0 break-words">{ref.label}</span>
                     <button type="button" aria-label={`Remover contexto ${ref.label}`}
                       className="grid h-6 w-6 shrink-0 place-items-center"
@@ -1303,7 +1299,7 @@ export function CaliChat({
         {/* Campo de pergunta */}
         <div className={`${cardCls} sticky bottom-20 mt-4 p-3 lg:bottom-4`}>
           {readyNotice && (
-            <p className="mb-2 flex flex-wrap items-center gap-2 break-words rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-xs leading-relaxed"
+            <p className="mb-2 flex flex-wrap items-center gap-2 break-words rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs leading-relaxed"
               role="status">
               <span className="min-w-0 flex-1">{readyNotice}</span>
               <button type="button" aria-label="Fechar aviso da pergunta pronta"

@@ -16,18 +16,23 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'performance-test-'));
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+prepararModulosPuros(root, tmp);
+const read = (rel) => lerFonteExpandida(root, rel);
 
 async function loadTs(relPath, outName) {
-  let source = read(relPath);
+  let source = readFileSync(join(root, relPath), 'utf8');
   for (const mod of ['csv', 'format', 'graph', 'members', 'permissions', 'hierarquia', 'projects',
     'schedule', 'types', 'birthdays', 'provas-competicao', 'patrocinios', 'financeiro', 'ric', 'cali', 'cali-guard', 'lazy-collections',
     'pwa']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);
   }
+  source = source.replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -231,7 +236,10 @@ check('módulos pesados dinâmicos com fallback acessível', () => {
     ['app/(app)/engenharia/page.tsx', 'mapa-dependencias'],
     ['app/(app)/engenharia/page.tsx', 'modelo-cad'],
     ['app/(app)/cali/page.tsx', 'cali-chat'],
-    ['app/(app)/cali/page.tsx', 'cali-panels'],
+    ['app/(app)/cali/page.tsx', 'cali-memory-panel'],
+    ['app/(app)/cali/page.tsx', 'cali-drafts-panel'],
+    ['app/(app)/cali/page.tsx', 'cali-knowledge-panel'],
+    ['app/(app)/cali/page.tsx', 'cali-control-panel'],
     ['app/(app)/inicio/page.tsx', 'inicio-dashboard'],
     ['app/(app)/equipe/page.tsx', 'modules/membros'],
     ['components/shell.tsx', 'assistente-launcher'],

@@ -10,15 +10,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'cargo-solicitacoes-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './permissions'", "from './permissions.mjs'")
-    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'");
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: {
       module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,

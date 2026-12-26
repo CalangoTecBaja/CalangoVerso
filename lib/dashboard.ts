@@ -1,4 +1,5 @@
 import { birthdaysOfMonth, type BirthdayOccurrence } from './birthdays';
+import { fmtMonthYear } from './format';
 import { dashboardStorageKey } from './preferences';
 import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
 import type {
@@ -42,7 +43,7 @@ export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
   indicadores: 'Indicadores',
   marco: 'Próximo marco / competição',
   radar: 'Radar da equipe',
-  agenda: 'Agenda e comunicação',
+  agenda: 'Agenda',
   atividade: 'Atividade recente',
   financeiro: 'Financeiro autorizado',
   aniversarios: 'Aniversariantes do mês',
@@ -52,7 +53,7 @@ export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
   indicadores: 'Suas atividades e os números da equipe.',
   marco: 'Contagem regressiva do próximo marco ou competição cadastrado.',
   radar: 'Subsistemas, o que está travando, estoque, aprovações e pendências.',
-  agenda: 'Eventos, prazos, lembretes, competições e comunicados.',
+  agenda: 'Próximas datas do Calendário, sem repetir a aba inteira.',
   atividade: 'Resumo do que mudou nos registros que você pode ver.',
   financeiro: 'Saldo realizado e previstos (só com permissão financeira).',
   aniversarios: 'Quem faz aniversário neste mês, na ordem dos dias (só dia e mês).',
@@ -199,7 +200,13 @@ export interface DashboardPrefs {
 }
 
 export function defaultPrefs(available: DashboardWidgetId[]): DashboardPrefs {
-  return { order: [...available], hidden: [] };
+  // OR6: Dashboard enxuto por padrão, sem repetir abas vizinhas.
+  // Atividade recente e Financeiro têm casa própria (registros e
+  // aba Financeiro) e nascem ocultos; continuam disponíveis em
+  // Personalizar, nada é removido. Preferência já salva não muda.
+  const hidden = (['atividade', 'financeiro'] as DashboardWidgetId[])
+    .filter((id) => available.includes(id));
+  return { order: [...available], hidden };
 }
 
 /** Normaliza preferências salvas contra os widgets disponíveis HOJE:
@@ -1317,7 +1324,7 @@ export function agenda(input: DashboardInput): Agenda {
       }))
     : [];
 
-  return { upcoming: items.slice(0, 8), announcements };
+  return { upcoming: items.slice(0, 5), announcements };
 }
 
 // ---------------------------------------------------------------------------
@@ -1639,7 +1646,7 @@ export interface MonthBirthdays {
 export function monthBirthdays(input: DashboardInput): MonthBirthdays {
   const now = new Date(input.now ?? Date.now());
   return {
-    monthLabel: now.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }),
+    monthLabel: fmtMonthYear(now),
     items: input.has('members.view_directory')
       ? birthdaysOfMonth(
         input.data.member_birthdays, input.data.members,

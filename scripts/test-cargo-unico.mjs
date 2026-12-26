@@ -11,9 +11,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'cargo-unico-'));
+prepararModulosPuros(root, tmp);
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
@@ -22,7 +26,8 @@ async function loadTs(rel, out) {
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
     .replaceAll("from './permissions'", "from './permissions.mjs'")
     .replaceAll("from './preferences'", "from './preferences.mjs'")
-    .replaceAll("from './schedule'", "from './schedule.mjs'");
+    .replaceAll("from './schedule'", "from './schedule.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -239,8 +244,7 @@ check('demo: um cargo por pessoa e Gestão não isenta com núcleo', () => {
 });
 
 check('interface: radio de cargo único e seletor de núcleo na ficha', () => {
-  const ficha = readFileSync(
-    join(root, 'components/modules/membros.tsx'), 'utf8');
+  const ficha = lerFonteExpandida(root, 'components/modules/membros.tsx');
   assert.match(ficha, /type="radio" name="cargo"/);
   assert.doesNotMatch(ficha, /Pode ter vários/);
   assert.match(ficha, /Cargo \*/);
@@ -254,7 +258,7 @@ check('interface: radio de cargo único e seletor de núcleo na ficha', () => {
 });
 
 check('store envia p_nucleo_id nos três RPCs e degrada sem a 0038', () => {
-  const store = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
+  const store = lerFonteExpandida(root, 'lib/store.tsx');
   assert.match(store, /'assign_member_roles_subsystems', \{[^}]*p_nucleo_id: effectiveNucleoId/s);
   assert.match(store, /'request_role_change', \{[^}]*p_nucleo_id: nucleoId \?\? null/s);
   assert.match(store, /'approve_registration', \{[^}]*p_nucleo_id: nucleoId \?\? null/s);

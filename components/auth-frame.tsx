@@ -10,7 +10,7 @@ export default function AuthFrame({ title, children }: { title: string; children
     <div className="min-h-dvh bg-carbon-950 text-neutral-100">
       <div className="hazard-stripe h-2" aria-hidden />
       {mode === 'demo' && (
-        <div className="bg-calango px-4 py-1.5 text-center text-xs font-bold text-black" role="status">
+        <div className="border-b border-amber-500/60 bg-amber-950 px-4 py-1.5 text-center text-xs font-bold text-amber-100" role="status">
           MODO DEMONSTRAÇÃO: dados fictícios [DEMO] neste navegador.
         </div>
       )}
@@ -30,7 +30,7 @@ export default function AuthFrame({ title, children }: { title: string; children
           <p className="mt-2 font-display text-xl font-semibold uppercase tracking-widest text-calango">
             Toda equipe tem uma história. A nossa tem um verso.
           </p>
-          <p className="mt-3 text-sm text-neutral-400">
+          <p className="mt-3 text-sm leading-relaxed text-neutral-300">
             Plataforma privada da CalangoTec Baja (Baja SAE, SENAI CIMATEC), desde 2017.
           </p>
           <Image

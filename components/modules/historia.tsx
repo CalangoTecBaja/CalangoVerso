@@ -688,7 +688,7 @@ export function CompetitionParticipantsPanel({
   // CE3: recolhidos com contagem no título; formulário atrás de botão.
   return (
     <details className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
-      <summary className="cursor-pointer font-title text-lg leading-tight">
+      <summary className="cursor-pointer font-display text-lg font-bold leading-tight">
         Participantes da etapa ({participants.length})
       </summary>
       <div className="space-y-2 pt-2">
@@ -988,16 +988,5 @@ export function LiveResultMode({
         )}
       </div>
     </section>
-  );
-}
-
-export function PrototypeAwardsLine({ entry }: { entry: CompetitionEntry }) {
-  const { data } = useHub();
-  const awards = awardsForEntry(data, entry.id);
-  if (!awards.length) return null;
-  return (
-    <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
-      Premiações: {awards.map((award) => award.title).join(' · ')}
-    </p>
   );
 }

@@ -9,12 +9,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'cad-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
-  const source = readFileSync(join(root, relPath), 'utf8');
+  const source = readFileSync(join(root, relPath), 'utf8')
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -214,6 +217,7 @@ check('link do arquivo completo só aceita https do Drive/Docs', () => {
   // Transpila o otimizador dentro da raiz para resolver os pacotes.
   const { mkdtempSync: mkdtemp2, rmSync } = await import('node:fs');
   const localTmp = mkdtemp2(join(root, '.cad-optimize-test-'));
+  prepararModulosPuros(root, localTmp);
   try {
     writeFileSync(join(localTmp, 'cad.mjs'),
       readFileSync(join(tmp, 'cad.mjs'), 'utf8'));

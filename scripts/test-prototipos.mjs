@@ -11,14 +11,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'prototipos-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
-    .replaceAll("from './provas-competicao'", "from './provas-competicao.mjs'");
+    .replaceAll("from './provas-competicao'", "from './provas-competicao.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -281,8 +286,7 @@ check('capa remove o fundo e premiação nasce com fundo original', () => {
   assert.match(removal, /deeplab_v3/, 'DeepLab v3 local');
   assert.match(removal, /VEHICLE_SEGMENT_CLASSES = \[1, 2, 4, 6, 7, 14, 15, 19\]/,
     'classes de veículo e pessoa mantidas');
-  const ui = readFileSync(
-    join(root, 'components/modules/participacoes.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/participacoes.tsx');
   assert.match(ui, /Remover o fundo da foto ao enviar/);
   assert.match(ui, /checkerboard/, 'prévia quadriculada');
   assert.match(ui, /Fundo transparente/);
@@ -423,8 +427,7 @@ for (const [label, options] of [
   console.log(`ok - PNG transparente mantém alfa na saída: ${label}`);
 }
 {
-  const ui = readFileSync(
-    join(root, 'components/modules/participacoes.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/participacoes.tsx');
   assert.match(ui, /fundo transparente original mantido/);
   assert.match(ui, /Foto já transparente mantém a\s+transparência/);
   passed += 1;

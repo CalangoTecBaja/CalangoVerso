@@ -293,7 +293,7 @@ export function GuidedScheduleImport({ subsystem }: { subsystem: Subsystem }) {
   const rows = kind === 'tarefas' ? taskRows : eventRows;
   return (
     <div className="mt-4 space-y-3 rounded-lg border lg:col-span-2 border-neutral-200 p-3 dark:border-carbon-700">
-      <h3 className="font-title text-lg leading-tight">
+      <h3 className="font-display text-lg font-bold leading-tight">
         Importação guiada do cronograma e da disponibilidade
       </h3>
       <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">

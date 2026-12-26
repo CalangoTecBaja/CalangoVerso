@@ -375,7 +375,7 @@ export function GlobalSearch() {
       />
       <kbd
         aria-hidden
-        className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] font-bold text-neutral-500 dark:border-carbon-600 dark:text-neutral-400 sm:block"
+        className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] font-bold text-neutral-600 dark:border-carbon-600 dark:text-neutral-400 sm:block"
       >
         Ctrl+K
       </kbd>
@@ -400,7 +400,7 @@ export function GlobalSearch() {
               <div key={group.category} role="group" aria-label={group.category}>
                 <p
                   aria-hidden
-                  className="px-3 pb-1 pt-2.5 text-[11px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400"
+                  className="px-3 pb-1 pt-2.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400"
                 >
                   {group.category}
                 </p>
@@ -441,7 +441,7 @@ export function GlobalSearch() {
               </div>
             ))}
           </div>
-          <p className="border-t border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-500 dark:border-carbon-700 dark:text-neutral-400">
+          <p className="border-t border-neutral-200 px-3 py-1.5 text-[11px] text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
             ↑↓ · Enter · Esc · só o que seu cargo pode acessar
           </p>
         </div>

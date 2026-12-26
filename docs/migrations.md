@@ -70,8 +70,9 @@ baseline aplicada com sucesso em 24/12/2026). Acompanha:
 
 - `supabase/baseline/INVENTARIO.md` — conferência mecânica baseline ×
   migrations (`npm run audit:baseline`); divergências devem ser 0.
-- `supabase/baseline/PERMISSOES.md` — matriz auditada
-  (`npm run audit:permissions`).
+- `supabase/baseline/PERMISSOES.md` — matriz auditada.
+  `npm run audit:permissions` é check e falha se divergir;
+  regenerar só com `npm run audit:permissions -- --write`.
 - `supabase/baseline/verificacao.sql` — checagens somente leitura
   pós-aplicação.
 - `supabase/baseline/remover-demo.sql` — prévia + remoção do seed `[DEMO]`.
@@ -80,9 +81,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0048`, o esquema aplicado em produção; a 0049 e a 0050 entram nessa
-declaração só depois de Marcelo rodá-las no Supabase, nesta ordem,
-antes do deploy do código da OR3 e da OR4.
+`0050`, o esquema aplicado em produção (OR1 a OR4 no ar).
 
 ## Regra de ordem SQL × deploy
 

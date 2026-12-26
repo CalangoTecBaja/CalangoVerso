@@ -10,16 +10,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'aniversarios-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './preferences'", "from './preferences.mjs'")
-    .replaceAll("from './schedule'", "from './schedule.mjs'");
+    .replaceAll("from './schedule'", "from './schedule.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -126,9 +131,9 @@ check('telas: ficha com idade, calendário e widget com permissão', () => {
   const perfil = readFileSync(join(root, 'components/modules/membro-perfil.tsx'), 'utf8');
   assert.match(perfil, /Data de nascimento/);
   assert.match(perfil, /ageLabel\(personal\.birth_date\)/);
-  const form = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  const form = lerFonteExpandida(root, 'components/modules/membros.tsx');
   assert.match(form, /Data de nascimento/);
-  assert.match(form, /validateBirthDate/);
+  assert.match(form, /validateMemberFormField/);
   const central = readFileSync(join(root, 'components/modules/central.tsx'), 'utf8');
   assert.match(central, /aniversario/);
   assert.match(central, /members\.view_directory/);

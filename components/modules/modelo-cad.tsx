@@ -40,6 +40,7 @@ import {
   type CadUnit, type CadView,
 } from '@/lib/cad';
 import { exactlyOneAffected } from '@/lib/escritas-seguras';
+import { downloadBlob, downloadUrl } from '@/lib/download';
 import { fmtDateTime } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -117,15 +118,6 @@ function groupLabel(key: CadGroupKey): string {
 
 function groupColor(key: CadGroupKey): string {
   return key === CAD_UNGROUPED ? CAD_UNGROUPED_COLOR : CAD_SUBSYSTEM_BY_SLUG[key].color;
-}
-
-function downloadUrl(url: string, filename: string) {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
 }
 
 export function ModeloCadModule() {
@@ -299,9 +291,7 @@ export function ModeloCadModule() {
       }
       const blob = viewerRef.current?.exportStl();
       if (!blob) { toast('O visualizador ainda está carregando o modelo.', 'erro'); return; }
-      const url = URL.createObjectURL(blob);
-      downloadUrl(url, CAD_DEMO_STL_FILENAME);
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      downloadBlob(blob, CAD_DEMO_STL_FILENAME);
       toast('STL [DEMO] gerado. Não é o CAD oficial.');
       return;
     }
@@ -679,7 +669,7 @@ export function ModeloCadModule() {
       )}
 
       {currentVersion.kind === 'demo' && (
-        <div className="mb-4 flex gap-2 rounded-xl border border-calango/50 bg-calango/10 p-4 text-sm text-neutral-800 dark:text-neutral-100">
+        <div className="mb-4 flex gap-2 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 p-4 text-sm text-neutral-800 dark:text-neutral-100">
           <Info size={18} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
           <p>
             Sem modelo real ainda. Cena e download são <strong>[DEMO]</strong>, não o
@@ -857,7 +847,7 @@ export function ModeloCadModule() {
           </div>
 
           {selected && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm">
               <span className="inline-block h-3 w-3 rounded-sm"
                 style={{ backgroundColor: groupColor(selected.groupKey) }} />
               <strong className="min-w-0 break-words" title={selected.name}>

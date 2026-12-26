@@ -9,12 +9,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'hierarquia-'));
+prepararModulosPuros(root, tmp);
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
-    .replaceAll("from './types'", "from './types.mjs'");
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -228,7 +231,7 @@ check('baseline anexa 0033/0034 e SCHEMA_MIGRATION segue a aplicada (0038)', () 
   assert.match(baseline, /0033_hierarquia_matriz_transicao\.sql/);
   assert.match(baseline, /0034_hierarquia_governanca\.sql/);
   assert.match(baseline, /create table if not exists public\.system_admins/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0048';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0050';/);
 });
 
 console.log(`\n${passed} verificações da hierarquia H1+H2 verdes.`);

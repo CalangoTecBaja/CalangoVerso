@@ -33,8 +33,8 @@ import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
 import {
-  btnGhost, btnPrimary, Field, inputCls, labelCls, PageHeader,
-  RestrictedNotice, StatusBadge,
+  btnGhost, btnPrimary, ConfirmModal, Field, inputCls, labelCls,
+  PageHeader, RestrictedNotice, StatusBadge,
 } from '../ui';
 import {
   HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel,
@@ -56,35 +56,6 @@ export function RelatoriosModule() {
     );
   }
   const canSeeFinance = can(currentUser, 'finance.view');
-  const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
-  const doneTasks = data.tasks.filter((t) => t.status === 'concluido').length;
-  const lowStock = data.inventory_items
-    .filter((i) => i.is_active && i.quantity <= i.min_quantity).length;
-  // Saldo da fonte única (OR3): agregado da RPC, o mesmo do
-  // Financeiro. Erro vira indisponível, nunca soma de subconjunto.
-  const finance = resolveFinanceDashboard({
-    dashboard: mode === 'supabase' ? data.finance_dashboard : null,
-    dashboardError: mode === 'supabase'
-      ? data.finance_dashboard_error : null,
-    demoTransactions: mode === 'demo'
-      ? data.financial_transactions : undefined,
-    subsystems: data.subsystems,
-    goals: data.finance_goals,
-    fullAccess: canSeeFinance,
-  });
-  const realizedBalance = finance.dashboard?.balance ?? null;
-  // Erro e parcial por coleção (OR3): indicador não apresenta
-  // subconjunto como total nem falha como zero.
-  const stateOf = (collection: Collection) =>
-    collectionLoadInfo[collection]?.state;
-  const countValue = (collection: Collection, value: number) =>
-    stateOf(collection) === 'erro' ? 'indisponível' : value;
-  const partialHint = (collection: Collection, hint: string) =>
-    stateOf(collection) === 'parcial'
-      ? `${hint}. Leitura parcial: contagem do recorte mostrado`
-      : stateOf(collection) === 'erro'
-        ? 'Falha de leitura nesta área'
-        : hint;
   const exports: {
     label: string; count: number; collection: Collection;
     run: () => void;
@@ -135,93 +106,17 @@ export function RelatoriosModule() {
     });
   }
 
+  // OR6: Relatórios é só exportação. Contadores e tabela por
+  // subsistema repetiam Dashboard, Equipe, Projetos e Estoque; os
+  // números vivem nas abas donas, aqui ficam os arquivos com a
+  // contagem de linhas e o estado parcial ou erro de cada um.
   return (
     <div>
       <PageHeader title="Relatórios"
-        description={mode === 'demo' ? 'Registros [DEMO].' : undefined} />
-      <IndicatorStrip
-        label="Totais por área"
-        items={[
-          {
-            label: 'Membros ativos',
-            value: countValue('members', activeMembers),
-            hint: partialHint('members',
-              `${collectionLoadInfo.members?.total ?? data.members.length} membros cadastrados no total`),
-            href: can(currentUser, 'members.view_directory')
-              ? '/equipe?aba=membros' : undefined,
-          },
-          {
-            label: 'Tarefas concluídas / total',
-            value: stateOf('tasks') === 'erro'
-              ? 'indisponível'
-              : `${doneTasks}/${collectionLoadInfo.tasks?.total ?? data.tasks.length}`,
-            hint: partialHint('tasks',
-              `${data.tasks.length - doneTasks} ${data.tasks.length - doneTasks === 1 ? 'tarefa ainda aberta' : 'tarefas ainda abertas'}`),
-            href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
-          },
-          {
-            label: 'Projetos',
-            value: countValue(
-              'projects',
-              collectionLoadInfo.projects?.total ?? data.projects.length),
-            hint: partialHint('projects', 'Projetos cadastrados'),
-            href: can(currentUser, 'projects.view') ? '/projetos' : undefined,
-          },
-          {
-            label: 'Itens abaixo do mínimo',
-            value: countValue('inventory_items', lowStock),
-            hint: partialHint('inventory_items', 'Ativos, até o mínimo'),
-            tone: lowStock > 0 ? 'red' : 'green',
-            href: can(currentUser, 'inventory.view')
-              ? '/oficina-e-estoque?aba=estoque' : undefined,
-          },
-          ...(canSeeFinance ? [{
-            label: 'Saldo realizado',
-            value: realizedBalance === null
-              ? 'indisponível' : fmtMoney(realizedBalance),
-            hint: realizedBalance === null
-              ? 'Resumo financeiro indisponível agora'
-              : 'Do agregado do Financeiro; previstos fora do saldo',
-            href: '/financeiro?aba=financeiro',
-          }] : []),
-        ]}
-      />
-      <SectionBlock
-        title="Por subsistema"
-      >
-        {data.subsystems.length === 0 ? (
-          <CompactEmpty title="Nenhum subsistema cadastrado" />
-        ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
-                <th scope="col" className="min-w-36 break-words py-2 pr-4 leading-snug">Subsistema</th>
-                <th scope="col" className="break-words py-2 pr-4 leading-snug">Membros</th>
-                <th scope="col" className="break-words py-2 pr-4 leading-snug">Projetos</th>
-                <th scope="col" className="break-words py-2 pr-4 leading-snug">Tarefas abertas</th>
-                <th scope="col" className="break-words py-2 leading-snug">Concluídas</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.subsystems.map((s) => (
-                <tr key={s.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
-                  <td title={s.name} className="min-w-36 break-words py-2.5 pr-4 font-semibold leading-snug">{s.name}</td>
-                  <td className="py-2.5 pr-4">{data.members.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id)).length}</td>
-                  <td className="py-2.5 pr-4">{data.projects.filter((p) => p.subsystem_id === s.id).length}</td>
-                  <td className="py-2.5 pr-4">{data.tasks.filter((t) => t.subsystem_id === s.id && t.status !== 'concluido').length}</td>
-                  <td className="py-2.5">{data.tasks.filter((t) => t.subsystem_id === s.id && t.status === 'concluido').length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        )}
-      </SectionBlock>
-      <SectionBlock
-        title="Exportar"
-        className="mt-4"
-      >
+        description={mode === 'demo'
+          ? 'Exportação dos registros [DEMO] em CSV.'
+          : 'Exportação dos registros em CSV. Os números de cada área vivem na aba dona.'} />
+      <SectionBlock title="Exportar">
         <div className="flex flex-wrap gap-2">
           {exports.map((e) => {
             const info = collectionLoadInfo[e.collection];
@@ -693,6 +588,8 @@ export function AdministracaoModule() {
     currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
   const [approval, setApproval] = useState<Record<string, { role: RoleSlug; subsystemId: string; nucleoId: string }>>({});
   const [deciding, setDeciding] = useState<string | null>(null);
+  const [confirmReject, setConfirmReject] = useState<
+    { id: string; label: string } | null>(null);
   const [seasonName, setSeasonName] = useState('');
   // Aba do comando ou do selo, com seções separadas: aprovação e
   // cargos são de Capitania e Vice-capitania (members.approve);
@@ -740,6 +637,26 @@ export function AdministracaoModule() {
             : 'Selo técnico: autorizar solicitação de cargo, status, configuração e logs.'}
       />
       <HierarchyNoticeBanner />
+      <ConfirmModal
+        open={confirmReject !== null}
+        title="Recusar cadastro?"
+        body={confirmReject
+          ? `Recusar o cadastro de ${confirmReject.label}? Nenhum perfil será criado.`
+          : ''}
+        confirmLabel="Recusar cadastro"
+        busyLabel="Recusando…"
+        onClose={() => setConfirmReject(null)}
+        onConfirm={async () => {
+          if (!confirmReject) return false;
+          setDeciding(confirmReject.id);
+          try {
+            await rejectRegistration(confirmReject.id);
+            return true;
+          } finally {
+            setDeciding(null);
+          }
+        }}
+      />
       <IndicatorStrip
         label="Administração em números"
         items={[
@@ -898,12 +815,9 @@ export function AdministracaoModule() {
                         Aprovar e criar perfil
                       </button>
                       <button type="button" className={btnGhost} disabled={deciding === m.id}
-                        onClick={async () => {
-                          if (!window.confirm(`Recusar o cadastro de ${m.full_name || m.email}? Nenhum perfil será criado.`)) return;
-                          setDeciding(m.id);
-                          await rejectRegistration(m.id);
-                          setDeciding(null);
-                        }}>
+                        onClick={() => setConfirmReject({
+                          id: m.id, label: m.full_name || m.email || m.id,
+                        })}>
                         Recusar
                       </button>
                     </div>

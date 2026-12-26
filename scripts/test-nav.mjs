@@ -1,5 +1,5 @@
 // Exercita a lógica pura da navegação (lib/nav.ts + lib/permissions.ts +
-// calendarItems de lib/schedule.ts): contagem 13 hubs/34 abas (R1 + Status + Patrocínios na Gestão),
+// calendarItems de lib/schedule.ts): contagem 13 hubs/33 abas (R1 + Status + Patrocínios na Gestão),
 // ordem por frequência e grupos, fusões (Calendário em Início, Compras em
 // Financeiro, Oficina+Ferramentas+Estoque), remoção das prévias do Em
 // breve, aliases antigos, permissão por aba na matriz real de cargos,
@@ -12,16 +12,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'nav-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './permissions'", "from './permissions.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
-    .replaceAll("from './schedule'", "from './schedule.mjs'");
+    .replaceAll("from './schedule'", "from './schedule.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -105,7 +108,7 @@ check('grupos Dia a dia/Carro/Gestão contíguos na ordem', () => {
   ]);
 });
 
-check('34 abas: mapa exato por hub, sem função perdida', () => {
+check('33 abas: mapa exato por hub, sem função perdida (OR6 fundiu Oficina e Ferramentas)', () => {
   const byHub = Object.fromEntries(HUBS.map((h) => [h.slug, h.tabs.map((t) => t.slug)]));
   assert.deepEqual(byHub, {
     inicio: ['dashboard', 'minhas-atividades', 'calendario', 'comunicados', 'lembretes'],
@@ -115,14 +118,14 @@ check('34 abas: mapa exato por hub, sem função perdida', () => {
     prototipos: ['prototipos'],
     subsistemas: ['subsistemas'],
     engenharia: ['modelo-cad', 'documentacao', 'mapa-dependencias', 'testes', 'conhecimento'],
-    'oficina-estoque': ['oficina', 'ferramentas', 'estoque'],
+    'oficina-estoque': ['oficina', 'estoque'],
     financeiro: ['financeiro', 'compras', 'patrocinios'],
     patrocinios: ['patrocinios'],
     equipe: ['membros', 'pilotos', 'processos-seletivos'],
     competicoes: ['competicoes'],
     administracao: ['relatorios', 'configuracoes', 'administracao', 'status'],
   });
-  assert.equal(HUBS.flatMap((h) => h.tabs).length, 34);
+  assert.equal(HUBS.flatMap((h) => h.tabs).length, 33);
   for (const hub of HUBS) {
     assert.equal(new Set(hub.tabs.map((t) => t.slug)).size, hub.tabs.length, hub.slug);
     assert.ok(hub.tabs.some((t) => t.slug === hub.defaultTab), `defaultTab de ${hub.slug}`);
@@ -136,7 +139,7 @@ check('fusões: Calendário/Compras/Estoque são abas, não hubs', () => {
   assert.ok(findHub('inicio').tabs.some((t) => t.slug === 'calendario'));
   assert.ok(findHub('financeiro').tabs.some((t) => t.slug === 'compras'));
   assert.deepEqual(findHub('oficina-estoque').tabs.map((t) => t.label),
-    ['Oficina', 'Ferramentas', 'Estoque']);
+    ['Oficina e ferramentas', 'Estoque']);
 });
 
 check('Em breve removido: sem aba, sem PLANNED_MODULES, sem prévia na navegação', () => {
@@ -189,7 +192,7 @@ check('destinos exatos das fusões e das prévias removidas', () => {
   assert.equal(bySource.get('/compras'), '/financeiro?aba=compras');
   assert.equal(bySource.get('/estoque'), '/oficina-e-estoque?aba=estoque');
   assert.equal(bySource.get('/oficina'), '/oficina-e-estoque?aba=oficina');
-  assert.equal(bySource.get('/ferramentas'), '/oficina-e-estoque?aba=ferramentas');
+  assert.equal(bySource.get('/ferramentas'), '/oficina-e-estoque?aba=oficina');
   // Prévias removidas: destino sensato, sem 404 e sem aba Em breve.
   assert.equal(bySource.get('/futuro/telemetria'), '/engenharia?aba=testes');
   assert.equal(bySource.get('/futuro/conformidade'), '/engenharia?aba=mapa-dependencias');
@@ -251,9 +254,12 @@ check('resolveLegacyHref normaliza href guardado, aba antiga vence a do destino'
   assert.equal(resolveLegacyHref('/compras'), '/financeiro?aba=compras');
   assert.equal(resolveLegacyHref('/estoque'), '/oficina-e-estoque?aba=estoque');
   assert.equal(resolveLegacyHref('/oficina'), '/oficina-e-estoque?aba=oficina');
+  // OR6: aba fundida, link antigo cai na aba única.
   assert.equal(resolveLegacyHref('/oficina?aba=ferramentas'),
-    '/oficina-e-estoque?aba=ferramentas');
-  assert.equal(resolveLegacyHref('/ferramentas'), '/oficina-e-estoque?aba=ferramentas');
+    '/oficina-e-estoque?aba=oficina');
+  assert.equal(resolveLegacyHref('/ferramentas'), '/oficina-e-estoque?aba=oficina');
+  assert.equal(resolveLegacyHref('/oficina-e-estoque?aba=ferramentas'),
+    '/oficina-e-estoque?aba=oficina');
   assert.equal(resolveLegacyHref('/comunicados'), '/inicio?aba=comunicados');
   assert.equal(resolveLegacyHref('/pilotos'), '/equipe?aba=pilotos');
   assert.equal(resolveLegacyHref('/futuro/telemetria'), '/engenharia?aba=testes');
@@ -327,9 +333,9 @@ check('entrada do hub cai na primeira aba permitida sem a padrão', () => {
 });
 
 // --- Permissão por aba na matriz real ----------------------------------------
-check('capitania com selo vê 13 hubs e 34 abas', () => {
+check('capitania com selo vê 13 hubs e 33 abas', () => {
   assert.equal(visibleHubs(admin).length, 13);
-  assert.equal(searchableTabs(admin).length, 34);
+  assert.equal(searchableTabs(admin).length, 33);
   assert.equal(selo('admin.access'), true);
   assert.equal(selo('members.approve'), false);
   assert.equal(vice('members.approve'), true);
@@ -408,7 +414,7 @@ check('membro sem Pilotos; função Piloto com a própria ficha e só dashboard 
 
 check('Oficina e estoque: permissões por aba preservadas', () => {
   assert.deepEqual(permittedTabs(findHub('oficina-estoque'), membro).map((t) => t.slug),
-    ['oficina', 'ferramentas', 'estoque']);
+    ['oficina', 'estoque']);
   assert.equal(hubEntryHref(findHub('oficina-estoque'), membro),
     '/oficina-e-estoque?aba=oficina');
   // Trainee não tem workshop/tools/inventory: hub some inteiro.
@@ -423,9 +429,10 @@ check('Oficina e estoque: permissões por aba preservadas', () => {
   assert.equal(resolveHubTab('oficina-estoque', null, soEstoque).active.slug, 'estoque');
   assert.equal(resolveHubTab('oficina-estoque', 'oficina', soEstoque).state, 'restricted');
   assert.equal(resolveHubTab('oficina-estoque', 'ferramentas', soEstoque).state, 'restricted');
-  // Só ferramentas / só oficina idem.
+  // OR6: só tools.view ou só workshop.view entra na aba fundida.
   assert.equal(hubEntryHref(findHub('oficina-estoque'), hasOnly('tools.view')),
-    '/oficina-e-estoque?aba=ferramentas');
+    '/oficina-e-estoque?aba=oficina');
+  assert.equal(resolveHubTab('oficina-estoque', 'ferramentas', hasOnly('tools.view')).state, 'ok');
   assert.equal(hubEntryHref(findHub('oficina-estoque'), hasOnly('workshop.view')),
     '/oficina-e-estoque?aba=oficina');
 });

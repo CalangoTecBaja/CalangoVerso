@@ -14,7 +14,7 @@ import {
 import { displayName } from '@/lib/members';
 import { useHub } from '@/lib/store';
 import type { Member } from '@/lib/types';
-import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
+import { btnGhost, btnPrimary, ConfirmModal, Field, inputCls } from '../ui';
 import { CompactEmpty, Pill, SectionBlock } from './shared';
 
 /** Cargo único, função Piloto e selo técnico em selos separados. */
@@ -49,7 +49,7 @@ export function HierarchyNoticeBanner() {
   return (
     <p
       role="alert"
-      className="mb-4 break-words rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm leading-relaxed text-neutral-800 dark:text-neutral-100"
+      className="mb-4 break-words rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-4 py-3 text-sm leading-relaxed text-neutral-800 dark:text-neutral-100"
     >
       {hierarchyNotice}
     </p>
@@ -68,6 +68,7 @@ export function SystemAdminPanel() {
   } = useHub();
   const [candidateId, setCandidateId] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmRemoveSeal, setConfirmRemoveSeal] = useState<Member | null>(null);
   const actorIsAdmin = isSystemAdmin(currentUser)
     || Boolean(currentUser && systemAdminIds.includes(currentUser.id));
   const admins = data.members.filter(
@@ -112,14 +113,7 @@ export function SystemAdminPanel() {
                   type="button"
                   className={btnGhost}
                   disabled={busy === member.id}
-                  onClick={async () => {
-                    if (!window.confirm(
-                      `Remover o selo técnico de ${displayName(member)}? O cargo da pessoa não muda.`,
-                    )) return;
-                    setBusy(member.id);
-                    await setSystemAdmin(member.id, false);
-                    setBusy(null);
-                  }}
+                  onClick={() => setConfirmRemoveSeal(member)}
                 >
                   Remover selo
                 </button>
@@ -170,6 +164,26 @@ export function SystemAdminPanel() {
           Só quem já tem o selo concede ou remove o selo de outra pessoa.
         </p>
       )}
+      <ConfirmModal
+        open={confirmRemoveSeal !== null}
+        title="Remover selo técnico?"
+        body={confirmRemoveSeal
+          ? `Remover o selo técnico de ${displayName(confirmRemoveSeal)}? O cargo da pessoa não muda.`
+          : ''}
+        confirmLabel="Remover selo"
+        busyLabel="Removendo…"
+        onClose={() => setConfirmRemoveSeal(null)}
+        onConfirm={async () => {
+          if (!confirmRemoveSeal) return false;
+          setBusy(confirmRemoveSeal.id);
+          try {
+            await setSystemAdmin(confirmRemoveSeal.id, false);
+            return true;
+          } finally {
+            setBusy(null);
+          }
+        }}
+      />
     </SectionBlock>
   );
 }

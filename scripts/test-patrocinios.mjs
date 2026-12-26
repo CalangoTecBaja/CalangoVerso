@@ -6,12 +6,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 const tmp = mkdtempSync(join(tmpdir(), 'patrocinios-test-'));
+prepararModulosPuros(root, tmp);
 async function loadTs(rel, out) {
-  const { outputText } = ts.transpileModule(read(rel), {
+  const { outputText } = ts.transpileModule(readFileSync(join(root, rel), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
   const file = join(tmp, out);
@@ -124,7 +128,7 @@ check('migration 0046: modelo, migração sem duplicar, RPC e trava', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0046_patrocinios_gestao.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0048'"));
+    .includes("export const SCHEMA_MIGRATION = '0050'"));
 });
 
 check('navegação: Gestão aberta à equipe, verba no Financeiro restrita', () => {

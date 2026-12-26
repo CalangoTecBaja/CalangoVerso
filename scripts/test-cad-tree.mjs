@@ -10,15 +10,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'cad-tree-test-'));
+prepararModulosPuros(root, tmp);
 
 function transpile(relPath, outName, rewrites = {}) {
   let source = readFileSync(join(root, relPath), 'utf8');
   for (const [from, to] of Object.entries(rewrites)) {
     source = source.replaceAll(from, to);
   }
+  source = source.replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });

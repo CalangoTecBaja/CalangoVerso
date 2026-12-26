@@ -158,7 +158,7 @@ const TAB_GAP = 6; // gap-1.5
 function tabClass(active: boolean): string {
   return `flex min-h-10 max-w-full items-center gap-2 rounded-lg px-3 py-2 text-sm transition ${
     active
-      ? 'bg-calango font-bold text-black'
+      ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black font-bold'
       : 'font-medium text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-carbon-800 dark:hover:text-white'
   }`;
 }

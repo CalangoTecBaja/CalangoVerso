@@ -12,9 +12,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'dashboard-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
@@ -23,7 +25,8 @@ async function loadTs(relPath, outName) {
     .replaceAll("from './preferences'", "from './preferences.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
-    .replaceAll("from './permissions'", "from './permissions.mjs'");
+    .replaceAll("from './permissions'", "from './permissions.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -136,6 +139,9 @@ check('sem permissão nenhuma, nenhum widget; trainee mantém o básico', () => 
 check('personalização: mover entre visíveis, ocultar, mostrar, restaurar', () => {
   const available = ['indicadores', 'agenda', 'marco', 'atividade', 'radar'];
   let prefs = dash.defaultPrefs(available);
+  // OR6: atividade (e financeiro) nascem ocultos, sem repetir aba vizinha.
+  assert.deepEqual(prefs.hidden, ['atividade']);
+  prefs = dash.toggleWidget(prefs, 'atividade');
   prefs = dash.moveWidget(prefs, 'agenda', -1);
   assert.deepEqual(dash.visibleWidgets(prefs),
     ['agenda', 'indicadores', 'marco', 'atividade', 'radar']);
@@ -148,7 +154,7 @@ check('personalização: mover entre visíveis, ocultar, mostrar, restaurar', ()
   assert.ok(dash.visibleWidgets(prefs).includes('indicadores'));
   // Extremos não quebram.
   assert.deepEqual(dash.moveWidget(prefs, dash.visibleWidgets(prefs)[0], -1), prefs);
-  assert.deepEqual(dash.defaultPrefs(available), { order: available, hidden: [] });
+  assert.deepEqual(dash.defaultPrefs(available), { order: available, hidden: ['atividade'] });
 });
 
 check('preferência salva normaliza: desconhecido sai, novo entra, lixo vira preset', () => {

@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronRight, Flag, ListChecks, Lock, MessageSquare, Unlock } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { fmtDate } from '@/lib/format';
+import { fmtDate, fmtDayMonth, fmtMonthYear } from '@/lib/format';
 import {
   colorForSubsystemId, dayTaskStats, dependencyState, isTaskOverdue,
   readableTextOn,
@@ -114,7 +114,7 @@ export function SelfAssignButton({ task, currentUserId, canManage, onSelfAssign 
     <button
       type="button"
       onClick={() => onSelfAssign(task)}
-      className="rounded-full border border-calango-dark px-2 py-0.5 text-[11px] font-bold text-yellow-800 transition hover:bg-calango hover:text-black dark:border-calango dark:text-calango"
+      className="rounded-full border border-neutral-300 px-2 py-0.5 text-[11px] font-bold text-neutral-700 transition hover:bg-neutral-900 hover:text-white dark:border-carbon-700 dark:text-neutral-200 dark:hover:bg-neutral-100 dark:hover:text-black"
     >
       + Sou eu
     </button>
@@ -285,7 +285,7 @@ export function TaskCalendarView(props: TaskViewProps) {
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
       <SectionBlock
-        title={base.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
+        title={fmtMonthYear(base)}
         action={(
           <>
             <button type="button" className={btnGhost} onClick={() => { setMonthOffset((m) => m - 1); setSelectedDay(null); }}>
@@ -319,7 +319,7 @@ export function TaskCalendarView(props: TaskViewProps) {
                 aria-label={`Dia ${dayNum}: ${stats.done} de ${stats.total} tarefas concluídas`}
                 className={`min-h-16 rounded-lg border p-1.5 text-left align-top sm:min-h-20 ${
                   isTodayCell(dayNum)
-                    ? 'border-calango bg-calango/10'
+                    ? 'border-neutral-900 bg-neutral-900/5 dark:border-neutral-100 dark:bg-neutral-100/10'
                     : selectedDay === dayNum
                       ? 'border-calango-dark dark:border-calango'
                       : 'border-neutral-200 dark:border-carbon-800'
@@ -373,7 +373,7 @@ export function TaskCalendarView(props: TaskViewProps) {
               onClick={() => setShortcut(key)}
               className={`inline-flex min-h-10 items-center rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
                 shortcut === key
-                  ? 'border-calango bg-calango text-black'
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
                   : 'border-neutral-300 dark:border-carbon-700'
               }`}
             >
@@ -445,7 +445,7 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
   for (let t = start; t <= end; t += 7 * DAY_MS) {
     ticks.push({
       left: ((t - start) / DAY_MS) * pxPerDay,
-      label: new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+      label: fmtDayMonth(t),
     });
   }
 
@@ -468,7 +468,7 @@ export function TaskGanttView(props: TaskViewProps & { deadline: NextDeadline | 
               type="button"
               aria-pressed={scale === key}
               onClick={() => setScale(key)}
-              className={`min-h-10 px-3 py-1.5 text-xs font-bold ${scale === key ? 'bg-calango text-black' : ''}`}
+              className={`min-h-10 px-3 py-1.5 text-xs font-bold ${scale === key ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black' : ''}`}
             >
               {label}
             </button>

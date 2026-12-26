@@ -3,10 +3,15 @@
 // (IndicatorStrip/SectionBlock/CompactEmpty/FilterBar de shared.tsx) e de
 // que o estado vazio gigante não voltou. Não substitui o smoke visual.
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { lerFonteExpandida } from './modulos-puros.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 import assert from 'node:assert/strict';
 
 let checks = 0;
-const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const read = (p) => lerFonteExpandida(root, p);
 const has = (file, needle) => {
   checks += 1;
   assert.ok(read(file).includes(needle), `${file} deveria conter ${needle}`);

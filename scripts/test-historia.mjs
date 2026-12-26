@@ -7,15 +7,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'historia-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relative, dependencies = {}) {
   let source = readFileSync(join(root, relative), 'utf8');
   for (const [from, to] of Object.entries(dependencies)) {
     source = source.replaceAll(from, to);
   }
+  source = source.replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
@@ -230,11 +235,11 @@ check('migration 0045 participantes com RLS e baseline', () => {
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0045_participantes_competicao.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0048'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0050'/);
 });
 
 check('interface R3 e R4 ligada nas duas abas e painéis', () => {
-  const read = (rel) => readFileSync(join(root, rel), 'utf8');
+  const read = (rel) => lerFonteExpandida(root, rel);
   const engenharia = read('components/modules/engenharia.tsx');
   const equipe = read('components/modules/equipe.tsx');
   const historiaUi = read('components/modules/historia.tsx');

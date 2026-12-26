@@ -11,9 +11,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (path) => readFileSync(join(root, path), 'utf8');
+const read = (path) => lerFonteExpandida(root, path);
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
@@ -135,6 +138,7 @@ check('textos novos sem travessão', () => {
 // Comportamento da dica com a lógica pura transpilada (mesmo padrão
 // de scripts/test-mascote.mjs).
 const tmp = mkdtempSync(join(tmpdir(), 'ficha-entrada-test-'));
+prepararModulosPuros(root, tmp);
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'nav', 'birthdays',
   'permissions', 'hierarquia', 'dashboard', 'mascote-prefs',

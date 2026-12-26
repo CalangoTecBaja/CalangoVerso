@@ -9,9 +9,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'personalizacao-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
@@ -20,7 +24,8 @@ async function loadTs(relPath, outName) {
     .replaceAll("from './preferences'", "from './preferences.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
-    .replaceAll("from './permissions'", "from './permissions.mjs'");
+    .replaceAll("from './permissions'", "from './permissions.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -39,7 +44,7 @@ const dash = await loadTs('lib/dashboard.ts', 'dashboard.mjs');
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 
 // --- Padrão de chaves (sidebar/dashboard/densidade/tema) -------------------
 
@@ -110,8 +115,11 @@ check('salvar visão: nome vazio/duplicado (sem caixa) e limite são recusados',
 });
 
 check('aplicar visão antiga sem permissão: widget some, visão não é apagada', () => {
-  // Salva com Financeiro visível; depois a pessoa perde finance.view.
-  const saved = dash.createView(dash.emptyDashboardState(ALL), 'Gestão', 'v1').state;
+  // Salva com Financeiro visível (OR6: nasce oculto, a pessoa mostra);
+  // depois a pessoa perde finance.view.
+  const shown = dash.emptyDashboardState(ALL);
+  shown.current = dash.toggleWidget(shown.current, 'financeiro');
+  const saved = dash.createView(shown, 'Gestão', 'v1').state;
   assert.ok(saved.views[0].prefs.order.includes('financeiro'));
   const applied = dash.applyView(
     { ...saved, current: dash.defaultPrefs(SEM_FINANCEIRO) }, 'v1', SEM_FINANCEIRO,
@@ -125,7 +133,7 @@ check('aplicar visão antiga sem permissão: widget some, visão não é apagada
   assert.ok(dash.visibleWidgets(back.current).includes('financeiro'));
   // Resumo derivado avisa o widget sem permissão.
   assert.deepEqual(dash.viewSummary(saved.views[0], SEM_FINANCEIRO),
-    { visible: SEM_FINANCEIRO.length, hidden: 0, unavailable: 1 });
+    { visible: SEM_FINANCEIRO.length - 1, hidden: 1, unavailable: 1 });
   // Visão desconhecida não muda nada.
   assert.equal(dash.applyView(saved, 'nada', ALL), saved);
 });
@@ -167,13 +175,13 @@ check('renomear/excluir/padrão e restaurar preset mantêm o resto', () => {
 
 check('abertura: visão padrão é aplicada normalizada; sem padrão, última usada', () => {
   let state = dash.emptyDashboardState(ALL);
-  state = { ...state, current: dash.toggleWidget(state.current, 'atividade') };
+  state = { ...state, current: dash.toggleWidget(state.current, 'agenda') };
   state = dash.createView(state, 'Foco', 'v1').state;
   state = dash.setDefaultView(state, 'v1');
   // Última configuração usada era outra; abrir aplica a padrão.
   const lastUsed = { ...state, current: dash.defaultPrefs(ALL), activeViewId: null };
   const opened = dash.resolveInitialState(lastUsed, ALL);
-  assert.ok(opened.current.hidden.includes('atividade'));
+  assert.ok(opened.current.hidden.includes('agenda'));
   assert.equal(opened.activeViewId, 'v1');
   // Padrão com widget sem permissão hoje: abre sem ele.
   const openedSemPermissao = dash.resolveInitialState(lastUsed, SEM_FINANCEIRO);

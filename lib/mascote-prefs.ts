@@ -40,7 +40,7 @@ export const DEFAULT_MASCOT_PREFS: MascotPrefs = {
   dicasVisible: true,
   perguntarVisible: true,
   ultimoModo: 'dicas',
-  frequency: 'sempre',
+  frequency: 'importantes',
   silenced: false,
   reducedMotion: false,
 };
@@ -68,7 +68,8 @@ export function mascotePrefsKey(userId: string): string {
 export const MASCOTE_PREFS_EVENT = 'calangoverso:mascote-prefs';
 
 function parseFrequency(value: unknown): MascotFrequency {
-  return value === 'importantes' || value === 'desligado' ? value : 'sempre';
+  if (value === 'sempre' || value === 'desligado') return value;
+  return 'importantes';
 }
 
 /** Parse tolerante da visão dos painéis (e do espelho antigo). */

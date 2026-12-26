@@ -235,7 +235,7 @@ export function PrototypeSpecs({ prototype }: { prototype: Prototype }) {
   return (
     <section aria-label="Especificações mínimas" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-title text-lg leading-tight">Especificações mínimas</h3>
+        <h3 className="font-display text-lg font-bold leading-tight">Especificações mínimas</h3>
         {canManage && !editing && (
           <button type="button" className={btnGhost} onClick={() => setEditing(true)}>
             Editar especificações
@@ -344,7 +344,7 @@ export function PrototypeGallery({ prototype }: { prototype: Prototype }) {
   return (
     <section aria-label="Galeria do protótipo" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-title text-lg leading-tight">Galeria</h3>
+        <h3 className="font-display text-lg font-bold leading-tight">Galeria</h3>
         {canManage && !adding && (
           <button type="button" className={btnGhost} onClick={() => setAdding(true)}>
             Adicionar foto
@@ -501,7 +501,7 @@ export function CompetitionBoxChecklist({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!recolhido && (
-          <h3 className="font-title text-lg leading-tight">
+          <h3 className="font-display text-lg font-bold leading-tight">
             Checklist de box
             {progress.total ? ` (${progress.done}/${progress.total})` : ''}
           </h3>
@@ -602,7 +602,7 @@ export function CompetitionBoxChecklist({
   if (recolhido) {
     return (
       <details className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
-        <summary className="cursor-pointer font-title text-lg leading-tight">
+        <summary className="cursor-pointer font-display text-lg font-bold leading-tight">
           Checklist de box
           {progress.total ? ` (${progress.done}/${progress.total})` : ''}
         </summary>

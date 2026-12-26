@@ -17,14 +17,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'a11y-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './schedule'", "from './schedule.mjs'")
-    .replaceAll("from './types'", "from './types.mjs'");
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -65,7 +70,7 @@ const tsxFiles = [...walk(join(root, 'app')), ...walk(join(root, 'components'))]
   .filter((f) => f.endsWith('.tsx'))
   .map((f) => relative(root, f))
   .filter((f) => !RESERVED.has(f));
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 const lineOf = (src, idx) => src.slice(0, idx).split('\n').length;
 
 // Extrai <button ...>...</button> respeitando chaves/aspas do atributo.

@@ -9,9 +9,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'hierarquia-ui-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
@@ -20,7 +24,8 @@ async function loadTs(rel, out) {
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
     .replaceAll("from './schedule'", "from './schedule.mjs'")
     .replaceAll("from './preferences'", "from './preferences.mjs'")
-    .replaceAll("from './birthdays'", "from './birthdays.mjs'");
+    .replaceAll("from './birthdays'", "from './birthdays.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -169,7 +174,7 @@ check('navegação: Pilotos e Administração seguem a regra nova', () => {
 
 check('degradação honesta e RPCs auditadas no store', () => {
   assert.match(hier.HIERARCHY_MIGRATION_NOTICE, /0033|0034|migration/i);
-  const store = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
+  const store = lerFonteExpandida(root, 'lib/store.tsx');
   for (const rpc of [
     'grant_system_admin', 'revoke_system_admin', 'set_member_pilot',
     'set_nucleo_member', 'set_nucleo_leader',

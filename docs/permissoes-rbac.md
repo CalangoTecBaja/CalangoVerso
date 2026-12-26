@@ -57,7 +57,12 @@ Remover ou desmarcar o último núcleo principal de quem precisa dele
 
 São 63 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros
 na 0012, +9 do CalangoGPT (`ai.*`) na 0013 e `members.approve` na
-0033. `npm run audit:permissions` confere a matriz; a proposta de
+0033. `npm run audit:permissions` confere a matriz e **falha** se ela
+divergir do inventário versionado `supabase/baseline/PERMISSOES.md`
+ou quebrar regra estrutural (permissão fora do tipo, duplicada,
+morta ou sem cargo fora do selo). Mudança aprovada na matriz
+regenera o inventário com `npm run audit:permissions -- --write`,
+com revisão do diff. A proposta de
 enxugar para ~30 permissões está documentada mas **não aplicada**.
 
 Resumo por cargo (detalhe exato em `lib/permissions.ts` e em

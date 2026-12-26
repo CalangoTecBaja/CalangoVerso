@@ -123,12 +123,14 @@ export const HUBS: Hub[] = [
     ],
   },
   {
-    // R1: Oficina + Ferramentas + Estoque num hub só (quem retira peça usa
-    // os três na mesma visita física), permissões por aba preservadas.
+    // R1: Oficina + Ferramentas + Estoque num hub só. OR6: Oficina e
+    // Ferramentas eram duas listas do mesmo ferramental e viraram uma
+    // aba só (situação, responsável, cadastro e edição); quem tinha
+    // workshop.view ou tools.view continua entrando, e ?aba=ferramentas
+    // antigo cai na aba fundida pelo alias TAB_ALIASES abaixo.
     slug: 'oficina-estoque', href: '/oficina-e-estoque', label: 'Oficina e estoque', shortLabel: 'Oficina', icon: 'Wrench', group: 'Carro', defaultTab: 'oficina',
     tabs: [
-      { slug: 'oficina', label: 'Oficina', icon: 'Wrench', status: 'completo', permission: 'workshop.view', legacyHref: '/oficina', description: 'Ferramental da oficina por situação e responsável.' },
-      { slug: 'ferramentas', label: 'Ferramentas', icon: 'Hammer', status: 'completo', permission: 'tools.view', legacyHref: '/ferramentas', description: 'Ferramental da oficina e responsáveis.' },
+      { slug: 'oficina', label: 'Oficina e ferramentas', icon: 'Wrench', status: 'completo', permission: ['workshop.view', 'tools.view'], legacyHref: '/oficina', description: 'Ferramental da oficina: situação, responsável, cadastro e edição.' },
       { slug: 'estoque', label: 'Estoque', icon: 'Package', status: 'completo', permission: 'inventory.view', legacyHref: '/estoque', description: 'Peças e materiais com localização física e histórico.' },
     ],
   },
@@ -237,9 +239,9 @@ export const LEGACY_REDIRECTS: LegacyRedirect[] = [
   { source: '/testes', destination: '/engenharia?aba=testes' },
   { source: '/conhecimento', destination: '/engenharia?aba=conhecimento' },
   { source: '/mapa-dependencias', destination: '/engenharia?aba=mapa-dependencias' },
-  { source: '/oficina', hasQuery: { aba: 'ferramentas' }, destination: '/oficina-e-estoque?aba=ferramentas' },
+  { source: '/oficina', hasQuery: { aba: 'ferramentas' }, destination: '/oficina-e-estoque?aba=oficina' },
   { source: '/oficina', destination: '/oficina-e-estoque?aba=oficina' },
-  { source: '/ferramentas', destination: '/oficina-e-estoque?aba=ferramentas' },
+  { source: '/ferramentas', destination: '/oficina-e-estoque?aba=oficina' },
   { source: '/estoque', destination: '/oficina-e-estoque?aba=estoque' },
   { source: '/compras', destination: '/financeiro?aba=compras' },
   { source: '/membros', destination: '/equipe?aba=membros' },
@@ -312,6 +314,12 @@ export type HubResolution =
  * (ou a primeira permitida). Aba existente sem permissão = 'restricted'
  * (o conteúdo não é renderizado). Aba inexistente = 'invalid-tab'.
  */
+/** Abas fundidas: slug antigo -> slug atual, por hub. Link guardado
+ *  com ?aba=ferramentas abre a aba fundida, sem tela morta. */
+export const TAB_ALIASES: Record<string, Record<string, string>> = {
+  'oficina-estoque': { ferramentas: 'oficina' },
+};
+
 export function resolveHubTab(
   hubSlug: string,
   aba: string | null | undefined,
@@ -325,7 +333,8 @@ export function resolveHubTab(
     const active = permitted.find((t) => t.slug === hub.defaultTab) ?? permitted[0];
     return { state: 'ok', hub, permitted, active };
   }
-  const requested = hub.tabs.find((t) => t.slug === aba);
+  const canonical = TAB_ALIASES[hubSlug]?.[aba] ?? aba;
+  const requested = hub.tabs.find((t) => t.slug === canonical);
   if (!requested) return { state: 'invalid-tab', hub, permitted, requestedSlug: aba };
   if (!tabPermitted(requested, has)) return { state: 'restricted', hub, permitted, requested };
   return { state: 'ok', hub, permitted, active: requested };
@@ -393,13 +402,23 @@ export function resolveLegacyHref(href: string): string {
   const hit = LEGACY_REDIRECTS.find((r) => r.source === path
     && (!r.hasQuery || Object.entries(r.hasQuery)
       .every(([key, value]) => params.get(key) === value)));
-  if (!hit) return href;
+  if (!hit) {
+    // Link já no hub novo com aba fundida: canonicaliza.
+    if (path === '/oficina-e-estoque' && params.get('aba') === 'ferramentas') {
+      params.set('aba', 'oficina');
+      return `${path}?${params.toString()}`;
+    }
+    return href;
+  }
   if (!query) return hit.destination;
   const [destPath, destQuery] = hit.destination.split('?', 2);
   const merged = new URLSearchParams(destQuery ?? '');
   params.forEach((value, key) => merged.set(key, value));
   // ?modulo= era só o destaque do cartão no Em breve; não carrega adiante.
   merged.delete('modulo');
+  if (destPath === '/oficina-e-estoque' && merged.get('aba') === 'ferramentas') {
+    merged.set('aba', 'oficina');
+  }
   const qs = merged.toString();
   return qs ? `${destPath}?${qs}` : destPath;
 }

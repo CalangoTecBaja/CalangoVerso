@@ -37,7 +37,7 @@ export function ScopeNotice({ target, className = '' }: {
   const text = scopeNoticeText(evaluation, scopeFence);
   const tone = evaluation.inScope
     ? 'border-neutral-200 text-neutral-600 dark:border-carbon-700 dark:text-neutral-400'
-    : 'border-calango/60 bg-calango/10 font-semibold text-neutral-800 dark:text-neutral-100';
+    : 'border-amber-500/70 bg-amber-50 dark:bg-amber-950 font-semibold text-neutral-800 dark:text-neutral-100';
   return (
     <p
       role={evaluation.inScope ? undefined : 'alert'}

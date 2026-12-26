@@ -32,20 +32,6 @@ export function useNames() {
   }), [data]);
 }
 
-export function StatCard({ label, value, hint, href }: {
-  label: string; value: ReactNode; hint?: string; href?: string;
-}) {
-  const inner = (
-    <>
-      <p className="break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">{label}</p>
-      <p className="mt-1 break-words font-display text-3xl font-bold leading-none text-neutral-900 dark:text-neutral-50 sm:text-4xl">{value}</p>
-      {hint && <p className="mt-1.5 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
-    </>
-  );
-  const cls = `${cardCls} density-card block min-w-0 ${href ? 'transition hover:border-calango-dark' : ''}`;
-  return href ? <a href={href} className={cls}>{inner}</a> : <div className={cls}>{inner}</div>;
-}
-
 // ---------------------------------------------------------------------------
 // Padrão visual das abas (reorganização pós-dashboard, 2026-12-24): o mesmo
 // desenho do Dashboard do Início (inicio-dashboard.tsx) para todas as abas —
@@ -98,7 +84,7 @@ export function IndicatorStrip({ items, label }: {
   return (
     <section aria-label={label ?? 'Indicadores'} className="mb-4">
       {label && (
-        <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-calango">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
           {label}
         </p>
       )}
@@ -121,7 +107,7 @@ export function IndicatorStrip({ items, label }: {
           );
           const cls = `density-indicator block min-w-0 rounded-lg border px-3 text-left shadow-sm dark:shadow-none ${
             item.active
-              ? 'border-calango bg-calango/15 ring-1 ring-calango dark:border-calango dark:bg-calango/10'
+              ? 'border-neutral-900 bg-neutral-900/5 ring-1 ring-neutral-900 dark:border-neutral-100 dark:bg-neutral-100/10 dark:ring-neutral-100'
               : 'border-neutral-200 bg-white dark:border-carbon-700 dark:bg-carbon-850'
           }`;
           const interactive = 'transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:border-calango dark:focus-visible:ring-calango/50';
@@ -389,7 +375,9 @@ export function SimpleCrud({
 
   const renderTable = (list: Rec[], discreet = false) => (
     <div className={`${cardCls} overflow-x-auto`}>
-      <table className={`w-full min-w-[480px] text-left text-sm ${discreet ? 'text-neutral-600 dark:text-neutral-400' : ''}`}>
+      {/* OR6: no celular a tabela genérica vira cartão (globals.css,
+          .table-cards-mobile), sem rolagem de lado nem DOM duplicado. */}
+      <table className={`table-cards-mobile w-full min-w-[480px] text-left text-sm ${discreet ? 'text-neutral-600 dark:text-neutral-400' : ''}`}>
         <thead>
           <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
             {columns.map((c) => <th key={c.key} scope="col" className="density-cell min-w-28 break-words px-4 font-bold leading-snug">{c.label}</th>)}
@@ -400,11 +388,11 @@ export function SimpleCrud({
           {list.map((row) => (
             <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
               {columns.map((c) => (
-                <td key={c.key} className="density-cell min-w-28 break-words px-4 align-top leading-snug">
+                <td key={c.key} data-label={c.label} className="density-cell min-w-28 break-words px-4 align-top leading-snug">
                   {c.render ? c.render(row) : String(row[c.key] ?? 'Não informado')}
                 </td>
               ))}
-              <td className="density-cell px-4">{rowActions(row)}</td>
+              <td data-label="" className="density-cell px-4">{rowActions(row)}</td>
             </tr>
           ))}
         </tbody>
@@ -420,7 +408,7 @@ export function SimpleCrud({
         </div>
       ) : (
         <article key={row.id}
-          className="density-card min-w-0 rounded-xl border-2 border-calango/70 bg-white shadow-sm dark:bg-carbon-850 dark:shadow-none">
+          className="density-card min-w-0 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none">
           <div className="flex items-start justify-between gap-2">
             <h3 className="min-w-0 font-title text-[clamp(1.4rem,5.5vw,1.875rem)] leading-tight text-neutral-900 dark:text-neutral-50">
               {columns[0]?.render ? columns[0].render(row) : String(row[columns[0]?.key] ?? '')}
@@ -732,9 +720,6 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
 
 export function dateCell(value: unknown): string {
   return fmtDate(typeof value === 'string' ? value : null);
-}
-export function dateTimeCell(value: unknown): string {
-  return fmtDateTime(typeof value === 'string' ? value : null);
 }
 
 export function Pill({ children, tone = 'neutral' }: {

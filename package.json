@@ -95,7 +95,18 @@
     "test:financeiro": "node scripts/test-financeiro.mjs",
     "test:next-datas": "node scripts/test-next-datas.mjs",
     "test:refinamento-numeros": "node scripts/test-refinamento-numeros.mjs",
-    "test:refinamento-calangogpt": "node scripts/test-refinamento-calangogpt.mjs"
+    "test:refinamento-calangogpt": "node scripts/test-refinamento-calangogpt.mjs",
+    "test:ci-cobertura": "node scripts/test-ci-cobertura.mjs",
+    "test:pg-cerca-h3": "node scripts/cerca-h3-pg.mjs",
+    "test:pg-cargo-solicitacoes": "node scripts/cargo-solicitacoes-pg.mjs",
+    "test:pg-fotos-policies": "node scripts/fotos-policies-pg.mjs",
+    "test:pg-provas-catalogo": "node scripts/provas-catalogo-pg.mjs",
+    "test:pg-financeiro-restrito": "node scripts/financeiro-restrito-pg.mjs",
+    "test:pg-leitura-sensivel": "node scripts/leitura-sensivel-pg.mjs",
+    "test:pg-verdade-numeros": "node scripts/verdade-numeros-pg.mjs",
+    "test:pg-orcamento-calangogpt": "node scripts/orcamento-calangogpt-pg.mjs",
+    "test:or6-visual": "node scripts/test-or6-visual.mjs",
+    "test:or7-consolidacao": "node scripts/test-or7-consolidacao.mjs"
   },
   "version": "0.1.0"
 }

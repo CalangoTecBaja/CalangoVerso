@@ -7,6 +7,7 @@
 // financeiro ligados sem CRUD genérico). Sem navegador/Supabase.
 // Uso: npm run test:integracao-travas
 import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -227,13 +228,12 @@ check('nenhuma permissão nova na 0030', () => {
 // ---------------------------------------------------------------------------
 // Cliente sem fallback inseguro
 // ---------------------------------------------------------------------------
-const store = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
+const store = lerFonteExpandida(root, 'lib/store.tsx');
 const recursos = readFileSync(
   join(root, 'components/modules/recursos.tsx'), 'utf8');
 const painel = readFileSync(
   join(root, 'components/modules/integracao-operacional.tsx'), 'utf8');
-const projetos = readFileSync(
-  join(root, 'components/modules/projetos.tsx'), 'utf8');
+const projetos = lerFonteExpandida(root, 'components/modules/projetos.tsx');
 const shared = readFileSync(
   join(root, 'components/modules/shared.tsx'), 'utf8');
 

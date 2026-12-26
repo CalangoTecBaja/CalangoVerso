@@ -11,18 +11,23 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 const tmp = mkdtempSync(join(tmpdir(), 'refinamento-seguranca-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
-  const source = read(relPath)
+  const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './csv'", "from './csv.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
-    .replaceAll("from './permissions'", "from './permissions.mjs'");
+    .replaceAll("from './permissions'", "from './permissions.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -258,7 +263,7 @@ check('0048: baseline anexada e esquema declarado em 0048', () => {
   assert.ok(baseline.includes(
     '0048_leitura_sensivel_auditada.sql (anexada a baseline)'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("SCHEMA_MIGRATION = '0048'"));
+    .includes("SCHEMA_MIGRATION = '0050'"));
   assert.ok(read('docs/migrations.md').includes('0048'));
 });
 

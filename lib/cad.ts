@@ -10,6 +10,8 @@
 // atual pela equipe. STEP/STP e outros formatos CAD são armazenados para
 // download, sem pré-visualização fingida no navegador.
 
+import { fmtNumber } from './format';
+
 export type CadSubsystemSlug =
   | 'powertrain'
   | 'suspensao-direcao'
@@ -282,7 +284,7 @@ export function cadViewDimensions(
 export function formatCadDimension(value: number): string {
   if (!Number.isFinite(value)) return '–';
   const rounded = Math.round(value * 1000) / 1000;
-  return rounded.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  return fmtNumber(rounded, { maximumFractionDigits: 3 });
 }
 
 // ---------------------------------------------------------------------------
@@ -518,7 +520,7 @@ export function formatCadBytes(bytes: number): string {
     value /= 1024;
     unit = units[i];
   }
-  return `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${unit}`;
+  return `${fmtNumber(value, { maximumFractionDigits: 1 })} ${unit}`;
 }
 
 /** Nome do STL gerado a partir da cena demo (nunca se passa por oficial). */

@@ -6,6 +6,7 @@ import {
   embeddedWaitingSummary, ENTITY_LABELS, getGraph,
   type EmbeddedWaitingEntry,
 } from '@/lib/graph';
+import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { Pill, SectionBlock } from './shared';
@@ -19,10 +20,9 @@ const linkCls = 'font-bold text-yellow-800 hover:underline dark:text-calango';
 
 function dueLabel(entry: EmbeddedWaitingEntry): string | null {
   if (!entry.waiting.dueAt) return null;
-  const due = new Date(entry.waiting.dueAt);
-  return Number.isNaN(due.getTime())
+  return Number.isNaN(new Date(entry.waiting.dueAt).getTime())
     ? null
-    : `prazo ${due.toLocaleDateString('pt-BR')}`;
+    : `prazo ${fmtDate(entry.waiting.dueAt)}`;
 }
 
 function EntryList({

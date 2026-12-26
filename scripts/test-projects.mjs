@@ -7,14 +7,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'projects-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
   const source = readFileSync(join(root, relPath), 'utf8')
     .replaceAll("from './schedule'", "from './schedule.mjs'")
-    .replaceAll("from './types'", "from './types.mjs'");
+    .replaceAll("from './types'", "from './types.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -274,13 +279,13 @@ check('migration 0009: tabelas, trigger de conclusão/histórico e RLS', () => {
   assert.ok(/create policy task_history_select/.test(sql));
 });
 check('UI: criar da coluna nasce nela, + Nova no rodapé, detalhe ao clicar', () => {
-  const ui = readFileSync(join(root, 'components/modules/projetos.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/projetos.tsx');
   assert.ok(ui.includes('actions.openNewTask(status)'));
   assert.ok(ui.includes('initialStatus: status'));
   assert.ok(ui.includes('> Nova'));
   assert.ok(ui.includes('TaskDetailModal'));
   assert.ok(ui.includes('serializeTaskFilters'));
-  const store = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
+  const store = lerFonteExpandida(root, 'lib/store.tsx');
   assert.ok(store.includes('task_comments'));
   assert.ok(store.includes('demoHistoryEvents'));
 });

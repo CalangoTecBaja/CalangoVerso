@@ -8,18 +8,24 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 const tmp = mkdtempSync(join(tmpdir(), 'refinamento-numeros-test-'));
-async function loadTs(rel, out, rewrite = (text) => text) {
-  const { outputText } = ts.transpileModule(read(rel), {
+prepararModulosPuros(root, tmp);
+async function loadTs(rel, out, rewrite = (text) => text
+  .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'")) {
+  const { outputText } = ts.transpileModule(readFileSync(join(root, rel), 'utf8'), {
     compilerOptions: {
       module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
     },
   });
   const file = join(tmp, out);
-  writeFileSync(file, rewrite(outputText));
+  writeFileSync(file, rewrite(outputText)
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'"));
   return import(pathToFileURL(file).href);
 }
 const load = await loadTs('lib/collection-load.ts', 'collection-load.mjs');
@@ -64,8 +70,23 @@ export const dependencyState = () => ''; export const isTaskOverdue = () => fals
 export const ROLE_LABELS = {}; export const TASK_STATUS_LABELS = {};
 export const memberPermissions = () => new Set();
 export const singleRoleSlug = (roles) => roles?.[0] ?? null;
+export const CALI_LIMITS = {}; export const CaliActor = null;
+export const CaliContextRef = null;
+export const authorizedContext = (d, a, refs) => refs;
+export const classifySpecialty = () => 'geral';
+export const contextProjectIds = () => null;
+export const contextSubsystemIds = () => null;
+export const detectInjection = () => false;
+export const directoryEntry = () => ({});
+export const normalizeText = (v) => String(v).toLowerCase();
+export const redactSensitive = (v) => v;
+export const specialtyDef = () => ({ label: 'CalangoGPT' });
+export const ANNOUNCEMENT_DRAFT_CATEGORY = 'Rascunho CalangoGPT';
+export const DOCUMENT_PUBLISHED_STATUS = 'Aprovado';
+export const annotateCitations = (md) => md;
+export const numberCitations = (c) => c;
 `);
-const cali = await loadTs('lib/cali.ts', 'cali.mjs', (text) => text
+const cali = await loadTs('lib/cali-ferramentas.ts', 'cali.mjs', (text) => text
   .replaceAll("from './financeiro'", "from './financeiro.mjs'")
   .replace(/from '\.\/[\w-]+'/g, "from './stub.mjs'"));
 
@@ -378,7 +399,7 @@ check('migration 0049 aditiva, baseline anexada, esquema segue 0048', () => {
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0048';/);
+    /export const SCHEMA_MIGRATION = '0050';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

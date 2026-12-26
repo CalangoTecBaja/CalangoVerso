@@ -21,6 +21,24 @@ export const btnGhost =
 export const cardCls =
   'min-w-0 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none';
 
+/**
+ * OR6, amarelo com função única: amarelo cheio (#FFCC00) é só ação
+ * primária (btnPrimary) e marca (logo, faixa, selo da temporada).
+ * Seleção e filtro ativo usam inversão neutra (preto no claro, branco
+ * no escuro) com aria-pressed/aria-current de quem chama; aviso usa
+ * âmbar tingido com borda lateral (warnCls), nunca o amarelo cheio.
+ * Assim, o que é clicável para executar se distingue do que está
+ * apenas selecionado e do que é alerta.
+ */
+export const chipCls = (active: boolean): string =>
+  `density-target inline-flex min-h-10 max-w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-bold leading-snug transition ${
+    active
+      ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
+      : 'border-neutral-300 text-neutral-700 hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:border-carbon-600 dark:hover:text-white'
+  }`;
+export const warnCls =
+  'break-words rounded-xl border border-amber-500/70 border-l-4 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:bg-amber-950 dark:text-amber-100';
+
 /** Selo de estado — P1: fora de aba/título cotidiano; vive em
  *  Administração › Status. */
 export function StatusBadge({ status }: { status: ModuleStatus }) {
@@ -249,23 +267,28 @@ export function Modal({
   );
 }
 
-/** Confirmação de exclusão nomeando o registro e o que apaga junto.
- *  Exclusão imediata sem confirmação era o padrão em comunicado,
- *  evento, conversa/memória/rascunho do CalangoGPT, visão salva e
- *  associação CAD: um toque errado apagava sem volta. Quem chama
- *  monta o corpo com nome e consequências; onConfirm devolve true
- *  só quando excluiu de verdade, e o modal só fecha nesse caso. */
-export function ConfirmDeleteModal({
-  open, title, body, confirmLabel = 'Excluir', onClose, onConfirm,
+/** Confirmação padronizada (OR7): único modal de confirmar/cancelar do
+ *  app. Substitui window.confirm e a cópia local de Projetos. Quem chama
+ *  nomeia a ação e a consequência no corpo; onConfirm devolve true só
+ *  quando a ação aconteceu, e o modal só fecha nesse caso (recusa ou
+ *  erro mantém o modal aberto para a pessoa decidir de novo). */
+export function ConfirmModal({
+  open, title, body, confirmLabel, busyLabel = 'Confirmando…',
+  danger = true, onClose, onConfirm,
 }: {
   open: boolean;
   title: string;
   body: ReactNode;
-  confirmLabel?: string;
+  confirmLabel: string;
+  busyLabel?: string;
+  danger?: boolean;
   onClose: () => void;
-  onConfirm: () => Promise<boolean>;
+  onConfirm: () => Promise<boolean> | boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const confirmCls = danger
+    ? 'inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50'
+    : `${btnPrimary} disabled:cursor-not-allowed disabled:opacity-50`;
   return (
     <Modal open={open} onClose={busy ? () => undefined : onClose} title={title}>
       <div className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
@@ -278,8 +301,9 @@ export function ConfirmDeleteModal({
         </button>
         <button
           type="button"
+          aria-label={confirmLabel}
           disabled={busy}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className={confirmCls}
           onClick={async () => {
             setBusy(true);
             try {
@@ -289,10 +313,32 @@ export function ConfirmDeleteModal({
             }
           }}
         >
-          {busy ? 'Excluindo…' : confirmLabel}
+          {busy ? busyLabel : confirmLabel}
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** Confirmação de exclusão nomeando o registro e o que apaga junto.
+ *  Exclusão imediata sem confirmação era o padrão em comunicado,
+ *  evento, conversa/memória/rascunho do CalangoGPT, visão salva e
+ *  associação CAD: um toque errado apagava sem volta. */
+export function ConfirmDeleteModal({
+  open, title, body, confirmLabel = 'Excluir', onClose, onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  body: ReactNode;
+  confirmLabel?: string;
+  onClose: () => void;
+  onConfirm: () => Promise<boolean>;
+}) {
+  return (
+    <ConfirmModal
+      open={open} title={title} body={body} confirmLabel={confirmLabel}
+      busyLabel="Excluindo…" onClose={onClose} onConfirm={onConfirm}
+    />
   );
 }
 
@@ -311,5 +357,20 @@ export function RestrictedNotice({ what }: { what: string }) {
       title="Acesso restrito"
       hint={`Seu cargo não tem permissão para ${what}. Peça revisão à Capitania ou à Vice-capitania.`}
     />
+  );
+}
+
+/**
+ * OR6: aviso de peso antes de baixar o modelo de segmentação
+ * (MediaPipe, cerca de 14 MB na primeira vez, depois em cache).
+ * Quem está em rede móvel decide antes, desmarcando a remoção.
+ */
+export function MediaPipeWeightNotice() {
+  return (
+    <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+      Remover o fundo roda no seu aparelho e a foto não sai dele. Na
+      primeira vez, o modelo de segmentação baixa cerca de 14 MB e
+      fica em cache. Em rede móvel, desmarque para não baixar.
+    </p>
   );
 }

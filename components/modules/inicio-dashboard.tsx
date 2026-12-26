@@ -687,13 +687,11 @@ export function DashboardModule() {
             ))}
           </div>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {greeting.shortcuts.map((shortcut, index) => (
+            {greeting.shortcuts.map((shortcut) => (
               <Link
                 key={shortcut.href}
                 href={shortcut.href}
-                className={index === 0
-                  ? 'density-target inline-flex items-center rounded-lg bg-calango px-3 py-1.5 text-xs font-bold text-black transition hover:bg-calango-light'
-                  : 'density-target inline-flex items-center rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'}
+                className="density-target inline-flex items-center rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
               >
                 {shortcut.label}
               </Link>
@@ -705,7 +703,7 @@ export function DashboardModule() {
       {customizing && (
         <section
           aria-label="Personalizar dashboard"
-          className={`${cardCls} density-card mb-4 border-calango/50`}
+          className={`${cardCls} density-card mb-4`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">

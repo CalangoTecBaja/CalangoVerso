@@ -1,0 +1,145 @@
+// Operação Refinamento OR6 (visual e redundância, sem redesign):
+// verificações estáticas do que a onda promete. Sem navegador: o que
+// só screenshot valida fica declarado no relatório da onda.
+// Uso: npm run test:or6-visual
+import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => lerFonteExpandida(root, rel);
+function walk(dir) {
+  return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name);
+    return e.isDirectory() ? walk(p) : [p];
+  });
+}
+const tsxFiles = [...walk('app'), ...walk('components')]
+  .filter((f) => f.endsWith('.tsx'));
+const allTsx = tsxFiles.map((f) => [f, read(f)]);
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+check('amarelo cheio não é seleção nem filtro ativo', () => {
+  for (const [file, source] of allTsx) {
+    assert.ok(!source.includes("? 'bg-calango text-black'"), file);
+    assert.ok(!source.includes("'border-calango bg-calango text-black'"), file);
+    assert.ok(!source.includes('hover:bg-calango hover:text-black'), file);
+  }
+  const ui = read('components/ui.tsx');
+  assert.ok(ui.includes('chipCls') && ui.includes('warnCls'));
+  assert.ok(ui.includes('amarelo com função única'));
+});
+
+check('Edo SZ só em título e identidade, nunca em subtítulo pequeno', () => {
+  for (const [file, source] of allTsx) {
+    assert.ok(!/font-title text-(base|lg)\b/.test(source), file);
+  }
+});
+
+check('RIC: lista interna primeiro, fluxo externo recolhido', () => {
+  const ric = read('components/modules/colaboracao.tsx');
+  const lista = ric.indexOf('Lista interna do RIC');
+  const externo = ric.indexOf('Fluxo externo do RIC');
+  assert.ok(lista > 0 && externo > lista);
+  assert.ok(ric.includes('externalOpen &&'));
+  // Iframe só dentro do bloco recolhido.
+  assert.ok(ric.indexOf('<iframe') > externo);
+});
+
+check('Oficina e Ferramentas fundidas, sem bancada inventada', () => {
+  const nav = read('lib/nav.ts');
+  assert.ok(nav.includes("label: 'Oficina e ferramentas'"));
+  assert.ok(!nav.includes("slug: 'ferramentas', label: 'Ferramentas'"));
+  assert.ok(nav.includes("TAB_ALIASES"));
+  assert.ok(nav.includes("permission: ['workshop.view', 'tools.view']"));
+  const recursos = read('components/modules/recursos.tsx');
+  assert.ok(recursos.includes('OficinaFerramentasModule'));
+  assert.ok(recursos.includes('Sem rotina de bancadas ou reservas'));
+  assert.ok(recursos.includes("can(currentUser, 'tools.manage')"));
+  assert.ok(recursos.includes("can(currentUser, 'workshop.manage')"));
+  const engenharia = read('components/modules/engenharia.tsx');
+  assert.ok(!engenharia.includes('export function OficinaModule'));
+});
+
+check('Relatórios só exportação, sem contadores repetidos', () => {
+  const sistema = read('components/modules/sistema.tsx');
+  const relatorios = sistema.slice(
+    sistema.indexOf('export function RelatoriosModule'),
+    sistema.indexOf('function AssistentePrefsControls'),
+  );
+  assert.ok(!relatorios.includes('IndicatorStrip'));
+  assert.ok(!relatorios.includes('Por subsistema'));
+  assert.ok(relatorios.includes('downloadCsv'));
+});
+
+check('login: mostrar senha e erro associado ao campo', () => {
+  const login = read('app/login/page.tsx');
+  assert.ok(login.includes('Mostrar senha'));
+  assert.ok(login.includes('aria-describedby'));
+  assert.ok(login.includes('aria-invalid'));
+  assert.ok(login.includes('htmlFor={emailId}'));
+  assert.ok(login.includes('htmlFor={passwordId}'));
+});
+
+check('aviso de peso do MediaPipe antes de baixar', () => {
+  const ui = read('components/ui.tsx');
+  assert.ok(ui.includes('MediaPipeWeightNotice'));
+  assert.ok(ui.includes('14 MB'));
+  assert.ok(read('components/modules/membros.tsx')
+    .includes('<MediaPipeWeightNotice />'));
+  assert.ok(read('components/modules/participacoes.tsx')
+    .includes('<MediaPipeWeightNotice />'));
+});
+
+check('carteirinha: fontes da marca, nome sem corte, foto na impressão', () => {
+  const membros = read('components/modules/membros.tsx');
+  const cart = membros.slice(membros.indexOf('export function CarteirinhaModal'));
+  assert.ok(!cart.includes('.slice(0, 26)'));
+  assert.ok(cart.includes("--font-title"));
+  assert.ok(cart.includes("--font-display"));
+  assert.ok(cart.includes('member.photo_url'));
+  assert.ok(!cart.includes("px Arial"));
+});
+
+check('shell: selos com destino, seletores só onde filtram', () => {
+  const shell = read('components/shell.tsx');
+  assert.ok(shell.includes("href: '/inicio?aba=minhas-atividades'"));
+  assert.ok(shell.includes("href: '/administracao?aba=administracao'"));
+  assert.ok(shell.includes("action: 'notificacoes'"));
+  assert.ok(shell.includes("pathname === '/inicio' || pathname === '/projetos'"));
+  assert.ok(!shell.includes('Favoritos') && !shell.includes('Recentes'));
+});
+
+check('tabela genérica vira cartão no celular', () => {
+  const css = read('app/globals.css');
+  assert.ok(css.includes('.table-cards-mobile'));
+  assert.ok(css.includes('overflow-x: clip'));
+  const shared = read('components/modules/shared.tsx');
+  assert.ok(shared.includes('table-cards-mobile'));
+  assert.ok(shared.includes('data-label={c.label}'));
+});
+
+check('dashboard enxuto e agenda como recorte do calendário', () => {
+  const dashboard = read('lib/dashboard.ts');
+  assert.ok(dashboard.includes("['atividade', 'financeiro']"));
+  assert.ok(dashboard.includes('items.slice(0, 5)'));
+});
+
+check('mascote menos interruptivo', () => {
+  assert.ok(read('lib/preferences.ts').includes("quaisDicas: 'importantes'"));
+  const launcher = read('components/assistente-launcher.tsx');
+  assert.ok(launcher.includes('suppressed'));
+  assert.ok(launcher.includes('[aria-modal="true"]'));
+});
+
+check('contraste: sem neutral-500 em texto da interface', () => {
+  for (const [file, source] of allTsx) {
+    assert.ok(!source.includes('text-neutral-500'), file);
+  }
+});
+
+console.log(`\n${passed} verificações da OR6 passaram.`);

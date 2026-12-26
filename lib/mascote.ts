@@ -753,8 +753,8 @@ function tipTools(ctx: Ctx): MascotTip | null {
       importance: 'normal',
       title: `${maintenance.length} ${plural(maintenance.length, 'ferramenta', 'ferramentas')} em manutenção/indisponível`,
       detail: `Ex.: ${maintenance[0].name} em ${maintenance[0].location}${mine.length ? ` · ${mine.length} em uso com você` : ''}.`,
-      href: '/oficina-e-estoque?aba=ferramentas',
-      actionLabel: 'Abrir Ferramentas',
+      href: '/oficina-e-estoque?aba=oficina',
+      actionLabel: 'Abrir Oficina e ferramentas',
     };
   }
   if (mine.length) {
@@ -765,8 +765,8 @@ function tipTools(ctx: Ctx): MascotTip | null {
       importance: 'normal',
       title: `${mine.length} ${plural(mine.length, 'ferramenta em uso', 'ferramentas em uso')} sob sua responsabilidade`,
       detail: `Ex.: ${mine[0].name} (${mine[0].location}).`,
-      href: '/oficina-e-estoque?aba=ferramentas',
-      actionLabel: 'Abrir Ferramentas',
+      href: '/oficina-e-estoque?aba=oficina',
+      actionLabel: 'Abrir Oficina e ferramentas',
     };
   }
   return null;

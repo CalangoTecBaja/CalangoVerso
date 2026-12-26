@@ -1,3 +1,4 @@
+import { fmtNumber } from './format';
 import {
   competitionEvent, eventKeyForName, isCompetitionEventKey,
 } from './provas-competicao';
@@ -51,21 +52,6 @@ export const AWARD_TYPES = [
   'Menção',
   'Prêmio',
   'Outro',
-] as const;
-
-/**
- * Catálogo fixo das sete provas, na ordem definida por Marcelo.
- * A fonte da verdade é lib/provas-competicao.ts (chave, equivalências
- * e agrupamento); aqui ficam só os nomes, para compatibilidade.
- */
-export const EVENT_SUGGESTIONS = [
-  'Aceleração',
-  'Velocidade máxima',
-  'Tração',
-  'Manobrabilidade',
-  'Suspensão',
-  'Super Prime',
-  'Enduro',
 ] as const;
 
 /** Bucket privado da capa do protótipo (0039). */
@@ -209,7 +195,7 @@ export function formatTotalPoints(
 ): string | null {
   const points = entry.total_points;
   if (points === null || points === undefined) return null;
-  return points.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  return fmtNumber(points, { maximumFractionDigits: 2 });
 }
 
 export interface AchievementsSummary {

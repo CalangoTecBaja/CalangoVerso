@@ -9,15 +9,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'escopo-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './permissions'", "from './permissions.mjs'")
-    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'");
+    .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -299,7 +304,7 @@ check('contrato do banco: normalização tolerante', () => {
 });
 
 check('aviso de escopo presente nas telas que escrevem', () => {
-  const read = (rel) => readFileSync(join(root, rel), 'utf8');
+  const read = (rel) => lerFonteExpandida(root, rel);
   const expectations = [
     ['components/modules/projetos.tsx', /area: 'tarefa'/, /area: 'projeto'/],
     ['components/modules/recursos.tsx', /area: 'compra'/, /area: 'estoque'/],

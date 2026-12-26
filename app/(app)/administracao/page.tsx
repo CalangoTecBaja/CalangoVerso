@@ -1,14 +1,29 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect } from 'react';
 
 import { HubView } from '@/components/hub-view';
 import { ModuleLoading } from '@/components/module-loading';
-import {
-  AdministracaoModule, ConfiguracoesModule, RelatoriosModule,
-  StatusPlataformaModule,
-} from '@/components/modules/sistema';
+// OR7: chunk por aba, como nos demais hubs. Administração, Relatórios,
+// Configurações e Status só baixam quando a aba abre.
+const AdministracaoModule = dynamic(
+  () => import('@/components/modules/sistema').then((m) => m.AdministracaoModule),
+  { loading: () => <ModuleLoading label="Administração" /> },
+);
+const RelatoriosModule = dynamic(
+  () => import('@/components/modules/sistema').then((m) => m.RelatoriosModule),
+  { loading: () => <ModuleLoading label="Relatórios" /> },
+);
+const ConfiguracoesModule = dynamic(
+  () => import('@/components/modules/sistema').then((m) => m.ConfiguracoesModule),
+  { loading: () => <ModuleLoading label="Configurações" /> },
+);
+const StatusPlataformaModule = dynamic(
+  () => import('@/components/modules/sistema').then((m) => m.StatusPlataformaModule),
+  { loading: () => <ModuleLoading label="Status" /> },
+);
 import { resolveLegacyHref } from '@/lib/nav';
 
 // Hub Administração (R1): Relatórios, Configurações e Administração como

@@ -4,6 +4,7 @@
 // exclusões com confirmação nomeada, prévia não gravada não
 // confirmável e limpeza de campo com null explícito.
 import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,7 +26,7 @@ const {
   recordDisplayName,
 } = await import(pathToFileURL(join(tmp, 'escritas-seguras.mjs')).href);
 
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 const checkAsync = async (name, fn) => {
@@ -279,7 +280,9 @@ check('limpar campo manda null explícito', () => {
     { is_done: true, done_at: '2026-12-25T12:00:00Z' });
   const engenharia = read('components/modules/engenharia.tsx');
   assert.match(engenharia, /subsystemEditPatch\(form\)/);
-  assert.match(engenharia, /toolStatusPatch\(status, currentUser\?\.id\)/);
+  // OR6: troca de situação vive na aba fundida Oficina e ferramentas.
+  assert.match(read('components/modules/recursos.tsx'),
+    /toolStatusPatch\(status, currentUser\?\.id\)/);
   const colaboracao = read('components/modules/colaboracao.tsx');
   assert.match(colaboracao, /reminderDonePatch\(/);
 });

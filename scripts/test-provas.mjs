@@ -10,15 +10,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'provas-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relative, dependencies = {}) {
   let source = readFileSync(join(root, relative), 'utf8');
   for (const [from, to] of Object.entries(dependencies)) {
     source = source.replaceAll(from, to);
   }
+  source = source.replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
@@ -180,12 +185,11 @@ check('migration 0044: aditiva, migra equivalente, baseline anexada', () => {
   assert.ok(baseline.includes('0044_provas_catalogo.sql'));
   assert.ok(baseline.includes('competition_results_entry_event_key_unique'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0048'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0050'/);
 });
 
 check('interface: sete prontas, geral destacada, legado por prova', () => {
-  const ui = readFileSync(
-    join(root, 'components/modules/participacoes.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/participacoes.tsx');
   for (const text of [
     'Colocação geral da competição',
     'Colocação nas sete provas',
@@ -203,7 +207,7 @@ check('interface: sete prontas, geral destacada, legado por prova', () => {
 });
 
 check('CalangoGPT cita geral separada e colocação por prova', () => {
-  const cali = readFileSync(join(root, 'lib/cali.ts'), 'utf8');
+  const cali = lerFonteExpandida(root, 'lib/cali.ts');
   assert.match(cali, /colocação geral/);
   assert.match(cali, /Melhor colocação por prova/);
   assert.match(cali, /groupEntryResults/);

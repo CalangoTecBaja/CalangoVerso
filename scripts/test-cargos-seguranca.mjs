@@ -9,16 +9,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'cargos-seguranca-'));
+prepararModulosPuros(root, tmp);
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './csv'", "from './csv.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
-    .replaceAll("from './permissions'", "from './permissions.mjs'");
+    .replaceAll("from './permissions'", "from './permissions.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -210,9 +215,8 @@ const mig = readFileSync(
   join(root, 'supabase/migrations/0029_cargos_ultimo_gestor.sql'), 'utf8');
 const baseline = readFileSync(
   join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
-const store = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
-const membros = readFileSync(
-  join(root, 'components/modules/membros.tsx'), 'utf8');
+const store = lerFonteExpandida(root, 'lib/store.tsx');
+const membros = lerFonteExpandida(root, 'components/modules/membros.tsx');
 const sistema = readFileSync(
   join(root, 'components/modules/sistema.tsx'), 'utf8');
 const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');

@@ -3,12 +3,13 @@
 // tabela cercada, exceções e políticas de núcleo. Estático; a prova
 // em Postgres descartável é scripts/cerca-h3-pg.mjs (47 verificações).
 import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 const m35 = read('supabase/migrations/0035_cerca_escopo_base.sql');
 const m36 = read('supabase/migrations/0036_cerca_escopo_gatilhos.sql');
 const baseline = read('supabase/baseline/0000_baseline.sql');
@@ -106,7 +107,7 @@ check('trava recusa em português, sem nome de tabela na mensagem', () => {
 check('baseline anexa 0035/0036 e SCHEMA_MIGRATION segue a aplicada (0038)', () => {
   assert.match(baseline, /0035_cerca_escopo_base\.sql/);
   assert.match(baseline, /0036_cerca_escopo_gatilhos\.sql/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0048';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0050';/);
 });
 
 check('documentação da cerca declara áreas, exceções e fora', () => {

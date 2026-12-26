@@ -4,6 +4,99 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Operação Refinamento OR7)
+
+- Fatiamento e consolidação, sem migration (esquema segue 0050), sem
+  módulo novo e sem mudar comportamento ou permissão. Arquivos grandes
+  separados por responsabilidade com re-export compatível: Membros
+  (diretório, painéis, formulário, exportação), Participações (base,
+  resumo, editores, painéis), Projetos (ações, detalhe, formulários,
+  telas), painéis do CalangoGPT um por aba, store (tabelas, carga,
+  provider), graph, cali e members em submódulos puros. Mapa segue um
+  componente só, com a base separada: canvas e painéis compartilham o
+  mesmo estado.
+- Confirmação padronizada: ConfirmModal único em components/ui.tsx,
+  ConfirmDeleteModal delega para ele, cópia local de Projetos e os
+  dois window.confirm removidos. Download único em lib/download.ts e
+  formatação única em lib/format.ts, sem toLocale pt-BR espalhado.
+- Dynamic por aba em todos os hubs: Administração, Financeiro, RIC,
+  Patrocínios, Projetos, Protótipos, Subsistemas e perfil de membro
+  entraram no padrão. First Load medido no build com env dummy caiu
+  para 252 kB nessas rotas (Protótipos e Subsistemas de 375 kB,
+  Financeiro de 343 kB, Projetos de 334 kB).
+- Código morto comprovado removido (10 exports sem uso) e nenhuma
+  dependência removida: todas têm uso comprovado por grep, react-dom
+  inclusive como runtime do Next. Documentação no estado real:
+  esquema 0050, 7 cargos, 63 permissões, 13 hubs e 33 abas, Oficina e
+  Ferramentas fundidas. Nova suíte test:or7-consolidacao no CI
+  (67 suítes). Relatório final da operação no brief.
+
+## 2026-12-26 (Operação Refinamento OR6)
+
+- Visual e redundância, sem redesign e sem migration (esquema segue
+  0050). Amarelo cheio só para ação primária e marca: seleção e
+  filtro ativo usam inversão neutra, aviso usa âmbar tingido com
+  borda lateral e selo de contagem usa vermelho de atenção. Edo SZ
+  só em título de página, seção e identidade; subtítulo pequeno usa
+  Barlow Condensed.
+- RIC com a lista interna primeiro; botões externos, fluxo e
+  formulários Google ficam recolhidos em "Fluxo externo do RIC" e
+  os iframes só montam ao abrir. Oficina e Ferramentas fundidas
+  numa aba só (situação, responsável, cadastro e edição; link
+  antigo ?aba=ferramentas cai nela), sem rotina de bancadas ou
+  reservas, que não existem na plataforma. Relatórios só
+  exportação, sem contadores que repetiam as abas donas.
+- Dashboard enxuto por padrão (Atividade recente e Financeiro
+  nascem ocultos, disponíveis em Personalizar) e agenda como
+  recorte de cinco datas do Calendário. Selos da sidebar levam ao
+  recorte que prometem; seletores de temporada e protótipo só
+  aparecem onde filtram (Início e Projetos) ou com seleção ativa.
+  Tabela genérica vira cartão no celular, diretório com cabeçalho
+  compacto e página sem rolagem horizontal.
+- Carteirinha com fontes da marca no PNG, nome inteiro sem corte e
+  foto na impressão quando há foto. Aviso de peso do MediaPipe
+  (cerca de 14 MB na primeira vez) antes de baixar, nos dois
+  envios de foto. Login com mostrar senha, erro associado ao campo
+  e contraste revisado. Mascote menos interruptivo: padrão só
+  dicas importantes (escolha guardada preservada) e botão recolhido
+  sobre modal e durante digitação em formulário.
+- Tema claro: decisão de Marcelo pendente (claro de verdade ou
+  moldura escura como identidade). Sem redesenho nesta onda; só
+  contraste legível nos dois temas. Favoritos e recentes continuam
+  removidos. Nova suíte test:or6-visual no CI (66 suítes).
+
+## 2026-12-26 (Operação Refinamento OR5)
+
+- CI completa: todas as suítes `test:*`/`audit:*` do `package.json`
+  rodam no `ci.yml`, um passo nomeado por suíte, incluindo as que
+  faltavam (`test:cad-tree`, `test:mapa-presets`, `test:integracao`,
+  `test:cali-transparencia`, `test:performance`, `audit:permissions`
+  e as do refinamento). Os passos sem nome no fim do workflow antigo
+  ganharam nome e grupo; nenhum check mascara erro, exceto o
+  `npm audit` report-only já documentado.
+- Teste-guarda `test:ci-cobertura` falha se uma suíte nova ficar fora
+  do `ci.yml`, rodar duas vezes, perder o nome do passo ou mascarar
+  erro. Allowlist vazia de propósito: só entra script que exige
+  Postgres ou ambiente indisponível na CI, com justificativa escrita.
+- `audit:permissions` virou check de verdade: falha quando a matriz
+  diverge de `supabase/baseline/PERMISSOES.md` ou quebra regra
+  estrutural (permissão fora do tipo, duplicada, morta ou sem cargo
+  fora do selo técnico). Regenerar o inventário é explícito:
+  `npm run audit:permissions -- --write`.
+- Postgres descartável na CI: job próprio roda as oito provas
+  `test:pg-*` (cerca H3, cargos, fotos, provas, financeiro, leitura
+  sensível, números e orçamento do CalangoGPT), que aplicam baseline
+  e migrations num Postgres real via PGlite pinado, instalado só no
+  job com `--no-save`, fora das dependências e do lockfile. Limites
+  declarados no workflow: extensão `vector` substituída, uma conexão
+  só e PGlite não é o Supabase real.
+- Onze suítes afirmavam `SCHEMA_MIGRATION = '0048'` já com o esquema
+  declarado em 0050 e falhavam antes desta onda; literais atualizados
+  para 0050, sem mudar a constante.
+- Sem migration, sem módulo novo e sem tocar em permissão. O
+  `ci.yml` novo entra no GitHub pela web, por Marcelo: a integração
+  de publicação não empurra `.github/workflows/`.
+
 ## 2026-12-26 (Operação Refinamento OR4)
 
 - CalangoGPT com contagem oficial única: migration 0050 cria

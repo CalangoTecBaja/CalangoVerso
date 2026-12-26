@@ -10,12 +10,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'cali-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName) {
-  let source = readFileSync(join(root, relPath), 'utf8');
+  let source = readFileSync(join(root, relPath), 'utf8')
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   for (const mod of ['csv', 'format', 'graph', 'members', 'permissions', 'hierarquia', 'projects',
     'schedule', 'types', 'birthdays', 'provas-competicao', 'patrocinios', 'financeiro', 'ric', 'demo-data', 'cali', 'cali-contract']) {
     source = source.replaceAll(`from './${mod}'`, `from './${mod}.mjs'`);

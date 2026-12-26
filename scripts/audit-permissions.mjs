@@ -4,7 +4,13 @@
 // em cargo nenhum de propósito: derivam do selo técnico (system_admins)
 // em memberPermissions/has_permission. NÃO muda comportamento: a
 // redução enxuta exige aprovação item a item.
-import { readFileSync, readdirSync, writeFileSync, statSync } from 'node:fs';
+//
+// OR5: por padrão é CHECK e falha (exit 1) quando a matriz diverge do
+// inventário versionado supabase/baseline/PERMISSOES.md ou quebra uma
+// regra estrutural abaixo. Para regenerar o inventário de propósito,
+// depois de uma mudança aprovada na matriz:
+//   npm run audit:permissions -- --write
+import { existsSync, readFileSync, readdirSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -102,5 +108,57 @@ depois da homologação — não antes.
 - CalangoGPT: hospedado usa inferência real da plataforma; pacote usa modo
   local até a equipe configurar chave própria no servidor.
 `;
-writeFileSync(join(root, 'supabase/baseline/PERMISSOES.md'), rel);
 console.log(`permissões=${permissions.length} cargos=${roles.length} todos=${allRoles.length} nenhum=${noDiff.length} semUso=${unused.length} soSql=${onlySql.length}`);
+
+// Regras estruturais: divergência aqui é defeito da matriz, não do
+// inventário, e falha mesmo no modo --write.
+const problemas = [];
+const canonicas = new Set(permissions);
+if (canonicas.size !== permissions.length) {
+  problemas.push('tipo Permission com permissão duplicada');
+}
+for (const [role, lista] of Object.entries(ROLE_PERMISSIONS)) {
+  if (new Set(lista).size !== lista.length) {
+    problemas.push(`cargo ${role} com permissão duplicada`);
+  }
+  for (const p of lista) {
+    if (!canonicas.has(p)) {
+      problemas.push(`cargo ${role} concede ${p}, fora do tipo Permission`);
+    }
+  }
+}
+// Só o selo técnico pode ficar sem cargo. Permissão nova sem cargo e
+// sem derivação do selo é concessão esquecida ou permissão morta.
+const doSelo = new Set(['admin.access', 'settings.manage']);
+for (const r of noDiff) {
+  if (!doSelo.has(r.p)) {
+    problemas.push(`${r.p} não está em cargo nenhum nem deriva do selo técnico`);
+  }
+}
+for (const r of unused) {
+  problemas.push(`${r.p} sem uso no código nem no SQL (permissão morta)`);
+}
+
+const destino = join(root, 'supabase/baseline/PERMISSOES.md');
+if (process.argv.includes('--write')) {
+  if (!problemas.length) {
+    writeFileSync(destino, rel);
+    console.log('PERMISSOES.md regenerado (--write).');
+  }
+} else {
+  const atual = existsSync(destino) ? readFileSync(destino, 'utf8') : null;
+  if (atual !== rel) {
+    problemas.push(
+      'supabase/baseline/PERMISSOES.md diverge da matriz atual. ' +
+      'Se a mudança de permissão foi aprovada, regenere com ' +
+      '`npm run audit:permissions -- --write` e revise o diff; ' +
+      'se não foi, a matriz mudou sem registro.');
+  }
+}
+
+if (problemas.length) {
+  console.error('\naudit:permissions FALHOU:');
+  for (const p of problemas) console.error(`- ${p}`);
+  process.exit(1);
+}
+console.log('audit:permissions ok: matriz confere com PERMISSOES.md.');

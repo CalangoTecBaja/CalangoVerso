@@ -55,6 +55,7 @@ export function IdeiasModule() {
   const { data, currentUser, addRecord, updateRecord, removeRecord, adoptIdea, toast } = useHub();
   const names = useNames();
   const [flowOpen, setFlowOpen] = useState(false);
+  const [externalOpen, setExternalOpen] = useState(false);
   const [tab, setTab] = useState<'ativas' | 'implementadas'>('ativas');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -175,85 +176,6 @@ export function IdeiasModule() {
         )}
       </div>
 
-      {/* 4 botões amarelos do site atual, nova aba, destinos de lib/ric.ts. */}
-      <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {RIC_BUTTONS.map((button) => (
-          <a
-            key={button.label}
-            href={button.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-calango px-4 py-2.5 text-sm font-bold text-black transition hover:bg-calango-light"
-          >
-            {button.label} <ExternalLink size={15} aria-hidden />
-          </a>
-        ))}
-      </div>
-
-      {/* Acordeão do fluxo, fechado por padrão. */}
-      <div className={`${cardCls} mb-4`}>
-        <button
-          type="button"
-          aria-expanded={flowOpen}
-          onClick={() => setFlowOpen((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
-        >
-          <span className="font-display text-xl font-bold uppercase tracking-wide">
-            Fluxo de uso do RIC
-          </span>
-          <ChevronDown
-            size={18} aria-hidden
-            className={`shrink-0 transition-transform ${flowOpen ? 'rotate-180' : ''}`}
-          />
-        </button>
-        {flowOpen && (
-          <ol className="space-y-3 border-t border-neutral-100 px-4 py-4 dark:border-carbon-800">
-            {RIC_FLOW_STEPS.map((step, index) => (
-              <li key={step.title} className="flex gap-3">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-calango text-sm font-bold text-black">
-                  {index + 1}
-                </span>
-                <div>
-                  <p className="font-semibold">{step.title}</p>
-                  <p className="text-sm text-neutral-600 dark:text-neutral-400">{step.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-
-      {/* Formulários Google incorporados lado a lado (empilham no celular).
-          O Calangoverso não envia nada: quem envia é a pessoa, no Google. */}
-      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {RIC_FORMS.map((googleForm) => (
-          <section key={googleForm.title} className={`${cardCls} overflow-hidden`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-              <h2 className="font-title text-3xl ">
-                {googleForm.title}
-              </h2>
-              <a
-                href={googleForm.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-sm font-bold text-yellow-800 underline-offset-2 hover:underline dark:text-calango"
-              >
-                abrir em nova janela <ExternalLink size={14} aria-hidden />
-              </a>
-            </div>
-            <p className="px-4 pb-3 pt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              {googleForm.hint}
-            </p>
-            <iframe
-              src={googleForm.href}
-              title={`Formulário Google: ${googleForm.title}`}
-              loading="lazy"
-              className="h-[640px] w-full border-0 bg-white"
-            />
-          </section>
-        ))}
-      </div>
-
       {/* Lista interna do RIC: indicadores por status (clique filtra a
           lista) no padrão do Dashboard; botões/formulários/fluxo acima
           intactos. */}
@@ -306,7 +228,7 @@ export function IdeiasModule() {
               onClick={() => setTab(key)}
               className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
                 tab === key
-                  ? 'border-calango bg-calango text-black'
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
                   : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
               }`}>
               {label}
@@ -353,7 +275,7 @@ export function IdeiasModule() {
               <article key={idea.id} className={`${cardCls} flex min-w-0 flex-col p-3.5`}
                 style={{ borderTop: `4px solid ${names.subsystemColor(idea.subsystem_id)}` }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <span className="inline-flex shrink-0 rounded-md bg-calango px-2 py-0.5 text-xs font-bold text-black">
+                  <span className="inline-flex shrink-0 rounded-md bg-neutral-900 px-2 py-0.5 text-xs font-bold text-white dark:bg-neutral-100 dark:text-black">
                     Nº do RIC {idea.ric_number ?? 'não informado'}
                   </span>
                   <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
@@ -397,7 +319,7 @@ export function IdeiasModule() {
                     onClick={() => void toggleVote(idea)}
                     className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
                       mine
-                        ? 'bg-calango text-black'
+                        ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
                         : 'border border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
                     }`}
                   >
@@ -407,7 +329,7 @@ export function IdeiasModule() {
                     <button
                       type="button"
                       onClick={() => openAdopt(idea)}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-calango hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:text-calango dark:hover:text-black dark:focus-visible:ring-calango/50"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-neutral-900 hover:text-white dark:hover:bg-neutral-100 dark:hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:text-calango dark:hover:text-black dark:focus-visible:ring-calango/50"
                     >
                       <HandHeart size={15} aria-hidden /> Adotar ideia
                     </button>
@@ -448,6 +370,109 @@ export function IdeiasModule() {
         </div>
       )}
       </SectionBlock>
+
+      {/* OR6: fluxo externo recolhido depois da lista interna. Os
+          formulários Google só montam ao abrir, sem baixar iframe
+          de quem veio só consultar a lista. */}
+      <div className={`${cardCls} mt-6`}>
+        <button
+          type="button"
+          aria-expanded={externalOpen}
+          onClick={() => setExternalOpen((v) => !v)}
+          className="flex min-h-10 w-full items-center justify-between gap-2 px-4 py-3 text-left"
+        >
+          <span className="font-display text-xl font-bold uppercase tracking-wide">
+            Fluxo externo do RIC
+          </span>
+          <ChevronDown
+            size={18} aria-hidden
+            className={`shrink-0 transition-transform ${externalOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {externalOpen && (
+          <div className="border-t border-neutral-100 px-4 py-4 dark:border-carbon-800">
+      {/* Destinos externos do site atual, nova aba, destinos de lib/ric.ts. */}
+      <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {RIC_BUTTONS.map((button) => (
+          <a
+            key={button.label}
+            href={button.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 px-4 py-2.5 text-sm font-bold text-neutral-800 transition hover:border-neutral-500 dark:border-carbon-700 dark:text-neutral-100 dark:hover:border-carbon-600"
+          >
+            {button.label} <ExternalLink size={15} aria-hidden />
+          </a>
+        ))}
+      </div>
+
+      {/* Acordeão do fluxo, fechado por padrão. */}
+      <div className={`${cardCls} mb-4`}>
+        <button
+          type="button"
+          aria-expanded={flowOpen}
+          onClick={() => setFlowOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+        >
+          <span className="font-display text-xl font-bold uppercase tracking-wide">
+            Fluxo de uso do RIC
+          </span>
+          <ChevronDown
+            size={18} aria-hidden
+            className={`shrink-0 transition-transform ${flowOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {flowOpen && (
+          <ol className="space-y-3 border-t border-neutral-100 px-4 py-4 dark:border-carbon-800">
+            {RIC_FLOW_STEPS.map((step, index) => (
+              <li key={step.title} className="flex gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-sm font-bold text-white dark:bg-neutral-100 dark:text-black">
+                  {index + 1}
+                </span>
+                <div>
+                  <p className="font-semibold">{step.title}</p>
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">{step.body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {/* Formulários Google incorporados lado a lado (empilham no celular).
+          O Calangoverso não envia nada: quem envia é a pessoa, no Google. */}
+      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {RIC_FORMS.map((googleForm) => (
+          <section key={googleForm.title} className={`${cardCls} overflow-hidden`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+              <h2 className="font-title text-3xl ">
+                {googleForm.title}
+              </h2>
+              <a
+                href={googleForm.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-sm font-bold text-yellow-800 underline-offset-2 hover:underline dark:text-calango"
+              >
+                abrir em nova janela <ExternalLink size={14} aria-hidden />
+              </a>
+            </div>
+            <p className="px-4 pb-3 pt-1 text-sm text-neutral-600 dark:text-neutral-400">
+              {googleForm.hint}
+            </p>
+            <iframe
+              src={googleForm.href}
+              title={`Formulário Google: ${googleForm.title}`}
+              loading="lazy"
+              className="h-[640px] w-full border-0 bg-white"
+            />
+          </section>
+        ))}
+      </div>
+
+          </div>
+        )}
+      </div>
 
       <Modal open={editing !== null} onClose={() => setEditing(null)}
         title={editing === 'new' ? 'Nova ideia no RIC' : `Editar ideia Nº do RIC ${(editing as Idea)?.ric_number ?? 'não informado'}`}>
@@ -695,7 +720,7 @@ export function LembretesModule() {
               onClick={() => { setFilter(key); setFocus(''); }}
               className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
                 filter === key && !focus
-                  ? 'border-calango bg-calango text-black'
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
                   : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
               }`}>
               {label}

@@ -6,11 +6,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'remove-demo-'));
+prepararModulosPuros(root, tmp);
 async function loadTs(rel, out) {
-  const src = readFileSync(join(root, rel), 'utf8').replaceAll("from './types'", "from './types.mjs'");
+  const src = readFileSync(join(root, rel), 'utf8').replaceAll("from './types'", "from './types.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
   writeFileSync(join(tmp, out), outputText);
   return import(pathToFileURL(join(tmp, out)).href);

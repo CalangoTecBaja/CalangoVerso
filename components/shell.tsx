@@ -100,7 +100,14 @@ function loadPrefs(userId: string): ShellPrefs {
   }
 }
 
-interface HubBadge { count: number; label: string }
+interface HubBadge {
+  count: number; label: string;
+  /** OR6: o selo promete um recorte e leva a ele (link próprio ao
+   *  lado do hub), nunca à entrada genérica do hub. */
+  href?: string;
+  /** Sem href, ação local (abrir notificações no cabeçalho). */
+  action?: 'notificacoes';
+}
 
 export default function Shell({ children }: { children: ReactNode }) {
   const {
@@ -216,6 +223,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       map.set('inicio', {
         count: unread,
         label: `${unread} ${unread === 1 ? 'notificação não lida' : 'notificações não lidas'}`,
+        action: 'notificacoes',
       });
     }
     const myPending = data.tasks.filter((t) =>
@@ -227,6 +235,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       map.set('projetos', {
         count: myPending,
         label: `${myPending} ${myPending === 1 ? 'atividade sua atrasada ou bloqueada' : 'atividades suas atrasadas ou bloqueadas'}`,
+        href: '/inicio?aba=minhas-atividades',
       });
     }
     if (has('members.approve' as Parameters<typeof can>[1])) {
@@ -237,6 +246,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         map.set('administracao', {
           count: pending,
           label: `${pending} ${pending === 1 ? 'cadastro aguardando' : 'cadastros aguardando'} aprovação`,
+          href: '/administracao?aba=administracao',
         });
       }
     }
@@ -321,7 +331,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             compact ? 'justify-center px-0' : ''
           } ${
             active
-              ? 'bg-calango font-bold text-black'
+              ? 'bg-carbon-800 font-bold text-white shadow-[inset_3px_0_0_#FFCC00]'
               : 'font-medium text-neutral-300 hover:bg-carbon-800 hover:text-white'
           }`}
         >
@@ -329,25 +339,50 @@ export default function Shell({ children }: { children: ReactNode }) {
           {!compact && (
             <span className="min-w-0 flex-1 break-words leading-tight">{hub.label}</span>
           )}
-          {badge && !compact && (
-            <span
-              aria-hidden
-              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none ${
-                active ? 'bg-black text-calango' : 'bg-calango text-black'
-              }`}
-            >
-              {badge.count > 99 ? '99+' : badge.count}
-            </span>
-          )}
-          {badge && compact && (
-            <span
-              aria-hidden
-              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-calango px-0.5 text-[10px] font-bold leading-none text-black ring-2 ring-carbon-900"
-            >
-              {badge.count > 9 ? '9+' : badge.count}
-            </span>
-          )}
         </Link>
+        {badge && !compact && (badge.href ? (
+          <Link
+            href={badge.href}
+            onClick={() => setMobileOpen(false)}
+            aria-label={`${badge.label}. Abrir o recorte`}
+            title={badge.label}
+            className={`grid min-h-10 min-w-10 shrink-0 place-items-center rounded-full px-1.5 text-[11px] font-bold leading-none ${
+              active ? 'bg-white text-black' : 'bg-red-600 text-white'
+            }`}
+          >
+            {badge.count > 99 ? '99+' : badge.count}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => { setMobileOpen(false); setShowNotifications(true); }}
+            aria-label={`${badge.label}. Abrir notificações`}
+            title={badge.label}
+            className="grid min-h-10 min-w-10 shrink-0 place-items-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-none text-white"
+          >
+            {badge.count > 99 ? '99+' : badge.count}
+          </button>
+        ))}
+        {badge && compact && (badge.href ? (
+          <Link
+            href={badge.href}
+            aria-label={`${badge.label}. Abrir o recorte`}
+            title={badge.label}
+            className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-0.5 text-[10px] font-bold leading-none text-white ring-2 ring-carbon-900"
+          >
+            {badge.count > 9 ? '9+' : badge.count}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowNotifications(true)}
+            aria-label={`${badge.label}. Abrir notificações`}
+            title={badge.label}
+            className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-0.5 text-[10px] font-bold leading-none text-white ring-2 ring-carbon-900"
+          >
+            {badge.count > 9 ? '9+' : badge.count}
+          </button>
+        ))}
       </div>
     );
   };
@@ -404,7 +439,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   onClick={() => toggleGroup(group)}
                   aria-expanded={open}
                   aria-label={`${open ? 'Recolher' : 'Expandir'} grupo ${group}`}
-                  className="density-target flex min-h-10 w-full items-center gap-1.5 rounded-lg px-2.5 pb-1 pt-2 text-left text-[10px] font-bold uppercase tracking-widest text-neutral-400 transition hover:text-neutral-200"
+                  className="density-target flex min-h-10 w-full items-center gap-1.5 rounded-lg px-2.5 pb-1 pt-2 text-left text-[10px] font-bold uppercase tracking-widest text-neutral-300 transition hover:text-white"
                 >
                   <span className="min-w-0 flex-1 break-words">{group}</span>
                   {!open && groupBadge > 0 && (
@@ -514,7 +549,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
       <div className={`min-w-0 transition-all ${collapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}>
         {mode === 'demo' && (
-          <div className="break-words bg-calango px-4 py-1.5 text-center text-xs font-bold leading-snug text-black" role="status">
+          <div className="break-words border-b border-amber-500/60 bg-amber-100 px-4 py-1.5 text-center text-xs font-bold leading-snug text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
             MODO DEMONSTRAÇÃO: dados fictícios [DEMO] neste navegador; a entrada por perfil não é login real.
           </div>
         )}
@@ -532,8 +567,11 @@ export default function Shell({ children }: { children: ReactNode }) {
 
             <GlobalSearch />
 
-            {/* Temporada/protótipo: linha própria no celular (sem perda),
-                inline a partir de md. */}
+            {/* OR6: temporada/protótipo só onde filtram de verdade
+                (Dashboard do Início e Projetos consomem a seleção) ou
+                com seleção ativa, para limpar sem voltar à tela. */}
+            {(pathname === '/inicio' || pathname === '/projetos'
+              || selectedSeasonId || selectedPrototypeId) && (
             <div className="order-4 flex w-full items-center gap-2 md:order-none md:w-auto">
               <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
                 <span className="hidden shrink-0 xl:inline">Temporada</span>
@@ -584,6 +622,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 </button>
               )}
             </div>
+            )}
 
             <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
@@ -606,7 +645,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 >
                   <Bell size={18} aria-hidden />
                   {unread > 0 && (
-                    <span aria-hidden className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-calango px-1 text-[11px] font-bold text-black">
+                    <span aria-hidden className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold text-white">
                       {unread > 99 ? '99+' : unread}
                     </span>
                   )}
@@ -814,7 +853,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   <span className="relative">
                     <Icon size={20} aria-hidden />
                     {badge && (
-                      <span aria-hidden className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-calango px-0.5 text-[10px] font-bold leading-none text-black">
+                      <span aria-hidden className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-0.5 text-[10px] font-bold leading-none text-white">
                         {badge.count > 9 ? '9+' : badge.count}
                       </span>
                     )}

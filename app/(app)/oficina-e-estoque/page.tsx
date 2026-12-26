@@ -7,21 +7,14 @@ import { Suspense } from 'react';
 import { HubView } from '@/components/hub-view';
 import { ModuleLoading } from '@/components/module-loading';
 
-// Hub Oficina e estoque (R1): Oficina, Ferramentas e Estoque como abas
-// com permissão por aba — /oficina-e-estoque?aba=<slug>. As rotas antigas
-// /oficina, /ferramentas e /estoque redirecionam para a aba exata. A base
-// sem ?aba= abre Oficina (ou a primeira aba permitida).
-//
-// Fase 10: chunk por aba — Oficina (engenharia.tsx) e Ferramentas/
-// Estoque (recursos.tsx, que também carrega Financeiro/Compras/
-// Patrocínios) não baixam um pelo outro.
-const OficinaModule = dynamic(
-  () => import('@/components/modules/engenharia').then((m) => m.OficinaModule),
-  { loading: () => <ModuleLoading label="Oficina" /> },
-);
-const FerramentasModule = dynamic(
-  () => import('@/components/modules/recursos').then((m) => m.FerramentasModule),
-  { loading: () => <ModuleLoading label="Ferramentas" /> },
+// Hub Oficina e estoque: OR6 fundiu Oficina e Ferramentas numa aba só
+// (Oficina e ferramentas, slug 'oficina'; ?aba=ferramentas antigo cai
+// nela pelo alias em lib/nav.ts) e Estoque segue aba própria, com
+// permissão por aba. As rotas antigas /oficina, /ferramentas e
+// /estoque redirecionam para a aba exata.
+const OficinaFerramentasModule = dynamic(
+  () => import('@/components/modules/recursos').then((m) => m.OficinaFerramentasModule),
+  { loading: () => <ModuleLoading label="Oficina e ferramentas" /> },
 );
 const EstoqueModule = dynamic(
   () => import('@/components/modules/recursos').then((m) => m.EstoqueModule),
@@ -32,13 +25,9 @@ function Hub() {
   const searchParams = useSearchParams();
   return (
     <HubView hubSlug="oficina-estoque" aba={searchParams.get('aba')}>
-      {(tab) => {
-        switch (tab.slug) {
-          case 'ferramentas': return <FerramentasModule />;
-          case 'estoque': return <EstoqueModule />;
-          default: return <OficinaModule />;
-        }
-      }}
+      {(tab) => (tab.slug === 'estoque'
+        ? <EstoqueModule />
+        : <OficinaFerramentasModule />)}
     </HubView>
   );
 }

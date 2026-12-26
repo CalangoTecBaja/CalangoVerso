@@ -26,8 +26,9 @@ Secret, sem prefixo `NEXT_PUBLIC_`.
 
 1. **Supabase**: crie o projeto (região São Paulo recomendada; região não
    muda depois). No SQL Editor, aplique `supabase/baseline/0000_baseline.sql`
-   (consolida até a migration 0047, esquema declarado atual)
-   **ou** as migrations 0001–0047 na ordem, sem a 0022 (ver
+   (consolida até a migration 0040) e depois as migrations
+   0041–0050 na ordem, **ou** as migrations 0001–0050 na ordem, sem
+   a 0022 (esquema declarado atual: 0050; ver
    [migrations.md](migrations.md)), depois `verificacao.sql`.
 2. **Authentication → URL Configuration**: Site URL = URL do app;
    Redirect URLs com `/auth/callback` e `/recuperar-senha` do ambiente.
@@ -65,8 +66,11 @@ Secret, sem prefixo `NEXT_PUBLIC_`.
 1. Se a mudança tem migration e o código depende dela: **SQL antes do
    deploy** (ver [migrations.md](migrations.md)).
 2. Push na `main` dispara o deploy na Vercel e o CI no GitHub Actions
-   (typecheck, lint, testes de lógica, auditoria de migrations, build —
-   sem segredos, com variáveis dummy declaradas).
+   (guarda de cobertura, typecheck, lint, todas as suítes
+   `test:*`/`audit:*` em passos nomeados, job de Postgres descartável
+   com as provas `test:pg-*` via PGlite pinado fora das dependências,
+   build — sem segredos, com variáveis dummy declaradas). Suíte nova
+   fora do `ci.yml` falha no guarda `test:ci-cobertura`.
 3. **Limite conhecido**: a integração usada para publicar código não
    empurra arquivos em `.github/workflows/` — alterações no `ci.yml`
    precisam ser feitas manualmente pela interface web do GitHub.

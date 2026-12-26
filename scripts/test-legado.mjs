@@ -7,15 +7,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'legado-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relative, dependencies = {}) {
   let source = readFileSync(join(root, relative), 'utf8');
   for (const [from, to] of Object.entries(dependencies)) {
     source = source.replaceAll(from, to);
   }
+  source = source.replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
@@ -152,7 +157,7 @@ check('migration 0043: aditiva, sem semear histórico, baseline anexada', () => 
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0043_legado_pt2_cp3.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0048'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0050'/);
 });
 
 check('interface: legado, fontes, box, manuais e importação guiada', () => {
@@ -173,7 +178,7 @@ check('interface: legado, fontes, box, manuais e importação guiada', () => {
 });
 
 check('CalangoGPT cita resultado, premiação, fonte e checklist', () => {
-  const cali = readFileSync(join(root, 'lib/cali.ts'), 'utf8');
+  const cali = lerFonteExpandida(root, 'lib/cali.ts');
   assert.match(cali, /Competições e resultados cadastrados/);
   assert.match(cali, /premiações:/);
   assert.match(cali, /checklist de box/);
@@ -183,7 +188,7 @@ check('CalangoGPT cita resultado, premiação, fonte e checklist', () => {
 });
 
 check('R1+R2: ordem, repetição, correções e cadastro único', () => {
-  const read = (rel) => readFileSync(join(root, rel), 'utf8');
+  const read = (rel) => lerFonteExpandida(root, rel);
   const engenharia = read('components/modules/engenharia.tsx');
   const equipe = read('components/modules/equipe.tsx');
   const legado = read('components/modules/legado.tsx');
@@ -290,8 +295,7 @@ check('conquistas por prova: tabela por tipo de competição', () => {
     competitions: comps, entries: [], results: [],
   });
   assert.equal(semParticipacao.length, 0);
-  const ui = readFileSync(
-    join(root, 'components/modules/participacoes.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/participacoes.tsx');
   assert.ok(ui.includes('BestPositionsByGroupTables'));
   assert.ok(ui.includes('Melhores colocações por tipo de competição'));
   const legacyUi = readFileSync(
@@ -301,7 +305,7 @@ check('conquistas por prova: tabela por tipo de competição', () => {
 });
 
 check('CE1 a CE5: aba Competições enxuta sem perder função', () => {
-  const read = (rel) => readFileSync(join(root, rel), 'utf8');
+  const read = (rel) => lerFonteExpandida(root, rel);
   const equipe = read('components/modules/equipe.tsx');
   const legadoUi = read('components/modules/legado.tsx');
   const historiaUi = read('components/modules/historia.tsx');

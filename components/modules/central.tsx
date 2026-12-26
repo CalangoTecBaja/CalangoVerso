@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Cake, Flag, Pin, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { birthdayOccurrencesInYear } from '@/lib/birthdays';
-import { fmtDate, fmtDateTime } from '@/lib/format';
+import { fmtDate, fmtDateTime, fmtMonthYear } from '@/lib/format';
 import {
   calendarItems, canCompleteTask, dependencyState, isTaskOverdue,
   readableTextOn,
@@ -308,7 +308,7 @@ export function CalendarioModule() {
   base.setMonth(base.getMonth() + monthOffset);
   const year = base.getFullYear();
   const month = base.getMonth();
-  const monthLabel = base.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  const monthLabel = fmtMonthYear(base);
   const firstWeekday = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const cells: (number | null)[] = [
@@ -452,7 +452,7 @@ export function CalendarioModule() {
               onClick={() => setKinds((k) => ({ ...k, [kind]: !k[kind] }))}
               className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 disabled:opacity-40 dark:focus-visible:ring-calango/50 ${
                 kinds[kind]
-                  ? 'border-calango bg-calango/15 text-neutral-900 dark:text-calango'
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
                   : 'border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-400'
               }`}
             >
@@ -495,7 +495,7 @@ export function CalendarioModule() {
                   dayNum === null
                     ? 'border-transparent'
                     : isToday
-                      ? 'border-calango bg-calango/10'
+                      ? 'border-neutral-900 bg-neutral-900/5 dark:border-neutral-100 dark:bg-neutral-100/10'
                       : 'border-neutral-200 dark:border-carbon-800'
                 }`}>
                   {dayNum && <span className={`text-xs font-bold ${isToday ? 'text-yellow-800 dark:text-calango' : ''}`}>{dayNum}</span>}

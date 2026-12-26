@@ -3,7 +3,7 @@
 import { Download, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  civilMonthStart, fmtDate, fmtDateTime, fmtMoney,
+  civilMonthStart, fmtDate, fmtDateTime, fmtMoney, fmtMonthYear,
 } from '@/lib/format';
 import {
   inventoryDeleteSummary, type InventoryDeleteCounts,
@@ -13,6 +13,7 @@ import {
   nextPurchaseStatuses,
 } from '@/lib/integracao-operacional';
 import { downloadCsv } from '@/lib/csv';
+import { toolStatusPatch } from '@/lib/escritas-seguras';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
@@ -605,36 +606,98 @@ export function EstoqueModule() {
   );
 }
 
-export function FerramentasModule() {
-  const { data, currentUser } = useHub();
+/**
+ * OR6: Oficina e Ferramentas fundidas numa aba só. Antes eram duas
+ * listas do mesmo ferramental: Oficina mostrava situação e
+ * responsável, Ferramentas cadastrava e editava. Agora é uma lista
+ * só, com filtro por situação, troca de situação inline
+ * (workshop.manage) e cadastro, edição e exclusão (tools.manage),
+ * sem perder função nem dado. Descrição honesta: não há rotina de
+ * bancadas nem reservas na plataforma, e nenhuma foi criada aqui.
+ */
+export function OficinaFerramentasModule() {
+  const { data, currentUser, updateRecord, toast } = useHub();
   const names = useNames();
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const canWorkshop = can(currentUser, 'workshop.manage');
+  const byStatus = (status: string) =>
+    data.tools.filter((t) => t.status === status).length;
+  const visible = statusFilter
+    ? data.tools.filter((t) => t.status === statusFilter)
+    : data.tools;
+  const statusTone = {
+    disponivel: 'green', em_uso: 'yellow',
+    manutencao: 'red', indisponivel: 'neutral',
+  } as const;
+  const indicator = (
+    label: string, value: number, status: string | null,
+    tone?: 'neutral' | 'red' | 'yellow' | 'green', hint?: string,
+  ) => ({
+    label, value, tone, hint,
+    active: statusFilter === status,
+    onClick: () => setStatusFilter(status),
+  });
   return (
     <div>
-      <PageHeader title="Ferramentas" status="parcial" />
-      <IndicatorStrip label="Ferramental em números" items={[
-        { label: 'Ferramentas', value: data.tools.length, hint: `${new Set(data.tools.map((t) => t.category)).size} ${new Set(data.tools.map((t) => t.category)).size === 1 ? 'categoria cadastrada' : 'categorias cadastradas'}` },
-        { label: 'Disponíveis', value: data.tools.filter((t) => t.status === 'disponivel').length, tone: 'green' },
-        { label: 'Em uso', value: data.tools.filter((t) => t.status === 'em_uso').length, tone: 'yellow' },
-        {
-          label: 'Manutenção/indisponíveis',
-          value: data.tools.filter((t) => t.status === 'manutencao' || t.status === 'indisponivel').length,
-          tone: data.tools.some((t) => t.status === 'manutencao' || t.status === 'indisponivel') ? 'red' : 'neutral',
-        },
+      <PageHeader
+        title="Oficina e ferramentas"
+        description="Ferramental da oficina: situação, responsável, cadastro e edição numa lista só. Sem rotina de bancadas ou reservas: isso não existe na plataforma."
+      />
+      <IndicatorStrip label="Ferramental por situação" items={[
+        indicator('Ferramentas', data.tools.length, null, 'neutral',
+          `${new Set(data.tools.map((t) => t.category)).size} ${new Set(data.tools.map((t) => t.category)).size === 1 ? 'categoria cadastrada' : 'categorias cadastradas'}`),
+        indicator('Disponíveis', byStatus('disponivel'), 'disponivel', 'green'),
+        indicator('Em uso', byStatus('em_uso'), 'em_uso', 'yellow'),
+        indicator('Em manutenção', byStatus('manutencao'), 'manutencao',
+          byStatus('manutencao') > 0 ? 'red' : 'neutral'),
+        indicator('Indisponíveis', byStatus('indisponivel'), 'indisponivel'),
       ]} />
-      <SectionBlock title="Ferramental">
+      <SectionBlock
+        title="Ferramental"
+        subtitle={statusFilter
+          ? `${visible.length} de ${data.tools.length} neste recorte`
+          : undefined}
+      >
       <SimpleCrud
         collection="tools"
-        rows={data.tools as unknown as Rec[]}
+        rows={visible as unknown as Rec[]}
         searchKeys={['name', 'category', 'location']}
         canManage={can(currentUser, 'tools.manage')}
         newLabel="Nova ferramenta"
-        emptyTitle="Nenhuma ferramenta cadastrada"
+        emptyTitle={statusFilter
+          ? 'Nenhuma ferramenta neste recorte'
+          : 'Nenhuma ferramenta cadastrada'}
         columns={[
           { key: 'name', label: 'Ferramenta', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
           { key: 'category', label: 'Categoria' },
           { key: 'location', label: 'Localização' },
-          { key: 'status', label: 'Situação', render: (r) => <Pill tone={r.status === 'disponivel' ? 'green' : r.status === 'manutencao' ? 'red' : 'yellow'}>{String(r.status).replace('_', ' ')}</Pill> },
+          {
+            key: 'status', label: 'Situação',
+            render: (r) => canWorkshop ? (
+              <select
+                aria-label={`Situação de ${String(r.name)}`}
+                className={`${inputCls} min-w-36`}
+                value={String(r.status)}
+                onChange={async (e) => {
+                  const status = e.target.value as keyof typeof statusTone;
+                  const ok = await updateRecord('tools', r.id,
+                    toolStatusPatch(status, currentUser?.id));
+                  if (ok) toast('Situação atualizada.');
+                }}
+              >
+                <option value="disponivel">disponível</option>
+                <option value="em_uso">em uso (comigo)</option>
+                <option value="manutencao">manutenção</option>
+                <option value="indisponivel">indisponível</option>
+              </select>
+            ) : (
+              <Pill tone={statusTone[r.status as keyof typeof statusTone] ?? 'neutral'}>
+                {String(r.status).replace('_', ' ')}
+              </Pill>
+            ),
+          },
           { key: 'responsible_id', label: 'Responsável', render: (r) => names.member(r.responsible_id as string) },
+          { key: 'notes', label: 'Observações' },
         ]}
         fields={[
           { key: 'name', label: 'Nome', required: true },
@@ -1147,9 +1210,7 @@ export function FinanceiroModule() {
   const remoteError = yearLoading ? null : resolved.unavailable;
   const goal = dashboard?.goal;
   const monthLabel = goal?.month
-    ? new Date(`${goal.month}T12:00:00`).toLocaleDateString('pt-BR', {
-      month: 'long', year: 'numeric',
-    })
+    ? fmtMonthYear(new Date(`${goal.month}T12:00:00`))
     : '';
   // Anos do agregado (0049): quem só tem agregado também troca de
   // ano, sem depender de enxergar lançamento individual.

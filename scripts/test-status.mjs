@@ -8,12 +8,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'status-test-'));
+prepararModulosPuros(root, tmp);
 
 async function loadTs(relPath, outName, rewrites = {}) {
-  let source = readFileSync(join(root, relPath), 'utf8');
+  let source = readFileSync(join(root, relPath), 'utf8')
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   for (const [from, to] of Object.entries(rewrites)) {
     source = source.replaceAll(from, to);
   }
@@ -35,13 +38,13 @@ const { SCHEMA_MIGRATION, PENDING_DECISIONS, hubStatusSummary, partialTabs } = s
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
-check('parcial só no hub CalangoGPT, 29 completas de 34', () => {
+check('parcial só no hub CalangoGPT, 28 completas de 33 (OR6 fundiu Oficina e Ferramentas)', () => {
   const partial = partialTabs();
   assert.equal(partial.length, 5);
   assert.ok(partial.every(({ hub }) => hub.slug === 'cali'));
   const total = HUBS.flatMap((h) => h.tabs).length;
-  assert.equal(total, 34);
-  assert.equal(total - partial.length, 29);
+  assert.equal(total, 33);
+  assert.equal(total - partial.length, 28);
 });
 
 check('descrição de aba parcial declara o limite', () => {
@@ -53,8 +56,8 @@ check('descrição de aba parcial declara o limite', () => {
 check('resumo por hub soma o total real', () => {
   const summaries = hubStatusSummary();
   assert.equal(summaries.length, 13);
-  assert.equal(summaries.reduce((s, x) => s + x.total, 0), 34);
-  assert.equal(summaries.reduce((s, x) => s + x.completo, 0), 29);
+  assert.equal(summaries.reduce((s, x) => s + x.total, 0), 33);
+  assert.equal(summaries.reduce((s, x) => s + x.completo, 0), 28);
   const cali = summaries.find((s) => s.hub.slug === 'cali');
   assert.deepEqual(
     { total: cali.total, completo: cali.completo, parcial: cali.parcial },

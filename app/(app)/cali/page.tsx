@@ -19,19 +19,19 @@ const CaliChat = dynamic(
   { loading: () => <ModuleLoading label="Conversa do CalangoGPT" /> },
 );
 const CaliMemoryPanel = dynamic(
-  () => import('@/components/cali/cali-panels').then((m) => m.CaliMemoryPanel),
+  () => import('@/components/cali/cali-memory-panel').then((m) => m.CaliMemoryPanel),
   { loading: () => <ModuleLoading label="Memória do CalangoGPT" /> },
 );
 const CaliDraftsPanel = dynamic(
-  () => import('@/components/cali/cali-panels').then((m) => m.CaliDraftsPanel),
+  () => import('@/components/cali/cali-drafts-panel').then((m) => m.CaliDraftsPanel),
   { loading: () => <ModuleLoading label="Rascunhos" /> },
 );
 const CaliKnowledgePanel = dynamic(
-  () => import('@/components/cali/cali-panels').then((m) => m.CaliKnowledgePanel),
+  () => import('@/components/cali/cali-knowledge-panel').then((m) => m.CaliKnowledgePanel),
   { loading: () => <ModuleLoading label="Base indexada" /> },
 );
 const CaliControlPanel = dynamic(
-  () => import('@/components/cali/cali-panels').then((m) => m.CaliControlPanel),
+  () => import('@/components/cali/cali-control-panel').then((m) => m.CaliControlPanel),
   { loading: () => <ModuleLoading label="Control Center" /> },
 );
 

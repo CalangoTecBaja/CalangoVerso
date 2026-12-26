@@ -7,16 +7,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import {
+  lerFonteExpandida, prepararModulosPuros,
+} from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'ficha-cargos-'));
+prepararModulosPuros(root, tmp);
 async function loadTs(rel, out) {
   const src = readFileSync(join(root, rel), 'utf8')
     .replaceAll("from './types'", "from './types.mjs'")
     .replaceAll("from './csv'", "from './csv.mjs'")
     .replaceAll("from './birthdays'", "from './birthdays.mjs'")
     .replaceAll("from './hierarquia'", "from './hierarquia.mjs'")
-    .replaceAll("from './permissions'", "from './permissions.mjs'");
+    .replaceAll("from './permissions'", "from './permissions.mjs'")
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   });
@@ -91,7 +96,7 @@ check('store não grava cargo direto: RPC transacional da 0029', () => {
   // A diferença saiu do cliente para a RPC assign_member_roles_subsystems
   // (transação + hierarquia + último gestor no servidor). Sem a RPC, o
   // cliente recusa declarando a migration, nunca volta ao delete+insert.
-  const store = readFileSync(join(root, 'lib/store.tsx'), 'utf8');
+  const store = lerFonteExpandida(root, 'lib/store.tsx');
   assert.doesNotMatch(store, /from\('user_roles'\)\.(insert|delete)/);
   assert.match(store, /rpc\(\s*'assign_member_roles_subsystems'/);
   assert.match(store, /MISSING_0029_MESSAGE/);

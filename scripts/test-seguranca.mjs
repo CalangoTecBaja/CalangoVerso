@@ -4,13 +4,14 @@
 // Não substitui aplicar a migration em Postgres/Supabase real
 // (homologação). Uso: npm run test:seguranca
 import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel) => lerFonteExpandida(root, rel);
 const mig = read('supabase/migrations/0018_seguranca_rls.sql');
 const baseline = read('supabase/baseline/0000_baseline.sql');
 const store = read('lib/store.tsx');

@@ -187,7 +187,9 @@ export const DEFAULT_ASSISTENTE_PREFS: AssistentePrefs = {
   calangoGptVisivel: true,
   ultimoModo: 'dicas',
   dicasMapaVisiveis: true,
-  quaisDicas: 'sempre',
+  // OR6: padrão menos interruptivo, só dicas importantes. Quem já
+  // escolheu "todas" mantém a escolha guardada.
+  quaisDicas: 'importantes',
   silencio: false,
   movimentoReduzido: false,
 };
@@ -240,7 +242,8 @@ function parseJsonObject(raw: string | null | undefined): Record<string, unknown
 }
 
 function parseDicasFrequency(value: unknown): DicasFrequency {
-  return value === 'importantes' || value === 'desligado' ? value : 'sempre';
+  if (value === 'sempre' || value === 'desligado') return value;
+  return 'importantes';
 }
 
 const ASSISTENTE_KEYS: (keyof AssistentePrefs)[] = [

@@ -11,14 +11,22 @@ Honesto e curto: o que limita hoje, sem prometer o que não existe.
   é otimizada no navegador e o arquivo completo fica no Drive); mailer
   embutido de 2 e-mails/hora (confirmação desligada, fila de aprovação é
   o controle); limites de backup/restauração do plano vigente.
-- **CI**: verde no GitHub Actions, mas a integração de publicação não
-  empurra `.github/workflows/` — `ci.yml` é atualizado manualmente pela
-  web.
+- **CI**: a integração de publicação não empurra
+  `.github/workflows/` — `ci.yml` é atualizado manualmente pela web.
+  A CI completa da OR5 (todas as suítes, guarda de cobertura, job de
+  Postgres descartável) só vale no GitHub depois dessa colagem; até
+  lá, o workflow antigo segue sem as suítes que faltavam.
 - **PWA/cache**: service worker não cacheia dado autenticado, mas cache
   antigo já serviu bundle velho; em caso de tela contradizendo o banco,
   limpe os dados do site e use `calango-verso.vercel.app`.
 
 ## Pendências (decisão/configuração, não código escondido)
+
+- **Tema claro** (OR6): decisão de Marcelo pendente, claro de verdade
+  ou moldura escura declarada como identidade, e opção seguir o
+  sistema. Até lá, o tema claro é inversão parcial com moldura
+  escura; a OR6 só garantiu contraste legível nos dois temas, sem
+  redesenho.
 
 - **SMTP próprio** para recuperação de senha confiável.
 - **Base legal e retenção LGPD** a definir pela equipe antes de dado
@@ -30,7 +38,7 @@ Honesto e curto: o que limita hoje, sem prometer o que não existe.
   cronograma foram incorporadas; as tarefas reais, não).
 - **CalangoGPT**: sem provedor/chave da equipe — modo local identificado
   é o oficial até decisão de provedor e custo.
-- **Permissões**: 62 hoje; proposta enxuta (~30) documentada, aguardando
+- **Permissões**: 63 hoje (7 cargos); proposta enxuta (~30) documentada, aguardando
   aprovação item a item.
 - **Limpeza de dados de teste restantes** da homologação e **piloto com
   grupo pequeno** em dado real antes da abertura geral.

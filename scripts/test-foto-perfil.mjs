@@ -5,6 +5,7 @@
 // em vez do base64 cru com teto de 600 KB.
 // Uso: node scripts/test-foto-perfil.mjs
 import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -75,7 +76,7 @@ check('conta de bytes da data URL e formato legível', () => {
 });
 
 check('tela usa o otimizador, declara o limite e permite remover', () => {
-  const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/membros.tsx');
   assert.match(ui, /optimizeProfilePhoto\(file, \{/);
   assert.match(ui, /otimizado automaticamente/);
   assert.match(ui, /PROFILE_PHOTO_MAX_INPUT_LABEL/);
@@ -139,12 +140,16 @@ check('algoritmo clássico separa pessoa de fundo uniforme', () => {
 });
 
 check('tela alterna transparente e original com prévia quadriculada', () => {
-  const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/membros.tsx');
   assert.match(ui, /Remover o fundo da foto ao enviar/);
   assert.match(ui, /Fundo transparente/);
   assert.match(ui, /Fundo original/);
   assert.match(ui, /checkerboard/);
-  assert.match(ui, /não é enviada para ninguém/);
+  // OR6: aviso compartilhado com peso do modelo, em components/ui.tsx.
+  const sharedUi = readFileSync(join(root, 'components/ui.tsx'), 'utf8');
+  assert.match(sharedUi, /não sai dele/);
+  assert.match(sharedUi, /14 MB/);
+  assert.match(ui, /<MediaPipeWeightNotice \/>/);
   const perfil = readFileSync(
     join(root, 'components/modules/membro-perfil.tsx'), 'utf8');
   assert.match(perfil, /variant="hero"/);
@@ -191,7 +196,7 @@ check('fundo branco com pessoa encostando na borda não vaza nem apaga', () => {
 });
 
 check('falha de remoção é declarada e foto atual reprocessa', () => {
-  const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  const ui = lerFonteExpandida(root, 'components/modules/membros.tsx');
   assert.match(ui, /backgroundFailed/);
   assert.match(ui, /Tentar remover de novo/);
   assert.match(ui, /Manter fundo original/);
@@ -369,8 +374,7 @@ for (const removeBackground of [true, false]) {
   passed += 1;
   console.log(`ok - PNG transparente de perfil mantém alfa na saída, remoção ${removeBackground ? 'ligada' : 'desligada'}`);
 }
-const uiMembros = readFileSync(
-  join(root, 'components/modules/membros.tsx'), 'utf8');
+const uiMembros = lerFonteExpandida(root, 'components/modules/membros.tsx');
 assert.match(uiMembros, /Fundo transparente original mantido/);
 passed += 1;
 console.log('ok - tela de perfil declara a transparência mantida');

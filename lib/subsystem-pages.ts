@@ -55,7 +55,6 @@ export interface SubsystemPageTemplate {
 export const POWERTRAIN_ARCHIVE_URL =
   'https://sites.google.com/aln.senaicimatec.edu.br/powertrain-calangotecbaja';
 export const POWERTRAIN_LIBRARY_URL = `${POWERTRAIN_ARCHIVE_URL}/artigos-e-pesquisas`;
-export const POWERTRAIN_STORES_URL = `${POWERTRAIN_ARCHIVE_URL}/lojas`;
 export const REGULATION_URL =
   'https://arquivos.saebrasil.org.br/2025/Baja%20Nacional/RATBSB_emenda_06.pdf';
 export const REGULATION_LABEL =

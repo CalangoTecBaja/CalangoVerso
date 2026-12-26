@@ -17,6 +17,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { downloadCsvText } from '@/lib/csv';
+import { downloadBlob } from '@/lib/download';
+import { fmtDate, fmtDateTimeFull } from '@/lib/format';
 import {
   applyGraphFilters, applyGraphPreset, bottleneckRadar, canCreateTeamGraphView,
   canEditGraphView, canManageRelation, canSeeGraphView, clusterGraph,
@@ -53,6 +55,10 @@ import {
 } from '../ui';
 import { AskCaliButton } from '../cali/cali-shared';
 import { CompactEmpty, IndicatorStrip, Pill } from './shared';
+import {
+  ENTITY_TYPES, NODE_ICONS, RELATION_TYPES, VIEW_ICONS, VIEW_MODES,
+  chipCls, selectCls, type BottomTab, type RelationForm, type SideTab,
+} from './mapa-dependencias-base';
 
 // ---------------------------------------------------------------------------
 // Mapa de Dependências (Engenharia › Mapa de Dependências).
@@ -76,55 +82,6 @@ import { CompactEmpty, IndicatorStrip, Pill } from './shared';
 // só com espera e bloqueio; Ver tudo, exportar, salvar visualização e
 // arrastar para conectar no menu secundário.
 // ---------------------------------------------------------------------------
-
-const NODE_ICONS: Record<GraphEntityType, LucideIcon> = {
-  prototipo: Car, subsistema: Cog, projeto: KanbanSquare, tarefa: CheckSquare,
-  marco: Flag, item_estoque: Package, documento: FileCog,
-  compra: ShoppingCart, membro: Users, competicao: Trophy,
-  validacao: FlaskConical,
-};
-
-// Ver tudo fica fora da barra: só no menu secundário (MP1/MP2).
-const VIEW_MODES = (Object.keys(GRAPH_VIEW_LABELS) as GraphViewMode[])
-  .filter((mode) => mode !== 'global');
-const RELATION_TYPES = Object.keys(RELATION_LABELS) as RelationType[];
-const ENTITY_TYPES = Object.keys(ENTITY_LABELS) as GraphEntityType[];
-const VIEW_ICONS: Record<GraphViewMode, LucideIcon> = {
-  global: Network, hierarquica: ListTree, organica: Sparkles,
-  radial: Crosshair, fluxo: Workflow, subsistema: Cog,
-  bloqueios: AlertTriangle, 'caminho-critico': Route,
-};
-type BottomTab = 'radar' | 'impacto' | 'whatif' | 'cpm';
-type SideTab = 'detalhes' | 'relacoes' | 'historico';
-
-const selectCls = 'min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
-const chipCls = (active: boolean) =>
-  `inline-flex min-h-10 items-center justify-center rounded-full border px-3 py-1 text-xs font-bold transition ${
-    active
-      ? 'border-calango bg-calango text-black'
-      : 'border-neutral-300 text-neutral-600 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'}`;
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
-interface RelationForm {
-  mode: 'criar' | 'editar-manual' | 'temporal';
-  manualId?: string;
-  sourceId: string;
-  targetId: string;
-  type: RelationType;
-  notes: string;
-  temporalType: TemporalDependencyType;
-  lagDays: string;
-  justification: string;
-  criticality: TaskDependency['criticality'];
-}
 
 export function MapaDependenciasModule() {
   const { data, currentUser, addRecord, updateRecord, removeRecord, toast, mode } = useHub();
@@ -1163,7 +1120,7 @@ export function MapaDependenciasModule() {
     if (!simulation) return;
     const ok = await addRecord('impact_simulations', {
       owner_id: currentUser?.id,
-      name: `E se atrasar? ${simKind} (${new Date().toLocaleString('pt-BR')})`,
+      name: `E se atrasar? ${simKind} (${fmtDateTimeFull()})`,
       scenario: JSON.stringify({
         kind: simKind, nodeId: simNodeId, days: simDays,
         durationBefore: simulation.durationBefore,
@@ -1303,7 +1260,7 @@ export function MapaDependenciasModule() {
 
   const exportMeta = () => ({
     title: 'Mapa de Dependências · Calangoverso',
-    exportedAt: new Date().toLocaleString('pt-BR'),
+    exportedAt: fmtDateTimeFull(),
     filters: filtersDescription(),
     dark,
   });
@@ -1534,7 +1491,7 @@ export function MapaDependenciasModule() {
               <button key={modeKey} type="button" aria-pressed={active}
                 title={`${GRAPH_VIEW_LABELS[modeKey]}: ${GRAPH_VIEW_META[modeKey].description}`}
                 className={`flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold transition ${
-                  active ? 'bg-calango text-black' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-carbon-800'}`}
+                  active ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black' : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-carbon-800'}`}
                 onClick={() => {
                   setViewMode(modeKey);
                   if (modeKey === 'bloqueios') {
@@ -1816,7 +1773,7 @@ export function MapaDependenciasModule() {
         </div>
       )}
       {(entryNote || presetNote) && (
-        <p className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-calango/50 bg-calango/10 px-3 py-1.5 text-xs backdrop-blur">
+        <p className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-1.5 text-xs backdrop-blur">
           <span className="min-w-0 flex-1">{presetNote ?? entryNote}</span>
           {!showStructure && (
             <button type="button" className="font-bold underline"
@@ -1843,7 +1800,7 @@ export function MapaDependenciasModule() {
       />
 
       {mode === 'demo' && (
-        <p className="mb-3 rounded-xl border border-calango/50 bg-calango/10 px-3 py-2 text-xs">
+        <p className="mb-3 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs">
           Demonstração: dados [DEMO], sem login real.
         </p>
       )}
@@ -1867,7 +1824,7 @@ export function MapaDependenciasModule() {
             </button>
           ))}
         </div>
-        <div className="mt-3 rounded-xl border border-calango/50 bg-calango/10 p-3"
+        <div className="mt-3 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 p-3"
           role="status" aria-label="Resposta em lista">
           <h2 className="font-title text-2xl leading-tight">{answerHeading}</h2>
           {presetAnswer.length > 0 ? (
@@ -1900,7 +1857,7 @@ export function MapaDependenciasModule() {
                   <span className="text-xs text-neutral-600 dark:text-neutral-400">
                     {ENTITY_LABELS[node.type]} · {node.status}
                     {node.dueAt
-                      ? ` · prazo ${new Date(node.dueAt).toLocaleDateString('pt-BR')}`
+                      ? ` · prazo ${fmtDate(node.dueAt)}`
                       : ''}
                     {node.assigneeIds.length
                       ? ` · ${node.assigneeIds.map(memberLabel).join(', ')}`
@@ -2024,7 +1981,7 @@ export function MapaDependenciasModule() {
                           <button type="button"
                             className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm ${
                               selectedIds.has(node.id)
-                                ? 'border-calango bg-calango/10'
+                                ? 'border-neutral-900 bg-neutral-900/5 dark:border-neutral-100 dark:bg-neutral-100/10'
                                 : 'border-neutral-200 dark:border-carbon-700'}`}
                             onClick={() => selectNode(node)}>
                             <Icon size={15} aria-hidden className="shrink-0 text-neutral-600 dark:text-neutral-300" />
@@ -2099,7 +2056,7 @@ export function MapaDependenciasModule() {
                       <button type="button"
                         className={`min-h-10 max-w-36 truncate rounded-lg px-2 py-1 text-xs font-semibold ${
                           id === selectionHistoryRef.current.current
-                            ? 'bg-calango text-black' : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}
+                            ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black' : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}
                         onClick={() => goSelection(selectionHistoryRef.current.jumpTo(id))}>
                         {fullById.get(id)?.label ?? id}
                       </button>
@@ -2608,7 +2565,7 @@ export function MapaDependenciasModule() {
           {true && (
             <div>
               {selectedEdge && sideTab !== 'historico' && (
-                <section className="mb-4 rounded-xl border border-calango/60 bg-calango/10 p-3">
+                <section className="mb-4 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 p-3">
                   <h3 className="font-title text-2xl ">Relação selecionada</h3>
                   <p className="mt-1 text-sm">
                     <strong>{fullById.get(selectedEdge.source)?.label}</strong>
@@ -2674,7 +2631,7 @@ export function MapaDependenciasModule() {
               )}
 
               {sideTab === 'detalhes' && selectedIds.size > 1 && (
-                <p className="mb-3 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
+                <p className="mb-3 rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm">
                   {selectedIds.size} nós selecionados.
                 </p>
               )}
@@ -2863,7 +2820,7 @@ export function MapaDependenciasModule() {
                           <li key={event.id} className="border-b border-neutral-100 pb-1.5 dark:border-carbon-800">
                             {event.detail}
                             <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                              {new Date(event.created_at).toLocaleString('pt-BR')}
+                              {fmtDateTimeFull(event.created_at)}
                             </span>
                           </li>
                         ))}
@@ -2871,7 +2828,7 @@ export function MapaDependenciasModule() {
                     ) : (
                       <p className="text-sm text-neutral-600 dark:text-neutral-400">
                         {node.createdAt
-                          ? `Cadastrado em ${new Date(node.createdAt).toLocaleDateString('pt-BR')}.`
+                          ? `Cadastrado em ${fmtDate(node.createdAt)}.`
                           : 'Sem histórico.'}
                       </p>
                     )}
@@ -2889,7 +2846,7 @@ export function MapaDependenciasModule() {
           As perguntas prontas moram no topo (MP1). */}
       <section className={`${cardCls} mt-3 p-3`} aria-label="Análises do Mapa de Dependências">
         {filters.entityTypes.includes('membro') && loadRanking.length > 0 && (
-          <div className="mb-3 rounded-xl border border-calango/50 bg-calango/10 p-3">
+          <div className="mb-3 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 p-3">
             <h3 className="font-title text-xl ">
               Carga por membro
             </h3>
@@ -2962,7 +2919,7 @@ export function MapaDependenciasModule() {
                           </span>
                           <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
                             {item.affectedCount} itens esperam por ele, direta ou indiretamente
-                            {item.dueAt ? ` · prazo ${new Date(item.dueAt).toLocaleDateString('pt-BR')}` : ''}
+                            {item.dueAt ? ` · prazo ${fmtDate(item.dueAt)}` : ''}
                             {item.assigneeIds.length
                               ? ` · ${item.assigneeIds.map(memberLabel).join(', ')}`
                               : ''}
@@ -3028,7 +2985,7 @@ export function MapaDependenciasModule() {
 
               {impact?.origin && (
                 <div className="mt-4 space-y-3 text-sm">
-                  <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2">
+                  <p className="rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2">
                     {impactSentence(impact)}
                   </p>
                   <p>
@@ -3181,7 +3138,7 @@ export function MapaDependenciasModule() {
                     </p>
                   )}
                   {(fullById.get(simNodeId) ?? selectedNode) && (
-                    <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2">
+                    <p className="rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2">
                       {simulationSentence(
                         simulation,
                         (fullById.get(simNodeId) ?? selectedNode)?.label ?? '',
@@ -3266,7 +3223,7 @@ export function MapaDependenciasModule() {
               <h3 className="font-title text-2xl ">
                 Sequência que não pode atrasar
               </h3>
-              <p className="mb-2 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
+              <p className="mb-2 rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm">
                 {criticalPathSentence(cpm, fullGraph)}
               </p>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -3281,7 +3238,7 @@ export function MapaDependenciasModule() {
                 </details>
               )}
               {!cpm.ok ? (
-                <p className="rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
+                <p className="rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm">
                   Ainda não calculável, sem inventar duração. Cadastre início, prazo e dependências nas tarefas do caminho.
                 </p>
               ) : (
@@ -3406,7 +3363,7 @@ export function MapaDependenciasModule() {
               </Field>
               {temporal ? (
                 <>
-                  <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-xs">
+                  <p className="rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs">
                     Dependência temporal entre tarefas. Ciclo é recusado.
                   </p>
                   <div className="grid gap-3 sm:grid-cols-3">

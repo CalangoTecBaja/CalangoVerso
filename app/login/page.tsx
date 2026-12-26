@@ -3,12 +3,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useId, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import AuthFrame from '@/components/auth-frame';
 import { LoadingNotice } from '@/components/brand-loading';
-import { btnPrimary, Field, inputCls } from '@/components/ui';
+import { btnPrimary, inputCls, labelCls } from '@/components/ui';
 import {
   getSupabaseBrowserClient, SUPABASE_CONFIG_ERROR,
 } from '@/lib/supabase/client';
@@ -30,6 +31,9 @@ function LoginInner() {
   // cai na rota interna segura (validador único, lib/safe-next.ts).
   const destino = safeInternalNext(searchParams.get('next'));
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const emailId = useId();
+  const passwordId = useId();
   const [submitting, setSubmitting] = useState(false);
   const form = useForm<FormValues>({ resolver: zodResolver(schema) });
 
@@ -47,7 +51,7 @@ function LoginInner() {
   if (mode === 'demo') {
     return (
       <AuthFrame title="Entrar (demonstração)">
-        <p className="mb-4 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm text-calango-light">
+        <p className="mb-4 rounded-lg border border-amber-500/70 bg-amber-950 px-3 py-2 text-sm text-amber-100">
           <strong>Não é login real</strong>: escolha um perfil [DEMO] para testar cada cargo.
         </p>
         {loading ? (
@@ -66,7 +70,7 @@ function LoginInner() {
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-bold">{m.full_name}</span>
-                    <span className="block truncate text-xs text-neutral-400">
+                    <span className="block truncate text-xs text-neutral-300">
                       {m.status === 'pendente'
                         ? 'Cadastro pendente, sem acesso até aprovação'
                         : m.status === 'arquivado'
@@ -80,7 +84,7 @@ function LoginInner() {
           </ul>
         )}
         {currentUser && (
-          <p className="mt-4 text-sm text-neutral-400">
+          <p className="mt-4 text-sm text-neutral-300">
             Perfil atual: <strong className="text-neutral-100">{currentUser.full_name}</strong>.{' '}
             <Link href={destino} className="font-bold text-calango hover:underline">Continuar</Link>
           </p>
@@ -88,7 +92,7 @@ function LoginInner() {
         <button
           type="button"
           onClick={resetDemo}
-          className="mt-5 text-xs font-semibold text-neutral-400 underline-offset-2 hover:text-calango hover:underline"
+          className="mt-5 min-h-10 text-xs font-semibold text-neutral-300 underline-offset-2 hover:text-calango hover:underline"
         >
           Restaurar dados de demonstração
         </button>
@@ -113,18 +117,46 @@ function LoginInner() {
   return (
     <AuthFrame title="Entrar">
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
-        <Field label="E-mail">
-          <input type="email" autoComplete="email" className={inputCls} {...form.register('email')} />
+        {/* OR6: erro associado ao campo (aria-describedby/aria-invalid),
+            mostrar senha e contraste AA sobre o cartão escuro. */}
+        <div>
+          <label htmlFor={emailId} className={labelCls}>E-mail</label>
+          <input
+            id={emailId} type="email" autoComplete="email" className={inputCls}
+            aria-invalid={Boolean(form.formState.errors.email)}
+            aria-describedby={form.formState.errors.email ? `${emailId}-erro` : undefined}
+            {...form.register('email')}
+          />
           {form.formState.errors.email && (
-            <span className="mt-1 block text-xs text-red-400">{form.formState.errors.email.message}</span>
+            <span id={`${emailId}-erro`} role="alert" className="mt-1 block text-xs font-semibold text-red-300">{form.formState.errors.email.message}</span>
           )}
-        </Field>
-        <Field label="Senha">
-          <input type="password" autoComplete="current-password" className={inputCls} {...form.register('password')} />
+        </div>
+        <div>
+          <label htmlFor={passwordId} className={labelCls}>Senha</label>
+          <div className="relative">
+            <input
+              id={passwordId}
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              className={`${inputCls} pr-11`}
+              aria-invalid={Boolean(form.formState.errors.password)}
+              aria-describedby={form.formState.errors.password ? `${passwordId}-erro` : undefined}
+              {...form.register('password')}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-pressed={showPassword}
+              aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+              className="absolute right-1 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"
+            >
+              {showPassword ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+            </button>
+          </div>
           {form.formState.errors.password && (
-            <span className="mt-1 block text-xs text-red-400">{form.formState.errors.password.message}</span>
+            <span id={`${passwordId}-erro`} role="alert" className="mt-1 block text-xs font-semibold text-red-300">{form.formState.errors.password.message}</span>
           )}
-        </Field>
+        </div>
         {error && <p className="rounded-lg border border-red-500/50 bg-red-950 px-3 py-2 text-sm text-red-100" role="alert">{error}</p>}
         <button type="submit" disabled={submitting} className={`${btnPrimary} w-full justify-center`}>
           {submitting ? 'Entrando…' : 'Entrar'}
@@ -134,7 +166,7 @@ function LoginInner() {
         <Link href="/recuperar-senha" className="font-semibold text-calango hover:underline">Esqueci minha senha</Link>
         <Link href={`/cadastro?next=${encodeURIComponent(destino)}`} className="font-semibold text-calango hover:underline">Solicitar cadastro</Link>
       </div>
-      <p className="mt-4 text-xs text-neutral-400">
+      <p className="mt-4 text-xs leading-relaxed text-neutral-300">
         Acesso restrito. Cadastro novo só entra após aprovação da Capitania ou da Vice-capitania.
       </p>
     </AuthFrame>

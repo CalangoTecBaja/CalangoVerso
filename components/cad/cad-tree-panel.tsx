@@ -487,7 +487,7 @@ export function CadTreePanel({
                 title="Selecione uma peça."
               />
             ) : (
-              <div className="rounded-xl border border-calango/50 bg-calango/10 p-3">
+              <div className="rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 p-3">
                 <div className="flex items-start gap-2">
                   <span
                     className="mt-1 h-3 w-3 shrink-0 rounded-sm"

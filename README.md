@@ -20,7 +20,7 @@ Tudo em [`docs/`](docs/README.md):
 - [Arquitetura](docs/arquitetura.md) — stack, estrutura, demo × produção
 - [Permissões/RBAC](docs/permissoes-rbac.md) — 7 cargos, 63 permissões,
   categorias sensíveis, perfil só após aprovação
-- [Migrations](docs/migrations.md) — 0001–0047 (sem 0022), baseline, ordem
+- [Migrations](docs/migrations.md) — 0001–0050 (sem 0022), baseline, ordem
 - [Deploy](docs/deploy.md) — Vercel/Supabase, variáveis, PWA/cache
 - [Homologação](docs/homologacao.md) — roteiro smoke
 - [Operação/LGPD](docs/operacao-lgpd.md) — solicitações, retenção a definir
@@ -63,9 +63,13 @@ Supabase Auth/Postgres/RLS reais. Setup completo em
 
 No ar e homologado ao vivo em 24/12/2026: login/aprovação, negações por
 cargo, estoque nunca negativo, tarefa bloqueada, RIC, CAD real otimizado
-no navegador, CalangoGPT local, mobile. Entregas posteriores do spec de
-48 seções aguardam homologação visual; pendências (SMTP próprio, base
-legal/retenção LGPD, subsistemas 5×7, importar 62 tarefas, chave do
-CalangoGPT, permissões enxutas, limpeza de testes, piloto) estão em
+no navegador, CalangoGPT local, mobile. Operação Refinamento OR1 a OR4
+no ar com esquema 0050 (leitura sensível auditada, verdade dos números
+e orçamento do CalangoGPT com reserva atômica); OR5 (CI completa), OR6
+(visual e redundância, Oficina e Ferramentas fundidas) e OR7
+(fatiamento e consolidação) aguardam publicação e homologação ao vivo.
+Pendências e decisões (SMTP próprio, base legal/retenção LGPD,
+subsistemas 5×7, importar 62 tarefas, chave do CalangoGPT, tema claro,
+trava da cerca H3, piloto) estão em
 [docs/RELATORIO-FINAL.md](docs/RELATORIO-FINAL.md) — nada aqui promete o
 que não existe.

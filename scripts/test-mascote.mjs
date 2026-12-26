@@ -12,9 +12,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'mascote-test-'));
+prepararModulosPuros(root, tmp);
 
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'permissions',
@@ -131,7 +133,7 @@ const richData = emptyData({
 
 check('preferências unificadas: padrão, parse tolerante e chave por usuário', () => {
   const padrao = {
-    visible: true, dicasVisible: true, perguntarVisible: true, ultimoModo: 'dicas', frequency: 'sempre',
+    visible: true, dicasVisible: true, perguntarVisible: true, ultimoModo: 'dicas', frequency: 'importantes',
     silenced: false, reducedMotion: false,
   };
   assert.deepEqual(prefsLib.parseMascotPrefs(null), padrao);

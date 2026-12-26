@@ -7,6 +7,7 @@
 // box reutilizável e prepara importações guiadas com revisão humana.
 // Sem registro, devolve ausência declarada, nunca número inventado.
 
+import { fmtNumber } from './format';
 import {
   bestByEvent, bestOverall, competitionEvent, eventKeyForName,
   eventKeyOfResult, foldEventName, type CompetitionEventKey,
@@ -490,7 +491,7 @@ export function parseGuidedResults(
       const value = parseNumber(measureValue);
       const unit = measureUnit || null;
       const measure = value !== null
-        ? `${value.toLocaleString('pt-BR')}${unit ? ` ${unit}` : ''}`
+        ? `${fmtNumber(value)}${unit ? ` ${unit}` : ''}`
         : measureValue || null;
       const event_key = eventKeyForName(event_name);
       const row: GuidedResultRow = {

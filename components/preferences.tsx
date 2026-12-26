@@ -94,7 +94,7 @@ export function DensityControl({ idPrefix = 'densidade' }: { idPrefix?: string }
               onClick={() => choose(option)}
               className={`density-target rounded-md px-3 py-1.5 text-sm font-bold transition ${
                 active
-                  ? 'bg-calango text-black'
+                  ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
                   : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-carbon-800'
               }`}
             >

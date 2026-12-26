@@ -14,6 +14,8 @@
 //   O texto gerado por toCsv NÃO leva BOM: quem baixa adiciona uma vez
 //   (downloadCsv/downloadCsvText), e parseCsv ignora BOM na leitura.
 
+import { downloadText } from './download';
+
 export const CSV_SEPARATOR = ';';
 export const CSV_BOM = '\uFEFF';
 
@@ -79,13 +81,7 @@ export function parseCsv(text: string): string[][] {
 /** Baixa texto CSV já montado, com BOM UTF-8 uma única vez. */
 export function downloadCsvText(filename: string, csv: string): void {
   const text = csv.startsWith(CSV_BOM) ? csv : `${CSV_BOM}${csv}`;
-  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadText(filename, text, 'text/csv;charset=utf-8');
 }
 
 export function downloadCsv(

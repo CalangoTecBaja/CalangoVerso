@@ -6,12 +6,13 @@
 // Asserts estáticos sobre a fonte, sem navegador e sem Supabase.
 // Uso: node scripts/test-ficha-navegacao.mjs
 import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const ui = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+const ui = lerFonteExpandida(root, 'components/modules/membros.tsx');
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };

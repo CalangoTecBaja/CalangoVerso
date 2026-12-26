@@ -5,10 +5,11 @@
 // geração/dono, servidor lendo só tabelas das ferramentas pedidas,
 // colunas nomeadas e mascote com sizes.
 import assert from 'node:assert/strict';
+import { lerFonteExpandida } from './modulos-puros.mjs';
 import { readFileSync } from 'node:fs';
 
 const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
-const read = (path) => readFileSync(`${root}/${path}`, 'utf8');
+const read = (path) => lerFonteExpandida(root, path);
 let passed = 0;
 function check(name, fn) {
   fn();
@@ -31,7 +32,7 @@ check('migration 0050 na baseline e esquema declarado segue 0048', () => {
     '-- 0050_orcamento_calangogpt_reserva_atomica.sql (anexada a baseline)'));
   assert.ok(baseline.includes(migration.trim().slice(0, 200)));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0048'/);
+    /SCHEMA_MIGRATION = '0050'/);
 });
 
 check('reserva atômica com trava e sem leitura para papéis da API', () => {

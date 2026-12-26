@@ -255,3 +255,41 @@ html.density-confortavel {
     box-shadow: none;
   }
 }
+
+/* OR6: sem rolagem horizontal da página; áreas tabulares que rolam de
+   propósito declaram overflow próprio. overflow-x clip não cria
+   contêiner de rolagem, então sticky continua funcionando. */
+html, body { overflow-x: clip; }
+
+/* OR6: tabela genérica vira cartão no celular (mesmo DOM, sem duplicar
+   ações para leitor de tela). O rótulo de cada célula vem de
+   data-label; o cabeçalho some visualmente, mas continua no DOM.
+   Vale para a tabela do SimpleCrud (shared.tsx); tabela larga de
+   verdade (matriz, calendário) mantém rolagem própria. */
+@media (max-width: 639px) {
+  .table-cards-mobile { min-width: 0 !important; }
+  .table-cards-mobile thead {
+    position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .table-cards-mobile, .table-cards-mobile tbody,
+  .table-cards-mobile tr, .table-cards-mobile td { display: block; }
+  .table-cards-mobile tr {
+    border-bottom: 1px solid rgb(229 229 229);
+    padding: 0.5rem 0;
+  }
+  html.dark .table-cards-mobile tr { border-bottom-color: #1f1f1f; }
+  .table-cards-mobile td {
+    min-width: 0 !important;
+    padding-top: 0.25rem; padding-bottom: 0.25rem;
+  }
+  .table-cards-mobile td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.08em;
+    color: #525252;
+  }
+  html.dark .table-cards-mobile td::before { color: #a3a3a3; }
+  .table-cards-mobile td[data-label=""]::before { content: none; }
+}

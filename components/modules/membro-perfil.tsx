@@ -613,7 +613,7 @@ export function MembroPerfilModule({ id, voltar }: {
       </div>
 
       {(isSelf || canManage) && detail && essentialPending.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-calango/60 bg-calango/10 px-4 py-3 text-sm">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-4 py-3 text-sm">
           <div className="min-w-0 flex-1">
             <p className="font-bold">
               Essencial do cadastro: {detail.percent >= 100

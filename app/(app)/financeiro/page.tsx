@@ -1,14 +1,26 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { HubView } from '@/components/hub-view';
 import { ModuleLoading } from '@/components/module-loading';
-import { FinanceiroPatrociniosModule } from '@/components/modules/patrocinios';
-import {
-  ComprasModule, FinanceiroModule,
-} from '@/components/modules/recursos';
+// OR7: chunk por aba. Financeiro, Compras e Patrocínios só baixam
+// quando a aba abre; quem só compra não baixa o Financeiro inteiro.
+const FinanceiroModule = dynamic(
+  () => import('@/components/modules/recursos').then((m) => m.FinanceiroModule),
+  { loading: () => <ModuleLoading label="Financeiro" /> },
+);
+const ComprasModule = dynamic(
+  () => import('@/components/modules/recursos').then((m) => m.ComprasModule),
+  { loading: () => <ModuleLoading label="Compras" /> },
+);
+const FinanceiroPatrociniosModule = dynamic(
+  () => import('@/components/modules/patrocinios')
+    .then((m) => m.FinanceiroPatrociniosModule),
+  { loading: () => <ModuleLoading label="Patrocínios" /> },
+);
 
 // Hub Financeiro (R1): Financeiro, Compras e Patrocínios como abas com
 // permissão por aba — /financeiro?aba=<slug>. Compras era hub próprio
