@@ -4,6 +4,30 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (PT2 restante + CP3) - Legado sobre o cadastro manual
+
+- Sem duplicar competição ou protótipo já cadastrado: reconciliação
+  de fontes oficiais 2018 a 2025 só preenche fonte vazia, com 2018
+  fora do ar e Nordeste 2025 sem link declarados como pendência.
+- Página de legado do protótipo com capa transparente sobre painel
+  escuro, especificações mínimas, competições, posições, premiações,
+  resultados por prova e galeria com fotos do carro e dos troféus.
+- Linha do tempo desde 2017 e painel de conquistas calculados do
+  cadastro, sem número inventado. Checklist de box reutilizável por
+  evento, com modelo de testes e manutenção e cópia do evento
+  anterior sem duplicar.
+- Gráficos do subsistema como resultado por prova com valor e
+  unidade, importação guiada com prévia; extração logada continua
+  pendência declarada. Manuais de motor e CVT ganham fluxo de subir
+  o arquivo extraído para o bucket privado e ligar ao documento.
+  Destinos restantes da biblioteca ficam como pendência registrável
+  com link de acervo. Cronograma e disponibilidade entram por
+  importação guiada para tarefas e calendário, com revisão humana.
+- CalangoGPT cita participação, colocação, prova, premiação, fonte
+  e checklist cadastrados, com a mesma permissão da aba.
+- Migration 0043 aditiva, baseline anexada. `SCHEMA_MIGRATION`
+  continua 0042 até Marcelo rodar a 0043.
+
 ## 2026-12-25 (PT1) - Acervo de Powertrain e modelo comum de subsistema
 
 - Página comum dos sete subsistemas com oito blocos fixos:

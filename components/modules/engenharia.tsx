@@ -21,6 +21,7 @@ import {
   GuidedHistoryModal, PrototypeCoverThumb, PrototypeEntrySummary,
   PrototypePanelModal,
 } from './participacoes';
+import { LegacyOverview } from './legado';
 
 // A aba Projetos (Kanban/detalhe/página do projeto) vive em
 // components/modules/projetos.tsx desde o P1+P2 (2026-12-23).
@@ -80,6 +81,7 @@ export function PrototiposModule() {
         ) : undefined}
       />
       <EntriesMigrationNotice />
+      <LegacyOverview />
       <IndicatorStrip
         label="Protótipos cadastrados"
         items={[
@@ -194,7 +196,7 @@ export function PrototiposModule() {
                 className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
                 onClick={() => setPanelPrototypeId(r.id)}
               >
-                Capa e histórico
+                Legado do protótipo
               </button>
               <ViewInMapLink type="prototipo" id={r.id} compact />
             </>

@@ -87,7 +87,8 @@
     "test:ficha-navegacao": "node scripts/test-ficha-navegacao.mjs",
     "test:cargo-unico": "node scripts/test-cargo-unico.mjs",
     "test:prototipos": "node scripts/test-prototipos.mjs",
-    "test:subsistemas-pagina": "node scripts/test-subsistemas-pagina.mjs"
+    "test:subsistemas-pagina": "node scripts/test-subsistemas-pagina.mjs",
+    "test:legado": "node scripts/test-legado.mjs"
   },
   "version": "0.1.0"
 }

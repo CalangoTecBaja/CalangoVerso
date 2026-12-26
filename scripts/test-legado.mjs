@@ -1,0 +1,182 @@
+// PT2 restante + CP3: fonte sem sobrescrever, linha do tempo e
+// conquistas do cadastro, checklist sem duplicar, importações
+// guiadas com prévia, migration 0043 e CalangoGPT citando resultado.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = mkdtempSync(join(tmpdir(), 'legado-test-'));
+
+async function loadTs(relative, dependencies = {}) {
+  let source = readFileSync(join(root, relative), 'utf8');
+  for (const [from, to] of Object.entries(dependencies)) {
+    source = source.replaceAll(from, to);
+  }
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const out = join(tmp, relative.replaceAll('/', '-').replace(/\.ts$/, '.mjs'));
+  writeFileSync(out, outputText);
+  return import(pathToFileURL(out).href);
+}
+
+const legado = await loadTs('lib/legado.ts');
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+
+const competitions = [
+  { id: 'c19', name: 'Baja SAE Brasil 2019', starts_at: '2019-03-01', status: 'Encerrada', created_at: '2019-01-01' },
+  { id: 'c24', name: 'Baja SAE Nordeste 2024', starts_at: '2024-08-01', status: 'Encerrada', created_at: '2024-01-01', source_url: 'https://manual.example/fonte', source_label: 'Fonte manual' },
+  { id: 'c25ne', name: 'Baja SAE Nordeste 2025', starts_at: '2025-08-01', status: 'Encerrada', created_at: '2025-01-01' },
+];
+const entries = [
+  { id: 'e19', competition_id: 'c19', prototype_id: 'p19', overall_position: 5, teams_count: 30, total_points: 700, status: 'Competiu', created_at: '2019-03-02' },
+  { id: 'e24', competition_id: 'c24', prototype_id: 'p24', overall_position: 2, teams_count: 18, total_points: 820, status: 'Competiu', created_at: '2024-08-02' },
+];
+const awards = [
+  { id: 'a24', entry_id: 'e24', title: 'Troféu teste', award_type: 'Troféu', photo_path: 'premiacoes/c24/x.webp', created_at: '2024-08-02' },
+];
+const results = [
+  { id: 'r24', entry_id: 'e24', event_name: 'Tração', event_kind: 'Dinâmica', position: 3, points: 90, measure: '850 N', measure_value: 850, measure_unit: 'N', status: 'Pontuou', created_at: '2024-08-02' },
+];
+
+check('fontes oficiais: sugere por ano e tipo, sem sobrescrever manual', () => {
+  const suggestions = legado.sourceSuggestions(competitions);
+  assert.equal(suggestions.length, 3);
+  const c19 = suggestions.find((row) => row.competition.id === 'c19');
+  assert.equal(c19.source.url, 'https://resultados.bajasaebrasil.net/19BR/');
+  assert.deepEqual(legado.sourcePatchIfEmpty(c19.competition, c19.source), {
+    source_url: 'https://resultados.bajasaebrasil.net/19BR/',
+    source_label: 'Resultados oficiais Baja SAE Brasil 2019',
+  });
+  const c24 = suggestions.find((row) => row.competition.id === 'c24');
+  assert.equal(c24.alreadyLinked, true);
+  assert.equal(legado.sourcePatchIfEmpty(c24.competition, c24.source), null);
+  const c25 = suggestions.find((row) => row.competition.id === 'c25ne');
+  assert.equal(c25.source.url, null);
+  assert.match(c25.source.pending, /pendência|extrair/i);
+});
+
+check('linha do tempo desde 2017 e conquistas só do cadastro', () => {
+  const timeline = legado.legacyTimeline({
+    seasons: [
+      { id: 's19', name: '2019', year: 2019, is_current: false },
+      { id: 's24', name: '2024', year: 2024, is_current: false },
+    ],
+    prototypes: [
+      { id: 'p19', name: 'Carro 2019', season_id: 's19', status: 'Aposentado', created_at: '2019-01-01' },
+      { id: 'p24', name: 'Carro 2024', season_id: 's24', status: 'Aposentado', created_at: '2024-01-01' },
+    ],
+    competitions, entries, awards,
+  });
+  assert.deepEqual(timeline.map((row) => row.year), [2019, 2024, 2025]);
+  assert.equal(timeline[1].bestPosition, 2);
+  assert.equal(timeline[1].awards.length, 1);
+  const summary = legado.legacyAchievements({
+    competitions, entries, results, awards,
+  });
+  assert.equal(summary.disputed, 2);
+  assert.equal(summary.bestPosition, 2);
+  assert.equal(summary.podiums, 1);
+  assert.equal(summary.awardsWithPhoto, 1);
+  assert.equal(summary.firstYear, 2019);
+});
+
+check('checklist de box: modelo reaplicável sem duplicar', () => {
+  assert.ok(legado.BOX_CHECKLIST_TEMPLATE.length >= 10);
+  const existing = [{
+    id: 'i1', competition_id: 'c24', title: legado.BOX_CHECKLIST_TEMPLATE[0].title,
+    category: 'Administração', is_done: true,
+    template_key: legado.BOX_CHECKLIST_TEMPLATE[0].template_key,
+    created_at: '2024-08-01',
+  }];
+  const missing = legado.missingBoxChecklistItems(existing);
+  assert.equal(missing.length, legado.BOX_CHECKLIST_TEMPLATE.length - 1);
+  assert.deepEqual(legado.checklistProgress(existing), {
+    done: 1, total: 1, percent: 100,
+  });
+});
+
+check('gráfico guiado: prévia com valor, duplicado e erro', () => {
+  const rows = legado.parseGuidedResults(
+    'Tração; Dinâmica; 3; 90; 850; N\nVelocidade máxima; Dinâmica; 4; 80; 42,5; km/h\n; Dinâmica; 0; -1; ;',
+    results,
+  );
+  assert.equal(rows[0].duplicate, true);
+  assert.equal(rows[1].measure_value, 42.5);
+  assert.equal(rows[1].measure, '42,5 km/h');
+  assert.ok(rows[2].error);
+});
+
+check('cronograma e disponibilidade: prévia sem importar duplicado', () => {
+  const tasks = [{
+    id: 't1', title: 'Estudar CVT', subsystem_id: 'sub-powertrain',
+    status: 'a_fazer', priority: 'media', assignee_ids: [],
+    is_milestone: false, depends_on_ids: [], created_at: '2026-01-01',
+  }];
+  const taskRows = legado.parseGuidedTasks(
+    'Estudar CVT; 10/05/2026; alta\nValidar diferencial; 2026-05-12; média',
+    tasks, 'sub-powertrain',
+  );
+  assert.equal(taskRows[0].duplicate, true);
+  assert.equal(taskRows[1].duplicate, false);
+  assert.equal(taskRows[1].due_at.slice(0, 10), '2026-05-12');
+  const eventRows = legado.parseGuidedEvents(
+    'Reunião do subsistema; 14/05/2026; 14/05/2026\nSem data',
+    [], 'sub-powertrain',
+  );
+  assert.equal(eventRows[0].starts_at.slice(0, 10), '2026-05-14');
+  assert.match(eventRows[1].error, /sem data/i);
+});
+
+check('migration 0043: aditiva, sem semear histórico, baseline anexada', () => {
+  const migration = readFileSync(
+    join(root, 'supabase/migrations/0043_legado_pt2_cp3.sql'), 'utf8');
+  assert.match(migration, /competitions[\s\S]*source_url/);
+  assert.match(migration, /create table if not exists public\.prototype_photos/);
+  assert.match(migration, /competition_checklists_template_unique/);
+  assert.match(migration, /manuais\/%/);
+  assert.doesNotMatch(migration, /insert into public\.competitions/i);
+  assert.doesNotMatch(migration, /insert into public\.prototypes/i);
+  const baseline = readFileSync(
+    join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
+  assert.ok(baseline.includes('0043_legado_pt2_cp3.sql'));
+  const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
+  assert.match(status, /SCHEMA_MIGRATION = '0042'/);
+});
+
+check('interface: legado, fontes, box, manuais e importação guiada', () => {
+  const legacyUi = readFileSync(
+    join(root, 'components/modules/legado.tsx'), 'utf8');
+  for (const text of [
+    'Painel de conquistas', 'Linha do tempo da equipe',
+    'Fontes dos resultados antigos', 'Especificações mínimas',
+    'Galeria', 'Checklist de box', 'Gráficos do subsistema',
+    'extração logada é pendência declarada',
+  ]) assert.ok(legacyUi.includes(text), text);
+  const pt2 = readFileSync(
+    join(root, 'components/modules/pt2-subsistema.tsx'), 'utf8');
+  for (const text of [
+    'bucket privado', 'Registrar destino extraído',
+    'Importação guiada do cronograma', 'Nada importa direto',
+  ]) assert.ok(pt2.includes(text), text);
+});
+
+check('CalangoGPT cita resultado, premiação, fonte e checklist', () => {
+  const cali = readFileSync(join(root, 'lib/cali.ts'), 'utf8');
+  assert.match(cali, /Competições e resultados cadastrados/);
+  assert.match(cali, /premiações:/);
+  assert.match(cali, /checklist de box/);
+  const server = readFileSync(join(root, 'lib/cali-context-server.ts'), 'utf8');
+  assert.match(server, /competition_entries/);
+  assert.match(server, /competition_checklists/);
+});
+
+console.log(`\n${passed} verificações de legado PT2/CP3 aprovadas.`);

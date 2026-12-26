@@ -63,7 +63,7 @@ check('resumo por hub soma o total real', () => {
 });
 
 check('esquema declarado é a última migration do repositório', () => {
-  assert.equal(SCHEMA_MIGRATION, '0042');
+  assert.equal(SCHEMA_MIGRATION, '0043');
 });
 
 check('decisões pendentes listadas como decisão, não defeito', () => {

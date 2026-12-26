@@ -278,6 +278,17 @@ export interface Prototype {
   /** Caminho da capa no bucket privado `prototipos` (0039, CP1):
    * `<prototype_id>/capa.<ext>`. Nulo/ausente = sem capa cadastrada. */
   cover_photo_path?: string | null;
+  /** Especificações mínimas do legado (0043, CP3), opcionais. */
+  traction?: string | null;
+  engine?: string | null;
+  weight_kg?: number | null;
+  dimensions?: string | null;
+}
+
+export interface PrototypePhoto {
+  id: string; prototype_id: string; photo_path: string;
+  caption?: string | null; taken_at?: string | null;
+  sort_order: number; created_at: string;
 }
 
 export interface Subsystem {
@@ -513,6 +524,18 @@ export interface Sponsor {
 export interface Competition {
   id: string; name: string; location?: string; starts_at?: string; ends_at?: string;
   status: string; notes?: string; created_at: string;
+  /** Fonte oficial do resultado (0043, PT2). Vazio nunca é sobrescrito. */
+  source_url?: string | null; source_label?: string | null;
+}
+
+export interface CompetitionChecklistItem {
+  id: string; competition_id: string; title: string;
+  category?: string | null; is_done: boolean;
+  responsible_id?: string | null; due_at?: string | null;
+  template_key?: string | null; subsystem_id?: string | null;
+  sort_order?: number; notes?: string | null;
+  completed_at?: string | null; completed_by?: string | null;
+  created_at: string; updated_at?: string;
 }
 
 /**
@@ -528,6 +551,7 @@ export interface CompetitionEntry {
   overall_position?: number | null; total_points?: number | null;
   teams_count?: number | null; status: string;
   notes?: string | null; created_at: string; updated_at?: string;
+  source_url?: string | null; source_label?: string | null;
 }
 
 /**
@@ -541,6 +565,9 @@ export interface CompetitionResult {
   position?: number | null; points?: number | null;
   measure?: string | null; status: string;
   notes?: string | null; created_at: string;
+  /** Gráfico do subsistema como dado (0043, PT2). */
+  measure_value?: number | null; measure_unit?: string | null;
+  source_url?: string | null; source_label?: string | null;
 }
 
 /**
@@ -599,6 +626,8 @@ export interface EngDocument {
   version: string; status: string; notes?: string; created_at: string;
   /** Link externo oficial ou de acervo (migration 0042). */
   external_url?: string | null;
+  /** Arquivo no bucket privado documentos (0003; prefixo manuais na 0043). */
+  storage_path?: string | null;
 }
 
 export interface ValidationRecord {
@@ -936,6 +965,8 @@ export interface HubData {
   competition_entries: CompetitionEntry[];
   competition_results: CompetitionResult[];
   competition_awards: CompetitionAward[];
+  prototype_photos: PrototypePhoto[];
+  competition_checklists: CompetitionChecklistItem[];
   driver_records: DriverRecord[];
   recruitment_processes: RecruitmentProcess[];
   candidates: Candidate[];

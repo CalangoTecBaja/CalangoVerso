@@ -94,6 +94,8 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   competition_entries: 'competition_entries',
   competition_results: 'competition_results',
   competition_awards: 'competition_awards',
+  prototype_photos: 'prototype_photos',
+  competition_checklists: 'competition_checklists',
   driver_records: 'driver_records',
   recruitment_processes: 'recruitment_processes',
   candidates: 'candidates',
@@ -161,7 +163,9 @@ const EMPTY: HubData = {
   announcements: [], events: [], inventory_items: [], inventory_transactions: [],
   tools: [], purchase_requests: [], financial_transactions: [], sponsors: [],
   competitions: [], competition_entries: [],
-  competition_results: [], competition_awards: [], driver_records: [], recruitment_processes: [], candidates: [],
+  competition_results: [], competition_awards: [],
+  prototype_photos: [], competition_checklists: [],
+  driver_records: [], recruitment_processes: [], candidates: [],
   knowledge_articles: [], documents: [], suppliers: [], validation_records: [],
   nonconformities: [], notifications: [], ideas: [], idea_votes: [], reminders: [],
   entity_relationships: [], task_dependencies: [], graph_views: [],
@@ -192,7 +196,8 @@ const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v11: participações, resultados e premiações [DEMO] (CP1/CP2,
 // 2026-12-25); demo antigo descartado para o seed novo entrar.
 // v12: fornecedores por subsistema no modelo comum (PT1, 2026-12-25).
-const DEMO_KEY = 'calangoverso-demo-v12';
+// v13: galeria, checklist de box e fontes do legado (PT2/CP3).
+const DEMO_KEY = 'calangoverso-demo-v13';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -231,6 +236,8 @@ export const MISSING_0042_MESSAGE =
   'Página de subsistema indisponível neste ambiente: falta aplicar a migration 0042 (acervo de subsistema e fornecedores) no Supabase. Nada foi gravado.';
 export const MISSING_0040_MESSAGE =
   'Resultados por prova e premiações indisponíveis neste ambiente: falta aplicar a migration 0040 no Supabase. Nada foi gravado.';
+export const MISSING_0043_MESSAGE =
+  'Legado PT2/CP3 indisponível neste ambiente: falta aplicar a migration 0043 (fontes, galeria, especificações e checklist de box) no Supabase. Nada foi gravado.';
 
 /** Tabela/coluna das CP1/CP2 ausente neste ambiente (0039/0040 ainda
  *  não aplicadas): a escrita degrada declarando a falta, nunca finge
@@ -251,6 +258,22 @@ function missingCompetitionMigrationMessage(
   if ((collection === 'competition_results'
     || collection === 'competition_awards') && missingTable) {
     return MISSING_0040_MESSAGE;
+  }
+  if ((collection === 'prototype_photos'
+    || collection === 'competition_checklists') && missingTable) {
+    return MISSING_0043_MESSAGE;
+  }
+  if (missingColumn && patch && (
+    ((collection === 'competitions' || collection === 'competition_entries'
+      || collection === 'competition_results')
+      && ('source_url' in patch || 'source_label' in patch
+        || 'measure_value' in patch || 'measure_unit' in patch))
+    || (collection === 'prototypes'
+      && ('traction' in patch || 'engine' in patch
+        || 'weight_kg' in patch || 'dimensions' in patch))
+    || (collection === 'competition_checklists'
+      && ('template_key' in patch || 'completed_at' in patch)))) {
+    return MISSING_0043_MESSAGE;
   }
   if (collection === 'prototypes' && missingColumn
     && patch && 'cover_photo_path' in patch) {
@@ -597,6 +620,10 @@ function normalizeData(input: HubData): HubData {
     competition_entries: input.competition_entries ?? [],
     competition_results: input.competition_results ?? [],
     competition_awards: input.competition_awards ?? [],
+    prototype_photos: input.prototype_photos ?? [],
+    competition_checklists: (input.competition_checklists ?? []).map((i) => ({
+      ...i, is_done: Boolean(i.is_done), sort_order: i.sort_order ?? 0,
+    })),
     // Completude: no Supabase vem da view; sem linhas (demo ou migration
     // ainda não aplicada) é derivada localmente das coleções presentes.
     member_completeness: (input.member_completeness?.length
@@ -1497,14 +1524,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const actor = actorMember();
     if (collection === 'competition_entries'
       || collection === 'competition_results'
-      || collection === 'competition_awards') {
+      || collection === 'competition_awards'
+      || collection === 'competition_checklists') {
       return can(actor, 'competitions.manage') ? null
-        : 'Sem competitions.manage para registrar participação, resultado ou premiação. Capitania, Vice-capitania e Gerente registram.';
+        : 'Sem competitions.manage para registrar participação, resultado, premiação ou checklist de box. Capitania, Vice-capitania e Gerente registram.';
+    }
+    if (collection === 'prototype_photos') {
+      return can(actor, 'prototypes.manage') ? null
+        : 'Sem prototypes.manage para alterar a galeria do carro.';
     }
     if (collection === 'prototypes' && record
-      && 'cover_photo_path' in record) {
+      && ('cover_photo_path' in record || 'traction' in record
+        || 'engine' in record || 'weight_kg' in record
+        || 'dimensions' in record)) {
       return can(actor, 'prototypes.manage') ? null
-        : 'Sem prototypes.manage para trocar a foto de capa do carro.';
+        : 'Sem prototypes.manage para alterar capa ou especificações do carro.';
     }
     return null;
   }, [actorMember]);
@@ -1991,6 +2025,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
     // elas, resultados e premiações (cascade 0039/0040). Excluir a
     // participação apaga provas e prêmios dela. Protótipo com
     // participação é recusado antes (restrict), nunca cascata.
+    if (collection === 'competitions') {
+      next = {
+        ...next,
+        competition_checklists: next.competition_checklists
+          .filter((i) => i.competition_id !== id),
+      };
+    }
+    if (collection === 'prototypes') {
+      next = {
+        ...next,
+        prototype_photos: next.prototype_photos
+          .filter((photo) => photo.prototype_id !== id),
+      };
+    }
     if (collection === 'competitions' || collection === 'competition_entries') {
       const removedEntryIds = new Set(
         next.competition_entries

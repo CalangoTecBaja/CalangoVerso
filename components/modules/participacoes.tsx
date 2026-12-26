@@ -38,6 +38,10 @@ import type {
 } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SeasonSelect } from './shared';
+import {
+  CompetitionBoxChecklist, GuidedChartResults, PrototypeGallery,
+  PrototypeSpecs,
+} from './legado';
 
 // Tipos e constantes oficiais: lib/types.ts e lib/prototypes.ts
 // (frente de banco, migrations 0039/0040). Valores gravados são texto
@@ -153,6 +157,8 @@ interface EntryInput {
   teams_count: string;
   status: string;
   notes: string;
+  source_url: string;
+  source_label: string;
 }
 
 /** Coerência da participação: erro em português ou null. */
@@ -205,6 +211,8 @@ function entryPayload(input: EntryInput): Record<string, unknown> {
     teams_count: parseOptionalInt(input.teams_count),
     status: input.status,
     notes: input.notes.trim() || null,
+    source_url: input.source_url.trim() || null,
+    source_label: input.source_label.trim() || null,
   };
 }
 
@@ -219,7 +227,9 @@ export function EntriesMigrationNotice() {
   const missing39 = state.competition_entries === 'erro';
   const missing40 = state.competition_results === 'erro'
     || state.competition_awards === 'erro';
-  if (!missing39 && !missing40) return null;
+  const missing43 = state.prototype_photos === 'erro'
+    || state.competition_checklists === 'erro';
+  if (!missing39 && !missing40 && !missing43) return null;
   return (
     <div
       role="status"
@@ -236,6 +246,12 @@ export function EntriesMigrationNotice() {
         <p>
           Resultados por prova e premiações indisponíveis neste
           ambiente: falta aplicar a migration 0040 no Supabase.
+        </p>
+      )}
+      {missing43 && (
+        <p>
+          Galeria, fontes e checklist de box indisponíveis neste
+          ambiente: falta aplicar a migration 0043 no Supabase.
         </p>
       )}
     </div>
@@ -304,7 +320,7 @@ export function PrototypeCoverThumb({ prototype }: { prototype: Prototype }) {
       bucket={PROTOTYPE_PHOTO_BUCKET}
       path={path}
       alt={`Foto de capa de ${prototype.name}`}
-      className="aspect-video w-24 rounded-md bg-neutral-900 object-cover"
+      className="aspect-video w-24 rounded-md bg-neutral-900 object-contain"
     />
   );
 }
@@ -317,7 +333,7 @@ export function PrototypeCoverThumb({ prototype }: { prototype: Prototype }) {
  * transparência e a alternância troca a variante que grava.
  * Entrada até 10 MB, saída até 1600 px e teto em torno de 500 KB.
  */
-function PhotoPicker({
+export function PhotoPicker({
   label, aspect, value, onChange,
 }: {
   label: string;
@@ -548,6 +564,8 @@ function EntryEditor({
     teams_count: entry?.teams_count?.toString() ?? '',
     status: entry?.status ?? 'Inscrita',
     notes: entry?.notes ?? '',
+    source_url: entry?.source_url ?? '',
+    source_label: entry?.source_label ?? '',
   });
   const [saving, setSaving] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -702,6 +720,17 @@ function EntryEditor({
           reaproveitado, siga; se foi engano de seleção, troque o carro.
         </p>
       )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Fonte oficial do resultado">
+          <input className={inputCls} value={form.source_url}
+            placeholder="https://"
+            onChange={(e) => set({ source_url: e.target.value })} />
+        </Field>
+        <Field label="Nome da fonte">
+          <input className={inputCls} value={form.source_label}
+            onChange={(e) => set({ source_label: e.target.value })} />
+        </Field>
+      </div>
       <Field label="Observações">
         <textarea
           rows={2} className={inputCls} value={form.notes}
@@ -752,6 +781,10 @@ function ResultEditor({
     position: result?.position?.toString() ?? '',
     points: result?.points?.toString().replace('.', ',') ?? '',
     measure: result?.measure ?? '',
+    measure_value: result?.measure_value?.toString().replace('.', ',') ?? '',
+    measure_unit: result?.measure_unit ?? '',
+    source_url: result?.source_url ?? '',
+    source_label: result?.source_label ?? '',
     status: result?.status ?? 'Pontuou',
     notes: result?.notes ?? '',
   });
@@ -796,6 +829,10 @@ function ResultEditor({
       position,
       points,
       measure: form.measure.trim() || null,
+      measure_value: parseOptionalNumber(form.measure_value),
+      measure_unit: form.measure_unit.trim() || null,
+      source_url: form.source_url.trim() || null,
+      source_label: form.source_label.trim() || null,
       status: form.status,
       notes: form.notes.trim() || null,
     };
@@ -864,6 +901,23 @@ function ResultEditor({
             onChange={(e) => set({ measure: e.target.value })}
             placeholder="Tempo, distância ou valor, com unidade"
           />
+        </Field>
+        <Field label="Valor numérico do gráfico">
+          <input className={inputCls} inputMode="decimal" value={form.measure_value}
+            onChange={(e) => set({ measure_value: e.target.value })} />
+        </Field>
+        <Field label="Unidade">
+          <input className={inputCls} value={form.measure_unit}
+            placeholder="N, km/h, s, voltas"
+            onChange={(e) => set({ measure_unit: e.target.value })} />
+        </Field>
+        <Field label="Fonte do resultado">
+          <input className={inputCls} value={form.source_url} placeholder="https://"
+            onChange={(e) => set({ source_url: e.target.value })} />
+        </Field>
+        <Field label="Nome da fonte">
+          <input className={inputCls} value={form.source_label}
+            onChange={(e) => set({ source_label: e.target.value })} />
         </Field>
       </div>
       <Field label="Observações">
@@ -1299,6 +1353,7 @@ function EntryResultsAndAwards({
             ))}
           </ul>
         )}
+        <GuidedChartResults entry={entry} />
         {editingAward !== null && (
           <AwardEditor
             entry={entry}
@@ -1419,6 +1474,15 @@ export function CompetitionPanelModal({
           ].filter(Boolean).join(' · ')}
         </p>
         <EntriesMigrationNotice />
+        {competition.source_url && (
+          <p className="text-sm">
+            <a href={competition.source_url} target="_blank" rel="noreferrer"
+              className="font-bold text-yellow-800 hover:underline dark:text-calango">
+              {competition.source_label || 'Fonte oficial do resultado'}
+            </a>
+          </p>
+        )}
+        <CompetitionBoxChecklist competition={competition} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-title text-lg leading-tight">
             Participação da equipe
@@ -1483,6 +1547,14 @@ export function CompetitionPanelModal({
                           ? 'Colocação e pontos ainda não cadastrados.'
                           : 'Colocação e pontos entram depois da etapa.'}
                     </p>
+                    {competition?.source_url && (
+                      <p className="mt-1 text-xs">
+                        <a href={competition.source_url} target="_blank" rel="noreferrer"
+                          className="font-bold text-yellow-800 hover:underline dark:text-calango">
+                          {competition.source_label || 'Fonte oficial do resultado'}
+                        </a>
+                      </p>
+                    )}
                     {entry.notes && (
                       <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
                         {entry.notes}
@@ -1639,7 +1711,7 @@ export function PrototypePanelModal({
               bucket={PROTOTYPE_PHOTO_BUCKET}
               path={coverPath}
               alt={`Foto de capa de ${prototype.name}`}
-              className="aspect-video w-full rounded-xl bg-neutral-900 object-cover"
+              className="aspect-video w-full rounded-xl bg-neutral-900 object-contain"
             />
           ) : (
             <div className="grid aspect-video w-full place-items-center rounded-xl border border-dashed border-neutral-300 px-4 text-center dark:border-carbon-700">
@@ -1698,6 +1770,8 @@ export function PrototypePanelModal({
           )}
         </section>
 
+        <PrototypeSpecs prototype={prototype} />
+        <PrototypeGallery prototype={prototype} />
         <EntriesMigrationNotice />
 
         <section aria-label="Histórico em competições" className="space-y-3">
@@ -1879,6 +1953,7 @@ export function GuidedHistoryModal({
   const [entry, setEntry] = useState({
     status: 'Competiu', overall_position: '', teams_count: '',
     total_points: '', car_number: '', category: '', notes: '',
+    source_url: '', source_label: '',
   });
   const [awardRows, setAwardRows] = useState<GuidedAwardRow[]>([]);
   const [resultRows, setResultRows] = useState<GuidedResultRow[]>([]);
@@ -1912,6 +1987,7 @@ export function GuidedHistoryModal({
     setEntry({
       status: 'Competiu', overall_position: '', teams_count: '',
       total_points: '', car_number: '', category: '', notes: '',
+      source_url: '', source_label: '',
     });
     setAwardRows([]);
     setResultRows([]);

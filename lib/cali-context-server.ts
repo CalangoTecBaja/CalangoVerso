@@ -485,7 +485,9 @@ export async function buildCaliActor(
 const TOOL_TABLES = [
   'seasons', 'prototypes', 'subsystems', 'projects', 'tasks',
   'announcements', 'events', 'inventory_items', 'purchase_requests',
-  'financial_transactions', 'competitions', 'knowledge_articles',
+  'financial_transactions', 'competitions', 'competition_entries',
+  'competition_results', 'competition_awards', 'competition_checklists',
+  'prototype_photos', 'knowledge_articles',
   'documents', 'validation_records', 'ideas', 'entity_relationships',
   'task_dependencies',
 ] as const;
@@ -497,7 +499,9 @@ function emptyHubData(): HubData {
     'task_comments', 'task_checklist_items', 'task_links', 'task_history',
     'announcements', 'events', 'inventory_items', 'inventory_transactions',
     'tools', 'purchase_requests', 'financial_transactions', 'sponsors',
-    'competitions', 'driver_records', 'recruitment_processes', 'candidates',
+    'competitions', 'competition_entries', 'competition_results',
+    'competition_awards', 'competition_checklists', 'prototype_photos',
+    'driver_records', 'recruitment_processes', 'candidates',
     'knowledge_articles', 'documents', 'validation_records',
     'nonconformities', 'notifications', 'ideas', 'idea_votes', 'reminders',
     'entity_relationships', 'task_dependencies', 'graph_views',
@@ -627,7 +631,10 @@ const TOOL_TABLES_BY_TOOL: Record<string, string[]> = {
   financeiro: ['financial_transactions'],
   compras: ['purchase_requests'],
   documentos: ['documents'],
-  competicoes: ['competitions'],
+  competicoes: [
+    'competitions', 'competition_entries', 'competition_results',
+    'competition_awards', 'competition_checklists',
+  ],
   calendario: ['events'],
   comunicados: ['announcements'],
   membros_diretorio: ['profiles'],

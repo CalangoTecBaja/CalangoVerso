@@ -281,7 +281,7 @@ check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a aplicada', () => {
   // A constante declara a última migration APLICADA em produção:
   // só muda depois de rodar o SQL, nunca junto do código.
   assert.match(status, /a cada migration aplicada em produção/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0042';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0043';/);
 });
 
 check('cliente: assignRoles e temporada só pela RPC, sem fallback', () => {

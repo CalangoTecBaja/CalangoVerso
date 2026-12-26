@@ -135,6 +135,7 @@ export function buildDemoData(): HubData {
         id: 'proto-anterior', name: 'Protótipo anterior [DEMO]', season_id: 'season-anterior',
         status: 'Aposentado', description: 'Histórico por temporada [DEMO].',
         cover_photo_path: DEMO_COVER,
+        traction: 'Tração fictícia [DEMO]', engine: 'Motor fictício [DEMO]',
         started_at: iso(-480), created_at: iso(-480),
       },
     ],
@@ -254,6 +255,13 @@ export function buildDemoData(): HubData {
     ],
     competition_awards: [
       { id: 'award-demo-1', entry_id: 'entry-passada', title: 'Troféu de participação [DEMO]', award_type: 'Troféu', category: 'Geral [DEMO]', position: 7, received_at: iso(-207), notes: 'Premiação fictícia; troféu guardado na sala da equipe [DEMO].', created_at: iso(-200) },
+    ],
+    prototype_photos: [
+      { id: 'photo-demo-1', prototype_id: 'proto-anterior', photo_path: DEMO_COVER, caption: 'Galeria fictícia do legado [DEMO]', sort_order: 0, created_at: iso(-200) },
+    ],
+    competition_checklists: [
+      { id: 'box-demo-1', competition_id: 'comp-1', title: 'Freios testados [DEMO]', category: 'Testes', is_done: false, template_key: 'freios', sort_order: 2, created_at: iso(-2) },
+      { id: 'box-demo-2', competition_id: 'comp-1', title: 'Documentos conferidos [DEMO]', category: 'Administração', is_done: true, template_key: 'documentacao', sort_order: 0, completed_at: iso(-1), created_at: iso(-2) },
     ],
     driver_records: [
       { id: 'drv-1', member_id: 'm-piloto', name: 'Piloto Demo', license_category: 'B [DEMO]', license_expires_at: iso(300), medical_clearance_at: iso(-30), training_hours: 12, created_at: iso(-50) },

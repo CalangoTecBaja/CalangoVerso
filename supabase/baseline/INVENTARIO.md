@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 41 (0001_core.sql … 0042_acervo_subsistema_fornecedores.sql)
+Migrations: 42 (0001_core.sql … 0043_legado_pt2_cp3.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 87 | 87 | idêntico |
-| policies | 258 | 258 | idêntico |
+| tabelas | 88 | 88 | idêntico |
+| policies | 265 | 265 | idêntico |
 | funcoes | 148 | 148 | idêntico |
 | triggers | 102 | 102 | idêntico |
-| indices | 93 | 93 | idêntico |
-| rls | 90 | 90 | idêntico |
+| indices | 96 | 96 | idêntico |
+| rls | 91 | 91 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

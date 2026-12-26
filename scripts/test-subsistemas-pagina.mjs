@@ -93,7 +93,7 @@ check('migration 0042: campos, regulamento e fornecedores idempotentes', () => {
   assert.ok(baseline.includes('0042_acervo_subsistema_fornecedores.sql'));
 });
 
-check('interface: oito blocos, cerca declarada e schema continua 0041', () => {
+check('interface: oito blocos, cerca declarada e schema continua 0042', () => {
   const ui = readFileSync(
     join(root, 'components/modules/subsistema-pagina.tsx'), 'utf8');
   for (const title of [
@@ -104,7 +104,7 @@ check('interface: oito blocos, cerca declarada e schema continua 0041', () => {
   assert.ok(ui.includes('ScopeNotice'));
   assert.ok(ui.includes('Acervo a confirmar'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0041'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0042'/);
 });
 
 console.log(`\n${passed} verificações de página de subsistema aprovadas.`);

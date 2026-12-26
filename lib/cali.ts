@@ -438,7 +438,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'financeiro', label: 'Financeiro autorizado', kind: 'leitura', permission: 'finance.view', specialties: ['financeiro'], description: 'Receitas/despesas previstas e realizadas. Restrito: sem finance.view, nada é lido.' },
   { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento.' },
   { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status.' },
-  { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas e prazos.' },
+  { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas, participações, colocações, provas, premiações, fontes e checklist de box cadastrados.' },
   { name: 'calendario', label: 'Calendário e eventos', kind: 'leitura', permission: 'calendar.view', specialties: ['geral', 'competicao', 'gestao'], description: 'Eventos e reuniões cadastrados.' },
   { name: 'comunicados', label: 'Comunicados', kind: 'leitura', permission: 'announcements.view', specialties: ['geral'], description: 'Avisos oficiais publicados.' },
   { name: 'mapa', label: 'Mapa de Dependências', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados', 'gestao'], description: 'Dependências, bloqueios, impacto, caminho crítico e gargalos.' },
@@ -775,21 +775,53 @@ function toolDocumentos(data: HubData, q: string): ToolResult {
 }
 
 function toolCompeticoes(data: HubData, q: string): ToolResult {
-  const comps = data.competitions;
+  const comps = [...data.competitions].sort(
+    (a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''));
+  const entries = data.competition_entries ?? [];
+  const results = data.competition_results ?? [];
+  const awards = data.competition_awards ?? [];
+  const checklist = data.competition_checklists ?? [];
+  const lines = comps.map((competition) => {
+    const compEntries = entries.filter(
+      (entry) => entry.competition_id === competition.id);
+    const entryText = compEntries.map((entry) => {
+      const prototype = data.prototypes.find((p) => p.id === entry.prototype_id);
+      const entryResults = results.filter((r) => r.entry_id === entry.id);
+      const entryAwards = awards.filter((a) => a.entry_id === entry.id);
+      return `  - ${prototype?.name ?? 'Protótipo não encontrado'}: ${entry.status}`
+        + `${entry.overall_position ? ` · ${entry.overall_position}º${entry.teams_count ? ` de ${entry.teams_count}` : ''}` : ''}`
+        + `${entry.total_points !== null && entry.total_points !== undefined ? ` · ${entry.total_points} pontos` : ''}`
+        + `${entryResults.length ? ` · provas: ${entryResults.map((r) => `${r.event_name}${r.position ? ` ${r.position}º` : ''}${r.measure ? ` (${r.measure})` : ''}`).join(', ')}` : ''}`
+        + `${entryAwards.length ? ` · premiações: ${entryAwards.map((a) => a.title).join(', ')}` : ''}`;
+    });
+    const box = checklist.filter((item) => item.competition_id === competition.id);
+    return `- **${competition.name}**: ${competition.status}`
+      + `${competition.starts_at ? ` · ${fmtDate(competition.starts_at)}` : ' · data não cadastrada'}`
+      + `${competition.location ? ` · ${competition.location}` : ''}`
+      + `${competition.source_url ? ` · fonte: ${competition.source_label || competition.source_url}` : ' · fonte não cadastrada'}`
+      + `${box.length ? ` · checklist de box ${box.filter((i) => i.is_done).length}/${box.length}` : ''}`
+      + `${entryText.length ? `\n${entryText.join('\n')}` : '\n  - Sem participação cadastrada.'}`;
+  });
+  const disputed = entries.filter((entry) => entry.status === 'Competiu');
+  const best = disputed.map((entry) => entry.overall_position)
+    .filter((position): position is number => Boolean(position));
   return {
     tool: 'competicoes',
     markdown: (comps.length
-      ? `### Competições (${comps.length})\n\n`
-        + comps.map((c) => `- **${c.name}**: ${c.status}`
-          + `${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · data não cadastrada'}`
-          + `${c.location ? ` · ${c.location}` : ''}`).join('\n')
+      ? `### Competições e resultados cadastrados (${comps.length})\n\n`
+        + lines.join('\n')
+        + `\n\nResumo do cadastro: ${disputed.length} participações disputadas`
+        + `${best.length ? `, melhor colocação ${Math.min(...best)}º` : ', sem colocação cadastrada'}`
+        + `, ${awards.length} premiações e ${results.length} resultados por prova.`
       : '### Competições\n\nNenhuma competição cadastrada.')
-      + (/checklist|falta|pendente/.test(q)
-        ? '\n\nChecklist de competição: pendente, sem tela hoje.'
+      + (/checklist|box|falta|pendente/.test(q)
+        ? `\n\nChecklist de box cadastrado: ${checklist.filter((i) => i.is_done).length}/${checklist.length} itens concluídos.`
         : '')
       + capNote(data.competitions.length, 'competições'),
     cards: [],
-    citations: comps.slice(0, 5).map((c) => cite(c.name, '/competicoes', c.status)),
+    citations: comps.slice(0, 5).map((c) => cite(
+      c.name, '/competicoes',
+      c.source_label || c.status)),
   };
 }
 
@@ -2222,8 +2254,23 @@ function draftSections(
         missing.push('Data oficial da próxima competição não cadastrada.');
       }
       return data.competitions.length
-        ? data.competitions.map((c) => `- ${c.name}: ${c.status}`
-          + `${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · data não cadastrada'}`).join('\n')
+        ? data.competitions.map((c) => {
+          const entry = (data.competition_entries ?? [])
+            .find((item) => item.competition_id === c.id);
+          const prototype = entry
+            ? data.prototypes.find((p) => p.id === entry.prototype_id)
+            : undefined;
+          const awardCount = entry
+            ? (data.competition_awards ?? [])
+              .filter((a) => a.entry_id === entry.id).length
+            : 0;
+          return `- ${c.name}: ${c.status}`
+            + `${c.starts_at ? ` · ${fmtDate(c.starts_at)}` : ' · data não cadastrada'}`
+            + `${prototype ? ` · ${prototype.name}` : ''}`
+            + `${entry?.overall_position ? ` · ${entry.overall_position}º` : ''}`
+            + `${awardCount ? ` · ${awardCount} premiações` : ''}`
+            + `${c.source_url ? ` · fonte: ${c.source_label || c.source_url}` : ''}`;
+        }).join('\n')
         : '- Nenhuma competição cadastrada.';
     }));
   sections.push(pilotsSection(missing));

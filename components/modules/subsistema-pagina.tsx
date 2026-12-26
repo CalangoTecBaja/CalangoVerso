@@ -13,6 +13,9 @@ import { TASK_STATUS_LABELS, type Subsystem } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SectionBlock, SubsystemDot } from './shared';
 import { ScopeNotice } from './escopo';
+import {
+  GuidedScheduleImport, LibraryPendingAction, ManualUploadButton,
+} from './pt2-subsistema';
 
 // PT1 + modelo comum de página de subsistema: oito blocos fixos para
 // os sete subsistemas e página de processo por núcleo em Gestão.
@@ -329,6 +332,11 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
                   <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
                     {manual.note}
                   </p>
+                  {manual.access === 'acervo-login' && (
+                    <span className="mt-1 block">
+                      <ManualUploadButton subsystem={subsystem} manual={manual} />
+                    </span>
+                  )}
                 </li>
               ))}
               {docs.map((doc) => (
@@ -339,6 +347,7 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
                     <span className="break-words font-medium">{doc.title}</span>
                   )}
                   <Pill tone="yellow">{doc.version}</Pill>
+                  {doc.storage_path && <Pill tone="green">{doc.storage_path.includes('/demo-') ? 'demo sem arquivo' : 'bucket privado'}</Pill>}
                   <span className="text-neutral-600 dark:text-neutral-400">{doc.status}</span>
                 </li>
               ))}
@@ -354,7 +363,7 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
         <SectionBlock
           title="Biblioteca"
           subtitle={template.library.length
-            ? `${template.library.length} referências do acervo. Livro comercial só como referência, sem redistribuir arquivo.`
+            ? `${template.library.length} referências do acervo, ${template.library.filter((entry) => !entry.exactFileLink).length} destinos a extrair. Livro comercial só como referência.`
             : 'Biblioteca a levantar pelo gerente do subsistema.'}
           action={canKnowledge ? (
             <button
@@ -412,11 +421,7 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
                   {entry.kind === 'livro-referencia' && (
                     <span className="ml-1.5"><Pill tone="yellow">só referência</Pill></span>
                   )}
-                  {!entry.exactFileLink && (
-                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                      Link do arquivo a extrair do acervo. O título já está indexado.
-                    </span>
-                  )}
+                  <LibraryPendingAction subsystem={subsystem} entry={entry} />
                 </li>
               ))}
               {libraryEntries.length === 0 && libraryArticles.length === 0 && (
@@ -518,6 +523,8 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
             </ul>
           )}
         </SectionBlock>
+
+        <GuidedScheduleImport subsystem={subsystem} />
 
         <SectionBlock
           title="Estoque do subsistema"

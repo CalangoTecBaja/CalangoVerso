@@ -21,6 +21,7 @@ import {
   competitionAwards, competitionEntries, CompetitionEntrySummary,
   CompetitionPanelModal, EntriesMigrationNotice, GuidedHistoryModal,
 } from './participacoes';
+import { LegacyOverview, SourceReconciliation } from './legado';
 
 // Membros ("Nossa equipe") vive em membros.tsx + membro-perfil.tsx
 // (redesign 2026-12-23); reexportado aqui para preservar os imports do hub.
@@ -384,6 +385,8 @@ export function CompeticoesModule() {
           </>
         )} />
       <EntriesMigrationNotice />
+      <LegacyOverview />
+      <SourceReconciliation />
       <IndicatorStrip label="Competições em números" items={[
         {
           label: 'Próxima em',
@@ -505,6 +508,8 @@ export function CompeticoesModule() {
           { key: 'starts_at', label: 'Início', type: 'date' },
           { key: 'ends_at', label: 'Fim', type: 'date' },
           { key: 'status', label: 'Status', type: 'select', required: true, options: ['Planejada', 'Inscrita', 'Em preparação', 'Competindo', 'Encerrada'].map((v) => ({ value: v, label: v })) },
+          { key: 'source_url', label: 'Fonte oficial do resultado' },
+          { key: 'source_label', label: 'Nome da fonte' },
           { key: 'notes', label: 'Observações', type: 'textarea' },
         ]}
         defaults={{ status: 'Planejada' }}
