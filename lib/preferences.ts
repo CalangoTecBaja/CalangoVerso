@@ -10,8 +10,8 @@
 // * Tema e densidade são do DISPOSITIVO (sem userId): precisam valer antes
 //   do login e antes da primeira pintura (script em app/layout.tsx), e a
 //   tela de entrada também os respeita.
-// * Dashboard (ordem/ocultos/visões nomeadas) e sidebar (recolhido,
-//   favoritos, recentes, grupos) são POR USUÁRIO: trocar de perfil no
+// * Dashboard (ordem/ocultos/visões nomeadas) e sidebar (recolhido
+//   e grupos) são POR USUÁRIO: trocar de perfil no
 //   mesmo navegador não herda a personalização de outra pessoa.
 // * Chaves antigas sem versão/usuário (tema e sidebar pré-P3) são lidas
 //   uma vez como migração e removidas; a escrita nova é sempre no padrão.

@@ -2,10 +2,10 @@
 
 /**
  * Casca da aplicação (P1, seções 9–11): sidebar com grupos recolhíveis,
- * modo compacto com tooltip, favoritos/recentes e indicadores discretos
+ * modo compacto com tooltip e indicadores discretos
  * de pendência; cabeçalho com busca global Ctrl+K, temporada/protótipo
  * com efeito consistente, tema, notificações e perfil; drawer mobile.
- * Preferências (recolhido, grupos fechados, favoritos, recentes) ficam
+ * Preferências (recolhido e grupos fechados) ficam
  * em localStorage POR USUÁRIO (lib/preferences.ts) — nenhum dado
  * sensível, nenhuma alteração da organização institucional (grupos/ordem
  * continuam os de lib/nav.ts). A chave global pré-P3 é adotada uma vez
@@ -17,14 +17,14 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Bell, ChevronDown, Clock, LayoutGrid, LogOut, Menu, Moon,
-  Package, PanelLeftClose, PanelLeftOpen, Settings, Star, Sun, X,
+  Bell, ChevronDown, LayoutGrid, LogOut, Menu, Moon,
+  Package, PanelLeftClose, PanelLeftOpen, Settings, Sun, X,
 } from 'lucide-react';
 import {
   Suspense, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import {
-  findHubByPathname, findHubTab, hubEntryHref, mobilePrimaryHubs,
+  findHubByPathname, hubEntryHref, mobilePrimaryHubs,
   prototypesForSeason, prototypeSelectionForSeason, resolveLegacyHref,
   visibleHubs, type Hub, type NavGroup,
 } from '@/lib/nav';
@@ -57,47 +57,40 @@ export { useTheme } from './preferences';
 
 interface ShellPrefs {
   collapsed: boolean;
-  favorites: string[];
-  recents: { href: string; label: string }[];
   closedGroups: NavGroup[];
 }
 
 const EMPTY_PREFS: ShellPrefs = {
-  collapsed: false, favorites: [], recents: [], closedGroups: [],
+  collapsed: false, closedGroups: [],
 };
+
+function parseShellPrefs(saved: string | null): ShellPrefs {
+  const raw = JSON.parse(saved ?? '{}') as Partial<ShellPrefs>;
+  return {
+    collapsed: raw.collapsed === true,
+    closedGroups: Array.isArray(raw.closedGroups)
+      ? raw.closedGroups.filter((g): g is NavGroup =>
+        g === 'Dia a dia' || g === 'Carro' || g === 'Gestão') : [],
+  };
+}
 
 function loadPrefs(userId: string): ShellPrefs {
   try {
     let saved = readPref(shellStorageKey(userId));
     if (saved === null) {
       // Migração P3: a preferência global antiga vira a deste usuário
-      // (primeiro a entrar) e a chave global some — ninguém herda a
+      // (primeiro a entrar) e a chave global some: ninguém herda a
       // sidebar de outra pessoa ao trocar de perfil no mesmo navegador.
+      // O formato gravado é o atual, sem campos de versões anteriores.
       const legacy = readPref(legacyShellStorageKey());
       if (legacy !== null) {
-        writePref(shellStorageKey(userId), legacy);
+        const migrated = parseShellPrefs(legacy);
+        writePref(shellStorageKey(userId), JSON.stringify(migrated));
         removePref(legacyShellStorageKey());
-        saved = legacy;
+        return migrated;
       }
     }
-    const raw = JSON.parse(saved ?? '{}') as Partial<ShellPrefs>;
-    return {
-      collapsed: raw.collapsed === true,
-      favorites: Array.isArray(raw.favorites)
-        ? raw.favorites.filter((x): x is string => typeof x === 'string').slice(0, 12) : [],
-        recents: Array.isArray(raw.recents)
-        ? raw.recents.filter((r): r is { href: string; label: string } =>
-          Boolean(r) && typeof r.href === 'string' && typeof r.label === 'string'
-          && r.href.startsWith('/') && !r.href.startsWith('//'))
-          // Recente antigo "Financeiro › Financeiro" vira um rótulo só.
-          .map((r) => {
-            const [hubLabel, tabLabel] = r.label.split(' › ');
-            return tabLabel && tabLabel === hubLabel ? { ...r, label: hubLabel } : r;
-          }).slice(0, 5) : [],
-      closedGroups: Array.isArray(raw.closedGroups)
-        ? raw.closedGroups.filter((g): g is NavGroup =>
-          g === 'Dia a dia' || g === 'Carro' || g === 'Gestão') : [],
-    };
+    return parseShellPrefs(saved);
   } catch {
     return EMPTY_PREFS;
   }
@@ -125,7 +118,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const profileRef = useRef<HTMLDivElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
 
-  const { collapsed, favorites, recents, closedGroups } = prefs;
+  const { collapsed, closedGroups } = prefs;
   const patchPrefs = (patch: Partial<ShellPrefs>) =>
     setPrefs((prev) => ({ ...prev, ...patch }));
 
@@ -203,29 +196,6 @@ export default function Shell({ children }: { children: ReactNode }) {
   const myNotifications = notificationsForUser(data.notifications, currentUser?.id);
   const unread = myNotifications.filter((n) => !n.is_read).length;
 
-  // Recentes: registra hub+aba visitados (só o que a pessoa pode abrir).
-  useEffect(() => {
-    if (!currentUser || prefsLoadedFor !== currentUser.id) return;
-    const search = window.location.search;
-    const aba = new URLSearchParams(search).get('aba');
-    const found = findHubTab(pathname, aba, has);
-    if (!found) return;
-    if (aba && found.hub.tabs.length > 1 && !found.tab) return; // restrita/inválida
-    const href = `${pathname}${search}`;
-    const label = found.tab && found.tab.label !== found.hub.label
-      ? `${found.hub.label} › ${found.tab.label}` : found.hub.label;
-    setPrefs((prev) => {
-      if (prev.recents[0]?.href === href) return prev;
-      return {
-        ...prev,
-        recents: [{ href, label },
-          ...prev.recents.filter((r) => r.href !== href)].slice(0, 5),
-      };
-    });
-    // children muda a cada navegação (inclusive só ?aba=): é o gatilho.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, children, prefsLoadedFor, currentUser?.id]);
-
   // Temporada × protótipo: seleção guardada de outra temporada é limpa
   // (o filtro que Projetos/Dashboard consomem nunca fica incoerente).
   useEffect(() => {
@@ -294,12 +264,6 @@ export default function Shell({ children }: { children: ReactNode }) {
     );
   }
 
-  const favoriteHubs = hubs.filter((hub) => favorites.includes(hub.slug));
-  const toggleFavorite = (slug: string) => patchPrefs({
-    favorites: favorites.includes(slug)
-      ? favorites.filter((s) => s !== slug)
-      : [...favorites, slug],
-  });
   const toggleGroup = (group: NavGroup) => patchPrefs({
     closedGroups: closedGroups.includes(group)
       ? closedGroups.filter((g) => g !== group)
@@ -315,7 +279,6 @@ export default function Shell({ children }: { children: ReactNode }) {
     const Icon = NAV_ICONS[hub.icon] ?? Package;
     const active = currentHub?.slug === hub.slug;
     const badge = badges.get(hub.slug);
-    const isFavorite = favorites.includes(hub.slug);
     const ariaLabel = badge ? `${hub.label}: ${badge.label}` : hub.label;
     return (
       <div className="group relative flex items-center gap-0.5">
@@ -359,22 +322,6 @@ export default function Shell({ children }: { children: ReactNode }) {
             </span>
           )}
         </Link>
-        {!compact && (
-          <button
-            type="button"
-            onClick={() => toggleFavorite(hub.slug)}
-            aria-pressed={isFavorite}
-            aria-label={isFavorite
-              ? `Desfavoritar ${hub.label}` : `Favoritar ${hub.label}`}
-            className={`density-target grid min-w-10 shrink-0 place-items-center rounded-lg transition ${
-              isFavorite
-                ? 'text-calango'
-                : 'text-neutral-500 opacity-60 hover:text-calango hover:opacity-100 focus:opacity-100'
-            }`}
-          >
-            <Star size={15} aria-hidden fill={isFavorite ? 'currentColor' : 'none'} />
-          </button>
-        )}
       </div>
     );
   };
@@ -411,47 +358,6 @@ export default function Shell({ children }: { children: ReactNode }) {
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
         onScroll={() => setTooltip(null)}
       >
-        {favoriteHubs.length > 0 && (
-          <div className="mt-1">
-            {!compact && (
-              <p className="flex items-center gap-1.5 px-2.5 pb-1 pt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-500">
-                <Star size={11} aria-hidden /> Favoritos
-              </p>
-            )}
-            <ul className="space-y-0.5">
-              {favoriteHubs.map((hub) => <li key={`fav-${hub.slug}`}>{hubItem(hub, compact)}</li>)}
-            </ul>
-          </div>
-        )}
-
-        {!compact && recents.length > 0 && (
-          <div className="mt-2">
-            <p className="flex items-center gap-1.5 px-2.5 pb-1 pt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-500">
-              <Clock size={11} aria-hidden /> Recentes
-              <button
-                type="button"
-                onClick={() => patchPrefs({ recents: [] })}
-                className="ml-auto min-h-6 rounded px-1 normal-case tracking-normal text-neutral-400 hover:text-white"
-              >
-                Limpar
-              </button>
-            </p>
-            <ul className="space-y-0.5">
-              {recents.map((recent) => (
-                <li key={recent.href}>
-                  <Link
-                    href={recent.href}
-                    onClick={() => setMobileOpen(false)}
-                    className="density-target flex min-h-10 items-center rounded-lg px-2.5 py-1.5 text-[13px] text-neutral-400 transition hover:bg-carbon-800 hover:text-white"
-                  >
-                    <span className="min-w-0 break-words leading-tight">{recent.label}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
         {(['Dia a dia', 'Carro', 'Gestão'] as NavGroup[]).map((group) => {
           const groupHubs = hubs.filter((hub) => hub.group === group);
           if (!groupHubs.length) return null;

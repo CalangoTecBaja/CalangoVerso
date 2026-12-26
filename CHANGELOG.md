@@ -4,6 +4,17 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Navegação sem recentes e favoritos)
+
+- Lista de Recentes, botão Limpar, seção de Favoritos e estrelas
+  de favoritar removidos da navegação lateral, no desktop e no
+  drawer mobile. Grupos Dia a dia, Carro e Gestão e busca Ctrl+K
+  continuam como estavam.
+- Estado e persistência das duas funções removidos. Preferência
+  antiga salva com esses campos é lida sem quebrar a abertura e
+  regravada só com recolhido e grupos fechados.
+- Sem migration.
+
 ## 2026-12-26 (Competições enxuta, CE1 a CE5)
 
 - CE1: faixa de indicadores sai da aba Competições e as contagens

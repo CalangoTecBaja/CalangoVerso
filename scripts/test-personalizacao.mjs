@@ -351,6 +351,12 @@ check('fiação: sidebar por usuário com migração; dashboard com visões', ()
   assert.ok(shell.includes('legacyShellStorageKey()'));
   assert.ok(!shell.includes("localStorage.setItem('calangoverso-theme'"));
   assert.ok(shell.includes("export { useTheme } from './preferences'"));
+  for (const removed of [
+    'favorites', 'recents', 'Favoritos', 'Recentes', 'Favoritar',
+    'Desfavoritar', 'toggleFavorite',
+  ]) assert.ok(!shell.includes(removed), `sidebar sem ${removed}`);
+  assert.ok(shell.includes('parseShellPrefs(legacy)'));
+  assert.ok(shell.includes('JSON.stringify(migrated)'));
   const dashboard = read('components/modules/inicio-dashboard.tsx');
   for (const needle of [
     'createView', 'applyView', 'renameView', 'deleteView', 'setDefaultView',
