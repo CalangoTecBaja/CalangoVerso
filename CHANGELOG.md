@@ -4,6 +4,13 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (Protótipos) - Slogan no subtítulo
+
+- Subtítulo da aba Protótipos trocado de "[DEMO] é fictício." para
+  "Construir um Baja é nosso evento canônico", a pedido de Marcelo.
+  A marcação [DEMO] nos registros e nos avisos de ambiente demo
+  continua onde protege a leitura de dado fictício.
+
 ## 2026-12-25 (Sete provas) - Catálogo fixo e colocação por prova
 
 - As provas da competição são o catálogo fixo definido por Marcelo,

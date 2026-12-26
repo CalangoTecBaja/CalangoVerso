@@ -70,7 +70,7 @@ export function PrototiposModule() {
     <div>
       <PageHeader
         title="Protótipos" status="completo"
-        description="[DEMO] é fictício."
+        description="Construir um Baja é nosso evento canônico"
         actions={canManageCompetition ? (
           <button
             type="button" className={btnGhost}
