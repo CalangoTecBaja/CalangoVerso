@@ -290,4 +290,143 @@ check('capa remove o fundo e premiação nasce com fundo original', () => {
     'caixa ligada na capa e desligada na premiação');
 });
 
+
+// Canvas falso mínimo para exercitar o pipeline de otimização sem
+// navegador: compõe com alfa (source-over), preenche branco quando
+// pedido e codifica os pixels crus em base64. Se o pipeline
+// preencher branco sobre um PNG já transparente, o alfa do canto
+// da saída denuncia.
+class FakeCanvas {
+  constructor() {
+    this._width = 0; this._height = 0;
+    this.pixels = new Uint8ClampedArray(0);
+    // Como no navegador, redimensionar limpa o canvas.
+    for (const prop of ['width', 'height']) {
+      Object.defineProperty(this, prop, {
+        get() { return this[`_${prop}`]; },
+        set(v) { this[`_${prop}`] = v; this.pixels = new Uint8ClampedArray(0); },
+      });
+    }
+  }
+  ensure() {
+    if (this.pixels.length !== this.width * this.height * 4) {
+      this.pixels = new Uint8ClampedArray(this.width * this.height * 4);
+    }
+  }
+  getContext() {
+    this.ensure();
+    const canvas = this;
+    return {
+      fillStyle: '', imageSmoothingEnabled: true, imageSmoothingQuality: 'high',
+      fillRect(x, y, w, h) {
+        canvas.ensure();
+        for (let yy = y; yy < y + h; yy += 1) {
+          for (let xx = x; xx < x + w; xx += 1) {
+            canvas.pixels.set([255, 255, 255, 255], (yy * canvas.width + xx) * 4);
+          }
+        }
+      },
+      drawImage(src, ...a) {
+        canvas.ensure();
+        const [sx, sy, sw, sh, dx, dy, dw, dh] = a.length === 4
+          ? [0, 0, src.width, src.height, ...a] : a;
+        for (let yy = 0; yy < dh; yy += 1) {
+          for (let xx = 0; xx < dw; xx += 1) {
+            const srcX = Math.min(src.width - 1, sx + Math.floor((xx / dw) * sw));
+            const srcY = Math.min(src.height - 1, sy + Math.floor((yy / dh) * sh));
+            const si = (srcY * src.width + srcX) * 4;
+            const di = ((dy + yy) * canvas.width + (dx + xx)) * 4;
+            const sA = src.pixels[si + 3] / 255;
+            const dA = canvas.pixels[di + 3] / 255;
+            const outA = sA + dA * (1 - sA);
+            for (let c = 0; c < 3; c += 1) {
+              canvas.pixels[di + c] = outA === 0 ? 0
+                : (src.pixels[si + c] * sA
+                  + canvas.pixels[di + c] * dA * (1 - sA)) / outA;
+            }
+            canvas.pixels[di + 3] = outA * 255;
+          }
+        }
+      },
+      getImageData(x, y, w, h) {
+        canvas.ensure();
+        return { data: new Uint8ClampedArray(canvas.pixels), width: w, height: h };
+      },
+      putImageData(img) { canvas.pixels.set(img.data); },
+    };
+  }
+  toDataURL(type) {
+    this.ensure();
+    return `data:${type};base64,${Buffer.from(this.pixels).toString('base64')}`;
+  }
+}
+function transparentPngBitmap(width, height) {
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const subject = x > width * 0.3 && x < width * 0.7
+        && y > height * 0.3 && y < height * 0.8;
+      if (subject) pixels.set([240, 200, 0, 255], (y * width + x) * 4);
+    }
+  }
+  return { width, height, pixels, close() {} };
+}
+function outputPixels(dataUrl) {
+  return Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+}
+
+// Capa e premiação com PNG já transparente: alfa preservado na
+// saída, sem rodar remoção e sem gerar fundo branco, inclusive com
+// a caixa desligada (premiação nasce assim).
+writeFileSync(join(tmp, 'supabase-client.mjs'),
+  'export const getSupabaseBrowserClient = () => null;\n');
+{
+  const profileSource = readFileSync(join(root, 'lib/profile-photo.ts'), 'utf8');
+  writeFileSync(join(tmp, 'profile-photo.mjs'), ts.transpileModule(profileSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
+  const coverSource = readFileSync(join(root, 'lib/cover-photo.ts'), 'utf8')
+    .replaceAll("from './supabase/client'", "from './supabase-client.mjs'")
+    .replaceAll("from './profile-photo'", "from './profile-photo.mjs'");
+  writeFileSync(join(tmp, 'cover-photo.mjs'), ts.transpileModule(coverSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
+}
+const coverPhoto = await import(pathToFileURL(join(tmp, 'cover-photo.mjs')).href);
+globalThis.document = { createElement: () => new FakeCanvas() };
+globalThis.createImageBitmap = async (file) => file.bitmap;
+for (const [label, options] of [
+  ['capa 16:9 com remoção ligada', {}],
+  ['capa 16:9 com remoção desligada', { removeBackground: false }],
+  ['premiação livre com fundo original', { aspect: 'livre', removeBackground: false }],
+]) {
+  const out = await coverPhoto.optimizeCoverPhoto(
+    { size: 80_000, type: 'image/png', bitmap: transparentPngBitmap(320, 180) },
+    options);
+  assert.equal(out.sourceTransparent, true, label);
+  assert.equal(out.backgroundMethod, 'original', label);
+  assert.equal(out.backgroundFailed, false, label);
+  assert.equal(out.transparent, true, label);
+  const px = outputPixels(out.dataUrl);
+  assert.equal(px.length, out.width * out.height * 4, label);
+  assert.equal(px[3], 0, `${label}: canto continua transparente, sem fundo branco`);
+  const center = (Math.floor(out.height / 2) * out.width
+    + Math.floor(out.width / 2)) * 4;
+  assert.equal(px[center + 3], 255, `${label}: carro continua opaco`);
+  const forced = coverPhoto.chooseCoverVariant(out, false);
+  assert.equal(forced.transparent, true,
+    `${label}: alternar não volta para fundo branco`);
+  assert.equal(outputPixels(forced.dataUrl)[3], 0, label);
+  passed += 1;
+  console.log(`ok - PNG transparente mantém alfa na saída: ${label}`);
+}
+{
+  const ui = readFileSync(
+    join(root, 'components/modules/participacoes.tsx'), 'utf8');
+  assert.match(ui, /fundo transparente original mantido/);
+  assert.match(ui, /já vem com fundo transparente mantém a/);
+  passed += 1;
+  console.log('ok - tela declara a transparência original mantida');
+}
+
 console.log(`\n${passed} verificações de protótipos passaram.`);

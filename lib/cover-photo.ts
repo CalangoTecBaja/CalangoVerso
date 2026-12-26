@@ -31,8 +31,8 @@
 import { getSupabaseBrowserClient } from './supabase/client';
 import {
   applyConfidenceMask, cornerColorSpread, dataUrlBytes,
-  floodFillPersonMask, formatPhotoBytes, maskCoverage,
-  validateProfilePhotoFile,
+  floodFillPersonMask, formatPhotoBytes, hasRealTransparency,
+  maskCoverage, validateProfilePhotoFile,
 } from './profile-photo';
 
 export { formatPhotoBytes };
@@ -144,8 +144,12 @@ export interface OptimizedCoverPhoto extends CoverPhotoVariant {
   inputBytes: number;
   /** true quando a variante escolhida é a transparente. */
   transparent: boolean;
-  /** Como o fundo saiu: modelo local, algoritmo clássico ou nada. */
-  backgroundMethod: 'modelo' | 'classico' | null;
+  /** Como o fundo saiu: modelo local, algoritmo clássico, já
+   * transparente no arquivo enviado, ou nada. */
+  backgroundMethod: 'modelo' | 'classico' | 'original' | null;
+  /** O arquivo enviado já tinha transparência real e ela foi
+   * mantida, sem rodar remoção de fundo. */
+  sourceTransparent: boolean;
   /** Remoção pedida e não conseguida: a tela oferece tentar de novo
    * ou manter o original como escolha explícita, nunca silencioso. */
   backgroundFailed: boolean;
@@ -159,13 +163,16 @@ export function chooseCoverVariant(
   photo: OptimizedCoverPhoto,
   transparent: boolean,
 ): OptimizedCoverPhoto {
-  const variant = transparent && photo.transparentVariant
+  // Arquivo já transparente não tem variante de fundo branco para
+  // voltar: a escolha fica na transparente mantida.
+  const keep = photo.sourceTransparent || transparent;
+  const variant = keep && photo.transparentVariant
     ? photo.transparentVariant
     : photo.original;
   return {
     ...photo,
     ...variant,
-    transparent: Boolean(transparent && photo.transparentVariant),
+    transparent: Boolean(keep && photo.transparentVariant),
   };
 }
 
@@ -330,13 +337,30 @@ export async function optimizeCoverPhoto(
       if (!best) throw new Error('O navegador não conseguiu otimizar a foto.');
       return best;
     };
-    const original = encode((d) => draw(d, true), false);
+    // Sonda sem fundo branco: PNG já recortado mantém o alfa de
+    // ponta a ponta e nenhuma remoção roda. Antes a variante
+    // original sempre preenchia branco e, com a remoção desligada
+    // (premiação) ou falhando, a foto ganhava fundo branco.
+    const probe = draw(maxDimension, false);
+    const probeCtx = probe.getContext('2d');
+    const sourceTransparent = probeCtx
+      ? hasRealTransparency(
+        probeCtx.getImageData(0, 0, probe.width, probe.height).data)
+      : false;
     let transparentVariant: CoverPhotoVariant | null = null;
     let backgroundMethod: OptimizedCoverPhoto['backgroundMethod'] = null;
     let backgroundFailed = false;
-    if (removeBackground) {
+    let original: CoverPhotoVariant;
+    if (sourceTransparent) {
+      transparentVariant = encode((d) => draw(d, false), true);
+      original = transparentVariant;
+      backgroundMethod = 'original';
+    } else {
+      original = encode((d) => draw(d, true), false);
+    }
+    if (removeBackground && !sourceTransparent) {
       options.onStage?.('removendo-fundo');
-      const work = draw(maxDimension, false);
+      const work = probe;
       const ctx = work.getContext('2d');
       if (!ctx) {
         backgroundFailed = true;
@@ -419,6 +443,7 @@ export async function optimizeCoverPhoto(
       inputBytes: file.size,
       transparent: Boolean(transparentVariant),
       backgroundMethod: transparentVariant ? backgroundMethod : null,
+      sourceTransparent,
       backgroundFailed,
       original,
       transparentVariant,

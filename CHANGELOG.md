@@ -4,6 +4,21 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (PNG transparente) - Alfa original mantido no upload
+
+- PNG que já vem com fundo transparente mantém a transparência na
+  capa do protótipo, na foto de premiação e na foto de perfil, sem
+  gerar fundo branco e sem rodar remoção de fundo. Causa do defeito:
+  a variante original sempre preenchia branco antes de desenhar e,
+  com a remoção desligada ou falhando, era ela a gravada. Agora uma
+  sonda mede o alfa decodificado (`alphaStats` em
+  `lib/profile-photo.ts`); transparência real codifica direto em
+  WebP com alfa ou PNG de reserva, a tela declara "fundo
+  transparente original mantido" e a alternância não volta para
+  fundo branco. Prova com PNG sintético transparente atravessando o
+  pipeline em `test:foto-perfil` e `test:prototipos`: canto com
+  alfa 0 e assunto opaco na saída, remoção ligada e desligada.
+
 ## 2026-12-25 (capa do protótipo) - Correção de policy e fundo transparente
 
 - Defeito ao vivo: Capitania com selo de administrador recebia

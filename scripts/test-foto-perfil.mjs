@@ -25,7 +25,8 @@ const {
   PROFILE_PHOTO_OUTPUT_SIZE, validateProfilePhotoFile,
   planProfilePhotoCrop, dataUrlBytes, formatPhotoBytes,
   confidenceToAlpha, maskCoverage, applyConfidenceMask,
-  floodFillPersonMask, cornerColorSpread,
+  floodFillPersonMask, cornerColorSpread, alphaStats,
+  hasRealTransparency, optimizeProfilePhoto,
 } = photo;
 
 let passed = 0;
@@ -250,5 +251,128 @@ check('carro em fundo branco: dispersão baixa e clássico recorta o carro', () 
   assert.ok(cornerColorSpread(busy, w, h) > 18,
     'fundo movimentado não é uniforme');
 });
+
+
+// Canvas falso mínimo para exercitar o pipeline de otimização sem
+// navegador: compõe com alfa (source-over), preenche branco quando
+// pedido e codifica os pixels crus em base64. Se o pipeline
+// preencher branco sobre um PNG já transparente, o alfa do canto
+// da saída denuncia.
+class FakeCanvas {
+  constructor() {
+    this._width = 0; this._height = 0;
+    this.pixels = new Uint8ClampedArray(0);
+    // Como no navegador, redimensionar limpa o canvas.
+    for (const prop of ['width', 'height']) {
+      Object.defineProperty(this, prop, {
+        get() { return this[`_${prop}`]; },
+        set(v) { this[`_${prop}`] = v; this.pixels = new Uint8ClampedArray(0); },
+      });
+    }
+  }
+  ensure() {
+    if (this.pixels.length !== this.width * this.height * 4) {
+      this.pixels = new Uint8ClampedArray(this.width * this.height * 4);
+    }
+  }
+  getContext() {
+    this.ensure();
+    const canvas = this;
+    return {
+      fillStyle: '', imageSmoothingEnabled: true, imageSmoothingQuality: 'high',
+      fillRect(x, y, w, h) {
+        canvas.ensure();
+        for (let yy = y; yy < y + h; yy += 1) {
+          for (let xx = x; xx < x + w; xx += 1) {
+            canvas.pixels.set([255, 255, 255, 255], (yy * canvas.width + xx) * 4);
+          }
+        }
+      },
+      drawImage(src, ...a) {
+        canvas.ensure();
+        const [sx, sy, sw, sh, dx, dy, dw, dh] = a.length === 4
+          ? [0, 0, src.width, src.height, ...a] : a;
+        for (let yy = 0; yy < dh; yy += 1) {
+          for (let xx = 0; xx < dw; xx += 1) {
+            const srcX = Math.min(src.width - 1, sx + Math.floor((xx / dw) * sw));
+            const srcY = Math.min(src.height - 1, sy + Math.floor((yy / dh) * sh));
+            const si = (srcY * src.width + srcX) * 4;
+            const di = ((dy + yy) * canvas.width + (dx + xx)) * 4;
+            const sA = src.pixels[si + 3] / 255;
+            const dA = canvas.pixels[di + 3] / 255;
+            const outA = sA + dA * (1 - sA);
+            for (let c = 0; c < 3; c += 1) {
+              canvas.pixels[di + c] = outA === 0 ? 0
+                : (src.pixels[si + c] * sA
+                  + canvas.pixels[di + c] * dA * (1 - sA)) / outA;
+            }
+            canvas.pixels[di + 3] = outA * 255;
+          }
+        }
+      },
+      getImageData(x, y, w, h) {
+        canvas.ensure();
+        return { data: new Uint8ClampedArray(canvas.pixels), width: w, height: h };
+      },
+      putImageData(img) { canvas.pixels.set(img.data); },
+    };
+  }
+  toDataURL(type) {
+    this.ensure();
+    return `data:${type};base64,${Buffer.from(this.pixels).toString('base64')}`;
+  }
+}
+function transparentPngBitmap(width, height) {
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const subject = x > width * 0.3 && x < width * 0.7
+        && y > height * 0.3 && y < height * 0.8;
+      if (subject) pixels.set([240, 200, 0, 255], (y * width + x) * 4);
+    }
+  }
+  return { width, height, pixels, close() {} };
+}
+function outputPixels(dataUrl) {
+  return Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+}
+
+check('alfa real: PNG recortado conta, opaco e franja não contam', () => {
+  const cut = transparentPngBitmap(100, 100).pixels;
+  assert.equal(hasRealTransparency(cut), true);
+  assert.ok(alphaStats(cut).nonOpaqueFraction > 0.5);
+  const opaque = new Uint8ClampedArray(100 * 100 * 4).fill(255);
+  assert.equal(hasRealTransparency(opaque), false);
+  const fringe = new Uint8ClampedArray(opaque);
+  fringe[3] = 0;
+  assert.equal(hasRealTransparency(fringe), false,
+    'um pixel de franja não é fundo transparente');
+});
+
+globalThis.document = { createElement: () => new FakeCanvas() };
+globalThis.createImageBitmap = async (file) => file.bitmap;
+for (const removeBackground of [true, false]) {
+  const out = await optimizeProfilePhoto(
+    { size: 50_000, type: 'image/png', bitmap: transparentPngBitmap(160, 90) },
+    { removeBackground });
+  assert.equal(out.sourceTransparent, true);
+  assert.equal(out.backgroundMethod, 'original');
+  assert.equal(out.backgroundFailed, false);
+  assert.equal(out.transparent, true);
+  const px = outputPixels(out.dataUrl);
+  assert.equal(px.length, out.width * out.height * 4);
+  assert.equal(px[3], 0,
+    `canto continua transparente na saída (remoção ${removeBackground ? 'ligada' : 'desligada'})`);
+  const center = (Math.floor(out.height / 2) * out.width
+    + Math.floor(out.width / 2)) * 4;
+  assert.equal(px[center + 3], 255, 'assunto continua opaco');
+  passed += 1;
+  console.log(`ok - PNG transparente de perfil mantém alfa na saída, remoção ${removeBackground ? 'ligada' : 'desligada'}`);
+}
+const uiMembros = readFileSync(
+  join(root, 'components/modules/membros.tsx'), 'utf8');
+assert.match(uiMembros, /Fundo transparente original mantido/);
+passed += 1;
+console.log('ok - tela de perfil declara a transparência mantida');
 
 console.log(`\n${passed} verificações de foto de perfil aprovadas.`);

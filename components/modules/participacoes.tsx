@@ -401,7 +401,8 @@ function PhotoPicker({
         no seu aparelho e a foto não é enviada para ninguém; fundo
         uniforme sai pelo algoritmo clássico e fundo movimentado
         pelo modelo local, que pode errar borda fina da gaiola e do
-        pneu. Confira na prévia quadriculada.
+        pneu. Foto que já vem com fundo transparente mantém a
+        transparência, sem remoção. Confira na prévia quadriculada.
       </p>
       {busy && (
         <p className="text-sm font-semibold" role="status">{stageLabel}</p>
@@ -434,10 +435,12 @@ function PhotoPicker({
               : value.mime === 'image/png'
                 ? ' em PNG (este navegador não gravou WebP com transparência)'
                 : ' em JPEG (este navegador não gravou WebP de saída)'}
-            {value.transparent
-              ? `, fundo transparente pelo ${value.backgroundMethod === 'modelo'
-                ? 'modelo local' : 'algoritmo clássico'}.`
-              : ', fundo original.'}
+            {value.sourceTransparent
+              ? ', fundo transparente original mantido.'
+              : value.transparent
+                ? `, fundo transparente pelo ${value.backgroundMethod === 'modelo'
+                  ? 'modelo local' : 'algoritmo clássico'}.`
+                : ', fundo original.'}
           </p>
           {value.backgroundFailed && (
             <div
@@ -464,7 +467,7 @@ function PhotoPicker({
               </div>
             </div>
           )}
-          {value.transparentVariant && (
+          {value.transparentVariant && !value.sourceTransparent && (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Variante da foto">
               <button
                 type="button"

@@ -89,8 +89,12 @@ export interface OptimizedProfilePhoto {
   transparentDataUrl: string | null;
   /** true quando dataUrl é a variante transparente. */
   transparent: boolean;
-  /** Como o fundo saiu: modelo local, algoritmo clássico ou nada. */
-  backgroundMethod: 'modelo' | 'classico' | null;
+  /** Como o fundo saiu: modelo local, algoritmo clássico, já
+   * transparente no arquivo enviado, ou nada. */
+  backgroundMethod: 'modelo' | 'classico' | 'original' | null;
+  /** O arquivo enviado já tinha transparência real e ela foi
+   * mantida, sem rodar remoção de fundo. */
+  sourceTransparent: boolean;
   /** Remoção pedida e não conseguida: a tela oferece tentar de novo
    * ou manter o original como escolha explícita, nunca silencioso. */
   backgroundFailed: boolean;
@@ -113,6 +117,43 @@ export interface OptimizeProfilePhotoOptions {
 // ---------------------------------------------------------------------------
 // Máscara de pessoa: lógica pura, testável sem navegador.
 // ---------------------------------------------------------------------------
+
+export interface AlphaStats {
+  /** Fração de pixels com alfa abaixo de 250. */
+  nonOpaqueFraction: number;
+  /** Fração de pixels praticamente opacos. */
+  opaqueFraction: number;
+  /** Transparência real: área não opaca relevante, não só a
+   * franja de antialiasing de um PNG opaco. */
+  hasRealTransparency: boolean;
+}
+
+/**
+ * Mede o alfa dos pixels decodificados. PNG já recortado (fundo
+ * transparente de verdade) tem área ampla com alfa baixo; PNG opaco
+ * com canal alfa todo em 255, ou só franja de borda, não conta.
+ * Lógica pura, testável sem navegador.
+ */
+export function alphaStats(rgba: ArrayLike<number>): AlphaStats {
+  const total = Math.floor(rgba.length / 4);
+  if (total === 0) {
+    return { nonOpaqueFraction: 0, opaqueFraction: 0, hasRealTransparency: false };
+  }
+  let nonOpaque = 0;
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] < 250) nonOpaque += 1;
+  }
+  const nonOpaqueFraction = nonOpaque / total;
+  return {
+    nonOpaqueFraction,
+    opaqueFraction: 1 - nonOpaqueFraction,
+    hasRealTransparency: nonOpaqueFraction >= 0.002,
+  };
+}
+
+export function hasRealTransparency(rgba: ArrayLike<number>): boolean {
+  return alphaStats(rgba).hasRealTransparency;
+}
 
 /** Confiança vira alfa com borda suave, sem halo duro. */
 export function confidenceToAlpha(confidence: number): number {
@@ -456,14 +497,38 @@ export async function optimizeProfilePhoto(
     if (!decoded.width || !decoded.height) {
       throw new Error('Não foi possível ler essa imagem. Tente JPG ou PNG.');
     }
-    const original = encodeWithinCap(
-      (size) => drawCropped(decoded.source, decoded.width, decoded.height, size, true),
-      false,
-    );
+    // Sonda sem fundo branco: se o arquivo já veio transparente,
+    // o alfa é mantido de ponta a ponta e nenhuma remoção roda.
+    // Antes a variante original sempre preenchia branco e, com a
+    // remoção desligada ou falhando, o PNG recortado ganhava fundo
+    // branco na gravação.
+    const probe = drawCropped(
+      decoded.source, decoded.width, decoded.height,
+      PROFILE_PHOTO_OUTPUT_SIZE, false);
+    const probeCtx = probe.getContext('2d');
+    const sourceTransparent = probeCtx
+      ? hasRealTransparency(
+        probeCtx.getImageData(0, 0, probe.width, probe.height).data)
+      : false;
     let transparent: EncodedPhoto | null = null;
     let backgroundMethod: OptimizedProfilePhoto['backgroundMethod'] = null;
     let backgroundFailed = false;
-    if (removeBackground) {
+    let original: EncodedPhoto;
+    if (sourceTransparent) {
+      transparent = encodeWithinCap(
+        (size) => drawCropped(
+          decoded.source, decoded.width, decoded.height, size, false),
+        true,
+      );
+      original = transparent;
+      backgroundMethod = 'original';
+    } else {
+      original = encodeWithinCap(
+        (size) => drawCropped(decoded.source, decoded.width, decoded.height, size, true),
+        false,
+      );
+    }
+    if (removeBackground && !sourceTransparent) {
       // Canvas de trabalho no tamanho de saída: segmenta nele e
       // aplica a máscara nos pixels dele.
       const work = drawCropped(
@@ -537,6 +602,7 @@ export async function optimizeProfilePhoto(
       transparentDataUrl: transparent?.dataUrl ?? null,
       transparent: Boolean(transparent),
       backgroundMethod: transparent ? backgroundMethod : null,
+      sourceTransparent,
       backgroundFailed,
       storedBytes: chosen.storedBytes,
       inputBytes: file.size,

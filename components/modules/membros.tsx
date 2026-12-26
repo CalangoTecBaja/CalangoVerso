@@ -1820,6 +1820,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
   // na prévia sem enviar o arquivo de novo.
   const [photoVariants, setPhotoVariants] = useState<{
     transparent: string | null; original: string;
+    sourceTransparent: boolean;
   } | null>(null);
   // Último arquivo enviado e falha de remoção declarada: tentar de
   // novo sem escolher o arquivo outra vez, ou manter o original por
@@ -1861,9 +1862,12 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
         setPhotoVariants({
           transparent: photo.transparentDataUrl,
           original: photo.originalDataUrl,
+          sourceTransparent: photo.sourceTransparent,
         });
         setPhotoBackgroundFailed(photo.backgroundFailed);
-        toast(photo.transparent
+        toast(photo.sourceTransparent
+          ? `Fundo transparente original mantido: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`
+          : photo.transparent
           ? `Fundo removido no seu aparelho${photo.backgroundMethod === 'classico' ? ' (algoritmo clássico, confira a prévia)' : ''}: ${formatPhotoBytes(photo.inputBytes)} viraram ${formatPhotoBytes(photo.storedBytes)}. Salve a etapa para gravar.`
           : photo.backgroundFailed
             ? 'Não deu para remover o fundo dessa foto. Tente de novo ou mantenha a original pelos botões abaixo da prévia.'
@@ -2837,7 +2841,7 @@ function MemberFormModalInner({ member, onClose, initialStep }: {
                           onChange={(e) => setRemovePhotoBackground(e.target.checked)} />
                         Remover o fundo da foto ao enviar
                       </label>
-                      {photoVariants?.transparent && (
+                      {photoVariants?.transparent && !photoVariants.sourceTransparent && (
                         <div className="flex flex-wrap gap-1" role="group"
                           aria-label="Versão da foto">
                           <button type="button"
