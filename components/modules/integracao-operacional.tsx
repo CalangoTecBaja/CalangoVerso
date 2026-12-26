@@ -1263,7 +1263,13 @@ export function IntegracaoOperacionalPanel() {
               </div>
               <Field label="Fornecedor sugerido">
                 <input className={inputCls} value={form.supplier_name}
+                  list="fornecedores-cadastrados-integracao"
                   onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />
+                <datalist id="fornecedores-cadastrados-integracao">
+                  {(data.suppliers ?? []).filter((supplier) => supplier.is_active).map((supplier) => (
+                    <option key={supplier.id} value={supplier.name} />
+                  ))}
+                </datalist>
               </Field>
               <p className="text-xs text-neutral-600 dark:text-neutral-400">
                 Ao aprovar, o valor estimado vira despesa prevista no financeiro

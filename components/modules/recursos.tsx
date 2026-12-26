@@ -995,8 +995,13 @@ export function ComprasModule() {
             </select>
           </Field>
           <Field label="Fornecedor sugerido">
-            <input className={inputCls} value={form.supplier_name}
+            <input className={inputCls} value={form.supplier_name} list="fornecedores-cadastrados"
               onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />
+            <datalist id="fornecedores-cadastrados">
+              {(data.suppliers ?? []).filter((supplier) => supplier.is_active).map((supplier) => (
+                <option key={supplier.id} value={supplier.name} />
+              ))}
+            </datalist>
           </Field>
           <ScopeNotice target={{
             area: 'compra',

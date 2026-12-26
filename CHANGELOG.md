@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-25 (PT1) - Acervo de Powertrain e modelo comum de subsistema
+
+- Página comum dos sete subsistemas com oito blocos fixos:
+  apresentação, ficha técnica ou de processo, documentos e manuais,
+  biblioteca, fornecedores, projetos e tarefas, estoque e
+  regulamento, com bloco opcional de testes e indicadores. Gerente é
+  dono da página, líder mantém, leitura livre e escrita cercada pela
+  H3. Gestão ganha página de processo por núcleo, com área fechada em
+  Financeiro e Recursos Humanos e sem ficha de pessoa no RH.
+- Powertrain valida o modelo com o acervo do site antigo:
+  apresentação reescrita, ficha dos sete componentes com pendência
+  declarada e nada como especificação oficial sem confirmação do
+  gerente, manuais ligados (cardan público, motor e CVT como acervo
+  com login até extração), biblioteca pesquisável com 73 títulos e
+  20 destinos de arquivo transcritos, livro comercial só como
+  referência, fornecedores da página Lojas e link de acervo.
+- Migration 0042 abre `external_url` em documentos e artigos, liga
+  fornecedor a subsistema com site, semeia o regulamento oficial
+  emenda 06/2025 como documento e os fornecedores de Powertrain.
+  Fornecedor cadastrado aparece como sugestão nas compras. Artigo
+  publicado alimenta a base do CalangoGPT com citação; rascunho fica
+  fora. `SCHEMA_MIGRATION` continua 0041 até Marcelo rodar a 0042.
+
 ## 2026-12-25 (PNG transparente) - Alfa original mantido no upload
 
 - PNG que já vem com fundo transparente mantém a transparência na

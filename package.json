@@ -86,7 +86,8 @@
     "test:cargo-solicitacoes": "node scripts/test-cargo-solicitacoes.mjs",
     "test:ficha-navegacao": "node scripts/test-ficha-navegacao.mjs",
     "test:cargo-unico": "node scripts/test-cargo-unico.mjs",
-    "test:prototipos": "node scripts/test-prototipos.mjs"
+    "test:prototipos": "node scripts/test-prototipos.mjs",
+    "test:subsistemas-pagina": "node scripts/test-subsistemas-pagina.mjs"
   },
   "version": "0.1.0"
 }

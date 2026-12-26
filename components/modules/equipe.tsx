@@ -529,7 +529,7 @@ export function ConhecimentoModule() {
   const [category, setCategory] = useState('');
   const [reading, setReading] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [form, setForm] = useState({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' });
+  const [form, setForm] = useState({ title: '', category: 'Procedimentos', body: '', subsystem_id: '', external_url: '', is_published: true });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const canManage = can(currentUser, 'knowledge.manage');
   const articles = data.knowledge_articles.filter((a) => {
@@ -545,7 +545,9 @@ export function ConhecimentoModule() {
     if (!form.title.trim() || !form.body.trim()) { toast('Preencha título e conteúdo.', 'erro'); return; }
     const payload = {
       title: form.title, category: form.category, body: form.body,
-      subsystem_id: form.subsystem_id || undefined, is_published: true,
+      subsystem_id: form.subsystem_id || undefined,
+      is_published: form.is_published,
+      external_url: form.external_url.trim() || undefined,
     };
     const ok = editing === 'new'
       ? await addRecord('knowledge_articles', { ...payload, author_id: currentUser?.id, updated_at: new Date().toISOString() })
@@ -560,7 +562,7 @@ export function ConhecimentoModule() {
       <PageHeader title="Conhecimento" status="parcial"
         actions={canManage && (
           <button type="button" className={btnPrimary}
-            onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' }); setEditing('new'); }}>
+            onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '', external_url: '', is_published: true }); setEditing('new'); }}>
             Novo artigo
           </button>
         )} />
@@ -593,7 +595,7 @@ export function ConhecimentoModule() {
           onChange={(e) => setCategory(e.target.value)}
           className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
           <option value="">Todas as categorias</option>
-          {['Procedimentos', 'Segurança', 'Engenharia', 'Gestão', 'Competição', 'Onboarding'].map((c) => (
+          {[...new Set(['Procedimentos', 'Segurança', 'Engenharia', 'Gestão', 'Competição', 'Onboarding', 'Ficha técnica', 'Biblioteca', ...data.knowledge_articles.map((a) => a.category)])].map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
@@ -608,7 +610,7 @@ export function ConhecimentoModule() {
               </button>
               {canManage && (
                 <button type="button" className={btnPrimary}
-                  onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '' }); setEditing('new'); }}>
+                  onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '', external_url: '', is_published: true }); setEditing('new'); }}>
                   Novo artigo
                 </button>
               )}
@@ -620,6 +622,7 @@ export function ConhecimentoModule() {
             <article key={a.id} className="flex min-w-0 flex-col rounded-lg border border-neutral-200 p-4 dark:border-carbon-700">
               <div className="flex flex-wrap gap-1.5">
                 <Pill tone="yellow">{a.category}</Pill>
+                {!a.is_published && <Pill>rascunho</Pill>}
                 {a.subsystem_id && <SubsystemChip subsystemId={a.subsystem_id} />}
               </div>
               <h3 className="mt-2 font-title text-2xl leading-tight ">{a.title}</h3>
@@ -643,6 +646,14 @@ export function ConhecimentoModule() {
               {current.subsystem_id && <SubsystemChip subsystemId={current.subsystem_id} />}
             </div>
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-neutral-700 dark:text-neutral-200">{current.body}</p>
+            {current.external_url && (
+              <p className="mt-3 text-sm">
+                <a href={current.external_url} target="_blank" rel="noreferrer"
+                  className="font-bold text-yellow-800 hover:underline dark:text-calango">
+                  Abrir referência externa
+                </a>
+              </p>
+            )}
             <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-400">
               {names.member(current.author_id)} · atualizado em {fmtDate(current.updated_at)}
             </p>
@@ -672,7 +683,7 @@ export function ConhecimentoModule() {
                 </button>
                 <button type="button" className={btnGhost}
                   onClick={() => {
-                    setForm({ title: current.title, category: current.category, body: current.body, subsystem_id: current.subsystem_id ?? '' });
+                    setForm({ title: current.title, category: current.category, body: current.body, subsystem_id: current.subsystem_id ?? '', external_url: current.external_url ?? '', is_published: current.is_published });
                     setEditing(current.id);
                     setReading(null);
                   }}>
@@ -691,7 +702,7 @@ export function ConhecimentoModule() {
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Categoria">
               <select className={inputCls} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                {['Procedimentos', 'Segurança', 'Engenharia', 'Gestão', 'Competição', 'Onboarding'].map((c) => <option key={c}>{c}</option>)}
+                {[...new Set(['Procedimentos', 'Segurança', 'Engenharia', 'Gestão', 'Competição', 'Onboarding', 'Ficha técnica', 'Biblioteca', ...data.knowledge_articles.map((a) => a.category)])].map((c) => <option key={c}>{c}</option>)}
               </select>
             </Field>
             <Field label="Subsistema">
@@ -704,6 +715,15 @@ export function ConhecimentoModule() {
           <Field label="Conteúdo *">
             <textarea rows={10} className={inputCls} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
           </Field>
+          <Field label="Link externo">
+            <input className={inputCls} value={form.external_url} placeholder="https://"
+              onChange={(e) => setForm({ ...form, external_url: e.target.value })} />
+          </Field>
+          <label className="flex min-h-10 items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.is_published}
+              onChange={(e) => setForm({ ...form, is_published: e.target.checked })} />
+            Publicado e na base do CalangoGPT com citação
+          </label>
           <ScopeNotice target={{
             area: 'conhecimento',
             action: editing === 'new' ? 'criar' : 'editar',

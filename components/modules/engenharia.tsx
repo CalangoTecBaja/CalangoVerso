@@ -14,6 +14,7 @@ import {
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
+import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { achievementsSummary, sortPrototypes } from '@/lib/prototypes';
 import {
   competitionAwards, competitionEntries, EntriesMigrationNotice,
@@ -483,101 +484,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
           },
         ]}
       />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SectionBlock title={`Membros (${members.length})`}>
-          {members.length === 0 ? (
-            <CompactEmpty title="Nenhum membro ligado a este subsistema" />
-          ) : (
-            <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {members.map((m) => (
-                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <span className="min-w-0 break-words font-medium">{m.full_name}</span>
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    {s.leader_id === m.id && <Pill tone="yellow">líder</Pill>}
-                    <Pill tone={m.status === 'ativo' ? 'green' : 'neutral'}>{m.status}</Pill>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionBlock>
-        <SectionBlock
-          title={`Projetos e tarefas (${projects.length + tasks.length})`}
-          action={<Link href="/projetos" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">Abrir Projetos</Link>}
-        >
-          {projects.length === 0 && tasks.length === 0 ? (
-            <CompactEmpty title="Nada cadastrado ainda." />
-          ) : (
-            <ul className="space-y-2 text-sm">
-              {projects.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center gap-1.5">
-                  <Pill tone="yellow">Projeto</Pill>
-                  <Link href={`/projetos/${p.id}`}
-                    className="min-w-0 break-words font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
-                    {p.name}
-                  </Link>
-                </li>
-              ))}
-              {tasks.slice(0, 8).map((t) => (
-                <li key={t.id} className="flex flex-wrap items-center gap-1.5">
-                  <SubsystemDot subsystemId={t.subsystem_id} />
-                  <Pill>{TASK_STATUS_LABELS[t.status]}</Pill>
-                  <Link href={`/projetos?tarefa=${t.id}`}
-                    className="min-w-0 break-words hover:text-yellow-800 hover:underline dark:hover:text-calango">
-                    {t.title}
-                  </Link>
-                  {t.is_milestone && <Pill tone="yellow">Marco</Pill>}
-                  {isTaskOverdue(t) && <Pill tone="red">Em atraso</Pill>}
-                </li>
-              ))}
-              {tasks.length > 8 && (
-                <li className="text-xs text-neutral-600 dark:text-neutral-400">
-                  +{tasks.length - 8} {tasks.length - 8 === 1 ? 'tarefa' : 'tarefas'}, lista completa em{' '}
-                  <Link href="/projetos" className="font-bold text-yellow-800 hover:underline dark:text-calango">Projetos</Link>.
-                </li>
-              )}
-            </ul>
-          )}
-        </SectionBlock>
-        <SectionBlock
-          title="Estoque ligado"
-          action={<Link href="/oficina-e-estoque?aba=estoque" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">Abrir estoque</Link>}
-        >
-          {items.length === 0 ? (
-            <CompactEmpty title="Nenhum item ligado" />
-          ) : (
-            <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {items.map((i) => (
-                <li key={i.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
-                  <span className="min-w-0 break-words font-medium">{i.name}</span>
-                  <span className="flex flex-wrap items-center gap-1.5 text-neutral-600 dark:text-neutral-400">
-                    {i.quantity} {i.unit} · {i.location}
-                    {i.is_active && i.quantity <= i.min_quantity && <Pill tone="yellow">no mínimo</Pill>}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionBlock>
-        <SectionBlock
-          title="Documentos"
-          action={<Link href="/engenharia?aba=documentacao" className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">Abrir documentação</Link>}
-        >
-          {docs.length === 0 ? (
-            <CompactEmpty title="Nenhum documento ligado" />
-          ) : (
-            <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {docs.map((d) => (
-                <li key={d.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
-                  <span className="min-w-0 break-words font-medium">{d.title}</span>
-                  <Pill tone="yellow">{d.version}</Pill>
-                  <span className="text-neutral-600 dark:text-neutral-400">{d.status}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionBlock>
-      </div>
+      <SubsistemaPaginaComum subsystem={s} />
     </div>
   );
 }
@@ -647,7 +554,17 @@ export function EngenhariaModule() {
           newLabel="Novo documento"
           emptyTitle={statusFilter ? `Nenhum documento em “${statusFilter}”` : 'Nenhum documento registrado'}
                     columns={[
-            { key: 'title', label: 'Documento', render: (r) => <span className="font-semibold">{String(r.title)}</span> },
+            {
+              key: 'title', label: 'Documento',
+              render: (r) => (typeof r.external_url === 'string' && r.external_url
+                ? (
+                  <a href={r.external_url} target="_blank" rel="noreferrer"
+                    className="font-semibold text-yellow-800 hover:underline dark:text-calango">
+                    {String(r.title)}
+                  </a>
+                )
+                : <span className="font-semibold">{String(r.title)}</span>),
+            },
             { key: 'doc_type', label: 'Tipo' },
             {
               key: 'subsystem_id', label: 'Subsistema',
@@ -662,12 +579,13 @@ export function EngenhariaModule() {
           extraActions={(r) => <ViewInMapLink type="documento" id={r.id} compact />}
           fields={[
             { key: 'title', label: 'Título', required: true },
-            { key: 'doc_type', label: 'Tipo', type: 'select', required: true, options: ['Relatório', 'Desenho técnico', 'Memorial de cálculo', 'Procedimento', 'Ata', 'Outro'].map((v) => ({ value: v, label: v })) },
+            { key: 'doc_type', label: 'Tipo', type: 'select', required: true, options: ['Relatório', 'Desenho técnico', 'Memorial de cálculo', 'Procedimento', 'Ata', 'Manual', 'Regulamento', 'Outro'].map((v) => ({ value: v, label: v })) },
             { key: 'subsystem_id', label: 'Subsistema', type: 'select', options: data.subsystems.map((s) => ({ value: s.id, label: s.name })) },
             { key: 'prototype_id', label: 'Protótipo', type: 'select', options: data.prototypes.map((p) => ({ value: p.id, label: p.name })) },
             { key: 'project_id', label: 'Projeto', type: 'select', options: data.projects.map((p) => ({ value: p.id, label: p.name })) },
             { key: 'version', label: 'Versão', required: true },
             { key: 'status', label: 'Status', type: 'select', required: true, options: ['Rascunho', 'Em revisão', 'Aprovado', 'Obsoleto'].map((v) => ({ value: v, label: v })) },
+            { key: 'external_url', label: 'Link externo' },
             { key: 'notes', label: 'Observações', type: 'textarea' },
           ]}
           defaults={{ version: 'v0.1', status: 'Rascunho' }}
@@ -769,7 +687,8 @@ export function TestesModule() {
               { key: 'prototype_id', label: 'Protótipo', type: 'select', options: data.prototypes.map((p) => ({ value: p.id, label: p.name })) },
               { key: 'result', label: 'Resultado', type: 'select', required: true, options: ['pendente', 'aprovado', 'reprovado', 'parcial'].map((v) => ({ value: v, label: v })) },
               { key: 'scheduled_at', label: 'Data', type: 'date' },
-              { key: 'notes', label: 'Observações', type: 'textarea' },
+              { key: 'external_url', label: 'Link externo' },
+            { key: 'notes', label: 'Observações', type: 'textarea' },
             ]}
             defaults={{ result: 'pendente' }}
           />

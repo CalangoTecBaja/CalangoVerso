@@ -577,7 +577,18 @@ export interface Candidate {
 export interface KnowledgeArticle {
   id: string; title: string; body: string; category: string;
   subsystem_id?: string; author_id?: string; is_published: boolean;
+  /** Link externo do acervo (migration 0042): índice da biblioteca. */
+  external_url?: string | null;
   created_at: string; updated_at: string;
+}
+
+/** Fornecedor recomendado (public.suppliers, subsystem_id na 0042). */
+export interface Supplier {
+  id: string; name: string; segment?: string | null;
+  contact_name?: string | null; email?: string | null;
+  phone?: string | null; notes?: string | null;
+  subsystem_id?: string | null; website_url?: string | null;
+  is_active: boolean; created_at: string; updated_at?: string;
 }
 
 export interface EngDocument {
@@ -586,6 +597,8 @@ export interface EngDocument {
   /** Projeto ligado (migration 0009): alimenta a página do projeto. */
   project_id?: string | null;
   version: string; status: string; notes?: string; created_at: string;
+  /** Link externo oficial ou de acervo (migration 0042). */
+  external_url?: string | null;
 }
 
 export interface ValidationRecord {
@@ -928,6 +941,7 @@ export interface HubData {
   candidates: Candidate[];
   knowledge_articles: KnowledgeArticle[];
   documents: EngDocument[];
+  suppliers: Supplier[];
   validation_records: ValidationRecord[];
   nonconformities: Nonconformity[];
   notifications: Notification[];

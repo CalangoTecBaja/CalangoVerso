@@ -99,6 +99,7 @@ const TABLE_OF: Partial<Record<Collection, string>> = {
   candidates: 'candidates',
   knowledge_articles: 'knowledge_articles',
   documents: 'documents',
+  suppliers: 'suppliers',
   validation_records: 'validation_records',
   nonconformities: 'nonconformities',
   notifications: 'notifications',
@@ -161,7 +162,7 @@ const EMPTY: HubData = {
   tools: [], purchase_requests: [], financial_transactions: [], sponsors: [],
   competitions: [], competition_entries: [],
   competition_results: [], competition_awards: [], driver_records: [], recruitment_processes: [], candidates: [],
-  knowledge_articles: [], documents: [], validation_records: [],
+  knowledge_articles: [], documents: [], suppliers: [], validation_records: [],
   nonconformities: [], notifications: [], ideas: [], idea_votes: [], reminders: [],
   entity_relationships: [], task_dependencies: [], graph_views: [],
   graph_node_positions: [], impact_simulations: [],
@@ -190,7 +191,8 @@ const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // antigo descartado para ninguém ficar com cargos acumulados no seed.
 // v11: participações, resultados e premiações [DEMO] (CP1/CP2,
 // 2026-12-25); demo antigo descartado para o seed novo entrar.
-const DEMO_KEY = 'calangoverso-demo-v11';
+// v12: fornecedores por subsistema no modelo comum (PT1, 2026-12-25).
+const DEMO_KEY = 'calangoverso-demo-v12';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -225,6 +227,8 @@ export const ROLE_CHANGE_REQUESTS_MISSING_NOTICE =
 export const MISSING_0039_MESSAGE =
   'Participações e foto de capa indisponíveis neste ambiente: falta aplicar a migration 0039 (participação competição e protótipo) no Supabase. Nada foi gravado.';
 
+export const MISSING_0042_MESSAGE =
+  'Página de subsistema indisponível neste ambiente: falta aplicar a migration 0042 (acervo de subsistema e fornecedores) no Supabase. Nada foi gravado.';
 export const MISSING_0040_MESSAGE =
   'Resultados por prova e premiações indisponíveis neste ambiente: falta aplicar a migration 0040 no Supabase. Nada foi gravado.';
 
@@ -251,6 +255,13 @@ function missingCompetitionMigrationMessage(
   if (collection === 'prototypes' && missingColumn
     && patch && 'cover_photo_path' in patch) {
     return MISSING_0039_MESSAGE;
+  }
+  if (missingColumn && patch
+    && ((collection === 'documents' && 'external_url' in patch)
+      || (collection === 'knowledge_articles' && 'external_url' in patch)
+      || (collection === 'suppliers'
+        && ('subsystem_id' in patch || 'website_url' in patch)))) {
+    return MISSING_0042_MESSAGE;
   }
   return null;
 }

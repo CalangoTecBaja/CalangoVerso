@@ -269,6 +269,9 @@ export function buildDemoData(): HubData {
       { id: 'kb-1', title: 'Como registrar retirada de estoque [DEMO]', body: '1. Abra Estoque.\n2. Encontre o item pela busca ou localização física.\n3. Clique em Movimentar, escolha Retirada e informe a quantidade.\nO sistema impede saldo negativo e registra responsável, data e hora.', category: 'Procedimentos', author_id: 'm-admin', is_published: true, created_at: iso(-14), updated_at: iso(-14) },
       { id: 'kb-2', title: 'Checklist de segurança da oficina [DEMO]', body: 'EPI obrigatório, área de soldagem isolada, extintor acessível e bancadas livres ao fim do turno.', category: 'Segurança', author_id: 'm-capitania', is_published: true, created_at: iso(-11), updated_at: iso(-11) },
     ],
+    suppliers: [
+      { id: 'sup-demo-1', name: 'Fornecedor de rolamentos [DEMO]', segment: 'Rolamentos [DEMO]', subsystem_id: 'sub-powertrain', is_active: true, created_at: iso(-15) },
+    ],
     documents: [
       { id: 'doc-1', title: 'Relatório de projeto do chassi [DEMO]', doc_type: 'Relatório', subsystem_id: 'sub-estrutura', prototype_id: 'proto-4x4', project_id: 'proj-chassi', version: 'v0.3', status: 'Em revisão', created_at: iso(-8) },
       { id: 'doc-2', title: 'Desenho do suporte de pinça [DEMO]', doc_type: 'Desenho técnico', subsystem_id: 'sub-freios', prototype_id: 'proto-4x4', project_id: 'proj-freio', version: 'v1.0', status: 'Aprovado', created_at: iso(-16) },
