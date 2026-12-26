@@ -95,6 +95,9 @@ jobs:
       - name: Legado PT2 e CP3
         run: npm run test:legado
 
+      - name: Catálogo das sete provas
+        run: npm run test:provas
+
       - name: Aniversários e privacidade do ano
         run: npm run test:aniversarios
 
