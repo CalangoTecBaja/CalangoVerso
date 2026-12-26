@@ -259,3 +259,5 @@ jobs:
         run: npm run test:pg-orcamento-calangogpt
       - name: "Testes — Postgres: planos de patrocínio (0051)"
         run: npm run test:pg-planos-patrocinio
+      - name: "Testes — Postgres: temporadas (0052)"
+        run: npm run test:pg-temporadas
