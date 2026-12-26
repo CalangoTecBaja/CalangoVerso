@@ -4,11 +4,13 @@ import {
   currentSeasonResolution, type CurrentSeasonResolution,
 } from './seasons';
 import { dashboardStorageKey } from './preferences';
-import { dependencyState, isTaskOverdue, subsystemProgress } from './schedule';
+import {
+  isTaskBlocked, isTaskOverdue, subsystemProgress, taskBlockReason,
+} from './schedule';
 import type {
   HubData, Member, Permission, Prototype, RoleSlug, Season, Task,
 } from './types';
-import { memberRoleSummary, singleRoleOf } from './hierarquia';
+import { singleRoleOf } from './hierarquia';
 import { TASK_STATUS_LABELS } from './types';
 
 // ---------------------------------------------------------------------------
@@ -98,23 +100,10 @@ function isOpen(task: Task): boolean {
   return task.status !== 'concluido';
 }
 
-/** Bloqueada = dependência pendente (derivado) OU status manual
- *  'bloqueado'. O motivo acompanha o registro para não fingir que os dois
- *  são a mesma coisa. */
-export function taskBlockReason(task: Task, allTasks: Task[]): string | null {
-  const dep = dependencyState(task, allTasks);
-  if (dep.blocked) {
-    const waiting = dep.pending.map((t) => t.title);
-    if (dep.missingIds.length) waiting.push('dependência removida');
-    return `aguardando: ${waiting.join('; ')}`;
-  }
-  if (task.status === 'bloqueado') return 'status Bloqueado registrado na tarefa';
-  return null;
-}
-
-export function isTaskBlocked(task: Task, allTasks: Task[]): boolean {
-  return isOpen(task) && taskBlockReason(task, allTasks) !== null;
-}
+// Bloqueada e atrasada têm definição única em lib/schedule.ts (C1),
+// reusada aqui, no mascote e em Minhas atividades. Reexportadas para
+// quem já importava daqui não quebrar; a conta mora num lugar só.
+export { isTaskBlocked, taskBlockReason };
 
 // ---------------------------------------------------------------------------
 // Presets por cargo (§14). O preset só define ORDEM inicial dos widgets; a
@@ -560,10 +549,26 @@ export function isActiveViewModified(
 // Bloco A — saudação, contexto e pendências pessoais.
 // ---------------------------------------------------------------------------
 
+export interface GreetingPending {
+  id: string;
+  /** O que a contagem conta, sem prometer além da fonte. */
+  label: string;
+  count: number;
+  href: string;
+  tone: 'red' | 'yellow' | 'neutral';
+}
+
+export interface GreetingShortcut {
+  label: string;
+  href: string;
+  /** Número de estado: sem número maior que zero, o atalho não existe. */
+  count: number;
+  countLabel: string;
+}
+
 export interface GreetingContext {
   greeting: string;
   firstName: string;
-  roleLabels: string[];
   /** Atual derivada do período (legado declarado na resolução). */
   season: Season | null;
   seasonResolution: CurrentSeasonResolution;
@@ -572,9 +577,73 @@ export interface GreetingContext {
   prototype: Prototype | null;
   /** O protótipo exibido é o selecionado, não necessariamente o atual. */
   prototypeSelected: boolean;
-  /** Pendências pessoais derivadas (só contagens > 0 viram chip). */
-  pending: { label: string; count: number; href: string; tone: 'red' | 'yellow' | 'neutral' }[];
-  shortcuts: { label: string; href: string }[];
+  /**
+   * Filas reais da pessoa e do cargo (C1): tarefas próprias em atraso
+   * ou bloqueadas, cadastros aguardando aprovação, compras aguardando
+   * aprovação ou decisão, ficha própria incompleta, lembretes vencidos
+   * e notificações não lidas. Só contagem maior que zero vira chip;
+   * zerado, nada aparece. Cargo e selo não entram: já estão no perfil.
+   */
+  pending: GreetingPending[];
+  /**
+   * Só destino que sidebar e abas não alcançam num clique (subsistema
+   * específico da pessoa, Compras) e sempre com número de estado.
+   * Sem número, nenhum atalho.
+   */
+  shortcuts: GreetingShortcut[];
+}
+
+export interface OwnProfilePending {
+  /** Itens pendentes conhecidos, sem presumir peso no percentual. */
+  count: number;
+  /** Percentual da completude, quando a linha existe. */
+  percent: number | null;
+  /** Pendências institucionais nomeáveis (curso, cargo e afins). */
+  missingInstitutional: string[];
+}
+
+/**
+ * Ficha própria incompleta, fonte única do chip do Início e da dica do
+ * mascote. Documentos, saúde, telefone e emergência são sensíveis e
+ * nunca são lidos aqui: só o percentual, as categorias genéricas da
+ * completude (member_completeness) e os campos institucionais do
+ * próprio membro. Sem linha de completude e sem pendência
+ * institucional conhecida, devolve null: nada é afirmado sobre
+ * categoria sensível sem a conta.
+ */
+export function ownProfilePending(
+  data: HubData, user: Member,
+): OwnProfilePending | null {
+  if (user.status !== 'ativo') return null;
+  const me = data.members.find((m) => m.id === user.id) ?? user;
+  const institutional = [
+    { done: Boolean(me.course?.trim()), label: 'curso' },
+    { done: me.roles.length > 0, label: 'cargo' },
+    { done: me.subsystem_ids.length > 0, label: 'subsistema' },
+    {
+      done: Boolean(me.entry_date || me.entry_season_id || me.entry_year),
+      label: 'ingresso na equipe',
+    },
+  ];
+  const missingInstitutional = institutional
+    .filter((item) => !item.done)
+    .map((item) => item.label);
+  const row = data.member_completeness
+    .find((c) => c.member_id === user.id);
+  const percent = row
+    ? Math.max(0, Math.min(100, Math.round(row.percent)))
+    : null;
+  if (percent !== null && percent >= 100 && !missingInstitutional.length) {
+    return null;
+  }
+  if (percent === null && !missingInstitutional.length) return null;
+  const missingCategories = row?.missing_categories?.length ?? 0;
+  const count = Math.max(
+    missingInstitutional.length, missingCategories,
+    percent !== null && percent < 100 ? 1 : 0,
+  );
+  if (count <= 0) return null;
+  return { count, percent, missingInstitutional };
 }
 
 const INACTIVE_PROTOTYPE = /aposent|conclu|arquiv|encerr/i;
@@ -632,62 +701,154 @@ export function greetingContext(input: DashboardInput): GreetingContext {
     prototype && input.selectedPrototypeId === prototype.id);
 
   const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
-  const pending: GreetingContext['pending'] = [];
+  const pending: GreetingPending[] = [];
   if (has('projects.view')) {
     const overdue = mine.filter((t) => isTaskOverdue(t, now)).length;
     const blocked = mine.filter((t) => isTaskBlocked(t, data.tasks)).length;
-    if (overdue) pending.push({ label: overdue === 1 ? 'tarefa sua em atraso' : 'tarefas suas em atraso', count: overdue, href: '/inicio?aba=minhas-atividades', tone: 'red' });
-    if (blocked) pending.push({ label: blocked === 1 ? 'tarefa sua bloqueada' : 'tarefas suas bloqueadas', count: blocked, href: '/inicio?aba=minhas-atividades', tone: 'yellow' });
+    if (overdue) {
+      pending.push({
+        id: 'tarefas-atrasadas',
+        label: overdue === 1 ? 'tarefa sua em atraso' : 'tarefas suas em atraso',
+        count: overdue, href: '/inicio?aba=minhas-atividades', tone: 'red',
+      });
+    }
+    if (blocked) {
+      pending.push({
+        id: 'tarefas-bloqueadas',
+        label: blocked === 1 ? 'tarefa sua bloqueada' : 'tarefas suas bloqueadas',
+        count: blocked, href: '/inicio?aba=minhas-atividades', tone: 'yellow',
+      });
+    }
+  }
+  // Fila de cadastros sem perfil: só quem aprova (members.approve) vê a
+  // contagem, que vem do chamador (pendingRegistrationsCount). Selo
+  // técnico sozinho não vê a fila pelo selo.
+  const registrations = input.pendingRegistrationsCount ?? 0;
+  if (has('members.approve' as Permission) && registrations > 0) {
+    pending.push({
+      id: 'cadastros-aprovacao',
+      label: registrations === 1
+        ? 'cadastro aguardando aprovação' : 'cadastros aguardando aprovação',
+      count: registrations,
+      href: '/administracao?aba=administracao', tone: 'yellow',
+    });
+  }
+  // Compras aguardando decisão (solicitada ou em cotação), no mesmo
+  // recorte do radar: quem aprova vê a fila de aprovação, quem só vê
+  // compras vê a fila de decisão, quem só solicita vê as próprias.
+  const openPurchases = data.purchase_requests
+    .filter((purchase) => purchase.status === 'solicitada'
+      || purchase.status === 'em_cotacao');
+  if (has('purchases.approve') && openPurchases.length) {
+    pending.push({
+      id: 'compras-aprovacao',
+      label: openPurchases.length === 1
+        ? 'compra aguardando aprovação' : 'compras aguardando aprovação',
+      count: openPurchases.length,
+      href: '/financeiro?aba=compras', tone: 'yellow',
+    });
+  } else if (has('purchases.view') && openPurchases.length) {
+    pending.push({
+      id: 'compras-decisao',
+      label: openPurchases.length === 1
+        ? 'compra aguardando decisão' : 'compras aguardando decisão',
+      count: openPurchases.length,
+      href: '/financeiro?aba=compras', tone: 'yellow',
+    });
+  } else if (has('purchases.request')) {
+    const ownOpen = openPurchases.filter((purchase) => purchase.requested_by === user.id);
+    if (ownOpen.length) {
+      pending.push({
+        id: 'minhas-compras-decisao',
+        label: ownOpen.length === 1
+          ? 'solicitação sua de compra aguardando decisão'
+          : 'solicitações suas de compra aguardando decisão',
+        count: ownOpen.length,
+        href: '/financeiro?aba=compras', tone: 'neutral',
+      });
+    }
+  }
+  // Ficha própria incompleta: mesma fonte da dica do mascote
+  // (ownProfilePending). Sem dado de completude e sem pendência
+  // institucional conhecida, nenhum chip afirma pendência.
+  if (has('members.view_directory')) {
+    const profile = ownProfilePending(data, user);
+    if (profile) {
+      pending.push({
+        id: 'minha-ficha',
+        label: profile.count === 1
+          ? 'item pendente na sua ficha' : 'itens pendentes na sua ficha',
+        count: profile.count,
+        href: `/equipe/membros/${user.id}`, tone: 'yellow',
+      });
+    }
   }
   const lateReminders = data.reminders.filter(
     (r) => !r.is_done && r.assignee_id === user.id && time(r.due_at) < now,
   ).length;
   if (lateReminders) {
-    pending.push({ label: lateReminders === 1 ? 'lembrete seu vencido' : 'lembretes seus vencidos', count: lateReminders, href: '/inicio?aba=lembretes', tone: 'red' });
+    pending.push({
+      id: 'lembretes-vencidos',
+      label: lateReminders === 1 ? 'lembrete seu vencido' : 'lembretes seus vencidos',
+      count: lateReminders, href: '/inicio?aba=lembretes', tone: 'red',
+    });
   }
   const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
   if (unread.length) {
     pending.push({
-      label: unread.length === 1 ? 'notificação não lida' : 'notificações não lidas', count: unread.length,
-      href: safeInternalHref(unread[0].href) ?? '/inicio?aba=comunicados', tone: 'neutral',
+      id: 'notificacoes',
+      label: unread.length === 1 ? 'notificação não lida' : 'notificações não lidas',
+      count: unread.length,
+      href: safeInternalHref(unread[0].href) ?? '/inicio?aba=comunicados',
+      tone: 'neutral',
     });
   }
 
-  const shortcuts: GreetingContext['shortcuts'] = [];
-  const add = (label: string, href: string, allowed: boolean) => {
-    if (allowed && shortcuts.length < 5 && !shortcuts.some((s) => s.href === href)) {
-      shortcuts.push({ label, href });
+  // Atalhos (C1): só destino que sidebar e abas não alcançam num clique
+  // e sempre com número de estado. Destino de aba vizinha (Minhas
+  // atividades, Calendário, Kanban e afins) não é atalho, é repetição.
+  const shortcuts: GreetingShortcut[] = [];
+  const mySubsystemId = user.primary_subsystem_id ?? user.subsystem_ids[0];
+  const mySubsystem = mySubsystemId
+    ? data.subsystems.find((s) => s.id === mySubsystemId && s.is_active)
+    : undefined;
+  if (mySubsystem && has('subsystems.view') && has('projects.view')) {
+    const attention = data.tasks.filter((t) => t.subsystem_id === mySubsystem.id
+      && isOpen(t)
+      && (isTaskOverdue(t, now) || isTaskBlocked(t, data.tasks))).length;
+    if (attention > 0) {
+      shortcuts.push({
+        label: mySubsystem.name,
+        href: `/subsistemas/${mySubsystem.id}`,
+        count: attention,
+        countLabel: attention === 1
+          ? 'tarefa em atraso ou bloqueada' : 'tarefas em atraso ou bloqueadas',
+      });
     }
-  };
-  // Atalhos relevantes por cargo/permissão — nunca para tela restrita.
-  const userRole = singleRoleOf(user.roles);
-  if (userRole === 'capitania' || userRole === 'vice-capitania') {
-    add('Administração', '/administracao?aba=administracao', has('admin.access'));
-    add('Financeiro', '/financeiro?aba=financeiro', has('finance.view'));
-    add('Competições', '/competicoes', has('competitions.view'));
   }
-  if (userRole === 'gerente') {
-    add('Compras', '/financeiro?aba=compras', has('purchases.view') || has('purchases.approve'));
-    add('Financeiro', '/financeiro?aba=financeiro', has('finance.view'));
+  // Compras aprovadas aguardando compra: estado distinto da fila de
+  // decisão acima, para o atalho não repetir o chip. Mesmo recorte de
+  // permissão da fila: aprova ou vê, todas; só solicita, as próprias.
+  const approvedPurchases = data.purchase_requests
+    .filter((purchase) => purchase.status === 'aprovada');
+  const approvedCount = has('purchases.approve') || has('purchases.view')
+    ? approvedPurchases.length
+    : has('purchases.request')
+      ? approvedPurchases.filter((purchase) => purchase.requested_by === user.id).length
+      : 0;
+  if (approvedCount > 0) {
+    shortcuts.push({
+      label: 'Compras',
+      href: '/financeiro?aba=compras',
+      count: approvedCount,
+      countLabel: approvedCount === 1
+        ? 'aprovada aguardando compra' : 'aprovadas aguardando compra',
+    });
   }
-  if (userRole === 'lider_subsistema') {
-    add('Meu subsistema', user.primary_subsystem_id
-      ? `/subsistemas/${user.primary_subsystem_id}` : '/subsistemas', has('subsystems.view'));
-    add('Compras', '/financeiro?aba=compras', has('purchases.view') || has('purchases.request'));
-  }
-  add('Minhas atividades', '/inicio?aba=minhas-atividades', has('dashboard.view'));
-  add('Kanban', '/projetos', has('projects.view'));
-  add('Calendário', '/inicio?aba=calendario', has('calendar.view'));
-  add('Estoque', '/oficina-e-estoque?aba=estoque', has('inventory.view'));
-  add('Comunicados', '/inicio?aba=comunicados', has('announcements.view'));
-  add('RIC', '/ideias', has('dashboard.view'));
 
   return {
     greeting,
     firstName: display.split(' ')[0],
-    roleLabels: memberRoleSummary(user)
-      ? memberRoleSummary(user).split(' · ')
-      : [],
     season,
     seasonResolution,
     selectedSeason,
@@ -748,12 +909,12 @@ export function indicators(input: DashboardInput): IndicatorGroups {
       {
         id: 'atrasadas', label: 'Atrasadas', value: overdue.length,
         href: '/inicio?aba=minhas-atividades',
-        tone: overdue.length ? 'red' : 'green',
+        tone: overdue.length ? 'red' : 'neutral',
       },
       {
         id: 'bloqueadas', label: 'Bloqueadas', value: blocked.length,
         hint: 'por dependência ou status', href: '/inicio?aba=minhas-atividades',
-        tone: blocked.length ? 'yellow' : 'green',
+        tone: blocked.length ? 'yellow' : 'neutral',
       },
       {
         id: 'prazos', label: 'Próximos prazos', value: upcoming.length,
@@ -777,12 +938,12 @@ export function indicators(input: DashboardInput): IndicatorGroups {
       {
         id: 'equipe-atrasadas', label: 'Atrasadas da equipe', value: teamOverdue,
         href: '/projetos',
-        tone: teamOverdue ? 'red' : 'green',
+        tone: teamOverdue ? 'red' : 'neutral',
       },
       {
         id: 'equipe-bloqueadas', label: 'Bloqueadas da equipe', value: teamBlocked,
         href: '/projetos',
-        tone: teamBlocked ? 'yellow' : 'green',
+        tone: teamBlocked ? 'yellow' : 'neutral',
       },
     );
   }

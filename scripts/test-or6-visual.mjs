@@ -36,7 +36,7 @@ check('amarelo cheio não é seleção nem filtro ativo', () => {
 
 check('Edo SZ só em título e identidade, nunca em subtítulo pequeno', () => {
   for (const [file, source] of allTsx) {
-    assert.ok(!/font-title text-(base|lg)\b/.test(source), file);
+    assert.ok(!/font-title text-(xs|sm|base)\b/.test(source), file);
   }
 });
 
@@ -58,7 +58,8 @@ check('Oficina e Ferramentas fundidas, sem bancada inventada', () => {
   assert.ok(nav.includes("permission: ['workshop.view', 'tools.view']"));
   const recursos = read('components/modules/recursos.tsx');
   assert.ok(recursos.includes('OficinaFerramentasModule'));
-  assert.ok(recursos.includes('Sem rotina de bancadas ou reservas'));
+  // C2: a regra mora na fonte única (lib/nav.ts), não no módulo.
+  assert.ok(nav.includes('Sem rotina de bancadas ou reservas'));
   assert.ok(recursos.includes("can(currentUser, 'tools.manage')"));
   assert.ok(recursos.includes("can(currentUser, 'workshop.manage')"));
   const engenharia = read('components/modules/engenharia.tsx');
@@ -140,6 +141,36 @@ check('contraste: sem neutral-500 em texto da interface', () => {
   for (const [file, source] of allTsx) {
     assert.ok(!source.includes('text-neutral-500'), file);
   }
+});
+
+check('C2: amarelo só executa, seleção em inversão neutra (chipCls)', () => {
+  const scope = [
+    'components/modules/engenharia.tsx',
+    'components/modules/modelo-cad.tsx',
+    'components/modules/colaboracao.tsx',
+    'components/modules/recursos.tsx',
+    'components/modules/projetos.tsx',
+    'components/modules/sistema.tsx',
+    'components/modules/equipe.tsx',
+    'components/modules/patrocinios.tsx',
+    'components/modules/mapa-dependencias.tsx',
+  ];
+  for (const file of scope) {
+    assert.ok(!read(file).includes('? btnPrimary'), file);
+  }
+  assert.ok(read('components/modules/engenharia.tsx')
+    .includes("chipCls(viewMode === 'cartoes')"));
+  assert.ok(read('components/modules/modelo-cad.tsx')
+    .includes('chipCls(view === option)'));
+  assert.ok(read('components/modules/colaboracao.tsx')
+    .includes('chipCls(true)'));
+});
+
+check('C2: escala tipográfica fechada, h1 um degrau só', () => {
+  const ui = read('components/ui.tsx');
+  assert.ok(ui.includes('TYPE_SCALE'));
+  assert.ok(ui.includes('clamp(1.5rem,5vw,1.875rem)'));
+  assert.ok(!ui.includes('clamp(1.75rem,7vw,2.25rem)'));
 });
 
 console.log(`\n${passed} verificações da OR6 passaram.`);

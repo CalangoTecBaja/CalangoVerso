@@ -9,10 +9,10 @@ import { subsystemEditPatch, toolStatusPatch } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
-import { AskCaliButton } from '../cali/cali-shared';
-import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader } from '../ui';
+import { tabHeader } from '@/lib/nav';
+import { btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal, PageHeader } from '../ui';
 import {
-  CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
+  CompactEmpty, CrudNewButton, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
@@ -107,11 +107,15 @@ export function PrototiposModule() {
 
   return (
     <div>
+      {/* Slogan de Protótipos: exceção declarada na linha de descrição. */}
       <PageHeader
-        title="Protótipos" status="completo"
+        {...tabHeader('prototipos', 'prototipos')}
         description="Construir um Baja é nosso evento canônico"
         actions={(
           <>
+            {canManage && (
+              <CrudNewButton collection="prototypes" newLabel="Novo protótipo" />
+            )}
             <SponsorshipExport />
             {canManageCompetition && (
               <button
@@ -168,12 +172,12 @@ export function PrototiposModule() {
           : 'Temporada mais recente primeiro, sem temporada por último'}
         action={(
           <span className="flex flex-wrap gap-2">
-            <button type="button" className={viewMode === 'cartoes' ? btnPrimary : btnGhost}
+            <button type="button" className={chipCls(viewMode === 'cartoes')}
               aria-pressed={viewMode === 'cartoes'}
               onClick={() => setViewMode('cartoes')}>
               Cartões
             </button>
-            <button type="button" className={viewMode === 'tabela' ? btnPrimary : btnGhost}
+            <button type="button" className={chipCls(viewMode === 'tabela')}
               aria-pressed={viewMode === 'tabela'}
               onClick={() => setViewMode('tabela')}>
               Tabela
@@ -224,7 +228,7 @@ export function PrototiposModule() {
           rows={rows as unknown as Rec[]}
           searchKeys={['name', 'status']}
           canManage={canManage}
-          newLabel="Novo protótipo"
+          newLabel="Novo protótipo" newInHeader
           viewMode={viewMode}
           hideSearch
           emptyTitle={hasFilters ? 'Nenhum protótipo neste recorte' : 'Nenhum protótipo cadastrado'}
@@ -249,7 +253,7 @@ export function PrototiposModule() {
                 )}
                 <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h3 className="min-w-0 font-title text-2xl leading-tight">
+                    <h3 className="min-w-0 font-title text-lg leading-tight">
                       {proto.name}
                     </h3>
                     <Pill tone={prototypeTone(proto.status)}>{proto.status}</Pill>
@@ -395,7 +399,7 @@ export function SubsistemasModule() {
 
   return (
     <div>
-      <PageHeader title="Subsistemas" status="completo" />
+      <PageHeader {...tabHeader('subsistemas', 'subsistemas')} />
       <IndicatorStrip
         label="Subsistemas e carga de trabalho"
         items={[
@@ -469,7 +473,7 @@ export function SubsistemasModule() {
               <article key={s.id} className={`${cardCls} flex min-w-0 flex-col p-4`}
                 style={{ borderTop: `4px solid ${subsystemColor(s)}` }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h2 className="flex min-w-0 items-center gap-2 font-title text-2xl leading-tight ">
+                  <h2 className="flex min-w-0 items-center gap-2 font-title text-xl leading-tight ">
                     <SubsystemDot subsystemId={s.id} size={12} /> {s.name}
                   </h2>
                   {!s.is_active && <Pill>Inativo</Pill>}
@@ -563,7 +567,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
   if (!s) {
     return (
       <div>
-        <PageHeader title="Subsistema" status="completo" />
+        <PageHeader title="Subsistema" />
         <CompactEmpty
           title="Subsistema não encontrado."
           action={<Link href="/subsistemas" className={btnPrimary}>Voltar aos subsistemas</Link>}
@@ -583,7 +587,9 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
 
   return (
     <div>
-      <PageHeader title={s.name} status="completo" description={s.description ?? undefined}
+      {/* Detalhe de registro: título é o nome do registro (exceção
+          declarada do título igual à aba). */}
+      <PageHeader title={s.name}
         actions={(
           <>
             <SubsystemChip subsystemId={s.id} />
@@ -594,12 +600,6 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
       <IndicatorStrip
         label={`Indicadores de ${s.name}`}
         items={[
-          {
-            label: 'Membros ativos',
-            value: members.filter((m) => m.status === 'ativo').length,
-            hint: `Líder: ${names.member(s.leader_id)}`,
-          },
-          { label: 'Projetos', value: projects.length, href: '/projetos' },
           {
             label: 'Tarefas abertas', value: openTasks.length,
             hint: `${tasks.length - openTasks.length} de ${tasks.length} concluídas`,
@@ -642,11 +642,10 @@ export function EngenhariaModule() {
 
   return (
     <div>
-      <PageHeader
-        title="Documentação" status="parcial"
-        actions={<AskCaliButton contextKind="geral" contextLabel="Documentação"
-          question="Quais documentos estão em revisão?" specialty="engenharia" />}
-      />
+      <PageHeader {...tabHeader('engenharia', 'documentacao')}
+        actions={can(currentUser, 'engineering.manage') && (
+          <CrudNewButton collection="documents" newLabel="Novo documento" />
+        )} />
       <IndicatorStrip
         label="Documentos por status"
         items={[
@@ -691,7 +690,7 @@ export function EngenhariaModule() {
           rows={rows as unknown as Rec[]}
           searchKeys={['title', 'doc_type', 'status']}
           canManage={can(currentUser, 'engineering.manage')}
-          newLabel="Novo documento"
+          newLabel="Novo documento" newInHeader
           emptyTitle={statusFilter ? `Nenhum documento em “${statusFilter}”` : 'Nenhum documento registrado'}
                     columns={[
             {
@@ -754,9 +753,13 @@ export function TestesModule() {
 
   return (
     <div>
-      <PageHeader
-        title="Testes" status="parcial"
-      />
+      <PageHeader {...tabHeader('engenharia', 'testes')}
+        actions={canManage && (
+          <>
+            <CrudNewButton collection="validation_records" newLabel="Nova validação" />
+            <CrudNewButton collection="nonconformities" newLabel="Nova não conformidade" />
+          </>
+        )} />
       <IndicatorStrip
         label="Validações e não conformidades"
         items={[
@@ -807,7 +810,7 @@ export function TestesModule() {
             rows={validationRows as unknown as Rec[]}
             searchKeys={['title', 'result']}
             canManage={canManage}
-            newLabel="Nova validação"
+            newLabel="Nova validação" newInHeader
             emptyTitle={resultFilter ? `Nenhuma validação “${resultFilter}”` : 'Nenhuma validação registrada'}
                         columns={[
               { key: 'title', label: 'Validação', render: (r) => <span className="font-semibold">{String(r.title)}</span> },
@@ -847,7 +850,7 @@ export function TestesModule() {
             rows={ncRows as unknown as Rec[]}
             searchKeys={['title', 'status', 'severity']}
             canManage={canManage}
-            newLabel="Nova não conformidade"
+            newLabel="Nova não conformidade" newInHeader
             emptyTitle={ncFilter ? 'Nenhuma não conformidade neste filtro' : 'Nenhuma não conformidade aberta'}
                         columns={[
               { key: 'title', label: 'Registro', render: (r) => <span className="font-semibold">{String(r.title)}</span> },

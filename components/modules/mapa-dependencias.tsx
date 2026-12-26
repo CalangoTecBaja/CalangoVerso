@@ -53,7 +53,7 @@ import {
   btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, Field, inputCls,
   Modal, PageHeader,
 } from '../ui';
-import { AskCaliButton } from '../cali/cali-shared';
+import { tabHeader } from '@/lib/nav';
 import { CompactEmpty, IndicatorStrip, Pill } from './shared';
 import {
   ENTITY_TYPES, NODE_ICONS, RELATION_TYPES, VIEW_ICONS, VIEW_MODES,
@@ -1792,12 +1792,7 @@ export function MapaDependenciasModule() {
 
   return (
     <div ref={wrapRef} className="min-w-0 max-w-full overflow-x-clip bg-transparent">
-      <PageHeader
-        title="Mapa" status="completo"
-        description="O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas."
-        actions={<AskCaliButton contextKind="geral" contextLabel="Mapa de Dependências"
-          question="O que está travando o carro?" specialty="dados" />}
-      />
+      <PageHeader {...tabHeader('engenharia', 'mapa-dependencias')} />
 
       {mode === 'demo' && (
         <p className="mb-3 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs">
@@ -1826,7 +1821,7 @@ export function MapaDependenciasModule() {
         </div>
         <div className="mt-3 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 p-3"
           role="status" aria-label="Resposta em lista">
-          <h2 className="font-title text-2xl leading-tight">{answerHeading}</h2>
+          <h2 className="font-title text-xl leading-tight">{answerHeading}</h2>
           {presetAnswer.length > 0 ? (
             <ul className="mt-1 space-y-1 text-sm">
               {presetAnswer.map((line, i) => (
@@ -2543,12 +2538,12 @@ export function MapaDependenciasModule() {
               </button>
             </div>
           )}
-          <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Painel lateral do mapa">
+          <div className="mb-3 flex flex-wrap gap-1" role="group" aria-label="Painel lateral do mapa">
             {([
               ['detalhes', 'Detalhes'], ['relacoes', 'Relações'],
               ['historico', 'Histórico'],
             ] as [SideTab, string][]).map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={sideTab === key}
+              <button key={key} type="button" aria-pressed={sideTab === key}
                 className={chipCls(sideTab === key)}
                 onClick={() => setSideTab(key)}>
                 {label}
@@ -2566,7 +2561,7 @@ export function MapaDependenciasModule() {
             <div>
               {selectedEdge && sideTab !== 'historico' && (
                 <section className="mb-4 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 p-3">
-                  <h3 className="font-title text-2xl ">Relação selecionada</h3>
+                  <h3 className="font-title text-lg ">Relação selecionada</h3>
                   <p className="mt-1 text-sm">
                     <strong>{fullById.get(selectedEdge.source)?.label}</strong>
                     {' → '}
@@ -2869,13 +2864,13 @@ export function MapaDependenciasModule() {
             </ol>
           </div>
         )}
-        <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Análises do mapa">
+        <div className="mb-3 flex flex-wrap gap-1" role="group" aria-label="Análises do mapa">
           {([
             ['radar', 'Quem trava quem'],
             ['impacto', 'Se atrasar, o que atrasa junto'],
             ['whatif', 'E se atrasar?'], ['cpm', 'Não pode atrasar'],
           ] as [BottomTab, string][]).map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={bottomTab === key}
+            <button key={key} type="button" aria-pressed={bottomTab === key}
               className={chipCls(bottomTab === key)}
               onClick={() => setBottomTab(key)}>
               {label}
@@ -2884,7 +2879,7 @@ export function MapaDependenciasModule() {
         </div>
           {bottomTab === 'radar' && (
             <div>
-              <h3 className="flex items-center gap-2 font-title text-2xl ">
+              <h3 className="flex items-center gap-2 font-title text-lg ">
                 <Gauge size={18} /> Quem trava quem
               </h3>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -2934,7 +2929,7 @@ export function MapaDependenciasModule() {
 
           {bottomTab === 'impacto' && (
             <div>
-              <h3 className="flex items-center gap-2 font-title text-2xl ">
+              <h3 className="flex items-center gap-2 font-title text-lg ">
                 <Route size={18} /> Se atrasar, o que atrasa junto
               </h3>
               <div className="mb-2 flex flex-wrap gap-1.5">
@@ -3050,7 +3045,7 @@ export function MapaDependenciasModule() {
 
           {bottomTab === 'whatif' && (
             <div>
-              <h3 className="font-title text-2xl ">E se atrasar?</h3>
+              <h3 className="font-title text-lg ">E se atrasar?</h3>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
                 Simulação isolada. Nada é aplicado ao cadastro.
               </p>
@@ -3220,7 +3215,7 @@ export function MapaDependenciasModule() {
 
           {bottomTab === 'cpm' && (
             <div>
-              <h3 className="font-title text-2xl ">
+              <h3 className="font-title text-lg ">
                 Sequência que não pode atrasar
               </h3>
               <p className="mb-2 rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm">

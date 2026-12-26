@@ -13,7 +13,19 @@ import type { ModuleStatus } from '@/lib/nav';
 // #FFCC00 sobre branco é 1,51:1 e não serve como texto/anel no claro.
 export const inputCls =
   'density-target min-h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none placeholder:text-neutral-600 focus:border-yellow-700 focus:ring-2 focus:ring-yellow-600/40 dark:border-carbon-700 dark:bg-carbon-900 dark:text-neutral-100 dark:placeholder:text-neutral-400 dark:focus:border-calango dark:focus:ring-calango/40';
-export const labelCls = 'mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400';
+/** C2, escala tipográfica fechada por papel, não por módulo.
+ *  Nenhum nível menor passa do pai em nenhum viewport:
+ *  página (h1, um degrau só) > seção (h2) > cartão (h3) > rótulo.
+ *  Edo (font-title) só em página, seção e cartão, nunca em rótulo
+ *  nem em subtítulo pequeno. Módulo novo escolhe um degrau daqui,
+ *  não inventa tamanho próprio para título. */
+export const TYPE_SCALE = {
+  pagina: 'font-title text-[clamp(1.5rem,5vw,1.875rem)] leading-tight',
+  secao: 'font-title text-xl leading-tight',
+  cartao: 'font-title text-lg leading-tight',
+  rotulo: 'text-xs font-semibold uppercase tracking-wide',
+} as const;
+export const labelCls = `mb-1 block ${TYPE_SCALE.rotulo} text-neutral-600 dark:text-neutral-400`;
 export const btnPrimary =
   'density-target inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg bg-calango px-4 py-2 text-center text-sm font-bold leading-snug text-black transition hover:bg-calango-light disabled:cursor-not-allowed disabled:opacity-50';
 export const btnGhost =
@@ -55,26 +67,72 @@ export function StatusBadge({ status }: { status: ModuleStatus }) {
   );
 }
 
+/**
+ * C2, cabeçalho único de aba, com teto de altura por variante.
+ *
+ * Variantes declaradas:
+ * - "padrao" (a maioria das abas): título igual ao nome da aba, um
+ *   degrau só (TYPE_SCALE.pagina), linha de regra ou estado compacta
+ *   quando existe, ações à direita.
+ * - "banner" (identidade: Nossa equipe; perfil e detalhe podem
+ *   adotar): faixa escura com foto ou marca (media), nome e ações,
+ *   mesmo degrau de título, sem resumo duplicado abaixo.
+ *
+ * Ações: no máximo uma primária amarela (o "Novo X" da aba, sempre
+ * aqui) e uma contextual neutra. Chamador legítimo com mais ações
+ * funcionais (ex.: detalhe de registro) mantém as suas, sem virar
+ * regra. AskCali não mora aqui: a porta contextual é o assistente
+ * global do shell, que já sabe a tela.
+ *
+ * Título e regra vêm de tabHeader() em lib/nav.ts (fonte única).
+ * Exceções declaradas de título: saudação do Início, "Nossa equipe"
+ * (aba Membros), slogan de Protótipos na linha de descrição e
+ * detalhe de registro (nome do registro). Linha dinâmica de estado
+ * (acesso, modo demo) pode sobrescrever description no chamador.
+ * Sem description, a linha não existe: nada de escopo repetido.
+ */
 export function PageHeader({
-  title, description, actions,
+  title, description, actions, variant = 'padrao', eyebrow, media,
 }: {
-  title: string;
+  title: ReactNode;
   description?: string;
-  /**
-   * @deprecated P1: selo COMPLETO/PARCIAL saiu dos títulos cotidianos; o
-   * estado vive em Administração › Status. Aceita e ignorada
-   * para não quebrar os chamadores existentes.
-   */
-  status?: ModuleStatus;
   actions?: ReactNode;
+  variant?: 'padrao' | 'banner';
+  /** Selo curto acima do título (ex.: temporada do RIC). */
+  eyebrow?: ReactNode;
+  /** Foto ou marca à esquerda, só na variante banner. */
+  media?: ReactNode;
 }) {
+  if (variant === 'banner') {
+    return (
+      <div className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
+        <div className="hazard-stripe h-2" aria-hidden />
+        <div className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
+          {media}
+          <div className="min-w-0 flex-1 basis-56">
+            {eyebrow}
+            <h1 className={TYPE_SCALE.pagina}>{title}</h1>
+            {description && (
+              <p className="mt-0.5 max-w-2xl break-words text-sm leading-relaxed text-neutral-300">
+                {description}
+              </p>
+            )}
+          </div>
+          {actions && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
-        <h1 className="font-title text-[clamp(1.75rem,7vw,2.25rem)] leading-tight text-neutral-900 dark:text-neutral-50">
+        {eyebrow}
+        <h1 className={`${TYPE_SCALE.pagina} text-neutral-900 dark:text-neutral-50`}>
           {title}
         </h1>
-        {description && <p className="mt-1 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{description}</p>}
+        {description && <p className="mt-0.5 max-w-2xl break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{description}</p>}
       </div>
       {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -95,7 +153,7 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
         className="h-16 w-auto shrink-0 object-contain"
       />
       <div className="min-w-0 max-w-md">
-        <p className="font-title text-[clamp(1.3rem,6vw,1.5rem)] leading-tight text-neutral-800 dark:text-neutral-100">{title}</p>
+        <p className={`${TYPE_SCALE.cartao} text-neutral-800 dark:text-neutral-100`}>{title}</p>
         {hint && <p className="mt-0.5 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{hint}</p>}
       </div>
     </div>
@@ -249,7 +307,7 @@ export function Modal({
         className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-neutral-200 bg-white p-5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850 sm:rounded-2xl ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 id={`${id}-title`} className="min-w-0 font-title text-[clamp(1.5rem,7vw,1.875rem)] leading-tight text-neutral-900 dark:text-neutral-50">
+          <h2 id={`${id}-title`} className={`min-w-0 ${TYPE_SCALE.secao} text-neutral-900 dark:text-neutral-50`}>
             {title}
           </h2>
           <button

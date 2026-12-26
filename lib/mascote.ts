@@ -1,12 +1,12 @@
 import { observedBirthday } from './birthdays';
 import { screenContext } from './contexto-tela';
-import { calendarDaysUntil, nextMilestone } from './dashboard';
+import { calendarDaysUntil, nextMilestone, ownProfilePending } from './dashboard';
 import { fmtDate } from './format';
 import {
   isTipSilenced, type MascotFrequency, type TipDismissal,
 } from './mascote-prefs';
 import { effectiveRicStatus } from './ric';
-import { isTaskOverdue, subsystemProgress } from './schedule';
+import { blockedTaskIds, isTaskOverdue, subsystemProgress } from './schedule';
 import type { Collection, HubData, Member, Permission, Task } from './types';
 
 // ---------------------------------------------------------------------------
@@ -150,26 +150,15 @@ interface Ctx {
 }
 
 /**
- * Conjunto de tarefas bloqueadas numa passada só, com a mesma regra de
- * isTaskBlocked (lib/dashboard.ts): dependência pendente/removida ou
- * status manual 'bloqueado'. Antes o conjunto era remontado por tarefa.
+ * Conjunto de tarefas bloqueadas, pré-calculado uma vez por recálculo.
+ * A definição é a única de lib/schedule.ts (C1): dependência pendente
+ * ou removida ou status manual 'bloqueado', só tarefa não concluída.
+ * A mesma conta do dashboard e de Minhas atividades.
  */
-function blockedTaskIds(ctx: Ctx): ReadonlySet<string> {
-  if (ctx.blockedIds) return ctx.blockedIds;
-  const byId = new Map(ctx.data.tasks.map((t) => [t.id, t]));
-  const blocked = new Set<string>();
-  for (const task of ctx.data.tasks) {
-    if (!isOpen(task)) continue;
-    const waiting = (task.depends_on_ids ?? []).some((id) => {
-      const dep = byId.get(id);
-      return !dep || dep.status !== 'concluido';
-    });
-    if (waiting || task.status === 'bloqueado') blocked.add(task.id);
-  }
-  ctx.blockedIds = blocked;
-  return blocked;
+function blockedIdsOf(ctx: Ctx): ReadonlySet<string> {
+  if (!ctx.blockedIds) ctx.blockedIds = blockedTaskIds(ctx.data.tasks);
+  return ctx.blockedIds;
 }
-
 function startOfDay(now: number): number {
   const date = new Date(now);
   date.setHours(0, 0, 0, 0);
@@ -232,7 +221,7 @@ function tipMyOverdue(ctx: Ctx): MascotTip | null {
 
 function tipMyBlocked(ctx: Ctx): MascotTip | null {
   if (!ctx.has('projects.view')) return null;
-  const blockedIds = blockedTaskIds(ctx);
+  const blockedIds = blockedIdsOf(ctx);
   const blocked = myOpenTasks(ctx).filter(
     (t) => !isTaskOverdue(t, ctx.now) && blockedIds.has(t.id),
   );
@@ -341,41 +330,14 @@ function tipPendingRegistrations(ctx: Ctx): MascotTip | null {
  * a conta, e nenhum valor sensível aparece no texto.
  */
 function tipMyProfileIncomplete(ctx: Ctx): MascotTip | null {
-  if (!ctx.has('members.view_directory') || ctx.user.status !== 'ativo') {
-    return null;
-  }
-  const me = ctx.data.members.find((m) => m.id === ctx.user.id) ?? ctx.user;
-  const institutional = [
-    { done: Boolean(me.course?.trim()), label: 'curso' },
-    { done: me.roles.length > 0, label: 'cargo' },
-    { done: me.subsystem_ids.length > 0, label: 'subsistema' },
-    {
-      done: Boolean(me.entry_date || me.entry_season_id || me.entry_year),
-      label: 'ingresso na equipe',
-    },
-  ];
-  const missingInstitutional = institutional
-    .filter((item) => !item.done)
-    .map((item) => item.label);
-  const row = ctx.data.member_completeness
-    .find((c) => c.member_id === ctx.user.id);
-  const percent = row
-    ? Math.max(0, Math.min(100, Math.round(row.percent)))
-    : null;
-  if (percent !== null && percent >= 100 && !missingInstitutional.length) {
-    return null;
-  }
-  if (percent === null && !missingInstitutional.length) return null;
-  // Sem presumir o peso de cada item no percentual: a conta usa as
-  // categorias genéricas faltantes e o institucional conhecido, sem
-  // nomear documento, saúde, telefone ou emergência como faltantes
-  // sem prova da completude.
-  const missingCategories = row?.missing_categories?.length ?? 0;
-  const missingCount = Math.max(
-    missingInstitutional.length, missingCategories,
-    percent !== null && percent < 100 ? 1 : 0,
-  );
-  if (missingCount <= 0) return null;
+  if (!ctx.has('members.view_directory')) return null;
+  // Mesma fonte do chip do Início (lib/dashboard.ts): percentual e
+  // categorias genéricas da completude mais pendência institucional
+  // conhecida, sem ler categoria sensível e sem afirmar o que a conta
+  // não prova.
+  const profile = ownProfilePending(ctx.data, ctx.user);
+  if (!profile) return null;
+  const { count: missingCount, percent, missingInstitutional } = profile;
   const pending = missingInstitutional.length
     ? `Pendente: ${missingInstitutional.join(', ')}. `
     : '';
@@ -393,7 +355,6 @@ function tipMyProfileIncomplete(ctx: Ctx): MascotTip | null {
     actionLabel: 'Abrir meu perfil',
   };
 }
-
 function tipUnreadNotifications(ctx: Ctx): MascotTip | null {
   if (!ctx.has('dashboard.view')) return null;
   // Só as minhas ou avisos gerais: no demo a coleção traz as de todo
@@ -499,7 +460,7 @@ function tipLatestAnnouncement(ctx: Ctx): MascotTip | null {
 
 function tipTeamBlocked(ctx: Ctx): MascotTip | null {
   if (!ctx.has('projects.view')) return null;
-  const blockedIds = blockedTaskIds(ctx);
+  const blockedIds = blockedIdsOf(ctx);
   const blocked = ctx.data.tasks.filter((t) => blockedIds.has(t.id));
   if (!blocked.length) return null;
   const overdue = blocked.filter((t) => isTaskOverdue(t, ctx.now)).length;

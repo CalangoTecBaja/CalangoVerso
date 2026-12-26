@@ -10,6 +10,7 @@ import { downloadText } from '@/lib/download';
 import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls, PageHeader } from '../ui';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock } from '../modules/shared';
 import { CaliMarkdown } from './markdown';
@@ -47,8 +48,7 @@ export function CaliDraftsPanel() {
 
   return (
     <div>
-      <PageHeader title="Rascunhos"
-        description="Só registros que você pode abrir. Revisão humana, nunca oficial." />
+      <PageHeader {...tabHeader('cali', 'rascunhos')} />
       <IndicatorStrip
         label="Seus rascunhos"
         items={[

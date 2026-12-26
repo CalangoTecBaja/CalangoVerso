@@ -259,7 +259,7 @@ check('MP1/MP2 tela: lista antes do desenho, menu secundário, selo', () => {
   'perguntas e lista antes do desenho');
   assert.ok(mapa.indexOf('Resposta em lista')
     < mapa.indexOf('Indicadores do mapa'));
-  assert.match(mapa, /title="Mapa" status="completo"/);
+  assert.match(mapa, /tabHeader\('engenharia', 'mapa-dependencias'\)/);
   assert.ok(!mapa.includes('Mostrar tudo'), 'Ver tudo só no menu');
   assert.match(mapa, /menuItem\('Ver tudo', showEverything\)/);
   assert.match(mapa, /menuItem\('Salvar visualização'/);

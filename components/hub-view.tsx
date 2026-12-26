@@ -23,7 +23,12 @@ import { EmptyState, RestrictedNotice } from './ui';
  * aba. P1: sem selo COMPLETO/PARCIAL nas abas (estado vive em
  * Administração › Status da Plataforma), sem rolagem horizontal — o que
  * não cabe vai para o menu "Mais", com a aba ativa sempre visível
- * (priorizada) e teclado (setas/Home/End/Esc). A aba ativa fica sempre
+ * (priorizada) e teclado (setas/Home/End/Esc). C4: é nav com links e
+ * aria-current, não role=tablist: aba aqui navega por URL e não tem
+ * tabpanel associado, então anunciar aba seria prometer comportamento
+ * que não existe. A descrição de cada aba vai em texto visualmente
+ * oculto ligado por aria-describedby (title sozinho não alcança toque
+ * nem teclado); no menu "Mais" ela já é texto visível. A aba ativa fica sempre
  * em ?aba= na URL (base sem ?aba= é canonicalizada preservando os demais
  * parâmetros), então recarregar/compartilhar mantém a aba.
  * Aba sem permissão não aparece na barra nem no "Mais" e o módulo dela
@@ -370,11 +375,17 @@ function TabBar({
                   href={tabHref(hub, tab)}
                   aria-current={active ? 'page' : undefined}
                   aria-label={tab.label}
-                  title={tab.description}
+                  aria-describedby={tab.description
+                    ? `${hub.slug}-aba-${tab.slug}-descricao` : undefined}
                   className={tabClass(active)}
                 >
                   <Icon size={16} className="shrink-0" aria-hidden />
                   <span className="min-w-0 truncate">{tab.label}</span>
+                  {tab.description && (
+                    <span id={`${hub.slug}-aba-${tab.slug}-descricao`} className="sr-only">
+                      {tab.description}
+                    </span>
+                  )}
                 </Link>
               </li>
             );
@@ -387,10 +398,13 @@ function TabBar({
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 aria-label={`Mais abas de ${hub.label} (${overflow.length})`}
-                title={`Mais abas: ${overflow.map((t) => t.label).join(', ')}`}
+                aria-describedby={`${hub.slug}-mais-abas-descricao`}
                 onClick={() => setMenuOpen((open) => !open)}
                 className={tabClass(false)}
               >
+                <span id={`${hub.slug}-mais-abas-descricao`} className="sr-only">
+                  {`Abas no menu: ${overflow.map((t) => t.label).join(', ')}`}
+                </span>
                 Mais
                 <span className="rounded-full bg-neutral-500/20 px-1.5 text-[11px] font-bold">
                   {overflow.length}
@@ -421,7 +435,9 @@ function TabBar({
                           role="menuitem"
                           href={tabHref(hub, tab)}
                           aria-current={active ? 'page' : undefined}
-                          title={tab.description}
+                          aria-label={tab.label}
+                          aria-describedby={tab.description
+                            ? `${hub.slug}-aba-${tab.slug}-menu-descricao` : undefined}
                           onClick={() => setMenuOpen(false)}
                           className="flex min-h-10 items-start gap-2.5 rounded-lg px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-carbon-800"
                         >
@@ -430,7 +446,7 @@ function TabBar({
                             <span className="block break-words font-semibold leading-snug">
                               {tab.label}
                             </span>
-                            <span className="block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                            <span id={`${hub.slug}-aba-${tab.slug}-menu-descricao`} className="block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
                               {tab.description}
                             </span>
                           </span>

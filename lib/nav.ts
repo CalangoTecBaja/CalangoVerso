@@ -47,7 +47,15 @@ export interface HubTab {
   // Sem permissão = aba visível para qualquer membro ativo. Lista = basta
   // uma das permissões (ex.: Compras aceita quem só pode solicitar).
   permission?: Permission | Permission[];
+  // Descrição de escopo: aparece onde ajuda a escolher (busca, menu
+  // "Mais", tooltip), nunca no cabeçalho da aba (C2).
   description: string;
+  // C2, fonte única da linha do cabeçalho: regra curta que a pessoa
+  // precisa saber antes de agir, exibida pelo PageHeader via
+  // tabHeader(). Sem headerRule, o cabeçalho é só título e ações:
+  // descrição de escopo repetida não volta para o topo. Texto novo
+  // aqui só reaproveitando regra já declarada na aba, sem inventar.
+  headerRule?: string;
   legacyHref?: string; // rota antiga deste módulo, quando diferente da base do hub
 }
 
@@ -81,17 +89,17 @@ export const HUBS: Hub[] = [
   {
     slug: 'projetos', href: '/projetos', label: 'Projetos', icon: 'KanbanSquare', group: 'Dia a dia', defaultTab: 'projetos',
     tabs: [
-      { slug: 'projetos', label: 'Projetos', icon: 'KanbanSquare', status: 'completo', permission: 'projects.view', description: 'Kanban, lista, calendário e linha do tempo.' },
+      { slug: 'projetos', label: 'Projetos', icon: 'KanbanSquare', status: 'completo', permission: 'projects.view', description: 'Kanban, lista, calendário e linha do tempo.', headerRule: 'Bloqueada só conclui após as dependências.' },
     ],
   },
   {
     slug: 'cali', href: '/cali', label: 'CalangoGPT', icon: 'Bot', group: 'Dia a dia', defaultTab: 'conversa',
     tabs: [
-      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'Sem provedor da equipe: modo local identificado.' },
-      { slug: 'memoria', label: 'Memória', icon: 'Brain', status: 'parcial', permission: 'ai.use', description: 'Aprovação humana. Provedor pendente; nada sensível.' },
-      { slug: 'rascunhos', label: 'Rascunhos', icon: 'FileText', status: 'parcial', permission: 'ai.use', description: 'Rascunhos para revisão humana. Provedor pendente.' },
-      { slug: 'base-indexada', label: 'Base indexada', icon: 'BookOpen', status: 'parcial', permission: 'ai.use', description: 'Sem embeddings: busca por termos, com citação.' },
-      { slug: 'controle', label: 'Control Center', icon: 'Gauge', status: 'parcial', permission: ['ai.manage_settings', 'ai.view_usage'], description: 'Uso e limites. Provedor e preços pendentes.' },
+      { slug: 'conversa', label: 'Conversa', icon: 'Bot', status: 'parcial', permission: 'ai.use', description: 'Sem provedor da equipe: modo local identificado.', headerRule: 'Só respondo com o que você pode abrir.' },
+      { slug: 'memoria', label: 'Memória', icon: 'Brain', status: 'parcial', permission: 'ai.use', description: 'Aprovação humana. Provedor pendente; nada sensível.', headerRule: 'Aprovação humana por escopo, nunca pela própria pessoa. Nada sensível; exclua as suas quando o banco permite (LGPD).' },
+      { slug: 'rascunhos', label: 'Rascunhos', icon: 'FileText', status: 'parcial', permission: 'ai.use', description: 'Rascunhos para revisão humana. Provedor pendente.', headerRule: 'Só registros que você pode abrir. Revisão humana, nunca oficial.' },
+      { slug: 'base-indexada', label: 'Base indexada', icon: 'BookOpen', status: 'parcial', permission: 'ai.use', description: 'Sem embeddings: busca por termos, com citação.', headerRule: 'Só fontes publicadas que você pode abrir. Permissão verificada antes da busca.' },
+      { slug: 'controle', label: 'Control Center', icon: 'Gauge', status: 'parcial', permission: ['ai.manage_settings', 'ai.view_usage'], description: 'Uso e limites. Provedor e preços pendentes.', headerRule: 'Sem conversa alheia. Chave só no servidor.' },
     ],
   },
   {
@@ -117,7 +125,7 @@ export const HUBS: Hub[] = [
     tabs: [
       { slug: 'modelo-cad', label: 'Modelo CAD', icon: 'Box', status: 'completo', permission: 'engineering.view', legacyHref: '/modelo-cad', description: 'Modelo atual em 3D/2D, normal ou explodido, por subsistema.' },
       { slug: 'documentacao', label: 'Documentação', icon: 'FileCog', status: 'completo', permission: 'engineering.view', description: 'Documentos técnicos, versões e revisões.' },
-      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'completo', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.' },
+      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'completo', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.', headerRule: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.' },
       { slug: 'testes', label: 'Testes', icon: 'FlaskConical', status: 'completo', permission: 'quality.view', legacyHref: '/testes', description: 'Validações, requisitos e não conformidades.' },
       { slug: 'conhecimento', label: 'Conhecimento', icon: 'BookOpen', status: 'completo', permission: 'knowledge.view', legacyHref: '/conhecimento', description: 'Wiki interna: guias, procedimentos e lições.' },
     ],
@@ -130,8 +138,8 @@ export const HUBS: Hub[] = [
     // antigo cai na aba fundida pelo alias TAB_ALIASES abaixo.
     slug: 'oficina-estoque', href: '/oficina-e-estoque', label: 'Oficina e estoque', shortLabel: 'Oficina', icon: 'Wrench', group: 'Carro', defaultTab: 'oficina',
     tabs: [
-      { slug: 'oficina', label: 'Oficina e ferramentas', icon: 'Wrench', status: 'completo', permission: ['workshop.view', 'tools.view'], legacyHref: '/oficina', description: 'Ferramental da oficina: situação, responsável, cadastro e edição.' },
-      { slug: 'estoque', label: 'Estoque', icon: 'Package', status: 'completo', permission: 'inventory.view', legacyHref: '/estoque', description: 'Peças e materiais com localização física e histórico.' },
+      { slug: 'oficina', label: 'Oficina e ferramentas', icon: 'Wrench', status: 'completo', permission: ['workshop.view', 'tools.view'], legacyHref: '/oficina', description: 'Ferramental da oficina: situação, responsável, cadastro e edição.', headerRule: 'Sem rotina de bancadas ou reservas: isso não existe na plataforma.' },
+      { slug: 'estoque', label: 'Estoque', icon: 'Package', status: 'completo', permission: 'inventory.view', legacyHref: '/estoque', description: 'Peças e materiais com localização física e histórico.', headerRule: 'Saldo nunca negativo.' },
     ],
   },
   {
@@ -147,7 +155,7 @@ export const HUBS: Hub[] = [
       // aceitava quem só solicita (purchases.request); a aba reflete isso
       // para não esconder função existente de membro com solicitação.
       { slug: 'compras', label: 'Compras', icon: 'ShoppingCart', status: 'completo', permission: ['purchases.view', 'purchases.request', 'purchases.approve'], legacyHref: '/compras', description: 'Por subsistema, com total estimado e aprovação.' },
-      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'finance.view', description: 'Verba conseguida por patrocínio, lida do registro da Gestão. Só acesso completo ao Financeiro.' },
+      { slug: 'patrocinios', label: 'Verba de patrocínios', icon: 'Handshake', status: 'completo', permission: 'finance.view', description: 'Verba conseguida por patrocínio, lida do registro da Gestão. Só acesso completo ao Financeiro.', headerRule: 'Verba conseguida por patrocínio, lida do registro da Gestão. Cadastro e status ficam em Patrocínios, no grupo Gestão.' },
     ],
   },
   {
@@ -157,7 +165,7 @@ export const HUBS: Hub[] = [
     // lê a verba projetada daqui, sem cadastro duplicado.
     slug: 'patrocinios', href: '/patrocinios', label: 'Patrocínios', icon: 'Handshake', group: 'Gestão', defaultTab: 'patrocinios',
     tabs: [
-      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'dashboard.view', description: 'Todos os patrocínios, status, tipos de apoio e contrapartidas.' },
+      { slug: 'patrocinios', label: 'Patrocínios', icon: 'Handshake', status: 'completo', permission: 'dashboard.view', description: 'Todos os patrocínios, status, tipos de apoio e contrapartidas.', headerRule: 'A verba financeira entra no Financeiro a partir daqui, sem cadastro duplicado.' },
     ],
   },
   {
@@ -168,7 +176,7 @@ export const HUBS: Hub[] = [
       // (drivers.view); quem tem a função Piloto abre a própria ficha
       // (drivers.own, lib/hierarquia.ts). Piloto é função, não cargo.
       { slug: 'pilotos', label: 'Pilotos', icon: 'Flag', status: 'completo', permission: ['drivers.view', 'drivers.own' as Permission], legacyHref: '/pilotos', description: 'Habilitação, aptidão e treinos. Lista completa restrita ao comando e ao Orientador; piloto vê a própria ficha.' },
-      { slug: 'processos-seletivos', label: 'Seletivos', icon: 'UserPlus', status: 'completo', permission: 'recruitment.view', legacyHref: '/processos-seletivos', description: 'Candidatos por etapa.' },
+      { slug: 'processos-seletivos', label: 'Seletivos', icon: 'UserPlus', status: 'completo', permission: 'recruitment.view', legacyHref: '/processos-seletivos', description: 'Candidatos por etapa.', headerRule: 'Banco de talentos do site segue independente.' },
     ],
   },
   {
@@ -266,6 +274,24 @@ export type HasPermission = (permission: Permission) => boolean;
 
 export function findHub(slug: string): Hub | undefined {
   return HUBS.find((h) => h.slug === slug);
+}
+
+/**
+ * C2, cabeçalho da aba a partir da fonte única: título é o nome da
+ * aba e description é a regra curta (headerRule), quando existe.
+ * Uso: <PageHeader {...tabHeader('projetos', 'projetos')} actions={...} />.
+ * Linha dinâmica de estado (acesso, modo demo) entra depois do
+ * spread, sobrescrevendo description, e é a exceção declarada.
+ * Exceções de título fora daqui: saudação do Início, "Nossa equipe"
+ * (Membros), slogan de Protótipos na linha de descrição e detalhe
+ * de registro (nome do registro).
+ */
+export function tabHeader(
+  hubSlug: string, tabSlug: string,
+): { title: string; description?: string } {
+  const tab = findHub(hubSlug)?.tabs.find((t) => t.slug === tabSlug);
+  if (!tab) return { title: tabSlug };
+  return { title: tab.label, description: tab.headerRule };
 }
 
 export function findHubByPathname(pathname: string): Hub | undefined {

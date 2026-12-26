@@ -17,7 +17,8 @@ import {
 } from '@/lib/ric';
 import { useHub } from '@/lib/store';
 import type { Idea, IdeaStatus, Member, Reminder, RicRole } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader } from '../ui';
+import { tabHeader } from '@/lib/nav';
+import { btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal, PageHeader } from '../ui';
 import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock, SubsystemChip, useNames,
 } from './shared';
@@ -159,22 +160,21 @@ export function IdeiasModule() {
 
   return (
     <div>
-      {/* Cabeçalho do RIC: selo da temporada + título (grafia CalangoTec). */}
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-64">
-          <span className="inline-flex rounded-full bg-calango px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-black">
+      {/* Cabeçalho único (C2): título igual à aba, com (RIC); selo da
+          temporada como eyebrow, primária à direita. */}
+      <PageHeader
+        {...tabHeader('ideias', 'ideias')}
+        eyebrow={(
+          <span className="mb-1.5 inline-flex rounded-full bg-calango px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-widest text-black">
             {RIC_SEASON_LABEL}
           </span>
-          <h1 className="mt-2 font-title text-[clamp(1.75rem,7vw,2.25rem)] leading-tight text-neutral-900 dark:text-neutral-50">
-            Repositório de Ideias
-          </h1>
-        </div>
-        {currentUser && (
+        )}
+        actions={currentUser && (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> Nova ideia
           </button>
         )}
-      </div>
+      />
 
       {/* Lista interna do RIC: indicadores por status (clique filtra a
           lista) no padrão do Dashboard; botões/formulários/fluxo acima
@@ -280,7 +280,7 @@ export function IdeiasModule() {
                   </span>
                   <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                 </div>
-                <h3 title={idea.title} className="mt-2 flex items-start gap-2 font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50">
+                <h3 title={idea.title} className="mt-2 flex items-start gap-2 font-title text-lg leading-tight text-neutral-900 dark:text-neutral-50">
                   <Lightbulb size={18} aria-hidden className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
                   <span className="min-w-0">{idea.title}</span>
                 </h3>
@@ -445,7 +445,7 @@ export function IdeiasModule() {
         {RIC_FORMS.map((googleForm) => (
           <section key={googleForm.title} className={`${cardCls} overflow-hidden`}>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-              <h2 className="font-title text-3xl ">
+              <h2 className="font-title text-xl ">
                 {googleForm.title}
               </h2>
               <a
@@ -672,7 +672,14 @@ export function LembretesModule() {
 
   return (
     <div>
-      <PageHeader title="Lembretes" status="completo" />
+      <PageHeader
+        {...tabHeader('inicio', 'lembretes')}
+        actions={currentUser && (
+          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
+            <Plus size={16} aria-hidden /> Novo lembrete
+          </button>
+        )}
+      />
       <IndicatorStrip
         label="Lembretes"
         items={[
@@ -708,11 +715,6 @@ export function LembretesModule() {
         placeholder="Buscar lembrete, responsável…"
         searchLabel="Buscar lembretes"
         count={`${rows.length} ${rows.length === 1 ? 'lembrete' : 'lembretes'}`}
-        action={currentUser ? (
-          <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
-            <Plus size={16} aria-hidden /> Novo lembrete
-          </button>
-        ) : undefined}
       >
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtro de lembretes">
           {([['pendentes', 'Pendentes'], ['feitos', 'Feitos'], ['todos', 'Todos']] as const).map(([key, label]) => (
@@ -731,7 +733,7 @@ export function LembretesModule() {
               type="button" aria-pressed
               onClick={() => setFocus('')}
               title="Limpar este recorte"
-              className="min-h-10 rounded-lg border border-calango bg-calango px-3 py-1.5 text-sm font-bold text-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50"
+              className={`${chipCls(true)} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}
             >
               {focusLabel[focus]} ×
             </button>

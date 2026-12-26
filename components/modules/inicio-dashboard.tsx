@@ -26,9 +26,8 @@ import { canHierarquia as can } from '@/lib/hierarquia';
 import { subsystemColor } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Permission } from '@/lib/types';
-import { AskCaliButton } from '../cali/cali-shared';
 import { DensityControl } from '../preferences';
-import { btnGhost, btnPrimary, cardCls, inputCls, PageHeader } from '../ui';
+import { btnGhost, btnPrimary, cardCls, chipCls, inputCls } from '../ui';
 import { Pill, SubsystemDot } from './shared';
 
 // Dashboard inteligente do Início (spec §§13–14 + P3 visões/densidade).
@@ -76,7 +75,7 @@ function WidgetShell({
           )}
         </div>
         {href && (
-          <Link href={href} className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
+          <Link href={href} className="inline-flex min-h-10 items-center text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
             {hrefLabel ?? 'Abrir'}
           </Link>
         )}
@@ -620,95 +619,118 @@ export function DashboardModule() {
     }
   };
 
+  // Contexto só com o que é novo (C1): temporada atual ou recorte e
+  // protótipo atual ou selecionado com status. Cargo e selo já estão
+  // no perfil da topbar e não repetem aqui.
+  const contextParts: ReactNode[] = [];
+  if (mode === 'demo') contextParts.push('Dados [DEMO]');
+  contextParts.push(greeting.season
+    ? `${greeting.seasonResolution.source === 'legado'
+        ? 'Atual legada, período pendente'
+        : 'Temporada atual'}: ${seasonLabel(greeting.season)}`
+    : 'Sem temporada atual hoje');
+  if (greeting.selectedSeason
+    && greeting.selectedSeason.id !== greeting.season?.id) {
+    contextParts.push(`Vendo: ${seasonLabel(greeting.selectedSeason)}`);
+  }
+  if (greeting.prototype) {
+    contextParts.push(
+      <span key="prototipo">
+        {greeting.prototypeSelected
+          ? 'Protótipo selecionado' : 'Protótipo atual'}:{' '}
+        <strong className="text-neutral-800 dark:text-neutral-100">
+          {greeting.prototype.name}
+        </strong> ({greeting.prototype.status})
+      </span>,
+    );
+  } else if (greeting.season) {
+    contextParts.push('Sem carro ativo ligado à temporada atual.');
+  }
+
+  const pendingChipCls = (tone: 'red' | 'yellow' | 'neutral') => (
+    `density-target inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
+      tone === 'red'
+        ? 'border-red-500/50 bg-red-500/10 text-red-700 hover:border-red-500 dark:text-red-300'
+        : tone === 'yellow'
+          ? 'border-amber-500/60 bg-amber-500/10 text-yellow-800 hover:border-amber-500 dark:text-calango'
+          : 'border-neutral-300 text-neutral-700 hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white'
+    }`
+  );
+
   return (
     <div>
-      <PageHeader
-        title="Dashboard"
-        status="completo"
-        description={mode === 'demo' ? 'Dados [DEMO].' : undefined}
-        actions={(
-          <>
-            <AskCaliButton
-              contextKind="geral"
-              contextLabel="Dashboard"
-              question="O que está atrasado ou bloqueado na equipe?"
-            />
-            {activeView && (
-              <Pill tone={activeViewModified ? 'yellow' : 'neutral'}>
-                <Bookmark size={11} aria-hidden /> Visão: {activeView.name}
-                {activeViewModified ? ' (alterada)' : ''}
-              </Pill>
-            )}
-            <button
-              type="button"
-              className={customizing ? btnPrimary : btnGhost}
-              aria-expanded={customizing}
-              onClick={() => setCustomizing((v) => !v)}
-            >
-              <SlidersHorizontal size={16} aria-hidden /> Personalizar
-            </button>
-          </>
-        )}
-      />
-
-      {/* Bloco A — saudação compacta. Mascote oficial inteiro: proporção
-          real do arquivo (714×1321) com object-contain, sem corte de
-          cabeça/corpo e sem ocupar a tela. */}
-      <div className={`${cardCls} density-card mb-4 flex items-center gap-3 sm:gap-4`}>
+      {/* Saudação é o h1 único do Início (C1): sem título Dashboard
+          acima, sem pergunta pronta no cabeçalho e sem cartão pesado
+          em volta. Mascote oficial inteiro, menor: proporção real do
+          arquivo (714x1321) com object-contain, sem corte. */}
+      <div className="mb-4 flex items-start gap-3 sm:gap-4">
         <Image
           src="/mascote-calangotec.png"
           alt="Mascote da CalangoTec"
           width={122}
           height={226}
-          sizes="(min-width: 640px) 61px, 52px"
-          className="h-24 w-auto shrink-0 object-contain sm:h-28"
+          sizes="(min-width: 640px) 43px, 35px"
+          className="h-16 w-auto shrink-0 object-contain sm:h-20"
           priority
         />
         <div className="min-w-0 flex-1">
-          <p className="font-title text-[clamp(1.4rem,6vw,2.25rem)] leading-tight text-neutral-900 dark:text-neutral-50">
-            {greeting.greeting}, {greeting.firstName}. Bora acelerar?
-          </p>
-          <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
-            {greeting.roleLabels.join(' · ')}
-            {greeting.season
-              ? <> · {greeting.seasonResolution.source === 'legado'
-                  ? 'Atual legada, período pendente'
-                  : 'Temporada atual'}: {seasonLabel(greeting.season)}</>
-              : ' · Sem temporada atual hoje'}
-            {greeting.selectedSeason
-              && greeting.selectedSeason.id !== greeting.season?.id && (
-              <> · Vendo: {seasonLabel(greeting.selectedSeason)}</>
-            )}
-            {greeting.prototype && (
-              <> · {greeting.prototypeSelected
-                  ? 'Protótipo selecionado'
-                  : 'Protótipo atual'}: <strong className="text-neutral-800 dark:text-neutral-100">
-                {greeting.prototype.name}
-              </strong> ({greeting.prototype.status})</>
-            )}
-            {greeting.season && !greeting.prototype
-              && ' · Sem carro ativo ligado à temporada atual.'}
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {greeting.pending.length === 0 ? (
-              <Pill tone="green">Sem pendências pessoais registradas</Pill>
-            ) : greeting.pending.map((pending) => (
-              <Link key={pending.label} href={resolveLegacyHref(pending.href)}>
-                <Pill tone={pending.tone}>{pending.count} {pending.label}</Pill>
-              </Link>
-            ))}
-          </div>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {greeting.shortcuts.map((shortcut) => (
-              <Link
-                key={shortcut.href}
-                href={shortcut.href}
-                className="density-target inline-flex items-center rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 transition hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <h1 className="font-title text-[clamp(1.25rem,5vw,1.75rem)] leading-tight text-neutral-900 dark:text-neutral-50">
+              {greeting.greeting}, {greeting.firstName}. Bora acelerar?
+            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeView && (
+                <Pill tone={activeViewModified ? 'yellow' : 'neutral'}>
+                  <Bookmark size={11} aria-hidden /> Visão: {activeView.name}
+                  {activeViewModified ? ' (alterada)' : ''}
+                </Pill>
+              )}
+              <button
+                type="button"
+                className={chipCls(customizing)}
+                aria-expanded={customizing}
+                aria-pressed={customizing}
+                onClick={() => setCustomizing((v) => !v)}
               >
-                {shortcut.label}
-              </Link>
-            ))}
+                <SlidersHorizontal size={16} aria-hidden /> Personalizar
+              </button>
+            </div>
           </div>
+          <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
+            {contextParts.map((part, index) => (
+              <span key={index}>
+                {index > 0 && ' · '}
+                {part}
+              </span>
+            ))}
+          </p>
+          {greeting.pending.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {greeting.pending.map((pending) => (
+                <Link
+                  key={pending.id}
+                  href={resolveLegacyHref(pending.href)}
+                  className={pendingChipCls(pending.tone)}
+                >
+                  <strong>{pending.count}</strong> {pending.label}
+                </Link>
+              ))}
+            </div>
+          )}
+          {greeting.shortcuts.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {greeting.shortcuts.map((shortcut) => (
+                <Link
+                  key={shortcut.href}
+                  href={shortcut.href}
+                  className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-700 transition hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+                >
+                  {shortcut.label}:{' '}
+                  <strong>{shortcut.count}</strong> {shortcut.countLabel}
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

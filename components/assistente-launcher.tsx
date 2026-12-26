@@ -498,14 +498,13 @@ export function AssistenteLauncher() {
           </div>
 
           <div
-            role="tablist"
+            role="group"
             aria-label="Modos do assistente"
             className="mt-3 flex gap-1 rounded-xl border border-neutral-200 p-1 dark:border-carbon-700"
           >
             <button
               type="button"
-              role="tab"
-              aria-selected={effectiveMode === 'dicas'}
+              aria-pressed={effectiveMode === 'dicas'}
               disabled={!dicasAvailable}
               title={dicasAvailable
                 ? 'Dicas contextuais desta tela'
@@ -523,8 +522,7 @@ export function AssistenteLauncher() {
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={effectiveMode === 'perguntar'}
+              aria-pressed={effectiveMode === 'perguntar'}
               disabled={!perguntarAvailable}
               title={perguntarAvailable
                 ? 'Perguntar ao CalangoGPT'
@@ -540,7 +538,7 @@ export function AssistenteLauncher() {
           </div>
 
           {effectiveMode === 'dicas' ? (
-            <div role="tabpanel" aria-label="Dicas desta tela">
+            <div aria-label="Dicas desta tela">
               {prefs.frequency === 'desligado' ? (
                 <div className="mt-3">
                   <p className="break-words text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
@@ -697,7 +695,7 @@ export function AssistenteLauncher() {
               </div>
             </div>
           ) : (
-            <div role="tabpanel" aria-label="Perguntar ao CalangoGPT">
+            <div aria-label="Perguntar ao CalangoGPT">
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <CaliModeBadge status={status} />
                 <Link

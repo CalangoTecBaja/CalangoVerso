@@ -17,7 +17,7 @@ import { colorForSubsystemId, dependencyState, isTaskOverdue, nextDeadline } fro
 import { taskDeleteBlocker, taskDeleteSummary } from '@/lib/integracao-operacional';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS, type Project, type Task, type TaskStatus } from '@/lib/types';
-import { AskCaliButton } from '../cali/cali-shared';
+import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, ConfirmModal, EmptyState, inputCls, PageHeader } from '../ui';
 import { SelfAssignButton, TaskBadges, TaskCalendarView, TaskCounts, TaskGanttView, TaskTreeView } from './projetos-views';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock, SubsystemChip, SubsystemDot, useNames, ViewInMapLink } from './shared';
@@ -340,11 +340,22 @@ export function ProjetosModule() {
   return (
     <div>
       <PageHeader
-        title="Projetos e atividades" status="completo"
-        description="Bloqueada só conclui após as dependências."
+        {...tabHeader('projetos', 'projetos')}
         actions={(
-          <AskCaliButton contextKind="geral" contextLabel="Projetos"
-            question="Como está o progresso dos projetos e o que está bloqueado?" specialty="gestao" />
+          <>
+            {canManageProjects && (
+              <button type="button" className={btnGhost}
+                onClick={() => setProjectForm({ editing: null, nonce: Date.now() })}>
+                <Plus size={16} /> Projeto
+              </button>
+            )}
+            {actions.canManageTasks && (
+              <button type="button" className={btnPrimary}
+                onClick={() => actions.openNewTask()}>
+                <Plus size={16} /> Tarefa
+              </button>
+            )}
+          </>
         )}
       />
 
@@ -435,18 +446,6 @@ export function ProjetosModule() {
                 </button>
               ))}
             </div>
-            {canManageProjects && (
-              <button type="button" className={btnGhost}
-                onClick={() => setProjectForm({ editing: null, nonce: Date.now() })}>
-                <Plus size={16} /> Projeto
-              </button>
-            )}
-            {actions.canManageTasks && (
-              <button type="button" className={btnPrimary}
-                onClick={() => actions.openNewTask()}>
-                <Plus size={16} /> Tarefa
-              </button>
-            )}
           </>
         )}
       >
@@ -772,7 +771,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
   if (!project) {
     return (
       <div>
-        <PageHeader title="Projeto" status="completo" />
+        <PageHeader title="Projeto" />
         <EmptyState title="Projeto não encontrado"
           />
         <Link href={backHref} className={`${btnPrimary} mt-4`}>
@@ -821,9 +820,10 @@ export function ProjetoDetalheModule({ id, voltar }: {
         className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-yellow-800 hover:underline dark:text-calango">
         <ChevronLeft size={16} /> Voltar aos projetos
       </Link>
+      {/* Detalhe de registro: título é o nome do registro (exceção
+          declarada do título igual à aba). */}
       <PageHeader
         title={project.name}
-        status="completo"
         description={project.description ?? undefined}
         actions={(
           <>

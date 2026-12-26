@@ -118,7 +118,7 @@ check('dica da ficha não lê coleção sensível nem telefone', () => {
   ]) {
     assert.ok(!tipSection.includes(proibido), proibido);
   }
-  assert.match(tipSection, /member_completeness/);
+  assert.match(tipSection, /ownProfilePending/);
   assert.match(tipSection, /members\.view_directory/);
 });
 

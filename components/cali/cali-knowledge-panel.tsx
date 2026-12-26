@@ -11,6 +11,7 @@ import { reindexNote, runKnowledgeReindex } from '@/lib/escritas-seguras';
 import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { tabHeader } from '@/lib/nav';
 import { btnGhost, inputCls, PageHeader } from '../ui';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock } from '../modules/shared';
 import { CaliModeBadge, useCaliStatus } from './cali-shared';
@@ -172,8 +173,7 @@ export function CaliKnowledgePanel() {
 
   return (
     <div>
-      <PageHeader title="Base indexada (RAG)"
-        description="Só fontes publicadas que você pode abrir. Permissão verificada antes da busca." />
+      <PageHeader {...tabHeader('cali', 'base-indexada')} />
       <IndicatorStrip
         label="Base indexada"
         items={[

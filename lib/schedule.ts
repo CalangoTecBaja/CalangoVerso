@@ -1,3 +1,4 @@
+import { civilDateOf, civilToday } from './format';
 import type { CalendarEvent, Competition, PurchaseRequest, Subsystem, Task } from './types';
 
 // Lógica derivada do cronograma (ideias incorporadas em 2026-12-23 do
@@ -56,12 +57,18 @@ export function readableTextOn(background: string): '#000000' | '#FFFFFF' {
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Atraso derivado da data: tarefa aberta com prazo passado = "Em atraso".
- *  Não existe status manual de atraso; concluir tira do atraso. */
+/**
+ * Definição única de atrasada (C1): tarefa não concluída cujo dia civil
+ * do prazo, em America/Bahia, já passou. Prazo de hoje não é atraso,
+ * qualquer que seja a hora gravada; o atraso começa no dia civil
+ * seguinte. Não existe status manual de atraso; concluir tira do
+ * atraso. Dashboard, mascote, Minhas atividades e indicadores usam
+ * esta função, nunca uma conta própria.
+ */
 export function isTaskOverdue(task: Pick<Task, 'status' | 'due_at'>, now = Date.now()): boolean {
   if (task.status === 'concluido' || !task.due_at) return false;
-  const due = new Date(task.due_at).getTime();
-  return !Number.isNaN(due) && due < now;
+  const dueDay = civilDateOf(task.due_at);
+  return dueDay !== null && dueDay < civilToday(new Date(now));
 }
 
 export interface DependencyState {
@@ -92,6 +99,46 @@ export function dependencyState(task: Task, allTasks: Task[]): DependencyState {
     missingIds,
     total: ids.length,
   };
+}
+
+/**
+ * Definição única de bloqueada (C1): tarefa não concluída com
+ * dependência pendente ou removida (derivado) OU com status manual
+ * 'bloqueado'. O motivo acompanha para não fingir que os dois são a
+ * mesma coisa. Tarefa concluída nunca está bloqueada. Dashboard,
+ * mascote, Minhas atividades e indicadores usam esta função; contar
+ * só dependência em alguma tela fazia o número mudar ao clicar.
+ */
+export function taskBlockReason(task: Task, allTasks: Task[]): string | null {
+  if (task.status === 'concluido') return null;
+  const dep = dependencyState(task, allTasks);
+  if (dep.blocked) {
+    const waiting = dep.pending.map((t) => t.title);
+    if (dep.missingIds.length) waiting.push('dependência removida');
+    return `aguardando: ${waiting.join('; ')}`;
+  }
+  if (task.status === 'bloqueado') return 'status Bloqueado registrado na tarefa';
+  return null;
+}
+
+export function isTaskBlocked(task: Task, allTasks: Task[]): boolean {
+  return taskBlockReason(task, allTasks) !== null;
+}
+
+/** Conjunto de bloqueadas numa passada só, pela mesma definição única.
+ *  Para quem conta muitas tarefas sem remontar o mapa por tarefa. */
+export function blockedTaskIds(allTasks: Task[]): ReadonlySet<string> {
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  const blocked = new Set<string>();
+  for (const task of allTasks) {
+    if (task.status === 'concluido') continue;
+    const waiting = (task.depends_on_ids ?? []).some((id) => {
+      const dep = byId.get(id);
+      return !dep || dep.status !== 'concluido';
+    });
+    if (waiting || task.status === 'bloqueado') blocked.add(task.id);
+  }
+  return blocked;
 }
 
 /** Regra de conclusão: tarefa bloqueada por dependência NÃO pode ser
@@ -140,7 +187,7 @@ export function subsystemProgress(
         total: own.length,
         done,
         overdue: own.filter((t) => isTaskOverdue(t, now)).length,
-        blocked: own.filter((t) => t.status !== 'concluido' && dependencyState(t, tasks).blocked).length,
+        blocked: own.filter((t) => isTaskBlocked(t, tasks)).length,
         ratio: own.length ? done / own.length : 0,
       };
     });

@@ -319,13 +319,11 @@ check('telas novas: sem branco sobre emerald claro, hover vermelho claro etc.', 
 });
 
 check('superfícies sempre escuras declaram dark (Pill/botões internos legíveis)', () => {
-  for (const file of [
-    'components/modules/membros.tsx', 'components/modules/membro-perfil.tsx',
-  ]) {
-    assert.match(read(file), /className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950/);
-  }
-  assert.match(read('components/modules/membros.tsx'),
-    /className="dark overflow-hidden rounded-2xl bg-neutral-950/);
+  assert.match(read('components/modules/membro-perfil.tsx'),
+    /className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950/);
+  // C2: diretório leve com banner do cabeçalho único, sem faixa
+  // escura própria; identidade fica no título Nossa equipe.
+  assert.match(read('components/modules/membros.tsx'), /variant="banner"/);
 });
 
 // --- Guardas estáticas: densidade + fiação das preferências ------------------

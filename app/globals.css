@@ -191,6 +191,21 @@ html.density-confortavel {
 .density-cell { padding-top: var(--density-cell-pad-y); padding-bottom: var(--density-cell-pad-y); }
 .density-indicator { padding-top: var(--density-indicator-pad-y); padding-bottom: var(--density-indicator-pad-y); }
 
+/* C3: no celular o cartão de indicador fica compacto (padding menor,
+   grade de 2 colunas e valor text-2xl em shared.tsx): nunca três
+   linhas de cartão alto antes do conteúdo. A variável no próprio
+   elemento vence a herdada do <html>, inclusive no confortável. */
+@media (max-width: 639px) {
+  .density-indicator { --density-indicator-pad-y: 0.5rem; }
+}
+
+/* C4: todo alvo da barra de filtros (busca, chip, select, ação) tem
+   no mínimo o piso de densidade (40px compacto, 44px confortável),
+   mesmo quando o chip vem de um módulo com padding próprio. */
+.filter-bar button, .filter-bar select, .filter-bar input, .filter-bar a {
+  min-height: var(--density-target);
+}
+
 /* Edo SZ nos títulos: brush decorativa de peso único e bem mais larga
    que a Barlow Condensed. Sem caixa alta forçada nem espaçamento largo,
    que quebram o desenho da letra. Título nunca parte no meio da palavra:

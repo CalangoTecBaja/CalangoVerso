@@ -157,7 +157,7 @@ check('migration 0043: aditiva, sem semear histórico, baseline anexada', () => 
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0043_legado_pt2_cp3.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0051'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0052'/);
 });
 
 check('interface: legado, fontes, box, manuais e importação guiada', () => {
@@ -204,7 +204,7 @@ check('R1+R2: ordem, repetição, correções e cadastro único', () => {
   assert.ok(!equipe.includes("label: 'Melhor colocação geral'"));
   assert.ok(!equipe.includes("label: 'Premiações'"));
   // Selo alinhado com a navegação; fonte mora na fila única (CE2).
-  assert.ok(equipe.includes('<PageHeader title="Competições" status="completo"'));
+  assert.ok(equipe.includes("tabHeader('competicoes', 'competicoes')"));
   assert.ok(!equipe.includes('SourceReconciliation'));
   assert.ok(!legado.includes('SourceReconciliation'));
   // Filtro combinado filtra o conjunto inteiro que o número soma.

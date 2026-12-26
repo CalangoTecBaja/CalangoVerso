@@ -376,9 +376,9 @@ check('launcher único: um botão, dois modos, a11y e toque', () => {
   assert.match(panel, /aria-expanded=\{open\}/);
   assert.match(panel, /aria-controls="assistente-painel"/);
   assert.match(panel, /role="dialog"/);
-  assert.match(panel, /role="tablist"/, 'modos Dicas e Perguntar');
-  assert.match(panel, /aria-selected=\{effectiveMode === 'dicas'\}/);
-  assert.match(panel, /aria-selected=\{effectiveMode === 'perguntar'\}/);
+  assert.match(panel, /role="group"/, 'modos Dicas e Perguntar sem tablist falso');
+  assert.match(panel, /aria-pressed=\{effectiveMode === 'dicas'\}/);
+  assert.match(panel, /aria-pressed=\{effectiveMode === 'perguntar'\}/);
   assert.match(panel, /e\.key !== 'Escape'/, 'Esc fecha');
   assert.match(panel, /aria-modal="true"/,
     'Esc de modal aberto não fecha o assistente');

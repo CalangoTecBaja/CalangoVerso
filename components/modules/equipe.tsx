@@ -7,13 +7,13 @@ import { civilDateOf, daysUntil, fmtDate } from '@/lib/format';
 import { canHierarquia as can, isPilot } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 
-import { AskCaliButton } from '../cali/cali-shared';
+import { tabHeader } from '@/lib/nav';
 import {
   HierarchyNoticeBanner, PilotFunctionControl,
 } from './hierarquia-panels';
 import { btnGhost, btnPrimary, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
-  CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
+  CompactEmpty, CrudNewButton, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
@@ -115,7 +115,7 @@ export function PilotosModule() {
   if (!canViewList && !ownPilot) {
     return (
       <div>
-        <PageHeader title="Pilotos" />
+        <PageHeader title={tabHeader('equipe', 'pilotos').title} />
         <RestrictedNotice what="ver os registros de pilotos" />
         <p className="mt-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
           A lista completa é da Capitania, da Vice-capitania e do
@@ -128,11 +128,15 @@ export function PilotosModule() {
   const functionMember = data.members.find((m) => m.id === functionMemberId);
   return (
     <div>
+      {/* Linha dinâmica de estado por acesso (exceção declarada). */}
       <PageHeader
-        title="Pilotos"
+        {...tabHeader('equipe', 'pilotos')}
         description={canViewList
           ? 'Função Piloto somada ao cargo. Lista completa restrita ao comando e ao Orientador.'
           : 'Sua ficha de piloto, somada ao seu cargo.'}
+        actions={canViewList && can(currentUser, 'drivers.manage') && (
+          <CrudNewButton collection="driver_records" newLabel="Novo registro de piloto" />
+        )}
       />
       <HierarchyNoticeBanner />
       {ownPilot && <OwnPilotRecord />}
@@ -198,7 +202,7 @@ export function PilotosModule() {
               rows={data.driver_records as unknown as Rec[]}
               searchKeys={['name']}
               canManage={can(currentUser, 'drivers.manage')}
-              newLabel="Novo registro de piloto"
+              newLabel="Novo registro de piloto" newInHeader
               emptyTitle="Nenhum piloto registrado"
               columns={[
                 { key: 'name', label: 'Piloto', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
@@ -257,15 +261,20 @@ export function SeletivosModule() {
   if (!can(currentUser, 'recruitment.view')) {
     return (
       <div>
-        <PageHeader title="Seletivos" status="parcial" />
+        <PageHeader title={tabHeader('equipe', 'processos-seletivos').title} />
         <RestrictedNotice what="ver os processos seletivos" />
       </div>
     );
   }
   return (
     <div>
-      <PageHeader title="Seletivos" status="parcial"
-        description="Banco de talentos do site segue independente." />
+      <PageHeader {...tabHeader('equipe', 'processos-seletivos')}
+        actions={canManage && (
+          <>
+            <CrudNewButton collection="recruitment_processes" newLabel="Novo processo" />
+            <CrudNewButton collection="candidates" newLabel="Novo candidato" />
+          </>
+        )} />
       <IndicatorStrip label="Seletivos em números" items={[
         {
           label: 'Processos abertos',
@@ -292,7 +301,7 @@ export function SeletivosModule() {
         rows={data.recruitment_processes as unknown as Rec[]}
         searchKeys={['name', 'status']}
         canManage={canManage}
-        newLabel="Novo processo"
+        newLabel="Novo processo" newInHeader
         emptyTitle="Nenhum processo seletivo"
         columns={[
           { key: 'name', label: 'Processo', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
@@ -323,7 +332,7 @@ export function SeletivosModule() {
         rows={data.candidates as unknown as Rec[]}
         searchKeys={['name', 'course', 'subsystem_interest']}
         canManage={canManage}
-        newLabel="Novo candidato"
+        newLabel="Novo candidato" newInHeader
         emptyTitle="Nenhum candidato"
         columns={[
           { key: 'name', label: 'Candidato', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
@@ -428,9 +437,12 @@ export function CompeticoesModule() {
 
   return (
     <div>
-      <PageHeader title="Competições" status="completo"
+      <PageHeader {...tabHeader('competicoes', 'competicoes')}
         actions={(
           <>
+            {canManage && (
+              <CrudNewButton collection="competitions" newLabel="Nova competição" />
+            )}
             <SponsorshipExport />
             {canManage && (historyCollapsed ? (
               <details className="relative">
@@ -454,8 +466,6 @@ export function CompeticoesModule() {
                 Cadastrar histórico antigo
               </button>
             ))}
-            <AskCaliButton contextKind="geral" contextLabel="Competições"
-              question="Quando é a próxima competição cadastrada?" specialty="competicao" />
           </>
         )} />
       <EntriesMigrationNotice />
@@ -534,7 +544,7 @@ export function CompeticoesModule() {
         ]}
         searchKeys={['name', 'location', 'status']}
         canManage={canManage}
-        newLabel="Nova competição"
+        newLabel="Nova competição" newInHeader
         emptyTitle={hasFilters ? 'Nenhuma competição neste recorte' : 'Nenhuma competição cadastrada'}
         columns={[
           {
@@ -673,7 +683,7 @@ export function ConhecimentoModule() {
 
   return (
     <div>
-      <PageHeader title="Conhecimento" status="parcial"
+      <PageHeader {...tabHeader('engenharia', 'conhecimento')}
         actions={canManage && (
           <button type="button" className={btnPrimary}
             onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '', external_url: '', is_published: true }); setEditing('new'); }}>
@@ -739,7 +749,7 @@ export function ConhecimentoModule() {
                 {!a.is_published && <Pill>rascunho</Pill>}
                 {a.subsystem_id && <SubsystemChip subsystemId={a.subsystem_id} />}
               </div>
-              <h3 className="mt-2 font-title text-2xl leading-tight ">{a.title}</h3>
+              <h3 className="mt-2 font-title text-lg leading-tight ">{a.title}</h3>
               <p className="mt-1 line-clamp-3 flex-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{a.body}</p>
               <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
                 {names.member(a.author_id)} · atualizado em {fmtDate(a.updated_at)}

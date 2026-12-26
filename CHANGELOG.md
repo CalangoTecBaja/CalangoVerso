@@ -4,6 +4,32 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Cabeçalhos C1 a C4)
+
+- C1, Início e verdade dos números: saudação como h1 único sem
+  PageHeader Dashboard acima, contexto só com temporada e protótipo
+  atuais ou recorte, pendências como chips clicáveis de 40px cobrindo
+  as filas reais do cargo (cadastros, compras, ficha própria) e nada
+  quando zerado, atalhos só com número de estado. Bloqueada e
+  atrasada com definição única em lib/schedule.ts, reusada por
+  Início, Minhas atividades, mascote e selo da sidebar.
+- C2, padrão de cabeçalho nas 33 abas: componente único com variantes
+  padrão e banner, título igual ao nome da aba (Verba de patrocínios
+  no Financeiro), regra do cabeçalho em fonte única no nav, AskCali
+  fora dos cabeçalhos, prop status morta removida, escala tipográfica
+  fechada e ação primária no cabeçalho, inclusive as do SimpleCrud.
+  Exceções declaradas: saudação do Início, Nossa equipe, slogan de
+  Protótipos e nome do registro nos detalhes.
+- C3, indicadores e empilhamento: teto de 4 por faixa priorizando
+  fila clicável, celular compacto em duas colunas, zero nunca verde,
+  planos de patrocínio recolhidos com resumo de uma linha, Financeiro
+  sem indicador repetindo meta e contas, detalhe de subsistema e
+  perfil sem resumo duplicado.
+- C4, semântica e alvos: skip link antes do header, tablist falso
+  removido dos módulos, descrição de aba acessível, alvos pequenos
+  corrigidos para 40px e ordem de headings alinhada à escala.
+- Sem migration: esquema declarado segue 0052.
+
 ## 2026-12-26 (Temporadas T1, T2 e T3)
 
 - Verdade e segurança sem migration (T1): criação de temporada
@@ -14,8 +40,8 @@ Migrations citadas em cada item; detalhe em
   escopo ainda não é aplicado, datas civis em America/Bahia no ano de
   competição, na sugestão de carro e no ingresso de membro. Carro de
   outra temporada não é mais eleito como atual.
-- Entidade oficial (T2, migration 0052 preparada e pendente de
-  Marcelo rodar; esquema declarado segue 0051): período civil podendo
+- Entidade oficial (T2, migration 0052 rodada por Marcelo; esquema
+  declarado 0052): período civil podendo
   cruzar o ano, status derivado e arquivamento, nome normalizado único
   e período sem sobreposição impostos no banco, edição e fusão guiada
   de duplicadas com prévia dos vínculos e auditoria, período sugerido

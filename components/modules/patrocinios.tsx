@@ -21,7 +21,7 @@ import { useHub } from '@/lib/store';
 import type {
   Sponsor, SponsorshipContribution, SponsorshipPlan,
 } from '@/lib/types';
-import { AskCaliButton } from '../cali/cali-shared';
+import { tabHeader } from '@/lib/nav';
 import {
   btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, Field, inputCls,
   Modal, PageHeader, RestrictedNotice,
@@ -576,12 +576,12 @@ export function GestaoPatrociniosModule() {
   return (
     <div>
       <PageHeader
-        title="Patrocínios"
-        description="Todos os patrocínios e em que pé estão. A verba financeira entra no Financeiro a partir daqui, sem cadastro duplicado."
-        actions={(
-          <AskCaliButton contextKind="geral" contextLabel="Patrocínios"
-            question="Quais patrocínios estão ativos, em negociação ou não renovaram?"
-            specialty="gestao" />
+        {...tabHeader('patrocinios', 'patrocinios')}
+        actions={access.canManage && (
+          <button type="button" className={btnPrimary}
+            onClick={() => openSponsor('new')}>
+            <Plus size={16} /> Novo patrocinador
+          </button>
         )}
       />
       <IndicatorStrip label="Patrocínios em números" items={[
@@ -624,9 +624,19 @@ export function GestaoPatrociniosModule() {
           target={{ area: 'patrocinio', action: 'editar' }} />
       )}
       <SectionBlock title="Planos de patrocínio"
-        subtitle="Bronze, Prata, Ouro e Diamante: nível de contribuição esperado e contrapartidas de cada plano. Valor esperado só aparece com acesso ao Financeiro."
+        subtitle="Valor esperado só aparece com acesso ao Financeiro."
         className="mb-4">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <details>
+          <summary className="flex min-h-10 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold">
+            {planSummaries.map((sp) => (
+              <span key={sp.plan.id}>
+                <span aria-hidden="true" className="mr-1 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ backgroundColor: sp.plan.color }} />
+                {sp.plan.name}: {sp.empresas} {sp.empresas === 1 ? 'empresa' : 'empresas'}
+              </span>
+            ))}
+            <span className="text-neutral-600 dark:text-neutral-400">Ver níveis e contrapartidas</span>
+          </summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {planSummaries.map((summaryPlan) => {
             const plan = summaryPlan.plan;
             const counterparties = activePlanCounterparties(
@@ -637,7 +647,7 @@ export function GestaoPatrociniosModule() {
                 className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700"
                 style={{ borderTop: `4px solid ${plan.color}` }}>
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-title text-xl leading-tight">
+                  <h3 className="font-title text-lg leading-tight">
                     <span aria-hidden="true"
                       className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle"
                       style={{ backgroundColor: plan.color }} />
@@ -695,18 +705,13 @@ export function GestaoPatrociniosModule() {
             );
           })}
         </div>
+        </details>
       </SectionBlock>
       <FilterBar
         query={query} onQuery={setQuery}
         placeholder="Buscar empresa, segmento ou apoio"
         searchLabel="Buscar patrocínios"
         count={`${sponsors.length} ${sponsors.length === 1 ? 'empresa' : 'empresas'}`}
-        action={access.canManage ? (
-          <button type="button" className={btnPrimary}
-            onClick={() => openSponsor('new')}>
-            <Plus size={16} /> Novo patrocinador
-          </button>
-        ) : undefined}
       >
         <select className={`${inputCls} w-auto`} value={statusFilter}
           aria-label="Filtrar por status"
@@ -776,7 +781,7 @@ export function GestaoPatrociniosModule() {
             return (
               <>
               {showPlanHeading && (
-                <h3 className="col-span-full mt-2 flex items-center gap-2 font-title text-xl leading-tight">
+                <h2 className="col-span-full mt-2 flex items-center gap-2 font-title text-xl leading-tight">
                   {plan ? (
                     <>
                       <span aria-hidden="true"
@@ -785,14 +790,14 @@ export function GestaoPatrociniosModule() {
                       Plano {plan.name}
                     </>
                   ) : 'Sem plano vinculado'}
-                </h3>
+                </h2>
               )}
               <article key={sponsor.id} className={`${cardCls} density-card`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h2 className="font-title text-xl leading-tight">
+                    <h3 className="font-title text-lg leading-tight">
                       {sponsor.name}
-                    </h2>
+                    </h3>
                     <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
                       {[sponsor.segment,
                         sponsor.starts_at || sponsor.ends_at
@@ -1373,7 +1378,7 @@ export function FinanceiroPatrociniosModule() {
   if (!can(currentUser, 'finance.view')) {
     return (
       <div>
-        <PageHeader title="Patrocínios" />
+        <PageHeader title={tabHeader('financeiro', 'patrocinios').title} />
         <RestrictedNotice what="ver a verba de patrocínios" />
       </div>
     );
@@ -1395,8 +1400,7 @@ export function FinanceiroPatrociniosModule() {
   return (
     <div>
       <PageHeader
-        title="Patrocínios"
-        description="Verba conseguida por patrocínio, lida do registro da Gestão. Cadastro e status ficam em Patrocínios, no grupo Gestão."
+        {...tabHeader('financeiro', 'patrocinios')}
         actions={(
           <Link href="/patrocinios" className={btnGhost}>
             <Handshake size={16} /> Abrir na Gestão

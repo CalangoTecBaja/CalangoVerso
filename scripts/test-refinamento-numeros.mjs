@@ -401,7 +401,7 @@ check('migration 0049 aditiva, baseline anexada, esquema segue 0048', () => {
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0051';/);
+    /export const SCHEMA_MIGRATION = '0052';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

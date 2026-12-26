@@ -10,7 +10,7 @@ import {
   searchLibrary, subsystemPageTemplate,
 } from '@/lib/subsystem-pages';
 import { TASK_STATUS_LABELS, type Subsystem } from '@/lib/types';
-import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
+import { btnGhost, btnPrimary, chipCls, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SectionBlock, SubsystemDot } from './shared';
 import { ScopeNotice } from './escopo';
 import { TravandoTravadoPor } from './mapa-resumo';
@@ -209,12 +209,12 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
         )}
         {isGestao && gestaoNucleos.length > 0 && (
           <div className="mt-4">
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Núcleos de Gestão">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Núcleos de Gestão">
               {gestaoNucleos.map((nucleo) => (
                 <button
-                  key={nucleo.id} type="button" role="tab"
-                  aria-selected={selectedNucleo?.id === nucleo.id}
-                  className={selectedNucleo?.id === nucleo.id ? btnPrimary : btnGhost}
+                  key={nucleo.id} type="button"
+                  aria-pressed={selectedNucleo?.id === nucleo.id}
+                  className={chipCls(selectedNucleo?.id === nucleo.id)}
                   onClick={() => setNucleoSlug(nucleo.slug)}
                 >
                   {nucleo.name}
@@ -223,7 +223,7 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
             </div>
             {selectedNucleo && nucleoTemplate && (
               <div className="mt-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
-                <h3 className="font-title text-2xl leading-tight">{selectedNucleo.name}</h3>
+                <h3 className="font-title text-lg leading-tight">{selectedNucleo.name}</h3>
                 <p className="mt-1 break-words text-sm text-neutral-700 dark:text-neutral-200">
                   {nucleoTemplate.presentation}
                 </p>

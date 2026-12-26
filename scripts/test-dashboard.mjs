@@ -37,7 +37,7 @@ async function loadTs(relPath, outName) {
 
 await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/preferences.ts', 'preferences.mjs');
-await loadTs('lib/schedule.ts', 'schedule.mjs');
+const schedule = await loadTs('lib/schedule.ts', 'schedule.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
 const hier = await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
@@ -56,6 +56,7 @@ const iso = (offsetDays) => new Date(now + offsetDays * DAY).toISOString();
 const member = (over = {}) => ({
   id: 'u1', full_name: 'Ana Teste', email: 'ana@exemplo', roles: ['membro'],
   subsystem_ids: ['sub-a'], primary_subsystem_id: 'sub-a', status: 'ativo',
+  course: 'Engenharia de Controle e Automação', entry_year: 2024,
   created_at: iso(-90), ...over,
 });
 const task = (over = {}) => ({
@@ -213,10 +214,11 @@ check('saudação: pendências pessoais e atalhos respeitam permissão', () => {
   });
   const greeting = dash.greetingContext(inputFor(data, member({ roles: ['trainee'] })));
   assert.deepEqual(greeting.pending.map((p) => p.count), [1, 1, 1, 1]);
-  const hrefs = greeting.shortcuts.map((s) => s.href);
-  assert.ok(!hrefs.some((h) => h.includes('estoque')), 'trainee sem inventory.view');
-  assert.ok(!hrefs.some((h) => h.includes('financeiro')));
-  assert.ok(hrefs.includes('/inicio?aba=minhas-atividades'));
+  assert.deepEqual(greeting.pending.map((p) => p.id),
+    ['tarefas-atrasadas', 'tarefas-bloqueadas', 'lembretes-vencidos', 'notificacoes']);
+  // C1: atalho só com número de estado e destino fora das abas vizinhas.
+  // Sem subsistema cadastrado e sem compra aprovada, nenhum atalho.
+  assert.deepEqual(greeting.shortcuts, []);
 });
 
 // --- Bloco B: indicadores ----------------------------------------------------
@@ -548,6 +550,172 @@ check('UI: mascote inteiro (object-contain, proporção real) e sem cartão giga
   const inicio = readFileSync(join(root, 'app/(app)/inicio/page.tsx'), 'utf8');
   assert.match(inicio, /modules\/inicio-dashboard/);
   assert.ok(!central.includes('object-cover'));
+});
+
+
+// --- C1: definição única de bloqueada e atrasada ----------------------------
+check('C1 definição única: bloqueada por dependência ou status, nunca concluída', () => {
+  const dep = task({ id: 'dep', status: 'em_andamento' });
+  const byDep = task({ id: 'a', depends_on_ids: ['dep'] });
+  const byMissing = task({ id: 'b', depends_on_ids: ['sumiu'] });
+  const manual = task({ id: 'c', status: 'bloqueado' });
+  const doneManual = task({ id: 'd', status: 'concluido', depends_on_ids: ['dep'] });
+  const all = [dep, byDep, byMissing, manual, doneManual];
+  assert.equal(schedule.isTaskBlocked(byDep, all), true);
+  assert.equal(schedule.isTaskBlocked(byMissing, all), true);
+  assert.equal(schedule.isTaskBlocked(manual, all), true);
+  assert.equal(schedule.isTaskBlocked(doneManual, all), false);
+  assert.match(schedule.taskBlockReason(manual, all), /status Bloqueado/);
+  assert.deepEqual([...schedule.blockedTaskIds(all)].sort(), ['a', 'b', 'c']);
+  // Dashboard reexporta a mesma função, sem conta própria.
+  assert.equal(dash.isTaskBlocked, schedule.isTaskBlocked);
+  assert.equal(dash.taskBlockReason, schedule.taskBlockReason);
+});
+
+check('C1 definição única: atrasada pelo dia civil em America/Bahia', () => {
+  // now = 24/12 12h na Bahia. Prazo de hoje não é atraso, em qualquer
+  // hora gravada; atraso começa no dia civil seguinte.
+  assert.equal(schedule.isTaskOverdue(task({ due_at: '2026-12-24' }), now), false);
+  assert.equal(schedule.isTaskOverdue(task({ due_at: '2026-12-24T12:00:00.000Z' }), now), false);
+  assert.equal(schedule.isTaskOverdue(task({ due_at: '2026-12-25T02:00:00.000Z' }), now), false);
+  assert.equal(schedule.isTaskOverdue(task({ due_at: '2026-12-23' }), now), true);
+  assert.equal(schedule.isTaskOverdue(task({ due_at: iso(-1) }), now), true);
+  assert.equal(schedule.isTaskOverdue(
+    task({ status: 'concluido', due_at: iso(-5) }), now), false);
+  assert.equal(schedule.isTaskOverdue(task({ due_at: undefined }), now), false);
+});
+
+check('C1 filas do cargo: cadastros, compras por permissão e ficha própria', () => {
+  const data = emptyData({
+    members: [member({ roles: ['capitania'] })],
+    purchase_requests: [
+      { id: 'p1', title: 'A', estimated_value: 1, status: 'solicitada', requested_by: 'u2', created_at: iso(-2) },
+      { id: 'p2', title: 'B', estimated_value: 1, status: 'em_cotacao', requested_by: 'u2', created_at: iso(-1) },
+      { id: 'p3', title: 'C', estimated_value: 1, status: 'aprovada', requested_by: 'u2', created_at: iso(-1) },
+      { id: 'p4', title: 'D', estimated_value: 1, status: 'recebida', requested_by: 'u2', created_at: iso(-1) },
+    ],
+    member_completeness: [{
+      id: 'u1', member_id: 'u1', percent: 60, status: 'parcial',
+      missing_categories: ['documentos', 'saude', 'emergencia'],
+      created_at: iso(-3),
+    }],
+  });
+  const capitania = dash.greetingContext(inputFor(
+    data, member({ roles: ['capitania'] }), { pendingRegistrationsCount: 2 }));
+  const byId = Object.fromEntries(capitania.pending.map((item) => [item.id, item]));
+  assert.equal(byId['cadastros-aprovacao'].count, 2);
+  assert.equal(byId['cadastros-aprovacao'].href, '/administracao?aba=administracao');
+  assert.equal(byId['compras-aprovacao'].count, 2);
+  assert.equal(byId['minha-ficha'].count, 3);
+  assert.equal(byId['minha-ficha'].href, '/equipe/membros/u1');
+  // Atalho Compras conta aprovada aguardando compra, sem repetir o chip.
+  assert.deepEqual(capitania.shortcuts, [{
+    label: 'Compras', href: '/financeiro?aba=compras', count: 1,
+    countLabel: 'aprovada aguardando compra',
+  }]);
+
+  // Selo técnico sozinho não vê a fila de cadastros.
+  const selo = dash.greetingContext(inputFor(
+    emptyData(), member({ is_system_admin: true }),
+    { pendingRegistrationsCount: 5 }));
+  assert.ok(!selo.pending.some((item) => item.id === 'cadastros-aprovacao'));
+
+  // Quem só solicita compra vê as próprias aguardando decisão.
+  const membro = dash.greetingContext(inputFor(emptyData({
+    purchase_requests: [
+      { id: 'm1', title: 'Minha', estimated_value: 1, status: 'solicitada', requested_by: 'u1', created_at: iso(-1) },
+      { id: 'm2', title: 'Alheia', estimated_value: 1, status: 'solicitada', requested_by: 'u2', created_at: iso(-1) },
+      { id: 'm3', title: 'Minha aprovada', estimated_value: 1, status: 'aprovada', requested_by: 'u1', created_at: iso(-1) },
+    ],
+  }), member()));
+  const membroById = Object.fromEntries(membro.pending.map((item) => [item.id, item]));
+  assert.equal(membroById['minhas-compras-decisao'].count, 1);
+  assert.deepEqual(membro.shortcuts.map((item) => item.count), [1]);
+
+  // Ficha sem dado de completude e institucional completa: nenhum chip
+  // afirma pendência. Institucional faltando, o chip conta o conhecido.
+  const semDado = dash.greetingContext(inputFor(emptyData(), member()));
+  assert.deepEqual(semDado.pending, []);
+  assert.deepEqual(semDado.shortcuts, []);
+  const incompleta = dash.greetingContext(inputFor(
+    emptyData(), member({ course: undefined, entry_year: undefined })));
+  assert.equal(incompleta.pending.find((item) => item.id === 'minha-ficha').count, 2);
+});
+
+check('C1 atalhos: só subsistema específico e Compras, sempre com número', () => {
+  const data = emptyData({
+    subsystems: [
+      { id: 'sub-a', name: 'Freios', slug: 'freios', sort_order: 1, is_active: true },
+    ],
+    tasks: [
+      task({ id: 't1', status: 'bloqueado', assignee_ids: ['u2'] }),
+      task({ id: 't2', due_at: iso(-1), assignee_ids: ['u2'] }),
+      task({ id: 't3', status: 'concluido', due_at: iso(-1) }),
+      task({ id: 't4', subsystem_id: 'sub-b', status: 'bloqueado' }),
+    ],
+  });
+  const greeting = dash.greetingContext(inputFor(data, member()));
+  assert.deepEqual(greeting.shortcuts, [{
+    label: 'Freios', href: '/subsistemas/sub-a', count: 2,
+    countLabel: 'tarefas em atraso ou bloqueadas',
+  }]);
+  const hrefs = greeting.shortcuts.map((item) => item.href);
+  for (const generic of ['minhas-atividades', 'calendario', '/projetos',
+    'estoque', 'comunicados', '/ideias', 'administracao']) {
+    assert.ok(!hrefs.some((href) => href.includes(generic)), generic);
+  }
+  // Subsistema sem tarefa travada: atalho some, sem número pelado.
+  const calm = dash.greetingContext(inputFor(emptyData({
+    subsystems: data.subsystems,
+    tasks: [task({ id: 'ok', due_at: iso(3) })],
+  }), member()));
+  assert.deepEqual(calm.shortcuts, []);
+});
+
+check('C1 indicadores: zero de atraso e bloqueio fica neutro, sem verde', () => {
+  const groups = dash.indicators(inputFor(emptyData(), member()));
+  const all = [...groups.personal, ...groups.institutional];
+  for (const id of ['atrasadas', 'bloqueadas', 'equipe-atrasadas', 'equipe-bloqueadas']) {
+    const indicator = all.find((item) => item.id === id);
+    assert.equal(indicator.value, 0, id);
+    assert.equal(indicator.tone, 'neutral', id);
+  }
+});
+
+check('C1 UI: saudação é o h1 único, chips de 40px, sem selo de zero', () => {
+  const ui = readFileSync(join(root, 'components/modules/inicio-dashboard.tsx'), 'utf8');
+  assert.ok(!ui.includes('PageHeader'), 'sem cabeçalho Dashboard acima da saudação');
+  assert.ok(!ui.includes('AskCali'), 'pergunta pronta fora do cabeçalho');
+  assert.ok(!ui.includes('roleLabels'), 'cargo e selo fora da linha de contexto');
+  assert.ok(!ui.includes('Sem pendências'), 'zerado não anuncia selo');
+  assert.equal((ui.match(/<h1[\s>]/g) ?? []).length, 1, 'h1 único');
+  assert.match(ui, /<h1[^>]*>\s*\{greeting\.greeting\}/);
+  assert.match(ui, /text-\[clamp\(1\.25rem,5vw,1\.75rem\)\]/, 'saudação abaixo do teto antigo');
+  assert.match(ui, /Dados \[DEMO\]/, 'demo continua declarado');
+  assert.match(ui, /chipCls\(customizing\)/, 'Personalizar em inversão neutra');
+  assert.ok(!ui.includes('customizing ? btnPrimary'), 'toggle sem amarelo cheio');
+  assert.match(ui, /pendingChipCls[\s\S]*?min-h-10/, 'chip de pendência com 40px');
+  assert.match(ui, /shortcut\.count/, 'atalho renderiza o número');
+  assert.match(ui, /shortcut\.countLabel/);
+  assert.match(ui, /className="h-16 w-auto shrink-0 object-contain sm:h-20"/,
+    'mascote menor, inteiro');
+  assert.ok(!ui.includes('h-24'), 'mascote fora do tamanho antigo');
+});
+
+check('C1 definição única importada por dashboard, mascote e Minhas atividades', () => {
+  const dashboardSrc = readFileSync(join(root, 'lib/dashboard.ts'), 'utf8');
+  const mascoteSrc = readFileSync(join(root, 'lib/mascote.ts'), 'utf8');
+  const centralSrc = readFileSync(join(root, 'components/modules/central.tsx'), 'utf8');
+  const scheduleSrc = readFileSync(join(root, 'lib/schedule.ts'), 'utf8');
+  assert.match(scheduleSrc, /export function isTaskBlocked/);
+  assert.match(scheduleSrc, /export function isTaskOverdue/);
+  assert.match(dashboardSrc, /isTaskBlocked, isTaskOverdue[\s\S]*?from '\.\/schedule'/);
+  assert.ok(!dashboardSrc.includes('function isTaskBlocked'), 'dashboard sem conta própria');
+  assert.match(mascoteSrc, /blockedTaskIds, isTaskOverdue[\s\S]*?from '\.\/schedule'/);
+  assert.ok(!mascoteSrc.includes("status === 'bloqueado'"), 'mascote sem conta própria');
+  assert.match(centralSrc, /isTaskBlocked, isTaskOverdue[\s\S]*?from '@\/lib\/schedule'/);
+  assert.ok(!centralSrc.includes('dependencyState'),
+    'Minhas atividades sem definição só por dependência');
 });
 
 console.log(`\n${passed} verificações do dashboard passaram.`);

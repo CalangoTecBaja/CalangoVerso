@@ -427,4 +427,97 @@ check('dashboard: totais de compras excluem rejeitadas; formatação pt-BR', () 
   assert.equal(format.daysUntil(null), null);
 });
 
+// --- C3/C4: indicadores, empilhamento, semântica e alvos --------------------
+// Escopo da onda: shared.tsx, shell.tsx, hub-view.tsx, globals.css.
+// Verificação estática do padrão; altura real no celular e leitor de
+// tela continuam fora do alcance deste teste (limite declarado acima).
+
+check('C3: IndicatorStrip tem teto de 4, prioriza ativo/clicável e declara o excedente', () => {
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /const MAX_INDICATORS = 4;/);
+  assert.match(shared, /\.slice\(0, MAX_INDICATORS\)/);
+  // Prioridade do corte: ativo, depois href/onClick, por último estático.
+  assert.match(shared, /item\.active \? 0 : item\.href \|\| item\.onClick \? 1 : 2/);
+  // Excedente declarado em texto, sem destino inventado.
+  assert.match(shared, /'indicadores'\} nesta aba/);
+  assert.doesNotMatch(shared, /xl:grid-cols-6/); // faixa de 5/6 não volta
+});
+
+check('C3: celular compacto (2 colunas, valor menor, hint 1 linha, padding menor)', () => {
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /'grid-cols-2 lg:grid-cols-4'/);
+  assert.match(shared, /text-2xl font-bold leading-none sm:text-3xl/);
+  assert.match(shared, /line-clamp-1 .*sm:line-clamp-2/);
+  const css = read('app/globals.css');
+  assert.match(css, /@media \(max-width: 639px\) \{\s*\.density-indicator \{ --density-indicator-pad-y: 0\.5rem; \}/);
+});
+
+check('C3: rótulo da faixa só vira texto visível com número ou regra', () => {
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /function labelCarriesRule/);
+  assert.match(shared, /aria-label=\{showLabel \? undefined : label \?\? 'Indicadores'\}/);
+  assert.match(shared, /aria-labelledby=\{showLabel \? labelId : undefined\}/);
+});
+
+check('C3: zero neutro, verde com 0 só com hint de fila limpa', () => {
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /function isZeroValue/);
+  assert.match(shared, /function hintDeclaresCleanQueue/);
+  assert.match(shared, /item\.tone === 'green' && isZeroValue\(item\.value\)\s*&& !hintDeclaresCleanQueue\(item\.hint\)\s*\? 'neutral'/);
+});
+
+check('C3/C4: SectionBlock h2 text-lg nomeia a região sem aria-label duplicado', () => {
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /<section id=\{id\} aria-labelledby=\{titleId\}/);
+  assert.doesNotMatch(shared, /aria-label=\{title\}/);
+  assert.match(shared, /<h2 id=\{titleId\} className="font-title text-lg/);
+  // h3 de cartão genérico nunca maior que o h2 da seção.
+  assert.doesNotMatch(shared, /1\.875rem/);
+});
+
+check('C3/C4: FilterBar com busca em largura total no celular e alvos de 40px', () => {
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /className="filter-bar mb-4 flex flex-wrap/);
+  assert.match(shared, /relative w-full min-w-0 basis-full sm:w-auto/);
+  assert.match(shared, /min-h-10 w-full pl-9/);
+  const css = read('app/globals.css');
+  assert.match(css, /\.filter-bar button, \.filter-bar select, \.filter-bar input, \.filter-bar a \{\s*min-height: var\(--density-target\);/);
+});
+
+check('C4: skip link antes de sidebar/header, main com id e tabIndex -1, um só', () => {
+  const shell = read('components/shell.tsx');
+  const skip = shell.indexOf('href="#conteudo"');
+  assert.ok(skip > 0);
+  assert.ok(skip < shell.indexOf('<aside'), 'skip link antes da sidebar');
+  assert.ok(skip < shell.indexOf('<header'), 'skip link antes do header');
+  assert.equal(shell.split('href="#conteudo"').length - 1, 1);
+  assert.match(shell, /<main id="conteudo" tabIndex=\{-1\}/);
+  assert.match(shell, /focus:inline-flex focus:min-h-10/);
+});
+
+check('C4: shell não emite heading (h1 da página é o primeiro) e alvos >= 40px', () => {
+  const shell = read('components/shell.tsx');
+  assert.doesNotMatch(shell, /<h[1-6][\s>]/);
+  assert.doesNotMatch(shell, /min-h-[89]\b/); // marcar lidas/retry pequenos não voltam
+  // Selo compacto: desenho pequeno, área de toque 40x40.
+  assert.match(shell, /absolute -right-1 -top-1 grid h-10 w-10 place-items-center/);
+  assert.doesNotMatch(shell, /className="absolute -right-0\.5 -top-0\.5 flex h-5/);
+});
+
+check('C4: abas do hub são nav com aria-current e descrição acessível, sem tablist falso', () => {
+  const hub = read('components/hub-view.tsx');
+  assert.doesNotMatch(hub, /role="tablist"|role="tab"|aria-selected/);
+  assert.match(hub, /<nav aria-label=\{`Abas de \$\{hub\.label\}`\}>/);
+  assert.match(hub, /aria-current=\{active \? 'page' : undefined\}/);
+  // Descrição por aria-describedby + texto oculto/visível, nunca só title.
+  assert.match(hub, /aria-describedby=\{tab\.description/);
+  assert.match(hub, /className="sr-only">\s*\{tab\.description\}/);
+  assert.doesNotMatch(hub, /title=\{tab\.description\}/);
+  // Teclado da barra continua: setas, Home, End, Esc.
+  for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Escape']) {
+    assert.match(hub, new RegExp(`case '${key}'`), key);
+  }
+  assert.match(hub, /flex min-h-10 max-w-full items-center/); // alvo da aba
+});
+
 console.log(`\n${passed} verificações de acessibilidade/integração passaram.`);

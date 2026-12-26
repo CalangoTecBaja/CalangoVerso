@@ -215,7 +215,7 @@ check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', ()
     sql.slice(sql.indexOf('finance_dashboard('))));
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0047_financeiro_restrito_dashboard.sql'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0051'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0052'/);
 });
 
 console.log(`${passed} verificações de financeiro aprovadas.`);

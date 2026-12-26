@@ -8,6 +8,7 @@ import { PENDING_SOURCES, READ_TOOLS, SPECIALTIES, WRITE_TOOLS, summarizeUsageCo
 import { fmtDate, fmtNumber } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, inputCls, labelCls, PageHeader } from '../ui';
 import { CompactEmpty, SectionBlock } from '../modules/shared';
 import { CaliLimitsStrip, CaliModeBadge, useCaliStatus } from './cali-shared';
@@ -159,8 +160,7 @@ export function CaliControlPanel() {
 
   return (
     <div>
-      <PageHeader title="CalangoGPT Control Center"
-        description="Sem conversa alheia. Chave só no servidor." />
+      <PageHeader {...tabHeader('cali', 'controle')} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock title="Provedor e modelos">
           <CaliModeBadge status={status} />

@@ -263,7 +263,7 @@ check('0048: baseline anexada e esquema declarado em 0048', () => {
   assert.ok(baseline.includes(
     '0048_leitura_sensivel_auditada.sql (anexada a baseline)'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("SCHEMA_MIGRATION = '0051'"));
+    .includes("SCHEMA_MIGRATION = '0052'"));
   assert.ok(read('docs/migrations.md').includes('0048'));
 });
 

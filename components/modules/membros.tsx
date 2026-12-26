@@ -17,7 +17,7 @@ import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, di
 import { canHierarquia as can, canManageNucleos, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, Field, inputCls, RestrictedNotice, useFocusTrap } from '../ui';
+import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice, TYPE_SCALE, useFocusTrap } from '../ui';
 import { HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel } from './hierarquia-panels';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SubsystemChip } from './shared';
 import { seasonLabel, sortSeasons } from '@/lib/seasons';
@@ -200,7 +200,7 @@ export function MembrosModule() {
   if (!can(currentUser, 'members.view_directory')) {
     return (
       <div>
-        <h1 className="font-title text-[clamp(2rem,9vw,3rem)] leading-[1.02]">Nossa equipe</h1>
+        <h1 className={TYPE_SCALE.pagina}>Nossa equipe</h1>
         <div className="mt-5"><RestrictedNotice what="ver o diretório de membros" /></div>
       </div>
     );
@@ -282,7 +282,7 @@ export function MembrosModule() {
     <div className="relative">
       <button type="button" aria-label={`Ações de ${displayName(m)}`}
         aria-expanded={openMenu === m.id}
-        className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+        className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
         onClick={() => setOpenMenu(openMenu === m.id ? null : m.id)}>
         <MoreVertical size={16} />
       </button>
@@ -290,7 +290,7 @@ export function MembrosModule() {
         <div className="absolute right-0 z-30 mt-1 w-56 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl dark:border-carbon-700 dark:bg-carbon-850"
           role="menu">
           <Link href={profileHref(m)} role="menuitem"
-            className="block rounded-lg px-3 py-2 text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800">
+            className="flex min-h-10 items-center rounded-lg px-3 py-2 text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800">
             Ver perfil
           </Link>
           {canEditFicha(m) && (
@@ -342,24 +342,20 @@ export function MembrosModule() {
 
   return (
     <div>
-      {/* Cabeçalho */}
-      <div className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
-        <div className="hazard-stripe h-2" aria-hidden />
-        {/* OR6: diretório leve, primeira pessoa mais cedo na tela. */}
-        <div className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
+      {/* Cabeçalho único, variante banner (C2). "Nossa equipe" é
+          exceção declarada de título (aba Membros); OR6: diretório
+          leve, primeira pessoa mais cedo na tela. */}
+      <PageHeader
+        variant="banner"
+        title={<>Nossa <span className="text-calango">equipe</span></>}
+        description={mode === 'demo'
+          ? 'Dados de demonstração [DEMO], fictícios.' : undefined}
+        media={(
           <Image src="/mascote-calangotec.png" alt="" width={48} height={72} sizes="36px"
             className="hidden h-16 w-auto rounded-lg object-cover sm:block" />
-          <div className="min-w-0 flex-1">
-            <h1 className="font-title text-[clamp(1.75rem,7vw,2.25rem)] leading-[1.02]">
-              Nossa <span className="text-calango">equipe</span>
-            </h1>
-            {mode === 'demo' && (
-              <p className="mt-1.5 text-sm text-neutral-300">
-                Dados de demonstração [DEMO], fictícios.
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
+        )}
+        actions={(
+          <>
             {canEmergency && (
               <button type="button"
                 className="inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-300 hover:bg-red-950"
@@ -381,9 +377,9 @@ export function MembrosModule() {
                 </button>
               </>
             )}
-          </div>
-        </div>
-      </div>
+          </>
+        )}
+      />
 
       {loadError && (
         <p role="alert" className="mb-4 rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
@@ -458,13 +454,13 @@ export function MembrosModule() {
         count={`${filtered.length} ${filtered.length === 1 ? 'pessoa' : 'pessoas'}`}
       >
         <div className="flex rounded-lg border border-neutral-300 p-0.5 dark:border-carbon-700"
-          role="tablist" aria-label="Visão do diretório">
+          role="group" aria-label="Visão do diretório">
           {([
             ['cards', LayoutGrid, 'Cards'],
             ['tabela', List, 'Tabela'],
             ['organograma', Network, 'Organograma'],
           ] as const).map(([value, Icon, label]) => (
-            <button key={value} type="button" role="tab" aria-selected={view === value}
+            <button key={value} type="button" aria-pressed={view === value}
               className={`inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${view === value ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black' : 'text-neutral-600 dark:text-neutral-300'}`}
               onClick={() => setView(value)}>
               <Icon size={15} /> <span className="hidden sm:inline">{label}</span>
@@ -775,9 +771,9 @@ export function MembrosModule() {
             className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white p-4 dark:bg-carbon-850"
             role="dialog" aria-modal="true" aria-label="Filtros do diretório">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-title text-3xl ">Filtros</h2>
+              <h2 className="font-title text-xl ">Filtros</h2>
               <button ref={filtersCloseRef} type="button" aria-label="Fechar filtros"
-                className="rounded-lg border border-neutral-300 p-1.5 dark:border-carbon-700"
+                className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
                 onClick={() => setShowFilters(false)}>
                 <X size={16} />
               </button>

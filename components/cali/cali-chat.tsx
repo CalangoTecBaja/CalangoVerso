@@ -41,7 +41,8 @@ import {
   type AiCard, type AiCitation, type AiConversation, type AiMessage,
   type AiMemoryScope, type AiSpecialty,
 } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls, Modal } from '../ui';
+import { tabHeader } from '@/lib/nav';
+import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls, Modal, TYPE_SCALE } from '../ui';
 import { CompactEmpty } from '../modules/shared';
 import {
   CaliCards, CaliCitations, CaliLimitsStrip, CaliMascot, CaliModeBadge,
@@ -708,7 +709,7 @@ export function CaliChat({
       {/* Histórico */}
       <aside className={`${cardCls} order-2 p-3 lg:order-1`}>
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="font-title text-xl ">Conversas</h2>
+          <p className="font-title text-xl">Conversas</p>
           <button type="button" className={btnGhost}
             onClick={() => { setConversationId(null); setMascot('greeting'); }}>
             <Plus size={15} /> Nova
@@ -816,12 +817,15 @@ export function CaliChat({
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <CaliMascot state={mascot} size={72} reducedMotion={reducedMotion} />
             <div className="min-w-0 flex-1 basis-56">
-              <h1 className="font-title text-2xl leading-tight sm:text-4xl">
-                CalangoGPT
+              {/* Título igual à aba (C2); o modo (local ou provedor)
+                  é declarado no selo logo abaixo, não no título. */}
+              <h1 className={TYPE_SCALE.pagina}>
+                {tabHeader('cali', 'conversa').title}
               </h1>
-              <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Olá{currentUser ? `, ${displayName(currentUser)}` : ''}.
-                Só respondo com o que você pode abrir{mode === 'demo' ? ', nos dados [DEMO]' : ''}.
+              <p className="mt-0.5 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Olá{currentUser ? `, ${displayName(currentUser)}` : ''}.{' '}
+                {tabHeader('cali', 'conversa').description}
+                {mode === 'demo' ? ' Dados [DEMO].' : ''}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <CaliModeBadge status={status} />
@@ -960,7 +964,7 @@ export function CaliChat({
         {/* Prévia de escrita */}
         {preview && (
           <section className="mt-4 rounded-xl border-2 border-calango bg-calango/10 p-4" role="alertdialog" aria-label="Prévia da ação">
-            <h3 className="font-title text-2xl leading-tight ">
+            <h3 className="font-title text-lg leading-tight ">
               Prévia: {preview.label}
             </h3>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">

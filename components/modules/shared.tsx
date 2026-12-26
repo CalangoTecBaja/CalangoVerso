@@ -2,7 +2,7 @@
 
 import { Network, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   civilDateOf, civilDateTimeToIso, fmtDate, fmtDateTime,
 } from '@/lib/format';
@@ -58,15 +58,63 @@ export interface IndicatorItem {
   active?: boolean;
 }
 
+/** Teto da faixa (C3, revisão de cabeçalhos): no máximo 4 cartões. */
+const MAX_INDICATORS = 4;
+
+/**
+ * Zero de verdade no valor exibido: número 0 ou texto que é só zero
+ * ("0", "0%", "R$ 0,00"). Valor composto ("0 de 12", "12/40") não é
+ * zero neutro automático: quem chama decide o tom dele.
+ */
+function isZeroValue(value: ReactNode): boolean {
+  if (typeof value === 'number') return value === 0;
+  if (typeof value !== 'string') return false;
+  const plain = value.trim().replace(/^R\$\s?/, '').replace(/%$/, '').trim();
+  return /^-?0(?:[.,]0+)?$/.test(plain);
+}
+
+/**
+ * Hint que declara fila limpa ou conquista ("sem pendências", "nenhuma
+ * atrasada", "em dia"): só ele autoriza verde com valor zero.
+ */
+function hintDeclaresCleanQueue(hint?: string): boolean {
+  return !!hint && /sem pend|nenhum|fila limpa|em dia|tudo certo|tudo em ordem/i.test(hint);
+}
+
+/**
+ * Rótulo da faixa que traz número ou regra de acesso merece texto
+ * visível; rótulo que só nomeia a aba ("Estoque em números") vira só
+ * nome acessível da região, sem mais uma camada repetindo a aba.
+ */
+function labelCarriesRule(label?: string): boolean {
+  return !!label && (/\d/.test(label)
+    || /\b(só|apenas|completo|restrito|restrita|permiss|regra|limite|nunca)\b/i.test(label));
+}
+
 /**
  * Faixa de indicadores compactos no topo da aba (padrão do dashboard).
  * Convenção de texto (ondas T1/T2): hint só com critério ou número novo,
  * sem instrução de clique e sem repetir o label; o nome acessível do
  * cartão já diz label, valor e hint.
+ *
+ * C3 (revisão de cabeçalhos):
+ * - Teto de 4 cartões. Se quem chama passar mais, o corte prioriza
+ *   item ativo, depois clicável (href/onClick, fila com destino),
+ *   por último contagem estática; a ordem de exibição continua a de
+ *   quem chama. O excedente é declarado em texto discreto ("+N
+ *   indicadores nesta aba"), sem inventar destino para ele: quem
+ *   chama deve enxugar a lista até caber no teto.
+ * - Celular compacto: grade de 2 colunas (no máximo 2 linhas), valor
+ *   text-2xl, padding menor (globals.css) e hint em 1 linha; o texto
+ *   completo do hint segue no nome acessível e no desktop.
+ * - Zero neutro: valor 0 nunca é verde. Verde é conquista ou fila
+ *   limpa com valor maior que zero, ou zero cujo hint declara a fila
+ *   limpa. Contagem zerada comum fica neutra, sem anunciar vazio.
  */
 export function IndicatorStrip({ items, label }: {
   items: IndicatorItem[]; label?: string;
 }) {
+  const labelId = useId();
   if (!items.length) return null;
   const toneCls = {
     neutral: 'text-neutral-900 dark:text-neutral-50',
@@ -74,38 +122,56 @@ export function IndicatorStrip({ items, label }: {
     yellow: 'text-yellow-700 dark:text-calango',
     green: 'text-emerald-700 dark:text-emerald-300',
   } as const;
-  const cols = items.length <= 2
+  const rank = (item: IndicatorItem) =>
+    item.active ? 0 : item.href || item.onClick ? 1 : 2;
+  const visible = items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
+    .slice(0, MAX_INDICATORS)
+    .sort((a, b) => a.index - b.index)
+    .map(({ item }) => item);
+  const overflow = items.length - visible.length;
+  const cols = visible.length <= 2
     ? 'grid-cols-2'
-    : items.length === 3
+    : visible.length === 3
       ? 'grid-cols-2 sm:grid-cols-3'
-      : items.length === 4
-        ? 'grid-cols-2 lg:grid-cols-4'
-        : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-6';
+      : 'grid-cols-2 lg:grid-cols-4';
+  const showLabel = labelCarriesRule(label);
   return (
-    <section aria-label={label ?? 'Indicadores'} className="mb-4">
-      {label && (
-        <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+    <section
+      aria-label={showLabel ? undefined : label ?? 'Indicadores'}
+      aria-labelledby={showLabel ? labelId : undefined}
+      className="mb-4"
+    >
+      {showLabel && (
+        <p id={labelId} className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
           {label}
         </p>
       )}
       <div className={`grid gap-2 ${cols}`}>
-        {items.map((item) => {
+        {visible.map((item) => {
+          // Zero neutro (C3): verde com valor 0 só quando o hint
+          // declara fila limpa; nos demais casos vira neutro aqui,
+          // mesmo se quem chama pedir green.
+          const tone = item.tone === 'green' && isZeroValue(item.value)
+            && !hintDeclaresCleanQueue(item.hint)
+            ? 'neutral' : item.tone ?? 'neutral';
           const inner = (
             <>
               <span className="block break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
                 {item.label}
               </span>
-              <span className={`mt-0.5 block break-words font-display text-3xl font-bold leading-none ${toneCls[item.tone ?? 'neutral']}`}>
+              <span className={`mt-0.5 block break-words font-display text-2xl font-bold leading-none sm:text-3xl ${toneCls[tone]}`}>
                 {item.value}
               </span>
               {item.hint && (
-                <span className="mt-1 line-clamp-2 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                <span className="mt-1 line-clamp-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400 sm:line-clamp-2">
                   {item.hint}
                 </span>
               )}
             </>
           );
-          const cls = `density-indicator block min-w-0 rounded-lg border px-3 text-left shadow-sm dark:shadow-none ${
+          const cls = `density-indicator block min-h-10 min-w-0 rounded-lg border px-2.5 text-left shadow-sm dark:shadow-none sm:px-3 ${
             item.active
               ? 'border-neutral-900 bg-neutral-900/5 ring-1 ring-neutral-900 dark:border-neutral-100 dark:bg-neutral-100/10 dark:ring-neutral-100'
               : 'border-neutral-200 bg-white dark:border-carbon-700 dark:bg-carbon-850'
@@ -129,22 +195,34 @@ export function IndicatorStrip({ items, label }: {
           return <div key={item.label} className={cls}>{inner}</div>;
         })}
       </div>
+      {overflow > 0 && (
+        <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+          +{overflow} {overflow === 1 ? 'indicador' : 'indicadores'} nesta aba
+        </p>
+      )}
     </section>
   );
 }
 
-/** Bloco/seção padrão: cartão com título display, subtítulo e ação à direita. */
+/**
+ * Bloco/seção padrão: cartão com título, subtítulo e ação à direita.
+ * C3/C4: o h2 fica um degrau abaixo do h1 da página (text-lg, nunca
+ * competindo com ele) e nomeia a região via aria-labelledby, sem
+ * aria-label duplicando o próprio título. Subtítulo só existe quando
+ * quem chama passa um com regra ou número novo.
+ */
 export function SectionBlock({
   title, subtitle, action, children, className = '', id,
 }: {
   title: string; subtitle?: string; action?: ReactNode;
   children: ReactNode; className?: string; id?: string;
 }) {
+  const titleId = useId();
   return (
-    <section id={id} aria-label={title} className={`${cardCls} density-card min-w-0 ${className}`}>
+    <section id={id} aria-labelledby={titleId} className={`${cardCls} density-card min-w-0 ${className}`}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-title text-xl leading-tight text-neutral-900 dark:text-neutral-50">
+          <h2 id={titleId} className="font-title text-lg leading-tight text-neutral-900 dark:text-neutral-50">
             {title}
           </h2>
           {subtitle && (
@@ -175,7 +253,11 @@ export function CompactEmpty({ title, hint, action }: {
 
 /**
  * Barra de filtros padrão: busca à esquerda, filtros no meio, contagem e
- * ação primária à direita — mesma ordem em todas as abas.
+ * ação primária à direita, mesma ordem em todas as abas.
+ * C3/C4: no celular a busca ocupa a largura toda na primeira linha e
+ * todo alvo da barra (busca, chips, selects, ação) tem no mínimo 40px
+ * de altura, imposto também em globals.css (.filter-bar) para chip de
+ * módulo não nascer pequeno.
  */
 export function FilterBar({
   query, onQuery, placeholder = 'Buscar…', searchLabel = 'Buscar registros',
@@ -186,16 +268,16 @@ export function FilterBar({
   count?: ReactNode; children?: ReactNode; action?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
+    <div className="filter-bar mb-4 flex flex-wrap items-center gap-2">
       {onQuery && (
-        <div className="relative min-w-52 flex-1 sm:max-w-xs">
+        <div className="relative w-full min-w-0 basis-full sm:w-auto sm:min-w-52 sm:flex-1 sm:basis-auto sm:max-w-xs">
           <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
           <input
             value={query ?? ''}
             onChange={(e) => onQuery(e.target.value)}
             placeholder={placeholder}
             aria-label={searchLabel}
-            className={`${inputCls} pl-9`}
+            className={`${inputCls} min-h-10 w-full pl-9`}
           />
         </div>
       )}
@@ -238,12 +320,31 @@ export interface CrudGroup {
   emptyHint?: string;
 }
 
+/**
+ * C2: botão primário da aba no cabeçalho, abrindo o formulário do
+ * SimpleCrud correspondente (mesma coleção e mesmo rótulo). Quem
+ * chama só renderiza com a permissão de gerenciar; o SimpleCrud
+ * confere canManage de novo ao receber o evento.
+ */
+export function CrudNewButton({ collection, newLabel }: {
+  collection: Collection; newLabel: string;
+}) {
+  return (
+    <button type="button" className={btnPrimary}
+      onClick={() => window.dispatchEvent(new CustomEvent('calango:crud-new', {
+        detail: { collection, newLabel },
+      }))}>
+      <Plus size={16} aria-hidden /> {newLabel}
+    </button>
+  );
+}
+
 /** CRUD simples e real (demo: localStorage; Supabase: tabela) para os módulos
  *  parciais: listar, buscar, criar, editar e excluir com confirmação. */
 export function SimpleCrud({
   collection, rows, columns, fields, canManage, newLabel, emptyTitle, emptyHint,
   searchKeys, defaults, extraActions, detailActions, groups, rowLocked, transformPayload,
-  viewMode = 'tabela', renderCard, hideSearch = false,
+  viewMode = 'tabela', renderCard, hideSearch = false, newInHeader = false,
 }: {
   collection: Collection;
   rows: Rec[];
@@ -277,6 +378,9 @@ export function SimpleCrud({
   renderCard?: (row: Rec, actions: ReactNode) => ReactNode;
   /** A aba já filtra fora; sem segunda caixa de busca. */
   hideSearch?: boolean;
+  /** C2: ação primária mora no cabeçalho da aba (CrudNewButton);
+   *  aqui some o botão do FilterBar para não duplicar. */
+  newInHeader?: boolean;
 }) {
   const { addRecord, updateRecord, removeRecord, toast } = useHub();
   const [query, setQuery] = useState('');
@@ -316,6 +420,22 @@ export function SimpleCrud({
     setForm(initial);
     setEditing(row);
   };
+
+  // C2: o botão primário do cabeçalho (CrudNewButton) abre este
+  // formulário pelo evento nomeado da coleção e do rótulo. Sem
+  // canManage, o evento é ignorado: permissão continua daqui.
+  const openFormRef = useRef(openForm);
+  openFormRef.current = openForm;
+  useEffect(() => {
+    if (!newInHeader) return;
+    const onNew = (event: Event) => {
+      const detail = (event as CustomEvent<{ collection: string; newLabel: string }>).detail;
+      if (canManage && detail?.collection === collection
+        && detail?.newLabel === newLabel) openFormRef.current('new');
+    };
+    window.addEventListener('calango:crud-new', onNew);
+    return () => window.removeEventListener('calango:crud-new', onNew);
+  }, [newInHeader, canManage, collection, newLabel]);
 
   const submit = async () => {
     const payload: Record<string, unknown> = { ...(editing === 'new' ? defaults : {}) };
@@ -410,7 +530,8 @@ export function SimpleCrud({
         <article key={row.id}
           className="density-card min-w-0 rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-carbon-700 dark:bg-carbon-850 dark:shadow-none">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="min-w-0 font-title text-[clamp(1.4rem,5.5vw,1.875rem)] leading-tight text-neutral-900 dark:text-neutral-50">
+            {/* C4: h3 de cartão nunca maior que o h2 da seção (text-lg). */}
+            <h3 className="min-w-0 font-title text-lg leading-tight text-neutral-900 dark:text-neutral-50">
               {columns[0]?.render ? columns[0].render(row) : String(row[columns[0]?.key] ?? '')}
             </h3>
             {rowActions(row)}
@@ -434,7 +555,7 @@ export function SimpleCrud({
         query={hideSearch ? undefined : query}
         onQuery={hideSearch ? undefined : setQuery}
         count={`${filteredTotal} ${filteredTotal === 1 ? 'registro' : 'registros'}`}
-        action={canManage ? (
+        action={canManage && !newInHeader ? (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> {newLabel}
           </button>

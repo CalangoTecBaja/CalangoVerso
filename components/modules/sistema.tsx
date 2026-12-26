@@ -33,6 +33,7 @@ import type { Collection } from '@/lib/types';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
+import { tabHeader } from '@/lib/nav';
 import {
   btnGhost, btnPrimary, ConfirmModal, Field, inputCls, labelCls,
   PageHeader, RestrictedNotice, StatusBadge,
@@ -51,7 +52,7 @@ export function RelatoriosModule() {
   if (!can(currentUser, 'reports.view')) {
     return (
       <div>
-        <PageHeader title="Relatórios" />
+        <PageHeader title={tabHeader('administracao', 'relatorios').title} />
         <RestrictedNotice what="ver os relatórios da equipe" />
       </div>
     );
@@ -113,7 +114,8 @@ export function RelatoriosModule() {
   // contagem de linhas e o estado parcial ou erro de cada um.
   return (
     <div>
-      <PageHeader title="Relatórios"
+      {/* Linha dinâmica: marca [DEMO] no modo demo (exceção declarada). */}
+      <PageHeader {...tabHeader('administracao', 'relatorios')}
         description={mode === 'demo'
           ? 'Exportação dos registros [DEMO] em CSV.'
           : 'Exportação dos registros em CSV. Os números de cada área vivem na aba dona.'} />
@@ -332,7 +334,7 @@ export function ConfiguracoesModule() {
 
   return (
     <div>
-      <PageHeader title="Configurações" />
+      <PageHeader {...tabHeader('administracao', 'configuracoes')} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Perfil"
@@ -600,7 +602,7 @@ export function AdministracaoModule() {
   if (!canOpenAdministracao(currentUser)) {
     return (
       <div>
-        <PageHeader title="Administração" />
+        <PageHeader title={tabHeader('administracao', 'administracao').title} />
         <RestrictedNotice what="acessar a administração" />
         <p className="mt-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
           Aprovação de cadastro é da Capitania e da Vice-capitania.
@@ -629,8 +631,9 @@ export function AdministracaoModule() {
 
   return (
     <div>
+      {/* Linha dinâmica de estado por poder (exceção declarada). */}
       <PageHeader
-        title="Administração"
+        {...tabHeader('administracao', 'administracao')}
         description={isCommandUser && isSeloUser
           ? 'Você tem comando e selo técnico: as seções de cada poder ficam separadas abaixo.'
           : isCommandUser
@@ -679,21 +682,6 @@ export function AdministracaoModule() {
             hint: `${data.members.length} ${data.members.length === 1 ? 'membro cadastrado' : 'membros cadastrados'} no total`,
             href: can(currentUser, 'members.view_directory')
               ? '/equipe?aba=membros' : undefined,
-          },
-          {
-            label: 'Cargos', value: Object.keys(ROLE_LABELS).length,
-            hint: 'Administrador é selo e Piloto é função',
-            onClick: () => scrollToBlock('matriz-cargos'),
-          },
-          {
-            label: 'Selos de Administrador', value: systemAdminIds.length,
-            hint: 'Poder técnico, sem comando',
-            onClick: () => scrollToBlock('selo-administrador'),
-          },
-          {
-            label: 'Núcleos de Gestão', value: gestaoNucleos.length,
-            hint: gestaoNucleos.length ? 'Sob o Gerente de Gestão' : 'Aguardando a migration da hierarquia',
-            onClick: () => scrollToBlock('nucleos-gestao'),
           },
           ...(isCommandUser ? [{
             label: 'Avisos de cerca',
@@ -1098,7 +1086,7 @@ export function StatusPlataformaModule() {
   if (!can(currentUser, 'admin.access')) {
     return (
       <div>
-        <PageHeader title="Status" />
+        <PageHeader title={tabHeader('administracao', 'status').title} />
         <RestrictedNotice what="ver o status da plataforma" />
       </div>
     );
@@ -1209,10 +1197,7 @@ export function StatusPlataformaModule() {
 
   return (
     <div>
-      <PageHeader
-        title="Status"
-        description="Ambiente, esquema, serviços e decisões pendentes, sem segredos."
-      />
+      <PageHeader {...tabHeader('administracao', 'status')} />
 
       <IndicatorStrip
         label="Plataforma em números"

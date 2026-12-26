@@ -108,7 +108,8 @@
     "test:pg-planos-patrocinio": "node scripts/planos-patrocinio-pg.mjs",
     "test:or6-visual": "node scripts/test-or6-visual.mjs",
     "test:or7-consolidacao": "node scripts/test-or7-consolidacao.mjs",
-    "test:pg-temporadas": "node scripts/temporadas-pg.mjs"
+    "test:pg-temporadas": "node scripts/temporadas-pg.mjs",
+    "test:cabecalhos": "node scripts/test-cabecalhos.mjs"
   },
   "version": "0.1.0"
 }

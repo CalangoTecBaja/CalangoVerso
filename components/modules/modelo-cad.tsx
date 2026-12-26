@@ -45,8 +45,9 @@ import { fmtDateTime } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
+import { tabHeader } from '@/lib/nav';
 import {
-  btnGhost, btnPrimary, Field, inputCls, PageHeader, RestrictedNotice,
+  btnGhost, btnPrimary, chipCls, Field, inputCls, PageHeader, RestrictedNotice,
 } from '../ui';
 import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 
@@ -576,7 +577,7 @@ export function ModeloCadModule() {
   if (!canView) {
     return (
       <div>
-        <PageHeader title="Modelo CAD" status="parcial" />
+        <PageHeader title={tabHeader('engenharia', 'modelo-cad').title} />
         <RestrictedNotice what="ver o modelo CAD do projeto" />
       </div>
     );
@@ -594,9 +595,7 @@ export function ModeloCadModule() {
   return (
     <div>
       <PageHeader
-        title="Modelo CAD"
-        status="parcial"
-        description="Modelo atual em 3D/2D, normal ou explodido."
+        {...tabHeader('engenharia', 'modelo-cad')}
         actions={(
           <button type="button" className={btnPrimary}
             onClick={() => void downloadVersion(currentVersion)}>
@@ -712,7 +711,7 @@ export function ModeloCadModule() {
               {VIEW_LABELS.map(({ view: option, label }) => (
                 <button key={option} type="button"
                   aria-pressed={view === option}
-                  className={view === option ? btnPrimary : btnGhost}
+                  className={chipCls(view === option)}
                   onClick={() => setView(option)}>
                   {label}
                 </button>
@@ -721,12 +720,12 @@ export function ModeloCadModule() {
             <span className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Modo</span>
             <div className="flex flex-wrap gap-1" role="group" aria-label="Normal ou explodida">
               <button type="button" aria-pressed={explode === 0}
-                className={explode === 0 ? btnPrimary : btnGhost}
+                className={chipCls(explode === 0)}
                 onClick={() => setExplode(0)}>
                 Normal
               </button>
               <button type="button" aria-pressed={explode === 100}
-                className={explode === 100 ? btnPrimary : btnGhost}
+                className={chipCls(explode === 100)}
                 disabled={!grouped}
                 onClick={() => setExplode(100)}>
                 Explodida
@@ -737,7 +736,7 @@ export function ModeloCadModule() {
               {CAD_VISUAL_MODES.map(({ mode: option, label }) => (
                 <button key={option} type="button"
                   aria-pressed={visualMode === option}
-                  className={visualMode === option ? btnPrimary : btnGhost}
+                  className={chipCls(visualMode === option)}
                   onClick={() => setVisualMode(option)}>
                   {label}
                 </button>
@@ -912,7 +911,7 @@ export function ModeloCadModule() {
                       {isHidden ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
                     <button type="button"
-                      className={isIsolated ? btnPrimary : btnGhost}
+                      className={chipCls(isIsolated)}
                       disabled={count === 0}
                       aria-pressed={isIsolated}
                       aria-label={`Isolar ${subsystem.name}`}

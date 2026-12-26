@@ -310,7 +310,7 @@ check('briefing do CalangoGPT declara escopo não aplicado', () => {
   assert.ok(caliBase.includes('seasonLabel(season)'));
 });
 
-check('migration 0052 aditiva e schema segue 0051', () => {
+check('migration 0052 aditiva e schema declarado 0052', () => {
   const migration = read(
     'supabase/migrations/0052_temporadas_entidade_oficial.sql');
   for (const needle of [
@@ -320,7 +320,7 @@ check('migration 0052 aditiva e schema segue 0051', () => {
   ]) assert.ok(migration.includes(needle), needle);
   assert.ok(!/drop table/i.test(migration));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0051';"));
+    .includes("export const SCHEMA_MIGRATION = '0052';"));
   const store = read('lib/store.tsx');
   assert.ok(store.includes("rpc('save_season'"));
   assert.ok(store.includes("rpc('merge_seasons'"));

@@ -26,11 +26,11 @@ import { purchaseGroups } from '@/lib/schedule';
 import {
   INVENTORY_CATEGORIES, type InventoryItem, type InventoryMoveType, type PurchaseRequest,
 } from '@/lib/types';
-import { AskCaliButton } from '../cali/cali-shared';
+import { tabHeader } from '@/lib/nav';
 import { IntegracaoOperacionalPanel } from './integracao-operacional';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
-  CompactEmpty, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
+  CompactEmpty, CrudNewButton, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
@@ -236,12 +236,9 @@ export function EstoqueModule() {
   return (
     <div>
       <PageHeader
-        title="Estoque" status="completo"
-        description="Saldo nunca negativo."
+        {...tabHeader('oficina-estoque', 'estoque')}
         actions={(
           <>
-            <AskCaliButton contextKind="geral" contextLabel="Estoque"
-              question="Quais itens estão abaixo do estoque mínimo?" specialty="engenharia" />
             <button type="button" className={btnGhost} onClick={exportCsv}>
               <Download size={16} /> Exportar CSV
             </button>
@@ -639,10 +636,10 @@ export function OficinaFerramentasModule() {
   });
   return (
     <div>
-      <PageHeader
-        title="Oficina e ferramentas"
-        description="Ferramental da oficina: situação, responsável, cadastro e edição numa lista só. Sem rotina de bancadas ou reservas: isso não existe na plataforma."
-      />
+      <PageHeader {...tabHeader('oficina-estoque', 'oficina')}
+        actions={can(currentUser, 'tools.manage') && (
+          <CrudNewButton collection="tools" newLabel="Nova ferramenta" />
+        )} />
       <IndicatorStrip label="Ferramental por situação" items={[
         indicator('Ferramentas', data.tools.length, null, 'neutral',
           `${new Set(data.tools.map((t) => t.category)).size} ${new Set(data.tools.map((t) => t.category)).size === 1 ? 'categoria cadastrada' : 'categorias cadastradas'}`),
@@ -663,7 +660,7 @@ export function OficinaFerramentasModule() {
         rows={visible as unknown as Rec[]}
         searchKeys={['name', 'category', 'location']}
         canManage={can(currentUser, 'tools.manage')}
-        newLabel="Nova ferramenta"
+        newLabel="Nova ferramenta" newInHeader
         emptyTitle={statusFilter
           ? 'Nenhuma ferramenta neste recorte'
           : 'Nenhuma ferramenta cadastrada'}
@@ -747,7 +744,7 @@ export function ComprasModule() {
   if (!can(currentUser, 'purchases.view') && !canRequest) {
     return (
       <div>
-        <PageHeader title="Compras" status="parcial" />
+        <PageHeader title={tabHeader('financeiro', 'compras').title} />
         <RestrictedNotice what="ver as compras da equipe" />
       </div>
     );
@@ -854,7 +851,7 @@ export function ComprasModule() {
 
   return (
     <div>
-      <PageHeader title="Compras" status="parcial"
+      <PageHeader {...tabHeader('financeiro', 'compras')}
         actions={canRequest && (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> Nova solicitação
@@ -923,7 +920,7 @@ export function ComprasModule() {
               <header className="flex flex-wrap items-center gap-2 px-4 py-3"
                 style={{ borderLeft: `6px solid ${group.color}` }}>
                 <SubsystemDot subsystemId={group.subsystem?.id} size={12} />
-                <h2 className="min-w-0 font-title text-2xl leading-tight ">
+                <h2 className="min-w-0 font-title text-xl leading-tight ">
                   {group.subsystem?.name ?? 'Geral'}
                 </h2>
                 <span className="text-xs text-neutral-600 dark:text-neutral-400">
@@ -1272,12 +1269,15 @@ export function FinanceiroModule() {
 
   return (
     <div>
-      <PageHeader title="Financeiro" status="completo"
+      {/* Linha dinâmica de estado por acesso: exceção declarada da
+          fonte única (a regra muda com quem olha). */}
+      <PageHeader {...tabHeader('financeiro', 'financeiro')}
         description={fullAccess
           ? 'Dashboard da equipe e lançamentos completos. Saldo só com realizados.'
           : 'Visão geral da equipe. Lançamentos individuais restritos.'}
-        actions={<AskCaliButton contextKind="geral" contextLabel="Financeiro"
-          question="Como está o financeiro da equipe?" specialty="financeiro" />} />
+        actions={fullAccess && canManage && (
+          <CrudNewButton collection="financial_transactions" newLabel="Novo lançamento" />
+        )} />
       {remoteError && (
         <p role="alert" className="mb-4 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
           {remoteError}
@@ -1307,28 +1307,10 @@ export function FinanceiroModule() {
               tone: dashboard.balance < 0 ? 'red' : 'green',
             },
             {
-              label: `Meta de captação de ${monthLabel}`,
-              value: goal.amount === null
-                ? 'Sem meta definida' : fmtMoney(goal.amount),
-              hint: goal.amount === null
-                ? `${fmtMoney(goal.captured)} captado no mês`
-                : `${fmtMoney(goal.captured)} captado · ${Math.round((goal.progress ?? 0) * 100)}% da meta`,
-              tone: goal.progress !== null && goal.progress >= 1
-                ? 'green' : 'yellow',
-            },
-            {
               label: 'Despesas da semana',
               value: fmtMoney(dashboard.week_expenses.total),
               hint: `${fmtDate(dashboard.week_expenses.starts_at)} a ${fmtDate(dashboard.week_expenses.ends_at)}, realizadas`,
               tone: dashboard.week_expenses.total ? 'red' : 'neutral',
-            },
-            {
-              label: 'Contas a pagar',
-              value: fmtMoney(dashboard.payables.total),
-              hint: dashboard.payables.count === 0
-                ? 'Nenhuma despesa prevista em aberto'
-                : `${dashboard.payables.count} em aberto · ${fmtMoney(dashboard.payables.next_30_total)} nos próximos 30 dias`,
-              tone: dashboard.payables.overdue_count ? 'red' : 'yellow',
             },
           ]} />
           <div className="mb-4 grid gap-4 lg:grid-cols-2">
@@ -1523,7 +1505,7 @@ export function FinanceiroModule() {
               rows={data.financial_transactions as unknown as Rec[]}
               searchKeys={['description', 'category']}
               canManage={canManage}
-              newLabel="Novo lançamento"
+              newLabel="Novo lançamento" newInHeader
               emptyTitle="Nenhum lançamento"
               columns={[
                 { key: 'description', label: 'Descrição', render: (r) => <span className="font-semibold">{String(r.description)}</span> },

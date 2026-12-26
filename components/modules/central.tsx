@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { birthdayOccurrencesInYear } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime, fmtMonthYear } from '@/lib/format';
 import {
-  calendarItems, canCompleteTask, dependencyState, isTaskOverdue,
+  calendarItems, canCompleteTask, isTaskBlocked, isTaskOverdue,
   readableTextOn,
   type CalendarItem, type CalendarItemKind,
 } from '@/lib/schedule';
@@ -69,7 +69,7 @@ export function ComunicadosModule() {
 
   return (
     <div>
-      <PageHeader title="Comunicados" status="completo" />
+      <PageHeader title="Comunicados" />
       <IndicatorStrip
         label="Avisos da equipe"
         items={[
@@ -148,7 +148,7 @@ export function ComunicadosModule() {
                 className={`min-w-0 rounded-lg border border-neutral-200 p-3.5 dark:border-carbon-700 ${a.is_pinned ? 'border-calango/60 dark:border-calango/50' : ''}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="flex min-w-0 flex-1 basis-56 items-start gap-2 font-title text-2xl leading-tight text-neutral-900 dark:text-neutral-50">
+                  <h3 className="flex min-w-0 flex-1 basis-56 items-start gap-2 font-title text-lg leading-tight text-neutral-900 dark:text-neutral-50">
                     {a.is_pinned && <Pin size={17} aria-label="Fixado" className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />}
                     <span className="min-w-0">{a.title}</span>
                   </h3>
@@ -389,7 +389,7 @@ export function CalendarioModule() {
 
   return (
     <div>
-      <PageHeader title="Calendário" status="completo" />
+      <PageHeader title="Calendário" />
       <IndicatorStrip
         label="No calendário"
         items={[
@@ -661,7 +661,7 @@ export function MinhasAtividadesModule() {
     .sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'));
   const open = myTasks.filter((t) => t.status !== 'concluido');
   const overdueMine = open.filter((t) => isTaskOverdue(t));
-  const blockedMine = open.filter((t) => dependencyState(t, data.tasks).blocked);
+  const blockedMine = open.filter((t) => isTaskBlocked(t, data.tasks));
   const now = Date.now();
   const dueSoon = open.filter((t) => {
     if (!t.due_at) return false;
@@ -690,7 +690,7 @@ export function MinhasAtividadesModule() {
 
   return (
     <div>
-      <PageHeader title="Minhas atividades" status="completo" />
+      <PageHeader title="Minhas atividades" />
       <IndicatorStrip
         label="Suas tarefas"
         items={[
@@ -744,7 +744,7 @@ export function MinhasAtividadesModule() {
       <SectionBlock
         title={MY_TASK_FILTER_LABELS[filter]}
         subtitle={filter === 'bloqueadas'
-          ? 'Bloqueada só conclui após as dependências.'
+          ? 'Dependência pendente ou status Bloqueado. Com dependência pendente, só conclui após as dependências.'
           : undefined}
       >
         {shown.length === 0 ? (
@@ -790,7 +790,7 @@ export function MinhasAtividadesModule() {
                   </p>
                 </div>
                 {isTaskOverdue(t) && <Pill tone="red">Em atraso</Pill>}
-                {dependencyState(t, data.tasks).blocked && <Pill tone="red">Bloqueada</Pill>}
+                {isTaskBlocked(t, data.tasks) && <Pill tone="red">Bloqueada</Pill>}
                 <label className="text-xs text-neutral-600 dark:text-neutral-400">
                   Status{' '}
                   <select

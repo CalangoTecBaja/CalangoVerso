@@ -9,6 +9,7 @@ import { caliActor, canApproveMemory, canArchiveMemory, canDeleteMemory, memoryV
 import { fmtDate } from '@/lib/format';
 import { useHub } from '@/lib/store';
 import type { AiMemory, AiMemoryScope } from '@/lib/types';
+import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls, PageHeader } from '../ui';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock } from '../modules/shared';
 
@@ -63,8 +64,7 @@ export function CaliMemoryPanel() {
 
   return (
     <div>
-      <PageHeader title="Memória do CalangoGPT"
-        description="Aprovação humana por escopo, nunca pela própria pessoa. Nada sensível; exclua as suas quando o banco permite (LGPD)." />
+      <PageHeader {...tabHeader('cali', 'memoria')} />
       <IndicatorStrip
         label="Memórias visíveis"
         items={[

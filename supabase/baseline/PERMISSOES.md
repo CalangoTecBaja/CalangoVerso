@@ -10,10 +10,10 @@ Total: **63 permissões × 7 cargos**
 
 | Permissão | Cargos | Quem tem | Usos no app | Usos no SQL |
 |---|---|---|---|---|
-| dashboard.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 30 | 26 |
-| announcements.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 14 | 22 |
+| dashboard.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 28 | 26 |
+| announcements.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 13 | 22 |
 | announcements.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 14 |
-| calendar.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 16 | 21 |
+| calendar.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 15 | 21 |
 | calendar.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 19 |
 | prototypes.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 14 | 33 |
 | prototypes.manage | 3/7 | capitania, vice-capitania, gerente | 9 | 28 |
@@ -23,28 +23,28 @@ Total: **63 permissões × 7 cargos**
 | projects.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 7 | 12 |
 | tasks.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 12 | 44 |
 | engineering.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 32 | 40 |
-| engineering.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 9 | 49 |
+| engineering.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 10 | 49 |
 | quality.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 7 | 20 |
 | quality.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 14 |
 | workshop.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 1 | 17 |
 | workshop.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 2 | 11 |
-| inventory.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 16 | 22 |
+| inventory.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 15 | 22 |
 | inventory.move | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 4 | 28 |
 | inventory.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 19 |
 | inventory.adjust | 3/7 | capitania, vice-capitania, gerente | 4 | 11 |
 | tools.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 2 | 17 |
-| tools.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 2 | 11 |
+| tools.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 11 |
 | purchases.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 17 | 18 |
-| purchases.request | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 17 | 18 |
-| purchases.approve | 3/7 | capitania, vice-capitania, gerente | 23 | 23 |
-| finance.view | 2/7 | capitania, vice-capitania | 19 | 28 |
+| purchases.request | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 18 | 18 |
+| purchases.approve | 3/7 | capitania, vice-capitania, gerente | 24 | 23 |
+| finance.view | 2/7 | capitania, vice-capitania | 17 | 28 |
 | finance.manage | 2/7 | capitania, vice-capitania | 2 | 17 |
 | sponsors.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 0 | 14 |
 | sponsors.manage | 3/7 | capitania, vice-capitania, gerente | 3 | 25 |
 | members.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 2 | 98 |
 | members.manage | 2/7 | capitania, vice-capitania | 20 | 68 |
-| members.approve | 2/7 | capitania, vice-capitania | 15 | 41 |
-| members.view_directory | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 22 | 22 |
+| members.approve | 2/7 | capitania, vice-capitania | 16 | 41 |
+| members.view_directory | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 23 | 22 |
 | members.view_personal_data | 3/7 | capitania, vice-capitania, gerente | 2 | 14 |
 | members.edit_personal_data | 3/7 | capitania, vice-capitania, gerente | 2 | 11 |
 | members.view_health_data | 3/7 | capitania, vice-capitania, orientador | 7 | 17 |
@@ -54,16 +54,16 @@ Total: **63 permissões × 7 cargos**
 | members.export_sensitive_data | 1/7 | capitania | 4 | 14 |
 | members.view_access_logs | 2/7 | capitania, vice-capitania | 3 | 8 |
 | drivers.view | 3/7 | capitania, vice-capitania, orientador | 6 | 13 |
-| drivers.manage | 2/7 | capitania, vice-capitania | 2 | 13 |
+| drivers.manage | 2/7 | capitania, vice-capitania | 3 | 13 |
 | recruitment.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 14 |
 | recruitment.manage | 3/7 | capitania, vice-capitania, gerente | 2 | 10 |
-| competitions.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 19 | 40 |
+| competitions.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 18 | 40 |
 | competitions.manage | 3/7 | capitania, vice-capitania, gerente | 13 | 49 |
 | knowledge.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 13 | 22 |
 | knowledge.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 6 | 23 |
 | reports.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 3 | 13 |
 | settings.manage | 0/7 | — (selo técnico) | 0 | 14 |
-| admin.access | 0/7 | — (selo técnico) | 9 | 42 |
+| admin.access | 0/7 | — (selo técnico) | 8 | 42 |
 | ai.use | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 17 | 56 |
 | ai.use_internal_tools | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 7 | 9 |
 | ai.use_external_search | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 5 | 6 |

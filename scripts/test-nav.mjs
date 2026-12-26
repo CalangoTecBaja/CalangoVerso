@@ -43,6 +43,7 @@ const {
   permittedTabs, visibleHubs, hubEntryHref, resolveHubTab, findHubTab,
   searchableTabs, mobilePrimaryHubs, resolveLegacyHref,
   partitionOverflowTabs, prototypesForSeason, prototypeSelectionForSeason,
+  tabHeader,
 } = nav;
 
 let passed = 0;
@@ -129,6 +130,50 @@ check('33 abas: mapa exato por hub, sem função perdida (OR6 fundiu Oficina e F
   for (const hub of HUBS) {
     assert.equal(new Set(hub.tabs.map((t) => t.slug)).size, hub.tabs.length, hub.slug);
     assert.ok(hub.tabs.some((t) => t.slug === hub.defaultTab), `defaultTab de ${hub.slug}`);
+  }
+});
+
+check('C2: tabHeader é a fonte única de título e regra do cabeçalho', () => {
+  // Título igual ao nome da aba, inclusive os renomeados da C2.
+  assert.equal(tabHeader('projetos', 'projetos').title, 'Projetos');
+  assert.equal(tabHeader('cali', 'conversa').title, 'Conversa');
+  assert.equal(tabHeader('cali', 'memoria').title, 'Memória');
+  assert.equal(tabHeader('cali', 'base-indexada').title, 'Base indexada');
+  assert.equal(tabHeader('cali', 'controle').title, 'Control Center');
+  assert.equal(tabHeader('ideias', 'ideias').title,
+    'Repositório de Ideias (RIC)');
+  // Os dois Patrocínios ganham sobrenome: Gestão cadastra, Financeiro
+  // lê a verba (slug mantido nos dois).
+  assert.equal(tabHeader('patrocinios', 'patrocinios').title, 'Patrocínios');
+  assert.equal(tabHeader('financeiro', 'patrocinios').title,
+    'Verba de patrocínios');
+  // Regra curta só onde a aba já declarava regra no cabeçalho.
+  assert.equal(tabHeader('projetos', 'projetos').description,
+    'Bloqueada só conclui após as dependências.');
+  assert.equal(tabHeader('oficina-estoque', 'estoque').description,
+    'Saldo nunca negativo.');
+  assert.ok(tabHeader('oficina-estoque', 'oficina').description
+    .includes('Sem rotina de bancadas'));
+  // Aba sem regra: cabeçalho só título e ações, sem escopo repetido.
+  for (const [hub, tab] of [
+    ['engenharia', 'modelo-cad'], ['engenharia', 'documentacao'],
+    ['engenharia', 'testes'], ['engenharia', 'conhecimento'],
+    ['financeiro', 'compras'], ['administracao', 'status'],
+    ['administracao', 'configuracoes'], ['competicoes', 'competicoes'],
+    ['subsistemas', 'subsistemas'], ['prototipos', 'prototipos'],
+    ['inicio', 'lembretes'], ['ideias', 'ideias'],
+  ]) {
+    assert.equal(tabHeader(hub, tab).description, undefined, `${hub}/${tab}`);
+  }
+  // headerRule não repete a descrição de escopo (exceção: Mapa, cuja
+  // linha já era regra e descrição ao mesmo tempo).
+  for (const hub of HUBS) {
+    for (const tab of hub.tabs) {
+      if (tab.headerRule && tab.slug !== 'mapa-dependencias') {
+        assert.notEqual(tab.headerRule, tab.description,
+          `${hub.slug}/${tab.slug}`);
+      }
+    }
   }
 });
 

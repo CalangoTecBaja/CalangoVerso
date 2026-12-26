@@ -530,13 +530,13 @@ export function MembroPerfilModule({ id, voltar }: {
       <div className="dark relative mb-4 overflow-hidden rounded-2xl bg-neutral-950 text-neutral-50">
         <div className="hazard-stripe h-2" aria-hidden />
         <div className="grid items-center gap-4 p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-6 sm:p-6">
-          <div className="relative mx-auto flex h-40 w-40 items-end justify-center sm:mx-0 sm:h-48 sm:w-48"
+          <div className="relative mx-auto flex h-32 w-32 items-end justify-center sm:mx-0 sm:h-36 sm:w-36"
             aria-hidden={false}>
             <div className="absolute inset-0 rounded-full bg-calango/15 blur-2xl" aria-hidden />
             <MemberAvatar member={member} size={176} variant="hero" />
           </div>
           <div className="min-w-0 text-center sm:text-left">
-            <h1 className="font-title text-[clamp(2.4rem,8vw,4rem)] leading-[1.02]">
+            <h1 className="font-title text-[clamp(1.75rem,6vw,2.25rem)] leading-[1.02]">
               {displayName(member)}
             </h1>
             {displayName(member) !== member.full_name && (
@@ -552,20 +552,6 @@ export function MembroPerfilModule({ id, voltar }: {
                 {SITUATION_LABELS[member.status]}
               </Pill>
             </p>
-            <dl className="mt-3 flex flex-wrap justify-center gap-x-6 gap-y-1.5 text-sm sm:justify-start">
-              <div className="flex items-baseline gap-1.5">
-                <dt className="text-neutral-400">Ingresso</dt>
-                <dd className="font-semibold text-neutral-200">
-                  {entryLabel(member, data.seasons)}
-                </dd>
-              </div>
-              {member.course?.trim() && (
-                <div className="flex items-baseline gap-1.5">
-                  <dt className="text-neutral-400">Curso</dt>
-                  <dd className="font-semibold text-neutral-200">{member.course}</dd>
-                </div>
-              )}
-            </dl>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5 sm:justify-start">
               {member.subsystem_ids.map((sid) => (
                 <SubsystemChip key={sid} subsystemId={sid} />
@@ -638,9 +624,9 @@ export function MembroPerfilModule({ id, voltar }: {
 
       {/* Abas */}
       <div className="mb-4 flex gap-1 overflow-x-auto border-b border-neutral-200 dark:border-carbon-700"
-        role="tablist" aria-label="Seções do perfil">
+        role="group" aria-label="Seções do perfil">
         {visibleTabs.map((t) => (
-          <button key={t.slug} type="button" role="tab" aria-selected={effectiveTab === t.slug}
+          <button key={t.slug} type="button" aria-pressed={effectiveTab === t.slug}
             onClick={() => setTab(t.slug)}
             className={`min-h-11 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-bold ${effectiveTab === t.slug
               ? 'border-calango text-neutral-900 dark:text-neutral-50'
@@ -662,10 +648,6 @@ export function MembroPerfilModule({ id, voltar }: {
               value: memberTasks.filter((t) => t.status === 'concluido').length,
               hint: `De ${memberTasks.length} ${memberTasks.length === 1 ? 'atribuída' : 'atribuídas'}`,
               onClick: () => setTab('historico'),
-            },
-            {
-              label: 'Subsistemas', value: member.subsystem_ids.length,
-              hint: primary ? `Principal: ${names.subsystem(primary)}` : undefined,
             },
           ]} />
           <div className="grid gap-4 lg:grid-cols-2">

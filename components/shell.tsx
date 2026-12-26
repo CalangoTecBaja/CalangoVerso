@@ -32,7 +32,7 @@ import { NAV_ICONS } from './nav-icons';
 import { prototypeSeasonLabel, seasonLabel, sortSeasons } from '@/lib/seasons';
 import { notificationsForUser } from '@/lib/notifications';
 import { canHierarquia as can } from '@/lib/hierarquia';
-import { dependencyState, isTaskOverdue } from '@/lib/schedule';
+import { isTaskOverdue, isTaskBlocked } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import { memberRoleSummary } from '@/lib/hierarquia';
 import {
@@ -229,8 +229,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     const myPending = data.tasks.filter((t) =>
       t.assignee_ids.includes(currentUser.id)
       && t.status !== 'concluido'
-      && (isTaskOverdue(t) || t.status === 'bloqueado'
-        || dependencyState(t, data.tasks).blocked)).length;
+      && (isTaskOverdue(t) || isTaskBlocked(t, data.tasks))).length;
     if (myPending > 0) {
       map.set('projetos', {
         count: myPending,
@@ -363,14 +362,18 @@ export default function Shell({ children }: { children: ReactNode }) {
             {badge.count > 99 ? '99+' : badge.count}
           </button>
         ))}
+        {/* C4: selo compacto continua pequeno no desenho, mas a área
+            de toque é 40x40 (o alvo clicável, não o desenho). */}
         {badge && compact && (badge.href ? (
           <Link
             href={badge.href}
             aria-label={`${badge.label}. Abrir o recorte`}
             title={badge.label}
-            className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-0.5 text-[10px] font-bold leading-none text-white ring-2 ring-carbon-900"
+            className="absolute -right-1 -top-1 grid h-10 w-10 place-items-center"
           >
-            {badge.count > 9 ? '9+' : badge.count}
+            <span aria-hidden className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-0.5 text-[10px] font-bold leading-none text-white ring-2 ring-carbon-900">
+              {badge.count > 9 ? '9+' : badge.count}
+            </span>
           </Link>
         ) : (
           <button
@@ -378,9 +381,11 @@ export default function Shell({ children }: { children: ReactNode }) {
             onClick={() => setShowNotifications(true)}
             aria-label={`${badge.label}. Abrir notificações`}
             title={badge.label}
-            className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-0.5 text-[10px] font-bold leading-none text-white ring-2 ring-carbon-900"
+            className="absolute -right-1 -top-1 grid h-10 w-10 place-items-center"
           >
-            {badge.count > 9 ? '9+' : badge.count}
+            <span aria-hidden className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-0.5 text-[10px] font-bold leading-none text-white ring-2 ring-carbon-900">
+              {badge.count > 9 ? '9+' : badge.count}
+            </span>
           </button>
         ))}
       </div>
@@ -393,7 +398,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         href="/inicio?aba=dashboard"
         onClick={() => setMobileOpen(false)}
         aria-label="Calangoverso: Toda equipe tem uma história. A nossa tem um verso."
-        className={`flex items-center gap-3 px-4 py-4 ${compact ? 'justify-center px-2' : ''}`}
+        className={`flex min-h-10 items-center gap-3 px-4 py-4 ${compact ? 'justify-center px-2' : ''}`}
       >
         <Image
           src="/logo-calangotec-baja.png"
@@ -501,6 +506,12 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh bg-neutral-100 text-neutral-900 dark:bg-carbon-950 dark:text-neutral-100">
+      {/* C4: skip link é o primeiro elemento focável, antes de sidebar
+          e header, apontando para o main (id + tabIndex -1 abaixo).
+          O shell não emite heading nenhum: marca, drawer, notificações
+          e perfil usam texto ou aria-label, então o primeiro heading
+          da tela é sempre o h1 da página, sem h2 órfão antes dele. */}
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[80] focus:inline-flex focus:min-h-10 focus:items-center focus:rounded-lg focus:bg-calango focus:px-3 focus:py-2 focus:font-bold focus:text-black">Pular para o conteúdo</a>
       {/* Sidebar desktop */}
       <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-carbon-700 bg-carbon-900 transition-all lg:block ${collapsed ? 'w-[68px]' : 'w-64'}`}>
         {sidebarContent(collapsed, false)}
@@ -538,7 +549,7 @@ export default function Shell({ children }: { children: ReactNode }) {
               type="button"
               aria-label="Fechar menu"
               onClick={() => setMobileOpen(false)}
-              className="density-target absolute right-3 top-3 z-10 grid min-w-10 place-items-center rounded-lg border border-carbon-700 text-neutral-300"
+              className="density-target absolute right-3 top-3 z-10 grid min-h-10 min-w-10 place-items-center rounded-lg border border-carbon-700 text-neutral-300"
             >
               <X size={18} aria-hidden />
             </button>
@@ -557,7 +568,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-5">
             <button
               type="button"
-              className="density-target grid min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700 lg:hidden"
+              className="density-target grid min-h-10 min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700 lg:hidden"
               aria-label="Abrir menu"
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
@@ -616,7 +627,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   type="button"
                   aria-label="Limpar temporada e protótipo selecionados"
                   onClick={() => { setSelectedSeasonId(null); setSelectedPrototypeId(null); }}
-                  className="density-target grid min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-300"
+                  className="density-target grid min-h-10 min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-300"
                 >
                   <X size={16} aria-hidden />
                 </button>
@@ -629,7 +640,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={toggle}
                 aria-label={dark ? 'Tema claro' : 'Tema escuro'}
-                className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
+                className="density-target grid min-h-10 min-w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
               >
                 {dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
               </button>
@@ -641,7 +652,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   aria-haspopup="true"
                   aria-expanded={showNotifications}
                   onClick={() => { setShowNotifications((s) => !s); setShowProfile(false); }}
-                  className="density-target relative grid min-w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
+                  className="density-target relative grid min-h-10 min-w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
                 >
                   <Bell size={18} aria-hidden />
                   {unread > 0 && (
@@ -657,7 +668,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                       {unread > 0 && (
                         <button
                           type="button"
-                          className="min-h-8 rounded-lg px-2 text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
+                          className="inline-flex min-h-10 items-center rounded-lg px-2.5 text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
                           onClick={() => {
                             for (const n of myNotifications.filter((x) => !x.is_read)) {
                               void updateRecord('notifications', n.id, { is_read: true });
@@ -750,7 +761,6 @@ export default function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-calango focus:px-3 focus:py-2 focus:font-bold focus:text-black">Pular para o conteúdo</a>
         <main id="conteudo" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl px-3 pb-24 pt-5 sm:px-5 lg:pb-5">
           {loadError && (
             <div className="mb-4 break-words rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-800 dark:bg-red-950 dark:text-red-100" role="alert">
@@ -774,7 +784,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                       não porque não há registro.
                     </p>
                     <button type="button"
-                      className="mt-2 inline-flex min-h-9 items-center rounded-lg bg-red-600 px-3 py-1.5 text-sm font-bold text-white hover:bg-red-700"
+                      className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-red-600 px-3 py-1.5 text-sm font-bold text-white hover:bg-red-700"
                       onClick={() => void refresh()}>
                       Tentar de novo
                     </button>
