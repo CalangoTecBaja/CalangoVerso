@@ -61,8 +61,10 @@ check('migração: presença ocultada nas chaves antigas nasce oculta', () => {
   });
   assert.equal(migrated.mascoteVisivel, false);
   assert.equal(migrated.calangoGptVisivel, false);
-  assert.equal(migrated.dicasMapaVisiveis, false);
-  assert.equal(migrated.quaisDicas, 'importantes');
+  // MP1: toggle do Mapa absorvido na preferência geral. Quem desligou
+  // só o Mapa migra para dicas desligadas, sem ressuscitar a dica.
+  assert.equal(migrated.dicasMapaVisiveis, true);
+  assert.equal(migrated.quaisDicas, 'desligado');
   assert.equal(migrated.movimentoReduzido, true);
   assert.equal(migrated.silencio, false);
 });

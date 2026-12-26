@@ -50,6 +50,7 @@
     "test:projects": "node scripts/test-projects.mjs",
     "test:graph": "node scripts/test-graph.mjs",
     "test:mapa-presets": "node scripts/test-mapa-presets.mjs",
+    "test:mapa-uso": "node scripts/test-mapa-uso.mjs",
     "test:members": "node scripts/test-members.mjs",
     "test:cali": "node scripts/test-cali.mjs",
     "test:remove-demo": "node scripts/test-remove-demo.mjs",

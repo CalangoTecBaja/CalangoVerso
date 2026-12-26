@@ -380,7 +380,7 @@ check('radar do comando inclui cadastros pendentes; selo sozinho não; líder v�
   assert.equal(liderRadar.subsystems[0].id, 'sub-a', 'próprio subsistema primeiro');
   assert.equal(liderRadar.subsystems[0].mine, true);
   const gargalos = liderRadar.sections.find((s) => s.id === 'gargalos');
-  assert.equal(gargalos.label, 'Gargalos do seu subsistema');
+  assert.equal(gargalos.label, 'Travando no seu subsistema');
   assert.deepEqual(gargalos.items.map((i) => i.id), ['blocked-a']);
   const compras = liderRadar.sections.find((s) => s.id === 'aprovacoes');
   assert.equal(compras.label, 'Compras aguardando decisão');

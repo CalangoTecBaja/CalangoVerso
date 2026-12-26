@@ -1828,9 +1828,6 @@ export function ProjetosModule() {
                     {deadline.kind === 'marco' ? 'Próximo marco' : 'Prazo'}: {deadline.title} · {fmtDate(deadline.at)}
                   </p>
                 )}
-                <p className="mt-2 flex gap-2">
-                  <ViewInMapLink type="projeto" id={p.id} compact />
-                </p>
               </div>
             );
           })}

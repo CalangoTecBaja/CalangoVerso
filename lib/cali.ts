@@ -186,7 +186,7 @@ export const SPECIALTIES: SpecialtyDef[] = [
   { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Receitas, despesas, compras e aprovações, só para quem já tem acesso ao Financeiro.', instructions: 'Só responda com registros que a pessoa já pode abrir; sem finance.view, negue sem revelar valores.', tools: ['financeiro', 'compras'], sources: ['Financeiro (restrito)', 'Compras'] },
   { slug: 'competicao', label: 'CalangoGPT Competição', icon: 'Trophy', description: 'Etapas Baja SAE, prazos, checklists e preparação.', instructions: 'Foque em datas cadastradas, prazos e pendências; data não cadastrada é declarada como falta.', tools: ['competicoes', 'calendario', 'tarefas'], sources: ['Competições', 'Calendário'] },
   { slug: 'academy', label: 'CalangoGPT Academy', icon: 'BookOpen', description: 'Aprendizado: base de conhecimento, guias e procedimentos.', instructions: 'Ensine a partir da base indexada e cite o artigo; conhecimento geral é rotulado como tal.', tools: ['conhecimento', 'documentos'], sources: ['Base de conhecimento'] },
-  { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, gargalos e caminho crítico.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque'], sources: ['Indicadores derivados'] },
+  { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, quem trava quem e a sequência que não pode atrasar.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque'], sources: ['Indicadores derivados'] },
   { slug: 'inovacao', label: 'CalangoGPT Inovação', icon: 'Lightbulb', description: 'RIC: ideias, adoção e propostas de melhoria.', instructions: 'Conecte ideias do RIC a problemas reais cadastrados; proposta nova nasce como rascunho.', tools: ['ideias', 'conhecimento'], sources: ['Repositório de Ideias'] },
   { slug: 'automatico', label: 'CalangoGPT Automático', icon: 'Sparkles', description: 'Classifica a pergunta e escolhe a especialidade.', instructions: 'Classifique e declare a especialidade escolhida na resposta.', tools: [], sources: ['Todas as fontes permitidas'] },
 ];
@@ -444,7 +444,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas, participações, colocações, provas, premiações, fontes e checklist de box cadastrados.' },
   { name: 'calendario', label: 'Calendário e eventos', kind: 'leitura', permission: 'calendar.view', specialties: ['geral', 'competicao', 'gestao'], description: 'Eventos e reuniões cadastrados.' },
   { name: 'comunicados', label: 'Comunicados', kind: 'leitura', permission: 'announcements.view', specialties: ['geral'], description: 'Avisos oficiais publicados.' },
-  { name: 'mapa', label: 'Mapa de Dependências', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados', 'gestao'], description: 'Dependências, bloqueios, impacto, caminho crítico e gargalos.' },
+  { name: 'mapa', label: 'Mapa de Dependências', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados', 'gestao'], description: 'O que trava o carro, quem espera quem, impacto de atraso e a sequência que não pode atrasar.' },
   { name: 'conhecimento', label: 'Base de conhecimento (RAG)', kind: 'leitura', permission: 'knowledge.view', specialties: ['academy', 'engenharia', 'inovacao', 'geral'], description: 'Busca nos trechos indexados autorizados, com citação de documento/seção.' },
   { name: 'ideias', label: 'Repositório de Ideias (RIC)', kind: 'leitura', permission: 'dashboard.view', specialties: ['inovacao', 'geral'], description: 'Ideias do RIC por status e adoção.' },
 ];
@@ -957,36 +957,36 @@ function toolMapa(
   const cards: AiCard[] = [];
   const citations: AiCitation[] = [cite('Mapa de Dependências', '/engenharia?aba=mapa-dependencias')];
 
-  if (/(gargalo)/.test(q)) {
+  if (/(gargalo|quem trava quem)/.test(q)) {
     const bottlenecks = bottleneckRadar(graph, 8);
     parts.push(bottlenecks.length
-      ? '**Gargalos** (nós que mais travam outros):\n'
+      ? '**Quem trava quem** (quem mais segura os outros):\n'
         + bottlenecks.map((b) => `- **${b.node.label}**: ${b.reasons.join('; ')}`).join('\n')
-      : 'Nenhum gargalo detectado nos registros visíveis.');
+      : 'Ninguém segurando os outros nos registros visíveis.');
     cards.push({
-      kind: 'grafico', title: 'Gargalos', href: '/engenharia?aba=mapa-dependencias',
+      kind: 'grafico', title: 'Quem trava quem', href: '/engenharia?aba=mapa-dependencias',
       bars: bottlenecks.map((b) => ({
         label: b.node.label, value: b.score,
         max: Math.max(1, ...bottlenecks.map((x) => x.score)),
       })),
     });
   }
-  if (/(caminho critico|critico)/.test(q)) {
+  if (/(caminho critico|critico|sequencia|nao pode atrasar)/.test(q)) {
     const cpm = criticalPath(data.tasks, data.task_dependencies);
     parts.push(cpm.pathIds.length
-      ? `**Caminho crítico** (${cpm.pathIds.length} nós, duração derivada ${cpm.durationDays} dias):\n`
+      ? `**Sequência que não pode atrasar** (${cpm.pathIds.length} itens, duração derivada ${cpm.durationDays} dias):\n`
         + cpm.pathIds.map((id) => {
           const n = graph.nodes.find((x) => x.id === id);
           return `- ${n?.label ?? id}`;
         }).join('\n')
-      : 'Sem caminho crítico calculável (faltam dependências temporais FS com datas).');
+      : 'Sequência que não pode atrasar ainda não calculável: faltam dependências e datas cadastradas.');
   }
   if (/(bloquead|travad)/.test(q) || !/(gargalo|critico|impacto|depend)/.test(q)) {
     const blocked = blockedNodes(graph);
     parts.push(blocked.length
-      ? `**Bloqueados agora** (${blocked.length}):\n`
+      ? `**Travando agora** (${blocked.length} bloqueados):\n`
         + blocked.slice(0, 10).map((n) => `- **${n.label}** (${n.subtitle})`).join('\n')
-      : 'Nenhum nó bloqueado nos registros visíveis.');
+      : 'Nada bloqueado nos registros visíveis.');
     citations.push(...blocked.slice(0, 4).map((n) => cite(n.label, n.href, n.subtitle)));
   }
   if (focusId && graph.nodes.some((n) => n.id === focusId)) {
@@ -996,7 +996,7 @@ function toolMapa(
     parts.push(`**Foco: ${focusRef!.label}**\n`
       + `- Depende de: ${deps.map((n) => n.label).join(', ') || 'nada cadastrado'}\n`
       + `- Dependentes: ${dents.map((n) => n.label).join(', ') || 'nenhum cadastrado'}\n`
-      + `- Impacto se atrasar: ${impact.entries.length} nós alcançáveis.`);
+      + `- Se atrasar, atrasa junto: ${impact.entries.length} itens.`);
   } else if (/(impacto|depend)/.test(q)) {
     parts.push('Para impacto de um registro, selecione a atividade ou o projeto no contexto.');
   }
@@ -1163,7 +1163,7 @@ const INTENT_RULES: { tool: string; re: RegExp }[] = [
   { tool: 'financeiro', re: /(financeir|receita|despesa|saldo|orcamento|patrocin)/ },
   { tool: 'compras', re: /(compra|solicitac|aprovac|cotac)/ },
   { tool: 'estoque', re: /(estoque|peca|item|parafuso|rolamento|pastilha|tubo|disponivel|saldo de)/ },
-  { tool: 'mapa', re: /(mapa|dependencia|dependente|gargalo|caminho critico|impacto|bloqueia|quem trava)/ },
+  { tool: 'mapa', re: /(mapa|dependencia|dependente|gargalo|caminho critico|impacto|bloqueia|quem trava|travando o carro|nao pode atrasar)/ },
   { tool: 'tarefas', re: /(tarefa|atividade|minhas|atrasad|bloquead|prazo|pendencia|o que falta)/ },
   { tool: 'projetos', re: /(projeto|progresso|andamento)/ },
   { tool: 'documentos', re: /(documento|desenho|relatorio tecnico|revisao|versao)/ },
@@ -3117,7 +3117,7 @@ const SUGGESTION_CATALOG: SuggestionDef[] = [
     modules: { inicio: { specialty: 'geral', order: 3 }, competicoes: { specialty: 'competicao', order: 2 } } },
   { question: 'Comunicados recentes?', permission: 'announcements.view', generic: 7,
     modules: { inicio: { specialty: 'geral', order: 2 }, equipe: { specialty: 'geral', order: 2 } } },
-  { question: 'Gargalos do mapa?', permission: 'engineering.view', generic: 8,
+  { question: 'O que está travando o carro?', permission: 'engineering.view', generic: 8,
     modules: { projetos: { specialty: 'dados', order: 4 }, documentacao: { specialty: 'dados', order: 3 }, mapa: { specialty: 'dados', order: 0 } } },
   { question: 'Como registro retirada de estoque?', permission: 'knowledge.view', generic: 9,
     modules: { estoque: { specialty: 'academy', order: 1 }, documentacao: { specialty: 'academy', order: 2 }, conhecimento: { specialty: 'academy', order: 0 } } },
@@ -3137,7 +3137,7 @@ const SUGGESTION_CATALOG: SuggestionDef[] = [
     modules: { estoque: { specialty: 'gestao', order: 3 }, mapa: { specialty: 'gestao', order: 2 }, ideias: { specialty: 'gestao', order: 1 } } },
   { question: 'Documentos cadastrados e versão?', permission: 'engineering.view',
     modules: { documentacao: { specialty: 'engenharia', order: 1 } } },
-  { question: 'Caminho crítico?', permission: 'engineering.view',
+  { question: 'Qual sequência não pode atrasar?', permission: 'engineering.view',
     modules: { mapa: { specialty: 'dados', order: 1 } } },
 ];
 

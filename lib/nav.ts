@@ -117,7 +117,7 @@ export const HUBS: Hub[] = [
     tabs: [
       { slug: 'modelo-cad', label: 'Modelo CAD', icon: 'Box', status: 'completo', permission: 'engineering.view', legacyHref: '/modelo-cad', description: 'Modelo atual em 3D/2D, normal ou explodido, por subsistema.' },
       { slug: 'documentacao', label: 'Documentação', icon: 'FileCog', status: 'completo', permission: 'engineering.view', description: 'Documentos técnicos, versões e revisões.' },
-      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'completo', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'Dependências, bloqueios, impacto e caminho crítico.' },
+      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'completo', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.' },
       { slug: 'testes', label: 'Testes', icon: 'FlaskConical', status: 'completo', permission: 'quality.view', legacyHref: '/testes', description: 'Validações, requisitos e não conformidades.' },
       { slug: 'conhecimento', label: 'Conhecimento', icon: 'BookOpen', status: 'completo', permission: 'knowledge.view', legacyHref: '/conhecimento', description: 'Wiki interna: guias, procedimentos e lições.' },
     ],
@@ -188,7 +188,7 @@ export const HUBS: Hub[] = [
 // a prévia virou função): cada rota antiga cai no módulo real mais próximo
 // do assunto.
 //   telemetria   -> Testes (onde dado de pista/teste é tratado)
-//   conformidade -> Mapa (o Radar de Gargalos cobre o radar)
+//   conformidade -> Mapa (quem trava quem cobre o radar)
 //   passaporte   -> Equipe › Membros (trajetória vive no diretório/perfil)
 //   garagem-virtual -> Modelo CAD (já era assim; a prévia evoluiu)
 //   calango-ai   -> CalangoGPT (já era assim; a prévia virou hub)

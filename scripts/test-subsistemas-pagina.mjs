@@ -104,7 +104,7 @@ check('interface: oito blocos, cerca declarada e schema continua 0042', () => {
   assert.ok(ui.includes('ScopeNotice'));
   assert.ok(ui.includes('Acervo a confirmar'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0044'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0045'/);
 });
 
 console.log(`\n${passed} verificações de página de subsistema aprovadas.`);

@@ -13,6 +13,7 @@ import { TASK_STATUS_LABELS, type Subsystem } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SectionBlock, SubsystemDot } from './shared';
 import { ScopeNotice } from './escopo';
+import { TravandoTravadoPor } from './mapa-resumo';
 import {
   GuidedScheduleImport, LibraryPendingAction, ManualUploadButton,
 } from './pt2-subsistema';
@@ -244,6 +245,9 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
           </div>
         )}
       </SectionBlock>
+
+      <TravandoTravadoPor
+        kind="subsistema" id={subsystem.id} label={subsystem.name} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionBlock

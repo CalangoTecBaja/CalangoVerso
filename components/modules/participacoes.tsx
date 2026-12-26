@@ -47,6 +47,7 @@ import type {
 } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SeasonSelect } from './shared';
+import { TravandoTravadoPor } from './mapa-resumo';
 import {
   CompetitionBoxChecklist, GuidedChartResults, PrototypeGallery,
   PrototypeSpecs,
@@ -2230,6 +2231,7 @@ export function PrototypePanelModal({
         <nav aria-label="Seções do legado do protótipo"
           className="flex flex-wrap gap-2">
           {[
+            ['carro-travando', 'Travando'],
             ['carro-capa', 'Capa'],
             ['carro-especificacoes', 'Especificações'],
             ['carro-galeria', 'Galeria'],
@@ -2246,6 +2248,11 @@ export function PrototypePanelModal({
           ))}
           <SponsorshipExport prototype={prototype} />
         </nav>
+
+        <div id="carro-travando" className="scroll-mt-4">
+          <TravandoTravadoPor
+            kind="prototipo" id={prototype.id} label={prototype.name} />
+        </div>
 
         <section id="carro-capa" aria-label="Foto de capa" className="scroll-mt-4 space-y-2">
           {coverPath ? (

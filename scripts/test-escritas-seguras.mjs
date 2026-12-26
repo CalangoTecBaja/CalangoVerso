@@ -223,7 +223,7 @@ check('exclusões imediatas ganharam confirmação nomeando o registro', () => {
   assert.match(panels, /Descartar rascunho\?/);
   assert.match(panels, /confirmDiscardDraft\.title/);
   const mapa = read('components/modules/mapa-dependencias.tsx');
-  assert.match(mapa, /Excluir visão salva\?/);
+  assert.match(mapa, /Excluir visualização salva\?/);
   assert.match(mapa, /confirmDeleteView\.name/);
   assert.match(mapa, /que é da equipe: todo mundo perde o acesso/);
   const tree = read('components/cad/cad-tree-panel.tsx');

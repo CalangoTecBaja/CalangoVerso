@@ -51,7 +51,7 @@ export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
 export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
   indicadores: 'Suas atividades e os números da equipe.',
   marco: 'Contagem regressiva do próximo marco ou competição cadastrado.',
-  radar: 'Subsistemas, gargalos, estoque, aprovações e pendências.',
+  radar: 'Subsistemas, o que está travando, estoque, aprovações e pendências.',
   agenda: 'Eventos, prazos, lembretes, competições e comunicados.',
   atividade: 'Resumo do que mudou nos registros que você pode ver.',
   financeiro: 'Saldo realizado e previstos (só com permissão financeira).',
@@ -1005,7 +1005,7 @@ export function radar(input: DashboardInput): Radar {
         || (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'));
     sections.push({
       id: 'gargalos',
-      label: scopedToMine ? 'Gargalos do seu subsistema' : 'Gargalos e bloqueios',
+      label: scopedToMine ? 'Travando no seu subsistema' : 'Travando agora',
       href: '/projetos',
       emptyText: 'Nenhuma tarefa bloqueada registrada.',
       items: blocked.slice(0, 5).map((t) => ({

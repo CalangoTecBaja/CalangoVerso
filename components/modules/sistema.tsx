@@ -231,7 +231,7 @@ function AssistentePrefsControls({ userId }: { userId: string }) {
   };
 
   const toggle = (
-    key: 'dicasMapaVisiveis' | 'silencio' | 'movimentoReduzido',
+    key: 'silencio' | 'movimentoReduzido',
     label: string,
     hint?: string,
   ) => (
@@ -284,7 +284,6 @@ function AssistentePrefsControls({ userId }: { userId: string }) {
           </p>
         )}
       </div>
-      {toggle('dicasMapaVisiveis', 'Mostrar dicas do mascote no Mapa de Dependências')}
       <div>
         <label htmlFor="assistente-quais-dicas" className={labelCls}>
           Quais dicas mostrar

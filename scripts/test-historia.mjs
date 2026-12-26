@@ -212,7 +212,7 @@ check('migration 0045 participantes com RLS e baseline', () => {
     join(root, 'supabase/baseline/0000_baseline.sql'), 'utf8');
   assert.ok(baseline.includes('0045_participantes_competicao.sql'));
   const status = readFileSync(join(root, 'lib/platform-status.ts'), 'utf8');
-  assert.match(status, /SCHEMA_MIGRATION = '0044'/);
+  assert.match(status, /SCHEMA_MIGRATION = '0045'/);
 });
 
 check('interface R3 e R4 ligada nas duas abas e painéis', () => {

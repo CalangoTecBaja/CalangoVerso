@@ -19,23 +19,29 @@ import {
 import {
   applyGraphFilters, applyGraphPreset, bottleneckRadar, canCreateTeamGraphView,
   canEditGraphView, canManageRelation, canSeeGraphView, clusterGraph,
-  criticalPath, decodeMapUrlState, degreeMap, dependencies, dependents,
-  edgePath, EMPTY_GRAPH_FILTERS, encodeMapUrlState, ENTITY_COLORS,
-  ENTITY_LABELS, focusSubgraph as focusSet, getGraph, GRAPH_PRESETS,
-  GRAPH_VIEW_LABELS, GRAPH_VIEW_META, graphIndicators, graphListGroups,
-  graphToCsv, graphToJson, graphToSvg, groupMembers, hasActiveGraphFilters,
-  hasMapUrlState, hoverCard, impactAnalysis, indexGraph, initialGraphEntry,
-  layoutGraph, LayoutHistory, lodForZoom, mascotTip, memberLoad, neighbors,
-  nodeHierarchy, parseGraphView, parseNodeId, RELATION_LABELS, searchGrouped,
-  SelectionHistory, serializeGraphView, showEdgeLabel, simulate,
-  tasksVisibleInGraph, TEMPORAL_LABELS, validateManualRelation,
-  validateTemporalDependency, viewSubgraph,
+  criticalPath, criticalPathSentence, decodeMapUrlState, degreeMap,
+  dependencies, dependents, edgePath, EMPTY_GRAPH_FILTERS,
+  encodeMapUrlState, ENTITY_COLORS, ENTITY_LABELS,
+  focusSubgraph as focusSet, getGraph, GRAPH_PRESETS, GRAPH_VIEW_LABELS,
+  GRAPH_VIEW_META, graphIndicators, graphListGroups, graphToCsv,
+  graphToJson, graphToSvg, groupMembers, hasActiveGraphFilters,
+  hasMapUrlState, hoverCard, impactAnalysis, impactSentence, indexGraph,
+  initialGraphEntry, layoutGraph, LayoutHistory, lodForZoom, mascotTip,
+  memberLoad, neighbors, nodeHierarchy, parseGraphView, parseNodeId,
+  pruneToWaiting, RELATION_LABELS, searchGrouped, SelectionHistory,
+  serializeGraphView, showEdgeLabel, simulate, simulationSentence,
+  sortAnswerNodes, tasksVisibleInGraph, TEMPORAL_LABELS,
+  validateManualRelation, validateTemporalDependency, viewSubgraph,
+  waitingRelations,
   type FocusDirection, type Graph, type GraphEdge, type GraphEvent,
   type GraphFilters, type GraphNode, type GraphPresetId, type GraphViewMode,
   type GraphViewScope, type ImpactResult, type NodePosition,
   type SimulationResult, type SimulationScenario,
 } from '@/lib/graph';
 import { canHierarquia as can } from '@/lib/hierarquia';
+import {
+  dicasAtivas, readAssistentePrefs, writeAssistentePrefs,
+} from '@/lib/preferences';
 import { useHub } from '@/lib/store';
 import type {
   GraphEntityType, RelationType, TaskDependency, TemporalDependencyType,
@@ -62,8 +68,12 @@ import { CompactEmpty, IndicatorStrip, Pill } from './shared';
 // inferior em abas, lateral Detalhes|Relações|Histórico, presets de
 // pergunta, estado compartilhável na URL, visualização pessoal/equipe,
 // conectar arrastando com prévia + menu de tipo, membros agrupados.
-// Mantém: 8 visões, Modo Foco, filtros, FS/SS/FF/SF com ciclo recusado,
-// Radar, Impacto, What If?, CPM só FS, exportações e mascote.
+// Mantém: 8 visões, Modo Foco, filtros, dependência temporal com ciclo
+// recusado, quem trava quem, impacto, simulação, sequência sem folga,
+// exportações e mascote. MP1/MP2: perguntas prontas e resposta em lista
+// no topo, desenho depois como apoio; recorte padrão do protótipo atual
+// só com espera e bloqueio; Ver tudo, exportar, salvar visualização e
+// arrastar para conectar no menu secundário.
 // ---------------------------------------------------------------------------
 
 const NODE_ICONS: Record<GraphEntityType, LucideIcon> = {
@@ -73,7 +83,9 @@ const NODE_ICONS: Record<GraphEntityType, LucideIcon> = {
   validacao: FlaskConical,
 };
 
-const VIEW_MODES = Object.keys(GRAPH_VIEW_LABELS) as GraphViewMode[];
+// Ver tudo fica fora da barra: só no menu secundário (MP1/MP2).
+const VIEW_MODES = (Object.keys(GRAPH_VIEW_LABELS) as GraphViewMode[])
+  .filter((mode) => mode !== 'global');
 const RELATION_TYPES = Object.keys(RELATION_LABELS) as RelationType[];
 const ENTITY_TYPES = Object.keys(ENTITY_LABELS) as GraphEntityType[];
 const VIEW_ICONS: Record<GraphViewMode, LucideIcon> = {
@@ -167,6 +179,12 @@ export function MapaDependenciasModule() {
   const [saveScope, setSaveScope] = useState<GraphViewScope>('pessoal');
   const [presetNote, setPresetNote] = useState<string | null>(null);
   const [presetAnswer, setPresetAnswer] = useState<string[]>([]);
+  const [questionId, setQuestionId] = useState<GraphPresetId | null>(null);
+  const [answerHeading, setAnswerHeading] = useState(
+    'O que está travando o carro?');
+  const [answerNodes, setAnswerNodes] = useState<GraphNode[]>([]);
+  const [showStructure, setShowStructure] = useState(false);
+  const [connectEnabled, setConnectEnabled] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>('radar');
   const [animateLayout, setAnimateLayout] = useState(false);
   const [sideTab, setSideTab] = useState<SideTab>('detalhes');
@@ -197,6 +215,7 @@ export function MapaDependenciasModule() {
   const [simTemporalType, setSimTemporalType] = useState<TemporalDependencyType>('FS');
   const [mascot, setMascot] = useState<{ event: GraphEvent; text: string } | null>(null);
   const [mascotOff, setMascotOff] = useState(false);
+  const mascotOffRef = useRef(false);
   const [dark, setDark] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -220,9 +239,8 @@ export function MapaDependenciasModule() {
   const lastViewRef = useRef<GraphViewMode>('global');
 
   const showMascot = useCallback((event: GraphEvent, context?: { count?: number; label?: string }) => {
-    if (mascotOff) return;
+    if (mascotOff || mascotOffRef.current) return;
     try {
-      if (localStorage.getItem('calangoverso-mapa-mascote-off') === '1') return;
       const seen = JSON.parse(
         localStorage.getItem('calangoverso-mapa-mascote-vistos') ?? '[]',
       ) as string[];
@@ -234,6 +252,15 @@ export function MapaDependenciasModule() {
   }, [mascotOff]);
 
   useEffect(() => {
+    // Dica do Mapa segue a preferência geral do mascote (MP1): sem
+    // toggle próprio. Quem ocultou o mascote ou desligou as dicas em
+    // Configurações não recebe dica aqui.
+    if (currentUser?.id) {
+      const prefs = readAssistentePrefs(currentUser.id);
+      const off = !prefs.mascoteVisivel || !dicasAtivas(prefs);
+      mascotOffRef.current = off;
+      setMascotOff(off);
+    }
     showMascot('GRAPH_OPENED');
     setDark(document.documentElement.classList.contains('dark'));
     setReducedMotion(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -261,21 +288,17 @@ export function MapaDependenciasModule() {
       && (n.type === 'tarefa' || n.type === 'marco'))?.id ?? null;
   }, [fullById, fullGraph.nodes]);
 
-  // Entrada do mapa (M1.2/M1.3/M3.14): link com estado restaura o estado
-  // exato; atalho "Ver no mapa" (?foco=) foca a entidade; sem link, entrada
-  // leve (Bloqueios se houver bloqueio, senão protótipo ativo) com a última
-  // visão lembrada por usuário. "Mostrar tudo" desfaz o recorte inicial.
+  // Entrada do mapa (MP1): cada porta entrega o recorte que promete, em
+  // lista primeiro. Link com estado restaura o recorte e deriva a lista
+  // dele; "Ver no mapa" (?foco=) responde quem o registro trava e quem o
+  // trava; indicador de bloqueadas chega filtrado; sem link, abre na
+  // pergunta "O que está travando o carro?" no protótipo atual, só com
+  // espera e bloqueio. Ver tudo nunca é a tela inicial.
   useEffect(() => {
     if (entryDoneRef.current || fullGraph.nodes.length === 0) return;
     entryDoneRef.current = true;
     initialFocusDone.current = true;
     const params = new URLSearchParams(searchParams.toString());
-    const lastViewKey = `calangoverso-mapa-visao-${currentUser?.id ?? 'anon'}`;
-    let lastView: GraphViewMode | null = null;
-    try {
-      const saved = localStorage.getItem(lastViewKey);
-      if (saved && saved in GRAPH_VIEW_LABELS) lastView = saved as GraphViewMode;
-    } catch { /* sem localStorage */ }
     if (hasMapUrlState(params)) {
       const state = decodeMapUrlState(params);
       if (state.viewMode) { setViewMode(state.viewMode); lastViewRef.current = state.viewMode; }
@@ -296,39 +319,89 @@ export function MapaDependenciasModule() {
       if (state.zoom) setViewport((v) => ({ ...v, k: state.zoom as number }));
       if (state.expandedClusters) setExpandedClusters(new Set(state.expandedClusters));
       if (state.membersGrouped === false) setMembersGrouped(false);
-      if (state.showAll) setShowAll(true);
-      setEntryNote('Estado do link restaurado.');
+      if (state.showAll) { setShowAll(true); setShowStructure(true); }
+      if (state.showStructure) setShowStructure(true);
+      const entryFilters = state.filters ?? EMPTY_GRAPH_FILTERS;
+      if (focus && fullById.get(focus)) {
+        const node = fullById.get(focus) as GraphNode;
+        const rels = waitingRelations(fullGraph).filter(
+          (rel) => rel.blocker.id === focus || rel.waiting.id === focus);
+        const travando = rels.filter((rel) => rel.blocker.id === focus);
+        const travadoPor = rels.filter((rel) => rel.waiting.id === focus);
+        setQuestionId(null);
+        setAnswerHeading(`Quem "${node.label}" trava e quem o trava`);
+        setPresetAnswer([
+          travando.length
+            ? `Trava: ${travando.map((rel) => rel.waiting.label).join(', ')}.`
+            : 'Não trava nada cadastrado.',
+          travadoPor.length
+            ? `Espera: ${travadoPor.map((rel) => rel.blocker.label).join(', ')}.`
+            : 'Não espera nada cadastrado.',
+        ]);
+        setAnswerNodes(sortAnswerNodes([
+          node,
+          ...travando.map((rel) => rel.waiting),
+          ...travadoPor.map((rel) => rel.blocker),
+        ].filter((item, index, list) =>
+          list.findIndex((other) => other.id === item.id) === index)));
+        setEntryNote(`Recorte de "${node.label}", em lista. Desenho depois.`);
+        showMascot('GRAPH_FOCUS_MODE');
+      } else if (entryFilters.onlyBlocked) {
+        const blocked = sortAnswerNodes(fullGraph.nodes.filter((n) => n.blocked
+          && (!entryFilters.subsystemId
+            || n.subsystemIds.includes(entryFilters.subsystemId))));
+        const subName = entryFilters.subsystemId
+          ? fullById.get(`subsistema:${entryFilters.subsystemId}`)?.label
+          : null;
+        setQuestionId(null);
+        setAnswerHeading(subName
+          ? `Bloqueadas de ${subName}`
+          : 'Bloqueadas da equipe');
+        setPresetAnswer([blocked.length
+          ? `${blocked.length} ${blocked.length === 1 ? 'item bloqueado' : 'itens bloqueados'} neste recorte, o mesmo número do indicador.`
+          : 'Nada bloqueado neste recorte.']);
+        setAnswerNodes(blocked);
+        setEntryNote('Recorte do indicador, em lista. Desenho depois.');
+      } else if (state.showAll) {
+        setQuestionId(null);
+        setAnswerHeading('Ver tudo');
+        setPresetAnswer(['Sem recorte: tudo que você pode ver, com estrutura.']);
+        setAnswerNodes([]);
+        setEntryNote('Ver tudo, pedido no link.');
+      } else {
+        setQuestionId(null);
+        setAnswerHeading('Resposta do recorte');
+        const recorte = viewSubgraph(
+          applyGraphFilters(fullGraph, entryFilters,
+            { criticalIds: cpm.criticalIds }),
+          state.viewMode ?? 'fluxo', cpm.criticalIds);
+        setAnswerNodes(sortAnswerNodes(
+          recorte.nodes.filter((n) => n.blocked || n.overdue)));
+        setPresetAnswer(['Recorte do link, em lista. Desenho depois.']);
+        setEntryNote('Recorte do link restaurado.');
+      }
       return;
     }
     const entry = initialGraphEntry(fullGraph);
+    const result = applyGraphPreset(entry.questionId, fullGraph, {
+      cpm, subsystemName: (id) => (id
+        ? fullById.get(`subsistema:${id}`)?.label ?? 'Geral' : 'Geral'),
+    });
+    setQuestionId(entry.questionId);
+    setAnswerHeading('O que está travando o carro?');
+    setFilters(result.filters);
+    setViewMode(entry.viewMode);
+    lastViewRef.current = entry.viewMode;
+    setBottomTab(result.bottomTab);
+    setPresetAnswer(result.answer);
+    setAnswerNodes(result.answerNodes);
+    setShowStructure(false);
     setEntryNote(entry.explanation);
-    if (entry.kind === 'bloqueios') {
-      setViewMode('bloqueios');
-      lastViewRef.current = 'bloqueios';
-      showMascot('GRAPH_BLOCKED_VIEW', {
-        count: fullGraph.nodes.filter((n) => n.blocked).length,
-      });
-    } else {
-      if (lastView) { setViewMode(lastView); lastViewRef.current = lastView; }
-      if (entry.focusId) {
-        setFocusId(entry.focusId);
-        setSelectedIds(new Set([entry.focusId]));
-        selectionHistoryRef.current.push(entry.focusId);
-        setSelectionTick((t) => t + 1);
-        showMascot('GRAPH_FOCUS_MODE');
-      }
+    if (result.answerNodes.length) {
+      showMascot('GRAPH_BLOCKED_VIEW', { count: result.answerNodes.length });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullGraph.nodes.length]);
-
-  // Última visão lembrada por usuário (M1.2).
-  useEffect(() => {
-    if (!entryDoneRef.current) return;
-    try {
-      localStorage.setItem(
-        `calangoverso-mapa-visao-${currentUser?.id ?? 'anon'}`, viewMode);
-    } catch { /* ignora */ }
-  }, [viewMode, currentUser?.id]);
 
   // Estado exato na URL (M3.14), sem recarregar: replaceState com debounce.
   useEffect(() => {
@@ -338,13 +411,13 @@ export function MapaDependenciasModule() {
         viewMode, filters, focusId, focusDepth, focusDirection,
         selectedId: selectedIds.size === 1 ? [...selectedIds][0] : null,
         zoom: viewport.k, expandedClusters: [...expandedClusters],
-        membersGrouped, showAll,
+        membersGrouped, showAll, showStructure,
       });
       window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
     }, 400);
     return () => clearTimeout(timer);
   }, [viewMode, filters, focusId, focusDepth, focusDirection, selectedIds,
-    viewport.k, expandedClusters, membersGrouped, showAll]);
+    viewport.k, expandedClusters, membersGrouped, showAll, showStructure]);
 
   // ---- pipeline: filtros -> visão -> foco -> limite --------------------------
   const visibleGraph = useMemo(() => {
@@ -352,6 +425,34 @@ export function MapaDependenciasModule() {
       criticalIds: cpm.criticalIds, keepIds: expandedIds,
     });
     graph = viewSubgraph(graph, viewMode, cpm.criticalIds);
+    // MP1: desenho padrão só com espera e bloqueio. Estrutura óbvia
+    // (pertence, contém, responsável) entra só se a pessoa pedir no
+    // botão Estrutura ou em Ver tudo. Filtro explícito mantém os itens
+    // filtrados e poda só as linhas; recorte de escopo poda os itens
+    // sem espera nem bloqueio também.
+    if (!showStructure && !showAll) {
+      const explicitFilter = Boolean(
+        filters.q.trim() || filters.projectId || filters.entityTypes.length
+        || filters.relationTypes.length || filters.status || filters.priority
+        || filters.assigneeId || filters.onlyOverdue || filters.onlyBlocked
+        || filters.onlyCritical || filters.onlyUnassigned
+        || filters.onlyIsolated || filters.onlyPendingPurchases
+        || filters.onlyLowStock || filters.dueWithinDays > 0);
+      if (explicitFilter) {
+        const waitingIds = new Set(
+          waitingRelations(graph).map((rel) => rel.edge.id));
+        graph = {
+          nodes: graph.nodes,
+          edges: graph.edges.filter((e) => waitingIds.has(e.id)),
+        };
+      } else {
+        graph = pruneToWaiting(graph, new Set([
+          ...expandedIds, ...selectedIds,
+          ...(focusId ? [focusId] : []),
+          ...answerNodes.map((n) => n.id),
+        ]));
+      }
+    }
     if (focusId && !focusDimOnly && graph.nodes.some((n) => n.id === focusId)) {
       const { focusedIds } = focusSet(graph, focusId, focusDepth, focusDirection);
       graph = {
@@ -369,7 +470,8 @@ export function MapaDependenciasModule() {
     }
     return graph;
   }, [fullGraph, filters, viewMode, cpm.criticalIds, expandedIds, focusId,
-    focusDimOnly, focusDepth, focusDirection, hiddenIds]);
+    focusDimOnly, focusDepth, focusDirection, hiddenIds, showStructure,
+    showAll, selectedIds, answerNodes]);
 
   // Nomes resolvidos só pelo grafo visível: área sem permissão de leitura
   // não aparece em filtro, cluster, impacto, radar ou exportação.
@@ -565,7 +667,19 @@ export function MapaDependenciasModule() {
     ? fullGraph.edges.find((e) => e.id === selectedEdgeId) ?? null : null;
 
   const applyFiltersPatch = (patch: Partial<GraphFilters>) => {
-    setFilters((f) => ({ ...f, ...patch }));
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    setQuestionId(null);
+    setAnswerHeading('Resposta do recorte');
+    const recorte = applyGraphFilters(fullGraph, next, {
+      criticalIds: cpm.criticalIds,
+    });
+    setAnswerNodes(sortAnswerNodes(
+      recorte.nodes.filter((n) => n.blocked || n.overdue)));
+    setPresetAnswer([
+      `${recorte.nodes.length} ${recorte.nodes.length === 1 ? 'item' : 'itens'} neste recorte. Lista: bloqueados e atrasados primeiro.`,
+    ]);
+    setShowAll(false);
     showMascot('GRAPH_FILTERS_APPLIED');
   };
 
@@ -1029,7 +1143,7 @@ export function MapaDependenciasModule() {
       scenario = { kind: 'remocao_tarefa', taskId };
     } else {
       if (!simPredId || !simSuccId) {
-        toast('Escolha predecessora e sucessora.', 'erro');
+        toast('Escolha quem vem antes e quem espera.', 'erro');
         return;
       }
       scenario = {
@@ -1048,7 +1162,7 @@ export function MapaDependenciasModule() {
     if (!simulation) return;
     const ok = await addRecord('impact_simulations', {
       owner_id: currentUser?.id,
-      name: `What If? ${simKind} (${new Date().toLocaleString('pt-BR')})`,
+      name: `E se atrasar? ${simKind} (${new Date().toLocaleString('pt-BR')})`,
       scenario: JSON.stringify({
         kind: simKind, nodeId: simNodeId, days: simDays,
         durationBefore: simulation.durationBefore,
@@ -1083,6 +1197,11 @@ export function MapaDependenciasModule() {
     }
     setPresetNote(result.explanation);
     setPresetAnswer(result.answer);
+    setQuestionId(preset);
+    setAnswerHeading(
+      GRAPH_PRESETS.find((item) => item.id === preset)?.label ?? 'Resposta');
+    setAnswerNodes(result.answerNodes);
+    setShowStructure(result.showStructure);
     setShowAll(false);
     const presetSelected = result.selectedId ?? result.focusId;
     if (presetSelected) {
@@ -1094,9 +1213,12 @@ export function MapaDependenciasModule() {
     setFocusId(result.focusId);
     if (result.impact) {
       setImpactDirection(result.impact.direction);
-      setImpact(impactAnalysis(fullGraph, result.impact.originId, {
-        direction: result.impact.direction, algorithm: impactAlgorithm,
-      }));
+      const impactResult = impactAnalysis(
+        fullGraph, result.impact.originId, {
+          direction: result.impact.direction, algorithm: impactAlgorithm,
+        });
+      setImpact(impactResult);
+      setPresetAnswer((lines) => [...lines, impactSentence(impactResult)]);
     }
     if (result.simulation) {
       const scenario = result.simulation;
@@ -1105,11 +1227,20 @@ export function MapaDependenciasModule() {
         setSimNodeId(scenario.nodeId);
         setSimDays(String(scenario.days));
       }
-      setSimulation(simulate(
-        fullGraph, visibleTasks.tasks, visibleTasks.taskDeps, scenario));
+      const simulationResult = simulate(
+        fullGraph, visibleTasks.tasks, visibleTasks.taskDeps, scenario);
+      setSimulation(simulationResult);
+      const target = scenario.kind === 'atraso'
+        || scenario.kind === 'compra_atrasada'
+        ? fullById.get(scenario.nodeId) : undefined;
+      if (target && (scenario.kind === 'atraso'
+        || scenario.kind === 'compra_atrasada')) {
+        setPresetAnswer((lines) => [...lines,
+          simulationSentence(simulationResult, target.label, scenario.days)]);
+      }
       showMascot('GRAPH_WHAT_IF_RUN');
     }
-    toast(GRAPH_PRESETS.find((item) => item.id === preset)?.label ?? 'Preset aplicado');
+    toast(GRAPH_PRESETS.find((item) => item.id === preset)?.label ?? 'Pergunta aplicada');
   };
 
   const showEverything = () => {
@@ -1122,9 +1253,14 @@ export function MapaDependenciasModule() {
     setExpandedClusters(new Set());
     setMembersGrouped(true);
     setPresetNote(null);
-    setPresetAnswer([]);
+    setQuestionId(null);
+    setAnswerHeading('Ver tudo');
+    setPresetAnswer(['Sem recorte: tudo que você pode ver, com estrutura. '
+      + 'Use as perguntas no topo para voltar à lista.']);
+    setAnswerNodes([]);
+    setShowStructure(true);
     setShowAll(true);
-    setEntryNote('Mapa global, agrupado por subsistema.');
+    setEntryNote('Ver tudo, agrupado por subsistema.');
     centeredFocusRef.current = null;
   };
 
@@ -1133,7 +1269,7 @@ export function MapaDependenciasModule() {
       viewMode, filters, focusId, focusDepth, focusDirection,
       selectedId: selectedIds.size === 1 ? [...selectedIds][0] : null,
       zoom: viewport.k, expandedClusters: [...expandedClusters],
-      membersGrouped, showAll,
+      membersGrouped, showAll, showStructure,
     });
     const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
     try {
@@ -1255,7 +1391,7 @@ export function MapaDependenciasModule() {
     const name = (saveViewName ?? '').trim();
     if (!name) { toast('Dê um nome à visão.', 'erro'); return; }
     if (saveScope === 'equipe' && !canCreateTeamGraphView(has)) {
-      toast('Visão da equipe exige gerenciar engenharia.', 'erro');
+      toast('Visualização da equipe exige gerenciar engenharia.', 'erro');
       return;
     }
     const config = serializeGraphView({
@@ -1272,15 +1408,15 @@ export function MapaDependenciasModule() {
     // graph_node_positions (0010) fica para posição por nó em evolução.
     setSaveViewName(null);
     toast(saveScope === 'equipe'
-      ? 'Visão da equipe salva.'
-      : 'Visão pessoal salva.');
+      ? 'Visualização da equipe salva.'
+      : 'Visualização pessoal salva.');
   };
 
   const applySavedView = (viewId: string) => {
     const view = data.graph_views.find((v) => v.id === viewId);
     if (!view) return;
     const config = parseGraphView(view.config);
-    if (!config) { toast('Visão salva inválida.', 'erro'); return; }
+    if (!config) { toast('Visualização salva inválida.', 'erro'); return; }
     setFilters(config.filters);
     setSearchInput(config.filters.q);
     setViewMode(config.viewMode);
@@ -1292,7 +1428,13 @@ export function MapaDependenciasModule() {
     setFocusDepth(config.focusDepth);
     setExpandedClusters(new Set(config.expandedClusters ?? []));
     setMembersGrouped(config.membersGrouped !== false);
-    toast(`Visão "${view.name}" aplicada.`);
+    setQuestionId(null);
+    setAnswerHeading(view.name);
+    setAnswerNodes(sortAnswerNodes(applyGraphFilters(
+      fullGraph, config.filters, { criticalIds: cpm.criticalIds },
+    ).nodes.filter((n) => n.blocked || n.overdue)));
+    setPresetAnswer(['Visualização salva aplicada. Lista: bloqueados e atrasados do recorte.']);
+    toast(`Visualização "${view.name}" aplicada.`);
   };
 
   const statusOptions = useMemo(
@@ -1414,9 +1556,10 @@ export function MapaDependenciasModule() {
           onClick={() => { setFocusOpen((v) => !v); setFiltersOpen(false); setMenuOpen(false); }}>
           <Focus size={15} /> Foco{focusId ? ' ●' : ''}
         </button>
-        <button type="button" className={btnGhost} onClick={showEverything}
-          title="Mapa global, sem recorte">
-          Mostrar tudo
+        <button type="button" className={btnGhost} aria-pressed={showStructure}
+          title="Pertence, contém e responsável. Fora do padrão: só espera e bloqueio"
+          onClick={() => setShowStructure((v) => !v)}>
+          Estrutura{showStructure ? ' ●' : ''}
         </button>
         <div className="relative">
           <button type="button" className={btnGhost} aria-haspopup="menu" aria-expanded={menuOpen}
@@ -1427,15 +1570,21 @@ export function MapaDependenciasModule() {
           {menuOpen && (
             <div className="absolute right-0 top-full z-40 mt-1 max-h-[70dvh] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-2xl dark:border-carbon-700 dark:bg-carbon-850"
               role="menu" aria-label="Ações do mapa">
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Ver tudo e desenho</p>
+              {menuItem('Ver tudo', showEverything)}
+              {menuItem(connectEnabled
+                ? 'Arrastar para conectar: desligar'
+                : 'Arrastar para conectar: ligar',
+              () => setConnectEnabled((v) => !v))}
               <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Exportar</p>
               {menuItem('PNG', exportPng)}
               {menuItem('SVG', exportSvg)}
               {menuItem('CSV', exportCsv)}
               {menuItem('JSON', exportJson)}
               {menuItem('PDF', exportPdfPrint)}
-              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Estado e visões</p>
+              <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">Link e visualizações</p>
               {menuItem('Copiar link', () => void copyMapLink())}
-              {menuItem('Salvar visão', () => setSaveViewName(''))}
+              {menuItem('Salvar visualização', () => setSaveViewName(''))}
               {menuItem(listMode ? 'Ver canvas' : 'Lista/árvore', () => setListMode((v) => !v))}
               {menuItem(detailed ? 'Nós compactos' : 'Nós detalhados', () => setDetailed((v) => !v))}
               {menuItem(`Rótulos das relações: ${showLabels ? 'ligados' : 'desligados'}`, () => setShowLabels((v) => !v))}
@@ -1450,8 +1599,8 @@ export function MapaDependenciasModule() {
               {menuItem('Atalhos de teclado (?)', () => setShortcutsOpen(true))}
               {(myViews.length > 0 || teamViews.length > 0) && (
                 <label className="block px-2.5 py-1.5 text-sm">
-                  Visão salva
-                  <select aria-label="Aplicar visão salva" className={`${selectCls} mt-1 w-full`}
+                  Visualização salva
+                  <select aria-label="Aplicar visualização salva" className={`${selectCls} mt-1 w-full`}
                     defaultValue="" onChange={(e) => { if (e.target.value) { applySavedView(e.target.value); setMenuOpen(false); } }}>
                     <option value="">Escolher…</option>
                     {myViews.length > 0 && (
@@ -1580,7 +1729,7 @@ export function MapaDependenciasModule() {
                         ? filters.relationTypes.filter((t) => t !== type)
                         : [...filters.relationTypes, type],
                     })}>
-                    {type}
+                    {RELATION_LABELS[type]}
                   </button>
                 );
               })}
@@ -1609,7 +1758,7 @@ export function MapaDependenciasModule() {
         {/* Modo Foco */}
         <div className="flex flex-wrap items-center gap-1.5 text-sm">
           <span className="flex items-center gap-1 font-bold">
-            <Focus size={15} /> Modo Foco
+            <Focus size={15} /> Recorte num item
           </span>
           {focusId && fullById.get(focusId) ? (
             <>
@@ -1618,7 +1767,7 @@ export function MapaDependenciasModule() {
                 <button key={depth} type="button" className={chipCls(focusDepth === depth)}
                   aria-pressed={focusDepth === depth}
                   onClick={() => setFocusDepth(depth)}>
-                  Profundidade {depth}
+                  {depth} {depth === 1 ? 'passo' : 'passos'}
                 </button>
               ))}
               <button type="button" className={chipCls(focusDepth === Infinity)}
@@ -1630,7 +1779,7 @@ export function MapaDependenciasModule() {
                 <button key={dir} type="button" className={chipCls(focusDirection === dir)}
                   aria-pressed={focusDirection === dir}
                   onClick={() => setFocusDirection(dir)}>
-                  {dir === 'ambos' ? 'Ambos' : dir === 'predecessores' ? 'Predecessores' : 'Sucessores'}
+                  {dir === 'ambos' ? 'Os dois lados' : dir === 'predecessores' ? 'Quem ele espera' : 'Quem espera por ele'}
                 </button>
               ))}
               <button type="button" className={chipCls(focusDimOnly)}
@@ -1644,12 +1793,12 @@ export function MapaDependenciasModule() {
                 centeredFocusRef.current = null;
                 router.replace('/engenharia?aba=mapa-dependencias', { scroll: false });
               }}>
-                <X size={14} /> Sair do foco
+                <X size={14} /> Sair do recorte
               </button>
             </>
           ) : (
             <span className="text-neutral-600 dark:text-neutral-400">
-              Selecione um nó e use “Focar”.
+              Selecione um item e recorte nele.
               {selectedNode && (
                 <button type="button" className={`${chipCls(false)} ml-2`}
                   onClick={() => {
@@ -1657,7 +1806,7 @@ export function MapaDependenciasModule() {
                     centeredFocusRef.current = null;
                     showMascot('GRAPH_FOCUS_MODE');
                   }}>
-                  Focar em {selectedNode.label}
+                  Recortar em {selectedNode.label}
                 </button>
               )}
             </span>
@@ -1668,9 +1817,10 @@ export function MapaDependenciasModule() {
       {(entryNote || presetNote) && (
         <p className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-calango/50 bg-calango/10 px-3 py-1.5 text-xs backdrop-blur">
           <span className="min-w-0 flex-1">{presetNote ?? entryNote}</span>
-          {!showAll && (
-            <button type="button" className="font-bold underline" onClick={showEverything}>
-              Mostrar tudo
+          {!showStructure && (
+            <button type="button" className="font-bold underline"
+              onClick={() => setShowStructure(true)}>
+              Mostrar estrutura
             </button>
           )}
           <button type="button" aria-label="Fechar aviso do recorte"
@@ -1685,10 +1835,10 @@ export function MapaDependenciasModule() {
   return (
     <div ref={wrapRef} className="min-w-0 max-w-full overflow-x-clip bg-transparent">
       <PageHeader
-        title="Mapa" status="parcial"
-        description="Relações do cadastro; financeiro e pilotos fora."
+        title="Mapa" status="completo"
+        description="O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas."
         actions={<AskCaliButton contextKind="geral" contextLabel="Mapa de Dependências"
-          question="Quais são os gargalos e o caminho crítico do mapa?" specialty="dados" />}
+          question="O que está travando o carro?" specialty="dados" />}
       />
 
       {mode === 'demo' && (
@@ -1696,6 +1846,83 @@ export function MapaDependenciasModule() {
           Demonstração: dados [DEMO], sem login real.
         </p>
       )}
+
+
+      {/* MP1: perguntas prontas no topo, resposta em lista primeiro e o
+          desenho depois como apoio. */}
+      <section className={`${cardCls} mb-3 p-3`}
+        aria-label="Perguntas prontas do Mapa">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+            Perguntas prontas
+          </span>
+          {GRAPH_PRESETS.map((preset) => (
+            <button key={preset.id} type="button"
+              className={chipCls(questionId === preset.id)}
+              aria-pressed={questionId === preset.id}
+              title={preset.hint}
+              onClick={() => applyPreset(preset.id)}>
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 rounded-xl border border-calango/50 bg-calango/10 p-3"
+          role="status" aria-label="Resposta em lista">
+          <h2 className="font-title text-2xl leading-tight">{answerHeading}</h2>
+          {presetAnswer.length > 0 ? (
+            <ul className="mt-1 space-y-1 text-sm">
+              {presetAnswer.map((line, i) => (
+                <li key={`${i}-${line}`}>{line}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-sm">
+              {fullGraph.nodes.length === 0
+                ? 'Nada cadastrado para responder ainda. Sem dependência cadastrada, a lista fica vazia em vez de inventar espera.'
+                : 'Escolha uma pergunta acima. A resposta vem em lista e o desenho confirma.'}
+            </p>
+          )}
+          {answerNodes.length > 0 && (
+            <ol className="mt-2 space-y-1">
+              {answerNodes.slice(0, 12).map((node) => (
+                <li key={node.id}
+                  className="flex flex-wrap items-center gap-1.5 text-sm">
+                  <button type="button"
+                    className="inline-flex min-h-10 min-w-0 items-center text-left font-semibold hover:text-yellow-800 dark:hover:text-calango"
+                    onClick={() => {
+                      selectNode(node);
+                      setExpandedIds((prev) => new Set([...prev, node.id]));
+                      centerOn(node.id, 1);
+                    }}>
+                    <span className="break-words">{node.label}</span>
+                  </button>
+                  <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                    {ENTITY_LABELS[node.type]} · {node.status}
+                    {node.dueAt
+                      ? ` · prazo ${new Date(node.dueAt).toLocaleDateString('pt-BR')}`
+                      : ''}
+                    {node.assigneeIds.length
+                      ? ` · ${node.assigneeIds.map(memberLabel).join(', ')}`
+                      : (node.type === 'tarefa' || node.type === 'marco')
+                        ? ' · sem responsável' : ''}
+                  </span>
+                  {node.blocked && <Pill tone="red">bloqueado</Pill>}
+                  {node.overdue && <Pill tone="red">em atraso</Pill>}
+                  <Link href={node.href}
+                    className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
+                    Abrir registro
+                  </Link>
+                </li>
+              ))}
+              {answerNodes.length > 12 && (
+                <li className="text-xs text-neutral-600 dark:text-neutral-400">
+                  Mais {answerNodes.length - 12} itens no desenho abaixo.
+                </li>
+              )}
+            </ol>
+          )}
+        </div>
+      </section>
 
       {/* Indicadores clicáveis derivados do grafo visível (graphIndicators),
           no padrão do dashboard: clicar filtra o recorte; Entidades/Relações
@@ -1716,7 +1943,8 @@ export function MapaDependenciasModule() {
                 ? 'yellow' as const
                 : 'neutral' as const,
           onClick: () => {
-            setFilters({ ...EMPTY_GRAPH_FILTERS, ...indicator.filter });
+            const nextFilters = { ...EMPTY_GRAPH_FILTERS, ...indicator.filter };
+            setFilters(nextFilters);
             setSearchInput('');
             setFocusId(null);
             setSelectedIds(new Set());
@@ -1724,9 +1952,17 @@ export function MapaDependenciasModule() {
             setExpandedIds(new Set());
             setHiddenIds(new Set());
             setPresetNote(null);
-            setPresetAnswer([]);
-            if (viewMode === 'bloqueios' || viewMode === 'caminho-critico') {
-              setViewMode('global');
+            setQuestionId(null);
+            setAnswerHeading(indicator.label);
+            const recorte = applyGraphFilters(fullGraph, nextFilters, {
+              criticalIds: cpm.criticalIds,
+            });
+            setAnswerNodes(sortAnswerNodes(recorte.nodes));
+            setPresetAnswer([`${indicator.value} ${indicator.value === 1 ? 'item' : 'itens'} neste recorte, o mesmo número do indicador.`]);
+            setShowAll(false);
+            if (viewMode === 'bloqueios' || viewMode === 'caminho-critico'
+              || viewMode === 'global') {
+              setViewMode('fluxo');
             }
             showMascot('GRAPH_FILTERS_APPLIED');
           },
@@ -1746,11 +1982,20 @@ export function MapaDependenciasModule() {
               className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-400 hover:underline"
               onClick={() => {
                 setMascotOff(true);
+                mascotOffRef.current = true;
                 setMascot(null);
-                try { localStorage.setItem('calangoverso-mapa-mascote-off', '1'); } catch { /* ignora */ }
+                if (currentUser?.id) {
+                  writeAssistentePrefs(currentUser.id, {
+                    ...readAssistentePrefs(currentUser.id),
+                    quaisDicas: 'desligado',
+                  });
+                }
               }}>
-              Não mostrar
+              Não mostrar dicas
             </button>
+            <span className="ml-2 text-xs text-neutral-600 dark:text-neutral-400">
+              Vale para o mascote todo. Volta em Configurações.
+            </span>
           </div>
           <button type="button" aria-label="Fechar dica" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
             onClick={() => setMascot(null)}>
@@ -1858,7 +2103,7 @@ export function MapaDependenciasModule() {
                         {fullById.get(id)?.label ?? id}
                       </button>
                       {i === arr.length - 1 && focusId === id && (
-                        <Pill tone="yellow">foco</Pill>
+                        <Pill tone="yellow">recorte</Pill>
                       )}
                     </span>
                   ))}
@@ -2027,7 +2272,7 @@ export function MapaDependenciasModule() {
                               </Pill>
                               {node.blocked && <Pill tone="red">bloqueado</Pill>}
                               {node.overdue && <Pill tone="red">atraso</Pill>}
-                              {cpm.criticalIds.has(node.id) && <Pill tone="yellow">crítico CPM</Pill>}
+                              {cpm.criticalIds.has(node.id) && <Pill tone="yellow">não pode atrasar</Pill>}
                               {pinnedIds.has(node.id) && <Pill>fixado</Pill>}
                             </span>
                           )}
@@ -2036,7 +2281,7 @@ export function MapaDependenciasModule() {
                           <AlertTriangle size={15} className="shrink-0 text-red-600 dark:text-red-400" />
                         )}
                       </div>
-                      {!node.clusterKey && !node.memberGroupKey && (
+                      {connectEnabled && !node.clusterKey && !node.memberGroupKey && (
                         <button
                           type="button"
                           aria-label={`Arrastar para criar conexão a partir de ${node.label}`}
@@ -2160,12 +2405,15 @@ export function MapaDependenciasModule() {
                           </span>
                         ))}
                     </p>
-                    <p>━━ estrutural · ╌ temporal (FS/SS/FF/SF) · ┈ informativa</p>
+                    <p>━━ estrutura · ╌ espera · ┈ só referência</p>
                     <p><span className="font-bold text-red-600 dark:text-red-400">━━ ⚠</span> bloqueio ativo · <span className="font-bold text-yellow-800 dark:text-calango">anel amarelo</span> selecionado</p>
                     <p>Tracejado = agrupado recolhido.</p>
                     <p className="text-neutral-600 dark:text-neutral-400">
-                      Arraste o fundo · roda/pinça = zoom · Shift+clique = vários ·
-                      + do nó = conectar · botão direito = menu · duplo clique = foco.
+                      Arraste o fundo · roda ou pinça dá zoom · Shift e clique seleciona vários ·
+                      botão direito abre o menu · duplo clique recorta no item.
+                      {connectEnabled
+                        ? ' Arraste do botão + para conectar.'
+                        : ' Conectar arrastando fica no menu de ações.'}
                     </p>
                   </div>
                 )}
@@ -2290,7 +2538,7 @@ export function MapaDependenciasModule() {
                         <p className="truncate px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                           {node.label}
                         </p>
-                        {item('Focar neste nó', () => {
+                        {item('Recortar neste item', () => {
                           setFocusId(node.id);
                           centeredFocusRef.current = null;
                           showMascot('GRAPH_FOCUS_MODE');
@@ -2299,7 +2547,7 @@ export function MapaDependenciasModule() {
                         {item('Recolher vizinhos', () => collapseNeighbors(node.id))}
                         {item(pinnedIds.has(node.id) ? 'Desafixar nó' : 'Fixar nó', () => togglePin(node.id))}
                         {item('Analisar impacto', () => runImpact(node.id))}
-                        {item('Simular atraso (What If?)', () => {
+                        {item('Simular atraso: e se atrasar?', () => {
                           setSimKind(node.type === 'compra' ? 'compra_atrasada' : 'atraso');
                           setSimNodeId(node.id);
                           setBottomTab('whatif');
@@ -2636,28 +2884,9 @@ export function MapaDependenciasModule() {
         </aside>
       </div>
 
-      {/* Painel inferior em abas + presets de pergunta (M3.12/M3.13) */}
+      {/* Análises abaixo do desenho: lista decide, desenho confirma.
+          As perguntas prontas moram no topo (MP1). */}
       <section className={`${cardCls} mt-3 p-3`} aria-label="Análises do Mapa de Dependências">
-        <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-            Presets
-          </span>
-          {GRAPH_PRESETS.map((preset) => (
-            <button key={preset.id} type="button" className={chipCls(false)}
-              title={preset.hint}
-              onClick={() => applyPreset(preset.id)}>
-              {preset.label}
-            </button>
-          ))}
-        </div>
-        {presetAnswer.length > 0 && (
-          <div className="mb-3 rounded-xl border border-calango/50 bg-calango/10 p-3"
-            role="status" aria-label="Resposta da pergunta pronta">
-            <ul className="space-y-1 text-sm">
-              {presetAnswer.map((line, i) => <li key={`${i}-${line}`}>• {line}</li>)}
-            </ul>
-          </div>
-        )}
         {filters.entityTypes.includes('membro') && loadRanking.length > 0 && (
           <div className="mb-3 rounded-xl border border-calango/50 bg-calango/10 p-3">
             <h3 className="font-title text-xl ">
@@ -2684,8 +2913,9 @@ export function MapaDependenciasModule() {
         )}
         <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Análises do mapa">
           {([
-            ['radar', 'Radar'], ['impacto', 'Impacto'],
-            ['whatif', 'What If?'], ['cpm', 'Caminho crítico'],
+            ['radar', 'Quem trava quem'],
+            ['impacto', 'Se atrasar, o que atrasa junto'],
+            ['whatif', 'E se atrasar?'], ['cpm', 'Não pode atrasar'],
           ] as [BottomTab, string][]).map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={bottomTab === key}
               className={chipCls(bottomTab === key)}
@@ -2697,17 +2927,17 @@ export function MapaDependenciasModule() {
           {bottomTab === 'radar' && (
             <div>
               <h3 className="flex items-center gap-2 font-title text-2xl ">
-                <Gauge size={18} /> Radar de Gargalos
+                <Gauge size={18} /> Quem trava quem
               </h3>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
-                Heurístico, não é previsão.
+                Pontuação do cadastro atual, não é previsão.
               </p>
               <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                 <summary className="min-h-10 cursor-pointer font-bold">Como pontua</summary>
                 <p>Dependentes travados, atraso, estoque no mínimo, compra pendente, sobrecarga e marco liberador, do cadastro atual.</p>
               </details>
               {bottlenecks.length === 0
-                ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Sem gargalo acima do limiar.</p>
+                ? <p className="text-sm text-neutral-600 dark:text-neutral-400">Ninguém segurando os outros acima do limiar neste cadastro.</p>
                 : (
                   <ul className="space-y-2">
                     {bottlenecks.map((item) => (
@@ -2730,7 +2960,7 @@ export function MapaDependenciasModule() {
                             {item.reasons.join(' · ')}
                           </span>
                           <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                            {item.affectedCount} afetados a jusante
+                            {item.affectedCount} itens esperam por ele, direta ou indiretamente
                             {item.dueAt ? ` · prazo ${new Date(item.dueAt).toLocaleDateString('pt-BR')}` : ''}
                             {item.assigneeIds.length
                               ? ` · ${item.assigneeIds.map(memberLabel).join(', ')}`
@@ -2747,16 +2977,16 @@ export function MapaDependenciasModule() {
           {bottomTab === 'impacto' && (
             <div>
               <h3 className="flex items-center gap-2 font-title text-2xl ">
-                <Route size={18} /> Análise de Impacto
+                <Route size={18} /> Se atrasar, o que atrasa junto
               </h3>
               <div className="mb-2 flex flex-wrap gap-1.5">
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold" title="Caminho estrutural ou temporal">Confirmado</span>
-                <span className="rounded-full bg-yellow-500/15 px-2 py-0.5 text-[11px] font-bold" title="Só relação informativa">Potencial</span>
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold" title="Espera ou estrutura cadastrada">Confirmado</span>
+                <span className="rounded-full bg-yellow-500/15 px-2 py-0.5 text-[11px] font-bold" title="Só referência cadastrada">Potencial</span>
                 <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-bold" title="Sem prazo nem responsável">Desconhecido</span>
               </div>
               <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                 <summary className="min-h-10 cursor-pointer font-bold">Método</summary>
-                <p>BFS/DFS pela direção das relações. Profundidade é o menor caminho; DFS muda o caminho destacado, não direto e indireto.</p>
+                <p>Segue as relações cadastradas a partir da origem. Direto é quem espera sem intermediário; indireto espera pela fila.</p>
               </details>
               <div className="space-y-2 text-sm">
                 <label className="block">Origem
@@ -2779,24 +3009,27 @@ export function MapaDependenciasModule() {
                     <button key={dir} type="button" className={chipCls(impactDirection === dir)}
                       aria-pressed={impactDirection === dir}
                       onClick={() => setImpactDirection(dir)}>
-                      {dir === 'downstream' ? 'A jusante' : dir === 'upstream' ? 'A montante' : 'Ambos'}
+                      {dir === 'downstream' ? 'Quem espera por ele' : dir === 'upstream' ? 'Quem ele espera' : 'Os dois lados'}
                     </button>
                   ))}
-                  {(['bfs', 'dfs'] as const).map((algo) => (
+                  {([['bfs', 'Fila por distância'], ['dfs', 'Uma cadeia por vez']] as const).map(([algo, label]) => (
                     <button key={algo} type="button" className={chipCls(impactAlgorithm === algo)}
                       aria-pressed={impactAlgorithm === algo}
                       onClick={() => setImpactAlgorithm(algo)}>
-                      {algo.toUpperCase()}
+                      {label}
                     </button>
                   ))}
                 </div>
                 <button type="button" className={btnPrimary} onClick={() => runImpact()}>
-                  <Play size={15} /> Analisar impacto
+                  <Play size={15} /> Ver quem atrasa junto
                 </button>
               </div>
 
               {impact?.origin && (
                 <div className="mt-4 space-y-3 text-sm">
+                  <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2">
+                    {impactSentence(impact)}
+                  </p>
                   <p>
                     Origem: <strong>{impact.origin.label}</strong> ·{' '}
                     {impact.direct.length} diretos, {impact.indirect.length} indiretos
@@ -2836,7 +3069,7 @@ export function MapaDependenciasModule() {
                               {entry.classification}
                             </Pill>
                             <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                              {ENTITY_LABELS[entry.node.type]} · profundidade {entry.depth}
+                              {ENTITY_LABELS[entry.node.type]} · {entry.depth === 1 ? 'espera direto' : `a ${entry.depth} passos na fila`}
                             </span>
                           </li>
                         ))}
@@ -2850,7 +3083,7 @@ export function MapaDependenciasModule() {
                     </div>
                   ))}
                   <button type="button" className={btnGhost} onClick={() => setImpact(null)}>
-                    Limpar impacto
+                    Limpar
                   </button>
                 </div>
               )}
@@ -2859,7 +3092,7 @@ export function MapaDependenciasModule() {
 
           {bottomTab === 'whatif' && (
             <div>
-              <h3 className="font-title text-2xl ">What If?</h3>
+              <h3 className="font-title text-2xl ">E se atrasar?</h3>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
                 Simulação isolada. Nada é aplicado ao cadastro.
               </p>
@@ -2869,7 +3102,7 @@ export function MapaDependenciasModule() {
               </details>
               <div className="space-y-2 text-sm">
                 <label className="block">Cenário
-                  <select aria-label="Cenário What If" className={`${selectCls} mt-1 w-full`}
+                  <select aria-label="Cenário da simulação" className={`${selectCls} mt-1 w-full`}
                     value={simKind}
                     onChange={(e) => setSimKind(e.target.value as SimulationScenario['kind'])}>
                     <option value="atraso">Atraso (dias)</option>
@@ -2898,8 +3131,8 @@ export function MapaDependenciasModule() {
                 )}
                 {simKind === 'nova_dependencia' && (
                   <>
-                    <label className="block">Predecessora
-                      <select aria-label="Predecessora da simulação" className={`${selectCls} mt-1 w-full`}
+                    <label className="block">Quem vem antes
+                      <select aria-label="Quem vem antes na simulação" className={`${selectCls} mt-1 w-full`}
                         value={simPredId} onChange={(e) => setSimPredId(e.target.value)}>
                         <option value="">Selecione…</option>
                         {taskNodes.map((node) => (
@@ -2907,8 +3140,8 @@ export function MapaDependenciasModule() {
                         ))}
                       </select>
                     </label>
-                    <label className="block">Sucessora
-                      <select aria-label="Sucessora da simulação" className={`${selectCls} mt-1 w-full`}
+                    <label className="block">Quem espera
+                      <select aria-label="Quem espera na simulação" className={`${selectCls} mt-1 w-full`}
                         value={simSuccId} onChange={(e) => setSimSuccId(e.target.value)}>
                         <option value="">Selecione…</option>
                         {taskNodes.map((node) => (
@@ -2929,7 +3162,7 @@ export function MapaDependenciasModule() {
                 )}
                 {simKind !== 'remocao_tarefa' && (
                   <label className="block">
-                    {simKind === 'nova_dependencia' ? 'Lag (dias)' : 'Atraso (dias)'}
+                    {simKind === 'nova_dependencia' ? 'Espera extra (dias)' : 'Atraso (dias)'}
                     <input type="number" className={`${inputCls} mt-1`} value={simDays}
                       onChange={(e) => setSimDays(e.target.value)} />
                   </label>
@@ -2946,14 +3179,22 @@ export function MapaDependenciasModule() {
                       {simulation.error}
                     </p>
                   )}
+                  {(fullById.get(simNodeId) ?? selectedNode) && (
+                    <p className="rounded-lg border border-calango/50 bg-calango/10 px-3 py-2">
+                      {simulationSentence(
+                        simulation,
+                        (fullById.get(simNodeId) ?? selectedNode)?.label ?? '',
+                        Number(simDays) || 0)}
+                    </p>
+                  )}
                   <dl className="space-y-1">
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-600 dark:text-neutral-400">Duração CPM atual</dt>
+                      <dt className="text-neutral-600 dark:text-neutral-400">Sequência atual</dt>
                       <dd className="font-bold">{simulation.durationBefore === null ? 'não calculável' : `${simulation.durationBefore} ${simulation.durationBefore === 1 ? 'dia' : 'dias'}`}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Duração simulada</dt>
-                      <dd className="font-bold">{simulation.durationAfter === null ? 'estimativa sem CPM' : `${simulation.durationAfter} ${simulation.durationAfter === 1 ? 'dia' : 'dias'}`}</dd>
+                      <dd className="font-bold">{simulation.durationAfter === null ? 'não estimável sem datas completas' : `${simulation.durationAfter} ${simulation.durationAfter === 1 ? 'dia' : 'dias'}`}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-neutral-600 dark:text-neutral-400">Diferença</dt>
@@ -2981,7 +3222,7 @@ export function MapaDependenciasModule() {
                       </li>
                     ))}
                     {simulation.affected.length === 0 && (
-                      <li className="text-neutral-600 dark:text-neutral-400">Sem afetados a jusante.</li>
+                      <li className="text-neutral-600 dark:text-neutral-400">Ninguém atrasa junto neste cadastro.</li>
                     )}
                   </ul>
                   <ul className="space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -3022,8 +3263,11 @@ export function MapaDependenciasModule() {
           {bottomTab === 'cpm' && (
             <div>
               <h3 className="font-title text-2xl ">
-                Caminho crítico (CPM)
+                Sequência que não pode atrasar
               </h3>
+              <p className="mb-2 rounded-lg border border-calango/50 bg-calango/10 px-3 py-2 text-sm">
+                {criticalPathSentence(cpm, fullGraph)}
+              </p>
               <p className="mb-1 text-xs text-neutral-600 dark:text-neutral-400">
                 {cpm.notes[0]}
               </p>
@@ -3037,7 +3281,7 @@ export function MapaDependenciasModule() {
               )}
               {!cpm.ok ? (
                 <p className="rounded-lg border border-calango/60 bg-calango/10 px-3 py-2 text-sm">
-                  CPM não calculável, sem inventar duração. Cadastre início, prazo e FS.
+                  Ainda não calculável, sem inventar duração. Cadastre início, prazo e dependências nas tarefas do caminho.
                 </p>
               ) : (
                 <>
@@ -3047,13 +3291,13 @@ export function MapaDependenciasModule() {
                   </p>
                   {cpm.pathIds.length > 0 && (
                     <p className="mt-2 text-sm">
-                      <span className="font-bold">Cadeia crítica: </span>
+                      <span className="font-bold">Sequência: </span>
                       {cpm.pathIds.map((id) => fullById.get(id)?.label ?? id).join(' → ')}
                     </p>
                   )}
                   <button type="button" className={`${btnGhost} mt-2`}
                     onClick={() => setViewMode('caminho-critico')}>
-                    Ver visão Caminho crítico
+                    Ver no desenho: não pode atrasar
                   </button>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full min-w-[520px] text-left text-xs">
@@ -3061,8 +3305,8 @@ export function MapaDependenciasModule() {
                         <tr className="border-b border-neutral-200 text-[10px] uppercase tracking-widest text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                           <th className="py-2 pr-2">Tarefa</th>
                           <th className="py-2 pr-2">Dur.</th>
-                          <th className="py-2 pr-2">Cedo</th>
-                          <th className="py-2 pr-2">Tarde</th>
+                          <th className="py-2 pr-2">Começa cedo</th>
+                          <th className="py-2 pr-2">Começa tarde</th>
                           <th className="py-2 pr-2">Folga total</th>
                           <th className="py-2">Folga livre</th>
                         </tr>
@@ -3248,7 +3492,7 @@ export function MapaDependenciasModule() {
       </Modal>
 
       <Modal open={saveViewName !== null} onClose={() => setSaveViewName(null)}
-        title="Salvar visão">
+        title="Salvar visualização">
         <div className="space-y-3">
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
             Salva filtros, visão e posições. Pessoal: só você. Equipe: a equipe
@@ -3287,7 +3531,7 @@ export function MapaDependenciasModule() {
                       </Pill>
                     </button>
                     {canEditGraphView(view, currentUser?.id) && (
-                      <button type="button" aria-label={`Excluir visão ${view.name}`}
+                      <button type="button" aria-label={`Excluir visualização ${view.name}`}
                         className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-red-600 dark:border-carbon-700 dark:text-red-400"
                         onClick={() => setConfirmDeleteView(view)}>
                         <Trash2 size={13} />
@@ -3311,10 +3555,10 @@ export function MapaDependenciasModule() {
 
       <ConfirmDeleteModal
         open={confirmDeleteView !== null}
-        title="Excluir visão salva?"
+        title="Excluir visualização salva?"
         body={confirmDeleteView ? (
           <p>
-            Exclui a visão <strong>{confirmDeleteView.name}</strong>
+            Exclui a visualização <strong>{confirmDeleteView.name}</strong>
             {confirmDeleteView.scope === 'equipe'
               ? ', que é da equipe: todo mundo perde o acesso a ela'
               : ', que é pessoal'}
@@ -3326,7 +3570,7 @@ export function MapaDependenciasModule() {
         onConfirm={async () => {
           if (!confirmDeleteView) return false;
           const ok = await removeRecord('graph_views', confirmDeleteView.id);
-          if (ok) toast('Visão excluída.');
+          if (ok) toast('Visualização excluída.');
           return ok;
         }}
       />
@@ -3413,7 +3657,7 @@ export function MapaDependenciasModule() {
             ['Esc (canvas focado)', 'Limpa seleção e fecha menu de contexto'],
             ['Ctrl+Z / Ctrl+Y (canvas focado)', 'Desfazer/refazer layout'],
             ['Shift+clique', 'Seleciona vários nós'],
-            ['Duplo clique no nó', 'Modo Foco naquele nó'],
+            ['Duplo clique no nó', 'Recorta naquele item'],
             ['Arrastar do botão +', 'Criar conexão com prévia e menu de tipo'],
           ] as [string, string][]).map(([key, action]) => (
             <div key={key} className="flex justify-between gap-3 border-b border-neutral-100 pb-1 dark:border-carbon-800">

@@ -435,8 +435,8 @@ check('migração unificada sem ressuscitar ocultada (AssistentePrefs)', () => {
   });
   assert.equal(migrado.mascoteVisivel, false);
   assert.equal(migrado.calangoGptVisivel, false);
-  assert.equal(migrado.dicasMapaVisiveis, false);
-  assert.equal(migrado.quaisDicas, 'importantes');
+  assert.equal(migrado.dicasMapaVisiveis, true);
+  assert.equal(migrado.quaisDicas, 'desligado');
   assert.equal(migrado.movimentoReduzido, true);
   // Unificada válida vence: antiga não ressuscita nem oculta.
   const unificado = preferences.resolveAssistentePrefs({
@@ -447,7 +447,7 @@ check('migração unificada sem ressuscitar ocultada (AssistentePrefs)', () => {
   // Silêncio desliga a frequência efetiva sem apagar a escolha.
   assert.equal(preferences.frequenciaEfetiva(
     { ...migrado, silencio: true }), 'desligado');
-  assert.equal(preferences.frequenciaEfetiva(migrado), 'importantes');
+  assert.equal(preferences.frequenciaEfetiva(migrado), 'desligado');
   // O hook dos painéis lê e escreve nessa fonte, não numa paralela.
   const prefsUi = readFileSync(
     join(root, 'components/mascote-prefs.tsx'), 'utf8');

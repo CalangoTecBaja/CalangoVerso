@@ -164,7 +164,13 @@ export interface AssistentePrefs {
   calangoGptVisivel: boolean;
   /** Último modo usado no painel único: abrir lembra a escolha. */
   ultimoModo: AssistenteModo;
-  /** Dicas do mascote dentro do Mapa de Dependências. */
+  /**
+   * Campo histórico, sem toggle próprio desde MP1: a dica do Mapa segue
+   * a preferência geral (mascoteVisivel + quaisDicas + silencio). Quem
+   * tinha desligado só o Mapa migra para quaisDicas desligado, para o
+   * desligado explícito não voltar sozinho. O campo fica no formato
+   * gravado só para leitura de versões antigas e nasce sempre true.
+   */
   dicasMapaVisiveis: boolean;
   /** Quais dicas mostrar, quando não está em silêncio. */
   quaisDicas: DicasFrequency;
@@ -279,8 +285,10 @@ export function parseAssistentePrefs(raw: string | null | undefined): Assistente
     mascoteVisivel: obj.mascoteVisivel !== false,
     calangoGptVisivel: obj.calangoGptVisivel !== false,
     ultimoModo: parseAssistenteModo(obj.ultimoModo),
-    dicasMapaVisiveis: obj.dicasMapaVisiveis !== false,
-    quaisDicas: parseDicasFrequency(obj.quaisDicas),
+    dicasMapaVisiveis: true,
+    quaisDicas: obj.dicasMapaVisiveis === false
+      ? 'desligado'
+      : parseDicasFrequency(obj.quaisDicas),
     silencio: obj.silencio === true,
     movimentoReduzido: obj.movimentoReduzido === true,
   };
@@ -315,8 +323,10 @@ export function resolveAssistentePrefs(raw: AssistenteLegacyRaw): AssistentePref
     mascoteVisivel: mascote?.visible !== false,
     calangoGptVisivel: widget?.hidden !== true,
     ultimoModo: 'dicas',
-    dicasMapaVisiveis: raw.mapaOff !== '1',
-    quaisDicas: parseDicasFrequency(mascote?.frequency),
+    dicasMapaVisiveis: true,
+    quaisDicas: raw.mapaOff === '1'
+      ? 'desligado'
+      : parseDicasFrequency(mascote?.frequency),
     silencio: false,
     movimentoReduzido: widget?.reducedMotion === true,
   };
@@ -343,8 +353,11 @@ function mirrorLegacyAssistentePrefs(userId: string, prefs: AssistentePrefs): vo
     hidden: !prefs.calangoGptVisivel,
     reducedMotion: prefs.movimentoReduzido,
   }));
-  if (prefs.dicasMapaVisiveis) removePref(legacyMapaMascoteOffKey());
-  else writePref(legacyMapaMascoteOffKey(), '1');
+  if (frequenciaEfetiva(prefs) === 'desligado' || !prefs.mascoteVisivel) {
+    writePref(legacyMapaMascoteOffKey(), '1');
+  } else {
+    removePref(legacyMapaMascoteOffKey());
+  }
 }
 
 /**

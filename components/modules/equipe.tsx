@@ -603,9 +603,15 @@ export function CompeticoesModule() {
             >
               Link direto
             </a>
-            <ViewInMapLink type="competicao" id={r.id} compact />
           </>
         )}
+        detailActions={(r) => {
+          const competition = data.competitions.find((c) => c.id === r.id);
+          return competition
+            && competitionTiming(competition) === 'futura'
+            ? <ViewInMapLink type="competicao" id={r.id} />
+            : null;
+        }}
         fields={[
           { key: 'name', label: 'Nome', required: true },
           { key: 'location', label: 'Local' },

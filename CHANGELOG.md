@@ -4,6 +4,31 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Mapa MP1 + MP2)
+
+- MP1, cada porta entrega o recorte que promete: indicador
+  Bloqueadas de Subsistemas abre o Mapa já filtrado naquele
+  subsistema, com a lista coerente com o número. A aba abre nas
+  perguntas prontas, com a resposta em lista primeiro e o desenho
+  depois como apoio, recortado no protótipo atual só com espera e
+  bloqueio. Estrutura óbvia só se pedir. Ver tudo sai da barra e
+  fica no menu secundário, nunca é a tela inicial. Vocabulário da
+  equipe alinhado entre aba, navegação, dashboard e CalangoGPT, e
+  o selo da aba passa a completo, igual ao da navegação. O toggle
+  de dica do Mapa é absorvido na preferência geral do mascote.
+- MP2, resumo embutido onde se decide: bloco Travando / travado
+  por em lista na página do subsistema e no legado do protótipo,
+  do mesmo motor do Mapa, sem desenho novo, com link para a cadeia
+  completa. Ver no mapa sai das linhas de tarefa, documento e
+  validação e fica no detalhe do registro; permanece em
+  subsistema, compra, estoque e protótipo; projeto só no detalhe;
+  competição só em etapa futura, no detalhe. Exportações, salvar
+  visualização e arrastar para conectar vão para o menu
+  secundário. Sequência que não pode atrasar, impacto e simulação
+  ganham leitura em frase quando já existem dados.
+- Sem migration: nenhuma tabela nova foi necessária.
+  SCHEMA_MIGRATION segue 0045.
+
 ## 2026-12-26 (Loading da marca)
 
 - Tela de abertura com o logotipo oficial da CalangoTec Baja

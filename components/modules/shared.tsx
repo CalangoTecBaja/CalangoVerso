@@ -254,7 +254,7 @@ export interface CrudGroup {
  *  parciais: listar, buscar, criar, editar e excluir com confirmação. */
 export function SimpleCrud({
   collection, rows, columns, fields, canManage, newLabel, emptyTitle, emptyHint,
-  searchKeys, defaults, extraActions, groups, rowLocked, transformPayload,
+  searchKeys, defaults, extraActions, detailActions, groups, rowLocked, transformPayload,
   viewMode = 'tabela', renderCard, hideSearch = false,
 }: {
   collection: Collection;
@@ -268,6 +268,10 @@ export function SimpleCrud({
   searchKeys: string[];
   defaults?: Record<string, unknown>;
   extraActions?: (row: Rec) => ReactNode;
+  /** Ações só do detalhe do registro (MP2): fora da linha, dentro do
+   *  modal de leitura que o botão Detalhes abre. Quem passa isto ganha
+   *  o botão; as demais abas não mudam. */
+  detailActions?: (row: Rec) => ReactNode;
   /** Quando presente, lista em seções (busca filtra todas). */
   groups?: CrudGroup[];
   /** Linha travada para edição e exclusão genéricas (ex.: lançamento
@@ -291,6 +295,7 @@ export function SimpleCrud({
   const [editing, setEditing] = useState<Rec | 'new' | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = useState<Rec | null>(null);
+  const [detail, setDetail] = useState<Rec | null>(null);
   const [saving, setSaving] = useState(false);
 
   const matches = (r: Rec, q: string) =>
@@ -350,6 +355,13 @@ export function SimpleCrud({
     const locked = rowLocked?.(row) ?? null;
     return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
+      {detailActions && (
+        <button type="button"
+          className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+          onClick={() => setDetail(row)}>
+          Detalhes
+        </button>
+      )}
       {extraActions?.(row)}
       {locked ? (
         <span className="max-w-56 text-right text-xs leading-snug text-neutral-600 dark:text-neutral-400">
@@ -532,6 +544,36 @@ export function SimpleCrud({
             </button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={detail !== null}
+        onClose={() => setDetail(null)}
+        title={detail
+          ? String(detail[columns[0]?.key] ?? 'Detalhes do registro')
+          : 'Detalhes do registro'}
+      >
+        {detail && (
+          <div className="space-y-3">
+            <dl className="space-y-2 text-sm">
+              {columns.map((c) => (
+                <div key={c.key} className="flex flex-wrap items-baseline gap-x-2">
+                  <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+                    {c.label}
+                  </dt>
+                  <dd className="min-w-0 break-words">
+                    {c.render ? c.render(detail) : String(detail[c.key] ?? 'Não informado')}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {detailActions?.(detail) && (
+              <div className="flex flex-wrap gap-2 border-t border-neutral-200 pt-3 dark:border-carbon-700">
+                {detailActions(detail)}
+              </div>
+            )}
+          </div>
+        )}
       </Modal>
 
       <ConfirmDeleteModal

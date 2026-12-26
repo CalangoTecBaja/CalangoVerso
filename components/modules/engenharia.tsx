@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { dependencyState, isTaskOverdue, subsystemColor } from '@/lib/schedule';
+import { blockedSubsystemHref } from '@/lib/graph';
 import { subsystemEditPatch, toolStatusPatch } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
@@ -382,7 +383,7 @@ export function SubsistemasModule() {
 
   const openTasks = data.tasks.filter((t) => t.status !== 'concluido');
   const overdue = openTasks.filter((t) => isTaskOverdue(t)).length;
-  const blocked = openTasks.filter((t) => dependencyState(t, data.tasks).blocked).length;
+  const blocked = openTasks.filter((t) => (dependencyState(t, data.tasks).blocked || t.status === 'bloqueado')).length;
   const activeMembers = data.members.filter(
     (m) => m.status === 'ativo' && m.subsystem_ids.length > 0,
   ).length;
@@ -414,9 +415,9 @@ export function SubsistemasModule() {
           },
           {
             label: 'Bloqueadas', value: blocked,
-            hint: 'esperando dependências',
+            hint: 'esperando dependências, em lista no Mapa',
             tone: blocked > 0 ? 'yellow' : 'green',
-            href: '/engenharia?aba=mapa-dependencias',
+            href: blockedSubsystemHref(),
           },
           {
             label: 'Projetos ligados',
@@ -458,7 +459,7 @@ export function SubsistemasModule() {
             const open = tasks.filter((t) => t.status !== 'concluido');
             const done = tasks.length - open.length;
             const subOverdue = open.filter((t) => isTaskOverdue(t)).length;
-            const subBlocked = open.filter((t) => dependencyState(t, data.tasks).blocked).length;
+            const subBlocked = open.filter((t) => (dependencyState(t, data.tasks).blocked || t.status === 'bloqueado')).length;
             return (
               <article key={s.id} className={`${cardCls} flex min-w-0 flex-col p-4`}
                 style={{ borderTop: `4px solid ${subsystemColor(s)}` }}>
@@ -570,7 +571,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
   const tasks = data.tasks.filter((t) => t.subsystem_id === s.id);
   const openTasks = tasks.filter((t) => t.status !== 'concluido');
   const overdue = openTasks.filter((t) => isTaskOverdue(t)).length;
-  const blocked = openTasks.filter((t) => dependencyState(t, data.tasks).blocked).length;
+  const blocked = openTasks.filter((t) => (dependencyState(t, data.tasks).blocked || t.status === 'bloqueado')).length;
   const items = data.inventory_items.filter((i) => i.subsystem_id === s.id);
   const docs = data.documents.filter((d) => d.subsystem_id === s.id);
   const lowStock = items.filter((i) => i.is_active && i.quantity <= i.min_quantity).length;
@@ -601,9 +602,9 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
           },
           {
             label: 'Em atraso / bloqueadas', value: `${overdue} / ${blocked}`,
-            hint: 'esperando dependências',
+            hint: `bloqueadas de ${s.name}, em lista no Mapa`,
             tone: overdue > 0 ? 'red' : blocked > 0 ? 'yellow' : 'green',
-            href: '/engenharia?aba=mapa-dependencias',
+            href: blockedSubsystemHref(s.id),
           },
           {
             label: 'Itens de estoque', value: items.length,
@@ -710,7 +711,7 @@ export function EngenhariaModule() {
             { key: 'version', label: 'Versão', render: (r) => <Pill tone="yellow">{String(r.version)}</Pill> },
             { key: 'status', label: 'Status', render: (r) => <Pill tone={statusTone(String(r.status))}>{String(r.status)}</Pill> },
           ]}
-          extraActions={(r) => <ViewInMapLink type="documento" id={r.id} compact />}
+          detailActions={(r) => <ViewInMapLink type="documento" id={r.id} />}
           fields={[
             { key: 'title', label: 'Título', required: true },
             { key: 'doc_type', label: 'Tipo', type: 'select', required: true, options: ['Relatório', 'Desenho técnico', 'Memorial de cálculo', 'Procedimento', 'Ata', 'Manual', 'Regulamento', 'Outro'].map((v) => ({ value: v, label: v })) },
@@ -814,7 +815,7 @@ export function TestesModule() {
               { key: 'result', label: 'Resultado', render: (r) => <Pill tone={resultTone[r.result as keyof typeof resultTone] ?? 'neutral'}>{String(r.result)}</Pill> },
               { key: 'scheduled_at', label: 'Data', render: (r) => dateCell(r.scheduled_at) },
             ]}
-            extraActions={(r) => <ViewInMapLink type="validacao" id={r.id} compact />}
+            detailActions={(r) => <ViewInMapLink type="validacao" id={r.id} />}
             fields={[
               { key: 'title', label: 'Título', required: true },
               { key: 'subsystem_id', label: 'Subsistema', type: 'select', options: data.subsystems.map((s) => ({ value: s.id, label: s.name })) },

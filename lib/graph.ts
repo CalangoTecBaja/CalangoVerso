@@ -84,7 +84,7 @@ export const ENTITY_COLORS: Record<GraphEntityType, string> = {
 export const RELATION_LABELS: Record<RelationType, string> = {
   PERTENCE_A: 'Pertence a',
   CONTEM: 'Contém',
-  DEPENDE_DE: 'Depende de (predecessora → sucessora)',
+  DEPENDE_DE: 'Depende de',
   BLOQUEIA: 'Bloqueia',
   RELACIONADO_A: 'Relacionado a',
   UTILIZA: 'Utiliza',
@@ -124,10 +124,10 @@ export const RELATION_CATEGORY: Record<RelationType, RelationCategory> = {
 };
 
 export const TEMPORAL_LABELS: Record<TemporalDependencyType, string> = {
-  FS: 'FS: fim → início',
-  SS: 'SS: início → início',
-  FF: 'FF: fim → fim',
-  SF: 'SF: início → fim',
+  FS: 'Termina para o outro começar',
+  SS: 'Começam juntos',
+  FF: 'Terminam juntos',
+  SF: 'Começa para o outro terminar',
 };
 
 /** Permissão de leitura por tipo de nó (espelho das abas/RLS existentes). */
@@ -209,9 +209,23 @@ export function entityHref(type: GraphEntityType, entityId: string): string {
   }
 }
 
-/** URL do mapa centrado/focado numa entidade (atalho "Ver no mapa"). */
+/** URL do mapa centrado/focado numa entidade (atalho "Ver no mapa").
+ *  A porta já leva o recorte: a aba abre com a resposta em lista daquele
+ *  registro (quem ele trava e quem o trava), desenho depois. */
 export function mapHref(type: GraphEntityType, entityId: string): string {
   return `/engenharia?aba=mapa-dependencias&foco=${encodeURIComponent(nodeId(type, entityId))}`;
+}
+
+/** Porta do indicador "Bloqueadas" de um subsistema: abre a aba já
+ *  filtrada naquele subsistema e só bloqueadas, para a lista responder
+ *  exatamente o número que o indicador mostrou. Sem subsistema, é o
+ *  recorte de bloqueadas da equipe inteira. */
+export function blockedSubsystemHref(subsystemId?: string | null): string {
+  const params = new URLSearchParams({
+    aba: 'mapa-dependencias', visao: 'bloqueios', flags: 'bloqueadas',
+  });
+  if (subsystemId) params.set('sub', subsystemId);
+  return `/engenharia?${params.toString()}`;
 }
 
 export interface GraphNode {
@@ -683,7 +697,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
     addEdge({
       source: taskNode(pred), target: taskNode(succ), type: 'DEPENDE_DE',
       origin: 'temporal',
-      label: `${temporalType}${lag ? ` ${lag > 0 ? '+' : ''}${lag}d` : ''}`,
+      label: lag ? `espera ${lag > 0 ? '+' : ''}${lag}d` : 'espera',
       activeBlock: pred.status !== 'concluido' && succ.status !== 'concluido',
       taskDependencyId: meta?.id,
       temporalType, lagDays: lag,
@@ -764,6 +778,264 @@ export function dependents(graph: Graph, id: string): GraphNode[] {
 export function blockedNodes(graph: Graph): GraphNode[] {
   return graph.nodes.filter((n) => n.blocked);
 }
+
+// ---------------------------------------------------------------------------
+// MP1/MP2: recorte de espera e bloqueio, resposta em lista e resumo
+// embutido. Estrutura óbvia (pertence, contém, responsável) só entra se a
+// pessoa pedir; o padrão é quem espera quem e o que está travando agora.
+// ---------------------------------------------------------------------------
+
+export interface WaitingRelation {
+  edge: GraphEdge;
+  /** Quem segura: precisa terminar ou chegar antes. */
+  blocker: GraphNode;
+  /** Quem espera pelo bloqueador. */
+  waiting: GraphNode;
+  /** Bloqueio acontecendo agora (predecessora aberta, sucessora aberta). */
+  active: boolean;
+}
+
+/**
+ * Lê uma aresta como espera, quando ela é espera. Direções do cadastro:
+ * temporal derivada é predecessora para sucessora; BLOQUEIA manual é
+ * bloqueador para bloqueado; REQUER derivada é projeto para compra (a
+ * compra segura o projeto); DEPENDE_DE manual é quem depende para de
+ * quem depende. Estrutura e referência não são espera.
+ */
+export function waitingRelation(
+  graph: Graph, edge: GraphEdge,
+): WaitingRelation | null {
+  const byId = indexGraph(graph);
+  const source = byId.get(edge.source);
+  const target = byId.get(edge.target);
+  if (!source || !target) return null;
+  if (edge.origin === 'temporal' || edge.type === 'BLOQUEIA') {
+    return { edge, blocker: source, waiting: target, active: edge.activeBlock };
+  }
+  if (edge.type === 'REQUER' || edge.type === 'DEPENDE_DE') {
+    return { edge, blocker: target, waiting: source, active: edge.activeBlock };
+  }
+  return null;
+}
+
+export function waitingRelations(graph: Graph): WaitingRelation[] {
+  return graph.edges
+    .map((edge) => waitingRelation(graph, edge))
+    .filter((rel): rel is WaitingRelation => rel !== null);
+}
+
+const PRIORITY_ORDER: Record<string, number> = {
+  critica: 0, alta: 1, media: 2, baixa: 3,
+};
+
+/** Ordem de decisão da lista: travado, atrasado, prazo, prioridade. */
+export function sortAnswerNodes(nodes: GraphNode[]): GraphNode[] {
+  return [...nodes].sort((a, b) =>
+    Number(b.blocked) - Number(a.blocked)
+    || Number(b.overdue) - Number(a.overdue)
+    || String(a.dueAt ?? '9999').localeCompare(String(b.dueAt ?? '9999'))
+    || (PRIORITY_ORDER[a.priority ?? ''] ?? 4)
+      - (PRIORITY_ORDER[b.priority ?? ''] ?? 4)
+    || a.label.localeCompare(b.label, 'pt-BR'));
+}
+
+export type WaitingScope =
+  | { kind: 'prototipo'; id: string }
+  | { kind: 'subsistema'; id: string }
+  | null;
+
+function nodeInWaitingScope(node: GraphNode, scope: WaitingScope): boolean {
+  if (!scope) return true;
+  if (scope.kind === 'prototipo') return node.prototypeId === scope.id;
+  return node.subsystemIds.includes(scope.id);
+}
+
+/**
+ * Recorte padrão do desenho: protótipo atual (ou o escopo pedido) só com
+ * espera e bloqueio. Entra quem espera, quem segura e quem está
+ * bloqueado no escopo, mesmo sem dependência cadastrada. Estrutura
+ * óbvia fica fora até a pessoa pedir (`includeStructure`).
+ */
+export function waitingGraph(
+  graph: Graph,
+  opts: { scope?: WaitingScope; includeStructure?: boolean } = {},
+): Graph {
+  const scope = opts.scope ?? null;
+  const keep = new Set<string>();
+  for (const rel of waitingRelations(graph)) {
+    if (nodeInWaitingScope(rel.blocker, scope)
+      || nodeInWaitingScope(rel.waiting, scope)) {
+      keep.add(rel.blocker.id);
+      keep.add(rel.waiting.id);
+    }
+  }
+  for (const node of graph.nodes) {
+    if (node.blocked && nodeInWaitingScope(node, scope)) keep.add(node.id);
+    if (scope && node.type === scope.kind && node.entityId === scope.id) {
+      keep.add(node.id);
+    }
+  }
+  const waitingEdgeIds = new Set(
+    waitingRelations(graph).map((rel) => rel.edge.id));
+  return {
+    nodes: graph.nodes.filter((n) => keep.has(n.id)),
+    edges: graph.edges.filter((e) => keep.has(e.source)
+      && keep.has(e.target)
+      && (opts.includeStructure || waitingEdgeIds.has(e.id))),
+  };
+}
+
+/**
+ * Poda o desenho para espera e bloqueio: ficam quem espera, quem segura,
+ * bloqueados e os itens forçados (foco, seleção, expansão). Estrutura
+ * óbvia só volta quando a pessoa pede.
+ */
+export function pruneToWaiting(
+  graph: Graph, keepIds: Set<string> = new Set(),
+): Graph {
+  const rels = waitingRelations(graph);
+  const keep = new Set<string>(keepIds);
+  for (const rel of rels) {
+    keep.add(rel.blocker.id);
+    keep.add(rel.waiting.id);
+  }
+  for (const node of graph.nodes) if (node.blocked) keep.add(node.id);
+  const waitingEdgeIds = new Set(rels.map((rel) => rel.edge.id));
+  return {
+    nodes: graph.nodes.filter((n) => keep.has(n.id)),
+    edges: graph.edges.filter((e) => waitingEdgeIds.has(e.id)
+      && keep.has(e.source) && keep.has(e.target)),
+  };
+}
+
+export interface EmbeddedWaitingEntry {
+  blocker: GraphNode;
+  waiting: GraphNode;
+  edge: GraphEdge;
+  active: boolean;
+  /** Os dois lados são do mesmo escopo (espera interna). */
+  internal: boolean;
+}
+
+export interface EmbeddedWaitingSummary {
+  /** Coisas do escopo que outros esperam: o escopo travando. */
+  travando: EmbeddedWaitingEntry[];
+  /** Coisas do escopo esperando por alguém: o escopo travado por. */
+  travadoPor: EmbeddedWaitingEntry[];
+  /** Bloqueados do escopo, na ordem de decisão. */
+  blocked: GraphNode[];
+  /** Link para a cadeia completa na aba, já recortado no escopo. */
+  href: string;
+}
+
+/**
+ * Resumo embutido "Travando / travado por" da página do subsistema e do
+ * legado do protótipo, do mesmo motor da aba, sem desenho novo. Espera
+ * interna aparece nos dois lados de propósito: quem trava e quem é
+ * travado são perguntas diferentes sobre a mesma fila.
+ */
+export function embeddedWaitingSummary(
+  graph: Graph, scope: { kind: 'subsistema' | 'prototipo'; id: string },
+): EmbeddedWaitingSummary {
+  const seen = new Set<string>();
+  const travando: EmbeddedWaitingEntry[] = [];
+  const travadoPor: EmbeddedWaitingEntry[] = [];
+  for (const rel of waitingRelations(graph)) {
+    const key = `${rel.blocker.id}|${rel.waiting.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const blockerIn = nodeInWaitingScope(rel.blocker, scope);
+    const waitingIn = nodeInWaitingScope(rel.waiting, scope);
+    if (!blockerIn && !waitingIn) continue;
+    const entry: EmbeddedWaitingEntry = {
+      blocker: rel.blocker, waiting: rel.waiting, edge: rel.edge,
+      active: rel.active, internal: blockerIn && waitingIn,
+    };
+    if (blockerIn) travando.push(entry);
+    if (waitingIn) travadoPor.push(entry);
+  }
+  const byUrgency = (a: EmbeddedWaitingEntry, b: EmbeddedWaitingEntry) =>
+    Number(b.active) - Number(a.active)
+    || Number(a.internal) - Number(b.internal)
+    || String(a.waiting.dueAt ?? '9999')
+      .localeCompare(String(b.waiting.dueAt ?? '9999'))
+    || a.waiting.label.localeCompare(b.waiting.label, 'pt-BR');
+  travando.sort(byUrgency);
+  travadoPor.sort(byUrgency);
+  return {
+    travando,
+    travadoPor,
+    blocked: sortAnswerNodes(graph.nodes.filter(
+      (n) => n.blocked && nodeInWaitingScope(n, scope))),
+    href: mapHref(scope.kind, scope.id),
+  };
+}
+
+/** Frase da sequência que não pode atrasar, quando há cálculo. */
+export function criticalPathSentence(
+  cpm: CpmResult, graph: Graph,
+): string {
+  if (!cpm.ok) {
+    return 'Sequência que não pode atrasar ainda não calculável: faltam '
+      + 'dependências e datas cadastradas nas tarefas do caminho. '
+      + 'Sem esse cadastro, qualquer sequência seria inventada.';
+  }
+  const byId = indexGraph(graph);
+  const chain = cpm.pathIds
+    .map((id) => byId.get(id)?.label).filter(Boolean) as string[];
+  const critical = cpm.entries.filter((e) => e.critical).length;
+  const head = chain.length
+    ? `Sequência que não pode atrasar: ${chain.join(' → ')}.`
+    : 'Há itens sem folga, mas nenhuma cadeia completa cadastrada.';
+  return `${head} Duração estimada de ${plural(cpm.durationDays, 'dia', 'dias')}, `
+    + `folga zero em ${plural(critical, 'item', 'itens')}: `
+    + 'se um deles atrasar, o fim atrasa junto.';
+}
+
+/** Frase do impacto: se atrasar, o que atrasa junto. */
+export function impactSentence(impact: ImpactResult): string {
+  if (!impact.origin) return 'Escolha um item para ver quem espera por ele.';
+  if (impact.entries.length === 0) {
+    return `Nada cadastrado espera por "${impact.origin.label}". `
+      + 'Se algo depende dele e não aparece, a dependência não foi cadastrada.';
+  }
+  const names = impact.entries.slice(0, 4)
+    .map((e) => e.node.label).join(', ');
+  const rest = impact.entries.length > 4
+    ? ` e mais ${impact.entries.length - 4}` : '';
+  const milestones = impact.milestoneIds.length
+    ? ` Inclui ${plural(impact.milestoneIds.length, 'marco', 'marcos')}.`
+    : '';
+  return `Se "${impact.origin.label}" atrasar, `
+    + `${plural(impact.entries.length, 'item espera', 'itens esperam')} por ele: `
+    + `${names}${rest}.${milestones}`;
+}
+
+/** Frase da simulação de atraso, com o efeito no fim quando calculável. */
+export function simulationSentence(
+  simulation: SimulationResult, targetLabel: string, days: number,
+): string {
+  if (!simulation.ok && simulation.error) return simulation.error;
+  const affected = simulation.affected.length;
+  if (simulation.deltaDays !== null
+    && simulation.durationBefore !== null
+    && simulation.durationAfter !== null) {
+    if (simulation.deltaDays === 0) {
+      return `Se "${targetLabel}" atrasar ${plural(days, 'dia', 'dias')}, `
+        + 'o fim não atrasa: há folga no caminho. '
+        + `${plural(affected, 'item é afetado', 'itens são afetados')} no caminho.`;
+    }
+    return `Se "${targetLabel}" atrasar ${plural(days, 'dia', 'dias')}, `
+      + `a sequência que não pode atrasar passa de ${simulation.durationBefore} `
+      + `para ${simulation.durationAfter} dias `
+      + `(+${simulation.deltaDays}). `
+      + `${plural(affected, 'item atrasa junto', 'itens atrasam junto')}.`;
+  }
+  return `Se "${targetLabel}" atrasar ${plural(days, 'dia', 'dias')}, `
+    + `${plural(affected, 'item espera', 'itens esperam')} por ele. `
+    + 'O efeito no fim não é estimável sem datas e dependências completas.';
+}
+
 
 // ---------------------------------------------------------------------------
 // Ciclos e validação de escrita
@@ -1049,14 +1321,14 @@ export type GraphViewMode =
   | 'subsistema' | 'bloqueios' | 'caminho-critico';
 
 export const GRAPH_VIEW_LABELS: Record<GraphViewMode, string> = {
-  global: 'Global',
-  hierarquica: 'Hierárquica',
-  organica: 'Orgânica',
-  radial: 'Radial',
-  fluxo: 'Fluxo',
+  global: 'Ver tudo',
+  hierarquica: 'Do carro à tarefa',
+  organica: 'Espalhado',
+  radial: 'Ao redor do foco',
+  fluxo: 'Quem espera quem',
   subsistema: 'Por subsistema',
-  bloqueios: 'Bloqueios',
-  'caminho-critico': 'Caminho crítico',
+  bloqueios: 'Travando agora',
+  'caminho-critico': 'Não pode atrasar',
 };
 
 /**
@@ -2109,10 +2381,10 @@ export function graphIndicators(
     (n) => (n.type === 'tarefa' || n.type === 'marco') && n.status !== 'Concluído');
   return [
     { key: 'nos', label: 'Entidades', value: graph.nodes.length, hint: 'visíveis para você', filter: {} },
-    { key: 'relacoes', label: 'Relações', value: graph.edges.length, hint: `${graph.edges.filter((e) => e.origin === 'manual').length} manuais, ${graph.edges.filter((e) => e.origin === 'temporal').length} temporais`, filter: {} },
+    { key: 'relacoes', label: 'Relações', value: graph.edges.length, hint: `${graph.edges.filter((e) => e.origin === 'manual').length} manuais, ${graph.edges.filter((e) => e.origin === 'temporal').length} de espera`, filter: {} },
     { key: 'bloqueadas', label: 'Bloqueadas', value: graph.nodes.filter((n) => n.blocked).length, hint: 'dependência ou status', filter: { onlyBlocked: true } },
     { key: 'atrasadas', label: 'Em atraso', value: graph.nodes.filter((n) => n.overdue).length, hint: 'prazo passado, abertas', filter: { onlyOverdue: true } },
-    { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical || criticalIds.has(n.id)).length, hint: 'crítica, zerado, reprovada ou CPM', filter: { onlyCritical: true } },
+    { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical || criticalIds.has(n.id)).length, hint: 'crítica, zerado, reprovada ou sem folga', filter: { onlyCritical: true } },
     { key: 'sem-responsavel', label: 'Sem responsável', value: openTasks.filter((n) => n.assigneeIds.length === 0).length, hint: 'tarefas/marcos abertos', filter: { onlyUnassigned: true } },
     { key: 'sem-conexoes', label: 'Sem conexões', value: graph.nodes.filter((n) => (degree.get(n.id) ?? 0) === 0).length, filter: { onlyIsolated: true } },
     { key: 'compras-pendentes', label: 'Compras pendentes', value: graph.nodes.filter(isPendingPurchase).length, hint: 'decisão/cotação', filter: { onlyPendingPurchases: true } },
@@ -2279,7 +2551,7 @@ export type GraphEvent = typeof GRAPH_EVENTS[number];
 export function mascotTip(event: GraphEvent, context: { count?: number; label?: string } = {}): string {
   switch (event) {
     case 'GRAPH_OPENED':
-      return 'Mapa do cadastro real. Arraste entre nós para criar relação.';
+      return 'Pergunte no topo: a resposta vem em lista, o desenho confirma.';
     case 'GRAPH_NODE_SELECTED':
       return context.label
         ? `"${context.label}" selecionado. Detalhes no painel.`
@@ -2291,11 +2563,11 @@ export function mascotTip(event: GraphEvent, context: { count?: number; label?: 
         ? `${plural(context.count, 'item bloqueado', 'itens bloqueados')}. Vermelho = bloqueio ativo.`
         : 'Nada bloqueado aqui.';
     case 'GRAPH_CRITICAL_PATH':
-      return 'CPM só com FS e datas. Folga zero empurra o fim.';
+      return 'Sequência sem folga: atrasar um item empurra o fim.';
     case 'GRAPH_IMPACT_RUN':
-      return 'Impacto: confirmado, potencial ou desconhecido.';
+      return 'Se atrasar, a lista mostra quem atrasa junto.';
     case 'GRAPH_WHAT_IF_RUN':
-      return 'What If? isolado: nada altera o cadastro.';
+      return 'Simulação isolada: nada altera o cadastro.';
     case 'GRAPH_RELATION_CREATED':
       return 'Relação criada.';
     case 'GRAPH_FILTERS_APPLIED':
@@ -2303,7 +2575,7 @@ export function mascotTip(event: GraphEvent, context: { count?: number; label?: 
     case 'GRAPH_EXPORTED':
       return 'Exportação só do que você pode ver.';
     case 'GRAPH_BOTTLENECK_FOUND':
-      return 'Radar heurístico, não é previsão.';
+      return 'Pontuação do cadastro atual, não é previsão.';
     case 'GRAPH_CYCLE_PREVENTED':
       return 'Ciclo recusado: tarefa não depende dela mesma.';
     default:
@@ -2377,14 +2649,14 @@ export class LayoutHistory {
 export const GRAPH_VIEW_META: Record<GraphViewMode, {
   short: string; description: string; icon: string;
 }> = {
-  global: { short: 'Global', icon: 'Network', description: 'Tudo que você pode ver' },
-  hierarquica: { short: 'Hierarquia', icon: 'ListTree', description: 'Protótipo, subsistemas, projetos, atividades' },
-  organica: { short: 'Orgânica', icon: 'Sparkles', description: 'Mais respiro entre nós' },
-  radial: { short: 'Radial', icon: 'Crosshair', description: 'Anéis por distância do foco' },
-  fluxo: { short: 'Fluxo', icon: 'Workflow', description: 'Predecessora para sucessora' },
-  subsistema: { short: 'Subsistemas', icon: 'Cog', description: 'Um agrupamento por subsistema' },
-  bloqueios: { short: 'Bloqueios', icon: 'AlertTriangle', description: 'Bloqueados, bloqueadores e afetados' },
-  'caminho-critico': { short: 'Crítico', icon: 'Route', description: 'Críticos do CPM, só FS' },
+  global: { short: 'Ver tudo', icon: 'Network', description: 'Tudo que você pode ver, sem recorte' },
+  hierarquica: { short: 'Do carro à tarefa', icon: 'ListTree', description: 'Protótipo, subsistemas, projetos e tarefas em camadas' },
+  organica: { short: 'Espalhado', icon: 'Sparkles', description: 'Mais respiro entre os itens' },
+  radial: { short: 'Ao redor do foco', icon: 'Crosshair', description: 'Anéis pela distância do item em foco' },
+  fluxo: { short: 'Quem espera quem', icon: 'Workflow', description: 'A seta aponta para quem espera' },
+  subsistema: { short: 'Por subsistema', icon: 'Cog', description: 'Um agrupamento por subsistema' },
+  bloqueios: { short: 'Travando agora', icon: 'AlertTriangle', description: 'Bloqueados, quem trava e quem é afetado' },
+  'caminho-critico': { short: 'Não pode atrasar', icon: 'Route', description: 'Sequência sem folga, calculada das datas e dependências' },
 };
 
 /** Protótipo ativo = não aposentado/arquivado/concluído (status livre do
@@ -2397,33 +2669,42 @@ export function activePrototypeNode(graph: Graph): GraphNode | null {
 }
 
 export interface GraphEntry {
-  kind: 'bloqueios' | 'prototipo' | 'global';
+  kind: 'pergunta' | 'vazio';
+  /** Pergunta pronta que a aba responde ao abrir. */
+  questionId: GraphPresetId;
   viewMode: GraphViewMode;
   focusId: string | null;
+  /** Protótipo atual do recorte padrão, quando existe. */
+  prototypeId: string | null;
   explanation: string;
 }
 
-/** Entrada leve (M1.3): havendo bloqueio, abre em Bloqueios; senão foca o
- *  protótipo ativo; sem protótipo, global. "Mostrar tudo" é explícito na
- *  tela e desfaz este recorte — nada some sem explicação. */
+/**
+ * Entrada da aba (MP1): abre respondendo "O que está travando o carro?"
+ * em lista, com o desenho do protótipo atual só de espera e bloqueio
+ * como apoio. Ver tudo nunca é a tela inicial, nem com o cadastro vazio.
+ */
 export function initialGraphEntry(graph: Graph): GraphEntry {
-  const blocked = graph.nodes.filter((n) => n.blocked).length;
-  if (blocked > 0) {
-    return {
-      kind: 'bloqueios', viewMode: 'bloqueios', focusId: null,
-      explanation: `${plural(blocked, 'item bloqueado', 'itens bloqueados')}: visão Bloqueios.`,
-    };
-  }
   const proto = activePrototypeNode(graph);
-  if (proto) {
+  const blocked = graph.nodes.filter((n) => n.blocked
+    && (!proto || n.prototypeId === proto.entityId)).length;
+  if (graph.nodes.length === 0) {
     return {
-      kind: 'prototipo', viewMode: 'global', focusId: proto.id,
-      explanation: `Foco no protótipo ativo "${proto.label}".`,
+      kind: 'vazio', questionId: 'bloqueando-carro', viewMode: 'fluxo',
+      focusId: null, prototypeId: null,
+      explanation: 'Nada cadastrado para responder ainda. '
+        + 'A pergunta fica aqui para quando houver cadastro.',
     };
   }
   return {
-    kind: 'global', viewMode: 'global', focusId: null,
-    explanation: 'Mapa global, agrupado por subsistema.',
+    kind: 'pergunta', questionId: 'bloqueando-carro',
+    viewMode: blocked > 0 ? 'bloqueios' : 'fluxo',
+    focusId: null, prototypeId: proto?.entityId ?? null,
+    explanation: blocked > 0
+      ? `${plural(blocked, 'item travado', 'itens travados')}`
+        + `${proto ? ` em "${proto.label}"` : ''}: resposta em lista, desenho depois.`
+      : `Nada travado${proto ? ` em "${proto.label}"` : ''} no cadastro visível. `
+        + 'O desenho mostra só quem espera quem.',
   };
 }
 
@@ -2598,14 +2879,14 @@ export type GraphPresetId =
  * para responder, a resposta declara isso em vez de inventar.
  */
 export const GRAPH_PRESETS: { id: GraphPresetId; label: string; hint: string }[] = [
-  { id: 'bloqueando-carro', label: 'Bloqueios do carro', hint: 'O que está bloqueando o carro? Visão Bloqueios no protótipo ativo + Radar' },
-  { id: 'bloqueia-proximo-marco', label: 'Bloqueia o próximo marco', hint: 'O que bloqueia o próximo marco? Predecessoras que o travam' },
-  { id: 'caminho-critico-prototipo', label: 'Caminho crítico', hint: 'Qual o caminho crítico do protótipo atual? CPM só FS, com o que ficou fora' },
-  { id: 'gargalos-subsistema', label: 'Gargalos', hint: 'Quais os gargalos por subsistema? Radar heurístico agrupado' },
-  { id: 'impacto-atrasar-5d', label: 'Atrasar 5 dias', hint: 'E se atrasar 5 dias? What If? isolado: nada é aplicado' },
-  { id: 'critico-sem-responsavel', label: 'Crítico sem responsável', hint: 'Crítico sem responsável? Caminho crítico (CPM) sem responsável' },
-  { id: 'vence-semana', label: 'Vence esta semana', hint: 'O que vence esta semana? Prazo em até 7 dias, aberto' },
-  { id: 'sobrecarregado', label: 'Sobrecarga', hint: 'Quem está sobrecarregado? Carga das tarefas abertas; não é avaliação de desempenho' },
+  { id: 'bloqueando-carro', label: 'O que está travando o carro?', hint: 'Bloqueados do protótipo atual, em lista, com quem trava cada um' },
+  { id: 'bloqueia-proximo-marco', label: 'O que trava o próximo marco?', hint: 'Quem precisa terminar antes do próximo marco' },
+  { id: 'caminho-critico-prototipo', label: 'Qual sequência não pode atrasar?', hint: 'Sequência sem folga do protótipo atual, com o que ficou fora do cálculo' },
+  { id: 'gargalos-subsistema', label: 'Quem trava quem?', hint: 'Quem mais segura os outros, por subsistema. Pontuação do cadastro, não é previsão' },
+  { id: 'impacto-atrasar-5d', label: 'Se atrasar 5 dias, o que atrasa junto?', hint: 'Simulação isolada: nada é aplicado ao cadastro' },
+  { id: 'critico-sem-responsavel', label: 'Crítico sem responsável?', hint: 'Itens da sequência que não pode atrasar e estão sem responsável' },
+  { id: 'vence-semana', label: 'O que vence esta semana?', hint: 'Prazo em até 7 dias, ainda aberto' },
+  { id: 'sobrecarregado', label: 'Quem está sobrecarregado?', hint: 'Carga das tarefas abertas; não é avaliação de desempenho' },
 ];
 
 export interface MemberLoad {
@@ -2653,6 +2934,10 @@ export interface GraphPresetResult {
   explanation: string;
   /** Resposta curta derivada do grafo visível (linhas p/ a tela listar). */
   answer: string[];
+  /** Itens da resposta, em lista clicável antes do desenho (MP1). */
+  answerNodes: GraphNode[];
+  /** Estrutura óbvia entra no desenho só quando a pergunta pede. */
+  showStructure: boolean;
   /** Impacto a rodar ao aplicar (origem + direção). */
   impact?: { originId: string; direction: 'downstream' | 'upstream' | 'ambos' };
   /** Simulação What If? a rodar ao aplicar (isolada, sem gravar). */
@@ -2737,12 +3022,15 @@ export function applyGraphPreset(
         prototypeId: proto?.entityId ?? '',
       },
       explanation: proto
-        ? `Bloqueios de "${proto.label}". Radar abaixo.`
-        : 'Bloqueios do mapa. Radar abaixo.',
+        ? `Travando "${proto.label}" agora, em lista. Desenho depois.`
+        : 'Travando agora, em lista. Desenho depois.',
       answer: blocked.length
-        ? blocked.slice(0, 6).map((n) =>
+        ? sortAnswerNodes(blocked).slice(0, 6).map((n) =>
           `${n.label}: bloqueado (${fmtDue(n)})`)
-        : ['Nenhum item bloqueado visível neste recorte.'],
+        : ['Nada travado visível neste recorte. Se algo trava e não '
+          + 'aparece, a dependência não foi cadastrada.'],
+      answerNodes: sortAnswerNodes(blocked),
+      showStructure: false,
     };
   }
   if (preset === 'bloqueia-proximo-marco') {
@@ -2754,6 +3042,7 @@ export function applyGraphPreset(
         filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['marco'] },
         explanation: 'Sem marco aberto com prazo visível.',
         answer: ['Cadastre prazo nos marcos e tente de novo.'],
+        answerNodes: [], showStructure: false,
       };
     }
     const upstream = impactAnalysis(graph, marco.id, { direction: 'upstream' });
@@ -2775,7 +3064,9 @@ export function applyGraphPreset(
           ...blockers.slice(0, 6).map((e) =>
             `${e.node.label}: ${e.node.status}${e.node.blocked ? ', bloqueado' : ''}${e.node.overdue ? ', em atraso' : ''} (${fmtDue(e.node)})`),
         ]
-        : [`Nenhuma predecessora aberta travando "${marco.label}" no cadastro visível.`],
+        : [`Nada aberto travando "${marco.label}" no cadastro visível.`],
+      answerNodes: sortAnswerNodes(blockers.map((e) => e.node)),
+      showStructure: false,
     };
   }
   if (preset === 'caminho-critico-prototipo'
@@ -2792,12 +3083,15 @@ export function applyGraphPreset(
       },
       explanation: '',
       answer: [],
+      answerNodes: [], showStructure: false,
     };
     if (!cpm || !cpm.ok) {
       return {
         ...base,
-        explanation: 'Caminho crítico não calculável (CPM só FS, com início+prazo).',
-        answer: cpm?.notes.slice(1) ?? ['Sem CPM calculado para responder.'],
+        explanation: 'Sequência que não pode atrasar ainda não calculável.',
+        answer: [criticalPathSentence(
+          cpm ?? { ok: false } as CpmResult, graph)],
+        answerNodes: [],
       };
     }
     const pathLabels = cpm.pathIds
@@ -2806,20 +3100,20 @@ export function applyGraphPreset(
       return {
         ...base,
         explanation: proto
-          ? `Caminho crítico (CPM só FS) de "${proto.label}": ${plural(cpm.durationDays, 'dia', 'dias')}.`
-          : `Caminho crítico (CPM só FS): ${plural(cpm.durationDays, 'dia', 'dias')}.`,
+          ? `Sequência que não pode atrasar em "${proto.label}".`
+          : 'Sequência que não pode atrasar.',
         answer: [
-          pathLabels.length
-            ? `Cadeia crítica: ${pathLabels.join(' → ')}`
-            : 'Sem cadeia crítica completa no cadastro visível.',
-          `${plural(cpm.entries.filter((e) => e.critical).length, 'item', 'itens')} com folga zero.`,
+          criticalPathSentence(cpm, graph),
           ...(cpm.excludedNonFs
-            ? [`${plural(cpm.excludedNonFs, 'dependência', 'dependências')} SS/FF/SF fora do CPM (só FS).`]
+            ? [`${plural(cpm.excludedNonFs, 'dependência', 'dependências')} de outro tipo fora do cálculo.`]
             : []),
           ...(cpm.missingDateTaskIds.length
-            ? [`${plural(cpm.missingDateTaskIds.length, 'tarefa', 'tarefas')} sem início+prazo fora do CPM (duração não inventada).`]
+            ? [`${plural(cpm.missingDateTaskIds.length, 'tarefa', 'tarefas')} sem início e prazo fora do cálculo, sem inventar duração.`]
             : []),
         ],
+        answerNodes: cpm.pathIds
+          .map((id) => byId.get(id))
+          .filter((n): n is GraphNode => Boolean(n)),
       };
     }
     const unassignedCritical = cpm.entries
@@ -2832,11 +3126,12 @@ export function applyGraphPreset(
       selectedId: unassignedCritical[0]?.id ?? null,
       explanation: unassignedCritical.length
         ? `${plural(unassignedCritical.length, 'item crítico', 'itens críticos')} sem responsável.`
-        : 'Caminho crítico todo com responsável.',
+        : 'Sequência que não pode atrasar toda com responsável.',
       answer: unassignedCritical.length
         ? unassignedCritical.slice(0, 8).map((n) =>
-          `${n.label}: crítico no CPM, sem responsável (${fmtDue(n)})`)
-        : ['Todo o caminho crítico visível tem responsável cadastrado.'],
+          `${n.label}: não pode atrasar e está sem responsável (${fmtDue(n)})`)
+        : ['Toda a sequência visível tem responsável cadastrado.'],
+      answerNodes: sortAnswerNodes(unassignedCritical),
     };
   }
   if (preset === 'gargalos-subsistema') {
@@ -2847,11 +3142,14 @@ export function applyGraphPreset(
       selectedId: top?.node.id ?? null, bottomTab: 'radar',
       expandAllClusters: true, membersGrouped: true,
       filters: { ...EMPTY_GRAPH_FILTERS },
-      explanation: 'Radar heurístico, não é previsão. Por subsistema.',
+      explanation: 'Quem mais segura os outros, por subsistema. '
+        + 'Pontuação do cadastro atual, não é previsão.',
       answer: groups.length
         ? groups.slice(0, 7).map((group) =>
-          `${group.label}: ${plural(group.items.length, 'gargalo', 'gargalos')}, maior: ${group.items[0].node.label} (${group.items[0].severity}, ${group.items[0].reasons[0]})`)
-        : ['Nenhum gargalo acima do limiar do Radar neste cadastro.'],
+          `${group.label}: quem mais trava é ${group.items[0].node.label} (${group.items[0].reasons[0]})`)
+        : ['Ninguém segurando os outros acima do limiar neste cadastro.'],
+      answerNodes: groups.flatMap((group) => group.items.map((i) => i.node)),
+      showStructure: false,
     };
   }
   if (preset === 'impacto-atrasar-5d') {
@@ -2864,11 +3162,12 @@ export function applyGraphPreset(
       && !selected.memberGroupKey) ? selected : fallback;
     if (!target) {
       return {
-        viewMode: 'global', focusId: null, bottomTab: 'whatif',
+        viewMode: 'fluxo', focusId: null, bottomTab: 'whatif',
         expandAllClusters: true, membersGrouped: true,
         filters: { ...EMPTY_GRAPH_FILTERS },
-        explanation: 'Sem gargalo aberto visível para simular.',
+        explanation: 'Sem item aberto visível para simular atraso.',
         answer: ['Sem alvo visível, nenhuma simulação foi rodada.'],
+        answerNodes: [], showStructure: false,
       };
     }
     return {
@@ -2880,8 +3179,9 @@ export function applyGraphPreset(
         kind: target.type === 'compra' ? 'compra_atrasada' : 'atraso',
         nodeId: target.id, days: 5,
       },
-      explanation: `What If? isolado: "${target.label}" +5 dias. Nada aplicado.`,
+      explanation: `Simulação isolada: "${target.label}" atrasando 5 dias. Nada aplicado.`,
       answer: [`Alvo da simulação: ${target.label} (${ENTITY_LABELS[target.type]}, ${target.status}).`],
+      answerNodes: [target], showStructure: false,
     };
   }
   if (preset === 'vence-semana') {
@@ -2898,11 +3198,12 @@ export function applyGraphPreset(
           .slice(0, 6)
           .map((n) => `${n.label}: ${fmtDue(n)}${n.overdue ? ' (em atraso)' : ''}`)
         : ['Nada vencendo em até 7 dias no cadastro visível.'],
+      answerNodes: sortAnswerNodes(dueSoon), showStructure: false,
     };
   }
   const load = memberLoad(graph);
   return {
-    viewMode: 'global', focusId: null, selectedId: load[0]?.node.id ?? null,
+    viewMode: 'subsistema', focusId: null, selectedId: load[0]?.node.id ?? null,
     bottomTab: 'radar',
     expandAllClusters: true, membersGrouped: false,
     filters: { ...EMPTY_GRAPH_FILTERS, entityTypes: ['membro'] },
@@ -2911,6 +3212,9 @@ export function applyGraphPreset(
       ? load.filter((item) => item.openTasks > 0).slice(0, 5).map((item) =>
         `${item.node.label}: ${item.openTasks} abertas, ${item.blockedTasks} bloqueadas, ${item.overdueTasks} atrasadas`)
       : ['Nenhum membro visível com tarefa aberta sob responsabilidade.'],
+    answerNodes: load.filter((item) => item.openTasks > 0)
+      .map((item) => item.node),
+    showStructure: true,
     load,
   };
 }
@@ -2928,6 +3232,8 @@ export interface MapUrlState {
   expandedClusters: string[];
   membersGrouped: boolean;
   showAll: boolean;
+  /** Estrutura óbvia visível no desenho (padrão: só espera e bloqueio). */
+  showStructure?: boolean;
 }
 
 const FLAG_PARAMS: [keyof GraphFilters, string][] = [
@@ -2969,6 +3275,7 @@ export function encodeMapUrlState(state: MapUrlState): URLSearchParams {
   }
   if (!state.membersGrouped) params.set('membros', 'expandidos');
   if (state.showAll) params.set('tudo', '1');
+  if (state.showStructure) params.set('estrutura', '1');
   return params;
 }
 
@@ -3031,13 +3338,14 @@ export function decodeMapUrlState(params: URLSearchParams): Partial<MapUrlState>
   if (clusters) out.expandedClusters = clusters.split(',').filter(Boolean);
   if (params.get('membros') === 'expandidos') out.membersGrouped = false;
   if (params.get('tudo') === '1') out.showAll = true;
+  if (params.get('estrutura') === '1') out.showStructure = true;
   return out;
 }
 
 /** O link traz estado do mapa (além da aba)? Decide entrada leve × link. */
 export function hasMapUrlState(params: URLSearchParams): boolean {
   return ['visao', 'foco', 'sel', 'q', 'proto', 'sub', 'proj', 'tipos', 'rel',
-    'status', 'prio', 'resp', 'flags', 'vence', 'tudo']
+    'status', 'prio', 'resp', 'flags', 'vence', 'tudo', 'estrutura']
     .some((name) => params.has(name));
 }
 

@@ -489,21 +489,25 @@ check('M3 membros agrupados por padrão, expandir e keepIds', () => {
   assert.ok(kept.graph.nodes.some((n) => n.id === 'membro:m1'));
 });
 
-check('M1 entrada leve: Bloqueios com bloqueio, senão protótipo ativo', () => {
+check('MP1 entrada responde pergunta em lista, nunca Ver tudo', () => {
   const entry = graph.initialGraphEntry(demoGraph);
   assert.ok(demoGraph.nodes.some((n) => n.blocked));
-  assert.equal(entry.kind, 'bloqueios');
+  assert.equal(entry.kind, 'pergunta');
+  assert.equal(entry.questionId, 'bloqueando-carro');
   assert.equal(entry.viewMode, 'bloqueios');
-  assert.match(entry.explanation, /visão Bloqueios/);
+  assert.equal(entry.prototypeId, 'proto-4x4');
+  assert.match(entry.explanation, /resposta em lista/);
   const calm = graph.getGraph(emptyData({
     prototypes: [{ id: 'p1', name: 'Carro', status: 'Em construção', created_at: iso(-9) }],
     tasks: [task({ id: 'a', status: 'concluido' })],
   }), { has: admin, now });
   const calmEntry = graph.initialGraphEntry(calm);
-  assert.equal(calmEntry.kind, 'prototipo');
-  assert.equal(calmEntry.focusId, 'prototipo:p1');
+  assert.equal(calmEntry.kind, 'pergunta');
+  assert.equal(calmEntry.viewMode, 'fluxo');
+  assert.equal(calmEntry.prototypeId, 'p1');
   const empty = graph.initialGraphEntry(graph.getGraph(emptyData(), { has: admin, now }));
-  assert.equal(empty.kind, 'global');
+  assert.equal(empty.kind, 'vazio');
+  assert.notEqual(empty.viewMode, 'global');
   assert.equal(graph.activePrototypeNode(demoGraph)?.entityId, 'proto-4x4');
 });
 
