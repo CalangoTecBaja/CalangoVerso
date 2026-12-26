@@ -257,3 +257,5 @@ jobs:
         run: npm run test:pg-verdade-numeros
       - name: "Testes — Postgres: orçamento do CalangoGPT (0050)"
         run: npm run test:pg-orcamento-calangogpt
+      - name: "Testes — Postgres: planos de patrocínio (0051)"
+        run: npm run test:pg-planos-patrocinio
