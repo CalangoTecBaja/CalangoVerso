@@ -103,6 +103,13 @@ jobs:
       - name: Aniversários e privacidade do ano
         run: npm run test:aniversarios
 
+      - name: Patrocínios na Gestão
+        run: npm run test:patrocinios
+      - name: Uso do mapa
+        run: npm run test:mapa-uso
+      - name: Financeiro restrito e dashboard agregado
+        run: npm run test:financeiro
+
       # Validação de migrations possível sem banco: inventário mecânico
       # baseline × migrations (objetos declarados idênticos dos dois lados).
       # Aplicar em Postgres descartável continua sendo homologação manual.
