@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import AuthFrame from '@/components/auth-frame';
+import { LoadingNotice } from '@/components/brand-loading';
 import { btnPrimary, Field, inputCls } from '@/components/ui';
 import {
   getSupabaseBrowserClient, SUPABASE_CONFIG_ERROR,
@@ -45,7 +46,7 @@ export default function LoginPage() {
           <strong>Não é login real</strong>: escolha um perfil [DEMO] para testar cada cargo.
         </p>
         {loading ? (
-          <p className="text-sm text-neutral-400">Carregando perfis…</p>
+          <LoadingNotice message="Carregando perfis" />
         ) : (
           <ul className="space-y-2">
             {data.members.map((m) => (

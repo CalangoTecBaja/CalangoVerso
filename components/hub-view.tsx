@@ -13,6 +13,7 @@ import {
 } from '@/lib/nav';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { ModuleLoading } from './module-loading';
 import { NAV_ICONS } from './nav-icons';
 import { EmptyState, RestrictedNotice } from './ui';
 
@@ -104,10 +105,7 @@ export function HubView({
             </button>
           </div>
         ) : (
-          <p role="status" aria-live="polite" aria-busy="true"
-            className="py-8 text-center text-sm text-neutral-600 dark:text-neutral-400">
-            Carregando {resolution.active.label}…
-          </p>
+          <ModuleLoading label={resolution.active.label} />
         )
       )}
       {resolution.state === 'ok' && collectionsReady &&

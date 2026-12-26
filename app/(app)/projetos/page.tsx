@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { HubView } from '@/components/hub-view';
+import { ModuleLoading } from '@/components/module-loading';
 import { ProjetosModule } from '@/components/modules/projetos';
 
 // Hub de aba única (Onda A): mesma guarda de permissão dos hubs com abas.
@@ -7,7 +8,7 @@ import { ProjetosModule } from '@/components/modules/projetos';
 export default function Page() {
   return (
     <HubView hubSlug="projetos">
-      <Suspense fallback={<p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Carregando projetos…</p>}>
+      <Suspense fallback={<ModuleLoading label="projetos" />}>
         <ProjetosModule />
       </Suspense>
     </HubView>

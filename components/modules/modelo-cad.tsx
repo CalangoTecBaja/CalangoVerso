@@ -24,6 +24,7 @@ import type {
   CadModelInfo, CadPartSelection, CadViewerHandle, CadViewerSource,
 } from '@/components/cad/cad-viewer';
 import { CadTreePanel } from '@/components/cad/cad-tree-panel';
+import { BrandLoading } from '@/components/brand-loading';
 import {
   CAD_VISUAL_MODES, type CadVisualMode,
 } from '@/lib/cad-tree';
@@ -51,9 +52,10 @@ import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
 const CadViewer = dynamic(() => import('@/components/cad/cad-viewer'), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[400px] items-center justify-center rounded-xl border dark border-carbon-700 bg-carbon-950 text-sm text-neutral-300 sm:h-[520px]">
-      Carregando visualizador 3D…
-    </div>
+    <BrandLoading
+      label="visualizador 3D"
+      className="h-[400px] min-h-0 sm:h-[520px]"
+    />
   ),
 });
 

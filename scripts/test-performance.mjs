@@ -238,8 +238,15 @@ check('módulos pesados dinâmicos com fallback acessível', () => {
       `${file} tem fallback acessível`);
   }
   const fallback = read('components/module-loading.tsx');
-  assert.ok(fallback.includes('role="status"'));
-  assert.ok(fallback.includes('aria-busy'));
+  assert.ok(fallback.includes('BrandLoading'),
+    'fallback de módulo usa o padrão da marca');
+  const brand = read('components/brand-loading.tsx');
+  assert.ok(brand.includes('role="status"'));
+  assert.ok(brand.includes('aria-busy'));
+  assert.ok(brand.includes('/logo-calangotec-baja.png'),
+    'loading com o logotipo real da equipe');
+  assert.ok(read('components/shell.tsx').includes('BrandLoadingScreen'),
+    'abertura do app com a tela de loading da marca');
   // CAD/three continua dinâmico dentro da aba Modelo CAD.
   assert.ok(read('components/modules/modelo-cad.tsx')
     .includes("dynamic(() => import('@/components/cad/cad-viewer')"));

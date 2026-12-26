@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { HubView } from '@/components/hub-view';
+import { ModuleLoading } from '@/components/module-loading';
 import {
   ComprasModule, FinanceiroModule, PatrociniosModule,
 } from '@/components/modules/recursos';
@@ -30,7 +31,7 @@ function Hub() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Carregando…</p>}>
+    <Suspense fallback={<ModuleLoading label="Financeiro" />}>
       <Hub />
     </Suspense>
   );

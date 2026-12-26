@@ -205,6 +205,38 @@ html.density-confortavel {
   hyphens: none;
 }
 
+/* Loading da marca (components/brand-loading.tsx): logotipo flutua
+   de leve, barra indeterminada desliza e os pontos pulsam em
+   sequência. Movimento reduzido desliga tudo e a barra fica parada
+   e visível. */
+@keyframes brand-loading-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.015); }
+}
+.brand-loading-logo {
+  animation: brand-loading-float 2.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 24px rgba(255, 204, 0, 0.18));
+}
+@keyframes brand-loading-bar {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
+}
+.brand-loading-bar-segment {
+  animation: brand-loading-bar 1.4s ease-in-out infinite;
+}
+@keyframes brand-loading-dot {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-2px); }
+}
+.brand-loading-dot {
+  animation: brand-loading-dot 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-loading-logo, .brand-loading-bar-segment, .brand-loading-dot {
+    animation: none;
+  }
+}
+
 /* Exportação para patrocínio (R4): imprimir leva só a folha do
    legado, sem navegação, modal ou controles. */
 @media print {

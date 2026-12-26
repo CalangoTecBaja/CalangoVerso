@@ -4,6 +4,17 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Loading da marca)
+
+- Tela de abertura com o logotipo oficial da CalangoTec Baja
+  protagonista sobre preto, faixa de competição, aviso
+  "Carregando" estilizado com pontos animados e barra
+  indeterminada amarela. Mesmo padrão, em painel compacto, na
+  troca de aba, na espera de dados do hub, nos fallbacks de rota
+  e no visualizador 3D; espera curta dentro de cartão usa aviso
+  compacto com selo do logotipo. Animação leve, desligada com
+  movimento reduzido.
+
 ## 2026-12-26 (Protótipos e Competições) - Revisão R3 + R4
 
 - R3, navegação e leitura: URL direta de carro

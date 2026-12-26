@@ -18,6 +18,7 @@
 import {
   forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState,
 } from 'react';
+import Image from 'next/image';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
@@ -1094,6 +1095,16 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       {status !== 'pronto' && (
         <div className="absolute inset-0 flex items-center justify-center bg-carbon-950/70 p-6 text-center">
           <div className="max-w-md">
+            {status === 'carregando' && (
+              <Image
+                src="/logo-calangotec-baja.png"
+                alt=""
+                aria-hidden
+                width={96}
+                height={88}
+                className="brand-loading-logo mx-auto mb-4 h-16 w-auto"
+              />
+            )}
             <p className={`text-sm ${status === 'erro' ? 'text-red-300' : 'text-neutral-300'}`}
               role={status === 'erro' ? 'alert' : 'status'}>
               {statusMessage}

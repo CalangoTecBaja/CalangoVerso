@@ -3,6 +3,7 @@
 import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DensityControl, useTheme } from '@/components/preferences';
+import { LoadingNotice } from '@/components/brand-loading';
 import { sortSeasons } from '@/lib/seasons';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { HUBS, tabHref } from '@/lib/nav';
@@ -219,9 +220,7 @@ function AssistentePrefsControls({ userId }: { userId: string }) {
 
   if (!prefs) {
     return (
-      <p className="text-sm text-neutral-600 dark:text-neutral-400" role="status">
-        Carregando preferências…
-      </p>
+      <LoadingNotice message="Carregando preferências" />
     );
   }
 

@@ -15,6 +15,7 @@
 // pelo store demo, com as mesmas validações de lib/integracao-operacional.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LoadingNotice } from '@/components/brand-loading';
 import { fmtDateTime, fmtMoney } from '@/lib/format';
 import {
   applyIdempotent, flowStage, FLOW_STAGE_LABELS, IDEMPOTENT_REPLAY_MESSAGE, MATERIAL_NEED_STATUS_LABELS,
@@ -760,7 +761,7 @@ export function IntegracaoOperacionalPanel() {
         </div>
       )}
       {loadState === 'loading' && (
-        <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">Carregando fluxo operacional…</p>
+        <LoadingNotice message="Carregando fluxo operacional" />
       )}
 
       {ready && (

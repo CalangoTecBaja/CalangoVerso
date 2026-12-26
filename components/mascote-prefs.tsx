@@ -9,6 +9,7 @@
 // seguem o mesmo padrão, em chave própria por usuário.
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { LoadingNotice } from '@/components/brand-loading';
 import {
   DEFAULT_MASCOT_PREFS, MASCOT_FREQUENCY_HINTS, MASCOT_FREQUENCY_LABELS,
   TIP_DISMISSALS_EVENT, parseTipDismissals, tipDismissalsKey,
@@ -283,9 +284,7 @@ export function MascotePrefsControls({ userId }: { userId: string }) {
   const { prefs, prefsLoaded, updatePrefs } = useMascotePrefs(userId);
   if (!prefsLoaded) {
     return (
-      <p className="text-sm text-neutral-600 dark:text-neutral-400" role="status">
-        Carregando preferências…
-      </p>
+      <LoadingNotice message="Carregando preferências" />
     );
   }
   return (

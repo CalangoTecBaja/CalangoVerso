@@ -38,6 +38,7 @@ import { memberRoleSummary } from '@/lib/hierarquia';
 import {
   legacyShellStorageKey, readPref, removePref, shellStorageKey, writePref,
 } from '@/lib/preferences';
+import { BrandLoadingScreen } from './brand-loading';
 import { GlobalSearch } from './global-search';
 import { useTheme } from './preferences';
 import { EmptyState } from './ui';
@@ -274,13 +275,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   }, [currentUser, data.tasks, data.members, unread, mode, pendingRegistrations]);
 
   if (loading) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-neutral-100 dark:bg-carbon-950">
-        <p className="font-display text-2xl font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-          Calangoverso…
-        </p>
-      </div>
-    );
+    return <BrandLoadingScreen />;
   }
   if (!currentUser) {
     if (!authUserId) return null;
