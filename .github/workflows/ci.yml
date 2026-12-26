@@ -97,6 +97,8 @@ jobs:
 
       - name: Catálogo das sete provas
         run: npm run test:provas
+      - name: História R3 e R4
+        run: npm run test:historia
 
       - name: Aniversários e privacidade do ano
         run: npm run test:aniversarios
