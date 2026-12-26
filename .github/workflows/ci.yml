@@ -263,3 +263,5 @@ jobs:
         run: npm run test:pg-planos-patrocinio
       - name: "Testes — Postgres: temporadas (0052)"
         run: npm run test:pg-temporadas
+      - name: "Testes — Postgres: arrecadação (0053)"
+        run: npm run test:pg-arrecadacao
