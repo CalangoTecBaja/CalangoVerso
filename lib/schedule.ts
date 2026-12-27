@@ -1,5 +1,5 @@
 import { civilDateOf, civilToday } from './format';
-import type { CalendarEvent, Competition, PurchaseRequest, Subsystem, Task } from './types';
+import type { CalendarEvent, Competition, Prototype, PurchaseRequest, Subsystem, Task } from './types';
 
 // Lógica derivada do cronograma (ideias incorporadas em 2026-12-23 do
 // Cronograma Pré-Teste Baja, sem importar tarefas nem nomes reais dele).
@@ -300,7 +300,7 @@ export interface CalendarItem {
 export function calendarItems(
   events: CalendarEvent[],
   tasks: Task[],
-  options: { includeTasks?: boolean } = {},
+  options: { includeTasks?: boolean; prototypes?: Prototype[] } = {},
 ): CalendarItem[] {
   const items: CalendarItem[] = [];
   for (const event of events) {
@@ -326,8 +326,26 @@ export function calendarItems(
         title: task.title,
         at: task.due_at,
         subsystem_id: task.subsystem_id,
-        detail: task.status,
-        href: `/projetos?tarefa=${task.id}`,
+        detail: task.integration_key
+          ? 'marco de integração' : task.status,
+        href: task.integration_key
+          ? '/projetos?visao=macro' : `/projetos?tarefa=${task.id}`,
+      });
+    }
+  }
+  // Data alvo do carro (C2): item derivado do protótipo ativo, sem
+  // fonte nova. Aposentado não entra.
+  if (options.includeTasks !== false) {
+    for (const prototype of options.prototypes ?? []) {
+      if (!prototype.target_date || prototype.status === 'Aposentado') continue;
+      items.push({
+        kind: 'marco',
+        id: `data-alvo-${prototype.id}`,
+        title: `Data alvo: ${prototype.name}`,
+        at: prototype.target_date,
+        detail: prototype.target_source === 'competicao'
+          ? 'data alvo da competição' : 'data alvo manual',
+        href: '/projetos?visao=macro',
       });
     }
   }

@@ -11,6 +11,7 @@ import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, 
 import { displayName } from './members';
 import { contributionStatusLabel, planOfSponsor, sponsorStatus, sponsorStatusLabel, sponsorTypeLabel, sponsorTypes, sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipSummary } from './patrocinios';
 import { derivedProjectStatus, projectProgress } from './projects';
+import { macroSummary, weekSummary } from './cronogramas';
 import { effectiveRicStatus, ricAging, RIC_CHANGE_TYPE_LABELS, RIC_IMPACT_LABELS, RIC_STATUS_LABELS } from './ric';
 import { bestByEvent, bestOverall, displayEventName, groupEntryResults } from './provas-competicao';
 import { dependencyState, isTaskOverdue } from './schedule';
@@ -43,6 +44,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'mapa', label: 'Mapa de Dependências', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados', 'gestao'], description: 'O que trava o carro, quem espera quem, impacto de atraso e a sequência que não pode atrasar.' },
   { name: 'conhecimento', label: 'Base de conhecimento (RAG)', kind: 'leitura', permission: 'knowledge.view', specialties: ['academy', 'engenharia', 'inovacao', 'geral'], description: 'Busca nos trechos indexados autorizados, com citação de documento/seção.' },
   { name: 'ideias', label: 'Repositório de Ideias (RIC)', kind: 'leitura', permission: 'dashboard.view', specialties: ['inovacao', 'geral'], description: 'Ideias do RIC por status, tipo da alteração, impacto, custo estimado e envelhecimento.' },
+  { name: 'cronogramas', label: 'Cronogramas micro e macro', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'geral', 'competicao'], description: 'Data alvo do carro, próximo marco de integração, frentes atrasadas, folga e semana: compromisso, bloqueadas e sem responsável.' },
 ];
 
 export const WRITE_TOOLS: ToolDef[] = [
@@ -231,6 +233,41 @@ function toolProjetos(data: HubData, refs: CaliContextRef[]): ToolResult {
     // Sem cards: repetiriam a lista acima (e só os 6 primeiros).
     cards: [],
     citations: projects.slice(0, 5).map((p) => cite(p.name, `/projetos/${p.id}`)),
+  };
+}
+
+function toolCronogramas(data: HubData): ToolResult {
+  const active = data.prototypes.filter((p) => p.status !== 'Aposentado');
+  const week = weekSummary({
+    tasks: data.tasks, settings: data.schedule_settings,
+    wipLimits: data.subsystem_wip_limits,
+  });
+  const unassigned = data.tasks.filter(
+    (t) => t.status !== 'concluido' && t.assignee_ids.length === 0);
+  const lines: string[] = [];
+  for (const prototype of active) {
+    const macro = macroSummary({
+      prototype, projects: data.projects, tasks: data.tasks,
+    });
+    lines.push(
+      `- **${prototype.name}**: data alvo ${macro.targetDate ? fmtDate(macro.targetDate) : 'não confirmada'}`
+      + `${macro.daysToTarget !== null ? ` (${macro.daysToTarget} dias)` : ''}`
+      + `; próximo marco ${macro.nextMilestone ? `${macro.nextMilestone.title} em ${fmtDate(macro.nextMilestone.due_at)}` : 'sem marco datado'}`
+      + `; ${macro.lateFronts} frente(s) atrasada(s) de ${macro.fronts.length}`
+      + `; folga ${macro.slackDays === null ? 'sem cálculo, falta data' : `${macro.slackDays} dias`}.`);
+  }
+  if (!active.length) lines.push('- Nenhum protótipo ativo com cronograma macro.');
+  lines.push(
+    `- **Semana**: ${week.committed.length} no compromisso, `
+    + `${week.blocked.length} bloqueada(s), `
+    + `${week.dueThisWeek.length} vencendo na semana, `
+    + `${unassigned.length} aberta(s) sem responsável.`);
+  return {
+    tool: 'cronogramas',
+    markdown: `### Cronogramas micro e macro\n\n${lines.join('\n')}`,
+    cards: [],
+    citations: [cite('Cronograma macro', '/projetos?visao=macro'),
+      cite('Quadro da semana', '/projetos?visao=semana')],
   };
 }
 
@@ -914,6 +951,7 @@ const INTENT_RULES: { tool: string; re: RegExp }[] = [
   { tool: 'estoque', re: /(estoque|peca|item|parafuso|rolamento|pastilha|tubo|disponivel|saldo de)/ },
   { tool: 'mapa', re: /(mapa|dependencia|dependente|gargalo|caminho critico|impacto|bloqueia|quem trava|travando o carro|nao pode atrasar)/ },
   { tool: 'tarefas', re: /(tarefa|atividade|minhas|atrasad|bloquead|prazo|pendencia|o que falta)/ },
+  { tool: 'cronogramas', re: /(cronograma|data alvo|marco de integracao|folga|frente atrasada|compromisso da semana|sem responsavel|carro fica pronto)/ },
   { tool: 'projetos', re: /(projeto|progresso|andamento)/ },
   { tool: 'documentos', re: /(documento|desenho|relatorio tecnico|revisao|versao)/ },
   { tool: 'competicoes', re: /(competica|baja|etapa|inscricao)/ },
@@ -974,6 +1012,7 @@ const RUNNERS: Record<string, (
   membros_diretorio: (d, _a, q) => toolMembros(d, q),
   mapa: (d, a, q, r) => toolMapa(d, a, q, r),
   ideias: (d) => toolIdeias(d),
+  cronogramas: (d) => toolCronogramas(d),
   conhecimento: (d, a, _q, _r, question) => toolConhecimento(d, a, question),
 };
 

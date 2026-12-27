@@ -10,7 +10,8 @@ import ts from 'typescript';
 
 const MODULOS = [
   'download', 'format', 'seasons', 'lembretes', 'types', 'permissions',
-  'hierarquia', 'schedule', 'trajetoria', 'ric', 'xlsx',
+  'hierarquia', 'schedule', 'trajetoria', 'ric', 'xlsx', 'cronogramas',
+  'projects',
   'ric-exportacao',
   'graph-base', 'graph-montagem', 'graph-espera', 'graph-analise',
   'graph-layout', 'graph-entrada', 'graph-portas',
@@ -49,6 +50,7 @@ const PARTES = {
     'components/modules/projetos-acoes.tsx',
     'components/modules/projetos-tarefa-detalhe.tsx',
     'components/modules/projetos-formularios.tsx',
+    'components/modules/projetos-cronograma.tsx',
   ],
   'components/modules/participacoes.tsx': [
     'components/modules/participacoes.tsx',

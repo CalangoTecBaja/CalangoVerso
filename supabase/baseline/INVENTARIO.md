@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 58 (0001_core.sql … 0059_trajetoria_piloto_funcao.sql)
+Migrations: 63 (0001_core.sql … 0064_compras_datas_automacoes.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 107 | 107 | idêntico |
+| tabelas | 111 | 111 | idêntico |
 | policies | 287 | 287 | idêntico |
-| funcoes | 212 | 212 | idêntico |
-| triggers | 130 | 130 | idêntico |
-| indices | 141 | 141 | idêntico |
-| rls | 110 | 110 | idêntico |
+| funcoes | 216 | 216 | idêntico |
+| triggers | 137 | 137 | idêntico |
+| indices | 146 | 146 | idêntico |
+| rls | 114 | 114 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

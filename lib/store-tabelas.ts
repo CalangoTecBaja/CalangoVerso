@@ -64,6 +64,11 @@ export const TABLE_OF: Partial<Record<Collection, string>> = {
   nonconformities: 'nonconformities',
   notifications: 'notifications',
   ideas: 'ideas',
+  // Cronogramas C1 a C5 (0060 a 0064)
+  schedule_milestone_catalog: 'schedule_milestone_catalog',
+  project_baselines: 'project_baselines',
+  subsystem_wip_limits: 'subsystem_wip_limits',
+  schedule_settings: 'schedule_settings',
   idea_votes: 'idea_votes',
   idea_events: 'idea_events',
   idea_attachments: 'idea_attachments',
@@ -143,6 +148,8 @@ export const EMPTY: HubData = {
   driver_records: [], recruitment_processes: [], candidates: [],
   knowledge_articles: [], documents: [], suppliers: [], validation_records: [],
   nonconformities: [], notifications: [], ideas: [], idea_votes: [], idea_events: [], idea_attachments: [],
+  schedule_milestone_catalog: [], project_baselines: [],
+  subsystem_wip_limits: [], schedule_settings: [],
   reminders: [],
   entity_relationships: [], task_dependencies: [], graph_views: [],
   graph_node_positions: [], impact_simulations: [],
@@ -184,7 +191,8 @@ export const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v21: trajetória na equipe no perfil (0056).
 // v22: plano Platina e tipos de patrocínio da empresa (0057).
 // v23: RIC fonte única com categorias, histórico e materiais (0058).
-export const DEMO_KEY = 'calangoverso-demo-v23';
+// v24: cronogramas micro e macro (0060 a 0064).
+export const DEMO_KEY = 'calangoverso-demo-v24';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -241,6 +249,8 @@ export const MISSING_0056_MESSAGE =
   'Trajetória na equipe indisponível neste ambiente: falta aplicar a migration 0056 (trajetória na equipe) no Supabase. Nada foi gravado.';
 export const MISSING_0059_MESSAGE =
   'Piloto como função na trajetória indisponível neste ambiente: falta aplicar a migration 0059 (Piloto combinável ao cargo no marco) no Supabase, depois da 0056. Nada foi gravado.';
+export const MISSING_CRONOGRAMAS_MESSAGE =
+  'Cronogramas micro e macro indisponíveis neste ambiente: faltam as migrations 0060 a 0064 (cronogramas) no Supabase, nesta ordem. Nada foi gravado.';
 export const MISSING_0048_MESSAGE =
   'Leitura sensível auditada indisponível neste ambiente: falta aplicar a migration 0048 (leitura sensível auditada) no Supabase. Nada foi revelado.';
 
@@ -257,6 +267,24 @@ export function missingCompetitionMigrationMessage(
     || /relation .* does not exist|Could not find the table/i.test(message);
   const missingColumn = error.code === '42703' || error.code === 'PGRST204'
     || /column .* does not exist|Could not find the .* column/i.test(message);
+  if ((collection === 'schedule_milestone_catalog'
+    || collection === 'project_baselines'
+    || collection === 'subsystem_wip_limits'
+    || collection === 'schedule_settings') && missingTable) {
+    return MISSING_CRONOGRAMAS_MESSAGE;
+  }
+  if (missingColumn && patch
+    && ((collection === 'ideas' && 'project_id' in patch)
+      || (collection === 'prototypes'
+        && ('target_date' in patch || 'target_competition_id' in patch
+          || 'target_source' in patch))
+      || (collection === 'tasks'
+        && ('integration_key' in patch
+          || 'committed_week_start' in patch))
+      || (collection === 'purchase_requests'
+        && ('needed_by' in patch || 'expected_delivery_at' in patch)))) {
+    return MISSING_CRONOGRAMAS_MESSAGE;
+  }
   if (collection === 'competition_entries' && missingTable) {
     return MISSING_0039_MESSAGE;
   }

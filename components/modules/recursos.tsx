@@ -7,6 +7,7 @@ import {
 import {
   civilMonthStart, fmtDate, fmtDateTime, fmtMoney, fmtMonthYear,
 } from '@/lib/format';
+import { purchaseRisk } from '@/lib/cronogramas';
 import {
   inventoryDeleteSummary, type InventoryDeleteCounts,
 } from '@/lib/inventory-delete';
@@ -732,6 +733,7 @@ export function ComprasModule() {
   const [form, setForm] = useState({
     title: '', description: '', subsystem_id: '', project_id: '',
     estimated_value: '', supplier_name: '',
+    needed_by: '', expected_delivery_at: '',
   });
   const canRequest = can(currentUser, 'purchases.request') || can(currentUser, 'purchases.approve');
   const canApprove = can(currentUser, 'purchases.approve');
@@ -757,13 +759,15 @@ export function ComprasModule() {
 
   const openForm = (row: PurchaseRequest | 'new') => {
     setForm(row === 'new'
-      ? { title: '', description: '', subsystem_id: '', project_id: '', estimated_value: '', supplier_name: '' }
+      ? { title: '', description: '', subsystem_id: '', project_id: '', estimated_value: '', supplier_name: '', needed_by: '', expected_delivery_at: '' }
       : {
           title: row.title, description: row.description ?? '',
           subsystem_id: row.subsystem_id ?? '',
           project_id: row.project_id ?? '',
           estimated_value: String(row.estimated_value),
           supplier_name: row.supplier_name ?? '',
+          needed_by: row.needed_by?.slice(0, 10) ?? '',
+          expected_delivery_at: row.expected_delivery_at?.slice(0, 10) ?? '',
         });
     setEditing(row);
   };
@@ -780,6 +784,8 @@ export function ComprasModule() {
       project_id: form.project_id || null,
       estimated_value: Number(form.estimated_value) || 0,
       supplier_name: form.supplier_name || undefined,
+      needed_by: form.needed_by || null,
+      expected_delivery_at: form.expected_delivery_at || null,
     };
     const ok = editing === 'new'
       ? await addRecord('purchase_requests', {
@@ -935,7 +941,27 @@ export function ComprasModule() {
                         {row.supplier_name ? ` · ${row.supplier_name}` : ''}
                         {row.project_id ? ` · projeto: ${names.project(row.project_id)}` : ''}
                         {row.description ? ` · ${row.description}` : ''}
+                        {row.needed_by ? ` · precisa ${fmtDate(row.needed_by)}` : ''}
+                        {row.expected_delivery_at ? ` · entrega prevista ${fmtDate(row.expected_delivery_at)}` : ''}
                       </p>
+                      {(() => {
+                        const risk = purchaseRisk(row, data.tasks, data.projects);
+                        if (risk.late) {
+                          return (
+                            <p className="text-xs font-bold text-red-700 dark:text-red-300">
+                              Entrega {risk.daysLate} dias depois de {risk.referenceLabel}.
+                            </p>
+                          );
+                        }
+                        if (risk.undated) {
+                          return (
+                            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                              Sem data de necessidade ou entrega: fora do cronograma.
+                            </p>
+                          );
+                        }
+                        return null;
+                      })()}
                     </div>
                     <span className="font-display text-xl font-bold">{fmtMoney(Number(row.estimated_value ?? 0))}</span>
                     {canApprove && !row.material_need_id ? (
@@ -1048,6 +1074,19 @@ export function ComprasModule() {
               ))}
             </select>
           </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Data de necessidade">
+              <input type="date" className={inputCls} value={form.needed_by}
+                onChange={(e) => setForm({ ...form, needed_by: e.target.value })} />
+            </Field>
+            <Field label="Previsão de entrega">
+              <input type="date" className={inputCls}
+                value={form.expected_delivery_at}
+                onChange={(e) => setForm({
+                  ...form, expected_delivery_at: e.target.value,
+                })} />
+            </Field>
+          </div>
           <Field label="Fornecedor sugerido">
             <input className={inputCls} value={form.supplier_name} list="fornecedores-cadastrados"
               onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} />

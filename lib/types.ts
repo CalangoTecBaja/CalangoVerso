@@ -332,6 +332,12 @@ export interface Prototype {
   engine?: string | null;
   weight_kg?: number | null;
   dimensions?: string | null;
+  /** Data alvo do cronograma macro (0061, C2): confirmada por pessoa,
+   *  vinda da competição ligada ou manual declarada. Nunca derivada
+   *  em silêncio: a sugestão aparece e a pessoa confirma. */
+  target_date?: string | null;
+  target_competition_id?: string | null;
+  target_source?: 'competicao' | 'manual' | null;
 }
 
 export interface PrototypePhoto {
@@ -416,6 +422,12 @@ export interface Task {
   starts_at?: string | null;
   is_milestone: boolean;
   depends_on_ids: string[];
+  /** Marco de integração do macro (0061, C2): chave do catálogo
+   *  schedule_milestone_catalog. Só em tarefa marco. */
+  integration_key?: string | null;
+  /** Compromisso da semana (0063, C4): segunda civil da semana do
+   *  ciclo escolhida na reunião. Null = fora do compromisso. */
+  committed_week_start?: string | null;
 }
 
 
@@ -523,6 +535,10 @@ export interface Idea {
   /** Chave estável da linha sem número na importação conferida (0058):
    *  reimportar a mesma linha atualiza, nunca duplica. */
   import_key?: string | null;
+  /** Projeto de execução nascido da ideia (0060, C1): vínculo único,
+   *  criado só com confirmação humana. O RIC é dono da ideia,
+   *  Projetos é dono da execução. */
+  project_id?: string | null;
   created_at: string; updated_at?: string;
 }
 
@@ -532,7 +548,7 @@ export interface IdeaVote {
 
 export type IdeaEventType =
   | 'submetida' | 'adotada' | 'status' | 'decisao' | 'feedback'
-  | 'apresentacao' | 'importada' | 'reativada';
+  | 'apresentacao' | 'importada' | 'reativada' | 'projeto';
 
 /** Histórico da ideia (0058): decisão e feedbacks da reunião vivem aqui,
  *  não em planilha de ata. Escrita só por RPC ou gatilho. */
@@ -621,6 +637,11 @@ export interface PurchaseRequest {
   inventory_item_id?: string | null; quantity_requested?: number | null;
   unit?: string | null; approved_by?: string | null;
   approved_at?: string | null; purchased_at?: string | null;
+  /** Cronograma da compra (0064, C5): quando o material é necessário
+   *  e quando a entrega é prevista. Sem data, fora do cálculo,
+   *  declarado como buraco, nunca como no prazo. */
+  needed_by?: string | null;
+  expected_delivery_at?: string | null;
 }
 
 /** Tipo do lançamento (0053): receita é outra entrada, arrecadação
@@ -1288,6 +1309,47 @@ export interface AiSettings {
 }
 
 /** Estado completo da aplicação (demo: localStorage; Supabase: tabelas). */
+/** Catálogo de marcos de integração do macro (0061, C2): escada fixa
+ *  da equipe, editável pela Capitania. Marco de integração é tarefa
+ *  marco com integration_key apontando para uma chave daqui. */
+export interface ScheduleMilestoneCatalogItem {
+  id: string; key: string; label: string;
+  sort_order: number; is_active: boolean;
+  created_at?: string; updated_at?: string;
+}
+
+/** Foto do plano aprovado (0062, C3): linha de base imutável do
+ *  projeto, com prazos de projeto, marcos e tarefas no snapshot.
+ *  Replanejar cria outra; a anterior nunca é apagada nem editada. */
+export interface ProjectBaseline {
+  id: string; project_id: string; label: string;
+  approved_by?: string | null; approved_at: string;
+  snapshot: {
+    project: { starts_at?: string | null; ends_at?: string | null };
+    tasks: {
+      id: string; title: string;
+      starts_at?: string | null; due_at?: string | null;
+      is_milestone: boolean;
+    }[];
+  };
+  created_at: string;
+}
+
+/** Limite de trabalho em andamento por subsistema (0063, C4):
+ *  configurável pela liderança, aviso sem trava. Sem linha, vale o
+ *  padrão conservador declarado em lib/cronogramas.ts. */
+export interface SubsystemWipLimit {
+  id: string; subsystem_id: string; wip_limit: number;
+  updated_by?: string | null; updated_at?: string;
+}
+
+/** Configuração da cadência semanal (0063, C4): dia de virada do
+ *  ciclo da reunião e limite de em andamento por pessoa. Linha única. */
+export interface ScheduleSettings {
+  id: string; week_start_day: number; person_wip_limit: number;
+  updated_by?: string | null; updated_at?: string;
+}
+
 export interface HubData {
   seasons: Season[];
   members: Member[];
@@ -1348,6 +1410,10 @@ export interface HubData {
   nonconformities: Nonconformity[];
   notifications: Notification[];
   ideas: Idea[];
+  schedule_milestone_catalog: ScheduleMilestoneCatalogItem[];
+  project_baselines: ProjectBaseline[];
+  subsystem_wip_limits: SubsystemWipLimit[];
+  schedule_settings: ScheduleSettings[];
   idea_votes: IdeaVote[];
   idea_events: IdeaEvent[];
   idea_attachments: IdeaAttachment[];

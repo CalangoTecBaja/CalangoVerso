@@ -3,6 +3,7 @@
 import {
   CalendarPlus, Check, Download, Paperclip, Trash2,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { parseCsv } from '@/lib/csv';
 import { civilDateTimeToIso, fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
@@ -17,7 +18,12 @@ import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type {
   Idea, IdeaAttachment, IdeaAttachmentKind,
 } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal } from '../ui';
+import { btnGhost, btnPrimary, cardCls, ConfirmModal, Field, inputCls, Modal } from '../ui';
+import {
+  nextProjectDeadline, projectProgress,
+} from '@/lib/projects';
+import { parseActionSteps, weightedProgress } from '@/lib/cronogramas';
+import { canHierarquia as can } from '@/lib/hierarquia';
 import { Pill, useNames } from './shared';
 
 // Painéis do RIC fonte única (0058, R1+R2): detalhe da ideia com os
@@ -47,6 +53,7 @@ const EVENT_LABELS: Record<string, string> = {
   apresentacao: 'Apresentação',
   importada: 'Importação',
   reativada: 'Reativação',
+  projeto: 'Projeto de execução',
 };
 
 const safeFileName = (name: string) => name
@@ -63,7 +70,8 @@ export function RicIdeaDetail({
 }) {
   const {
     data, mode, currentUser, updateRecord, addRecord, removeRecord,
-    recordRicDecision, scheduleRicPresentation, addRicFeedback, toast,
+    recordRicDecision, scheduleRicPresentation, addRicFeedback,
+    createProjectFromIdea, toast,
   } = useHub();
   const names = useNames();
   const attachments = useMemo(
@@ -103,6 +111,11 @@ export function RicIdeaDetail({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [chain, setChain] = useState(true);
+  const [prototypeId, setPrototypeId] = useState('');
+  const [confirmProject, setConfirmProject] = useState(false);
+  const [confirmPurchase, setConfirmPurchase] = useState(false);
+  const [confirmImplemented, setConfirmImplemented] = useState(false);
 
   const saveTemplate = async () => {
     const cost = form.estimated_cost.trim()
@@ -264,6 +277,24 @@ export function RicIdeaDetail({
   const finalStatus = idea.status === 'implementada'
     || idea.status === 'rejeitada';
   const visibleEvents = historyOpen ? events : events.slice(0, 3);
+  const linkedProject = idea.project_id
+    ? data.projects.find((p) => p.id === idea.project_id) ?? null : null;
+  const linkedProgress = linkedProject
+    ? projectProgress(linkedProject.id, data.tasks) : null;
+  const linkedWeighted = linkedProject
+    ? weightedProgress(linkedProject.id, data.tasks) : null;
+  const linkedDeadline = linkedProject
+    ? nextProjectDeadline(linkedProject, data.tasks) : null;
+  const linkedPurchases = linkedProject
+    ? data.purchase_requests.filter((p) => p.project_id === linkedProject.id)
+    : [];
+  const canCreateProject = idea.status === 'execucao' && !idea.project_id
+    && (can(currentUser, 'projects.manage') || canModerate
+      || idea.adopter_id === currentUser?.id
+      || idea.author_id === currentUser?.id);
+  const projectDone = Boolean(linkedProgress && linkedProgress.total > 0
+    && linkedProgress.done === linkedProgress.total);
+  const stepsCount = parseActionSteps(idea.action_steps).length;
 
   return (
     <Modal wide open onClose={onClose}
@@ -299,6 +330,88 @@ export function RicIdeaDetail({
             <p className="mt-2 break-words text-sm leading-relaxed">{idea.description}</p>
           )}
         </div>
+
+        <section aria-label="Execução da ideia">
+          <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+            Execução
+          </h3>
+          {linkedProject && linkedProgress && linkedWeighted ? (
+            <div className="mt-2 space-y-2 text-sm">
+              <p>
+                Projeto ligado:{' '}
+                <Link href={`/projetos/${linkedProject.id}`}
+                  className="font-bold text-yellow-800 hover:underline dark:text-calango">
+                  {linkedProject.name}
+                </Link>
+                {' · '}{linkedProgress.done}/{linkedProgress.total} tarefas
+                {' · '}{Math.round(linkedWeighted.ratio * 100)}% ponderado
+                {linkedProgress.overdue > 0
+                  ? ` · ${linkedProgress.overdue} em atraso` : ''}
+                {linkedDeadline
+                  ? ` · próximo marco: ${linkedDeadline.title} em ${fmtDate(linkedDeadline.at)}`
+                  : ' · sem próximo marco datado'}
+              </p>
+              <div className="h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
+                role="img"
+                aria-label={`${Math.round(linkedWeighted.ratio * 100)}% ponderado`}>
+                <div className="h-full bg-calango"
+                  style={{ width: `${linkedWeighted.ratio * 100}%` }} />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {idea.estimated_cost != null && idea.estimated_cost > 0
+                  && linkedPurchases.length === 0
+                  && can(currentUser, 'purchases.request') && (
+                  <button type="button" className={btnGhost}
+                    onClick={() => setConfirmPurchase(true)}>
+                    Sugerir compra do custo estimado
+                  </button>
+                )}
+                {projectDone && idea.status === 'execucao' && canEdit && (
+                  <button type="button" className={btnPrimary}
+                    onClick={() => setConfirmImplemented(true)}>
+                    Projeto concluído: marcar Implementada
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : canCreateProject ? (
+            <div className="mt-2 space-y-2 text-sm">
+              <p className="text-neutral-600 dark:text-neutral-400">
+                Ideia aprovada em Execução ainda sem projeto. Criar gera o
+                projeto com {stepsCount} tarefa(s) rascunho dos passos do
+                template, sem prazo nem responsável inventados.
+              </p>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Protótipo do projeto (opcional)">
+                  <select className={inputCls} value={prototypeId}
+                    onChange={(e) => setPrototypeId(e.target.value)}>
+                    <option value="">Sem protótipo</option>
+                    {data.prototypes
+                      .filter((p) => p.status !== 'Aposentado')
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                  </select>
+                </Field>
+                <label className="flex min-h-10 items-center gap-1.5 text-sm">
+                  <input type="checkbox" checked={chain}
+                    onChange={(e) => setChain(e.target.checked)} />
+                  Passos em cadeia, um esperando o anterior
+                </label>
+                <button type="button" className={btnPrimary}
+                  onClick={() => setConfirmProject(true)}>
+                  Criar projeto da ideia
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+              {idea.status === 'execucao'
+                ? 'Em Execução, aguardando quem gerencia projetos, modera o RIC, adotou ou submeteu criar o projeto.'
+                : 'O projeto de execução nasce depois da aprovação em reunião.'}
+            </p>
+          )}
+        </section>
 
         <section aria-label="Checklist dos avaliadores">
           <h3 className="font-display text-lg font-bold uppercase tracking-wide">
@@ -618,6 +731,65 @@ export function RicIdeaDetail({
           </div>
         </section>
       </div>
+      <ConfirmModal
+        open={confirmProject}
+        title="Criar projeto da ideia?"
+        body={`Nasce o projeto com ${stepsCount} tarefa(s) rascunho dos passos do template, sem prazo nem responsável inventados. Quem cria distribui datas e pessoas em Projetos.`}
+        confirmLabel="Criar projeto"
+        onClose={() => setConfirmProject(false)}
+        onConfirm={async () => {
+          const projectId = await createProjectFromIdea(idea.id, {
+            prototypeId: prototypeId || null, chain,
+          });
+          if (projectId) {
+            toast('Projeto da ideia criado. Distribua prazos e responsáveis em Projetos.');
+            setConfirmProject(false);
+            return true;
+          }
+          return false;
+        }}
+      />
+      <ConfirmModal
+        open={confirmPurchase}
+        title="Sugerir compra do custo estimado?"
+        body={`Cria uma solicitação de compra ligada ao projeto, no valor estimado de ${idea.estimated_cost != null ? fmtMoney(idea.estimated_cost) : ''}. Nada é comprado por automação: a compra segue o fluxo normal de aprovação.`}
+        confirmLabel="Criar solicitação"
+        onClose={() => setConfirmPurchase(false)}
+        onConfirm={async () => {
+          if (!linkedProject || !currentUser) return false;
+          const ok = await addRecord('purchase_requests', {
+            title: `RIC nº ${idea.ric_number ?? 's/n'}: ${idea.title}`,
+            description: idea.cost_links ?? idea.objective ?? undefined,
+            subsystem_id: idea.subsystem_id ?? undefined,
+            project_id: linkedProject.id,
+            estimated_value: idea.estimated_cost ?? 0,
+            status: 'solicitada',
+            requested_by: currentUser.id,
+          });
+          if (ok) {
+            toast('Solicitação de compra criada e ligada ao projeto.');
+            setConfirmPurchase(false);
+          }
+          return ok;
+        }}
+      />
+      <ConfirmModal
+        open={confirmImplemented}
+        title="Marcar ideia como Implementada?"
+        body="Todas as tarefas do projeto estão concluídas. Confirmar fecha a ideia como Implementada, com a história completa no RIC."
+        confirmLabel="Marcar Implementada"
+        onClose={() => setConfirmImplemented(false)}
+        onConfirm={async () => {
+          const ok = await updateRecord('ideas', idea.id, {
+            status: 'implementada',
+          });
+          if (ok) {
+            toast('Ideia marcada como Implementada.');
+            setConfirmImplemented(false);
+          }
+          return ok;
+        }}
+      />
     </Modal>
   );
 }

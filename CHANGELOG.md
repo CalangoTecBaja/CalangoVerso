@@ -4,6 +4,48 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Cronogramas micro e macro, ondas C1 a C5)
+
+- Três escalas, um cadastro só, sem aba nova: macro é o protótipo,
+  micro é o projeto, trabalho é a tarefa. Macro e semana vivem
+  dentro de Projetos, sem digitar duas vezes.
+- C1 (migration 0060): ideia do RIC em Execução vira projeto por
+  botão com confirmação, nunca automático. Os passos do template
+  viram tarefas rascunho sem prazo nem responsável inventados, em
+  cadeia por padrão. O detalhe da ideia mostra andamento, atrasos
+  e próximo marco do projeto ligado; custo estimado vira sugestão
+  de compra confirmada e tarefas todas concluídas viram sugestão
+  de marcar Implementada, sempre com confirmação humana.
+- C2 (migration 0061): protótipo ganha data alvo com origem
+  declarada (competição ligada sugerida e confirmada, ou manual)
+  e marcos de integração de catálogo fixo editável pela
+  Capitania e Vice. A visão Macro do carro monta barras das
+  frentes, folga contra a data alvo e frentes atrasadas a partir
+  dos projetos e tarefas que já existem. Progresso do projeto
+  passa a ser ponderado pela duração cadastrada. Início, card do
+  protótipo ativo, subsistema e Calendário leem o mesmo cadastro.
+- C3 (migration 0062): linha de base imutável para frente do macro
+  e projeto do RIC, com leitura de adiantado, no ritmo ou
+  atrasado e escorregamento em dias por tarefa. Replanejar guarda
+  foto nova sem apagar a anterior.
+- C4 (migration 0063): cadência semanal com compromisso da semana
+  por tarefa, limite de trabalho em andamento por subsistema e
+  por pessoa com aviso sem trava, e capacidade simples derivada
+  das tarefas abertas com responsável. Dia de virada configurável.
+- C5 (migration 0064): compra ganha data de necessidade e previsão
+  de entrega, com risco derivado contra tarefa e projeto ligados.
+  Avisos enxutos por escrita no registro: dependência liberada,
+  marco em risco e compra atrasada. Sem remarcação automática e
+  sem rotina agendada nesta onda.
+- Sem permissão nova: a matriz segue 63 x 7. Buraco de cadastro
+  aparece declarado como fora do cálculo, nunca como zero ou no
+  prazo. Fora de propósito: story points, velocidade, burndown,
+  CPI/SPI, alocação percentual e importação das tarefas antigas
+  sem conferência humana.
+- Ordem de aplicação: Marcelo roda 0060, 0061, 0062, 0063 e 0064
+  no Supabase, nesta ordem, e só depois o código sobe. Até lá o
+  esquema segue 0059.
+
 ## 2026-12-27 (Dashboard sem filtros de ano e protótipo)
 
 - Os filtros "Todos os anos" e "Todos os protótipos" saíram do

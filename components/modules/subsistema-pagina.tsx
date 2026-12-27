@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
+import { subsystemWipLimit, weekSummary } from '@/lib/cronogramas';
+import { fmtDate } from '@/lib/format';
 import { useHub } from '@/lib/store';
 import {
   GESTAO_NUCLEO_PAGE_TEMPLATES, POWERTRAIN_LIBRARY_URL,
@@ -505,6 +507,35 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
           title={`Projetos e tarefas (${projects.length + tasks.length})`}
           action={<Link href="/projetos" className={linkCls}>Abrir Projetos</Link>}
         >
+          {(() => {
+            const week = weekSummary({
+              tasks: data.tasks, settings: data.schedule_settings,
+              wipLimits: data.subsystem_wip_limits,
+            });
+            const doing = tasks.filter(
+              (t) => t.status === 'em_andamento').length;
+            const limit = subsystemWipLimit(
+              subsystem.id, data.subsystem_wip_limits);
+            const nextMilestone = tasks
+              .filter((t) => t.is_milestone && t.status !== 'concluido' && t.due_at)
+              .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)))[0];
+            const fronts = projects.filter((p) => p.prototype_id).length;
+            return (
+              <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">
+                {fronts} frente(s) no macro · {doing} de {limit} em andamento
+                {doing > limit ? ' (acima do WIP, aviso sem trava)' : ''}
+                {' · '}{week.committed.filter(
+                  (t) => t.subsystem_id === subsystem.id).length} no compromisso da semana
+                {nextMilestone
+                  ? ` · próximo marco: ${nextMilestone.title} em ${fmtDate(nextMilestone.due_at)}`
+                  : ' · sem próximo marco datado'}
+                {' · '}
+                <Link href="/projetos?visao=semana" className={linkCls}>
+                  Quadro da semana
+                </Link>
+              </p>
+            );
+          })()}
           {projects.length === 0 && tasks.length === 0 ? (
             <CompactEmpty title="Nada cadastrado ainda" />
           ) : (

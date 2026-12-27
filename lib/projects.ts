@@ -36,7 +36,7 @@ export function normalizeText(value: string): string {
 // ---------------------------------------------------------------------------
 
 export type TaskSort = 'prazo' | 'prioridade';
-export type TaskViewMode = 'kanban' | 'lista' | 'calendario' | 'gantt';
+export type TaskViewMode = 'macro' | 'semana' | 'kanban' | 'lista' | 'calendario' | 'gantt';
 
 export interface TaskFilters {
   /** Busca em título + descrição. */
@@ -60,7 +60,7 @@ export const EMPTY_TASK_FILTERS: TaskFilters = {
   sort: 'prazo', view: 'kanban', showArchivedProjects: false,
 };
 
-const VIEWS: TaskViewMode[] = ['kanban', 'lista', 'calendario', 'gantt'];
+const VIEWS: TaskViewMode[] = ['macro', 'semana', 'kanban', 'lista', 'calendario', 'gantt'];
 
 /** Lê os filtros da query da URL (?q=&responsavel=&...). Valor inválido cai
  *  no padrão — URL adulterada nunca quebra a tela. */

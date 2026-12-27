@@ -285,7 +285,7 @@ export function CalendarioModule() {
         })))
     : [];
   const allItems = [
-    ...calendarItems(data.events, data.tasks, { includeTasks: canSeeTasks }),
+    ...calendarItems(data.events, data.tasks, { includeTasks: canSeeTasks, prototypes: data.prototypes }),
     ...birthdayItems,
   ].sort((a, b) => a.at.localeCompare(b.at));
   const items = allItems

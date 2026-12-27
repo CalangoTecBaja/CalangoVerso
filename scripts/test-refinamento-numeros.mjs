@@ -94,6 +94,16 @@ export const ricAging = () => 'ok';
 export const RIC_CHANGE_TYPE_LABELS = {};
 export const RIC_IMPACT_LABELS = {};
 export const RIC_STATUS_LABELS = {};
+export const macroSummary = () => ({
+  fronts: [], milestones: [], nextMilestone: null,
+  milestonesOnTime: 0, milestonesTotal: 0, lateFronts: 0,
+  openWorkEnd: null, slackDays: null, undatedFronts: 0,
+});
+export const weekSummary = () => ({
+  window: { start: '', end: '' }, committed: [], blocked: [],
+  dueThisWeek: [], doneThisWeek: [], unassignedOpen: [],
+  wipBySubsystem: [], capacity: [],
+});
 `);
 const cali = await loadTs('lib/cali-ferramentas.ts', 'cali.mjs', (text) => text
   .replaceAll("from './financeiro'", "from './financeiro.mjs'")

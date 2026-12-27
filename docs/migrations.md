@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 58 arquivos: 0001–0059, **sem 0022** (número
+Editor do Supabase. São 63 arquivos: 0001–0064, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0058; a 0059 está preparada e pendente de Marcelo rodar.
+produção até a 0059; as 0060 a 0064 estão preparadas e pendentes de Marcelo rodar, nesta ordem, antes do código subir.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -75,7 +75,12 @@ produção até a 0058; a 0059 está preparada e pendente de Marcelo rodar.
 
 | 0058 | `0058_ric_fonte_unica.sql` | RIC como fonte única (R1+R2): submissão e adoção dentro do sistema com autor e adotante vinculados ao membro, categorias em dois eixos (tipo da alteração e impacto do template), custo estimado com links, importação conferida da planilha com prévia humana e número oficial preservado, idempotente, só `knowledge.manage`. Campos do template na ideia, checklist dos avaliadores derivado, pauta com reserva de apresentação no Calendário, decisão e feedbacks registrados na ideia em `idea_events`, materiais anexados por ideia no bucket privado `ric-materiais`, envelhecimento derivado com aviso aos 25 dias e apoio reativando ideia velha. Status ganha rejeitada e transições guardadas no banco. Responsável do RIC por função: liderança do núcleo Qualidade, Processos e Gestão do Conhecimento, com Capitania e Vice recebendo os avisos sem liderança definida. Sem permissão nova. Aplicada por Marcelo em 27/12/2026; esquema declarado 0058 |
 
-| 0059 | `0059_trajetoria_piloto_funcao.sql` | Piloto como função no marco da trajetória: coluna `is_pilot` separada do cargo, combinável a qualquer cargo no mesmo marco, sem marco só de Piloto nem escolha entre cargo e função. Marco antigo gravado só como Piloto é marcado com a função sem inventar cargo e continua legível; ao editar, a pessoa escolhe o cargo da época com a função já marcada. RPC `save_member_trajectory_entry` ganha `p_is_pilot` com padrão no fim, chamada antiga de nove argumentos continua resolvendo, e a RPC força a função em marco com `role_label` Piloto mesmo chamando direto. Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0058 até Marcelo rodar |
+| 0059 | `0059_trajetoria_piloto_funcao.sql` | Piloto como função no marco da trajetória: coluna `is_pilot` separada do cargo, combinável a qualquer cargo no mesmo marco, sem marco só de Piloto nem escolha entre cargo e função. Marco antigo gravado só como Piloto é marcado com a função sem inventar cargo e continua legível; ao editar, a pessoa escolhe o cargo da época com a função já marcada. RPC `save_member_trajectory_entry` ganha `p_is_pilot` com padrão no fim, chamada antiga de nove argumentos continua resolvendo, e a RPC força a função em marco com `role_label` Piloto mesmo chamando direto. Sem permissão nova. Aplicada por Marcelo em 27/12/2026; esquema declarado 0059 |
+| 0060 | `0060_ric_projeto_execucao.sql` | C1: ideia do RIC em Execução vira projeto por RPC `create_project_from_idea` com confirmação humana na tela: vínculo único `ideas.project_id`, passos do template como tarefas rascunho sem prazo nem responsável, cadeia opcional, evento `projeto` no histórico. Quem cria: `projects.manage`, `knowledge.manage`, adotante ou autor. Sem permissão nova. **Pendente de aplicação** |
+| 0061 | `0061_macro_prototipo.sql` | C2: data alvo do protótipo com origem coerente (competição ligada ou manual), `tasks.integration_key` para marco de integração e catálogo `schedule_milestone_catalog` semeado com a escada do carro, escrita só Capitania e Vice. Sem permissão nova. **Pendente de aplicação** |
+| 0062 | `0062_linha_de_base.sql` | C3: `project_baselines` imutável (sem update nem delete), foto de prazos do projeto e das tarefas, inserção só de quem gerencia projetos em nome próprio. Sem permissão nova. **Pendente de aplicação** |
+| 0063 | `0063_cadencia_semanal_wip.sql` | C4: compromisso da semana em `tasks.committed_week_start`, limites de trabalho em andamento por subsistema e configuração de cadência (dia de virada e limite por pessoa), escrita de quem gerencia projetos. Sem permissão nova. **Pendente de aplicação** |
+| 0064 | `0064_compras_datas_automacoes.sql` | C5: data de necessidade e previsão de entrega em compras, com avisos por escrita no registro: dependência liberada, marco em risco e compra atrasada contra necessidade, tarefa ou projeto. Sem remarcação automática e sem rotina agendada. Sem permissão nova. **Pendente de aplicação** |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -99,7 +104,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0058`, o esquema aplicado em produção.
+`0059`, o esquema aplicado em produção. As migrations 0060 a 0064 (cronogramas C1 a C5) estão preparadas e pendentes: Marcelo roda as cinco, nesta ordem, e só depois o código sobe.
 
 ## Regra de ordem SQL × deploy
 

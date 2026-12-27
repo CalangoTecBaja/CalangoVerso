@@ -409,6 +409,21 @@ export function buildDemoData(): HubData {
     idea_attachments: [
       { id: 'iat-1', idea_id: 'idea-2', kind: 'apresentacao', file_name: 'apresentacao-bancada-freios-demo.pdf', storage_path: 'ideias/idea-2/demo-apresentacao.pdf', mime_type: 'application/pdf', size_bytes: 102400, uploaded_by: 'm-lider', created_at: iso(-2) },
     ],
+    // Cronogramas C1 a C5 [DEMO]: catálogo da escada e cadência
+    // padrão; linha de base e WIP nascem vazios, sem foto inventada.
+    schedule_milestone_catalog: [
+      { id: 'cat-demo-1', key: 'projeto_congelado', label: 'Projeto congelado', sort_order: 0, is_active: true },
+      { id: 'cat-demo-2', key: 'estrutura_pronta', label: 'Estrutura pronta', sort_order: 1, is_active: true },
+      { id: 'cat-demo-3', key: 'carro_montado', label: 'Carro montado', sort_order: 2, is_active: true },
+      { id: 'cat-demo-4', key: 'carro_andando', label: 'Carro andando', sort_order: 3, is_active: true },
+      { id: 'cat-demo-5', key: 'testes', label: 'Testes', sort_order: 4, is_active: true },
+      { id: 'cat-demo-6', key: 'caixa_fechada', label: 'Caixa fechada', sort_order: 5, is_active: true },
+    ],
+    project_baselines: [],
+    subsystem_wip_limits: [],
+    schedule_settings: [
+      { id: 'sched-demo-1', week_start_day: 1, person_wip_limit: 3 },
+    ],
     reminders: [
       { id: 'rem-1', title: 'Cobrar cotação dos tubos de aço [DEMO]', notes: 'Fornecedor prometeu retorno; ligar de manhã.', due_at: iso(1, 9), owner_id: 'm-lider', assignee_id: 'm-lider', created_by: 'm-gerente', task_id: 't-5', is_done: false, created_at: iso(-2) },
       { id: 'rem-2', title: 'Revisar documentos da próxima competição [DEMO]', due_at: iso(12, 18), owner_id: 'm-capitania', assignee_id: 'm-capitania', created_by: 'm-capitania', competition_id: 'comp-1', is_done: false, created_at: iso(-1) },

@@ -91,7 +91,9 @@
     "test:pg-trajetoria": "node scripts/trajetoria-pg.mjs",
     "test:pg-platina-tipos-patrocinio": "node scripts/platina-tipos-patrocinio-pg.mjs",
     "test:pg-ric": "node scripts/ric-pg.mjs",
-    "test:retorno-aba": "node scripts/test-retorno-aba.mjs"
+    "test:retorno-aba": "node scripts/test-retorno-aba.mjs",
+    "test:cronogramas": "node scripts/test-cronogramas.mjs",
+    "test:pg-cronogramas": "node scripts/cronogramas-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

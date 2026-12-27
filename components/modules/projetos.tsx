@@ -8,7 +8,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Flag, GanttChart, LayoutGrid, ListTree, MoreHorizontal, Plus, Search, X } from 'lucide-react';
+import { CalendarDays, CalendarRange, Car, ChevronDown, ChevronLeft, ChevronRight, Flag, GanttChart, LayoutGrid, ListTree, MoreHorizontal, Plus, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtMoney } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -26,6 +26,8 @@ import {
 } from './projetos-acoes';
 import { TaskDetailModal } from './projetos-tarefa-detalhe';
 import { ProjectFormModal, TaskFormModal } from './projetos-formularios';
+import { BaselineProjeto, MacroCronograma, SemanaCronograma } from './projetos-cronograma';
+import { purchaseRisk, weightedProgress } from '@/lib/cronogramas';
 
 // Compatibilidade (OR7): PriorityPill continua importável daqui.
 export { PriorityPill } from './projetos-acoes';
@@ -437,6 +439,8 @@ export function ProjetosModule() {
           <>
             <div className="flex flex-wrap overflow-hidden rounded-lg border border-neutral-300 dark:border-carbon-700" role="group" aria-label="Visão">
               {([
+                ['macro', 'Macro do carro', Car],
+                ['semana', 'Semana', CalendarRange],
                 ['kanban', 'Kanban', LayoutGrid],
                 ['lista', 'Lista', ListTree],
                 ['calendario', 'Calendário', CalendarDays],
@@ -565,6 +569,7 @@ export function ProjetosModule() {
         <div className="flex gap-2 overflow-x-auto pb-1">
           {visibleProjects.map((p) => {
             const progress = projectProgress(p.id, data.tasks);
+            const weighted = weightedProgress(p.id, data.tasks);
             const derived = derivedProjectStatus(p, data.tasks);
             const deadline = nextProjectDeadline(p, data.tasks);
             return (
@@ -582,12 +587,12 @@ export function ProjetosModule() {
                     : derived.manual ? 'neutral' : 'yellow'}>
                     {derived.status}{derived.manual ? ' (manual)' : ''}
                   </Pill>
-                  {names.subsystem(p.subsystem_id)} · {progress.done}/{progress.total} tarefas
+                  {names.subsystem(p.subsystem_id)} · {progress.done}/{progress.total} tarefas · {Math.round(weighted.ratio * 100)}% ponderado
                   {progress.overdue > 0 && <Pill tone="red">{progress.overdue} em atraso</Pill>}
                 </p>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
-                  role="img" aria-label={`${progress.done} de ${progress.total} tarefas concluídas`}>
-                  <div className="h-full bg-calango" style={{ width: `${progress.ratio * 100}%` }} />
+                  role="img" aria-label={`${Math.round(weighted.ratio * 100)}% ponderado pela duração`}>
+                  <div className="h-full bg-calango" style={{ width: `${weighted.ratio * 100}%` }} />
                 </div>
                 {deadline && (
                   <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
@@ -612,7 +617,11 @@ export function ProjetosModule() {
       )}
 
       <div id="projetos-tarefas" className="scroll-mt-4">
-      {filters.view === 'kanban' ? (
+      {filters.view === 'macro' ? (
+        <MacroCronograma />
+      ) : filters.view === 'semana' ? (
+        <SemanaCronograma />
+      ) : filters.view === 'kanban' ? (
         <div className="flex gap-3 overflow-x-auto pb-3">
           {TASK_COLUMNS.map((status) => {
             const columnTasks = filtered.filter((t) => t.status === status);
@@ -909,6 +918,10 @@ export function ProjetoDetalheModule({ id, voltar }: {
         </div>
       </SectionBlock>
 
+      <div className="mb-5">
+        <BaselineProjeto project={project} />
+      </div>
+
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
         <SectionBlock
           id="projeto-tarefas"
@@ -1039,15 +1052,32 @@ export function ProjetoDetalheModule({ id, voltar }: {
               )
               : (
                 <ul className="space-y-2 text-sm">
-                  {purchases.items.map((p) => (
+                  {purchases.items.map((p) => {
+                    const risk = purchaseRisk(p, data.tasks, data.projects);
+                    return (
                     <li key={p.id} className="flex items-center justify-between gap-2">
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{p.title}</span>
-                        <span className="text-xs text-neutral-600 dark:text-neutral-400">{p.status.replace('_', ' ')}</span>
+                        <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                          {p.status.replace('_', ' ')}
+                          {p.needed_by ? ` · precisa ${fmtDate(p.needed_by)}` : ''}
+                          {p.expected_delivery_at ? ` · entrega ${fmtDate(p.expected_delivery_at)}` : ''}
+                        </span>
+                        {risk.late && (
+                          <span className="block text-xs font-bold text-red-700 dark:text-red-300">
+                            Entrega {risk.daysLate} dias depois de {risk.referenceLabel}.
+                          </span>
+                        )}
+                        {!risk.late && risk.undated && (
+                          <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                            Sem data de necessidade ou entrega: fora do cronograma.
+                          </span>
+                        )}
                       </span>
                       <span className="shrink-0 font-semibold">{fmtMoney(Number(p.estimated_value ?? 0))}</span>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
           </SectionBlock>

@@ -20,6 +20,8 @@ import {
 import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { sortPrototypes } from '@/lib/prototypes';
+import { macroSummary } from '@/lib/cronogramas';
+import { fmtDate } from '@/lib/format';
 import { currentSeasonResolution } from '@/lib/seasons';
 import { SeasonYearSelect } from '../season-year-select';
 import { filterPrototypes } from '@/lib/historia';
@@ -270,6 +272,29 @@ export function PrototiposModule() {
                   <p className="break-words text-sm">
                     <PrototypeEntrySummary prototypeId={proto.id} />
                   </p>
+                  {proto.status !== 'Aposentado' && (() => {
+                    const macro = macroSummary({
+                      prototype: proto, projects: data.projects,
+                      tasks: data.tasks,
+                    });
+                    return (
+                      <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+                        {macro.targetDate
+                          ? `Data alvo ${fmtDate(macro.targetDate)} · ${macro.daysToTarget} dias`
+                          : 'Sem data alvo confirmada'}
+                        {macro.nextMilestone
+                          ? ` · próximo marco: ${macro.nextMilestone.title} em ${fmtDate(macro.nextMilestone.due_at)}`
+                          : ''}
+                        {macro.lateFronts > 0
+                          ? ` · ${macro.lateFronts} frente(s) atrasada(s)` : ''}
+                        {' · '}
+                        <Link href="/projetos?visao=macro"
+                          className="font-bold text-yellow-800 hover:underline dark:text-calango">
+                          Cronograma macro
+                        </Link>
+                      </p>
+                    );
+                  })()}
                   <div className="mt-auto flex flex-wrap gap-2 pt-2">
                     <button type="button" className={btnPrimary}
                       onClick={() => openPanel(proto.id)}>

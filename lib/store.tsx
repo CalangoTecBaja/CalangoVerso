@@ -28,6 +28,7 @@ import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, eff
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence, evaluateScope, scopeFenceErrorText, scopeFenceToggleRefusal, scopeRefusalText, type ScopeArea, type ScopeFenceMode, type ScopeFenceState, type ScopeTarget } from './escopo';
 import { adoptRicIdeaPatch, canAdoptRicIdea, nextRicNumber, type RicImportRow } from './ric';
+import { parseActionSteps, ricProjectName } from './cronogramas';
 import { getSupabaseBrowserClient, IS_DEMO_MODE, SUPABASE_CONFIG_ERROR } from './supabase/client';
 import { type Collection, type HubData, type InventoryMoveType, type Member, type MemberEmergencyContact, type MemberHealthData, type MemberPersonalData, type MemberHistoryEvent, type RicRole, type RoleSlug, type SensitiveAccessLog } from './types';
 import {
@@ -222,6 +223,13 @@ interface HubContextValue {
   ) => Promise<boolean>;
   /** Feedback da reunião no histórico da ideia (0058). */
   addRicFeedback: (ideaId: string, detail: string) => Promise<boolean>;
+  /** Projeto de execução da ideia aprovada (0060, C1): só com
+   *  confirmação humana, passos viram tarefas rascunho sem prazo nem
+   *  responsável inventados. Devolve o id do projeto. */
+  createProjectFromIdea: (
+    ideaId: string,
+    options?: { prototypeId?: string | null; chain?: boolean },
+  ) => Promise<string | null>;
   assignRoles: (
     memberId: string, roles: RoleSlug[], subsystemIds: string[],
     primarySubsystemId?: string | null, nucleoId?: string | null,
@@ -2557,6 +2565,88 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return true;
   }, [mode, applyData, toast, actorMember, refreshCollections]);
 
+  const createProjectFromIdea = useCallback(async (
+    ideaId: string,
+    options?: { prototypeId?: string | null; chain?: boolean },
+  ) => {
+    const actor = actorMember();
+    const idea = dataRef.current.ideas.find((i) => i.id === ideaId);
+    if (!actor || !idea) { toast('Ideia não encontrada.', 'erro'); return null; }
+    if (idea.project_id) {
+      toast('Esta ideia já tem projeto de execução ligado.', 'erro');
+      return idea.project_id;
+    }
+    if (idea.status !== 'execucao') {
+      toast('Projeto nasce de ideia aprovada em Execução.', 'erro');
+      return null;
+    }
+    const allowed = can(actor, 'projects.manage')
+      || can(actor, 'knowledge.manage')
+      || idea.adopter_id === actor.id || idea.author_id === actor.id;
+    if (!allowed) {
+      toast('Criar o projeto é de quem gerencia projetos, modera o RIC, adotou ou submeteu a ideia.', 'erro');
+      return null;
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { data: projectId, error } = await supabase.rpc(
+        'create_project_from_idea', {
+          p_idea_id: ideaId,
+          p_prototype_id: options?.prototypeId ?? null,
+          p_chain: options?.chain ?? true,
+        });
+      if (error) {
+        toast(`Erro ao criar projeto da ideia: ${error.message}. Confira se a migration 0060 já foi aplicada.`, 'erro');
+        return null;
+      }
+      await refreshCollections(
+        ['ideas', 'idea_events', 'projects', 'tasks', 'notifications']);
+      return typeof projectId === 'string' ? projectId : null;
+    }
+    const projectId = uid('proj');
+    const steps = parseActionSteps(idea.action_steps);
+    let previousId: string | null = null;
+    const draftTasks = steps.map((title) => {
+      const id = uid('task');
+      const task = {
+        id, title, project_id: projectId,
+        subsystem_id: idea.subsystem_id ?? null,
+        status: 'backlog' as const, priority: 'media' as const,
+        assignee_ids: [] as string[], due_at: null, starts_at: null,
+        is_milestone: false,
+        depends_on_ids: options?.chain === false || !previousId
+          ? [] : [previousId],
+        created_by: actor.id, created_at: new Date().toISOString(),
+      };
+      previousId = id;
+      return task;
+    });
+    applyData({
+      ...dataRef.current,
+      projects: [...dataRef.current.projects, {
+        id: projectId, name: ricProjectName(idea),
+        description: idea.objective ?? idea.description ?? null,
+        subsystem_id: idea.subsystem_id ?? null,
+        prototype_id: options?.prototypeId ?? null,
+        status: 'Planejado', owner_id: idea.adopter_id ?? null,
+        starts_at: null,
+        ends_at: idea.implementation_date
+          ? `${idea.implementation_date}T12:00:00.000Z` : null,
+        created_at: new Date().toISOString(),
+      }],
+      tasks: [...dataRef.current.tasks, ...draftTasks],
+      ideas: dataRef.current.ideas.map((i) => (
+        i.id === ideaId ? { ...i, project_id: projectId } : i)),
+      idea_events: [...dataRef.current.idea_events, {
+        id: uid('iev'), idea_id: ideaId, actor_id: actor.id,
+        event_type: 'projeto' as const,
+        detail: `Projeto de execução criado com ${draftTasks.length} tarefas rascunho dos passos do template.`,
+        created_at: new Date().toISOString(),
+      }],
+    });
+    return projectId;
+  }, [mode, applyData, toast, actorMember, refreshCollections]);
+
   // ---- cargos/subsistemas de um membro --------------------------------------
   // Só members.manage (demo e Supabase). Hierarquia de cargo e último
   // gestor (0029) são validados aqui antes de gravar e repetidos no
@@ -3966,7 +4056,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     selectedSeasonId, selectedPrototypeId,
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
-    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
+    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, createProjectFromIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates,
@@ -3982,7 +4072,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     rejectRegistration, selectedSeasonId, selectedPrototypeId,
     selectDemoProfile, signOut, resetDemo, addRecord,
     addRecordReturning, updateRecord, removeRecord, inventoryMove,
-    deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
+    deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, createProjectFromIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates, toast, loadSupabase, refreshCollections,

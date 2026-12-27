@@ -28,6 +28,7 @@ import type { Permission } from '@/lib/types';
 import { DensityControl } from '../preferences';
 import { btnGhost, btnPrimary, cardCls, chipCls, inputCls } from '../ui';
 import { Pill, SubsystemDot } from './shared';
+import { BlocoCarro } from './projetos-cronograma';
 
 // Dashboard inteligente do Início (spec §§13–14 + P3 visões/densidade).
 // Toda a derivação vive em lib/dashboard.ts (funções puras testadas em
@@ -722,6 +723,8 @@ export function DashboardModule() {
           )}
         </div>
       </div>
+
+      <BlocoCarro prototype={greeting.prototype} />
 
       {customizing && (
         <section
