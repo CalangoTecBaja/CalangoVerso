@@ -354,17 +354,25 @@ check('todo seletor de temporada pede só o ano', () => {
   assert.ok(admin.includes('seasonLabel(other)'));
 });
 
-check('selecionada separada da atual no dashboard e no cabeçalho', () => {
+check('dashboard sem filtro de ano nem de protótipo', () => {
   const dashboard = read('lib/dashboard.ts');
   assert.ok(dashboard.includes('currentSeasonResolution'));
-  assert.ok(dashboard.includes('selectedSeason'));
+  assert.ok(!dashboard.includes('selectedSeason'));
+  assert.ok(!dashboard.includes('selectedPrototypeId'));
   assert.ok(!dashboard.includes('s.is_current'));
   const shell = read('components/shell.tsx');
   assert.ok(shell.includes('Recorte de visualização'));
   assert.ok(shell.includes('prototypeSeasonLabel'));
+  // Os dois filtros saíram do Início e ficam só onde filtram:
+  // Projetos, ou outra tela com seleção ativa para limpar.
+  assert.ok(shell.includes("pathname !== '/inicio'"));
+  assert.ok(shell.includes("pathname === '/projetos'"));
   const inicio = read('components/modules/inicio-dashboard.tsx');
-  assert.ok(inicio.includes('Vendo:'));
+  assert.ok(!inicio.includes('Vendo:'));
+  assert.ok(!inicio.includes('selectedSeasonId'));
+  assert.ok(!inicio.includes('selectedPrototypeId'));
   assert.ok(inicio.includes('Sem temporada atual hoje'));
+  assert.ok(inicio.includes('Protótipo atual'));
 });
 
 check('carro de outra temporada não vira atual nem sugestão', () => {

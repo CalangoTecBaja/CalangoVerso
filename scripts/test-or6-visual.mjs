@@ -112,7 +112,10 @@ check('shell: selos com destino, seletores só onde filtram', () => {
   assert.ok(shell.includes("href: '/inicio?aba=minhas-atividades'"));
   assert.ok(shell.includes("href: '/administracao?aba=administracao'"));
   assert.ok(shell.includes("action: 'notificacoes'"));
-  assert.ok(shell.includes("pathname === '/inicio' || pathname === '/projetos'"));
+  // Dashboard sem filtros de ano e protótipo: seletores só em
+  // Projetos ou com seleção ativa fora do Início.
+  assert.ok(shell.includes("pathname !== '/inicio'"));
+  assert.ok(shell.includes("pathname === '/projetos'"));
   assert.ok(!shell.includes('Favoritos') && !shell.includes('Recentes'));
 });
 

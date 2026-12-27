@@ -4,7 +4,7 @@
  * Casca da aplicação (P1, seções 9–11): sidebar com grupos recolhíveis,
  * modo compacto com tooltip e indicadores discretos
  * de pendência; cabeçalho com busca global Ctrl+K, temporada/protótipo
- * com efeito consistente, tema, notificações e perfil; drawer mobile.
+ * só onde filtram (Projetos), tema, notificações e perfil; drawer mobile.
  * Preferências (recolhido e grupos fechados) ficam
  * em localStorage POR USUÁRIO (lib/preferences.ts) — nenhum dado
  * sensível, nenhuma alteração da organização institucional (grupos/ordem
@@ -205,7 +205,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const unread = myNotifications.filter((n) => !n.is_read).length;
 
   // Temporada × protótipo: seleção guardada de outra temporada é limpa
-  // (o filtro que Projetos/Dashboard consomem nunca fica incoerente).
+  // (o filtro que Projetos consome nunca fica incoerente).
   useEffect(() => {
     if (!data.prototypes.length) return;
     const valid = prototypeSelectionForSeason(
@@ -579,11 +579,14 @@ export default function Shell({ children }: { children: ReactNode }) {
 
             <GlobalSearch />
 
-            {/* OR6: temporada/protótipo só onde filtram de verdade
-                (Dashboard do Início e Projetos consomem a seleção) ou
-                com seleção ativa, para limpar sem voltar à tela. */}
-            {(pathname === '/inicio' || pathname === '/projetos'
-              || selectedSeasonId || selectedPrototypeId) && (
+            {/* Temporada/protótipo só onde filtram de verdade: Projetos
+                consome a seleção. Com seleção ativa, o recorte aparece
+                nas outras telas para limpar sem voltar, menos no
+                Início: o dashboard não tem esses filtros e ignora a
+                seleção, mostrando sempre o recorte padrão. */}
+            {pathname !== '/inicio'
+              && (pathname === '/projetos'
+                || selectedSeasonId || selectedPrototypeId) && (
             <div className="order-4 flex w-full items-center gap-2 md:order-none md:w-auto">
               <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
                 <span className="hidden shrink-0 xl:inline">Vendo</span>

@@ -4,6 +4,18 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Dashboard sem filtros de ano e protótipo)
+
+- Os filtros "Todos os anos" e "Todos os protótipos" saíram do
+  Início. O dashboard ignora a seleção de temporada e protótipo e
+  mostra sempre o recorte padrão: temporada atual derivada e
+  protótipo atual com status, sem linha "Vendo" nem protótipo
+  selecionado. Indicadores, listas e links não mudam, pois já
+  usavam o recorte padrão.
+- Os filtros continuam em Projetos, onde filtram de verdade, e
+  aparecem nas outras telas com seleção ativa para limpar sem
+  voltar. Sem migration: esquema segue 0059.
+
 ## 2026-12-27 (Temporada sem jargão na tela)
 
 - Nenhuma superfície de uso mostra "legada", "período pendente",

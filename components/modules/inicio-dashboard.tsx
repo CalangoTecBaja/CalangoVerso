@@ -118,8 +118,7 @@ function IndicatorCard({ indicator }: { indicator: Indicator }) {
 
 export function DashboardModule() {
   const {
-    data, currentUser, mode, pendingRegistrations,
-    selectedSeasonId, selectedPrototypeId, toast,
+    data, currentUser, mode, pendingRegistrations, toast,
   } = useHub();
   const [now] = useState(() => Date.now());
   const [customizing, setCustomizing] = useState(false);
@@ -174,8 +173,6 @@ export function DashboardModule() {
     pendingRegistrationsCount: mode === 'supabase'
       ? pendingRegistrations.length
       : data.members.filter((m) => m.status === 'pendente').length,
-    selectedSeasonId,
-    selectedPrototypeId,
   } : null;
 
   const derived = useMemo(() => {
@@ -192,7 +189,7 @@ export function DashboardModule() {
     };
     // input é remontado a cada render; as dependências reais são estas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, currentUser, mode, pendingRegistrations, selectedSeasonId, selectedPrototypeId, now]);
+  }, [data, currentUser, mode, pendingRegistrations, now]);
 
   if (!currentUser || !input || !derived) return null;
   const effectiveState = dashState ?? emptyDashboardState(available);
@@ -617,23 +614,19 @@ export function DashboardModule() {
     }
   };
 
-  // Contexto só com o que é novo (C1): temporada atual ou recorte e
-  // protótipo atual ou selecionado com status. Cargo e selo já estão
-  // no perfil da topbar e não repetem aqui.
+  // Contexto só com o que é novo (C1): temporada atual e protótipo
+  // atual com status. O dashboard não tem filtro de ano nem de
+  // protótipo: é sempre o recorte padrão. Cargo e selo já estão no
+  // perfil da topbar e não repetem aqui.
   const contextParts: ReactNode[] = [];
   if (mode === 'demo') contextParts.push('Dados [DEMO]');
   contextParts.push(greeting.season
     ? String(greeting.season.year)
     : 'Sem temporada atual hoje');
-  if (greeting.selectedSeason
-    && greeting.selectedSeason.id !== greeting.season?.id) {
-    contextParts.push(`Vendo: ${greeting.selectedSeason.year}`);
-  }
   if (greeting.prototype) {
     contextParts.push(
       <span key="prototipo">
-        {greeting.prototypeSelected
-          ? 'Protótipo selecionado' : 'Protótipo atual'}:{' '}
+        Protótipo atual:{' '}
         <strong className="text-neutral-800 dark:text-neutral-100">
           {greeting.prototype.name}
         </strong> ({greeting.prototype.status})

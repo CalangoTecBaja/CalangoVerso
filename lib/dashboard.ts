@@ -76,8 +76,6 @@ export interface DashboardInput {
    *  quem tem members.approve (Capitania e Vice-capitania), que é quem
    *  pode abrir a fila. Selo técnico não vê a fila pelo selo. */
   pendingRegistrationsCount?: number;
-  selectedSeasonId?: string | null;
-  selectedPrototypeId?: string | null;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -570,14 +568,10 @@ export interface GreetingShortcut {
 export interface GreetingContext {
   greeting: string;
   firstName: string;
-  /** Atual derivada do período (legado declarado na resolução). */
+  /** Atual derivada do período. */
   season: Season | null;
   seasonResolution: CurrentSeasonResolution;
-  /** Recorte de visualização do cabeçalho, nunca chamado de atual. */
-  selectedSeason: Season | null;
   prototype: Prototype | null;
-  /** O protótipo exibido é o selecionado, não necessariamente o atual. */
-  prototypeSelected: boolean;
   /**
    * Filas reais da pessoa e do cargo (C1): tarefas próprias em atraso
    * ou bloqueadas, cadastros aguardando aprovação, compras aguardando
@@ -657,14 +651,11 @@ export function currentSeason(
   return currentSeasonResolution(data.seasons, today).season;
 }
 
-/** Protótipo exibido: o selecionado no shell, declarado como
- *  selecionado; senão o ativo da temporada atual derivada. Sem carro
+/** Protótipo exibido: o ativo da temporada atual derivada. Sem carro
  *  na atual, nenhum é eleito de outra temporada como atual. */
 export function currentPrototype(
-  data: HubData, season: Season | null, selectedPrototypeId?: string | null,
+  data: HubData, season: Season | null,
 ): Prototype | null {
-  const selected = data.prototypes.find((p) => p.id === selectedPrototypeId);
-  if (selected) return selected;
   if (!season) return null;
   return data.prototypes.find(
     (p) => p.season_id === season.id
@@ -693,13 +684,8 @@ export function greetingContext(input: DashboardInput): GreetingContext {
   const seasonResolution = currentSeasonResolution(
     canSeeSeason ? data.seasons : [], civilToday(new Date(now)));
   const season = seasonResolution.season;
-  const selectedSeason = canSeeSeason
-    ? data.seasons.find((s) => s.id === input.selectedSeasonId) ?? null
-    : null;
   const prototype = has('prototypes.view')
-    ? currentPrototype(data, season, input.selectedPrototypeId) : null;
-  const prototypeSelected = Boolean(
-    prototype && input.selectedPrototypeId === prototype.id);
+    ? currentPrototype(data, season) : null;
 
   const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
   const pending: GreetingPending[] = [];
@@ -854,9 +840,7 @@ export function greetingContext(input: DashboardInput): GreetingContext {
     firstName: display.split(' ')[0],
     season,
     seasonResolution,
-    selectedSeason,
     prototype,
-    prototypeSelected,
     pending,
     shortcuts,
   };

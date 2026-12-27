@@ -489,7 +489,7 @@ export function partitionOverflowTabs<T extends { slug: string }>(
 // P1 — temporada do cabeçalho com efeito consistente: protótipo é o elo
 // (prototypes.season_id). Escolher temporada restringe o seletor de
 // protótipo aos carros dela e limpa uma seleção de outra temporada — é o
-// filtro que Projetos/Dashboard já consomem (selectedPrototypeId), sem
+// filtro que Projetos consome (selectedPrototypeId), sem
 // fingir filtro em módulo cujo registro não tem season_id/protótipo.
 // ---------------------------------------------------------------------------
 export interface SeasonPrototypeRef { id: string; season_id?: string | null }
