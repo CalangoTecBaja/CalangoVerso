@@ -31,6 +31,60 @@ export const SPONSORSHIP_KINDS = [
 ] as const;
 export type SponsorshipKind = typeof SPONSORSHIP_KINDS[number]['value'];
 
+/** Tipos de patrocínio que a empresa fornece (0057), seleção
+ *  múltipla no cadastro da empresa. Classificação do
+ *  relacionamento: dinheiro marcado aqui não cria lançamento, a
+ *  verba continua nascendo da contribuição financeira (0046). */
+export const SPONSOR_TYPES = [
+  { value: 'dinheiro', label: 'Dinheiro' },
+  { value: 'pecas', label: 'Peças' },
+  { value: 'ferramentas', label: 'Ferramentas' },
+  { value: 'licenca_software', label: 'Licença de software' },
+  { value: 'servicos', label: 'Serviços' },
+  { value: 'desconto_produtos', label: 'Descontos em produtos' },
+  { value: 'desconto_servicos', label: 'Descontos em serviços' },
+  { value: 'treinamentos', label: 'Treinamentos' },
+] as const;
+export type SponsorType = typeof SPONSOR_TYPES[number]['value'];
+
+/** Contribuição registrada soma o tipo correspondente à empresa,
+ *  na migração da 0057 e no gatilho dela. Outro não tem tipo da
+ *  empresa correspondente e continua só como apoio registrado. */
+export const CONTRIBUTION_KIND_TO_SPONSOR_TYPE: Partial<
+  Record<SponsorshipKind, SponsorType>> = {
+  financeiro: 'dinheiro',
+  materiais: 'pecas',
+  licencas: 'licenca_software',
+  mentoria: 'treinamentos',
+  servicos: 'servicos',
+  equipamentos: 'ferramentas',
+};
+
+export function normalizeSponsorTypes(
+  values: readonly (string | null | undefined)[] | null | undefined,
+): SponsorType[] {
+  const picked = new Set(values ?? []);
+  return SPONSOR_TYPES
+    .map((t) => t.value)
+    .filter((value) => picked.has(value));
+}
+
+/** Tipos vigentes da empresa. Campo ausente é ambiente anterior à
+ *  0057 ou demo antigo: deriva das contribuições não canceladas.
+ *  Lista vazia gravada é escolha da equipe e fica vazia. */
+export function sponsorTypes(
+  sponsor: Sponsor,
+  contributions: SponsorshipContribution[] = [],
+): SponsorType[] {
+  if (Array.isArray(sponsor.sponsorship_types)) {
+    return normalizeSponsorTypes(sponsor.sponsorship_types);
+  }
+  return normalizeSponsorTypes(contributions
+    .filter((c) => c.sponsor_id === sponsor.id
+      && c.status !== 'cancelado')
+    .map((c) => CONTRIBUTION_KIND_TO_SPONSOR_TYPE[c.kind]));
+}
+
 export const CONTRIBUTION_STATUSES = [
   { value: 'previsto', label: 'Previsto' },
   { value: 'confirmado', label: 'Confirmado' },
@@ -57,6 +111,8 @@ export const sponsorStatusLabel = (v?: string | null) =>
   labelOf(SPONSOR_STATUSES, v);
 export const sponsorshipKindLabel = (v?: string | null) =>
   labelOf(SPONSORSHIP_KINDS, v);
+export const sponsorTypeLabel = (v?: string | null) =>
+  labelOf(SPONSOR_TYPES, v);
 export const contributionStatusLabel = (v?: string | null) =>
   labelOf(CONTRIBUTION_STATUSES, v);
 export const counterpartyStatusLabel = (v?: string | null) =>
@@ -177,6 +233,7 @@ export function filterSponsors(input: {
   query?: string;
   status?: string;
   kind?: string;
+  type?: string;
   planId?: string;
 }): Sponsor[] {
   const q = (input.query ?? '').trim().toLowerCase();
@@ -185,6 +242,10 @@ export function filterSponsors(input: {
     if (input.planId === 'sem-plano' && sponsor.plan_id) return false;
     if (input.planId && input.planId !== 'sem-plano'
       && sponsor.plan_id !== input.planId) return false;
+    if (input.type && !sponsorTypes(sponsor, input.contributions)
+      .includes(input.type as SponsorType)) {
+      return false;
+    }
     if (input.kind && !input.contributions.some(
       (c) => c.sponsor_id === sponsor.id && c.kind === input.kind)) {
       return false;
@@ -192,6 +253,8 @@ export function filterSponsors(input: {
     if (!q) return true;
     const hay = [
       sponsor.name, sponsor.segment ?? '',
+      ...sponsorTypes(sponsor, input.contributions)
+        .map((t) => sponsorTypeLabel(t)),
       ...input.contributions
         .filter((c) => c.sponsor_id === sponsor.id)
         .map((c) => `${sponsorshipKindLabel(c.kind)} ${c.description ?? ''}`),
@@ -213,7 +276,8 @@ export function projectedTransactionStatus(
 }
 
 // ---------------------------------------------------------------------------
-// Planos de patrocínio (0051): Bronze, Prata, Ouro e Diamante.
+// Planos de patrocínio (0051 e 0057): Bronze, Prata, Ouro, Platina
+// e Diamante.
 // Catálogo fixo e editável; nenhum valor ou contrapartida nasce
 // inventado, os campos começam vazios para a equipe preencher.
 // ---------------------------------------------------------------------------
@@ -224,18 +288,19 @@ import type {
 } from './types';
 
 export const SPONSORSHIP_PLAN_SLUGS = [
-  'bronze', 'prata', 'ouro', 'diamante',
+  'bronze', 'prata', 'ouro', 'platina', 'diamante',
 ] as const;
 export type SponsorshipPlanSlug = typeof SPONSORSHIP_PLAN_SLUGS[number];
 
 /** Catálogo padrão quando a 0051 ainda não existe no ambiente ou no
- *  demo antigo: os quatro planos com cor de identidade, nível e
+ *  demo antigo: os cinco planos com cor de identidade, nível e
  *  contrapartidas vazios declarados, nunca valor inventado. */
 export const DEFAULT_SPONSORSHIP_PLANS: SponsorshipPlan[] = [
   { id: 'plan-bronze', slug: 'bronze', name: 'Bronze', sort_order: 1, color: '#CD7F32', contribution_description: null, is_active: true, created_at: '' },
   { id: 'plan-prata', slug: 'prata', name: 'Prata', sort_order: 2, color: '#9CA3AF', contribution_description: null, is_active: true, created_at: '' },
   { id: 'plan-ouro', slug: 'ouro', name: 'Ouro', sort_order: 3, color: '#D4AF37', contribution_description: null, is_active: true, created_at: '' },
-  { id: 'plan-diamante', slug: 'diamante', name: 'Diamante', sort_order: 4, color: '#38BDF8', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-platina', slug: 'platina', name: 'Platina', sort_order: 4, color: '#B8C9D9', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-diamante', slug: 'diamante', name: 'Diamante', sort_order: 5, color: '#38BDF8', contribution_description: null, is_active: true, created_at: '' },
 ];
 
 /** Planos vigentes em ordem, completando com o padrão o que ainda
@@ -318,4 +383,55 @@ export function missingPlanChecklist(input: {
     .map((item) => item.plan_counterparty_id));
   return activePlanCounterparties(input.planId, input.planCounterparties)
     .filter((c) => !have.has(c.id));
+}
+
+/** Identidade visual de cada plano no card da empresa e no cartão
+ *  do plano: gradiente metálico ou cristalino próprio, sempre com
+ *  texto escuro no selo para manter leitura. A cor editável do
+ *  plano continua mandando na borda e nos pontos de cor. */
+export interface SponsorshipPlanVisual {
+  gradient: string;
+  softGradient: string;
+  badgeText: string;
+  ring: string;
+}
+
+const PLAN_VISUALS: Record<SponsorshipPlanSlug, SponsorshipPlanVisual> = {
+  bronze: {
+    gradient: 'linear-gradient(120deg, #8C4A1F 0%, #CD7F32 45%, #F0B27A 100%)',
+    softGradient: 'linear-gradient(135deg, rgba(205,127,50,0.20), rgba(205,127,50,0.04) 55%, transparent)',
+    badgeText: '#1F1206',
+    ring: 'rgba(205,127,50,0.55)',
+  },
+  prata: {
+    gradient: 'linear-gradient(120deg, #6B7280 0%, #C7CDD6 48%, #F3F4F6 100%)',
+    softGradient: 'linear-gradient(135deg, rgba(156,163,175,0.22), rgba(156,163,175,0.05) 55%, transparent)',
+    badgeText: '#111827',
+    ring: 'rgba(156,163,175,0.60)',
+  },
+  ouro: {
+    gradient: 'linear-gradient(120deg, #8A6D1F 0%, #D4AF37 45%, #FFE98A 100%)',
+    softGradient: 'linear-gradient(135deg, rgba(212,175,55,0.22), rgba(212,175,55,0.05) 55%, transparent)',
+    badgeText: '#241A02',
+    ring: 'rgba(212,175,55,0.60)',
+  },
+  platina: {
+    gradient: 'linear-gradient(120deg, #7E97AC 0%, #B8C9D9 42%, #EAF3FA 78%, #9FB8CC 100%)',
+    softGradient: 'linear-gradient(135deg, rgba(184,201,217,0.26), rgba(184,201,217,0.06) 55%, transparent)',
+    badgeText: '#10202E',
+    ring: 'rgba(148,178,201,0.65)',
+  },
+  diamante: {
+    gradient: 'linear-gradient(120deg, #0284C7 0%, #38BDF8 42%, #CFFAFE 78%, #7DD3FC 100%)',
+    softGradient: 'linear-gradient(135deg, rgba(56,189,248,0.24), rgba(56,189,248,0.05) 55%, transparent)',
+    badgeText: '#062A3D',
+    ring: 'rgba(56,189,248,0.60)',
+  },
+};
+
+export function sponsorshipPlanVisual(
+  plan: SponsorshipPlan | null | undefined,
+): SponsorshipPlanVisual | null {
+  if (!plan) return null;
+  return PLAN_VISUALS[plan.slug as SponsorshipPlanSlug] ?? null;
 }

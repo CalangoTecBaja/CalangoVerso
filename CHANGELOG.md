@@ -4,6 +4,28 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Platina, tipos de patrocínio e cards por plano)
+
+- Plano Platina entre Ouro e Diamante (migration 0057 preparada,
+  pendente de Marcelo rodar; esquema declarado segue 0056), com
+  nível de contribuição, valor esperado e contrapartidas nascendo
+  vazios para a equipe preencher, como os demais planos.
+- A empresa declara os tipos de patrocínio que fornece, com
+  seleção múltipla: dinheiro, peças, ferramentas, licença de
+  software, serviços, descontos em produtos, descontos em serviços
+  e treinamentos. O cadastro existente é migrado das contribuições
+  já registradas, sem apagar apoio, vínculo ou lançamento, e o
+  filtro da aba passa a ser por tipo fornecido.
+- Dinheiro marcado no cadastro classifica o patrocínio e não cria
+  lançamento: a verba continua nascendo só da contribuição
+  financeira confirmada ou recebida, fonte única no Financeiro.
+  Contribuição nova soma o tipo correspondente à empresa, sem
+  remover seleção manual.
+- Cards das empresas e cartões dos planos com identidade visual
+  própria de cada plano: gradiente, ícone, selo e borda na cor do
+  plano aderido, tipos fornecidos em selos com ícone, sem perder
+  densidade nem esconder valor restrito de quem não tem acesso.
+
 ## 2026-12-26 (Trajetória na equipe)
 
 - O perfil troca o histórico do site pela trajetória cadastrada

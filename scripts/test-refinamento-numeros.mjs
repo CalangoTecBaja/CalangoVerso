@@ -58,6 +58,8 @@ export const contributionStatusLabel = (s) => s;
 export const sponsorStatus = (s) => s.status ?? 'negociacao';
 export const sponsorStatusLabel = (s) => s;
 export const sponsorshipKindLabel = (s) => s;
+export const sponsorTypeLabel = (s) => s;
+export const sponsorTypes = (sponsor) => sponsor.sponsorship_types ?? [];
 export const planOfSponsor = () => null;
 export const sponsorshipPlanSummaries = () => [];
 export const sponsorshipSummary = () => ({
@@ -401,7 +403,7 @@ check('migration 0049 aditiva, baseline anexada, esquema segue 0048', () => {
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0055';/);
+    /export const SCHEMA_MIGRATION = '0056';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

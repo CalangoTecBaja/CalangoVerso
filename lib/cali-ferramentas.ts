@@ -9,7 +9,7 @@ import {
 import { fmtDate, fmtMoney } from './format';
 import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, getGraph, impactAnalysis, nodeId } from './graph';
 import { displayName } from './members';
-import { contributionStatusLabel, planOfSponsor, sponsorStatus, sponsorStatusLabel, sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipSummary } from './patrocinios';
+import { contributionStatusLabel, planOfSponsor, sponsorStatus, sponsorStatusLabel, sponsorTypeLabel, sponsorTypes, sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipSummary } from './patrocinios';
 import { derivedProjectStatus, projectProgress } from './projects';
 import { bestByEvent, bestOverall, displayEventName, groupEntryResults } from './provas-competicao';
 import { dependencyState, isTaskOverdue } from './schedule';
@@ -33,7 +33,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'tarefas', label: 'Atividades', kind: 'leitura', permission: 'projects.view', specialties: ['gestao', 'geral', 'competicao'], description: 'Atividades, minhas, atrasadas, bloqueadas e prazos.' },
   { name: 'estoque', label: 'Estoque e disponibilidade', kind: 'leitura', permission: 'inventory.view', specialties: ['engenharia', 'dados', 'geral'], description: 'Itens, saldo, mínimo, localização física e itens baixos.' },
   { name: 'financeiro', label: 'Financeiro', kind: 'leitura', permission: 'dashboard.view', specialties: ['financeiro'], description: 'Agregados para a equipe, com arrecadação separada de receita e da verba de patrocínio. Lançamento individual só com finance.view, de Capitania, Vice-capitania ou liderança do núcleo Financeiro.' },
-  { name: 'patrocinios', label: 'Patrocínios da Gestão', kind: 'leitura', permission: 'dashboard.view', specialties: ['gestao', 'financeiro'], description: 'Empresas, plano Bronze a Diamante, status, tipos de apoio e contrapartidas. Contato nunca; valor só com finance.view.' },
+  { name: 'patrocinios', label: 'Patrocínios da Gestão', kind: 'leitura', permission: 'dashboard.view', specialties: ['gestao', 'financeiro'], description: 'Empresas, plano Bronze a Diamante com Platina, status, tipos de patrocínio fornecidos e contrapartidas. Contato nunca; valor só com finance.view.' },
   { name: 'compras', label: 'Compras e aprovações', kind: 'leitura', permission: 'purchases.view', specialties: ['financeiro', 'gestao'], description: 'Solicitações, status e cotações em andamento.' },
   { name: 'documentos', label: 'Documentos e revisões', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'academy'], description: 'Documentos técnicos, versão e status.' },
   { name: 'competicoes', label: 'Competições e prazos', kind: 'leitura', permission: 'competitions.view', specialties: ['competicao', 'geral'], description: 'Etapas, datas, participações, colocações, provas, premiações, fontes e checklist de box cadastrados.' },
@@ -399,6 +399,9 @@ function toolPatrocinios(data: HubData, actor: CaliActor): ToolResult {
     const kinds = [...new Set((data.sponsorship_contributions ?? [])
       .filter((c) => c.sponsor_id === sponsor.id)
       .map((c) => `${sponsorshipKindLabel(c.kind)} (${contributionStatusLabel(c.status).toLowerCase()})`))];
+    const types = sponsorTypes(
+      sponsor, data.sponsorship_contributions ?? [])
+      .map((t) => sponsorTypeLabel(t));
     const plan = planOfSponsor(sponsor, data.sponsorship_plans ?? []);
     const checklist = (data.sponsor_plan_counterparties ?? [])
       .filter((item) => item.sponsor_id === sponsor.id);
@@ -406,7 +409,10 @@ function toolPatrocinios(data: HubData, actor: CaliActor): ToolResult {
       (item) => item.status === 'pendente').length;
     return `- **${sponsor.name}**: ${sponsorStatusLabel(sponsorStatus(sponsor))}`
       + (plan ? ` · Plano ${plan.name}` : ' · sem plano vinculado')
-      + (kinds.length ? ` · ${kinds.join(', ')}` : ' · apoio não registrado')
+      + (types.length
+        ? ` · fornece ${types.join(', ').toLowerCase()}`
+        : ' · tipos de patrocínio não informados')
+      + (kinds.length ? ` · apoios: ${kinds.join(', ')}` : ' · apoio não registrado')
       + (checklist.length
         ? ` · contrapartidas do plano: ${pending} pendentes de ${checklist.length}`
         : '');

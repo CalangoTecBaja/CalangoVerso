@@ -168,7 +168,7 @@ check('migration 0056, baseline anexada, schema segue 0055', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0056_trajetoria_equipe.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0055';/);
+    /export const SCHEMA_MIGRATION = '0056';/);
 });
 
 check('coleção preguiçosa, demo marcado e escrita só pela RPC', () => {

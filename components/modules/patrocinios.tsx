@@ -1,20 +1,25 @@
 'use client';
 
-import { Handshake, History, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  Award, Banknote, BadgePercent, Cog, Crown, Gem, GraduationCap,
+  Handshake, History, KeyRound, Medal, Pencil, Percent, Plus,
+  Sparkles, Trash2, Wrench, type LucideIcon,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   CONTRIBUTION_STATUSES, COUNTERPARTY_STATUSES, SPONSORSHIP_KINDS,
-  SPONSOR_STATUSES, activePlanCounterparties,
+  SPONSOR_STATUSES, SPONSOR_TYPES, activePlanCounterparties,
   contributionStatusLabel, counterpartyStatusLabel,
-  filterSponsors, legacyStageForStatus, planOfSponsor,
-  projectedTransactionStatus, sponsorStatus, sponsorStatusLabel,
+  filterSponsors, legacyStageForStatus, normalizeSponsorTypes,
+  planOfSponsor, projectedTransactionStatus, sponsorStatus,
+  sponsorStatusLabel, sponsorTypeLabel, sponsorTypes,
   sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipPlans,
-  sponsorshipSummary, sponsorshipVerbaByYear,
+  sponsorshipPlanVisual, sponsorshipSummary, sponsorshipVerbaByYear,
   type ContributionStatus, type CounterpartyStatus,
-  type SponsorshipKind, type SponsorStatus,
+  type SponsorshipKind, type SponsorStatus, type SponsorType,
 } from '@/lib/patrocinios';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useHub } from '@/lib/store';
@@ -23,7 +28,8 @@ import type {
 } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
 import {
-  btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, Field, inputCls,
+  btnGhost, btnPrimary, cardCls, chipCls, ConfirmDeleteModal, Field,
+  inputCls,
   Modal, PageHeader, RestrictedNotice,
 } from '../ui';
 import { ScopeNotice } from './escopo';
@@ -36,6 +42,20 @@ const statusTone = (status: SponsorStatus) =>
     : status === 'negociacao' ? 'yellow' as const
       : status === 'recusado' || status === 'nao_renovou'
         ? 'red' as const : 'neutral' as const;
+
+/** Ícone de cada plano no selo e no cartão do plano. */
+const PLAN_ICONS: Record<string, LucideIcon> = {
+  bronze: Medal, prata: Award, ouro: Crown, platina: Gem,
+  diamante: Sparkles,
+};
+
+/** Ícone de cada tipo de patrocínio fornecido pela empresa. */
+const SPONSOR_TYPE_ICONS: Record<SponsorType, LucideIcon> = {
+  dinheiro: Banknote, pecas: Cog, ferramentas: Wrench,
+  licenca_software: KeyRound, servicos: Handshake,
+  desconto_produtos: Percent, desconto_servicos: BadgePercent,
+  treinamentos: GraduationCap,
+};
 
 function useSponsorshipAccess() {
   const { currentUser, gestaoNucleos, nucleoMembers } = useHub();
@@ -54,13 +74,15 @@ function useSponsorshipAccess() {
 
 interface SponsorForm {
   name: string; segment: string; status: SponsorStatus; plan_id: string;
+  sponsorship_types: SponsorType[];
   starts_at: string; ends_at: string; renewal_at: string;
   notes: string; contact_name: string; contact_email: string;
   contact_phone: string; private_notes: string;
 }
 
 const emptySponsorForm: SponsorForm = {
-  name: '', segment: '', status: 'negociacao', plan_id: '', starts_at: '',
+  name: '', segment: '', status: 'negociacao', plan_id: '',
+  sponsorship_types: [], starts_at: '',
   ends_at: '', renewal_at: '', notes: '', contact_name: '',
   contact_email: '', contact_phone: '', private_notes: '',
 };
@@ -104,7 +126,7 @@ export function GestaoPatrociniosModule() {
   const access = useSponsorshipAccess();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [kindFilter, setKindFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [planFilter, setPlanFilter] = useState('');
   const [groupByPlan, setGroupByPlan] = useState(true);
   const [editingPlan, setEditingPlan] =
@@ -149,7 +171,7 @@ export function GestaoPatrociniosModule() {
   const sponsors = useMemo(() => filterSponsors({
     sponsors: data.sponsors,
     contributions: data.sponsorship_contributions,
-    query, status: statusFilter, kind: kindFilter, planId: planFilter,
+    query, status: statusFilter, type: typeFilter, planId: planFilter,
   }).sort((a, b) => {
     const order = ['ativo', 'negociacao', 'nao_renovou', 'encerrado', 'recusado'];
     const planOrder = (sponsor: Sponsor) => groupByPlan
@@ -158,7 +180,7 @@ export function GestaoPatrociniosModule() {
     return planOrder(a) - planOrder(b)
       || order.indexOf(sponsorStatus(a)) - order.indexOf(sponsorStatus(b))
       || a.name.localeCompare(b.name);
-  }), [data, query, statusFilter, kindFilter, planFilter, groupByPlan]);
+  }), [data, query, statusFilter, typeFilter, planFilter, groupByPlan]);
   const amountByContribution = useMemo(() => new Map(
     data.sponsorship_financial_amounts.map(
       (a) => [a.contribution_id, a.amount])),
@@ -177,6 +199,8 @@ export function GestaoPatrociniosModule() {
         segment: sponsor.segment ?? '',
         status: sponsorStatus(sponsor),
         plan_id: sponsor.plan_id ?? '',
+        sponsorship_types: sponsorTypes(
+          sponsor, data.sponsorship_contributions),
         starts_at: dateInput(sponsor.starts_at),
         ends_at: dateInput(sponsor.ends_at),
         renewal_at: dateInput(sponsor.renewal_at),
@@ -206,6 +230,8 @@ export function GestaoPatrociniosModule() {
       segment: orNull(sponsorForm.segment),
       status: sponsorForm.status,
       plan_id: sponsorForm.plan_id || null,
+      sponsorship_types: normalizeSponsorTypes(
+        sponsorForm.sponsorship_types),
       stage: legacyStageForStatus(sponsorForm.status),
       starts_at: orNull(sponsorForm.starts_at),
       ends_at: orNull(sponsorForm.ends_at),
@@ -636,21 +662,36 @@ export function GestaoPatrociniosModule() {
             ))}
             <span className="text-neutral-600 dark:text-neutral-400">Ver níveis e contrapartidas</span>
           </summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {planSummaries.map((summaryPlan) => {
             const plan = summaryPlan.plan;
             const counterparties = activePlanCounterparties(
               plan.id, data.sponsorship_plan_counterparties);
             const active = planFilter === plan.id;
+            const visual = sponsorshipPlanVisual(plan);
+            const PlanIcon = PLAN_ICONS[plan.slug] ?? Award;
             return (
               <article key={plan.id}
-                className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700"
-                style={{ borderTop: `4px solid ${plan.color}` }}>
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-title text-lg leading-tight">
+                className="relative overflow-hidden rounded-xl border border-neutral-200 p-3 shadow-sm dark:border-carbon-700 dark:shadow-none"
+                style={{
+                  borderTop: `4px solid ${plan.color}`,
+                  backgroundImage: visual?.softGradient,
+                  boxShadow: visual
+                    ? `inset 0 0 0 1px ${visual.ring}` : undefined,
+                }}>
+                <div aria-hidden="true"
+                  className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full opacity-25 blur-2xl"
+                  style={{ background: visual?.gradient ?? plan.color }} />
+                <div className="relative flex items-start justify-between gap-2">
+                  <h3 className="flex items-center gap-2 font-title text-lg leading-tight">
                     <span aria-hidden="true"
-                      className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle"
-                      style={{ backgroundColor: plan.color }} />
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm"
+                      style={{
+                        background: visual?.gradient ?? plan.color,
+                        color: visual?.badgeText ?? '#111827',
+                      }}>
+                      <PlanIcon size={17} strokeWidth={2.4} />
+                    </span>
                     {plan.name}
                   </h3>
                   <Pill tone={summaryPlan.ativas ? 'green' : 'neutral'}>
@@ -658,29 +699,29 @@ export function GestaoPatrociniosModule() {
                     {summaryPlan.empresas === 1 ? 'empresa' : 'empresas'}
                   </Pill>
                 </div>
-                <p className="mt-1.5 break-words text-sm text-neutral-600 dark:text-neutral-300">
+                <p className="relative mt-1.5 break-words text-sm text-neutral-600 dark:text-neutral-300">
                   {plan.contribution_description
                     || 'Nível de contribuição esperado ainda não definido pela equipe.'}
                 </p>
-                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                <p className="relative mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                   {access.canSeeValue
                     ? expectedByPlan.has(plan.id)
                       ? `Valor esperado: ${fmtMoney(expectedByPlan.get(plan.id)!)}`
                       : 'Valor esperado ainda não definido.'
                     : 'Valor esperado restrito ao Financeiro.'}
                 </p>
-                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                <p className="relative mt-1 text-xs text-neutral-600 dark:text-neutral-400">
                   {summaryPlan.ativas} ativas, {summaryPlan.negociacao} em
                   negociação. Contrapartidas do plano:{' '}
                   {summaryPlan.contrapartidasPendentes} pendentes,{' '}
                   {summaryPlan.contrapartidasEntregues} entregues.
                 </p>
                 {counterparties.length === 0 ? (
-                  <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                  <p className="relative mt-2 text-xs text-neutral-600 dark:text-neutral-400">
                     Contrapartidas do plano ainda não definidas.
                   </p>
                 ) : (
-                  <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs">
+                  <ul className="relative mt-2 list-disc space-y-0.5 pl-4 text-xs">
                     {counterparties.map((item) => (
                       <li key={item.id} className="break-words">
                         {item.title}
@@ -688,7 +729,7 @@ export function GestaoPatrociniosModule() {
                     ))}
                   </ul>
                 )}
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="relative mt-3 flex flex-wrap gap-2">
                   <button type="button" className={btnGhost}
                     aria-pressed={active}
                     onClick={() => setPlanFilter(active ? '' : plan.id)}>
@@ -737,12 +778,12 @@ export function GestaoPatrociniosModule() {
           onClick={() => setGroupByPlan(!groupByPlan)}>
           {groupByPlan ? 'Agrupado por plano' : 'Agrupar por plano'}
         </button>
-        <select className={`${inputCls} w-auto`} value={kindFilter}
-          aria-label="Filtrar por tipo de apoio"
-          onChange={(e) => setKindFilter(e.target.value)}>
-          <option value="">Todos os tipos</option>
-          {SPONSORSHIP_KINDS.map((k) => (
-            <option key={k.value} value={k.value}>{k.label}</option>
+        <select className={`${inputCls} w-auto`} value={typeFilter}
+          aria-label="Filtrar por tipo de patrocínio"
+          onChange={(e) => setTypeFilter(e.target.value)}>
+          <option value="">Todos os tipos de patrocínio</option>
+          {SPONSOR_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>{t.label}</option>
           ))}
         </select>
       </FilterBar>
@@ -753,7 +794,7 @@ export function GestaoPatrociniosModule() {
             ? 'Nenhum patrocínio neste recorte'
             : 'Nenhum patrocinador cadastrado'}
           hint={data.sponsors.length
-            ? 'Limpe busca, status ou tipo para ver a lista completa.'
+            ? 'Limpe busca, status, plano ou tipo para ver a lista completa.'
             : 'Cadastre a primeira empresa e o que ela patrocina.'}
           action={access.canManage && !data.sponsors.length ? (
             <button type="button" className={btnPrimary}
@@ -778,23 +819,61 @@ export function GestaoPatrociniosModule() {
               && (sponsor.plan_id ?? null) !== previousPlanId;
             const checklist = data.sponsor_plan_counterparties
               .filter((item) => item.sponsor_id === sponsor.id);
+            const visual = sponsorshipPlanVisual(plan);
+            const PlanIcon = plan
+              ? PLAN_ICONS[plan.slug] ?? Award : Handshake;
+            const types = sponsorTypes(sponsor, contributions);
             return (
               <>
               {showPlanHeading && (
-                <h2 className="col-span-full mt-2 flex items-center gap-2 font-title text-xl leading-tight">
+                <h2 className="col-span-full mt-2 flex items-center gap-2.5 font-title text-xl leading-tight">
                   {plan ? (
                     <>
                       <span aria-hidden="true"
-                        className="inline-block h-3 w-3 rounded-full"
-                        style={{ backgroundColor: plan.color }} />
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-sm"
+                        style={{
+                          background: visual?.gradient ?? plan.color,
+                          color: visual?.badgeText ?? '#111827',
+                        }}>
+                        <PlanIcon size={19} strokeWidth={2.4} />
+                      </span>
                       Plano {plan.name}
+                      <span aria-hidden="true"
+                        className="h-1 min-w-8 flex-1 rounded-full opacity-70"
+                        style={{
+                          background: visual?.gradient ?? plan.color,
+                        }} />
                     </>
                   ) : 'Sem plano vinculado'}
                 </h2>
               )}
-              <article key={sponsor.id} className={`${cardCls} density-card`}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
+              <article key={sponsor.id}
+                className={`${cardCls} density-card relative overflow-hidden`}
+                style={plan ? {
+                  borderColor: visual?.ring,
+                  borderTop: `4px solid ${plan.color}`,
+                  backgroundImage: visual?.softGradient,
+                  boxShadow: visual
+                    ? `inset 0 0 0 1px ${visual.ring}` : undefined,
+                } : undefined}>
+                {plan && (
+                  <div aria-hidden="true"
+                    className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full opacity-20 blur-3xl"
+                    style={{
+                      background: visual?.gradient ?? plan.color,
+                    }} />
+                )}
+                <div className="relative flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span aria-hidden="true"
+                      className={`mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-sm ${plan ? '' : 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-300'}`}
+                      style={plan ? {
+                        background: visual?.gradient ?? plan.color,
+                        color: visual?.badgeText ?? '#111827',
+                      } : undefined}>
+                      <PlanIcon size={21} strokeWidth={2.3} />
+                    </span>
+                    <div className="min-w-0">
                     <h3 className="font-title text-lg leading-tight">
                       {sponsor.name}
                     </h3>
@@ -807,13 +886,17 @@ export function GestaoPatrociniosModule() {
                           ? `Renovação ${fmtDate(sponsor.renewal_at)}` : null,
                       ].filter(Boolean).join(' · ') || 'Período não informado'}
                     </p>
+                    </div>
                   </div>
                   <div className="flex flex-wrap justify-end gap-1.5">
                     {plan && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-500/15 px-2 py-0.5 text-[11px] font-bold text-neutral-700 dark:text-neutral-200">
-                        <span aria-hidden="true"
-                          className="inline-block h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: plan.color }} />
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide shadow-sm"
+                        style={{
+                          background: visual?.gradient ?? plan.color,
+                          color: visual?.badgeText ?? '#111827',
+                        }}>
+                        <PlanIcon size={13} strokeWidth={2.6} />
                         Plano {plan.name}
                       </span>
                     )}
@@ -822,19 +905,51 @@ export function GestaoPatrociniosModule() {
                     </Pill>
                   </div>
                 </div>
+                <div className="relative mt-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                    Tipos de patrocínio
+                  </p>
+                  {types.length === 0 ? (
+                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                      Ainda não informados no cadastro da empresa.
+                    </p>
+                  ) : (
+                    <ul className="mt-1.5 flex flex-wrap gap-1.5"
+                      aria-label={`Tipos de patrocínio de ${sponsor.name}`}>
+                      {types.map((type) => {
+                        const TypeIcon = SPONSOR_TYPE_ICONS[type];
+                        return (
+                          <li key={type}
+                            className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold"
+                            style={plan ? {
+                              borderColor: visual?.ring,
+                              backgroundColor: 'rgba(127,127,127,0.10)',
+                            } : {
+                              borderColor: 'rgba(127,127,127,0.35)',
+                            }}>
+                            <TypeIcon size={14} aria-hidden="true"
+                              style={plan
+                                ? { color: plan.color } : undefined} />
+                            {sponsorTypeLabel(type)}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
                 {contact?.contact_name && (
-                  <p className="mt-2 break-words text-sm">
+                  <p className="relative mt-2 break-words text-sm">
                     Contato: {contact.contact_name}
                     {contact.contact_email ? ` · ${contact.contact_email}` : ''}
                     {contact.contact_phone ? ` · ${contact.contact_phone}` : ''}
                   </p>
                 )}
                 {sponsor.notes && (
-                  <p className="mt-2 break-words text-sm text-neutral-600 dark:text-neutral-300">
+                  <p className="relative mt-2 break-words text-sm text-neutral-600 dark:text-neutral-300">
                     {sponsor.notes}
                   </p>
                 )}
-                <div className="mt-3 space-y-2">
+                <div className="relative mt-3 space-y-2">
                   {contributions.length === 0 ? (
                     <p className="text-sm text-neutral-600 dark:text-neutral-400">
                       Apoio ainda não registrado.
@@ -891,7 +1006,7 @@ export function GestaoPatrociniosModule() {
                   ))}
                 </div>
                 {checklist.length > 0 && (
-                  <div className="mt-3 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+                  <div className="relative mt-3 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
                     <p className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                       Contrapartidas do plano
                     </p>
@@ -933,7 +1048,7 @@ export function GestaoPatrociniosModule() {
                     </ul>
                   </div>
                 )}
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="relative mt-3 flex flex-wrap gap-2">
                   <button type="button" className={btnGhost}
                     onClick={() => setDetail(sponsor)}>
                     <History size={14} /> Histórico
@@ -1000,6 +1115,40 @@ export function GestaoPatrociniosModule() {
               ))}
             </select>
           </Field>
+          <div className="sm:col-span-2">
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Tipos de patrocínio fornecidos
+            </span>
+            <div className="flex flex-wrap gap-2" role="group"
+              aria-label="Tipos de patrocínio fornecidos pela empresa">
+              {SPONSOR_TYPES.map((type) => {
+                const active = sponsorForm.sponsorship_types
+                  .includes(type.value);
+                const TypeIcon = SPONSOR_TYPE_ICONS[type.value];
+                return (
+                  <button key={type.value} type="button"
+                    className={chipCls(active)} aria-pressed={active}
+                    onClick={() => setSponsorForm({
+                      ...sponsorForm,
+                      sponsorship_types: active
+                        ? sponsorForm.sponsorship_types.filter(
+                          (t) => t !== type.value)
+                        : normalizeSponsorTypes([
+                          ...sponsorForm.sponsorship_types, type.value]),
+                    })}>
+                    <TypeIcon size={15} aria-hidden="true" />
+                    {type.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Selecione quantos tipos a empresa fornecer. Dinheiro aqui
+              classifica o patrocínio e não cria lançamento: a verba
+              entra no Financeiro pela contribuição financeira registrada
+              abaixo, em Adicionar apoio.
+            </p>
+          </div>
           <Field label="Renovação prevista">
             <input type="date" className={inputCls}
               value={sponsorForm.renewal_at}
@@ -1140,7 +1289,7 @@ export function GestaoPatrociniosModule() {
         title={editingContribution
           ? `Apoio de ${editingContribution.sponsor.name}` : 'Apoio'} wide>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Tipo de apoio *">
+          <Field label="Tipo do apoio registrado *">
             <select className={inputCls} value={contributionForm.kind}
               onChange={(e) => setContributionForm({
                 ...contributionForm,

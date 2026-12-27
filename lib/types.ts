@@ -682,8 +682,12 @@ export interface Sponsor {
   status?: 'ativo' | 'negociacao' | 'nao_renovou' | 'encerrado' | 'recusado';
   starts_at?: string | null; ends_at?: string | null;
   renewal_at?: string | null;
-  /** Plano aderido (0051): Bronze, Prata, Ouro ou Diamante. */
+  /** Plano aderido (0051 e 0057): Bronze, Prata, Ouro, Platina ou
+   *  Diamante. */
   plan_id?: string | null;
+  /** Tipos de patrocínio que a empresa fornece (0057), seleção
+   *  múltipla. Ausente em ambiente anterior à 0057. */
+  sponsorship_types?: string[];
   owner_id?: string | null;
   notes?: string | null; created_at: string; updated_at?: string;
 }
@@ -734,13 +738,14 @@ export interface SponsorStatusHistory {
   created_at: string;
 }
 
-/** Plano de patrocínio (0051): catálogo fixo Bronze, Prata, Ouro e
- *  Diamante, editável por quem gerencia patrocínios. Nível esperado
+/** Plano de patrocínio (0051 e 0057): catálogo fixo Bronze, Prata,
+ *  Ouro, Platina e Diamante, editável por quem gerencia
+ *  patrocínios. Nível esperado
  *  em texto qualitativo; valor esperado em dinheiro mora em
  *  SponsorshipPlanAmount, restrito, nunca nesta linha pública. */
 export interface SponsorshipPlan {
   id: string;
-  slug: 'bronze' | 'prata' | 'ouro' | 'diamante';
+  slug: 'bronze' | 'prata' | 'ouro' | 'platina' | 'diamante';
   name: string; sort_order: number; color: string;
   contribution_description?: string | null;
   is_active?: boolean;

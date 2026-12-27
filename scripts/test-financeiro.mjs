@@ -44,6 +44,8 @@ export const contributionStatusLabel = (s) => s;
 export const sponsorStatus = (s) => s.status ?? 'negociacao';
 export const sponsorStatusLabel = (s) => s;
 export const sponsorshipKindLabel = (s) => s;
+export const sponsorTypeLabel = (s) => s;
+export const sponsorTypes = (sponsor) => sponsor.sponsorship_types ?? [];
 export const planOfSponsor = () => null;
 export const sponsorshipPlanSummaries = () => [];
 export const sponsorshipSummary = () => ({
@@ -307,7 +309,7 @@ check('migration 0053 aditiva, baseline anexada, schema segue 0053', () => {
     '-- 0053_arrecadacao_financeiro.sql (anexada a baseline)'));
   assert.ok(baseline.includes(sql.trim()));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0055'/);
+    /SCHEMA_MIGRATION = '0056'/);
 });
 
 check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', () => {
@@ -322,7 +324,7 @@ check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', ()
     sql.slice(sql.indexOf('finance_dashboard('))));
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0047_financeiro_restrito_dashboard.sql'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0055'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0056'/);
 });
 
 console.log(`${passed} verificações de financeiro aprovadas.`);

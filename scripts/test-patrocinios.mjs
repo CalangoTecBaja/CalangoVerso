@@ -128,7 +128,7 @@ check('migration 0046: modelo, migração sem duplicar, RPC e trava', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0046_patrocinios_gestao.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0055'"));
+    .includes("export const SCHEMA_MIGRATION = '0056'"));
 });
 
 check('navegação: Gestão aberta à equipe, verba no Financeiro restrita', () => {
@@ -150,10 +150,11 @@ check('CalangoGPT sem contato e valor só com finance.view', () => {
   assert.ok(!server.includes("patrocinios: ['sponsors', 'sponsor_contacts'"));
 });
 
-check('planos: catálogo Bronze a Diamante sem valor inventado', () => {
+check('planos: catálogo Bronze a Diamante com Platina, sem valor inventado', () => {
   const plans = p.sponsorshipPlans([]);
   assert.deepEqual(plans.map((x) => x.slug),
-    ['bronze', 'prata', 'ouro', 'diamante']);
+    ['bronze', 'prata', 'ouro', 'platina', 'diamante']);
+  assert.deepEqual(plans.map((x) => x.sort_order), [1, 2, 3, 4, 5]);
   assert.ok(plans.every((x) => x.contribution_description === null));
   assert.ok(plans.every((x) => /^#[0-9A-F]{6}$/i.test(x.color)));
   const custom = p.sponsorshipPlans([
@@ -228,12 +229,88 @@ check('migration 0051: planos, vínculo, histórico, checklist e valor restrito'
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0051_planos_patrocinio.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0055'"));
+    .includes("export const SCHEMA_MIGRATION = '0056'"));
   const ui = read('components/modules/patrocinios.tsx');
   for (const token of [
     'Planos de patrocínio', 'Plano aderido', 'Agrupar por plano',
     'Contrapartidas do plano', 'Editar plano',
     'Valor esperado restrito ao Financeiro',
+  ]) assert.ok(ui.includes(token), token);
+});
+
+check('tipos da empresa: seleção múltipla, migração e filtro', () => {
+  assert.deepEqual(p.SPONSOR_TYPES.map((t) => t.label), [
+    'Dinheiro', 'Peças', 'Ferramentas', 'Licença de software',
+    'Serviços', 'Descontos em produtos', 'Descontos em serviços',
+    'Treinamentos',
+  ]);
+  assert.deepEqual(p.normalizeSponsorTypes(
+    ['treinamentos', 'dinheiro', 'dinheiro', 'invalido', null]),
+    ['dinheiro', 'treinamentos']);
+  const legacy = sponsor('legada', 'ativo');
+  const contributions = [
+    contribution('c1', 'legada', 'financeiro', 'entregue'),
+    contribution('c2', 'legada', 'equipamentos', 'confirmado'),
+    contribution('c3', 'legada', 'mentoria', 'cancelado'),
+    contribution('c4', 'legada', 'outro', 'entregue'),
+  ];
+  assert.deepEqual(p.sponsorTypes(legacy, contributions),
+    ['dinheiro', 'ferramentas']);
+  const cleared = { ...legacy, sponsorship_types: [] };
+  assert.deepEqual(p.sponsorTypes(cleared, contributions), []);
+  const multi = {
+    ...sponsor('multi', 'ativo'),
+    sponsorship_types: ['pecas', 'desconto_servicos', 'dinheiro'],
+  };
+  assert.deepEqual(p.sponsorTypes(multi, []),
+    ['dinheiro', 'pecas', 'desconto_servicos']);
+  assert.deepEqual(p.filterSponsors({
+    sponsors: [legacy, multi], contributions, type: 'ferramentas',
+  }).map((x) => x.id), ['legada']);
+  assert.deepEqual(p.filterSponsors({
+    sponsors: [legacy, multi], contributions, type: 'dinheiro',
+  }).map((x) => x.id), ['legada', 'multi']);
+  assert.deepEqual(p.filterSponsors({
+    sponsors: [legacy, multi], contributions, query: 'descontos em serviços',
+  }).map((x) => x.id), ['multi']);
+});
+
+check('identidade visual própria de cada plano, Platina incluída', () => {
+  const plans = p.sponsorshipPlans([]);
+  const gradients = plans.map(
+    (plan) => p.sponsorshipPlanVisual(plan).gradient);
+  assert.equal(new Set(gradients).size, 5);
+  assert.ok(p.sponsorshipPlanVisual(
+    plans.find((x) => x.slug === 'platina')).gradient.includes('#B8C9D9'));
+  assert.equal(p.sponsorshipPlanVisual(null), null);
+});
+
+check('migration 0057: Platina, tipos migrados e fonte única intacta', () => {
+  const sql = read('supabase/migrations/0057_platina_tipos_patrocinio.sql');
+  for (const token of [
+    "'platina', 'Platina', 4", "when 'diamante' then 5",
+    'sponsorship_types text[]', 'sponsors_sponsorship_types_check',
+    "'desconto_produtos'", "'desconto_servicos'", "'treinamentos'",
+    "when 'financeiro' then 'dinheiro'",
+    "when 'materiais' then 'pecas'",
+    "when 'licencas' then 'licenca_software'",
+    "when 'mentoria' then 'treinamentos'",
+    "when 'equipamentos' then 'ferramentas'",
+    'normalize_sponsor_sponsorship_types',
+    'sync_sponsor_type_from_contribution',
+    'SCHEMA_MIGRATION continua 0056',
+  ]) assert.ok(sql.includes(token), token);
+  assert.ok(!sql.includes('insert into public.financial_transactions'));
+  assert.ok(read('supabase/baseline/0000_baseline.sql')
+    .includes('0057_platina_tipos_patrocinio.sql'));
+  assert.ok(read('lib/platform-status.ts')
+    .includes("export const SCHEMA_MIGRATION = '0056'"));
+  const ui = read('components/modules/patrocinios.tsx');
+  for (const token of [
+    'Tipos de patrocínio fornecidos', 'aria-pressed={active}',
+    'Filtrar por tipo de patrocínio', 'Tipos de patrocínio',
+    'sponsorshipPlanVisual', 'SPONSOR_TYPE_ICONS',
+    'não cria lançamento',
   ]) assert.ok(ui.includes(token), token);
 });
 

@@ -116,7 +116,8 @@
     "test:naab": "node scripts/test-naab.mjs",
     "test:pg-naab": "node scripts/naab-pg.mjs",
     "test:trajetoria": "node scripts/test-trajetoria.mjs",
-    "test:pg-trajetoria": "node scripts/trajetoria-pg.mjs"
+    "test:pg-trajetoria": "node scripts/trajetoria-pg.mjs",
+    "test:pg-platina-tipos-patrocinio": "node scripts/platina-tipos-patrocinio-pg.mjs"
   },
   "version": "0.1.0"
 }
