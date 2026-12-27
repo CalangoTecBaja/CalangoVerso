@@ -13,7 +13,7 @@ const MODULOS = [
   'hierarquia', 'schedule', 'trajetoria', 'ric', 'xlsx',
   'ric-exportacao',
   'graph-base', 'graph-montagem', 'graph-espera', 'graph-analise',
-  'graph-layout', 'graph-entrada',
+  'graph-layout', 'graph-entrada', 'graph-portas',
   'cali-base', 'cali-ferramentas', 'cali-escrita', 'cali-apresentacao',
   'members-validacao', 'members-diretorio', 'members-exportacao',
   'members-governanca',
@@ -73,7 +73,7 @@ const PARTES = {
   'lib/graph.ts': [
     'lib/graph.ts', 'lib/graph-base.ts', 'lib/graph-montagem.ts',
     'lib/graph-espera.ts', 'lib/graph-analise.ts',
-    'lib/graph-layout.ts', 'lib/graph-entrada.ts',
+    'lib/graph-layout.ts', 'lib/graph-entrada.ts', 'lib/graph-portas.ts',
   ],
   'lib/cali.ts': [
     'lib/cali.ts', 'lib/cali-base.ts', 'lib/cali-ferramentas.ts',

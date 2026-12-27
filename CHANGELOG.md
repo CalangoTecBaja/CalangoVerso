@@ -4,6 +4,32 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Mapa: portas por estado, escopo e histórico)
+
+- P1, porta cercada pelo estado: "Ver no mapa" só aparece onde
+  ainda pode existir gargalo. Protótipo aposentado, projeto
+  arquivado ou concluído, tarefa concluída, compra rejeitada,
+  cancelada ou recebida, documento aprovado ou obsoleto, validação
+  aprovada e estoque acima do mínimo perdem a porta. Estoque no
+  mínimo ou zerado, documento em rascunho ou revisão e validação
+  pendente, reprovada ou parcial mantêm. Card de subsistema perde a
+  porta: indicador de bloqueadas e seção embutida já entregam.
+  Competição futura ou em andamento só ganha porta com espera
+  cadastrada apontando para ela. Legado de aposentado abre direto
+  na capa; com espera aberta residual, a seção Travando aparece
+  declarada como resíduo.
+- P2, porta entrega o escopo: cadeia completa da seção embutida abre
+  o recorte do escopo inteiro, foco de protótipo, subsistema e
+  projeto responde pelas tarefas dentro dele, projeto inclui as
+  tarefas bloqueadas e não só a compra requerida, e o indicador
+  "Em atraso / bloqueadas" do subsistema abre os dois recortes
+  juntos, declarados.
+- P3, histórico fora do desenho: registro encerrado sai do padrão e
+  do Ver tudo, e volta só com o filtro Histórico ligado e declarado,
+  ou quando é ponta de relação manual de espera ainda cadastrada.
+  Relação manual continua podendo apontar para registro encerrado.
+  Sem migration: esquema segue 0059.
+
 ## 2026-12-27 (Retorno à aba sem refresh)
 
 - Voltar para a aba não recarrega mais o site: a renovação do

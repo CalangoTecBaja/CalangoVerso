@@ -218,7 +218,9 @@ check('indicador clicável: número == nós do filtro aplicado', () => {
     const cpm = graph.criticalPath(visible.tasks, visible.taskDeps);
     for (const indicator of graph.graphIndicators(g, cpm.criticalIds)) {
       if (indicator.key === 'relacoes') {
-        assert.equal(indicator.value, g.edges.length);
+        assert.equal(indicator.value,
+          graph.withoutHistoricalNodes(g).edges.length,
+          'Relações conta o desenho padrão, sem histórico');
         continue;
       }
       const filtered = graph.applyGraphFilters(

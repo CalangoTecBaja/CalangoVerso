@@ -6,6 +6,7 @@ import { type GraphEntityType } from './types';
 import { ENTITY_COLORS, ENTITY_LABELS, Graph, GraphEdge, GraphNode, plural } from './graph-base';
 import { degreeMap, indexGraph } from './graph-montagem';
 import { EMPTY_GRAPH_FILTERS, GRAPH_VIEW_LABELS, GraphFilters, GraphViewMode, applyGraphFilters, focusSubgraph, isLowStock, isPendingPurchase } from './graph-analise';
+import { withoutHistoricalNodes } from './graph-portas';
 
 // ---------------------------------------------------------------------------
 // Layouts próprios (sem biblioteca de grafo — decisão no README)
@@ -254,8 +255,14 @@ export interface GraphIndicator {
  * próprios (antes filtravam só o tipo e mostravam todas).
  */
 export function graphIndicators(
-  graph: Graph, criticalIds: Set<string> = new Set(),
+  fullGraph: Graph, criticalIds: Set<string> = new Set(),
+  opts: { includeHistory?: boolean } = {},
 ): GraphIndicator[] {
+  // Mesmo recorte do desenho padrão: histórico fora, salvo filtro
+  // ligado. Número do indicador e clique entregam a mesma conta.
+  const graph = withoutHistoricalNodes(fullGraph, {
+    includeHistory: opts.includeHistory,
+  });
   const degree = degreeMap(graph);
   const openTasks = graph.nodes.filter(
     (n) => (n.type === 'tarefa' || n.type === 'marco') && n.status !== 'Concluído');

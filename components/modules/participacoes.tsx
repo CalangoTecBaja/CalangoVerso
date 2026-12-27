@@ -25,7 +25,10 @@ import { useHub } from '@/lib/store';
 import type { Competition, CompetitionAward, CompetitionEntry, CompetitionResult, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SeasonSelect } from './shared';
-import { TravandoTravadoPor } from './mapa-resumo';
+import { hasWaitingResidual } from '@/lib/graph';
+import {
+  TravandoTravadoPor, useEmbeddedWaitingSummary,
+} from './mapa-resumo';
 import { CompetitionBoxChecklist, GuidedChartResults, PrototypeGallery, PrototypeSpecs } from './legado';
 import { competitionHref, prototypeHref } from '@/lib/historia';
 import { CompetitionParticipantsPanel, EventEvolutionPanel, LiveResultMode, SponsorshipExport } from './historia';
@@ -636,7 +639,17 @@ export function PrototypePanelModal({
       setChangingCover(false);
     }
   }, [open]);
+  const waitingSummary = useEmbeddedWaitingSummary(
+    'prototipo', prototype?.id ?? '');
   if (!prototype) return null;
+
+  // Legado é página de história: aposentado sem espera aberta
+  // residual abre direto na capa, sem seção vazia no topo. Com
+  // resíduo, a seção aparece declarada, porque tarefa aberta de
+  // carro aposentado é justamente o que precisa ser encerrado.
+  const retired = ['Aposentado', 'Arquivado', 'Concluído']
+    .includes(prototype.status);
+  const showWaiting = !retired || hasWaitingResidual(waitingSummary);
 
   const season = data.seasons.find((s) => s.id === prototype.season_id);
   const entries = entriesForPrototype(data, prototype.id);
@@ -713,7 +726,7 @@ export function PrototypePanelModal({
         <nav aria-label="Seções do legado do protótipo"
           className="flex flex-wrap gap-2">
           {[
-            ['carro-travando', 'Travando'],
+            ...(showWaiting ? [['carro-travando', 'Travando']] : []),
             ['carro-capa', 'Capa'],
             ['carro-especificacoes', 'Especificações'],
             ['carro-galeria', 'Galeria'],
@@ -731,10 +744,16 @@ export function PrototypePanelModal({
           <SponsorshipExport prototype={prototype} />
         </nav>
 
-        <div id="carro-travando" className="scroll-mt-4">
-          <TravandoTravadoPor
-            kind="prototipo" id={prototype.id} label={prototype.name} />
-        </div>
+        {showWaiting && (
+          <div id="carro-travando" className="scroll-mt-4">
+            <TravandoTravadoPor
+              kind="prototipo" id={prototype.id} label={prototype.name}
+              summary={waitingSummary}
+              note={retired
+                ? 'Resíduo aberto de carro aposentado: ainda existe espera ou bloqueio neste escopo. Encerre ou transfira para o carro atual.'
+                : undefined} />
+          </div>
+        )}
 
         <section id="carro-capa" aria-label="Foto de capa" className="scroll-mt-4 space-y-2">
           {coverPath ? (

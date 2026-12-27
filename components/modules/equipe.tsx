@@ -613,13 +613,11 @@ export function CompeticoesModule() {
             Participação e resultado
           </button>
         )}
-        detailActions={(r) => {
-          const competition = data.competitions.find((c) => c.id === r.id);
-          return competition
-            && competitionTiming(competition) === 'futura'
-            ? <ViewInMapLink type="competicao" id={r.id} />
-            : null;
-        }}
+        detailActions={(r) => (
+          // A cerca mora no botão: futura ou em andamento, só com
+          // espera cadastrada apontando para a competição.
+          <ViewInMapLink type="competicao" id={r.id} />
+        )}
         fields={[
           { key: 'name', label: 'Nome', required: true },
           { key: 'location', label: 'Local' },

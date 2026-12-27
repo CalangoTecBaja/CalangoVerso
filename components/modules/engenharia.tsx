@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { dependencyState, isTaskOverdue, subsystemColor } from '@/lib/schedule';
-import { blockedSubsystemHref } from '@/lib/graph';
+import {
+  blockedSubsystemHref, subsystemAttentionHref,
+} from '@/lib/graph';
 import { subsystemEditPatch, toolStatusPatch } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
@@ -505,7 +507,6 @@ export function SubsistemasModule() {
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Link href={`/subsistemas/${s.id}`} className={`${btnPrimary} flex-1 justify-center`}>Abrir</Link>
-                  <ViewInMapLink type="subsistema" id={s.id} />
                   {canManage && (
                     <button type="button" className={btnGhost} onClick={() => openEdit(s.id)}>Editar</button>
                   )}
@@ -604,9 +605,9 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
           },
           {
             label: 'Em atraso / bloqueadas', value: `${overdue} / ${blocked}`,
-            hint: `bloqueadas de ${s.name}, em lista no Mapa`,
+            hint: `atrasadas e bloqueadas de ${s.name}, em lista no Mapa`,
             tone: overdue > 0 ? 'red' : blocked > 0 ? 'yellow' : 'green',
-            href: blockedSubsystemHref(s.id),
+            href: subsystemAttentionHref(s.id),
           },
           {
             label: 'Itens de estoque', value: items.length,

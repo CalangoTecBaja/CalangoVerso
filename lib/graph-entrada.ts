@@ -5,7 +5,7 @@
 import { fmtDate } from './format';
 import { normalizeText } from './projects';
 import { type GraphEntityType, type RelationType } from './types';
-import { ENTITY_COLORS, ENTITY_LABELS, Graph, GraphEdge, GraphNode, HasPermission, RELATION_LABELS, fmtDay, nodeId, plural } from './graph-base';
+import { ENTITY_COLORS, ENTITY_LABELS, Graph, GraphEdge, GraphNode, HasPermission, MapScopeKind, RELATION_LABELS, fmtDay, nodeId, parseNodeId, plural } from './graph-base';
 import { degreeMap, dependencies, indexGraph } from './graph-montagem';
 import { criticalPathSentence, sortAnswerNodes } from './graph-espera';
 import { Bottleneck, CpmResult, EMPTY_GRAPH_FILTERS, FocusDirection, GRAPH_VIEW_LABELS, GraphFilters, GraphViewMode, SimulationScenario, applyGraphFilters, bottleneckRadar, impactAnalysis } from './graph-analise';
@@ -661,10 +661,14 @@ export interface MapUrlState {
   showAll: boolean;
   /** Estrutura óbvia visível no desenho (padrão: só espera e bloqueio). */
   showStructure?: boolean;
+  /** Recorte de escopo da cadeia completa (seção embutida). */
+  scope?: { kind: MapScopeKind; id: string } | null;
 }
 
 const FLAG_PARAMS: [keyof GraphFilters, string][] = [
   ['onlyOverdue', 'atrasadas'], ['onlyBlocked', 'bloqueadas'],
+  ['onlyOverdueOrBlocked', 'atrasadas-ou-bloqueadas'],
+  ['includeHistory', 'historico'],
   ['onlyCritical', 'criticas'], ['onlyUnassigned', 'sem-responsavel'],
   ['onlyIsolated', 'sem-conexoes'],
   ['onlyPendingPurchases', 'compras-pendentes'],
@@ -703,6 +707,7 @@ export function encodeMapUrlState(state: MapUrlState): URLSearchParams {
   if (!state.membersGrouped) params.set('membros', 'expandidos');
   if (state.showAll) params.set('tudo', '1');
   if (state.showStructure) params.set('estrutura', '1');
+  if (state.scope) params.set('escopo', nodeId(state.scope.kind, state.scope.id));
   return params;
 }
 
@@ -766,13 +771,19 @@ export function decodeMapUrlState(params: URLSearchParams): Partial<MapUrlState>
   if (params.get('membros') === 'expandidos') out.membersGrouped = false;
   if (params.get('tudo') === '1') out.showAll = true;
   if (params.get('estrutura') === '1') out.showStructure = true;
+  const escopo = parseNodeId(params.get('escopo') ?? '');
+  if (escopo && (escopo.type === 'prototipo'
+    || escopo.type === 'subsistema' || escopo.type === 'projeto')) {
+    out.scope = { kind: escopo.type, id: escopo.entityId };
+  }
   return out;
 }
 
 /** O link traz estado do mapa (além da aba)? Decide entrada leve × link. */
 export function hasMapUrlState(params: URLSearchParams): boolean {
-  return ['visao', 'foco', 'sel', 'q', 'proto', 'sub', 'proj', 'tipos', 'rel',
-    'status', 'prio', 'resp', 'flags', 'vence', 'tudo', 'estrutura']
+  return ['visao', 'foco', 'escopo', 'sel', 'q', 'proto', 'sub', 'proj',
+    'tipos', 'rel', 'status', 'prio', 'resp', 'flags', 'vence', 'tudo',
+    'estrutura']
     .some((name) => params.has(name));
 }
 

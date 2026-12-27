@@ -200,7 +200,7 @@ check('MP2 resumo embutido do subsistema, do mesmo motor, sem desenho', () => {
     && e.blocker.entityId === 'teste'));
   assert.deepEqual(
     summary.blocked.map((n) => n.entityId).sort(), ['marco', 'solta']);
-  assert.equal(summary.href, graph.mapHref('subsistema', 'sub-pt'));
+  assert.equal(summary.href, graph.scopeMapHref('subsistema', 'sub-pt'));
   const freios = graph.embeddedWaitingSummary(
     g, { kind: 'subsistema', id: 'sub-fr' });
   assert.ok(freios.travadoPor.some((e) => e.waiting.entityId === 'teste'));
@@ -213,7 +213,7 @@ check('MP2 resumo embutido do protótipo no legado', () => {
     g, { kind: 'prototipo', id: 'p1' });
   assert.ok(summary.travando.length >= 2);
   assert.ok(summary.travadoPor.length >= 2);
-  assert.equal(summary.href, graph.mapHref('prototipo', 'p1'));
+  assert.equal(summary.href, graph.scopeMapHref('prototipo', 'p1'));
   const vazio = graph.embeddedWaitingSummary(
     graph.getGraph(emptyData(), { has: admin, now }),
     { kind: 'prototipo', id: 'p1' });
@@ -276,15 +276,21 @@ check('MP2 portas enxutas: detalhe sim, linha não', () => {
   const engenharia = read('components/modules/engenharia.tsx');
   assert.match(engenharia, /detailActions=\{\(r\) => <ViewInMapLink type="documento"/);
   assert.match(engenharia, /detailActions=\{\(r\) => <ViewInMapLink type="validacao"/);
-  assert.match(engenharia, /blockedSubsystemHref\(s\.id\)/);
+  assert.match(engenharia, /blockedSubsystemHref\(\)/);
+  assert.match(engenharia, /subsystemAttentionHref\(s\.id\)/,
+    'indicador do detalhe entrega atrasadas e bloqueadas');
   assert.match(engenharia, /<ViewInMapLink type="prototipo"/);
-  assert.match(engenharia, /<ViewInMapLink type="subsistema"/);
+  assert.ok(!engenharia.includes('ViewInMapLink type="subsistema"'),
+    'card de subsistema sem porta: indicador e seção embutida entregam');
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /mapDoorAllowedFor\(data, type, id\)/,
+    'cerca por estado mora no botão, nenhum chamador esquece');
   const projetos = read('components/modules/projetos.tsx');
   assert.equal(projetos.match(/ViewInMapLink type="projeto"/g).length, 1,
     'projeto só no detalhe');
   assert.match(projetos, /ViewInMapLink type=\{task\.is_milestone/);
   const equipe = read('components/modules/equipe.tsx');
-  assert.match(equipe, /competitionTiming\(competition\) === 'futura'/);
+  assert.match(equipe, /<ViewInMapLink type="competicao"/);
   const recursos = read('components/modules/recursos.tsx');
   assert.match(recursos, /ViewInMapLink type="compra"/);
   assert.match(recursos, /ViewInMapLink type="item_estoque"/);
@@ -299,6 +305,10 @@ check('MP2 bloco embutido na página do subsistema e no legado', () => {
   assert.match(bloco, /embeddedWaitingSummary/);
   assert.match(bloco, /Ver a cadeia completa no Mapa/);
   assert.match(bloco, /Travando \/ travado por/);
+  const participacoes = read('components/modules/participacoes.tsx');
+  assert.match(participacoes, /hasWaitingResidual\(waitingSummary\)/,
+    'legado de aposentado só mostra Travando com resíduo');
+  assert.match(participacoes, /Resíduo aberto de carro aposentado/);
 });
 
 check('MP1 preferência geral absorve o toggle do Mapa', () => {
@@ -312,4 +322,216 @@ check('MP1 preferência geral absorve o toggle do Mapa', () => {
   assert.ok(!cali.includes("title: 'Gargalos'"));
 });
 
-console.log(`\n${passed} verificações MP1+MP2 do Mapa passaram.`);
+
+check('P1 porta cercada pelo estado, em todos os tipos', () => {
+  const porta = (over) => graph.mapDoorAllowedFor(
+    emptyData(over.data), over.type, over.id, new Date(now));
+  assert.equal(porta({ type: 'prototipo', id: 'p1', data: {
+    prototypes: [{ id: 'p1', name: 'CL-01', status: 'Aposentado', created_at: iso(-90) }],
+  } }), false, 'aposentado sem porta');
+  assert.equal(porta({ type: 'prototipo', id: 'p1', data: {
+    prototypes: [{ id: 'p1', name: 'CL-04', status: 'Em construção', created_at: iso(-9) }],
+  } }), true);
+  assert.equal(porta({ type: 'tarefa', id: 't1', data: {
+    tasks: [task({ id: 't1', status: 'concluido' })],
+  } }), false, 'concluída sem porta');
+  assert.equal(porta({ type: 'tarefa', id: 't1', data: {
+    tasks: [task({ id: 't1', status: 'bloqueado' })],
+  } }), true, 'bloqueada com porta');
+  assert.equal(porta({ type: 'projeto', id: 'pr1', data: {
+    projects: [{ id: 'pr1', name: 'P', status: 'Arquivado', created_at: iso(-9) }],
+  } }), false);
+  assert.equal(porta({ type: 'projeto', id: 'pr1', data: {
+    projects: [{ id: 'pr1', name: 'P', status: 'Em andamento', created_at: iso(-9) }],
+    tasks: [task({ id: 't1', project_id: 'pr1', status: 'concluido' })],
+  } }), false, 'projeto concluído pelas tarefas sem porta');
+  for (const status of ['rejeitada', 'cancelada', 'recebida']) {
+    assert.equal(porta({ type: 'compra', id: 'c1', data: {
+      purchase_requests: [{ id: 'c1', title: 'C', status, created_at: iso(-2) }],
+    } }), false, status);
+  }
+  assert.equal(porta({ type: 'compra', id: 'c1', data: {
+    purchase_requests: [{ id: 'c1', title: 'C', status: 'comprada', created_at: iso(-2) }],
+  } }), true);
+  assert.equal(porta({ type: 'documento', id: 'd1', data: {
+    documents: [{ id: 'd1', title: 'D', status: 'Obsoleto', created_at: iso(-2) }],
+  } }), false);
+  assert.equal(porta({ type: 'documento', id: 'd1', data: {
+    documents: [{ id: 'd1', title: 'D', status: 'Aprovado', created_at: iso(-2) }],
+  } }), false, 'aprovado sem porta, vigente no desenho');
+  assert.equal(porta({ type: 'documento', id: 'd1', data: {
+    documents: [{ id: 'd1', title: 'D', status: 'Em revisão', created_at: iso(-2) }],
+  } }), true);
+  assert.equal(porta({ type: 'validacao', id: 'v1', data: {
+    validation_records: [{ id: 'v1', title: 'V', result: 'aprovado', created_at: iso(-2) }],
+  } }), false);
+  assert.equal(porta({ type: 'validacao', id: 'v1', data: {
+    validation_records: [{ id: 'v1', title: 'V', result: 'reprovado', created_at: iso(-2) }],
+  } }), true);
+  assert.equal(porta({ type: 'item_estoque', id: 'i1', data: {
+    inventory_items: [{ id: 'i1', name: 'I', quantity: 10, min_quantity: 2, is_active: true, created_at: iso(-2) }],
+  } }), false, 'estoque cheio sem porta');
+  assert.equal(porta({ type: 'item_estoque', id: 'i1', data: {
+    inventory_items: [{ id: 'i1', name: 'I', quantity: 2, min_quantity: 2, is_active: true, created_at: iso(-2) }],
+  } }), true, 'no mínimo com porta');
+  assert.equal(graph.mapDoorAllowed({ type: 'subsistema' }), false);
+});
+
+check('P1 competição: futura ou em andamento, só com espera', () => {
+  const comp = (over, rels = []) => graph.mapDoorAllowedFor(emptyData({
+    competitions: [{
+      id: 'comp1', name: 'Etapa', status: 'Inscrita',
+      starts_at: iso(10), ends_at: iso(12), created_at: iso(-2), ...over,
+    }],
+    entity_relationships: rels,
+  }), 'competicao', 'comp1', new Date(now));
+  assert.equal(comp({}), false, 'futura sem espera sem porta');
+  const espera = [{
+    id: 'r1', source_type: 'marco', source_id: 'm1',
+    target_type: 'competicao', target_id: 'comp1',
+    relation_type: 'DEPENDE_DE', created_at: iso(-1),
+  }];
+  assert.equal(comp({}, espera), true, 'futura com espera com porta');
+  assert.equal(comp(
+    { starts_at: iso(-1), ends_at: iso(1), status: 'Competindo' }, espera),
+  true, 'em andamento com espera com porta');
+  assert.equal(comp(
+    { starts_at: iso(-10), ends_at: iso(-8), status: 'Encerrada' }, espera),
+  false, 'passada sem porta mesmo com espera');
+  assert.equal(comp({}, [{ ...espera[0], deleted_at: iso(0) }]), false,
+    'relação excluída não abre porta');
+});
+
+check('P2 foco de recipiente responde pelo escopo', () => {
+  const proto = g.nodes.find((n) => n.id === 'prototipo:p1');
+  const resposta = graph.focusWaitingAnswer(g, proto);
+  assert.ok(resposta.lines.join(' ').includes('Montar Powertrain'),
+    'espera das tarefas do carro, não resposta vazia do recipiente');
+  assert.ok(resposta.answerNodes.some((n) => n.entityId === 'teste'));
+  const projeto = g.nodes.find((n) => n.id === 'projeto:proj1');
+  const doProjeto = graph.focusWaitingAnswer(g, projeto);
+  assert.ok(doProjeto.lines.join(' ').includes('Correia da CVT'),
+    'compra requerida entra');
+  assert.ok(doProjeto.answerNodes.some((n) => n.entityId === 'solta'),
+    'tarefa bloqueada do projeto entra, não só a compra');
+  const escopo = graph.scopeWaitingAnswer(
+    g, { kind: 'subsistema', id: 'sub-pt' }, '"Powertrain"');
+  assert.match(escopo.heading, /Cadeia de espera/);
+  assert.ok(escopo.answerNodes.some((n) => n.entityId === 'teste'),
+    'quem espera fora do escopo entra na cadeia');
+  const href = graph.scopeMapHref('subsistema', 'sub-pt');
+  const state = graph.decodeMapUrlState(
+    new URLSearchParams(href.split('?')[1]));
+  assert.deepEqual(state.scope, { kind: 'subsistema', id: 'sub-pt' });
+  assert.equal(graph.hasMapUrlState(
+    new URLSearchParams(href.split('?')[1])), true);
+});
+
+check('P2 indicador entrega atrasadas e bloqueadas juntas', () => {
+  const href = graph.subsystemAttentionHref('sub-pt');
+  const state = graph.decodeMapUrlState(
+    new URLSearchParams(href.split('?')[1]));
+  assert.equal(state.filters.onlyOverdueOrBlocked, true);
+  assert.equal(state.filters.subsystemId, 'sub-pt');
+  const comAtraso = graph.getGraph(emptyData({
+    subsystems: [{ id: 'sub-pt', name: 'Powertrain', is_active: true, sort_order: 1 }],
+    tasks: [
+      task({ id: 'atrasada', subsystem_id: 'sub-pt', due_at: iso(-2) }),
+      task({ id: 'travada', subsystem_id: 'sub-pt', status: 'bloqueado' }),
+      task({ id: 'ambas', subsystem_id: 'sub-pt', status: 'bloqueado', due_at: iso(-1) }),
+      task({ id: 'ok', subsystem_id: 'sub-pt', due_at: iso(5) }),
+    ],
+  }), { has: admin, now });
+  const lista = graph.applyGraphFilters(comAtraso, state.filters, { now })
+    .nodes.map((n) => n.entityId).sort();
+  assert.deepEqual(lista, ['ambas', 'atrasada', 'travada'],
+    'união dos dois recortes, sem duplicar quem está nos dois');
+});
+
+check('P3 histórico fora do desenho, opt-in declarado', () => {
+  const historico = graph.getGraph(emptyData({
+    prototypes: [
+      { id: 'velho', name: 'CL-01', status: 'Aposentado', created_at: iso(-90) },
+      { id: 'novo', name: 'CL-04', status: 'Em construção', created_at: iso(-9) },
+    ],
+    competitions: [{
+      id: 'passada', name: 'Etapa antiga', status: 'Encerrada',
+      starts_at: iso(-30), ends_at: iso(-28), created_at: iso(-40),
+    }],
+    projects: [{ id: 'arquivado', name: 'P', status: 'Arquivado', created_at: iso(-9) }],
+    tasks: [
+      task({ id: 'feita', status: 'concluido' }),
+      task({ id: 'aberta', depends_on_ids: ['feita'] }),
+    ],
+    purchase_requests: [
+      { id: 'recebida', title: 'C', status: 'recebida', created_at: iso(-2) },
+    ],
+    documents: [
+      { id: 'obsoleto', title: 'D', status: 'Obsoleto', created_at: iso(-2) },
+      { id: 'vigente', title: 'D2', status: 'Aprovado', created_at: iso(-2) },
+    ],
+    subsystems: [
+      { id: 'inativo', name: 'Antigo', is_active: false, sort_order: 9 },
+    ],
+    validation_records: [
+      { id: 'aprovada', title: 'V', result: 'aprovado', created_at: iso(-2) },
+    ],
+  }), { has: admin, now });
+  const padrao = graph.applyGraphFilters(
+    historico, graph.EMPTY_GRAPH_FILTERS, { now })
+    .nodes.map((n) => n.entityId);
+  for (const fora of ['velho', 'passada', 'arquivado', 'feita',
+    'recebida', 'obsoleto', 'inativo', 'aprovada']) {
+    assert.ok(!padrao.includes(fora), `${fora} fora do padrão`);
+  }
+  assert.ok(padrao.includes('novo') && padrao.includes('aberta')
+    && padrao.includes('vigente'),
+  'vigente continua: carro atual, tarefa aberta, documento aprovado');
+  const comHistorico = graph.applyGraphFilters(historico, {
+    ...graph.EMPTY_GRAPH_FILTERS, includeHistory: true,
+  }, { now }).nodes.map((n) => n.entityId);
+  assert.ok(comHistorico.includes('velho')
+    && comHistorico.includes('passada'),
+  'filtro Histórico traz de volta');
+  const params = graph.encodeMapUrlState({
+    viewMode: 'global',
+    filters: { ...graph.EMPTY_GRAPH_FILTERS, includeHistory: true },
+    focusId: null, focusDepth: 2, focusDirection: 'ambos',
+    selectedId: null, zoom: 1, expandedClusters: [],
+    membersGrouped: true, showAll: true,
+  });
+  assert.equal(params.get('flags'), 'historico');
+  assert.equal(graph.decodeMapUrlState(params).filters.includeHistory, true);
+});
+
+check('P3 relação manual ativa mantém ponta encerrada', () => {
+  const comManual = graph.getGraph(emptyData({
+    prototypes: [{ id: 'velho', name: 'CL-01', status: 'Aposentado', created_at: iso(-90) }],
+    tasks: [task({ id: 'aberta', status: 'bloqueado' })],
+    entity_relationships: [{
+      id: 'r1', source_type: 'prototipo', source_id: 'velho',
+      target_type: 'tarefa', target_id: 'aberta',
+      relation_type: 'BLOQUEIA', created_at: iso(-1),
+    }],
+  }), { has: admin, now });
+  const padrao = graph.applyGraphFilters(
+    comManual, graph.EMPTY_GRAPH_FILTERS, { now })
+    .nodes.map((n) => n.entityId);
+  assert.ok(padrao.includes('velho'),
+    'gargalo manual declarado não some');
+  const rels = graph.currentWaitingRelations(comManual, new Date(now));
+  assert.equal(rels.length, 1, 'espera manual continua vigente');
+  const resumo = graph.embeddedWaitingSummary(
+    comManual, { kind: 'prototipo', id: 'velho' });
+  assert.equal(graph.hasWaitingResidual(resumo), true,
+    'resíduo do legado aparece');
+  const semResiduo = graph.embeddedWaitingSummary(
+    graph.getGraph(emptyData({
+      prototypes: [{ id: 'velho', name: 'CL-01', status: 'Aposentado', created_at: iso(-90) }],
+      tasks: [task({ id: 'feita', status: 'concluido' })],
+    }), { has: admin, now }),
+    { kind: 'prototipo', id: 'velho' });
+  assert.equal(graph.hasWaitingResidual(semResiduo), false);
+});
+
+console.log(`\n${passed} verificações MP1+MP2+P1 a P3 do Mapa passaram.`);

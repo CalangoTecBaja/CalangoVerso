@@ -281,7 +281,9 @@ check('filtros combináveis + tipo de relação + isoladas', () => {
   const temporalOnly = graph.applyGraphFilters(demoGraph, F({ relationTypes: ['DEPENDE_DE'] }));
   assert.ok(temporalOnly.edges.every((e) => e.type === 'DEPENDE_DE'));
   const isolated = graph.applyGraphFilters(demoGraph, F({ onlyIsolated: true }));
-  const degree = graph.degreeMap(demoGraph);
+  // Sem conexões no desenho padrão: grau do recorte sem histórico,
+  // o mesmo que o indicador conta.
+  const degree = graph.degreeMap(graph.withoutHistoricalNodes(demoGraph));
   assert.ok(isolated.nodes.every((n) => (degree.get(n.id) ?? 0) === 0));
   const search = graph.applyGraphFilters(demoGraph, F({ q: 'gabarito' }));
   assert.ok(search.nodes.some((n) => n.entityId === 't-1'));
@@ -362,7 +364,9 @@ check('What If? atraso crítico × com folga, compra, remoção, dependência no
 check('indicadores clicáveis derivados do grafo', () => {
   const indicators = graph.graphIndicators(demoGraph);
   const byKey = Object.fromEntries(indicators.map((i) => [i.key, i]));
-  assert.equal(byKey.nos.value, demoGraph.nodes.length);
+  assert.equal(byKey.nos.value,
+    graph.withoutHistoricalNodes(demoGraph).nodes.length,
+    'Entidades conta o desenho padrão, sem histórico');
   assert.ok(byKey.bloqueadas.value > 0);
   assert.deepEqual(byKey.bloqueadas.filter, { onlyBlocked: true });
 });

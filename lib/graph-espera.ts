@@ -2,7 +2,8 @@
 // espera, recorte embutido e frases de resposta em lista.
 
 
-import { Graph, GraphEdge, GraphNode, mapHref, plural } from './graph-base';
+import { Graph, GraphEdge, GraphNode, MapScopeKind, plural, scopeMapHref } from './graph-base';
+import { isHistoricalGraphNode } from './graph-portas';
 import { indexGraph } from './graph-montagem';
 import { CpmResult, ImpactResult, SimulationResult } from './graph-analise';
 
@@ -51,6 +52,22 @@ export function waitingRelations(graph: Graph): WaitingRelation[] {
     .filter((rel): rel is WaitingRelation => rel !== null);
 }
 
+/**
+ * Espera vigente: relação derivada ou temporal com ponta encerrada já
+ * não trava ninguém (predecessora concluída liberou, compra recebida
+ * chegou, projeto concluído não espera). Relação manual de espera é
+ * declaração da equipe e continua vigente até ser removida, mesmo
+ * apontando para registro encerrado.
+ */
+export function currentWaitingRelations(
+  graph: Graph, now: Date = new Date(),
+): WaitingRelation[] {
+  return waitingRelations(graph).filter((rel) =>
+    rel.edge.origin === 'manual'
+    || (!isHistoricalGraphNode(rel.blocker, now)
+      && !isHistoricalGraphNode(rel.waiting, now)));
+}
+
 const PRIORITY_ORDER: Record<string, number> = {
   critica: 0, alta: 1, media: 2, baixa: 3,
 };
@@ -67,13 +84,14 @@ export function sortAnswerNodes(nodes: GraphNode[]): GraphNode[] {
 }
 
 export type WaitingScope =
-  | { kind: 'prototipo'; id: string }
-  | { kind: 'subsistema'; id: string }
+  | { kind: MapScopeKind; id: string }
   | null;
 
 function nodeInWaitingScope(node: GraphNode, scope: WaitingScope): boolean {
   if (!scope) return true;
+  if (node.type === scope.kind && node.entityId === scope.id) return true;
   if (scope.kind === 'prototipo') return node.prototypeId === scope.id;
+  if (scope.kind === 'projeto') return node.projectId === scope.id;
   return node.subsystemIds.includes(scope.id);
 }
 
@@ -89,7 +107,7 @@ export function waitingGraph(
 ): Graph {
   const scope = opts.scope ?? null;
   const keep = new Set<string>();
-  for (const rel of waitingRelations(graph)) {
+  for (const rel of currentWaitingRelations(graph)) {
     if (nodeInWaitingScope(rel.blocker, scope)
       || nodeInWaitingScope(rel.waiting, scope)) {
       keep.add(rel.blocker.id);
@@ -103,7 +121,7 @@ export function waitingGraph(
     }
   }
   const waitingEdgeIds = new Set(
-    waitingRelations(graph).map((rel) => rel.edge.id));
+    currentWaitingRelations(graph).map((rel) => rel.edge.id));
   return {
     nodes: graph.nodes.filter((n) => keep.has(n.id)),
     edges: graph.edges.filter((e) => keep.has(e.source)
@@ -120,7 +138,7 @@ export function waitingGraph(
 export function pruneToWaiting(
   graph: Graph, keepIds: Set<string> = new Set(),
 ): Graph {
-  const rels = waitingRelations(graph);
+  const rels = currentWaitingRelations(graph);
   const keep = new Set<string>(keepIds);
   for (const rel of rels) {
     keep.add(rel.blocker.id);
@@ -162,12 +180,12 @@ export interface EmbeddedWaitingSummary {
  * travado são perguntas diferentes sobre a mesma fila.
  */
 export function embeddedWaitingSummary(
-  graph: Graph, scope: { kind: 'subsistema' | 'prototipo'; id: string },
+  graph: Graph, scope: { kind: MapScopeKind; id: string },
 ): EmbeddedWaitingSummary {
   const seen = new Set<string>();
   const travando: EmbeddedWaitingEntry[] = [];
   const travadoPor: EmbeddedWaitingEntry[] = [];
-  for (const rel of waitingRelations(graph)) {
+  for (const rel of currentWaitingRelations(graph)) {
     const key = `${rel.blocker.id}|${rel.waiting.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -194,7 +212,105 @@ export function embeddedWaitingSummary(
     travadoPor,
     blocked: sortAnswerNodes(graph.nodes.filter(
       (n) => n.blocked && nodeInWaitingScope(n, scope))),
-    href: mapHref(scope.kind, scope.id),
+    href: scopeMapHref(scope.kind, scope.id),
+  };
+}
+
+/** Existe espera aberta residual neste resumo? Decide a seção do
+ *  legado de protótipo aposentado: sem resíduo, ela some. */
+export function hasWaitingResidual(summary: EmbeddedWaitingSummary): boolean {
+  return summary.travando.length > 0
+    || summary.travadoPor.length > 0
+    || summary.blocked.length > 0;
+}
+
+export interface FocusWaitingAnswer {
+  heading: string;
+  lines: string[];
+  answerNodes: GraphNode[];
+}
+
+const uniqueNodes = (nodes: GraphNode[]): GraphNode[] =>
+  nodes.filter((node, index, list) =>
+    list.findIndex((other) => other.id === node.id) === index);
+
+/** Resposta em lista do recorte de escopo (cadeia completa da seção
+ *  embutida): travando, travado por e bloqueados do escopo inteiro. */
+export function scopeWaitingAnswer(
+  graph: Graph, scope: { kind: MapScopeKind; id: string },
+  scopeLabel: string,
+): FocusWaitingAnswer {
+  const summary = embeddedWaitingSummary(graph, scope);
+  const lines: string[] = [];
+  if (summary.travando.length) {
+    lines.push(`Travando: ${summary.travando.slice(0, 6).map((entry) =>
+      `${entry.blocker.label} segura ${entry.waiting.label}`).join('; ')}.`);
+  }
+  if (summary.travadoPor.length) {
+    lines.push(`Travado por: ${summary.travadoPor.slice(0, 6).map((entry) =>
+      `${entry.waiting.label} espera ${entry.blocker.label}`).join('; ')}.`);
+  }
+  if (summary.blocked.length) {
+    lines.push(`${plural(summary.blocked.length, 'item bloqueado', 'itens bloqueados')} `
+      + `neste escopo: ${summary.blocked.slice(0, 6)
+        .map((node) => node.label).join(', ')}.`);
+  }
+  if (!lines.length) {
+    lines.push('Nenhuma espera nem bloqueio cadastrado neste escopo. '
+      + 'Sem dependência cadastrada, a lista fica vazia em vez de '
+      + 'inventar espera.');
+  }
+  return {
+    heading: `Cadeia de espera de ${scopeLabel}`,
+    lines,
+    answerNodes: sortAnswerNodes(uniqueNodes([
+      ...summary.blocked,
+      ...summary.travando.flatMap((entry) => [entry.blocker, entry.waiting]),
+      ...summary.travadoPor.flatMap((entry) => [entry.blocker, entry.waiting]),
+    ])),
+  };
+}
+
+/**
+ * Resposta do foco ("Ver no mapa"): recipiente responde pelo escopo,
+ * porque quem espera são as tarefas dentro dele. Projeto inclui as
+ * tarefas bloqueadas dele, não só a compra requerida. Os demais tipos
+ * respondem pela espera direta vigente do próprio registro.
+ */
+export function focusWaitingAnswer(
+  graph: Graph, node: GraphNode,
+): FocusWaitingAnswer {
+  if (node.type === 'prototipo' || node.type === 'subsistema'
+    || node.type === 'projeto') {
+    const scopeAnswer = scopeWaitingAnswer(
+      graph, { kind: node.type, id: node.entityId }, `"${node.label}"`);
+    return {
+      heading: `Quem "${node.label}" trava e quem o trava`,
+      lines: scopeAnswer.lines,
+      answerNodes: sortAnswerNodes(uniqueNodes([
+        node, ...scopeAnswer.answerNodes,
+      ])),
+    };
+  }
+  const rels = currentWaitingRelations(graph).filter(
+    (rel) => rel.blocker.id === node.id || rel.waiting.id === node.id);
+  const travando = rels.filter((rel) => rel.blocker.id === node.id);
+  const travadoPor = rels.filter((rel) => rel.waiting.id === node.id);
+  return {
+    heading: `Quem "${node.label}" trava e quem o trava`,
+    lines: [
+      travando.length
+        ? `Trava: ${travando.map((rel) => rel.waiting.label).join(', ')}.`
+        : 'Não trava nada cadastrado.',
+      travadoPor.length
+        ? `Espera: ${travadoPor.map((rel) => rel.blocker.label).join(', ')}.`
+        : 'Não espera nada cadastrado.',
+    ],
+    answerNodes: sortAnswerNodes(uniqueNodes([
+      node,
+      ...travando.map((rel) => rel.waiting),
+      ...travadoPor.map((rel) => rel.blocker),
+    ])),
   };
 }
 

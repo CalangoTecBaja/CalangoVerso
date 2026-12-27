@@ -199,6 +199,30 @@ export function blockedSubsystemHref(subsystemId?: string | null): string {
   return `/engenharia?${params.toString()}`;
 }
 
+/** Porta do indicador "Em atraso / bloqueadas" do detalhe do
+ *  subsistema: abre a união dos dois recortes declarados, em lista,
+ *  em vez de prometer os dois e entregar só as bloqueadas. */
+export function subsystemAttentionHref(subsystemId: string): string {
+  const params = new URLSearchParams({
+    aba: 'mapa-dependencias', visao: 'bloqueios',
+    flags: 'atrasadas-ou-bloqueadas', sub: subsystemId,
+  });
+  return `/engenharia?${params.toString()}`;
+}
+
+/** Escopo recipiente do Mapa: quem tem a espera são as tarefas dentro
+ *  dele, então a cadeia completa abre o recorte do escopo, não o foco
+ *  do nó recipiente. */
+export type MapScopeKind = 'prototipo' | 'subsistema' | 'projeto';
+
+export function scopeMapHref(kind: MapScopeKind, entityId: string): string {
+  const params = new URLSearchParams({
+    aba: 'mapa-dependencias',
+    escopo: nodeId(kind, entityId),
+  });
+  return `/engenharia?${params.toString()}`;
+}
+
 export interface GraphNode {
   id: string;
   type: GraphEntityType;

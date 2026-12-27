@@ -6,6 +6,10 @@ import { type GraphEntityType, type RelationType, type Task, type TaskDependency
 import { DAY, ENTITY_LABELS, Graph, GraphEdge, GraphNode, RELATION_CATEGORY, RELATION_LABELS, nodeId, plural } from './graph-base';
 import { degreeMap, dependents, indexGraph } from './graph-montagem';
 import { layoutGraph } from './graph-layout';
+import {
+  isHistoricalGraphNode, manualWaitingEndpointIds,
+  withoutHistoricalNodes,
+} from './graph-portas';
 
 // ---------------------------------------------------------------------------
 // Ciclos e validação de escrita
@@ -141,6 +145,8 @@ export interface GraphFilters {
   assigneeId: string;
   onlyOverdue: boolean;
   onlyBlocked: boolean;
+  /** União dos dois recortes (indicador "Em atraso / bloqueadas"). */
+  onlyOverdueOrBlocked: boolean;
   onlyCritical: boolean;
   onlyUnassigned: boolean;
   onlyIsolated: boolean;
@@ -151,15 +157,19 @@ export interface GraphFilters {
   onlyLowStock: boolean;
   /** Vence em até N dias (0 = desligado; preset "vence esta semana"). */
   dueWithinDays: number;
+  /** Histórico no desenho: registro encerrado só com este filtro
+   *  ligado e declarado, ou ponta de relação manual de espera. */
+  includeHistory: boolean;
 }
 
 export const EMPTY_GRAPH_FILTERS: GraphFilters = {
   q: '', prototypeId: '', subsystemId: '', projectId: '',
   entityTypes: [], relationTypes: [], status: '', priority: '',
   assigneeId: '', onlyOverdue: false, onlyBlocked: false,
+  onlyOverdueOrBlocked: false,
   onlyCritical: false, onlyUnassigned: false, onlyIsolated: false,
   onlyPendingPurchases: false, onlyLowStock: false,
-  dueWithinDays: 0,
+  dueWithinDays: 0, includeHistory: false,
 };
 
 export function hasActiveGraphFilters(f: GraphFilters): boolean {
@@ -167,9 +177,10 @@ export function hasActiveGraphFilters(f: GraphFilters): boolean {
     f.q.trim() || f.prototypeId || f.subsystemId || f.projectId
     || f.entityTypes.length || f.relationTypes.length || f.status
     || f.priority || f.assigneeId || f.onlyOverdue || f.onlyBlocked
+    || f.onlyOverdueOrBlocked
     || f.onlyCritical || f.onlyUnassigned || f.onlyIsolated
     || f.onlyPendingPurchases || f.onlyLowStock
-    || f.dueWithinDays > 0,
+    || f.dueWithinDays > 0 || f.includeHistory,
   );
 }
 
@@ -206,6 +217,7 @@ function nodeMatches(
   if (f.assigneeId && !node.assigneeIds.includes(f.assigneeId)) return false;
   if (f.onlyOverdue && !node.overdue) return false;
   if (f.onlyBlocked && !node.blocked) return false;
+  if (f.onlyOverdueOrBlocked && !node.overdue && !node.blocked) return false;
   if (f.onlyCritical && !node.critical && !(criticalIds?.has(node.id))) return false;
   // "Sem responsável" = tarefa/marco ABERTO sem responsável — exatamente o
   // que o indicador conta. (Antes incluía projeto e concluída: o clique
@@ -231,11 +243,18 @@ export function applyGraphFilters(
   graph: Graph, filters: GraphFilters,
   opts: { criticalIds?: Set<string>; keepIds?: Set<string>; now?: number } = {},
 ): Graph {
-  const degree = degreeMap(graph);
-  let nodes = graph.nodes.filter((n) =>
+  // P3: histórico fora do recorte padrão, inclusive do Ver tudo.
+  // Volta com includeHistory, nó forçado ou relação manual de espera.
+  const current = withoutHistoricalNodes(graph, {
+    includeHistory: filters.includeHistory,
+    keepIds: opts.keepIds,
+    now: opts.now ? new Date(opts.now) : undefined,
+  });
+  const degree = degreeMap(current);
+  let nodes = current.nodes.filter((n) =>
     nodeMatches(n, filters, degree.get(n.id) ?? 0, opts.criticalIds, opts.now)
     || opts.keepIds?.has(n.id));
-  let edges = graph.edges;
+  let edges = current.edges;
   if (filters.relationTypes.length) {
     edges = edges.filter((e) => filters.relationTypes.includes(e.type));
     const incident = new Set<string>();
@@ -579,11 +598,14 @@ export interface Bottleneck {
 export function bottleneckRadar(graph: Graph, limit = 12): Bottleneck[] {
   const out: Bottleneck[] = [];
   const byId = indexGraph(graph);
+  const manualEndpoints = manualWaitingEndpointIds(graph);
   for (const node of graph.nodes) {
-    // Concluído não é gargalo: predecessora concluída já liberou quem
-    // esperava (antes pontuava pelos dependentes abertos mesmo pronta).
-    if ((node.type === 'tarefa' || node.type === 'marco'
-      || node.type === 'projeto') && node.status === 'Concluído') continue;
+    // Registro encerrado não é gargalo: predecessora concluída já
+    // liberou quem esperava, compra recebida já chegou. Ponta de
+    // relação manual de espera continua, porque é declaração vigente.
+    if (isHistoricalGraphNode(node) && !manualEndpoints.has(node.id)) {
+      continue;
+    }
     const reasons: string[] = [];
     let score = 0;
     const succ = dependents(graph, node.id);

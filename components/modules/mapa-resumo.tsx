@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo } from 'react';
 import {
   embeddedWaitingSummary, ENTITY_LABELS, getGraph,
-  type EmbeddedWaitingEntry,
+  type EmbeddedWaitingEntry, type EmbeddedWaitingSummary,
 } from '@/lib/graph';
 import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -71,21 +71,34 @@ function EntryList({
   );
 }
 
-export function TravandoTravadoPor({
-  kind, id, label,
-}: {
-  kind: 'subsistema' | 'prototipo';
-  id: string;
-  label: string;
-}) {
+/** Resumo do escopo, para quem precisa decidir se a seção aparece
+ *  (legado de aposentado só mostra com resíduo aberto). */
+export function useEmbeddedWaitingSummary(
+  kind: 'subsistema' | 'prototipo', id: string,
+): EmbeddedWaitingSummary {
   const { data, currentUser } = useHub();
-  const summary = useMemo(() => {
+  return useMemo(() => {
     const graph = getGraph(data, {
       has: (permission) => can(currentUser, permission),
       userId: currentUser?.id,
     });
     return embeddedWaitingSummary(graph, { kind, id });
   }, [data, currentUser, kind, id]);
+}
+
+export function TravandoTravadoPor({
+  kind, id, label, summary: provided, note,
+}: {
+  kind: 'subsistema' | 'prototipo';
+  id: string;
+  label: string;
+  summary?: EmbeddedWaitingSummary;
+  /** Declaração acima das listas, ex.: resíduo de carro aposentado. */
+  note?: string;
+}) {
+  const { currentUser } = useHub();
+  const computed = useEmbeddedWaitingSummary(kind, id);
+  const summary = provided ?? computed;
   const canOpenMap = can(currentUser, 'engineering.view');
 
   return (
@@ -100,6 +113,11 @@ export function TravandoTravadoPor({
         </Link>
       ) : undefined}
     >
+      {note && (
+        <p className="mb-3 rounded-lg border border-amber-500/70 bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950">
+          {note}
+        </p>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         <EntryList
           title="Travando"

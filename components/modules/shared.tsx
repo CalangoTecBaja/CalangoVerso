@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import {
   civilDateOf, civilDateTimeToIso, fmtDate, fmtDateTime,
 } from '@/lib/format';
-import { mapHref } from '@/lib/graph';
+import { mapDoorAllowedFor, mapHref } from '@/lib/graph';
 import { recordDisplayName } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { seasonLabel, sortSeasons, suggestedPeriodForYear, suggestedSeasonYears, validateNewSeason } from '@/lib/seasons';
@@ -920,13 +920,19 @@ export function SubsystemChip({ subsystemId }: { subsystemId?: string | null }) 
  * Atalho "Ver no mapa": abre Engenharia › Mapa
  * centrado/focado na entidade via ?foco=tipo:id. Só aparece para quem tem
  * engineering.view (a aba do mapa exige essa permissão; atalho para tela
- * restrita seria botão morto).
+ * restrita seria botão morto) e só no estado em que o registro ainda
+ * pode travar ou esperar alguém (P1: protótipo aposentado, tarefa
+ * concluída, compra encerrada e afins não ganham porta para tela que
+ * responde vazia ou conta história). A regra mora em
+ * lib/graph-portas.ts e lê o estado real daqui, para nenhum chamador
+ * esquecer de cercar.
  */
 export function ViewInMapLink({ type, id, compact }: {
   type: GraphEntityType; id: string; compact?: boolean;
 }) {
-  const { currentUser } = useHub();
+  const { data, currentUser } = useHub();
   if (!can(currentUser, 'engineering.view')) return null;
+  if (!mapDoorAllowedFor(data, type, id)) return null;
   return (
     <Link
       href={mapHref(type, id)}

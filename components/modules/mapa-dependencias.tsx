@@ -22,20 +22,22 @@ import { fmtDate, fmtDateTimeFull } from '@/lib/format';
 import {
   applyGraphFilters, applyGraphPreset, bottleneckRadar, canCreateTeamGraphView,
   canEditGraphView, canManageRelation, canSeeGraphView, clusterGraph,
-  criticalPath, criticalPathSentence, decodeMapUrlState, degreeMap,
+  criticalPath, criticalPathSentence, currentWaitingRelations,
+  decodeMapUrlState, degreeMap,
   dependencies, dependents, edgePath, EMPTY_GRAPH_FILTERS,
   encodeMapUrlState, ENTITY_COLORS, ENTITY_LABELS,
-  focusSubgraph as focusSet, getGraph, GRAPH_PRESETS, GRAPH_VIEW_LABELS,
+  focusSubgraph as focusSet, focusWaitingAnswer, getGraph, GRAPH_PRESETS,
+  GRAPH_VIEW_LABELS,
   GRAPH_VIEW_META, graphIndicators, graphListGroups, graphToCsv,
   graphToJson, graphToSvg, groupMembers, hasActiveGraphFilters,
   hasMapUrlState, hoverCard, impactAnalysis, impactSentence, indexGraph,
   initialGraphEntry, layoutGraph, LayoutHistory, lodForZoom, mascotTip,
   memberLoad, neighbors, nodeHierarchy, parseGraphView, parseNodeId,
-  pruneToWaiting, RELATION_LABELS, searchGrouped, SelectionHistory,
-  serializeGraphView, showEdgeLabel, simulate, simulationSentence,
-  sortAnswerNodes, tasksVisibleInGraph, TEMPORAL_LABELS,
-  validateManualRelation, validateTemporalDependency, viewSubgraph,
-  waitingRelations,
+  pruneToWaiting, RELATION_LABELS, scopeWaitingAnswer, searchGrouped,
+  SelectionHistory, serializeGraphView, showEdgeLabel, simulate,
+  simulationSentence, sortAnswerNodes, tasksVisibleInGraph,
+  TEMPORAL_LABELS, validateManualRelation, validateTemporalDependency,
+  viewSubgraph, withoutHistoricalNodes,
   type FocusDirection, type Graph, type GraphEdge, type GraphEvent,
   type GraphFilters, type GraphNode, type GraphPresetId, type GraphViewMode,
   type GraphViewScope, type ImpactResult, type NodePosition,
@@ -102,9 +104,6 @@ export function MapaDependenciasModule() {
   const cpm = useMemo(
     () => criticalPath(visibleTasks.tasks, visibleTasks.taskDeps),
     [visibleTasks]);
-  const indicators = useMemo(
-    () => graphIndicators(fullGraph, cpm.criticalIds), [fullGraph, cpm.criticalIds]);
-  const bottlenecks = useMemo(() => bottleneckRadar(fullGraph), [fullGraph]);
 
   // ---- estado da tela -------------------------------------------------------
   const [filters, setFilters] = useState<GraphFilters>(EMPTY_GRAPH_FILTERS);
@@ -142,6 +141,18 @@ export function MapaDependenciasModule() {
     'O que está travando o carro?');
   const [answerNodes, setAnswerNodes] = useState<GraphNode[]>([]);
   const [showStructure, setShowStructure] = useState(false);
+  const currentGraph = useMemo(
+    () => withoutHistoricalNodes(fullGraph, {
+      includeHistory: filters.includeHistory,
+    }),
+    [fullGraph, filters.includeHistory]);
+  const indicators = useMemo(
+    () => graphIndicators(fullGraph, cpm.criticalIds, {
+      includeHistory: filters.includeHistory,
+    }),
+    [fullGraph, cpm.criticalIds, filters.includeHistory]);
+  const bottlenecks = useMemo(
+    () => bottleneckRadar(currentGraph), [currentGraph]);
   const [connectEnabled, setConnectEnabled] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>('radar');
   const [animateLayout, setAnimateLayout] = useState(false);
@@ -280,30 +291,62 @@ export function MapaDependenciasModule() {
       if (state.showAll) { setShowAll(true); setShowStructure(true); }
       if (state.showStructure) setShowStructure(true);
       const entryFilters = state.filters ?? EMPTY_GRAPH_FILTERS;
-      if (focus && fullById.get(focus)) {
-        const node = fullById.get(focus) as GraphNode;
-        const rels = waitingRelations(fullGraph).filter(
-          (rel) => rel.blocker.id === focus || rel.waiting.id === focus);
-        const travando = rels.filter((rel) => rel.blocker.id === focus);
-        const travadoPor = rels.filter((rel) => rel.waiting.id === focus);
+      if (state.scope) {
+        // Cadeia completa da seção embutida: recorte do escopo inteiro,
+        // não foco do recipiente. O filtro do escopo fica aplicado e a
+        // lista responde travando, travado por e bloqueados dele.
+        const scopeNode = fullById.get(
+          `${state.scope.kind}:${state.scope.id}`);
+        const scopeFilters: GraphFilters = {
+          ...entryFilters,
+          prototypeId: state.scope.kind === 'prototipo'
+            ? state.scope.id : entryFilters.prototypeId,
+          subsystemId: state.scope.kind === 'subsistema'
+            ? state.scope.id : entryFilters.subsystemId,
+          projectId: state.scope.kind === 'projeto'
+            ? state.scope.id : entryFilters.projectId,
+        };
+        setFilters(scopeFilters);
+        const answer = scopeWaitingAnswer(
+          fullGraph, state.scope,
+          scopeNode ? `"${scopeNode.label}"` : 'escopo pedido');
         setQuestionId(null);
-        setAnswerHeading(`Quem "${node.label}" trava e quem o trava`);
-        setPresetAnswer([
-          travando.length
-            ? `Trava: ${travando.map((rel) => rel.waiting.label).join(', ')}.`
-            : 'Não trava nada cadastrado.',
-          travadoPor.length
-            ? `Espera: ${travadoPor.map((rel) => rel.blocker.label).join(', ')}.`
-            : 'Não espera nada cadastrado.',
-        ]);
-        setAnswerNodes(sortAnswerNodes([
-          node,
-          ...travando.map((rel) => rel.waiting),
-          ...travadoPor.map((rel) => rel.blocker),
-        ].filter((item, index, list) =>
-          list.findIndex((other) => other.id === item.id) === index)));
+        setAnswerHeading(answer.heading);
+        setPresetAnswer(answer.lines);
+        setAnswerNodes(answer.answerNodes);
+        setEntryNote('Cadeia completa do escopo, em lista. Desenho depois.');
+      } else if (focus && fullById.get(focus)) {
+        // Recipiente responde pelo escopo: quem espera são as tarefas
+        // dentro dele, não o nó do carro, subsistema ou projeto.
+        const node = fullById.get(focus) as GraphNode;
+        const answer = focusWaitingAnswer(fullGraph, node);
+        setQuestionId(null);
+        setAnswerHeading(answer.heading);
+        setPresetAnswer(answer.lines);
+        setAnswerNodes(answer.answerNodes);
         setEntryNote(`Recorte de "${node.label}", em lista. Desenho depois.`);
         showMascot('GRAPH_FOCUS_MODE');
+      } else if (entryFilters.onlyOverdueOrBlocked) {
+        const attention = sortAnswerNodes(fullGraph.nodes.filter((n) =>
+          (n.overdue || n.blocked)
+          && (!entryFilters.subsystemId
+            || n.subsystemIds.includes(entryFilters.subsystemId))));
+        const overdueCount = attention.filter((n) => n.overdue).length;
+        const blockedCount = attention.filter((n) => n.blocked).length;
+        const subName = entryFilters.subsystemId
+          ? fullById.get(`subsistema:${entryFilters.subsystemId}`)?.label
+          : null;
+        setQuestionId(null);
+        setAnswerHeading(subName
+          ? `Em atraso e bloqueadas de ${subName}`
+          : 'Em atraso e bloqueadas da equipe');
+        setPresetAnswer([
+          `${overdueCount} em atraso e ${blockedCount} bloqueadas `
+          + `neste recorte, ${attention.length} itens no total. `
+          + 'Item nos dois estados aparece uma vez só.',
+        ]);
+        setAnswerNodes(attention);
+        setEntryNote('Recorte do indicador, em lista. Desenho depois.');
       } else if (entryFilters.onlyBlocked) {
         const blocked = sortAnswerNodes(fullGraph.nodes.filter((n) => n.blocked
           && (!entryFilters.subsystemId
@@ -323,7 +366,10 @@ export function MapaDependenciasModule() {
       } else if (state.showAll) {
         setQuestionId(null);
         setAnswerHeading('Ver tudo');
-        setPresetAnswer(['Sem recorte: tudo que você pode ver, com estrutura.']);
+        setPresetAnswer([
+          'Tudo que você pode ver, com estrutura, sem o histórico de '
+          + 'registro encerrado. Ligue o filtro Histórico para incluir.',
+        ]);
         setAnswerNodes([]);
         setEntryNote('Ver tudo, pedido no link.');
       } else {
@@ -380,7 +426,12 @@ export function MapaDependenciasModule() {
   // ---- pipeline: filtros -> visão -> foco -> limite --------------------------
   const visibleGraph = useMemo(() => {
     let graph = applyGraphFilters(fullGraph, filters, {
-      criticalIds: cpm.criticalIds, keepIds: expandedIds,
+      criticalIds: cpm.criticalIds,
+      keepIds: new Set([
+        ...expandedIds, ...selectedIds,
+        ...(focusId ? [focusId] : []),
+        ...answerNodes.map((n) => n.id),
+      ]),
     });
     graph = viewSubgraph(graph, viewMode, cpm.criticalIds);
     // MP1: desenho padrão só com espera e bloqueio. Estrutura óbvia
@@ -398,7 +449,7 @@ export function MapaDependenciasModule() {
         || filters.onlyLowStock || filters.dueWithinDays > 0);
       if (explicitFilter) {
         const waitingIds = new Set(
-          waitingRelations(graph).map((rel) => rel.edge.id));
+          currentWaitingRelations(graph).map((rel) => rel.edge.id));
         graph = {
           nodes: graph.nodes,
           edges: graph.edges.filter((e) => waitingIds.has(e.id)),
@@ -1213,8 +1264,11 @@ export function MapaDependenciasModule() {
     setPresetNote(null);
     setQuestionId(null);
     setAnswerHeading('Ver tudo');
-    setPresetAnswer(['Sem recorte: tudo que você pode ver, com estrutura. '
-      + 'Use as perguntas no topo para voltar à lista.']);
+    setPresetAnswer([
+      'Tudo que você pode ver, com estrutura, sem o histórico de '
+      + 'registro encerrado. Ligue o filtro Histórico para incluir. '
+      + 'Use as perguntas no topo para voltar à lista.',
+    ]);
     setAnswerNodes([]);
     setShowStructure(true);
     setShowAll(true);
@@ -1248,6 +1302,10 @@ export function MapaDependenciasModule() {
     if (filters.relationTypes.length) parts.push(`relações ${filters.relationTypes.join(', ')}`);
     if (filters.onlyBlocked) parts.push('só bloqueadas');
     if (filters.onlyOverdue) parts.push('só atrasadas');
+    if (filters.onlyOverdueOrBlocked) {
+      parts.push('atrasadas ou bloqueadas');
+    }
+    if (filters.includeHistory) parts.push('com histórico');
     if (filters.onlyCritical) parts.push('só críticas');
     if (filters.onlyUnassigned) parts.push('só sem responsável');
     if (filters.onlyIsolated) parts.push('só sem conexões');
@@ -1694,10 +1752,12 @@ export function MapaDependenciasModule() {
             <div className="flex flex-wrap items-center gap-1.5">
               {([
                 ['onlyOverdue', 'Atrasadas'], ['onlyBlocked', 'Bloqueadas'],
+                ['onlyOverdueOrBlocked', 'Atrasadas ou bloqueadas'],
                 ['onlyCritical', 'Críticas'], ['onlyUnassigned', 'Sem responsável'],
                 ['onlyIsolated', 'Sem conexões'],
                 ['onlyPendingPurchases', 'Compras pendentes'],
                 ['onlyLowStock', 'Estoque no mínimo'],
+                ['includeHistory', 'Histórico'],
               ] as [keyof GraphFilters, string][]).map(([key, label]) => (
                 <button key={key} type="button" className={chipCls(Boolean(filters[key]))}
                   aria-pressed={Boolean(filters[key])}
@@ -1706,6 +1766,11 @@ export function MapaDependenciasModule() {
                 </button>
               ))}
             </div>
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              {filters.includeHistory
+                ? 'Histórico ligado: registro encerrado aparece no desenho, declarado como histórico.'
+                : 'Histórico desligado: registro encerrado fica fora do desenho, salvo ponta de relação manual de espera.'}
+            </p>
           </div>
         )}
         </div>
@@ -1895,7 +1960,11 @@ export function MapaDependenciasModule() {
                 ? 'yellow' as const
                 : 'neutral' as const,
           onClick: indicator.filter ? () => {
-            const nextFilters = { ...EMPTY_GRAPH_FILTERS, ...indicator.filter };
+            const nextFilters = {
+              ...EMPTY_GRAPH_FILTERS,
+              includeHistory: filters.includeHistory,
+              ...indicator.filter,
+            };
             setFilters(nextFilters);
             setSearchInput('');
             setFocusId(null);
