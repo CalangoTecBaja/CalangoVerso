@@ -1554,7 +1554,6 @@ export function MapaDependenciasModule() {
               {menuItem('Desfazer layout (Ctrl+Z)', undoLayout, !historyRef.current.canUndo)}
               {menuItem('Refazer layout (Ctrl+Y)', redoLayout, !historyRef.current.canRedo)}
               {menuItem('Tela cheia', () => void toggleFullscreen())}
-              {menuItem('Atalhos de teclado (?)', () => setShortcutsOpen(true))}
               {(myViews.length > 0 || teamViews.length > 0) && (
                 <label className="block px-2.5 py-1.5 text-sm">
                   Visualização salva
@@ -1877,9 +1876,9 @@ export function MapaDependenciasModule() {
         </div>
       </section>
 
-      {/* Indicadores clicáveis derivados do grafo visível (graphIndicators),
-          no padrão do dashboard: clicar filtra o recorte; Entidades/Relações
-          limpam os filtros. Mesma lógica de antes, só a apresentação muda. */}
+      {/* Indicadores derivados do grafo visível (graphIndicators), no
+          padrão do dashboard: clicar filtra o recorte; Entidades limpa os
+          filtros e Relações é só leitura. */}
       <IndicatorStrip
         label="Indicadores do mapa"
         items={indicators.map((indicator) => ({
@@ -1895,7 +1894,7 @@ export function MapaDependenciasModule() {
                 || indicator.key === 'compras-pendentes' || indicator.key === 'estoque-baixo'
                 ? 'yellow' as const
                 : 'neutral' as const,
-          onClick: () => {
+          onClick: indicator.filter ? () => {
             const nextFilters = { ...EMPTY_GRAPH_FILTERS, ...indicator.filter };
             setFilters(nextFilters);
             setSearchInput('');
@@ -1918,7 +1917,7 @@ export function MapaDependenciasModule() {
               setViewMode('fluxo');
             }
             showMascot('GRAPH_FILTERS_APPLIED');
-          },
+          } : undefined,
         }))}
       />
 

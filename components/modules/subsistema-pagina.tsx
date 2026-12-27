@@ -6,8 +6,8 @@ import { canHierarquia as can } from '@/lib/hierarquia';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import {
-  GESTAO_NUCLEO_PAGE_TEMPLATES, REGULATION_LABEL, REGULATION_URL,
-  searchLibrary, subsystemPageTemplate,
+  GESTAO_NUCLEO_PAGE_TEMPLATES, POWERTRAIN_LIBRARY_URL,
+  REGULATION_LABEL, REGULATION_URL, searchLibrary, subsystemPageTemplate,
 } from '@/lib/subsystem-pages';
 import { TASK_STATUS_LABELS, type Subsystem } from '@/lib/types';
 import { btnGhost, btnPrimary, chipCls, Field, inputCls, Modal } from '../ui';
@@ -381,6 +381,13 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
             </button>
           ) : undefined}
         >
+          {template.library.some((entry) => !entry.exactFileLink) && (
+            <p className="mb-3 text-xs">
+              <ExternalLink href={POWERTRAIN_LIBRARY_URL}>
+                Abrir acervo da biblioteca
+              </ExternalLink>
+            </p>
+          )}
           {(template.library.length > 0 || libraryArticles.length > 0) && (
             <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_auto]">
               <input

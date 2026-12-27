@@ -932,33 +932,19 @@ export function MembroPerfilModule({ id, voltar }: {
               {infoRow('Última atualização do cadastro',
                 fmtDate(detail?.last_updated_at ?? member.updated_at))}
             </dl>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {(canManage || isSelf) && (
-                <button type="button" className={btnPrimary}
-                  onClick={() => openEditing()}>
-                  <Pencil size={15} /> Editar cadastro
-                </button>
-              )}
-              {canManage && !isSelf && (
+            {isSelf && (
+              <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" className={btnGhost}
-                  onClick={() => void requestUpdate()}>
-                  <RefreshCw size={15} /> Solicitar atualização
+                  onClick={() => setRequestKind('correcao')}>
+                  Solicitar correção
                 </button>
-              )}
-              {isSelf && (
-                <>
-                  <button type="button" className={btnGhost}
-                    onClick={() => setRequestKind('correcao')}>
-                    Solicitar correção
-                  </button>
-                  <button type="button"
-                    className="inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950"
-                    onClick={() => setRequestKind('exclusao')}>
-                    Solicitar exclusão dos meus dados
-                  </button>
-                </>
-              )}
-            </div>
+                <button type="button"
+                  className="inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950"
+                  onClick={() => setRequestKind('exclusao')}>
+                  Solicitar exclusão dos meus dados
+                </button>
+              </div>
+            )}
             <p className="mt-4 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
               <ShieldCheck size={14} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" />
               Correção/exclusão são tratadas com decisão registrada

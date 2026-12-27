@@ -891,14 +891,6 @@ export function IntegracaoOperacionalPanel() {
             <CompactEmpty
               title="Nenhuma necessidade de material"
               hint={canCreateNeed ? undefined : 'Sem permissão para criar necessidade.'}
-              action={canCreateNeed ? (
-                <button type="button" className={btnPrimary}
-                  onClick={() => openModal({ kind: 'need' }, {
-                    task_id: myOpenTasks[0]?.id ?? '',
-                  })}>
-                  Nova necessidade
-                </button>
-              ) : undefined}
             />
           ) : (
             <ul className="space-y-3">

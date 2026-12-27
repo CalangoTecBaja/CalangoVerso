@@ -19,7 +19,7 @@ import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { sortPrototypes } from '@/lib/prototypes';
 import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
-import { filterPrototypes, prototypeHref } from '@/lib/historia';
+import { filterPrototypes } from '@/lib/historia';
 import { PROTOTYPE_PHOTO_BUCKET } from '@/lib/cover-photo';
 import {
   coverPathOf, EntriesMigrationNotice, GuidedHistoryModal,
@@ -276,9 +276,6 @@ export function PrototiposModule() {
                       onClick={() => openPanel(proto.id)}>
                       Legado do protótipo
                     </button>
-                    <Link href={prototypeHref(proto.id)} className={btnGhost}>
-                      Link direto
-                    </Link>
                     {actions}
                   </div>
                 </div>
@@ -420,7 +417,6 @@ export function SubsistemasModule() {
           {
             label: 'Em atraso', value: overdue,
             tone: overdue > 0 ? 'red' : 'green',
-            href: '/projetos',
           },
           {
             label: 'Bloqueadas', value: blocked,
@@ -431,7 +427,6 @@ export function SubsistemasModule() {
           {
             label: 'Projetos ligados',
             value: data.projects.filter((p) => p.subsystem_id).length,
-            href: '/projetos',
           },
         ]}
       />
@@ -593,7 +588,6 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
         actions={(
           <>
             <SubsystemChip subsystemId={s.id} />
-            <ViewInMapLink type="subsistema" id={s.id} />
             <Link href="/subsistemas" className={btnGhost}>Todos os subsistemas</Link>
           </>
         )} />
@@ -603,7 +597,6 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
           {
             label: 'Tarefas abertas', value: openTasks.length,
             hint: `${tasks.length - openTasks.length} de ${tasks.length} concluídas`,
-            href: '/projetos',
           },
           {
             label: 'Em atraso / bloqueadas', value: `${overdue} / ${blocked}`,
@@ -615,12 +608,10 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
             label: 'Itens de estoque', value: items.length,
             hint: lowStock > 0 ? `${lowStock} no mínimo ou abaixo` : 'nenhum no mínimo',
             tone: lowStock > 0 ? 'yellow' : 'neutral',
-            href: '/oficina-e-estoque?aba=estoque',
           },
           {
             label: 'Documentos', value: docs.length,
             hint: `${docs.filter((d) => d.status === 'Em revisão').length} em revisão`,
-            href: '/engenharia?aba=documentacao',
           },
         ]}
       />
@@ -679,11 +670,6 @@ export function EngenhariaModule() {
       <SectionBlock
         title="Documentos técnicos"
         subtitle={statusFilter ? `${rows.length} de ${data.documents.length}` : undefined}
-        action={statusFilter ? (
-          <button type="button" className={btnGhost} onClick={() => setStatusFilter(null)}>
-            Limpar filtro
-          </button>
-        ) : undefined}
       >
         <SimpleCrud
           collection="documents"
@@ -799,11 +785,6 @@ export function TestesModule() {
         <SectionBlock
           title="Validações"
           subtitle={resultFilter ? `${validationRows.length} de ${validations.length}` : undefined}
-          action={resultFilter ? (
-            <button type="button" className={btnGhost} onClick={() => setResultFilter(null)}>
-              Limpar filtro
-            </button>
-          ) : undefined}
         >
           <SimpleCrud
             collection="validation_records"

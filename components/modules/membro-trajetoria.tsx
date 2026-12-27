@@ -182,13 +182,7 @@ export function MemberTrajectory({ member }: { member: Member }) {
               : 'Nenhum marco cadastrado ainda'}
             hint={isSelf
               ? 'Comece pelo ingresso: mês, ano, cargo e área. Ex.: Abril 2025, Trainee de Freios.'
-              : 'A pessoa ainda não cadastrou os marcos dela na equipe.'}
-            action={canEdit ? (
-              <button type="button" className={`${btnPrimary} min-h-10`}
-                onClick={openNew}>
-                <Plus size={15} /> Cadastrar primeiro marco
-              </button>
-            ) : undefined} />
+              : 'A pessoa ainda não cadastrou os marcos dela na equipe.'} />
         </div>
       ) : (
         <ol className="relative mt-2">

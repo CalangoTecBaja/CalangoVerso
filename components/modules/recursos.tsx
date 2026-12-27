@@ -308,17 +308,7 @@ export function EstoqueModule() {
       </FilterBar>
 
       {items.length === 0 ? (
-        <CompactEmpty title="Nenhum item encontrado"
-          action={(
-            <>
-              <button type="button" className={btnGhost} onClick={clearFilters}>Limpar filtros</button>
-              {canManage && (
-                <button type="button" className={btnPrimary} onClick={openNewItem}>
-                  <Plus size={16} /> Novo item
-                </button>
-              )}
-            </>
-          )} />
+        <CompactEmpty title="Nenhum item encontrado" />
       ) : (
         <>
         {/* Celular: cartão por item, localização e Movimentar sempre alcançáveis. */}
@@ -905,17 +895,10 @@ export function ComprasModule() {
       {groups.length === 0 ? (
         <CompactEmpty title="Nenhuma solicitação de compra"
           action={(
-            <>
-              <button type="button" className={btnGhost}
-                onClick={() => { setQuery(''); setStatusFilter(''); }}>
-                Limpar filtros
-              </button>
-              {canRequest && (
-                <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
-                  <Plus size={16} /> Nova solicitação
-                </button>
-              )}
-            </>
+            <button type="button" className={btnGhost}
+              onClick={() => { setQuery(''); setStatusFilter(''); }}>
+              Limpar filtros
+            </button>
           )} />
       ) : (
         <div className="space-y-4">

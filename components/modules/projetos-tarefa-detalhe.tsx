@@ -4,10 +4,10 @@
 // checklist, links de evidência e histórico.
 
 import Link from 'next/link';
-import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
-import { adjacentTaskStatus, canCommentOnTask, canDeleteComment, checklistProgress, checklistTogglePatch, PRIORITY_LABELS, TASK_COLUMNS, validateEvidenceLink } from '@/lib/projects';
+import { canCommentOnTask, canDeleteComment, checklistProgress, checklistTogglePatch, PRIORITY_LABELS, TASK_COLUMNS, validateEvidenceLink } from '@/lib/projects';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS, type Task, type TaskStatus } from '@/lib/types';
@@ -49,9 +49,6 @@ export function TaskDetailModal({ task, actions, onClose }: {
   const overdueDays = isTaskOverdue(task) && task.due_at
     ? Math.max(1, Math.ceil((Date.now() - new Date(task.due_at).getTime()) / 86400000))
     : 0;
-  const prevStatus = adjacentTaskStatus(task.status, -1);
-  const nextStatus = adjacentTaskStatus(task.status, 1);
-
   const submitComment = async () => {
     if (!commentBody.trim() || !currentUser) return;
     setSaving(true);
@@ -188,18 +185,6 @@ export function TaskDetailModal({ task, actions, onClose }: {
                   ))}
                 </select>
               </label>
-              {prevStatus && (
-                <button type="button" className={btnGhost}
-                  onClick={() => void actions.moveTask(task, prevStatus)}>
-                  <ChevronLeft size={15} /> {TASK_STATUS_LABELS[prevStatus]}
-                </button>
-              )}
-              {nextStatus && (
-                <button type="button" className={btnGhost}
-                  onClick={() => void actions.moveTask(task, nextStatus)}>
-                  {TASK_STATUS_LABELS[nextStatus]} <ChevronRight size={15} />
-                </button>
-              )}
               {task.status !== 'concluido' ? (
                 <button type="button"
                   className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800"

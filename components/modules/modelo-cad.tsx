@@ -872,14 +872,7 @@ export function ModeloCadModule() {
         </SectionBlock>
 
         <div className="min-w-0 space-y-4">
-          <SectionBlock
-            title="Subsistemas"
-            action={(
-              <button type="button" className={btnGhost} onClick={resetVisibility}>
-                Modelo completo
-              </button>
-            )}
-          >
+          <SectionBlock title="Subsistemas">
             <ul className="space-y-2">
               {CAD_SUBSYSTEMS.map((subsystem) => {
                 const count = counts[subsystem.slug] ?? 0;
@@ -1020,13 +1013,6 @@ export function ModeloCadModule() {
                 </div>
               )}
             </dl>
-            <button type="button" className={`${btnPrimary} mt-4 w-full justify-center`}
-              onClick={() => void downloadVersion(currentVersion)}>
-              <Download size={16} />
-              {currentVersion.externalUrl
-                ? 'Baixar arquivo completo (Drive)'
-                : 'Baixar modelo atual'}
-            </button>
             {mode === 'demo' && currentVersion.kind === 'upload' && (
               <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
                 Demo: só nesta sessão.

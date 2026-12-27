@@ -241,8 +241,8 @@ export interface GraphIndicator {
   label: string;
   value: number;
   hint?: string;
-  /** Filtro aplicado ao clicar (indicador clicável). */
-  filter: Partial<GraphFilters>;
+  /** Filtro aplicado ao clicar. Sem filtro, indicador só de leitura. */
+  filter?: Partial<GraphFilters>;
 }
 
 /**
@@ -261,7 +261,7 @@ export function graphIndicators(
     (n) => (n.type === 'tarefa' || n.type === 'marco') && n.status !== 'Concluído');
   return [
     { key: 'nos', label: 'Entidades', value: graph.nodes.length, hint: 'visíveis para você', filter: {} },
-    { key: 'relacoes', label: 'Relações', value: graph.edges.length, hint: `${graph.edges.filter((e) => e.origin === 'manual').length} manuais, ${graph.edges.filter((e) => e.origin === 'temporal').length} de espera`, filter: {} },
+    { key: 'relacoes', label: 'Relações', value: graph.edges.length, hint: `${graph.edges.filter((e) => e.origin === 'manual').length} manuais, ${graph.edges.filter((e) => e.origin === 'temporal').length} de espera` },
     { key: 'bloqueadas', label: 'Bloqueadas', value: graph.nodes.filter((n) => n.blocked).length, hint: 'dependência ou status', filter: { onlyBlocked: true } },
     { key: 'atrasadas', label: 'Em atraso', value: graph.nodes.filter((n) => n.overdue).length, hint: 'prazo passado, abertas', filter: { onlyOverdue: true } },
     { key: 'criticas', label: 'Críticas', value: graph.nodes.filter((n) => n.critical || criticalIds.has(n.id)).length, hint: 'crítica, zerado, reprovada ou sem folga', filter: { onlyCritical: true } },

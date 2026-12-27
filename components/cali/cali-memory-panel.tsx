@@ -75,18 +75,15 @@ export function CaliMemoryPanel() {
           {
             label: 'Pendentes', value: countByStatus('pendente'),
             tone: countByStatus('pendente') ? 'yellow' : 'neutral',
-            onClick: () => setStatusFilter('pendente'),
           },
           {
             label: 'Aprovadas', value: countByStatus('aprovada'),
             hint: 'No contexto do provedor',
             tone: 'green',
-            onClick: () => setStatusFilter('aprovada'),
           },
           {
             label: 'Rejeitadas', value: countByStatus('rejeitada'),
             hint: 'Fora das respostas',
-            onClick: () => setStatusFilter('rejeitada'),
           },
           {
             label: 'Arquivadas', value: countByStatus('arquivada'),

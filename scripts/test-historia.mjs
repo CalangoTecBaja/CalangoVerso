@@ -247,7 +247,7 @@ check('interface R3 e R4 ligada nas duas abas e painéis', () => {
   const participacoes = read('components/modules/participacoes.tsx');
   for (const text of [
     'CurrentPrototypeHighlight', 'viewMode', 'Filtrar temporada',
-    'prototypeHref', "searchParams.get('carro')",
+    'openPanel', "searchParams.get('carro')",
   ]) assert.ok(engenharia.includes(text), text);
   for (const text of [
     'NextCompetitionHighlight', 'Filtrar ano', 'Filtrar tipo',

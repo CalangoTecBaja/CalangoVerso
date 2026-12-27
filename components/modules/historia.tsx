@@ -113,9 +113,6 @@ export function CurrentPrototypeHighlight({
               onClick={() => onOpen(prototype.id)}>
               Abrir legado do carro
             </button>
-            <Link href={prototypeHref(prototype.id)} className={btnGhost}>
-              Link direto
-            </Link>
           </div>
         </div>
       </div>

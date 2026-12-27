@@ -496,18 +496,10 @@ export function MembrosModule() {
           ) : filtered.length === 0 ? (
             <CompactEmpty title="Ninguém por aqui ainda"
               action={(
-                <>
-                  <button type="button" className={btnGhost}
-                    onClick={() => setFilters(EMPTY_FILTERS)}>
-                    Limpar filtros
-                  </button>
-                  {canManage && (
-                    <button type="button" className={btnPrimary}
-                      onClick={() => setFormMember('new')}>
-                      <Plus size={16} /> Novo membro
-                    </button>
-                  )}
-                </>
+                <button type="button" className={btnGhost}
+                  onClick={() => setFilters(EMPTY_FILTERS)}>
+                  Limpar filtros
+                </button>
               )} />
           ) : view === 'cards' ? (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -570,15 +562,11 @@ export function MembrosModule() {
                       Ingresso: {entryLabel(m, data.seasons)}
                       {m.course ? ` · ${m.course}` : ''}
                     </p>
-                    <div className="mt-3 flex items-center justify-between gap-2">
-                      {canSeeCompleteness(m)
-                        ? <CompletenessPill detail={detail} />
-                        : <span />}
-                      <Link href={profileHref(m)}
-                        className="text-sm font-bold text-yellow-800 hover:underline dark:text-calango">
-                        Ver perfil →
-                      </Link>
-                    </div>
+                    {canSeeCompleteness(m) && (
+                      <div className="mt-3 flex items-center gap-2">
+                        <CompletenessPill detail={detail} />
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -589,12 +577,6 @@ export function MembrosModule() {
                 <span className="text-sm text-neutral-600 dark:text-neutral-400">
                   {selected.size} {selected.size === 1 ? 'selecionado' : 'selecionados'}
                 </span>
-                {canManage && selected.size > 0 && (
-                  <button type="button" className={btnGhost}
-                    onClick={() => setExportState({ scope: 'selecionados' })}>
-                    <Download size={14} /> Exportar selecionados
-                  </button>
-                )}
                 <div className="relative ml-auto">
                   <button type="button" className={btnGhost}
                     aria-expanded={showColumns}

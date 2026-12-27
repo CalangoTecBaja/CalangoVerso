@@ -764,11 +764,6 @@ export function NaabModule() {
                 hint={view === 'caixa'
                   ? 'Quando alguém registrar, aparece aqui só para a liderança de RH.'
                   : 'Quando precisar, registre aqui ou reserve uma conversa.'}
-                action={view === 'meus' ? (
-                  <button type="button" className={btnGhost} onClick={openNew}>
-                    Novo registro
-                  </button>
-                ) : undefined}
               />
             )}
           </SectionBlock>

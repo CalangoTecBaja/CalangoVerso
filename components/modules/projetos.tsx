@@ -149,7 +149,10 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
                 <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                   Mover para
                 </p>
-                {TASK_COLUMNS.filter((s) => s !== task.status).map((s) => (
+                {/* Adjacentes ficam só no rodapé do cartão; o menu lista
+                    os destinos não adjacentes. */}
+                {TASK_COLUMNS.filter((s) => s !== task.status
+                  && s !== prevStatus && s !== nextStatus).map((s) => (
                   <button key={s} type="button"
                     className="block min-h-10 w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
                     onClick={() => { setMenuOpen(false); void actions.moveTask(task, s); }}>
@@ -557,12 +560,6 @@ export function ProjetosModule() {
             hint={archivedCount > 0 && !filters.showArchivedProjects
               ? 'Só arquivados: mostre acima.'
               : undefined}
-            action={canManageProjects ? (
-              <button type="button" className={btnPrimary}
-                onClick={() => setProjectForm({ editing: null, nonce: Date.now() })}>
-                <Plus size={16} /> Novo projeto
-              </button>
-            ) : undefined}
           />
         ) : (
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -610,20 +607,6 @@ export function ProjetosModule() {
             title={hasActiveTaskFilters(filters)
               ? 'Nenhuma tarefa neste filtro.'
               : 'Nenhuma tarefa cadastrada.'}
-            action={hasActiveTaskFilters(filters) ? (
-              <button type="button" className={btnGhost}
-                onClick={() => setFilters((prev) => ({
-                  ...EMPTY_TASK_FILTERS, view: prev.view, sort: prev.sort,
-                  showArchivedProjects: prev.showArchivedProjects,
-                }))}>
-                <X size={14} /> Limpar filtros
-              </button>
-            ) : actions.canManageTasks ? (
-              <button type="button" className={btnPrimary}
-                onClick={() => actions.openNewTask()}>
-                <Plus size={16} /> Nova tarefa
-              </button>
-            ) : undefined}
           />
         </div>
       )}
@@ -956,19 +939,12 @@ export function ProjetoDetalheModule({ id, voltar }: {
                 title={tasks.length === 0
                   ? 'Nenhuma tarefa neste projeto.'
                   : 'Nenhuma tarefa neste recorte.'}
-                action={tasks.length === 0
-                  ? (actions.canManageTasks && !archived ? (
-                    <button type="button" className={btnPrimary}
-                      onClick={() => actions.openNewTask('a_fazer', project.id)}>
-                      <Plus size={16} /> Nova tarefa
-                    </button>
-                  ) : undefined)
-                  : (
-                    <button type="button" className={btnGhost}
-                      onClick={() => { setTaskQuery(''); setTaskScope('todas'); }}>
-                      <X size={14} /> Limpar recorte
-                    </button>
-                  )}
+                action={tasks.length > 0 ? (
+                  <button type="button" className={btnGhost}
+                    onClick={() => { setTaskQuery(''); setTaskScope('todas'); }}>
+                    <X size={14} /> Limpar recorte
+                  </button>
+                ) : undefined}
               />
             )
             : (

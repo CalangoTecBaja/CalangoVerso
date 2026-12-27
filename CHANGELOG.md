@@ -4,6 +4,14 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Botões duplicados B1 a B4)
+
+- Cortes dos 56 botões duplicados comprovados na revisão: vazio
+  sem repetir a primária visível, indicador sem clique que repete
+  filtro, um atalho por destino na mesma tela e uma porta para
+  mover tarefa. Nenhuma função saiu, só a segunda porta. Sem
+  migration: o esquema segue 0057.
+
 ## 2026-12-27 (Trajetória enxuta, atual no topo)
 
 - A Trajetória do perfil ficou enxuta, uma linha por marco, com

@@ -264,7 +264,7 @@ export function DashboardModule() {
           );
         }
         return (
-          <WidgetShell id={id} href={milestone.href} hrefLabel="Abrir registro">
+          <WidgetShell id={id}>
             <div className="flex flex-wrap items-stretch gap-4">
               <div className="flex min-w-32 flex-col items-center justify-center rounded-lg bg-calango px-4 py-3 text-center text-black">
                 <span className="font-display text-5xl font-bold leading-none">{milestone.days}</span>
@@ -575,8 +575,6 @@ export function DashboardModule() {
           <WidgetShell
             id={id}
             subtitle="Só dia e mês."
-            href={can(currentUser, 'calendar.view') ? '/inicio?aba=calendario' : undefined}
-            hrefLabel="Calendário"
           >
             {items.length === 0 ? (
               <EmptyLine>

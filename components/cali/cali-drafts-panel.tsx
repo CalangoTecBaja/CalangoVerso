@@ -54,17 +54,14 @@ export function CaliDraftsPanel() {
         items={[
           {
             label: 'Salvos', value: mine.length,
-            onClick: () => setStatusFilter('todos'),
           },
           {
             label: 'Rascunhos', value: countByStatus('rascunho'),
             hint: 'Ainda não em revisão',
             tone: countByStatus('rascunho') ? 'yellow' : 'neutral',
-            onClick: () => setStatusFilter('rascunho'),
           },
           {
             label: 'Em revisão', value: countByStatus('em_revisao'),
-            onClick: () => setStatusFilter('em_revisao'),
           },
         ]}
       />

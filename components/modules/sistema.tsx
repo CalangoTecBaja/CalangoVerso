@@ -879,9 +879,6 @@ export function AdministracaoModule() {
                 <a href="/administracao?aba=status" className={`${btnPrimary} inline-flex`}>
                   Abrir Status
                 </a>
-                <a href="/equipe?aba=membros" className={`${btnGhost} inline-flex`}>
-                  Abrir Membros e logs
-                </a>
               </div>
             </SectionBlock>
           )}

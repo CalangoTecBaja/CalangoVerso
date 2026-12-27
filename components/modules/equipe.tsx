@@ -725,21 +725,7 @@ export function ConhecimentoModule() {
         </select>
       </FilterBar>
       {articles.length === 0 ? (
-        <CompactEmpty title="Nenhum artigo encontrado"
-          action={(
-            <>
-              <button type="button" className={btnGhost}
-                onClick={() => { setQuery(''); setCategory(''); }}>
-                Limpar filtros
-              </button>
-              {canManage && (
-                <button type="button" className={btnPrimary}
-                  onClick={() => { setForm({ title: '', category: 'Procedimentos', body: '', subsystem_id: '', external_url: '', is_published: true }); setEditing('new'); }}>
-                  Novo artigo
-                </button>
-              )}
-            </>
-          )} />
+        <CompactEmpty title="Nenhum artigo encontrado" />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {articles.map((a) => (

@@ -12,7 +12,7 @@ import { parseGuidedEvents, parseGuidedTasks } from '@/lib/legado';
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
-  POWERTRAIN_LIBRARY_URL, type LibraryEntry, type SubsystemManual,
+  type LibraryEntry, type SubsystemManual,
 } from '@/lib/subsystem-pages';
 import type { Subsystem } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
@@ -173,11 +173,6 @@ export function LibraryPendingAction({
     <span className="block space-y-1">
       <span className="block text-xs text-neutral-600 dark:text-neutral-400">
         Link do arquivo a extrair do acervo. O título já está indexado.
-        {' '}
-        <a href={POWERTRAIN_LIBRARY_URL} target="_blank" rel="noreferrer"
-          className="font-bold text-yellow-800 hover:underline dark:text-calango">
-          Abrir acervo da biblioteca
-        </a>
       </span>
       {canManage && (
         <button type="button" className={btnGhost} onClick={() => setOpen(true)}>

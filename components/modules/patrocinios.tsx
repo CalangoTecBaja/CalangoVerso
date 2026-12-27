@@ -731,19 +731,14 @@ export function GestaoPatrociniosModule() {
                     ))}
                   </ul>
                 )}
-                <div className="relative mt-3 flex flex-wrap gap-2">
-                  <button type="button" className={btnGhost}
-                    aria-pressed={active}
-                    onClick={() => setPlanFilter(active ? '' : plan.id)}>
-                    {active ? 'Mostrar todos' : 'Ver empresas do plano'}
-                  </button>
-                  {access.canManage && (
+                {access.canManage && (
+                  <div className="relative mt-3 flex flex-wrap gap-2">
                     <button type="button" className={btnGhost}
                       onClick={() => openPlan(plan)}>
                       <Pencil size={14} /> Editar plano
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </article>
             );
           })}
@@ -798,12 +793,6 @@ export function GestaoPatrociniosModule() {
           hint={data.sponsors.length
             ? 'Limpe busca, status, plano ou tipo para ver a lista completa.'
             : 'Cadastre a primeira empresa e o que ela patrocina.'}
-          action={access.canManage && !data.sponsors.length ? (
-            <button type="button" className={btnPrimary}
-              onClick={() => openSponsor('new')}>
-              <Plus size={16} /> Novo patrocinador
-            </button>
-          ) : undefined}
         />
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">

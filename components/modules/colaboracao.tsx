@@ -265,11 +265,7 @@ export function IdeiasModule() {
             >
               Limpar filtros
             </button>
-          ) : (currentUser ? (
-            <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
-              <Plus size={16} aria-hidden /> Nova ideia
-            </button>
-          ) : undefined)}
+          ) : undefined}
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -746,7 +742,6 @@ export function LembretesModule() {
         items={[
           {
             label: 'Pendentes', value: pending.length,
-            onClick: () => { setFilter('pendentes'); setFocus(''); },
           },
           {
             label: 'Vencidos', value: overdue.length,
@@ -820,11 +815,7 @@ export function LembretesModule() {
             >
               Ver pendentes
             </button>
-          ) : (currentUser ? (
-            <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
-              <Plus size={16} aria-hidden /> Novo lembrete
-            </button>
-          ) : undefined)}
+          ) : undefined}
         />
       ) : view === 'cards' ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

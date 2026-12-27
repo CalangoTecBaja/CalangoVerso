@@ -128,17 +128,11 @@ export function ComunicadosModule() {
         {filtered.length === 0 ? (
           <CompactEmpty
             title={rows.length === 0 ? 'Nenhum comunicado' : 'Nenhum comunicado neste filtro'}
-            action={rows.length === 0
-              ? (canManage ? (
-                <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
-                  <Plus size={16} aria-hidden /> Novo comunicado
-                </button>
-              ) : undefined)
-              : (hasFilter ? (
-                <button type="button" className={btnGhost} onClick={clearFilters}>
-                  Limpar filtros
-                </button>
-              ) : undefined)}
+            action={hasFilter ? (
+              <button type="button" className={btnGhost} onClick={clearFilters}>
+                Limpar filtros
+              </button>
+            ) : undefined}
           />
         ) : (
           <div className="space-y-2.5">
@@ -421,7 +415,6 @@ export function CalendarioModule() {
           {
             label: 'Próximos 7 dias', value: next7.length,
             hint: 'A partir de agora',
-            onClick: () => { setMonthOffset(0); allKinds(); },
           },
           {
             label: 'Hoje', value: todayCount,
@@ -506,14 +499,7 @@ export function CalendarioModule() {
           </div>
           {monthItems.length === 0 && (
             <div className="mt-3">
-              <CompactEmpty
-                title={`Nada em ${monthLabel}`}
-                action={canManage ? (
-                  <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
-                    <Plus size={16} aria-hidden /> Novo evento
-                  </button>
-                ) : undefined}
-              />
+              <CompactEmpty title={`Nada em ${monthLabel}`} />
             </div>
           )}
         </SectionBlock>
@@ -529,11 +515,7 @@ export function CalendarioModule() {
                 >
                   Limpar filtro
                 </button>
-              ) : (canManage ? (
-                <button type="button" className={btnPrimary} onClick={() => setOpen(true)}>
-                  <Plus size={16} aria-hidden /> Novo evento
-                </button>
-              ) : undefined)}
+              ) : undefined}
             />
           ) : (
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
@@ -761,9 +743,7 @@ export function MinhasAtividadesModule() {
               >
                 Ver tarefas abertas
               </button>
-            ) : (
-              <Link href="/projetos" className={btnGhost}>Abrir Projetos</Link>
-            )}
+            ) : undefined}
           />
         ) : (
           <div className="divide-y divide-neutral-100 dark:divide-carbon-800">

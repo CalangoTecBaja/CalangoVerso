@@ -204,8 +204,6 @@ export function CaliKnowledgePanel() {
             label: SOURCE_LABELS[sourceType] ?? sourceType,
             value: chunks.filter((chunk) => chunk.source_type === sourceType).length,
             hint: sourceFilter === sourceType ? 'Filtro ativo' : undefined,
-            onClick: () => setSourceFilter(
-              sourceFilter === sourceType ? '' : sourceType),
           }))}
         />
       )}
