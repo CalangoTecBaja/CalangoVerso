@@ -4,6 +4,16 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Botão duplicado no card do protótipo)
+
+- O card do protótipo mostrava "Legado do protótipo" duas
+  vezes: a primária amarela do cartão e o botão da linha que o
+  CRUD soma às ações. O CRUD passou a dizer às ações extras se
+  elas vão para a tabela ou para o cartão, e o botão da linha
+  só entra na tabela. No cartão fica a primária, ao lado de
+  Ver no mapa. Card de competição auditado: recebe as ações
+  uma vez só e não tinha o padrão.
+
 ## 2026-12-27 (RIC: planilha exportada pelo sistema)
 
 - Botão Exportar planilha na aba do RIC, para quem modera

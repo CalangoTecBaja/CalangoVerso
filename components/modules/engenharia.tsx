@@ -324,15 +324,19 @@ export function PrototiposModule() {
             },
             { key: 'started_at', label: 'Início', render: (r) => dateCell(r.started_at) },
           ]}
-          extraActions={(r) => (
+          extraActions={(r, variant) => (
             <>
-              <button
-                type="button"
-                className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
-                onClick={() => openPanel(r.id)}
-              >
-                Legado do protótipo
-              </button>
+              {/* No cartão a primária amarela já abre o legado;
+                  aqui ele só entra na tabela, uma porta por tela. */}
+              {variant === 'tabela' && (
+                <button
+                  type="button"
+                  className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+                  onClick={() => openPanel(r.id)}
+                >
+                  Legado do protótipo
+                </button>
+              )}
               <ViewInMapLink type="prototipo" id={r.id} compact />
             </>
           )}

@@ -435,4 +435,27 @@ for (const [label, options] of [
   console.log('ok - tela declara a transparência original mantida');
 }
 
+check('card do protótipo tem uma porta só para o legado', () => {
+  const engenharia = readFileSync(
+    join(root, 'components/modules/engenharia.tsx'), 'utf8');
+  const shared = readFileSync(
+    join(root, 'components/modules/shared.tsx'), 'utf8');
+  // A primária amarela do cartão e o botão da linha chamavam o
+  // mesmo openPanel: no cartão sobra a primária, na tabela sobra
+  // o botão da linha. A variante é o que separa as duas telas.
+  assert.match(engenharia, /extraActions=\{\(r, variant\) => \(/);
+  assert.match(engenharia, /variant === 'tabela' && \(/);
+  assert.equal(
+    (engenharia.match(/Legado do protótipo/g) ?? []).length, 2,
+    'uma porta no cartão e uma na tabela, nunca as duas juntas');
+  assert.match(shared, /renderCard\(row, rowActions\(row, 'cartao'\)\)/);
+  assert.match(shared, /extraActions\?\.\(row, variant\)/);
+  // Irmão de competição: cartão genérico recebe as ações uma vez
+  // e não soma primária própria, então não duplica.
+  const equipe = readFileSync(
+    join(root, 'components/modules/equipe.tsx'), 'utf8');
+  assert.equal(
+    (equipe.match(/Participação e resultado/g) ?? []).length, 1);
+});
+
 console.log(`\n${passed} verificações de protótipos passaram.`);

@@ -356,7 +356,11 @@ export function SimpleCrud({
   emptyHint?: string;
   searchKeys: string[];
   defaults?: Record<string, unknown>;
-  extraActions?: (row: Rec) => ReactNode;
+  /** Ações extras da linha. A variante diz onde elas serão
+   *  desenhadas: cartão próprio pode já trazer a ação primária e
+   *  usa a variante para não ganhar a mesma porta de novo vinda
+   *  daqui (card do protótipo, 2026-12-27). */
+  extraActions?: (row: Rec, variant: 'tabela' | 'cartao') => ReactNode;
   /** Ações só do detalhe do registro (MP2): fora da linha, dentro do
    *  modal de leitura que o botão Detalhes abre. Quem passa isto ganha
    *  o botão; as demais abas não mudam. */
@@ -463,7 +467,7 @@ export function SimpleCrud({
     }
   };
 
-  const rowActions = (row: Rec) => {
+  const rowActions = (row: Rec, variant: 'tabela' | 'cartao' = 'tabela') => {
     const locked = rowLocked?.(row) ?? null;
     return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -474,7 +478,7 @@ export function SimpleCrud({
           Detalhes
         </button>
       )}
-      {extraActions?.(row)}
+      {extraActions?.(row, variant)}
       {locked ? (
         <span className="max-w-56 text-right text-xs leading-snug text-neutral-600 dark:text-neutral-400">
           {locked}
@@ -524,7 +528,7 @@ export function SimpleCrud({
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {list.map((row) => renderCard ? (
         <div key={row.id} className="min-w-0">
-          {renderCard(row, rowActions(row))}
+          {renderCard(row, rowActions(row, 'cartao'))}
         </div>
       ) : (
         <article key={row.id}
@@ -534,7 +538,7 @@ export function SimpleCrud({
             <h3 className="min-w-0 font-title text-lg leading-tight text-neutral-900 dark:text-neutral-50">
               {columns[0]?.render ? columns[0].render(row) : String(row[columns[0]?.key] ?? '')}
             </h3>
-            {rowActions(row)}
+            {rowActions(row, 'cartao')}
           </div>
           <dl className="mt-2 space-y-1 text-sm">
             {columns.slice(1).map((c) => (
