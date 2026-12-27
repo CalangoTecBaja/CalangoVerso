@@ -1,0 +1,187 @@
+// Trajetória na equipe (0056): linha do tempo cadastrada pela
+// própria pessoa no perfil, no lugar dos eventos do site.
+// Validação igual à do banco, quem edita, ordem cronológica, cor
+// de subsistema e núcleo, sugestão pelo cargo atual sem gravar e
+// conferência de que o perfil não mostra mais member_history.
+// Uso: npm run test:trajetoria
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+import { prepararModulosPuros } from './modulos-puros.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = mkdtempSync(join(tmpdir(), 'trajetoria-test-'));
+prepararModulosPuros(root, tmp);
+
+async function loadTs(relPath, outName) {
+  const source = readFileSync(join(root, relPath), 'utf8')
+    .replace(/from '\.\/([a-z0-9-]+)'/g, "from './$1.mjs'");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const out = join(tmp, outName);
+  writeFileSync(out, outputText);
+  return import(pathToFileURL(out).href);
+}
+
+const traj = await loadTs('lib/trajetoria.ts', 'trajetoria.mjs');
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
+const texto = (rel) => readFileSync(join(root, rel), 'utf8');
+
+// 26/12/2026 em America/Bahia.
+const now = new Date('2026-12-26T15:00:00.000Z');
+
+check('exemplo de Marcelo: rótulo, ordem e contexto', () => {
+  assert.equal(traj.trajectoryDateLabel(4, 2025), 'Abril 2025');
+  assert.equal(traj.trajectoryDateLabel(1, 2026), 'Janeiro 2026');
+  assert.equal(traj.trajectoryDateLabel(11, 2026), 'Novembro 2026');
+  const entries = [
+    { id: 'c', member_id: 'm', month: 11, year: 2026, role_label: 'Líder do núcleo de Gestão', nucleo_id: 'nuc-plan', is_current: true, created_at: '2026-12-01' },
+    { id: 'a', member_id: 'm', month: 4, year: 2025, role_label: 'Trainee', subsystem_id: 'sub-freios', is_current: false, created_at: '2026-12-01' },
+    { id: 'b', member_id: 'm', month: 1, year: 2026, role_label: 'Membro', subsystem_id: 'sub-freios', is_current: false, created_at: '2026-12-01' },
+  ];
+  assert.deepEqual(traj.sortTrajectory(entries).map((e) => e.id),
+    ['a', 'b', 'c']);
+  const subsystems = [{ id: 'sub-freios', name: 'Freios', slug: 'freios', color: '#EC4899', sort_order: 1, is_active: true }];
+  const nucleos = [{ id: 'nuc-plan', slug: 'planejamento-estrategico-gestao-projetos', name: 'Planejamento Estratégico e Gestão de Projetos', sort_order: 4, is_active: true }];
+  assert.equal(traj.trajectoryEntryColor(entries[1], subsystems, nucleos),
+    '#EC4899', 'cor do subsistema Freios');
+  assert.equal(traj.trajectoryEntryColor(entries[0], subsystems, nucleos),
+    '#FFCC00', 'cor do núcleo de Planejamento');
+  assert.equal(traj.trajectoryContextLabel(entries[0], subsystems, nucleos),
+    'Planejamento Estratégico e Gestão de Projetos');
+  assert.equal(traj.trajectoryContextLabel(
+    { subsystem_id: null, nucleo_id: null }, subsystems, nucleos),
+  'Equipe inteira');
+});
+
+check('validação igual à do banco', () => {
+  const valid = {
+    month: 4, year: 2025, role_label: 'Trainee',
+    subsystem_id: 'sub-freios', nucleo_id: null,
+    description: null, is_current: false,
+  };
+  assert.equal(traj.validateTrajectoryInput(valid, now), null);
+  assert.match(traj.validateTrajectoryInput(
+    { ...valid, month: 13 }, now), /mês/);
+  assert.match(traj.validateTrajectoryInput(
+    { ...valid, year: 2016 }, now), /2017/);
+  assert.match(traj.validateTrajectoryInput(
+    { ...valid, month: 1, year: 2027 }, now), /futuro/);
+  assert.match(traj.validateTrajectoryInput(
+    { ...valid, role_label: 'x' }, now), /2 a 80/);
+  assert.match(traj.validateTrajectoryInput(
+    { ...valid, nucleo_id: 'nuc' }, now), /um dos dois/);
+  assert.match(traj.validateTrajectoryInput(
+    { ...valid, description: 'a'.repeat(281) }, now), /280/);
+});
+
+check('quem edita: própria pessoa, Capitania e Vice, selo não', () => {
+  assert.equal(traj.canEditTrajectory(
+    { id: 'm', roles: ['membro'] }, 'm'), true);
+  assert.equal(traj.canEditTrajectory(
+    { id: 'c', roles: ['capitania'] }, 'm'), true);
+  assert.equal(traj.canEditTrajectory(
+    { id: 'v', roles: ['vice-capitania'] }, 'm'), true);
+  assert.equal(traj.canEditTrajectory(
+    { id: 'g', roles: ['gerente'] }, 'm'), false);
+  assert.equal(traj.canEditTrajectory(
+    { id: 's', roles: ['membro'], isSystemAdmin: true }, 'm'), false,
+  'selo sozinho não edita trajetória alheia');
+  assert.equal(traj.canEditTrajectory(null, 'm'), false);
+});
+
+check('sugestão pelo cargo atual, sem gravar e sem repetir', () => {
+  const subsystems = [
+    { id: 'sub-freios', name: 'Freios', slug: 'freios', color: '#EC4899', sort_order: 1, is_active: true },
+    { id: 'sub-gestao', name: 'Gestão', slug: 'gestao', color: '#FFCC00', sort_order: 6, is_active: true },
+  ];
+  const nucleos = [{
+    id: 'nuc-plan',
+    slug: 'planejamento-estrategico-gestao-projetos',
+    name: 'Planejamento Estratégico e Gestão de Projetos',
+    sort_order: 4, is_active: true,
+  }];
+  const member = {
+    id: 'm', roles: ['lider_subsistema'],
+    subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao',
+    primary_nucleo_id: 'nuc-plan',
+  };
+  const nucleoMembers = [{
+    user_id: 'm', nucleo_id: 'nuc-plan',
+    is_primary: true, is_leader: true,
+  }];
+  const suggestion = traj.suggestTrajectoryEntry({
+    member, subsystems, nucleos, nucleoMembers, existing: [], now,
+  });
+  assert.equal(suggestion.role_label, 'Líder do núcleo de Gestão');
+  assert.equal(suggestion.nucleo_id, 'nuc-plan');
+  assert.equal(suggestion.subsystem_id, null);
+  assert.equal(suggestion.is_current, true);
+  assert.match(suggestion.summary, /Dezembro 2026/);
+  const existing = [{
+    id: 'e1', member_id: 'm', month: 12, year: 2026,
+    role_label: 'Líder do núcleo de Gestão', nucleo_id: 'nuc-plan',
+    is_current: true, created_at: '2026-12-26',
+  }];
+  assert.equal(traj.suggestTrajectoryEntry({
+    member, subsystems, nucleos, nucleoMembers, existing, now,
+  }), null, 'marco igual já cadastrado não sugere de novo');
+  assert.equal(traj.suggestTrajectoryEntry({
+    member: { id: 'x', roles: [] },
+    subsystems, nucleos, nucleoMembers: [], existing: [], now,
+  }), null, 'sem cargo, sem sugestão');
+});
+
+check('perfil mostra trajetória e não os eventos do site', () => {
+  const perfil = texto('components/modules/membro-perfil.tsx');
+  assert.match(perfil, /label: 'Trajetória'/);
+  assert.match(perfil, /<MemberTrajectory member=\{member\} \/>/);
+  assert.ok(!perfil.includes('member_history'),
+    'eventos do site fora do perfil');
+  assert.ok(!perfil.includes('Histórico na equipe'),
+    'título antigo fora');
+  const ui = texto('components/modules/membro-trajetoria.tsx');
+  assert.match(ui, /Marco atual/);
+  assert.match(ui, /Sugestão pelo cargo atual/);
+  assert.match(ui, /Nada é gravado sem você confirmar/);
+  assert.match(ui, /eventos do site continuam gravados para auditoria/);
+  assert.ok(!ui.includes('—'), 'sem travessão');
+});
+
+check('migration 0056, baseline anexada, schema segue 0055', () => {
+  const mig = texto('supabase/migrations/0056_trajetoria_equipe.sql');
+  assert.match(mig, /create table if not exists public\.member_trajectory_entries/);
+  assert.match(mig, /member_trajectory_one_current_idx/);
+  assert.match(mig, /r\.slug in \('capitania', 'vice-capitania'\)/);
+  assert.match(mig, /revoke all on public\.member_trajectory_entries/);
+  assert.match(mig, /insert into public\.audit_logs/);
+  assert.ok(!/drop table.*member_history/i.test(mig),
+    'histórico do site preservado');
+  assert.ok(texto('supabase/baseline/0000_baseline.sql')
+    .includes('-- 0056_trajetoria_equipe.sql (anexada a baseline)'));
+  assert.match(texto('lib/platform-status.ts'),
+    /export const SCHEMA_MIGRATION = '0055';/);
+});
+
+check('coleção preguiçosa, demo marcado e escrita só pela RPC', () => {
+  assert.match(texto('lib/lazy-collections.ts'),
+    /'member_trajectory',/);
+  assert.match(texto('components/modules/membro-trajetoria.tsx'),
+    /ensureCollections\(\['member_trajectory'\]\)/);
+  assert.match(texto('lib/demo-data.ts'), /member_trajectory: \[/);
+  assert.match(texto('lib/demo-data.ts'), /Trainee \[DEMO\]/);
+  const store = texto('lib/store.tsx');
+  assert.match(store, /save_member_trajectory_entry/);
+  assert.match(store, /delete_member_trajectory_entry/);
+  assert.match(store, /Marco de trajetória se cadastra no perfil/);
+});
+
+console.log(`${passed} verificações da trajetória aprovadas.`);

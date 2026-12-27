@@ -44,6 +44,7 @@ export const LAZY_COLLECTIONS: readonly Collection[] = [
   'sponsor_plan_history',
   'sponsor_plan_counterparties',
   'driver_records',
+  'member_trajectory',
   'recruitment_processes',
   'idea_votes',
   'graph_views',
@@ -125,6 +126,8 @@ export function collectionsForHub(
         'sponsorship_plan_counterparties', 'sponsor_plan_history',
         'sponsor_plan_counterparties'];
     case 'equipe':
+      // Trajetória (0056) não bloqueia o perfil: o componente busca
+      // a coleção e declara a falta se a migration não chegou.
       if (pathname?.startsWith('/equipe/membros/')) return ['driver_records'];
       if (tabSlug === 'pilotos') return ['driver_records'];
       if (tabSlug === 'processos-seletivos') return ['recruitment_processes'];

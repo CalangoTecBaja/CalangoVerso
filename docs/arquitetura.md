@@ -51,7 +51,7 @@ lib/            Lógica pura e acesso a dados: nav.ts (14 hubs, 34 abas),
                 submódulos), format.ts e download.ts (formatação e
                 download únicos), integracao-operacional.ts,
                 dashboard.ts, demo-data.ts
-supabase/       migrations/ (0001–0055, sem 0022), baseline/ consolidada,
+supabase/       migrations/ (0001–0056, sem 0022), baseline/ consolidada,
                 seed.sql ([DEMO], opcional, fora da sequência)
 scripts/        Testes de lógica pura e auditorias (npm run test:*,
                 audit:baseline, audit:permissions) e provas de banco

@@ -17,6 +17,7 @@ import { canApproveAiMemory } from './cali-guard';
 import { fetchPagedRows, type CollectionLoadInfo, type CollectionLoadState } from './collection-load';
 import { normalizeFinanceDashboard } from './financeiro';
 import { validateSeasonInput, type SeasonInput } from './seasons';
+import { canEditTrajectory, validateTrajectoryInput, type TrajectoryInput } from './trajetoria';
 import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import { canTransitionPurchase, isMissing0030Rpc, MISSING_0030_MESSAGE, newIdempotencyKey, type PurchaseStatus } from './integracao-operacional';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
@@ -31,7 +32,7 @@ import { type Collection, type HubData, type InventoryMoveType, type Member, typ
 import {
   DEMO_KEY, EMPTY, EMPTY_HIERARCHY, EMPTY_ROLE_CHANGE_REQUESTS,
   LAZY_SENSITIVE_COLLECTIONS, MANAGER_ROLES, MISSING_0038_MESSAGE,
-  MISSING_0048_MESSAGE,
+  MISSING_0048_MESSAGE, MISSING_0056_MESSAGE,
   PREF_KEY, ROLE_CHANGE_REQUESTS_MISSING_NOTICE, SENSITIVE_VIEW_PERMISSION,
   TABLE_OF, columnsForTable, demoHierarchy, demoScopeFence,
   financeLeaderOf, isMissingNucleoRpc, rhLeaderOf,
@@ -215,6 +216,14 @@ interface HubContextValue {
   /** Fusão guiada de duplicadas (0052): move vínculos para a que
    *  fica e arquiva a outra, com contagens. Nada é excluído. */
   mergeSeasons: (keepId: string, mergeId: string) => Promise<boolean>;
+  /** Trajetória na equipe (0056): marco cadastrado pela própria
+   *  pessoa, com Capitania e Vice podendo corrigir. Escrita só pela
+   *  RPC save_member_trajectory_entry, com auditoria. Demo: espelho
+   *  local com a mesma validação e permissão. */
+  saveTrajectoryEntry: (input: TrajectoryInput & {
+    id?: string | null; member_id: string;
+  }) => Promise<string | null>;
+  deleteTrajectoryEntry: (id: string) => Promise<boolean>;
   /** Auditoria de acesso sensível (consulta/revelação/exportação/emergência):
    *  grava categoria/ação/finalidade, nunca o valor. Supabase: RPC
    *  log_sensitive_access (confere permissão no servidor); demo: log local.
@@ -1426,6 +1435,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Temporada se cria e edita pelo caminho oficial, com validação de nome e período.', 'erro');
       return null;
     }
+    if (collection === 'member_trajectory') {
+      toast('Marco de trajetória se cadastra no perfil, pelo caminho oficial com auditoria.', 'erro');
+      return null;
+    }
     if (collection === 'members') {
       if (mode === 'supabase') {
         toast('Novo membro entra por convite e aguarda aprovação na Administração.', 'erro');
@@ -1599,6 +1612,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const updateRecord = useCallback<HubContextValue['updateRecord']>(async (collection, id, patch) => {
     if (collection === 'seasons') {
       toast('Temporada se edita pelo caminho oficial, com validação de nome e período.', 'erro');
+      return false;
+    }
+    if (collection === 'member_trajectory') {
+      toast('Marco de trajetória se edita no perfil, pelo caminho oficial com auditoria.', 'erro');
       return false;
     }
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
@@ -1829,6 +1846,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
     }
     if (collection === 'members') {
       toast('Membro não é excluído: arquive para preservar o histórico.', 'erro');
+      return false;
+    }
+    if (collection === 'member_trajectory') {
+      toast('Marco de trajetória se exclui no perfil, pelo caminho oficial com auditoria.', 'erro');
       return false;
     }
     if (collection === 'member_history' || collection === 'sensitive_access_logs'
@@ -3368,6 +3389,123 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return true;
   }, [mode, applyData, toast, canManageSeasons, refreshCollections]);
 
+
+  const saveTrajectoryEntry = useCallback(async (
+    input: TrajectoryInput & { id?: string | null; member_id: string },
+  ): Promise<string | null> => {
+    if (!canEditTrajectory(actorMember(), input.member_id)) {
+      toast('Trajetória é cadastrada pela própria pessoa. Capitania e Vice-capitania podem corrigir.', 'erro');
+      return null;
+    }
+    const check = validateTrajectoryInput(input);
+    if (check) { toast(check, 'erro'); return null; }
+    const clean = {
+      month: input.month,
+      year: input.year,
+      role_label: input.role_label.trim(),
+      subsystem_id: input.subsystem_id ?? null,
+      nucleo_id: input.nucleo_id ?? null,
+      description: input.description?.trim() || null,
+      is_current: Boolean(input.is_current),
+    };
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { data: row, error } = await supabase.rpc(
+        'save_member_trajectory_entry', {
+          p_id: input.id ?? null,
+          p_member_id: input.member_id,
+          p_month: clean.month,
+          p_year: clean.year,
+          p_role_label: clean.role_label,
+          p_subsystem_id: clean.subsystem_id,
+          p_nucleo_id: clean.nucleo_id,
+          p_description: clean.description,
+          p_is_current: clean.is_current,
+        });
+      if (error) {
+        toast(/save_member_trajectory_entry|schema cache|function|member_trajectory/i.test(error.message)
+          ? MISSING_0056_MESSAGE
+          : friendlyMemberSaveError(error.message), 'erro');
+        return null;
+      }
+      const saved = (Array.isArray(row) ? row[0] : row) as Rec;
+      // A RPC desmarca o atual anterior na mesma transação; o
+      // espelho local repete para a tela não mostrar dois atuais.
+      const entries = dataRef.current.member_trajectory
+        .map((entry) => (clean.is_current
+          && entry.member_id === input.member_id
+          && entry.id !== saved.id
+          ? { ...entry, is_current: false }
+          : entry));
+      const member_trajectory = entries.some((x) => x.id === saved.id)
+        ? entries.map((x) => (x.id === saved.id ? { ...x, ...saved } : x))
+        : [saved, ...entries];
+      applyData({ ...dataRef.current, member_trajectory } as HubData);
+      return String(saved.id);
+    }
+    const existing = input.id
+      ? dataRef.current.member_trajectory.find((x) => x.id === input.id)
+      : undefined;
+    if (input.id && (!existing || existing.member_id !== input.member_id)) {
+      toast('Marco de trajetória não encontrado.', 'erro');
+      return null;
+    }
+    const now = new Date().toISOString();
+    const saved = {
+      ...(existing ?? {
+        id: uid('traj'), member_id: input.member_id,
+        created_by: userRef.current, created_at: now,
+      }),
+      ...clean,
+      updated_by: userRef.current,
+      updated_at: now,
+    };
+    applyData({
+      ...dataRef.current,
+      member_trajectory: dataRef.current.member_trajectory
+        .map((entry) => (clean.is_current
+          && entry.member_id === input.member_id
+          && entry.id !== saved.id
+          ? { ...entry, is_current: false }
+          : entry))
+        .filter((entry) => entry.id !== saved.id)
+        .concat(saved),
+    } as HubData);
+    return saved.id;
+  }, [mode, applyData, toast, actorMember]);
+
+  const deleteTrajectoryEntry = useCallback(async (
+    id: string,
+  ): Promise<boolean> => {
+    const existing = dataRef.current.member_trajectory
+      .find((entry) => entry.id === id);
+    if (mode === 'demo' && !existing) {
+      toast('Marco de trajetória não encontrado.', 'erro');
+      return false;
+    }
+    if (existing && !canEditTrajectory(actorMember(), existing.member_id)) {
+      toast('Trajetória é cadastrada pela própria pessoa. Capitania e Vice-capitania podem corrigir.', 'erro');
+      return false;
+    }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc(
+        'delete_member_trajectory_entry', { p_id: id });
+      if (error) {
+        toast(/delete_member_trajectory_entry|schema cache|function|member_trajectory/i.test(error.message)
+          ? MISSING_0056_MESSAGE
+          : friendlyMemberSaveError(error.message), 'erro');
+        return false;
+      }
+    }
+    applyData({
+      ...dataRef.current,
+      member_trajectory: dataRef.current.member_trajectory
+        .filter((entry) => entry.id !== id),
+    } as HubData);
+    return true;
+  }, [mode, applyData, toast, actorMember]);
+
   const approveRegistration = useCallback(async (
     userId: string, roleSlug: RoleSlug, subsystemId?: string | null,
     nucleoId?: string | null,
@@ -3531,7 +3669,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     selectedSeasonId, selectedPrototypeId,
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
-    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons,
+    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates,
@@ -3547,7 +3685,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     rejectRegistration, selectedSeasonId, selectedPrototypeId,
     selectDemoProfile, signOut, resetDemo, addRecord,
     addRecordReturning, updateRecord, removeRecord, inventoryMove,
-    deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons,
+    deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates, toast, loadSupabase, refreshCollections,

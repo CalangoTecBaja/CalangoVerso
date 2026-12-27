@@ -125,6 +125,16 @@ export function buildDemoData(): HubData {
       { id: 'mh-5', member_id: 'm-piloto', event_type: 'treinamento', detail: 'Treino de pilotagem registrado [DEMO].', created_at: iso(-12) },
       { id: 'mh-6', member_id: 'm-trainee', event_type: 'ingresso', detail: 'Ingresso como trainee [DEMO].', created_at: iso(-20) },
     ],
+    // Trajetória na equipe [DEMO] (0056): linha do tempo fictícia
+    // cadastrada pela pessoa, no lugar dos eventos do site no perfil.
+    member_trajectory: [
+      { id: 'traj-lider-1', member_id: 'm-lider', month: 3, year: 2025, role_label: 'Trainee [DEMO]', subsystem_id: 'sub-estrutura', description: 'Entrada na equipe pela Estrutura [DEMO].', is_current: false, created_by: 'm-lider', created_at: iso(-70) },
+      { id: 'traj-lider-2', member_id: 'm-lider', month: 9, year: 2025, role_label: 'Membro [DEMO]', subsystem_id: 'sub-estrutura', is_current: false, created_by: 'm-lider', created_at: iso(-65) },
+      { id: 'traj-lider-3', member_id: 'm-lider', month: 2, year: 2026, role_label: 'Líder [DEMO]', subsystem_id: 'sub-estrutura', description: 'Liderança do subsistema no protótipo 4x4 [DEMO].', is_current: true, created_by: 'm-lider', created_at: iso(-3) },
+      { id: 'traj-membro-1', member_id: 'm-membro', month: 4, year: 2025, role_label: 'Trainee [DEMO]', subsystem_id: 'sub-freios', is_current: false, created_by: 'm-membro', created_at: iso(-60) },
+      { id: 'traj-membro-2', member_id: 'm-membro', month: 1, year: 2026, role_label: 'Membro [DEMO]', subsystem_id: 'sub-freios', is_current: true, created_by: 'm-membro', created_at: iso(-4) },
+      { id: 'traj-vice-1', member_id: 'm-vice', month: 11, year: 2026, role_label: 'Líder do núcleo de Gestão [DEMO]', nucleo_id: 'nuc-demo-1', description: 'Responsável pelo NAAB na demonstração [DEMO].', is_current: true, created_by: 'm-vice', created_at: iso(-4) },
+    ],
     // Auditoria [DEMO]: categoria/ação/finalidade — nunca o valor acessado.
     sensitive_access_logs: [
       { id: 'sal-1', actor_id: 'm-capitania', target_member_id: 'm-lider', category: 'emergencia', action: 'consulta', purpose: 'Conferência de cadastro [DEMO]', created_at: iso(-2) },

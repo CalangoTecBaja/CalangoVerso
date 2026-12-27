@@ -114,7 +114,9 @@
     "test:lembretes": "node scripts/test-lembretes.mjs",
     "test:pg-lembretes": "node scripts/lembretes-pg.mjs",
     "test:naab": "node scripts/test-naab.mjs",
-    "test:pg-naab": "node scripts/naab-pg.mjs"
+    "test:pg-naab": "node scripts/naab-pg.mjs",
+    "test:trajetoria": "node scripts/test-trajetoria.mjs",
+    "test:pg-trajetoria": "node scripts/trajetoria-pg.mjs"
   },
   "version": "0.1.0"
 }

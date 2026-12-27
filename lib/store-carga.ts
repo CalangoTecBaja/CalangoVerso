@@ -385,6 +385,9 @@ export function normalizeData(input: HubData): HubData {
       ...c, is_primary: Boolean(c.is_primary), sort_order: c.sort_order ?? 0,
     })),
     member_history: input.member_history ?? [],
+    member_trajectory: (input.member_trajectory ?? []).map((entry) => ({
+      ...entry, is_current: Boolean(entry.is_current),
+    })),
     sensitive_access_logs: input.sensitive_access_logs ?? [],
     member_data_requests: input.member_data_requests ?? [],
     ai_conversations: (input.ai_conversations ?? []).map((c) => ({

@@ -43,9 +43,10 @@ import {
   MemberAvatar, MemberFormModal, PrivacyPolicyPanel, useMemberDerived,
 } from './membros';
 import { CompactEmpty, IndicatorStrip, Pill, SectionBlock, SubsystemChip, useNames } from './shared';
+import { MemberTrajectory } from './membro-trajetoria';
 
 type ProfileTab =
-  | 'visao-geral' | 'dados-pessoais' | 'saude' | 'emergencia' | 'historico'
+  | 'visao-geral' | 'dados-pessoais' | 'saude' | 'emergencia' | 'trajetoria'
   | 'configuracoes';
 
 const TABS: { slug: ProfileTab; label: string }[] = [
@@ -53,7 +54,7 @@ const TABS: { slug: ProfileTab; label: string }[] = [
   { slug: 'dados-pessoais', label: 'Dados pessoais' },
   { slug: 'saude', label: 'Saúde' },
   { slug: 'emergencia', label: 'Emergência' },
-  { slug: 'historico', label: 'Histórico' },
+  { slug: 'trajetoria', label: 'Trajetória' },
   { slug: 'configuracoes', label: 'Configurações' },
 ];
 
@@ -260,10 +261,11 @@ export function MembroPerfilModule({ id, voltar }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveTab, member?.id]);
 
-  // Logs de acesso também são preguiçosos: só na aba Histórico, para a
-  // própria pessoa ou quem tem members.view_access_logs.
+  // Logs de acesso também são preguiçosos: só na aba Configurações,
+  // onde eles aparecem, para a própria pessoa ou quem tem
+  // members.view_access_logs.
   useEffect(() => {
-    if (!member || effectiveTab !== 'historico') return;
+    if (!member || effectiveTab !== 'configuracoes') return;
     if (!isSelf && !can(currentUser, 'members.view_access_logs')) return;
     const targetId = member.id;
     void loadSensitiveAccessLogs(targetId).then((rows) => {
@@ -292,10 +294,6 @@ export function MembroPerfilModule({ id, voltar }: {
   const memberTasks = useMemo(
     () => (member ? data.tasks.filter((t) => t.assignee_ids.includes(member.id)) : []),
     [data, member]);
-  const history = useMemo(
-    () => data.member_history.filter((h) => h.member_id === id)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at)),
-    [data, id]);
   const accessLogs = useMemo(
     () => [...(accessLogsLocal ?? [])]
       .sort((a, b) => b.created_at.localeCompare(a.created_at)),
@@ -647,7 +645,7 @@ export function MembroPerfilModule({ id, voltar }: {
               label: 'Tarefas concluídas',
               value: memberTasks.filter((t) => t.status === 'concluido').length,
               hint: `De ${memberTasks.length} ${memberTasks.length === 1 ? 'atribuída' : 'atribuídas'}`,
-              onClick: () => setTab('historico'),
+              onClick: () => setTab('trajetoria'),
             },
           ]} />
           <div className="grid gap-4 lg:grid-cols-2">
@@ -902,53 +900,26 @@ export function MembroPerfilModule({ id, voltar }: {
           </section>
       )}
 
-      {effectiveTab === 'historico' && (
-        <section className={`${cardCls} max-w-3xl p-4`} aria-label="Histórico">
-          <h2 className="mb-3 font-title text-xl leading-tight ">
-            Histórico na equipe
-          </h2>
-          <ol className="space-y-0">
-            {history.map((event) => (
-              <li key={event.id}
-                className="flex gap-3 border-b border-neutral-100 py-2.5 last:border-0 dark:border-carbon-800">
-                <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-calango" aria-hidden />
-                <div className="text-sm">
-                  <p>{event.detail}</p>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                    {fmtDateTime(event.created_at)}
-                    {event.actor_id && event.actor_id !== member.id
-                      ? ` · por ${names.member(event.actor_id)}` : ''}
-                  </p>
-                </div>
-              </li>
-            ))}
-            <li className="flex gap-3 py-2.5">
-              <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-neutral-400" aria-hidden />
-              <div className="text-sm">
-                <p>Cadastro criado{member.entry_date
-                  ? ` · ingresso em ${fmtDate(member.entry_date)}` : ''}.</p>
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">{fmtDateTime(member.created_at)}</p>
-              </div>
-            </li>
-          </ol>
-          <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-            <p><strong>{projects.length}</strong> {projects.length === 1 ? 'projeto ligado' : 'projetos ligados'}</p>
-            <p>
-              <strong>{memberTasks.filter((t) => t.status === 'concluido').length}</strong>
-              {' '}{memberTasks.filter((t) => t.status === 'concluido').length === 1
-                ? 'tarefa concluída' : 'tarefas concluídas'}
-            </p>
-            <p>
-              {driverRecord && (can(currentUser, 'drivers.view')
-                || (isSelf && isPilot(member)))
-                ? <><strong>{driverRecord.training_hours}h</strong> de treino de pilotagem</>
-                : 'Sem treino de pilotagem registrado'}
-            </p>
-          </div>
-          <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
-            Mudanças são registradas a partir desta versão. Passado não é inventado.
-          </p>
-        </section>
+      {effectiveTab === 'trajetoria' && (
+        <div className="grid max-w-3xl gap-4">
+          <MemberTrajectory member={member} />
+          <section className={`${cardCls} p-4`} aria-label="Resumo de participação">
+            <div className="grid gap-3 text-sm sm:grid-cols-3">
+              <p><strong>{projects.length}</strong> {projects.length === 1 ? 'projeto ligado' : 'projetos ligados'}</p>
+              <p>
+                <strong>{memberTasks.filter((t) => t.status === 'concluido').length}</strong>
+                {' '}{memberTasks.filter((t) => t.status === 'concluido').length === 1
+                  ? 'tarefa concluída' : 'tarefas concluídas'}
+              </p>
+              <p>
+                {driverRecord && (can(currentUser, 'drivers.view')
+                  || (isSelf && isPilot(member)))
+                  ? <><strong>{driverRecord.training_hours}h</strong> de treino de pilotagem</>
+                  : 'Sem treino de pilotagem registrado'}
+              </p>
+            </div>
+          </section>
+        </div>
       )}
 
       {effectiveTab === 'configuracoes' && (

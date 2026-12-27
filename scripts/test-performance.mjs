@@ -63,13 +63,14 @@ let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
 // --- 1) coleções preguiçosas -------------------------------------------
-check('preguiçosas são exatamente as 28 de módulo', () => {
+check('preguiçosas são exatamente as 29 de módulo', () => {
   assert.deepEqual([...lazy.LAZY_COLLECTIONS].sort(), [
     'ai_action_runs', 'ai_audit_logs', 'ai_conversations',
     'ai_drafts', 'ai_knowledge_chunks', 'ai_memories', 'ai_messages',
     'ai_settings', 'ai_usage_records', 'driver_records',
     'graph_node_positions', 'graph_views', 'idea_votes',
-    'impact_simulations', 'recruitment_processes', 'sponsor_contacts',
+    'impact_simulations', 'member_trajectory', 'recruitment_processes',
+    'sponsor_contacts',
     'sponsor_plan_counterparties', 'sponsor_plan_history',
     'sponsor_status_history', 'sponsors', 'sponsorship_contributions',
     'sponsorship_financial_amounts', 'sponsorship_plan_amounts',

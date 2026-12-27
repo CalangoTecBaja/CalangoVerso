@@ -4,6 +4,26 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-26 (Trajetória na equipe)
+
+- O perfil troca o histórico do site pela trajetória cadastrada
+  pela própria pessoa (migration 0056 preparada, pendente de
+  Marcelo rodar; esquema declarado segue 0055): linha do tempo
+  com mês e ano, cargo ou função, subsistema ou núcleo de Gestão
+  na cor de cada um, descrição curta opcional e marco atual
+  destacado, no máximo um por pessoa.
+- Cadastro, edição e exclusão pela própria pessoa; Capitania e
+  Vice-capitania corrigem com auditoria sem descrição no log.
+  Selo de administrador sozinho e Gerente não editam trajetória
+  alheia. Escrita só por RPC, com marco futuro, ano anterior a
+  2017 e subsistema junto de núcleo recusados no banco.
+- Sugestão de marco a partir do cargo e do vínculo atuais só
+  preenche o formulário: nada grava sem a pessoa confirmar e
+  ajustar o mês em que começou.
+- Os eventos do site de cargo atribuído e removido saem do
+  perfil e continuam gravados em `member_history` e
+  `audit_logs` para auditoria. Nada foi apagado.
+
 ## 2026-12-26 (NAAB)
 
 - Nova aba na barra lateral: NAAB, Núcleo de Apoio e Acolhimento

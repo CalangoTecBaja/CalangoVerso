@@ -145,7 +145,7 @@ check('CalangoGPT e exportação geral fora do NAAB', () => {
     'NAAB fora das coleções globais do store');
 });
 
-check('migration 0055, baseline anexada, schema segue 0054', () => {
+check('migration 0055, baseline anexada, schema segue 0055', () => {
   const mig = texto('supabase/migrations/0055_naab.sql');
   assert.match(mig, /create table if not exists public\.naab_cases/);
   assert.match(mig, /author_id = auth\.uid\(\)\s+or public\.naab_is_rh_leader/);
@@ -157,7 +157,7 @@ check('migration 0055, baseline anexada, schema segue 0054', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0055_naab.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0054';/);
+    /export const SCHEMA_MIGRATION = '0055';/);
 });
 
 check('demo fictício marcado e liderança resolvida por vínculo', () => {

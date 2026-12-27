@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 54 arquivos: 0001–0055, **sem 0022** (número
+Editor do Supabase. São 55 arquivos: 0001–0056, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0054; a 0055 está preparada e pendente de Marcelo rodar.
+produção até a 0055; a 0056 está preparada e pendente de Marcelo rodar.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -67,7 +67,9 @@ produção até a 0054; a 0055 está preparada e pendente de Marcelo rodar.
 
 | 0054 | `0054_lembretes_individuais.sql` | Lembretes individuais: `owner_id` explícito com backfill pelo responsável e, sem responsável, por quem criou; sem nenhum dos dois, lembrete arquivado em `archived_at`, preservado e visível para ninguém, nada apagado. RLS só do dono em leitura, criação, edição e exclusão, sem `calendar.manage`, sem Capitania e sem selo de administrador; gatilho força dono, responsável e criador para quem grava e impede transferência por edição, então nem tela antiga cria lembrete para outra pessoa. Sem permissão nova. Aplicada por Marcelo em 26/12/2026; esquema declarado 0054 |
 
-| 0055 | `0055_naab.sql` | NAAB, Núcleo de Apoio e Acolhimento ao Bajeiro: hub próprio na barra lateral, responsável a liderança atual de Recursos Humanos por vínculo de núcleo, não por cargo. Registro de ocorrência vivida ou vista, mediação de conflito e proposta de melhoria pessoal, com urgência declarada, estados, conversa dentro do registro e encaminhamento só com consentimento, sem liberar leitura de ninguém. Leitura por RLS só de quem enviou e da liderança atual de RH: Capitania, Vice, Gerente e selo de administrador não leem por cargo ou selo. Escrita direta revogada, só por RPC; horários de conversa presencial ou virtual publicados pela liderança, com local e link escondidos de quem não reservou e reserva atômica; indicador agregado sem conteúdo só para a liderança. Sem gatilho de auditoria genérico, fora de exportação geral e do CalangoGPT. Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0054 até Marcelo rodar |
+| 0055 | `0055_naab.sql` | NAAB, Núcleo de Apoio e Acolhimento ao Bajeiro: hub próprio na barra lateral, responsável a liderança atual de Recursos Humanos por vínculo de núcleo, não por cargo. Registro de ocorrência vivida ou vista, mediação de conflito e proposta de melhoria pessoal, com urgência declarada, estados, conversa dentro do registro e encaminhamento só com consentimento, sem liberar leitura de ninguém. Leitura por RLS só de quem enviou e da liderança atual de RH: Capitania, Vice, Gerente e selo de administrador não leem por cargo ou selo. Escrita direta revogada, só por RPC; horários de conversa presencial ou virtual publicados pela liderança, com local e link escondidos de quem não reservou e reserva atômica; indicador agregado sem conteúdo só para a liderança. Sem gatilho de auditoria genérico, fora de exportação geral e do CalangoGPT. Sem permissão nova. Aplicada por Marcelo em 26/12/2026; esquema declarado 0055 |
+
+| 0056 | `0056_trajetoria_equipe.sql` | Trajetória na equipe no perfil: linha do tempo cadastrada pela própria pessoa, com mês e ano, cargo ou função, subsistema ou núcleo de Gestão (um dos dois, ou nenhum), descrição curta opcional e no máximo um marco atual por pessoa, imposto por índice parcial. O perfil deixa de mostrar os eventos do site de cargo atribuído e removido; `member_history` e `audit_logs` continuam gravando para auditoria, nada é apagado. Cadastro pela própria pessoa, Capitania e Vice-capitania corrigem com auditoria sem descrição no log; selo de administrador sozinho e Gerente não editam trajetória alheia. Leitura de quem vê o diretório, escrita direta revogada, só pelas RPCs `save_member_trajectory_entry` e `delete_member_trajectory_entry`, com marco futuro, ano anterior a 2017 e contexto duplo recusados no banco. Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0055 até Marcelo rodar |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -91,7 +93,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0053`, o esquema aplicado em produção.
+`0055`, o esquema aplicado em produção.
 
 ## Regra de ordem SQL × deploy
 

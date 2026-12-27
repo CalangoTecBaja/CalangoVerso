@@ -81,6 +81,7 @@ export const TABLE_OF: Partial<Record<Collection, string>> = {
   member_health_data: 'member_health_data',
   member_emergency_contacts: 'member_emergency_contacts',
   member_history: 'member_history',
+  member_trajectory: 'member_trajectory_entries',
   sensitive_access_logs: 'sensitive_data_access_logs',
   member_data_requests: 'member_data_requests',
   // View derivada (só percentual/status/categorias genéricas).
@@ -144,6 +145,7 @@ export const EMPTY: HubData = {
   graph_node_positions: [], impact_simulations: [],
   member_personal_data: [], member_health_data: [],
   member_emergency_contacts: [], member_history: [],
+  member_trajectory: [],
   sensitive_access_logs: [], member_data_requests: [],
   member_completeness: [], member_birthdays: [],
   ai_conversations: [], ai_messages: [], ai_memories: [],
@@ -176,7 +178,8 @@ export const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v18: planos de patrocínio Bronze a Diamante (0051).
 // v19: arrecadação como tipo de lançamento (0053).
 // v20: lembretes individuais com dono (0054).
-export const DEMO_KEY = 'calangoverso-demo-v20';
+// v21: trajetória na equipe no perfil (0056).
+export const DEMO_KEY = 'calangoverso-demo-v21';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */
@@ -227,6 +230,8 @@ export const MISSING_0047_MESSAGE =
   'Dashboard do Financeiro indisponível neste ambiente: falta aplicar a migration 0047 (financeiro restrito e meta de arrecadação) no Supabase. Nada foi gravado.';
 export const MISSING_0051_MESSAGE =
   'Planos de patrocínio indisponíveis neste ambiente: falta aplicar a migration 0051 (planos de patrocínio) no Supabase. Nada foi gravado.';
+export const MISSING_0056_MESSAGE =
+  'Trajetória na equipe indisponível neste ambiente: falta aplicar a migration 0056 (trajetória na equipe) no Supabase. Nada foi gravado.';
 export const MISSING_0048_MESSAGE =
   'Leitura sensível auditada indisponível neste ambiente: falta aplicar a migration 0048 (leitura sensível auditada) no Supabase. Nada foi revelado.';
 

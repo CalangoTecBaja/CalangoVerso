@@ -176,6 +176,7 @@ export const COLLECTION_LABELS: Record<string, string> = {
   member_health_data: 'seus dados de saúde',
   member_emergency_contacts: 'seus contatos de emergência',
   member_history: 'histórico de membros',
+  member_trajectory: 'trajetória na equipe',
   sensitive_access_logs: 'logs de acesso sensível',
   member_data_requests: 'solicitações de dados',
   member_completeness: 'completude das fichas',

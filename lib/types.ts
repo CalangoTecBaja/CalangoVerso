@@ -219,7 +219,10 @@ export type MemberHistoryEventType =
   | 'ingresso' | 'cargo' | 'subsistema' | 'situacao' | 'cadastro' | 'projeto'
   | 'competicao' | 'treinamento' | 'contribuicao';
 
-/** Histórico institucional do membro (sem nenhum dado sensível no detail). */
+/** Histórico institucional do membro (sem nenhum dado sensível no detail).
+ *  É o histórico do site, gravado por gatilho para auditoria. Desde a
+ *  0056 ele não aparece no perfil: lá vive a trajetória cadastrada
+ *  pela pessoa (MemberTrajectoryEntry). */
 export interface MemberHistoryEvent {
   id: string;
   member_id: string;
@@ -227,6 +230,27 @@ export interface MemberHistoryEvent {
   detail: string;
   actor_id?: string;
   created_at: string;
+}
+
+/** Marco da trajetória na equipe (0056): linha do tempo cadastrada
+ *  pela própria pessoa, com mês e ano, cargo ou função, subsistema
+ *  ou núcleo de Gestão (um dos dois, ou nenhum) e descrição curta
+ *  opcional. No máximo um marco atual por pessoa. Capitania e
+ *  Vice-capitania corrigem com auditoria; escrita só pela RPC. */
+export interface MemberTrajectoryEntry {
+  id: string;
+  member_id: string;
+  month: number;
+  year: number;
+  role_label: string;
+  subsystem_id?: string | null;
+  nucleo_id?: string | null;
+  description?: string | null;
+  is_current: boolean;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at?: string;
 }
 
 export type SensitiveCategory =
@@ -1262,6 +1286,7 @@ export interface HubData {
   member_health_data: MemberHealthData[];
   member_emergency_contacts: MemberEmergencyContact[];
   member_history: MemberHistoryEvent[];
+  member_trajectory: MemberTrajectoryEntry[];
   sensitive_access_logs: SensitiveAccessLog[];
   member_data_requests: MemberDataRequest[];
   member_completeness: MemberCompleteness[];
