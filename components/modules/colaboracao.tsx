@@ -441,7 +441,7 @@ export function IdeiasModule() {
     <>
       <button type="button" aria-pressed={mine}
         onClick={() => void toggleVote(idea)}
-        className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
+        className={`inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
           mine
             ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
             : 'border border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
@@ -450,12 +450,44 @@ export function IdeiasModule() {
       </button>
       {currentUser && canAdoptRicIdea(idea, now) && (
         <button type="button" onClick={() => setAdopting(idea)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-neutral-900 hover:text-white dark:text-calango dark:hover:bg-neutral-100 dark:hover:text-black">
+          className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-neutral-900 hover:text-white dark:text-calango dark:hover:bg-neutral-100 dark:hover:text-black">
           <HandHeart size={15} aria-hidden /> Adotar ideia
         </button>
       )}
     </>
   );
+
+  // Metadados em itens separados, num lugar só para lista e card:
+  // autor, data, custo, checklist e adotante em ordem fixa, com
+  // quebra apenas entre itens. Autor longo trunca com o nome
+  // completo no title e no detalhe.
+  const ideaMeta = (idea: Idea, status: IdeaStatus,
+    checklistDone: number, checklistLength: number) => {
+    const author = idea.author_name ?? names.member(idea.author_id);
+    return (
+      <p className="ric-meta text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        <span className="ric-meta-item ric-meta-autor" title={author}>
+          {author}
+        </span>
+        <span className="ric-meta-item">{fmtDate(idea.created_at)}</span>
+        {idea.estimated_cost != null && (
+          <span className="ric-meta-item">
+            custo estimado {fmtMoney(idea.estimated_cost)}
+          </span>
+        )}
+        {(status === 'desenvolvimento' || status === 'execucao') && (
+          <span className="ric-meta-item">
+            checklist {checklistDone}/{checklistLength}
+          </span>
+        )}
+        {idea.adopter_name && (
+          <span className="ric-meta-item">
+            adotada por {idea.adopter_name}
+          </span>
+        )}
+      </p>
+    );
+  };
 
   return (
     <div>
@@ -731,7 +763,18 @@ export function IdeiasModule() {
               ) : undefined}
           />
         ) : view === 'lista' ? (
-          <div className={`${cardCls} divide-y divide-neutral-100 px-3.5 dark:divide-carbon-800`}>
+          <div className={`ric-lista ${cardCls} divide-y divide-neutral-100 px-3.5 dark:divide-carbon-800${
+            rows.some((idea) => canModerate || canEditIdea(idea))
+              ? '' : ' ric-lista-sem-menu'}`}>
+            {/* Cabeçalho fino de colunas, só na grade completa (L1). */}
+            <div aria-hidden
+              className="ric-lista-cabecalho border-b border-neutral-100 py-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:border-carbon-800 dark:text-neutral-400">
+              <span className="ric-zona-numero text-center">Nº</span>
+              <span className="ric-zona-ideia">Ideia</span>
+              <span className="ric-zona-estado">Estado</span>
+              <span className="ric-zona-acoes">Ações</span>
+              <span className="ric-zona-menu" />
+            </div>
             {rows.map((idea) => {
               const votes = votesOf(idea.id);
               const mine = currentUser
@@ -743,32 +786,23 @@ export function IdeiasModule() {
               const checklist = ricChecklist(idea, data.idea_attachments);
               const checklistDone = checklist.filter((item) => item.done).length;
               return (
-                <article key={idea.id}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-                  <span className="inline-flex shrink-0 rounded-md bg-neutral-900 px-2 py-0.5 text-xs font-bold text-white dark:bg-neutral-100 dark:text-black">
-                    Nº {idea.ric_number ?? 's/n'}
+                <article key={idea.id} className="ric-lista-linha py-3">
+                  <span className="ric-zona-numero">
+                    <span className="flex w-full items-center justify-center rounded-md bg-neutral-900 px-1 py-0.5 text-xs font-bold tabular-nums text-white dark:bg-neutral-100 dark:text-black">
+                      Nº {idea.ric_number ?? 's/n'}
+                    </span>
                   </span>
-                  <div className="min-w-52 flex-1">
+                  <div className="ric-zona-ideia">
                     <h3 className="text-base font-semibold leading-tight text-neutral-900 dark:text-neutral-50">
                       <button type="button" title={idea.title}
                         onClick={() => setDetail(idea)}
-                        className="line-clamp-2 min-h-10 text-left transition hover:text-yellow-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:text-calango dark:focus-visible:ring-calango/50">
+                        className="line-clamp-2 min-h-10 w-full text-left transition hover:text-yellow-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:text-calango dark:focus-visible:ring-calango/50">
                         {idea.title}
                       </button>
                     </h3>
-                    <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      {idea.author_name ?? names.member(idea.author_id)}
-                      {' · '}{fmtDate(idea.created_at)}
-                      {idea.estimated_cost != null
-                        ? ` · custo estimado ${fmtMoney(idea.estimated_cost)}`
-                        : ''}
-                      {(status === 'desenvolvimento' || status === 'execucao')
-                        ? ` · checklist ${checklistDone}/${checklist.length}`
-                        : ''}
-                      {idea.adopter_name ? ` · adotada por ${idea.adopter_name}` : ''}
-                    </p>
+                    {ideaMeta(idea, status, checklistDone, checklist.length)}
                   </div>
-                  <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="ric-zona-classificacao flex flex-wrap items-start gap-1.5">
                     <SubsystemChip subsystemId={idea.subsystem_id} />
                     {idea.change_type && (
                       <span title={RIC_CHANGE_TYPE_LABELS[idea.change_type]}>
@@ -777,6 +811,9 @@ export function IdeiasModule() {
                         </Pill>
                       </span>
                     )}
+                  </span>
+                  <span className="ric-zona-estado flex flex-col items-start gap-1">
+                    <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                     {aging === 'aviso' && (
                       <span className="inline-flex rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold leading-snug text-amber-700 dark:text-amber-400">
                         {waitingDays} dias em espera
@@ -785,10 +822,11 @@ export function IdeiasModule() {
                     {status === 'velha' && idea.status === 'em_espera' && (
                       <Pill tone="red">{waitingDays} dias em espera</Pill>
                     )}
-                    <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
                   </span>
-                  <span className="flex flex-wrap items-center gap-2">
+                  <span className="ric-zona-acoes ric-lista-acoes">
                     {ideaActions(idea, votes, mine)}
+                  </span>
+                  <span className="ric-zona-menu">
                     {ideaMenu(idea, status)}
                   </span>
                 </article>
@@ -813,7 +851,7 @@ export function IdeiasModule() {
                   className={`${cardCls} flex min-w-0 flex-col p-3.5`}>
                   <div className="flex items-start gap-2">
                     <span className="inline-flex shrink-0 rounded-md bg-neutral-900 px-2 py-0.5 text-xs font-bold text-white dark:bg-neutral-100 dark:text-black">
-                      Nº do RIC {idea.ric_number ?? 'não informado'}
+                      Nº {idea.ric_number ?? 's/n'}
                     </span>
                     <span className="ml-auto flex shrink-0 items-center gap-1.5">
                       <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
@@ -861,23 +899,11 @@ export function IdeiasModule() {
                       <Pill tone="red">{waitingDays} dias em espera</Pill>
                     )}
                   </div>
-                  <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    {idea.author_name ?? names.member(idea.author_id)}
-                    {' · '}{fmtDate(idea.created_at)}
-                    {idea.estimated_cost != null
-                      ? ` · custo estimado ${fmtMoney(idea.estimated_cost)}`
-                      : ''}
-                    {(status === 'desenvolvimento' || status === 'execucao')
-                      ? ` · checklist ${checklistDone}/${checklist.length}`
-                      : ''}
-                  </p>
-                  {idea.adopter_name && (
-                    <p className="mt-0.5 break-words text-xs text-neutral-600 dark:text-neutral-400">
-                      Adotada por {idea.adopter_name}
-                    </p>
-                  )}
+                  <div className="mt-2">
+                    {ideaMeta(idea, status, checklistDone, checklist.length)}
+                  </div>
                   <div className="min-h-3 flex-1" aria-hidden />
-                  <div className="flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3 dark:border-carbon-800">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2 border-t border-neutral-100 pt-3 dark:border-carbon-800">
                     {ideaActions(idea, votes, mine)}
                   </div>
                 </article>

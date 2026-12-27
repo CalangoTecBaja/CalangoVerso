@@ -308,3 +308,96 @@ html, body { overflow-x: clip; }
   html.dark .table-cards-mobile td::before { color: #a3a3a3; }
   .table-cards-mobile td[data-label=""]::before { content: none; }
 }
+
+/* RIC lista visual L1 a L3: grade de zonas fixas por largura do
+   conteúdo (container query, sem dependência nova). Número, ideia,
+   classificação, estado, ações e menu têm endereço fixo em toda
+   linha; o conteúdo varia dentro da zona, nunca empurra a vizinha.
+   A coluna do menu só existe quando alguma linha visível tem menu,
+   e aí o espaço fica reservado também nas linhas sem menu. */
+.ric-lista { container-type: inline-size; }
+.ric-lista-cabecalho { display: none; }
+.ric-lista-linha {
+  display: grid;
+  align-items: start;
+  column-gap: 0.75rem;
+  row-gap: 0.5rem;
+  grid-template-columns: 4rem minmax(0, 1fr) 2.5rem;
+  grid-template-areas:
+    "numero estado menu"
+    "ideia ideia ideia"
+    "classificacao classificacao classificacao"
+    "acoes acoes acoes";
+}
+.ric-lista-sem-menu .ric-lista-linha {
+  grid-template-columns: 4rem minmax(0, 1fr);
+  grid-template-areas:
+    "numero estado"
+    "ideia ideia"
+    "classificacao classificacao"
+    "acoes acoes";
+}
+.ric-zona-numero { grid-area: numero; }
+.ric-zona-ideia { grid-area: ideia; min-width: 0; }
+.ric-zona-classificacao { grid-area: classificacao; min-width: 0; }
+.ric-zona-estado { grid-area: estado; min-width: 0; }
+.ric-zona-acoes { grid-area: acoes; min-width: 0; }
+.ric-zona-menu { grid-area: menu; }
+.ric-lista-acoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+/* Metadados em itens separados: a quebra é só entre itens, nunca no
+   meio de "custo estimado R$ 150,00". */
+.ric-meta { display: flex; flex-wrap: wrap; column-gap: 0.5rem; row-gap: 0.125rem; }
+.ric-meta-item { white-space: nowrap; }
+.ric-meta-item + .ric-meta-item::before {
+  content: "·";
+  margin-right: 0.5rem;
+}
+.ric-meta-autor {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (min-width: 40rem) {
+  .ric-lista-linha {
+    grid-template-columns: 4rem 10.5rem minmax(0, 1fr) 9.5rem 2.5rem;
+    grid-template-areas:
+      "numero ideia ideia acoes menu"
+      "numero estado classificacao acoes menu";
+  }
+  .ric-lista-sem-menu .ric-lista-linha {
+    grid-template-columns: 4rem 10.5rem minmax(0, 1fr) 9.5rem;
+    grid-template-areas:
+      "numero ideia ideia acoes"
+      "numero estado classificacao acoes";
+  }
+  .ric-lista-acoes { grid-template-columns: minmax(0, 1fr); }
+}
+@container (min-width: 48rem) {
+  .ric-lista-linha {
+    grid-template-columns: 4rem minmax(0, 1fr) 10.5rem 9.5rem 2.5rem;
+    grid-template-areas:
+      "numero ideia estado acoes menu"
+      "numero classificacao estado acoes menu";
+  }
+  .ric-lista-sem-menu .ric-lista-linha {
+    grid-template-columns: 4rem minmax(0, 1fr) 10.5rem 9.5rem;
+    grid-template-areas:
+      "numero ideia estado acoes"
+      "numero classificacao estado acoes";
+  }
+  .ric-lista-cabecalho {
+    display: grid;
+    align-items: start;
+    column-gap: 0.75rem;
+    grid-template-columns: 4rem minmax(0, 1fr) 10.5rem 9.5rem 2.5rem;
+    grid-template-areas: "numero ideia estado acoes menu";
+  }
+  .ric-lista-sem-menu .ric-lista-cabecalho {
+    grid-template-columns: 4rem minmax(0, 1fr) 10.5rem 9.5rem;
+    grid-template-areas: "numero ideia estado acoes";
+  }
+}

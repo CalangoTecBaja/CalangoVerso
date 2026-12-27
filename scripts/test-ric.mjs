@@ -586,4 +586,42 @@ check('Como funciona no topo, recolhível lembrado, e lista além dos cards', ()
   assert.equal(ideias.split('<HandHeart').length - 1, 1);
 });
 
+check('L1 a L3: lista em grade de zonas fixas e card harmonizado', () => {
+  const css = readFileSync(join(root, 'app/globals.css'), 'utf8');
+  // L1: zonas fixas do arranjo A, estado separado da classificação,
+  // trilho de ações, menu reservado e cabeçalho fino.
+  for (const trecho of ['ric-lista-linha', 'ric-zona-numero',
+    'ric-zona-ideia', 'ric-zona-classificacao', 'ric-zona-estado',
+    'ric-zona-acoes', 'ric-zona-menu', 'ric-lista-cabecalho',
+    'ric-lista-sem-menu']) {
+    assert.ok(ideias.includes(trecho), trecho);
+    assert.ok(css.includes('.' + trecho), trecho);
+  }
+  assert.ok(css.includes('container-type: inline-size'));
+  assert.ok(css.includes('@container (min-width: 40rem)'));
+  assert.ok(css.includes('@container (min-width: 48rem)'));
+  assert.ok(css.includes('grid-template-columns: 4rem minmax(0, 1fr) 10.5rem 9.5rem 2.5rem'));
+  // Ordem das zonas no DOM: ideia, classificação, estado, ações, menu.
+  const linha = ideias.slice(ideias.indexOf('ric-lista-linha'));
+  const ordem = ['ric-zona-numero', 'ric-zona-ideia',
+    'ric-zona-classificacao', 'ric-zona-estado', 'ric-zona-acoes',
+    'ric-zona-menu'].map((zona) => linha.indexOf(zona));
+  assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
+  // A lista antiga de quebra livre saiu.
+  assert.ok(!ideias.includes('min-w-52 flex-1'));
+  // L2: reorganização declarada, ações lado a lado no estreito.
+  assert.ok(css.includes('"numero estado menu"'));
+  assert.ok(css.includes('repeat(2, minmax(0, 1fr))'));
+  // Metadados em itens num lugar só, usados na lista e no card.
+  assert.equal(ideias.split('ideaMeta(idea, status, checklistDone, checklist.length)').length - 1, 2);
+  assert.ok(css.includes('.ric-meta-item'));
+  assert.ok(ideias.includes('ric-meta-autor'));
+  // L3: selo igual nos dois modos e rodapé do card em grade igual.
+  assert.equal(ideias.split("Nº {idea.ric_number ?? 's/n'}").length - 1, 2);
+  assert.ok(!ideias.includes('Nº do RIC {idea.ric_number'));
+  assert.ok(ideias.includes('repeat(auto-fit,minmax(min(100%,9rem),1fr))'));
+  // Impactos seguem fora da lista: só o card corta em dois com +n.
+  assert.equal(ideias.split('impacts.slice(0, 2)').length - 1, 1);
+});
+
 console.log(`\n${passed} verificações do RIC passaram.`);

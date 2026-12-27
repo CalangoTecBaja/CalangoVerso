@@ -4,6 +4,22 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (RIC: lista em grade de zonas fixas)
+
+- L1, grade da lista: cada linha vira grade de cinco zonas fixas
+  iguais em toda linha (número, ideia, estado, trilho de ações e
+  menu), com classificação separada do estado, metadados em itens
+  com quebra só entre itens, Apoiar e Adotar empilhados sempre no
+  mesmo lugar, coluna de menu reservada quando alguma linha tem
+  menu e cabeçalho fino de colunas na grade completa.
+- L2, larguras menores: reorganização declarada pela largura do
+  conteúdo, sem quebra livre e sem rolagem lateral. No médio o
+  estado desce para a fileira da classificação; no estreito, áreas
+  empilhadas com Apoiar e Adotar lado a lado em metades iguais.
+- L3, card harmonizado: rodapé em grade de colunas iguais,
+  metadados no mesmo componente da lista e selo "Nº 53" nos dois
+  modos. Sem migration: esquema segue 0059.
+
 ## 2026-12-27 (Mapa: portas por estado, escopo e histórico)
 
 - P1, porta cercada pelo estado: "Ver no mapa" só aparece onde
