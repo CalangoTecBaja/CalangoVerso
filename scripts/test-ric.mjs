@@ -537,10 +537,10 @@ check('V2: card enxuto, título clicável e menu de três pontos', () => {
   assert.ok(!ideias.includes('borderTop:'));
 });
 
-check('V3: ordem, mais filtros, pauta em chip e rodapé único', () => {
+check('V3: ordem, mais filtros e pauta em chip', () => {
   for (const label of ['Mais recentes', 'Mais apoiadas',
     'Perto de virar Velha', 'Número do RIC', 'Mais filtros',
-    'Próxima apresentação:', 'Como funciona o RIC', 'RIC_BUTTONS.map']) {
+    'Próxima apresentação:']) {
     assert.ok(ideias.includes(label), label);
   }
   assert.ok(!ideias.includes('Pauta de apresentação'));
@@ -557,6 +557,33 @@ check('V4: detalhe legível sem parede de formulário', () => {
   }
   assert.ok(!paineis.includes('disabled={!canEdit}'));
   assert.ok(!paineis.includes('Reservar apresentação\n            </h3>'));
+});
+
+check('Como funciona no topo, recolhível lembrado, e lista além dos cards', () => {
+  // Topo da aba: antes dos indicadores e da lista, sem rodapé.
+  const topo = ideias.indexOf('Como funciona o RIC');
+  assert.ok(topo > 0 && topo < ideias.indexOf('IndicatorStrip'));
+  assert.ok(topo < ideias.indexOf('Lista do RIC'));
+  assert.ok(ideias.includes('Fonte única: submissão, adoção, apresentação e decisão'));
+  assert.ok(ideias.includes('RIC_FLOW_STEPS.map'));
+  assert.ok(ideias.includes('RIC_BUTTONS.map'));
+  assert.ok(ideias.includes("calangoverso:ric-como-funciona"));
+  assert.ok(ideias.includes('aria-expanded={flowOpen}'));
+  // Passos coerentes com o processo atual.
+  const bodies = ric.RIC_FLOW_STEPS.map((step) => step.body).join(' ');
+  for (const trecho of ['tipo da alteração', 'categorias de impacto',
+    'custo estimado', '25 dias', '30', 'checklist dos avaliadores',
+    'materiais da ideia', 'Calendário', 'menu Planilha',
+    'arquivo histórico']) {
+    assert.ok(bodies.includes(trecho), trecho);
+  }
+  // Lista no mesmo recorte: alternância lembrada, mesmas ações.
+  assert.ok(ideias.includes('Visualização das propostas do RIC'));
+  assert.ok(ideias.includes("calangoverso:ric-visualizacao"));
+  assert.ok(ideias.includes("view === 'lista'"));
+  assert.equal(ideias.split('ideaActions(idea, votes, mine)').length - 1, 2);
+  assert.equal(ideias.split('ideaMenu(idea, status)').length - 1, 2);
+  assert.equal(ideias.split('<HandHeart').length - 1, 1);
 });
 
 console.log(`\n${passed} verificações do RIC passaram.`);

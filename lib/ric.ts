@@ -27,27 +27,28 @@ export const RIC_BUTTONS = [
 ] as const;
 
 
-/** Acordeão "Fluxo de uso do RIC": processo dentro do sistema (R1/R2). */
+/** Bloco "Como funciona o RIC" no topo da aba: o processo inteiro
+ *  vive no Calangoverso (fonte única desde a 0058). */
 export const RIC_FLOW_STEPS = [
   {
-    title: 'Submissão ou adoção',
-    body: 'Submeta aqui: autor, cargo e subsistema vêm do seu perfil e a ideia nasce numerada, em espera. Para adotar, use Adotar ideia na lista: o status muda na hora.',
+    title: 'Submeta ou adote',
+    body: 'Submeta aqui: autor, cargo e subsistema vêm do seu perfil e a ideia nasce numerada, em espera. Declare o tipo da alteração, as categorias de impacto e o custo estimado, se houver. Para adotar, use Adotar ideia na lista: o status muda na hora para Desenvolvimento.',
   },
   {
-    title: 'Avaliação inicial',
-    body: 'A ideia fica em espera, visível para a equipe, com o relógio de envelhecimento correndo. Aos 25 dias o aviso aparece; aos 30, vira Velha.',
+    title: 'Acompanhe a espera',
+    body: 'Em espera, a ideia fica visível para a equipe e pode receber apoios. Aos 25 dias aparece o aviso de envelhecimento; aos 30, ela vira Velha. Apoiar ou adotar recomeça o relógio.',
   },
   {
-    title: 'Desenvolvimento e apresentação',
-    body: 'Adotada, a ideia entra em Desenvolvimento. Preencha os campos do template, anexe os materiais e reserve a apresentação: a pauta da reunião sai daqui para o Calendário.',
+    title: 'Desenvolva e apresente',
+    body: 'Nos detalhes, preencha os campos do template, acompanhe o checklist dos avaliadores, anexe os materiais da ideia e reserve a apresentação: a pauta da reunião sai daqui para o Calendário.',
   },
   {
     title: 'Decisão em reunião',
-    body: 'A decisão é registrada na ideia: aprovada para Execução, rejeitada com motivo ou de volta para Desenvolvimento com os ajustes pedidos. Os feedbacks ficam no histórico.',
+    body: 'A decisão fica registrada na própria ideia: aprovada segue para Execução, ajustes voltam para Desenvolvimento e rejeitada guarda o motivo. Os feedbacks da reunião ficam no histórico.',
   },
   {
-    title: 'Implementação ou encerramento',
-    body: 'Concluída, a ideia sai para Implementadas com materiais e história completos. A pasta antiga de materiais no Drive fica só como arquivo histórico, e a planilha do RIC sai daqui, exportada e atualizada.',
+    title: 'Implemente e feche',
+    body: 'Concluída, a ideia sai para Implementadas com materiais e história completos. A planilha do RIC é exportada daqui, atualizada e no molde antigo, pelo menu Planilha. A pasta de materiais no Drive restou só como arquivo histórico.',
   },
 ] as const;
 

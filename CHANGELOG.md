@@ -4,6 +4,18 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (RIC: Como funciona no topo e visualização por lista)
+
+- Como funciona o RIC saiu do rodapé para o topo da aba, com
+  resumo da fonte única sempre visível, passos atualizados para o
+  processo atual (categorias, custo estimado, template, checklist,
+  materiais anexados, pauta, decisão, envelhecimento, exportação
+  pelo menu Planilha e Drive só como arquivo histórico) em grade
+  compacta, recolhível com estado lembrado neste navegador.
+- Propostas com visualização por lista além dos cards, alternância
+  lembrada, mesmos filtros, ordem, chips e ações: menu de três
+  pontos e Apoiar/Adotar saem de um lugar só nos dois modos.
+
 ## 2026-12-27 (RIC enxuto V1 a V4)
 
 - V1, topo e portas de status: faixa com os quatro números de fila

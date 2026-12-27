@@ -53,9 +53,12 @@ import {
 // edita e exclui, nem Capitania nem selo de administrador.
 // V1 a V4 (revisão visual): topo com quatro indicadores de fila e
 // alerta, fileira única de chips de status, card enxuto com teto,
-// filtros raros recolhidos, pauta como chip, fluxo e arquivo num
-// rodapé só e detalhe legível em ric-paineis.tsx. Nenhuma função
-// saiu: cada uma desceu um nível ou passou a morar num lugar só.
+// filtros raros recolhidos, pauta como chip e detalhe legível em
+// ric-paineis.tsx. Nenhuma função saiu: cada uma desceu um nível ou
+// passou a morar num lugar só. Depois disso, a pedido do Marcelo,
+// o Como funciona o RIC subiu para o topo da aba, enxuto e
+// recolhível com estado lembrado, e as propostas ganharam
+// visualização por lista além dos cards, no mesmo recorte.
 
 /** Cargo do RIC a partir do cargo único da plataforma. */
 function ricRoleOf(member: Member | null): RicRole {
@@ -82,7 +85,8 @@ export function IdeiasModule() {
     removeRecord, adoptIdea, toast, collectionLoadInfo,
   } = useHub();
   const names = useNames();
-  const [flowOpen, setFlowOpen] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(true);
+  const [view, setView] = useState<'cards' | 'lista'>('cards');
   const [planilhaOpen, setPlanilhaOpen] = useState(false);
   const [moreFilters, setMoreFilters] = useState(false);
   const [openCardMenu, setOpenCardMenu] = useState<string | null>(null);
@@ -321,6 +325,33 @@ export function IdeiasModule() {
     ? data.ideas.find((i) => i.id === detail.id) ?? detail
     : null;
 
+  // Como funciona aberto ou recolhido e Cards ou Lista ficam
+  // lembrados neste navegador; sem armazenamento, vale a sessão.
+  useEffect(() => {
+    try {
+      const flow = window.localStorage.getItem('calangoverso:ric-como-funciona');
+      if (flow === 'fechado') setFlowOpen(false);
+      if (flow === 'aberto') setFlowOpen(true);
+      const savedView = window.localStorage.getItem('calangoverso:ric-visualizacao');
+      if (savedView === 'cards' || savedView === 'lista') setView(savedView);
+    } catch { /* armazenamento indisponível: ficam os padrões */ }
+  }, []);
+  const toggleFlow = () => {
+    setFlowOpen((open) => {
+      try {
+        window.localStorage.setItem(
+          'calangoverso:ric-como-funciona', open ? 'fechado' : 'aberto');
+      } catch { /* sem persistência, vale nesta sessão */ }
+      return !open;
+    });
+  };
+  const changeView = (next: 'cards' | 'lista') => {
+    setView(next);
+    try {
+      window.localStorage.setItem('calangoverso:ric-visualizacao', next);
+    } catch { /* sem persistência, vale nesta sessão */ }
+  };
+
   // Menus do cabeçalho (Planilha) e do card fecham com Esc e clique
   // fora, no padrão do menu do cartão de tarefa.
   useEffect(() => {
@@ -340,6 +371,91 @@ export function IdeiasModule() {
       document.removeEventListener('mousedown', onDown);
     };
   }, [planilhaOpen, openCardMenu]);
+
+  // Menu de três pontos e ações Apoiar/Adotar num lugar só: card e
+  // linha da lista usam os mesmos, sem porta duplicada divergindo.
+  const ideaMenu = (idea: Idea, status: IdeaStatus) => (
+    (canModerate || canEditIdea(idea)) ? (
+        <span className="relative" data-ric-menu>
+          <button type="button"
+            aria-label={`Ações da ideia ${idea.title}`}
+            aria-haspopup="menu"
+            aria-expanded={openCardMenu === idea.id}
+            className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-neutral-700 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-300 dark:focus-visible:ring-calango/50"
+            onClick={() => setOpenCardMenu(
+              openCardMenu === idea.id ? null : idea.id)}>
+            <MoreVertical size={16} aria-hidden />
+          </button>
+          {openCardMenu === idea.id && (
+            <span role="menu" aria-label={`Ações da ideia ${idea.title}`}
+              className="absolute right-0 z-30 mt-1 block w-56 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
+              {canEditIdea(idea) && (
+                <button type="button" role="menuitem"
+                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                  onClick={() => { setOpenCardMenu(null); openForm(idea); }}>
+                  <Pencil size={15} aria-hidden /> Editar ideia
+                </button>
+              )}
+              {canModerate && (
+                <label className="block px-3 py-2 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                  Status (moderação)
+                  <select
+                    aria-label={`Status do RIC ${idea.ric_number ?? ''}: ${idea.title}`}
+                    className="mt-1 min-h-10 w-full rounded-md border border-neutral-300 bg-white px-1.5 py-1.5 text-sm font-normal normal-case tracking-normal text-neutral-900 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100"
+                    value={status}
+                    onChange={async (e) => {
+                      const next = e.target.value as IdeaStatus;
+                      const patch = {
+                        status: next === 'velha' ? 'velha' as IdeaStatus : next,
+                        ...(next === 'em_espera'
+                          ? { waiting_since: new Date().toISOString() }
+                          : {}),
+                      };
+                      if (await updateRecord('ideas', idea.id, patch)) {
+                        toast(`Status atualizado para ${RIC_STATUS_LABELS[next]}.`);
+                        setOpenCardMenu(null);
+                      }
+                    }}>
+                    {Object.entries(RIC_STATUS_LABELS)
+                      .filter(([v]) => canTransitionRic(idea.status, v as IdeaStatus)
+                        || v === status)
+                      .map(([v, l]) => (
+                        <option key={v} value={v}>{l}</option>
+                      ))}
+                  </select>
+                </label>
+              )}
+              {canEditIdea(idea) && (
+                <button type="button" role="menuitem"
+                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                  onClick={() => { setOpenCardMenu(null); setConfirmDelete(idea); }}>
+                  <Trash2 size={15} aria-hidden /> Excluir ideia
+                </button>
+              )}
+            </span>
+          )}
+      </span>
+    ) : null
+  );
+  const ideaActions = (idea: Idea, votes: { id: string }[], mine: boolean) => (
+    <>
+      <button type="button" aria-pressed={mine}
+        onClick={() => void toggleVote(idea)}
+        className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
+          mine
+            ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
+            : 'border border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
+        }`}>
+        <ThumbsUp size={15} aria-hidden /> Apoiar ({votes.length})
+      </button>
+      {currentUser && canAdoptRicIdea(idea, now) && (
+        <button type="button" onClick={() => setAdopting(idea)}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-neutral-900 hover:text-white dark:text-calango dark:hover:bg-neutral-100 dark:hover:text-black">
+          <HandHeart size={15} aria-hidden /> Adotar ideia
+        </button>
+      )}
+    </>
+  );
 
   return (
     <div>
@@ -399,6 +515,56 @@ export function IdeiasModule() {
           </>
         )}
       />
+
+      {/* Como funciona o RIC no topo da aba, fácil de ver sem
+          empurrar a lista: resumo sempre visível, passos em grade
+          compacta e recolhível com estado lembrado. O Drive fica
+          ao lado, só como arquivo histórico. */}
+      <div className={`${cardCls} mb-4`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+          <button type="button" aria-expanded={flowOpen}
+            onClick={toggleFlow}
+            className="flex min-h-10 min-w-56 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50">
+            <span className="min-w-0">
+              <span className="block text-sm font-bold">Como funciona o RIC</span>
+              <span className="block text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                Fonte única: submissão, adoção, apresentação e decisão acontecem aqui dentro.
+              </span>
+            </span>
+            <ChevronDown size={16} aria-hidden
+              className={`ml-auto shrink-0 transition-transform ${flowOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {RIC_BUTTONS.map((button) => (
+            <a key={button.label} href={button.href}
+              target="_blank" rel="noopener noreferrer"
+              title="Pasta de materiais antigos no Drive, só arquivo histórico"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-bold text-neutral-800 transition hover:border-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-100 dark:focus-visible:ring-calango/50">
+              {button.label}
+              <span className="hidden text-xs font-semibold text-neutral-600 dark:text-neutral-400 sm:inline">
+                arquivo histórico
+              </span>
+              <ExternalLink size={14} aria-hidden />
+            </a>
+          ))}
+        </div>
+        {flowOpen && (
+          <ol className="grid gap-3 border-t border-neutral-100 px-4 py-3 dark:border-carbon-800 sm:grid-cols-2 xl:grid-cols-5">
+            {RIC_FLOW_STEPS.map((step, index) => (
+              <li key={step.title} className="flex min-w-0 gap-2.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-xs font-bold text-white dark:bg-neutral-100 dark:text-black">
+                  {index + 1}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold leading-snug">{step.title}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {step.body}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
 
       {/* Quatro números de fila e alerta (V1): Ativas e Implementadas
           moram nos chips da lista, com contagem, num lugar só. */}
@@ -536,6 +702,16 @@ export function IdeiasModule() {
               </select>
             </>
           )}
+          <div className="flex flex-wrap gap-1.5" role="group"
+            aria-label="Visualização das propostas do RIC">
+            {([['cards', 'Cards', LayoutGrid], ['lista', 'Lista', List]] as const).map(([key, label, Icon]) => (
+              <button key={key} type="button" aria-pressed={view === key}
+                onClick={() => changeView(key)}
+                className={`${chipCls(view === key)} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
+                <Icon size={15} aria-hidden /> {label}
+              </button>
+            ))}
+          </div>
         </FilterBar>
 
         {rows.length === 0 ? (
@@ -554,6 +730,71 @@ export function IdeiasModule() {
               </button>
               ) : undefined}
           />
+        ) : view === 'lista' ? (
+          <div className={`${cardCls} divide-y divide-neutral-100 px-3.5 dark:divide-carbon-800`}>
+            {rows.map((idea) => {
+              const votes = votesOf(idea.id);
+              const mine = currentUser
+                ? votes.some((v) => v.user_id === currentUser.id)
+                : false;
+              const status = effectiveRicStatus(idea, now);
+              const waitingDays = ricWaitingDays(idea, now);
+              const aging = ricAging(idea, now);
+              const checklist = ricChecklist(idea, data.idea_attachments);
+              const checklistDone = checklist.filter((item) => item.done).length;
+              return (
+                <article key={idea.id}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+                  <span className="inline-flex shrink-0 rounded-md bg-neutral-900 px-2 py-0.5 text-xs font-bold text-white dark:bg-neutral-100 dark:text-black">
+                    Nº {idea.ric_number ?? 's/n'}
+                  </span>
+                  <div className="min-w-52 flex-1">
+                    <h3 className="text-base font-semibold leading-tight text-neutral-900 dark:text-neutral-50">
+                      <button type="button" title={idea.title}
+                        onClick={() => setDetail(idea)}
+                        className="line-clamp-2 min-h-10 text-left transition hover:text-yellow-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:hover:text-calango dark:focus-visible:ring-calango/50">
+                        {idea.title}
+                      </button>
+                    </h3>
+                    <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                      {idea.author_name ?? names.member(idea.author_id)}
+                      {' · '}{fmtDate(idea.created_at)}
+                      {idea.estimated_cost != null
+                        ? ` · custo estimado ${fmtMoney(idea.estimated_cost)}`
+                        : ''}
+                      {(status === 'desenvolvimento' || status === 'execucao')
+                        ? ` · checklist ${checklistDone}/${checklist.length}`
+                        : ''}
+                      {idea.adopter_name ? ` · adotada por ${idea.adopter_name}` : ''}
+                    </p>
+                  </div>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <SubsystemChip subsystemId={idea.subsystem_id} />
+                    {idea.change_type && (
+                      <span title={RIC_CHANGE_TYPE_LABELS[idea.change_type]}>
+                        <Pill tone="neutral">
+                          {RIC_CHANGE_TYPE_SHORT_LABELS[idea.change_type]}
+                        </Pill>
+                      </span>
+                    )}
+                    {aging === 'aviso' && (
+                      <span className="inline-flex rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold leading-snug text-amber-700 dark:text-amber-400">
+                        {waitingDays} dias em espera
+                      </span>
+                    )}
+                    {status === 'velha' && idea.status === 'em_espera' && (
+                      <Pill tone="red">{waitingDays} dias em espera</Pill>
+                    )}
+                    <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    {ideaActions(idea, votes, mine)}
+                    {ideaMenu(idea, status)}
+                  </span>
+                </article>
+              );
+            })}
+          </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {rows.map((idea) => {
@@ -567,7 +808,6 @@ export function IdeiasModule() {
               const checklist = ricChecklist(idea, data.idea_attachments);
               const checklistDone = checklist.filter((item) => item.done).length;
               const impacts = idea.impact_categories ?? [];
-              const showMenu = canModerate || canEditIdea(idea);
               return (
                 <article key={idea.id}
                   className={`${cardCls} flex min-w-0 flex-col p-3.5`}>
@@ -577,67 +817,7 @@ export function IdeiasModule() {
                     </span>
                     <span className="ml-auto flex shrink-0 items-center gap-1.5">
                       <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
-                      {showMenu && (
-                        <span className="relative" data-ric-menu>
-                          <button type="button"
-                            aria-label={`Ações da ideia ${idea.title}`}
-                            aria-haspopup="menu"
-                            aria-expanded={openCardMenu === idea.id}
-                            className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 text-neutral-700 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-300 dark:focus-visible:ring-calango/50"
-                            onClick={() => setOpenCardMenu(
-                              openCardMenu === idea.id ? null : idea.id)}>
-                            <MoreVertical size={16} aria-hidden />
-                          </button>
-                          {openCardMenu === idea.id && (
-                            <span role="menu" aria-label={`Ações da ideia ${idea.title}`}
-                              className="absolute right-0 z-30 mt-1 block w-56 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
-                              {canEditIdea(idea) && (
-                                <button type="button" role="menuitem"
-                                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
-                                  onClick={() => { setOpenCardMenu(null); openForm(idea); }}>
-                                  <Pencil size={15} aria-hidden /> Editar ideia
-                                </button>
-                              )}
-                              {canModerate && (
-                                <label className="block px-3 py-2 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                                  Status (moderação)
-                                  <select
-                                    aria-label={`Status do RIC ${idea.ric_number ?? ''}: ${idea.title}`}
-                                    className="mt-1 min-h-10 w-full rounded-md border border-neutral-300 bg-white px-1.5 py-1.5 text-sm font-normal normal-case tracking-normal text-neutral-900 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100"
-                                    value={status}
-                                    onChange={async (e) => {
-                                      const next = e.target.value as IdeaStatus;
-                                      const patch = {
-                                        status: next === 'velha' ? 'velha' as IdeaStatus : next,
-                                        ...(next === 'em_espera'
-                                          ? { waiting_since: new Date().toISOString() }
-                                          : {}),
-                                      };
-                                      if (await updateRecord('ideas', idea.id, patch)) {
-                                        toast(`Status atualizado para ${RIC_STATUS_LABELS[next]}.`);
-                                        setOpenCardMenu(null);
-                                      }
-                                    }}>
-                                    {Object.entries(RIC_STATUS_LABELS)
-                                      .filter(([v]) => canTransitionRic(idea.status, v as IdeaStatus)
-                                        || v === status)
-                                      .map(([v, l]) => (
-                                        <option key={v} value={v}>{l}</option>
-                                      ))}
-                                  </select>
-                                </label>
-                              )}
-                              {canEditIdea(idea) && (
-                                <button type="button" role="menuitem"
-                                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-600 hover:bg-red-500/10 dark:text-red-400"
-                                  onClick={() => { setOpenCardMenu(null); setConfirmDelete(idea); }}>
-                                  <Trash2 size={15} aria-hidden /> Excluir ideia
-                                </button>
-                              )}
-                            </span>
-                          )}
-                        </span>
-                      )}
+                      {ideaMenu(idea, status)}
                     </span>
                   </div>
                   <h3 className="mt-2 font-title text-lg leading-tight text-neutral-900 dark:text-neutral-50">
@@ -698,21 +878,7 @@ export function IdeiasModule() {
                   )}
                   <div className="min-h-3 flex-1" aria-hidden />
                   <div className="flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3 dark:border-carbon-800">
-                    <button type="button" aria-pressed={mine}
-                      onClick={() => void toggleVote(idea)}
-                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
-                        mine
-                          ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black'
-                          : 'border border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
-                      }`}>
-                      <ThumbsUp size={15} aria-hidden /> Apoiar ({votes.length})
-                    </button>
-                    {currentUser && canAdoptRicIdea(idea, now) && (
-                      <button type="button" onClick={() => setAdopting(idea)}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-calango px-3 py-1.5 text-sm font-bold text-yellow-800 transition hover:bg-neutral-900 hover:text-white dark:text-calango dark:hover:bg-neutral-100 dark:hover:text-black">
-                        <HandHeart size={15} aria-hidden /> Adotar ideia
-                      </button>
-                    )}
+                    {ideaActions(idea, votes, mine)}
                   </div>
                 </article>
               );
@@ -720,55 +886,6 @@ export function IdeiasModule() {
           </div>
         )}
       </SectionBlock>
-
-      {/* Rodapé único e discreto (V3): fluxo e arquivo histórico
-          num acordeão só, sem dois cartões disputando com a lista. */}
-      <div className={`${cardCls} mt-4`}>
-        <button type="button" aria-expanded={flowOpen}
-          onClick={() => setFlowOpen((v) => !v)}
-          className="flex min-h-10 w-full items-center justify-between gap-2 px-4 py-2.5 text-left">
-          <span className="text-sm font-bold">Como funciona o RIC</span>
-          <ChevronDown size={16} aria-hidden
-            className={`shrink-0 transition-transform ${flowOpen ? 'rotate-180' : ''}`} />
-        </button>
-        {flowOpen && (
-          <div className="border-t border-neutral-100 px-4 py-4 dark:border-carbon-800">
-            <ol className="space-y-3">
-              {RIC_FLOW_STEPS.map((step, index) => (
-                <li key={step.title} className="flex gap-3">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-sm font-bold text-white dark:bg-neutral-100 dark:text-black">
-                    {index + 1}
-                  </span>
-                  <div>
-                    <p className="font-semibold">{step.title}</p>
-                    <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                      {step.body}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <div className="mt-4 border-t border-neutral-100 pt-4 dark:border-carbon-800">
-              <p className="mb-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Arquivo histórico: o processo vive aqui dentro, e a
-                planilha do RIC sai daqui, exportada e atualizada. Do
-                arquivo antigo restou só a pasta de materiais no Drive,
-                como histórico, sem etapa obrigatória e sem formulário
-                para preencher.
-              </p>
-              <div className="grid grid-cols-1 gap-2 sm:max-w-sm">
-                {RIC_BUTTONS.map((button) => (
-                  <a key={button.label} href={button.href}
-                    target="_blank" rel="noopener noreferrer"
-                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-neutral-300 px-4 py-2.5 text-sm font-bold text-neutral-800 transition hover:border-neutral-500 dark:border-carbon-700 dark:text-neutral-100">
-                    {button.label} <ExternalLink size={15} aria-hidden />
-                  </a>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
 
       <Modal open={editing !== null} onClose={() => setEditing(null)}
         title={editing === 'new'

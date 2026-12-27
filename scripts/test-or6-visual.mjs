@@ -40,13 +40,13 @@ check('Edo SZ só em título e identidade, nunca em subtítulo pequeno', () => {
   }
 });
 
-check('RIC: fonte única, arquivo histórico recolhido, sem iframe', () => {
+check('RIC: fonte única, Como funciona no topo, sem iframe', () => {
   const ric = read('components/modules/colaboracao.tsx');
   const lista = ric.indexOf('Lista do RIC');
   const externo = ric.indexOf('Como funciona o RIC');
-  assert.ok(lista > 0 && externo > lista);
+  assert.ok(externo > 0 && externo < lista);
   assert.ok(ric.includes('flowOpen &&'));
-  assert.ok(ric.includes('Arquivo histórico:'));
+  assert.ok(ric.includes('arquivo histórico'));
   // R1: formulário Google aposentado, nada incorporado.
   assert.ok(!ric.includes('<iframe'));
 });
