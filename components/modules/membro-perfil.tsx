@@ -17,7 +17,7 @@ import { fmtDate, fmtDateTime } from '@/lib/format';
 import {
   COMPLETENESS_LABELS, SENSITIVE_ACTION_LABELS, SENSITIVE_CATEGORY_LABELS,
   SITUATION_LABELS, allergyLabel, bloodTypeLabel, canAccessCategory,
-  displayName, entryLabel, formatCpf, formatPhoneBR, isLeadership,
+  displayName, entryLabel, formatCpf, formatPhoneBR,
   isValidPhoneBR, maskCpf, maskRg, normalizePhoneBR, phoneInputMask,
   primaryRole,
 } from '@/lib/members';
@@ -534,17 +534,16 @@ export function MembroPerfilModule({ id, voltar }: {
             <MemberAvatar member={member} size={176} variant="hero" />
           </div>
           <div className="min-w-0 text-center sm:text-left">
-            <h1 className="font-title text-[clamp(1.75rem,6vw,2.25rem)] leading-[1.02]">
+            <h1 className="break-normal font-title text-[clamp(1.75rem,6vw,2.25rem)] leading-[1.02] [hyphens:none]">
               {displayName(member)}
             </h1>
             {displayName(member) !== member.full_name && (
-              <p className="mt-1 break-words text-sm text-neutral-400">{member.full_name}</p>
+              <p className="mt-1 break-normal text-sm leading-snug [hyphens:none] text-neutral-400">{member.full_name}</p>
             )}
             <p className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-sm sm:justify-start">
               <span className="text-base font-bold text-calango">
                 {primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Sem cargo'}
               </span>
-              {isLeadership(member) && <Pill tone="yellow">liderança</Pill>}
               <MemberIdentityPills member={member} hideRole />
               <Pill tone={member.status === 'ativo' ? 'green' : member.status === 'pendente' ? 'yellow' : 'neutral'}>
                 {SITUATION_LABELS[member.status]}

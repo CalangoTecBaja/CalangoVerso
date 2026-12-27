@@ -4,6 +4,18 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Cards de membros enxutos)
+
+- Card do diretório redistribuído: nome e nome completo sem
+  quebrar palavra por palavra, estado na linha do cargo e só
+  emergência e menu no topo; ingresso, curso e completude no
+  rodapé do card, com altura igual na grade. A palavra liderança
+  saiu de ao lado do cargo no card e no banner do perfil, ficando
+  só no núcleo, onde diz quem lidera aquele núcleo.
+- Administrador virou só o selo de verificação ao lado do cargo,
+  com rótulo acessível e título, sem o texto longo. Sem
+  migration: o esquema segue 0057.
+
 ## 2026-12-27 (Botões duplicados B1 a B4)
 
 - Cortes dos 56 botões duplicados comprovados na revisão: vazio

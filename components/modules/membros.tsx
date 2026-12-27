@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fmtDate } from '@/lib/format';
-import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, isLeadership, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgNode } from '@/lib/members';
+import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgNode } from '@/lib/members';
 import { canHierarquia as can, canManageNucleos, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
@@ -507,44 +507,47 @@ export function MembrosModule() {
                 const detail = derived.detailOf(m);
                 const primary = m.primary_subsystem_id ?? m.subsystem_ids[0];
                 return (
-                  <article key={m.id} className={`${cardCls} p-4`}>
+                  <article key={m.id} className={`${cardCls} flex h-full flex-col gap-3 p-4`}>
                     <div className="flex items-start gap-3">
-                      <MemberAvatar member={m} size={64} />
+                      <MemberAvatar member={m} size={56} />
                       <div className="min-w-0 flex-1">
                         <Link href={profileHref(m)}
-                          className="block break-words font-display text-xl font-bold leading-[1.05] hover:text-yellow-800 dark:hover:text-calango">
+                          className="block break-normal font-display text-lg font-bold leading-tight [hyphens:none] hover:text-yellow-800 dark:hover:text-calango">
                           {displayName(m)}
                         </Link>
                         {displayName(m) !== m.full_name && (
-                          <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">{m.full_name}</p>
+                          <p className="mt-0.5 break-normal text-xs leading-snug text-neutral-600 [hyphens:none] dark:text-neutral-400">{m.full_name}</p>
                         )}
-                        <p className="text-sm font-semibold">
-                          {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
-                          {isLeadership(m) && <span className="text-yellow-800 dark:text-calango"> · liderança</span>}
+                        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-sm font-bold text-yellow-800 dark:text-calango">
+                            {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
+                          </span>
+                          <MemberIdentityPills member={m} hideRole />
+                          <Pill tone={m.status === 'ativo' ? 'green' : m.status === 'pendente' ? 'yellow' : 'neutral'}>
+                            {SITUATION_LABELS[m.status]}
+                          </Pill>
                         </p>
                       </div>
-                      <Pill tone={m.status === 'ativo' ? 'green' : m.status === 'pendente' ? 'yellow' : 'neutral'}>
-                        {SITUATION_LABELS[m.status]}
-                      </Pill>
-                      {canEmergency && (
-                        <button type="button"
-                          aria-label={`Modo emergência de ${displayName(m)}`}
-                          title="Modo emergência (finalidade + log antes de revelar)"
-                          className="rounded-lg border border-red-500/60 p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
-                          onClick={() => setEmergencyMember(m)}>
-                          <Siren size={16} />
-                        </button>
-                      )}
-                      {memberMenu(m)}
+                      <div className="flex shrink-0 items-start gap-1.5">
+                        {canEmergency && (
+                          <button type="button"
+                            aria-label={`Modo emergência de ${displayName(m)}`}
+                            title="Modo emergência (finalidade + log antes de revelar)"
+                            className="grid h-10 w-10 place-items-center rounded-lg border border-red-500/60 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
+                            onClick={() => setEmergencyMember(m)}>
+                            <Siren size={16} />
+                          </button>
+                        )}
+                        {memberMenu(m)}
+                      </div>
                     </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {primary
                         ? <SubsystemChip subsystemId={primary} />
                         : <Pill>Sem subsistema</Pill>}
                       {m.subsystem_ids.length > 1 && (
                         <Pill>+{m.subsystem_ids.length - 1} {m.subsystem_ids.length - 1 === 1 ? 'subsistema' : 'subsistemas'}</Pill>
                       )}
-                      <MemberIdentityPills member={m} hideRole />
                       {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).map((row) => (
                         <Pill key={row.nucleo.id}>
                           {row.nucleo.name}
@@ -554,19 +557,17 @@ export function MembrosModule() {
                       ))}
                     </div>
                     {gestaoNucleoPendency(m, data.subsystems, nucleoMembers) && (
-                      <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
                         Pendência: núcleo principal de Gestão não selecionado.
                       </p>
                     )}
-                    <p className="mt-2.5 text-xs text-neutral-600 dark:text-neutral-400">
-                      Ingresso: {entryLabel(m, data.seasons)}
-                      {m.course ? ` · ${m.course}` : ''}
-                    </p>
-                    {canSeeCompleteness(m) && (
-                      <div className="mt-3 flex items-center gap-2">
-                        <CompletenessPill detail={detail} />
-                      </div>
-                    )}
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-neutral-200 pt-3 dark:border-carbon-700">
+                      <p className="min-w-40 flex-1 break-normal text-xs leading-snug text-neutral-600 [hyphens:none] dark:text-neutral-400">
+                        Ingresso: {entryLabel(m, data.seasons)}
+                        {m.course ? ` · ${m.course}` : ''}
+                      </p>
+                      {canSeeCompleteness(m) && <CompletenessPill detail={detail} />}
+                    </div>
                   </article>
                 );
               })}

@@ -5,6 +5,7 @@
 // núcleos de Gestão. Cargo, função e selo aparecem sempre separados:
 // Piloto somado ao cargo, Administrador como selo técnico sem comando.
 
+import { BadgeCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   NUCLEO_SCOPE_NOTICE, canManageNucleos, isCommand, isGestaoSubsystem,
@@ -17,7 +18,8 @@ import type { Member } from '@/lib/types';
 import { btnGhost, btnPrimary, ConfirmModal, Field, inputCls } from '../ui';
 import { CompactEmpty, Pill, SectionBlock } from './shared';
 
-/** Cargo único, função Piloto e selo técnico em selos separados. */
+/** Cargo único e função Piloto em selos; Administrador é só o selo
+ *  de verificação, com rótulo acessível e título. */
 export function MemberIdentityPills({ member, hideRole = false }: {
   member: Member;
   /** Quando o cargo único já aparece em texto ao lado, só função e selo. */
@@ -36,7 +38,13 @@ export function MemberIdentityPills({ member, hideRole = false }: {
         ))
         : <Pill>Sem cargo</Pill>}
       {badges.pilot && <Pill tone="green">Piloto</Pill>}
-      {badges.systemAdmin && <Pill>Administrador · selo técnico</Pill>}
+      {badges.systemAdmin && (
+        <span role="img" aria-label="Administrador, selo técnico"
+          title="Administrador, selo técnico"
+          className="inline-flex shrink-0 items-center text-yellow-800 dark:text-calango">
+          <BadgeCheck size={18} aria-hidden />
+        </span>
+      )}
     </span>
   );
 }

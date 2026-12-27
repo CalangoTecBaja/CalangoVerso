@@ -133,4 +133,25 @@ check('pendência sensível só genérica, sem valor', () => {
   assert.match(src, /essentialPending\.join\(', '\)/);
 });
 
+check('card e banner enxutos: selo de verificação, sem liderança ao lado do cargo', () => {
+  const membros = readFileSync(
+    join(root, 'components/modules/membros.tsx'), 'utf8');
+  const paineis = readFileSync(
+    join(root, 'components/modules/hierarquia-panels.tsx'), 'utf8');
+  // Administrador é só o ícone de verificação, com rótulo acessível.
+  assert.match(paineis, /<BadgeCheck size=\{18\} aria-hidden \/>/);
+  assert.match(paineis, /aria-label="Administrador, selo técnico"/);
+  assert.doesNotMatch(paineis, /<Pill>Administrador/);
+  // A palavra liderança não acompanha mais o cargo no card nem no banner;
+  // ela fica só no núcleo, onde diz quem lidera aquele núcleo.
+  assert.doesNotMatch(membros, /isLeadership\(m\)/);
+  assert.doesNotMatch(src, /isLeadership\(member\)/);
+  assert.match(membros, /row\.isLeader \? ' · liderança' : ''/);
+  // Nome sem quebrar palavra por palavra e estado na linha do cargo,
+  // fora da fileira de ações que espremia o nome.
+  assert.match(membros, /break-normal font-display text-lg/);
+  assert.match(membros, /flex h-full flex-col gap-3 p-4/);
+  assert.match(src, /break-normal font-title/);
+});
+
 console.log(`\n${passed} checagens passaram.`);
