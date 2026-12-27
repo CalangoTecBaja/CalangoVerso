@@ -277,3 +277,5 @@ jobs:
         run: npm run test:pg-naab
       - name: "Testes — Postgres: trajetória na equipe (0056)"
         run: npm run test:pg-trajetoria
+      - name: "Testes — Postgres: Platina e tipos de patrocínio (0057)"
+        run: npm run test:pg-platina-tipos-patrocinio
