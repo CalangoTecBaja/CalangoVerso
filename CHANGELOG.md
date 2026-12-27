@@ -4,6 +4,34 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (RIC enxuto V1 a V4)
+
+- V1, topo e portas de status: faixa com os quatro números de fila
+  e alerta (Em espera, Desenvolvimento, Execução e Velhas, que
+  antes ficava escondido atrás do teto de indicadores), fileira
+  única de chips de status com contagem incluindo Implementadas e
+  Rejeitadas, selo de temporada neutro e Importar e Exportar no
+  menu Planilha, com Nova ideia sozinha como primária.
+- V2, card enxuto: descrição em duas linhas, teto de pills com
+  "+n", tipo em rótulo curto e pill neutra, metadados numa linha,
+  checklist só em Desenvolvimento e Execução, envelhecimento só
+  como selo de aviso ou Velha, título clicável sem botão Detalhes
+  e editar, excluir e status de moderação no menu de três pontos.
+  Apoiar e Adotar continuam visíveis.
+- V3, lista e rodapé: ordem por mais recentes (padrão), mais
+  apoiadas, perto de virar Velha ou número; tipo e impacto atrás
+  de Mais filtros com contagem; pauta como chip Na pauta com a
+  próxima apresentação declarada; fluxo e arquivo histórico
+  fundidos no rodapé Como funciona o RIC, com o link do Drive.
+- V4, detalhe legível: template em leitura com edição sob demanda
+  e campo vazio fora para quem só lê, checklist como progresso
+  com faltantes nomeados e lista completa recolhida, upload atrás
+  de Anexar material, apresentação declarada com remarcação sob
+  demanda e fora dos status finais, decisão e feedback na seção
+  Reunião e feedbacks e histórico recolhido com os três recentes.
+- Sem migration e sem remover função: cada uma desceu um nível
+  ou passou a morar num lugar só.
+
 ## 2026-12-27 (Botão duplicado no card do protótipo)
 
 - O card do protótipo mostrava "Legado do protótipo" duas

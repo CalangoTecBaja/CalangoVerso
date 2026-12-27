@@ -74,6 +74,15 @@ export const RIC_CHANGE_TYPE_LABELS: Record<RicChangeType, string> = {
 export const RIC_CHANGE_TYPES = Object.keys(
   RIC_CHANGE_TYPE_LABELS) as RicChangeType[];
 
+/** Rótulo curto do tipo para pill de card e detalhe (V2): o rótulo
+ *  completo continua no formulário, no filtro e no title da pill. */
+export const RIC_CHANGE_TYPE_SHORT_LABELS: Record<RicChangeType, string> = {
+  design_projeto: 'Design/projeto',
+  processo: 'Processo',
+  ferramenta_dispositivo: 'Ferramenta/dispositivo',
+  politica_estatuto: 'Política/estatuto',
+};
+
 export const RIC_IMPACT_LABELS: Record<RicImpact, string> = {
   custo: 'Custo',
   performance: 'Performance',

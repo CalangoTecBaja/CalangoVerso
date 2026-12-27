@@ -493,4 +493,70 @@ check('exportação: sem ideias, as cinco abas saem só com o molde', () => {
   assert.equal(cells.get('A3'), undefined);
 });
 
+
+// --- V1 a V4: página enxuta sem remover função -----------------------------
+const colaboracao = readFileSync(
+  join(root, 'components/modules/colaboracao.tsx'), 'utf8');
+const ideias = colaboracao.slice(
+  colaboracao.indexOf('export function IdeiasModule'),
+  colaboracao.indexOf('const REMINDER_STATE_TONE'));
+const paineis = readFileSync(
+  join(root, 'components/modules/ric-paineis.tsx'), 'utf8');
+
+check('V1: quatro indicadores, chips únicos e menu Planilha', () => {
+  assert.deepEqual(ric.RIC_CHANGE_TYPE_SHORT_LABELS, {
+    design_projeto: 'Design/projeto',
+    processo: 'Processo',
+    ferramenta_dispositivo: 'Ferramenta/dispositivo',
+    politica_estatuto: 'Política/estatuto',
+  });
+  for (const label of ['Todas as ativas', 'Implementadas (',
+    'Rejeitadas (', 'Perto de virar Velha (', 'Na pauta (']) {
+    assert.ok(ideias.includes(label), label);
+  }
+  assert.ok(ideias.includes('aria-label="Planilha do RIC"'));
+  assert.ok(ideias.includes('Importar planilha'));
+  assert.ok(ideias.includes('Exportar planilha'));
+  assert.ok(!ideias.includes('Lista interna do RIC'));
+  assert.ok(!ideias.includes('Filtrar por status do RIC'));
+  assert.ok(!ideias.includes("label: 'Ativas'"));
+  assert.ok(!ideias.includes("label: 'Implementadas'"));
+  assert.ok(!ideias.includes('bg-calango px-2.5'));
+});
+
+check('V2: card enxuto, título clicável e menu de três pontos', () => {
+  assert.ok(ideias.includes('line-clamp-2'));
+  assert.ok(ideias.includes('impacts.slice(0, 2)'));
+  assert.ok(ideias.includes('RIC_CHANGE_TYPE_SHORT_LABELS[idea.change_type]'));
+  assert.ok(ideias.includes('Ações da ideia'));
+  assert.ok(ideias.includes('Status (moderação)'));
+  assert.ok(ideias.includes('Apoiar ({votes.length})'));
+  assert.ok(ideias.includes('Adotar ideia'));
+  assert.ok(!ideias.includes('>\n                      Detalhes'));
+  assert.ok(!ideias.includes('Lightbulb'));
+  assert.ok(!ideias.includes('borderTop:'));
+});
+
+check('V3: ordem, mais filtros, pauta em chip e rodapé único', () => {
+  for (const label of ['Mais recentes', 'Mais apoiadas',
+    'Perto de virar Velha', 'Número do RIC', 'Mais filtros',
+    'Próxima apresentação:', 'Como funciona o RIC', 'RIC_BUTTONS.map']) {
+    assert.ok(ideias.includes(label), label);
+  }
+  assert.ok(!ideias.includes('Pauta de apresentação'));
+  assert.ok(!ideias.includes('Fluxo de uso do RIC'));
+  assert.ok(!ideias.includes('Arquivo histórico do RIC'));
+});
+
+check('V4: detalhe legível sem parede de formulário', () => {
+  for (const label of ['Editar template', 'Template ainda não preenchido.',
+    'Faltam:', 'Ver checklist completa', 'Anexar material',
+    'Remarcar apresentação', 'Reunião e feedbacks',
+    'Mostrar histórico completo', 'events.slice(0, 3)']) {
+    assert.ok(paineis.includes(label), label);
+  }
+  assert.ok(!paineis.includes('disabled={!canEdit}'));
+  assert.ok(!paineis.includes('Reservar apresentação\n            </h3>'));
+});
+
 console.log(`\n${passed} verificações do RIC passaram.`);

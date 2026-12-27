@@ -1,14 +1,15 @@
 'use client';
 
 import {
-  CalendarPlus, Check, Download, Paperclip, Trash2, Upload,
+  CalendarPlus, Check, Download, Paperclip, Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { parseCsv } from '@/lib/csv';
 import { civilDateTimeToIso, fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import {
-  parseRicImport, ricChecklist, ricChecklistReady, ricImportAction,
-  RIC_CHANGE_TYPE_LABELS, RIC_IMPACT_LABELS, RIC_STATUS_LABELS,
+  effectiveRicStatus, parseRicImport, ricChecklist, ricChecklistReady,
+  ricImportAction, RIC_CHANGE_TYPE_LABELS, RIC_CHANGE_TYPE_SHORT_LABELS,
+  RIC_IMPACT_LABELS, RIC_ROLE_LABELS, RIC_STATUS_LABELS,
   type RicImportRow,
 } from '@/lib/ric';
 import { useHub } from '@/lib/store';
@@ -17,12 +18,16 @@ import type {
   Idea, IdeaAttachment, IdeaAttachmentKind,
 } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal } from '../ui';
-import { CompactEmpty, Pill, useNames } from './shared';
+import { Pill, useNames } from './shared';
 
 // Painéis do RIC fonte única (0058, R1+R2): detalhe da ideia com os
 // campos do template, checklist dos avaliadores, materiais no bucket
 // privado, reserva de apresentação, decisão e feedbacks registrados
 // na ideia e histórico. Importação conferida da planilha com prévia.
+// V4 (revisão visual): detalhe legível, leitura contra edição no
+// template, checklist como progresso com faltantes nomeados, reserva
+// declarada com remarcação sob demanda, decisão e feedback numa
+// seção só e histórico recolhido com os recentes visíveis.
 
 const ATTACHMENT_KIND_LABELS: Record<IdeaAttachmentKind, string> = {
   apresentacao: 'Apresentação',
@@ -93,6 +98,11 @@ export function RicIdeaDetail({
   const [decision, setDecision] = useState<'aprovada' | 'rejeitada' | 'ajustes'>('aprovada');
   const [decisionDetail, setDecisionDetail] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const saveTemplate = async () => {
     const cost = form.estimated_cost.trim()
@@ -111,7 +121,10 @@ export function RicIdeaDetail({
       estimated_cost: cost,
       cost_links: form.cost_links.trim() || null,
     });
-    if (ok) toast('Campos do template salvos na ideia.');
+    if (ok) {
+      toast('Campos do template salvos na ideia.');
+      setEditingTemplate(false);
+    }
   };
 
   const uploadAttachment = async () => {
@@ -155,6 +168,7 @@ export function RicIdeaDetail({
         ? 'Material ligado na demonstração, sem arquivo real gravado.'
         : 'Material guardado no bucket privado e ligado à ideia.');
       setFile(null);
+      setUploadOpen(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Não foi possível subir o material.', 'erro');
     } finally {
@@ -207,6 +221,7 @@ export function RicIdeaDetail({
       idea.id, startsAt, null, schedule.location.trim() || null)) {
       toast('Apresentação reservada: a ideia entrou na pauta do Calendário.');
       setSchedule({ date: '', time: '18:00', location: '' });
+      setScheduleOpen(false);
     }
   };
 
@@ -229,114 +244,206 @@ export function RicIdeaDetail({
     }
   };
 
+  const checklistDone = checklist.filter((item) => item.done).length;
+  const checklistMissing = checklist.filter((item) => !item.done);
+  const templateFields = [
+    { label: 'Objetivo', value: idea.objective },
+    { label: 'Mapeamento da ação em passos', value: idea.action_steps },
+    { label: 'Próximos passos', value: idea.next_steps },
+    { label: 'Assistência necessária', value: idea.assistance_needed },
+    {
+      label: 'Custo estimado',
+      value: idea.estimated_cost != null ? fmtMoney(idea.estimated_cost) : null,
+    },
+    {
+      label: 'Data de implementação pretendida',
+      value: idea.implementation_date ? fmtDate(idea.implementation_date) : null,
+    },
+    { label: 'Links do que precisa comprar', value: idea.cost_links },
+  ].filter((field) => field.value?.trim());
+  const finalStatus = idea.status === 'implementada'
+    || idea.status === 'rejeitada';
+  const visibleEvents = historyOpen ? events : events.slice(0, 3);
+
   return (
     <Modal wide open onClose={onClose}
       title={`RIC nº ${idea.ric_number ?? 's/n'}: ${idea.title}`}>
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-          <Pill tone="neutral">{RIC_STATUS_LABELS[idea.status]}</Pill>
-          {idea.change_type && (
-            <Pill tone="yellow">{RIC_CHANGE_TYPE_LABELS[idea.change_type]}</Pill>
-          )}
-          {(idea.impact_categories ?? []).map((impact) => (
-            <Pill key={impact} tone="neutral">{RIC_IMPACT_LABELS[impact]}</Pill>
-          ))}
-          {idea.estimated_cost != null && (
-            <span>Custo estimado: {fmtMoney(idea.estimated_cost)}</span>
-          )}
-          {presentationEvent && (
-            <span>
-              Apresentação: {fmtDateTime(presentationEvent.starts_at)}
-              {presentationEvent.location ? ` · ${presentationEvent.location}` : ''}
-            </span>
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+            <Pill tone="neutral">
+              {RIC_STATUS_LABELS[effectiveRicStatus(idea)]}
+            </Pill>
+            {idea.change_type && (
+              <span title={RIC_CHANGE_TYPE_LABELS[idea.change_type]}>
+                <Pill tone="neutral">
+                  {RIC_CHANGE_TYPE_SHORT_LABELS[idea.change_type]}
+                </Pill>
+              </span>
+            )}
+            {(idea.impact_categories ?? []).map((impact) => (
+              <Pill key={impact} tone="neutral">{RIC_IMPACT_LABELS[impact]}</Pill>
+            ))}
+          </div>
+          <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {idea.author_name ?? names.member(idea.author_id)}
+            {idea.author_role ? ` · ${RIC_ROLE_LABELS[idea.author_role]}` : ''}
+            {' · '}{fmtDate(idea.created_at)}
+            {idea.adopter_name
+              ? ` · adotada por ${idea.adopter_name}${
+                idea.adopter_role ? ` · ${RIC_ROLE_LABELS[idea.adopter_role]}` : ''}${
+                idea.adopted_at ? ` · ${fmtDate(idea.adopted_at)}` : ''}`
+              : ''}
+          </p>
+          {idea.description && (
+            <p className="mt-2 break-words text-sm leading-relaxed">{idea.description}</p>
           )}
         </div>
-        {idea.description && (
-          <p className="break-words text-sm leading-relaxed">{idea.description}</p>
-        )}
 
         <section aria-label="Checklist dos avaliadores">
           <h3 className="font-display text-lg font-bold uppercase tracking-wide">
-            Checklist dos avaliadores
+            Checklist dos avaliadores · {checklistDone}/{checklist.length}
           </h3>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
             {ricChecklistReady(checklist)
               ? 'Pronta para apresentar: todos os itens conferidos.'
-              : 'O que falta aparece aqui antes da reunião, não na hora.'}
+              : `Faltam: ${checklistMissing.map((item) => item.label.toLowerCase()).join(', ')}.`}
           </p>
-          <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
-            {checklist.map((item) => (
-              <li key={item.key} className="flex items-center gap-2 text-sm">
-                <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${
-                  item.done
-                    ? 'border-emerald-700 bg-emerald-700 text-white'
-                    : 'border-neutral-300 text-transparent dark:border-carbon-600'}`}>
-                  <Check size={12} />
-                </span>
-                <span className={item.done ? '' : 'text-neutral-600 dark:text-neutral-400'}>{item.label}</span>
-              </li>
-            ))}
-          </ul>
+          <button type="button" className={btnGhost}
+            aria-expanded={checklistOpen}
+            onClick={() => setChecklistOpen((v) => !v)}>
+            {checklistOpen ? 'Recolher checklist' : 'Ver checklist completa'}
+          </button>
+          {checklistOpen && (
+            <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+              {checklist.map((item) => (
+                <li key={item.key} className="flex items-center gap-2 text-sm">
+                  <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${
+                    item.done
+                      ? 'border-emerald-700 bg-emerald-700 text-white'
+                      : 'border-neutral-300 text-transparent dark:border-carbon-600'}`}>
+                    <Check size={12} />
+                  </span>
+                  <span className={item.done ? '' : 'text-neutral-600 dark:text-neutral-400'}>{item.label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section aria-label="Campos do template">
-          <h3 className="font-display text-lg font-bold uppercase tracking-wide">
-            Template da apresentação
-          </h3>
-          <div className="mt-2 grid gap-3 sm:grid-cols-2">
-            <Field label="Objetivo">
-              <textarea rows={3} className={inputCls} disabled={!canEdit}
-                value={form.objective}
-                onChange={(e) => setForm({ ...form, objective: e.target.value })} />
-            </Field>
-            <Field label="Mapeamento da ação em passos (um por linha)">
-              <textarea rows={3} className={inputCls} disabled={!canEdit}
-                value={form.action_steps}
-                onChange={(e) => setForm({ ...form, action_steps: e.target.value })} />
-            </Field>
-            <Field label="Próximos passos">
-              <textarea rows={3} className={inputCls} disabled={!canEdit}
-                value={form.next_steps}
-                onChange={(e) => setForm({ ...form, next_steps: e.target.value })} />
-            </Field>
-            <Field label="Assistência necessária">
-              <textarea rows={3} className={inputCls} disabled={!canEdit}
-                value={form.assistance_needed}
-                onChange={(e) => setForm({ ...form, assistance_needed: e.target.value })} />
-            </Field>
-            <Field label="Custo estimado (R$)">
-              <input inputMode="decimal" className={inputCls} disabled={!canEdit}
-                value={form.estimated_cost}
-                onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })} />
-            </Field>
-            <Field label="Data de implementação pretendida">
-              <input type="date" className={inputCls} disabled={!canEdit}
-                value={form.implementation_date}
-                onChange={(e) => setForm({ ...form, implementation_date: e.target.value })} />
-            </Field>
-            <div className="sm:col-span-2">
-              <Field label="Links do que precisa comprar (um por linha)">
-                <textarea rows={2} className={inputCls} disabled={!canEdit}
-                  value={form.cost_links}
-                  onChange={(e) => setForm({ ...form, cost_links: e.target.value })} />
-              </Field>
-            </div>
-          </div>
-          {canEdit && (
-            <div className="mt-3 flex justify-end">
-              <button type="button" className={btnPrimary} onClick={saveTemplate}>
-                Salvar template
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+              Template da apresentação
+            </h3>
+            {canEdit && !editingTemplate && (
+              <button type="button" className={btnGhost}
+                onClick={() => setEditingTemplate(true)}>
+                Editar template
               </button>
-            </div>
+            )}
+          </div>
+          {!editingTemplate ? (
+            templateFields.length === 0 ? (
+              <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+                Template ainda não preenchido.
+              </p>
+            ) : (
+              <dl className="mt-2 grid gap-3 sm:grid-cols-2">
+                {templateFields.map((field) => (
+                  <div key={field.label} className="min-w-0">
+                    <dt className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                      {field.label}
+                    </dt>
+                    <dd className="mt-0.5 whitespace-pre-line break-words text-sm leading-relaxed">
+                      {field.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )
+          ) : (
+            <>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                <Field label="Objetivo">
+                  <textarea rows={3} className={inputCls}
+                    value={form.objective}
+                    onChange={(e) => setForm({ ...form, objective: e.target.value })} />
+                </Field>
+                <Field label="Mapeamento da ação em passos (um por linha)">
+                  <textarea rows={3} className={inputCls}
+                    value={form.action_steps}
+                    onChange={(e) => setForm({ ...form, action_steps: e.target.value })} />
+                </Field>
+                <Field label="Próximos passos">
+                  <textarea rows={3} className={inputCls}
+                    value={form.next_steps}
+                    onChange={(e) => setForm({ ...form, next_steps: e.target.value })} />
+                </Field>
+                <Field label="Assistência necessária">
+                  <textarea rows={3} className={inputCls}
+                    value={form.assistance_needed}
+                    onChange={(e) => setForm({ ...form, assistance_needed: e.target.value })} />
+                </Field>
+                <Field label="Custo estimado (R$)">
+                  <input inputMode="decimal" className={inputCls}
+                    value={form.estimated_cost}
+                    onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })} />
+                </Field>
+                <Field label="Data de implementação pretendida">
+                  <input type="date" className={inputCls}
+                    value={form.implementation_date}
+                    onChange={(e) => setForm({ ...form, implementation_date: e.target.value })} />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Links do que precisa comprar (um por linha)">
+                    <textarea rows={2} className={inputCls}
+                      value={form.cost_links}
+                      onChange={(e) => setForm({ ...form, cost_links: e.target.value })} />
+                  </Field>
+                </div>
+              </div>
+              <div className="mt-3 flex justify-end gap-2">
+                <button type="button" className={btnGhost}
+                  onClick={() => {
+                    setForm({
+                      objective: idea.objective ?? '',
+                      action_steps: idea.action_steps ?? '',
+                      next_steps: idea.next_steps ?? '',
+                      assistance_needed: idea.assistance_needed ?? '',
+                      implementation_date: idea.implementation_date ?? '',
+                      estimated_cost: idea.estimated_cost != null
+                        ? String(idea.estimated_cost) : '',
+                      cost_links: idea.cost_links ?? '',
+                    });
+                    setEditingTemplate(false);
+                  }}>
+                  Cancelar
+                </button>
+                <button type="button" className={btnPrimary} onClick={saveTemplate}>
+                  Salvar template
+                </button>
+              </div>
+            </>
           )}
         </section>
 
         <section aria-label="Materiais da ideia">
-          <h3 className="font-display text-lg font-bold uppercase tracking-wide">
-            Materiais
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+              Materiais
+            </h3>
+            {currentUser && !uploadOpen && (
+              <button type="button" className={btnGhost}
+                onClick={() => setUploadOpen(true)}>
+                Anexar material
+              </button>
+            )}
+          </div>
           {attachments.length === 0 ? (
-            <CompactEmpty title="Nenhum material anexado ainda" />
+            <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+              Nenhum material anexado ainda.
+            </p>
           ) : (
             <ul className="mt-2 space-y-1.5">
               {attachments.map((attachment) => (
@@ -366,8 +473,8 @@ export function RicIdeaDetail({
               ))}
             </ul>
           )}
-          {currentUser && (
-            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+          {currentUser && uploadOpen && (
+            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
               <Field label="Arquivo do material">
                 <input type="file" className={inputCls}
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
@@ -380,72 +487,92 @@ export function RicIdeaDetail({
                   ))}
                 </select>
               </Field>
+              <button type="button" className={btnGhost}
+                onClick={() => { setUploadOpen(false); setFile(null); }}>
+                Cancelar
+              </button>
               <button type="button" className={btnPrimary} disabled={busy}
                 onClick={uploadAttachment}>
-                <Upload size={15} aria-hidden /> Anexar
+                Anexar
               </button>
             </div>
           )}
         </section>
 
-        {canEdit && (
-          <section aria-label="Reservar apresentação">
-            <h3 className="font-display text-lg font-bold uppercase tracking-wide">
-              Reservar apresentação
-            </h3>
-            <div className="mt-2 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-              <Field label="Data">
-                <input type="date" className={inputCls} value={schedule.date}
-                  onChange={(e) => setSchedule({ ...schedule, date: e.target.value })} />
-              </Field>
-              <Field label="Hora">
-                <input type="time" className={inputCls} value={schedule.time}
-                  onChange={(e) => setSchedule({ ...schedule, time: e.target.value })} />
-              </Field>
-              <Field label="Local ou link (opcional)">
-                <input className={inputCls} value={schedule.location}
-                  onChange={(e) => setSchedule({ ...schedule, location: e.target.value })} />
-              </Field>
-              <button type="button" className={btnPrimary} onClick={submitSchedule}>
-                <CalendarPlus size={15} aria-hidden /> Reservar
-              </button>
+        {!finalStatus && (presentationEvent || canEdit) && (
+          <section aria-label="Apresentação">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+                Apresentação
+              </h3>
+              {canEdit && !scheduleOpen && (
+                <button type="button" className={btnGhost}
+                  onClick={() => setScheduleOpen(true)}>
+                  {presentationEvent ? 'Remarcar apresentação' : 'Reservar apresentação'}
+                </button>
+              )}
             </div>
+            <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+              {presentationEvent
+                ? `Marcada para ${fmtDateTime(presentationEvent.starts_at)}${
+                  presentationEvent.location ? ` · ${presentationEvent.location}` : ''}.`
+                : 'Nenhuma apresentação reservada ainda.'}
+            </p>
+            {canEdit && scheduleOpen && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto] sm:items-end">
+                <Field label="Data">
+                  <input type="date" className={inputCls} value={schedule.date}
+                    onChange={(e) => setSchedule({ ...schedule, date: e.target.value })} />
+                </Field>
+                <Field label="Hora">
+                  <input type="time" className={inputCls} value={schedule.time}
+                    onChange={(e) => setSchedule({ ...schedule, time: e.target.value })} />
+                </Field>
+                <Field label="Local ou link (opcional)">
+                  <input className={inputCls} value={schedule.location}
+                    onChange={(e) => setSchedule({ ...schedule, location: e.target.value })} />
+                </Field>
+                <button type="button" className={btnGhost}
+                  onClick={() => setScheduleOpen(false)}>
+                  Cancelar
+                </button>
+                <button type="button" className={btnPrimary} onClick={submitSchedule}>
+                  <CalendarPlus size={15} aria-hidden /> Reservar
+                </button>
+              </div>
+            )}
           </section>
         )}
 
-        {canDecide && (
-          <section aria-label="Registrar decisão">
-            <h3 className="font-display text-lg font-bold uppercase tracking-wide">
-              Decisão da reunião
-            </h3>
-            <div className="mt-2 grid gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
-              <Field label="Decisão">
-                <select className={inputCls} value={decision}
-                  onChange={(e) => setDecision(e.target.value as typeof decision)}>
-                  <option value="aprovada">Aprovada para Execução</option>
-                  <option value="ajustes">Volta para Desenvolvimento com ajustes</option>
-                  <option value="rejeitada">Rejeitada com motivo</option>
-                </select>
-              </Field>
-              <Field label="Decisão e feedbacks da reunião">
-                <textarea rows={2} className={inputCls} value={decisionDetail}
-                  onChange={(e) => setDecisionDetail(e.target.value)} />
-              </Field>
-            </div>
-            <div className="mt-3 flex justify-end">
-              <button type="button" className={btnPrimary} onClick={submitDecision}>
-                Registrar decisão
-              </button>
-            </div>
-          </section>
-        )}
-
-        <section aria-label="Feedback e histórico">
+        <section aria-label="Reunião e feedbacks">
           <h3 className="font-display text-lg font-bold uppercase tracking-wide">
-            Feedbacks e histórico
+            Reunião e feedbacks
           </h3>
+          {canDecide && (
+            <div className="mt-2">
+              <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
+                <Field label="Decisão">
+                  <select className={inputCls} value={decision}
+                    onChange={(e) => setDecision(e.target.value as typeof decision)}>
+                    <option value="aprovada">Aprovada para Execução</option>
+                    <option value="ajustes">Volta para Desenvolvimento com ajustes</option>
+                    <option value="rejeitada">Rejeitada com motivo</option>
+                  </select>
+                </Field>
+                <Field label="Decisão e feedbacks da reunião">
+                  <textarea rows={2} className={inputCls} value={decisionDetail}
+                    onChange={(e) => setDecisionDetail(e.target.value)} />
+                </Field>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <button type="button" className={btnPrimary} onClick={submitDecision}>
+                  Registrar decisão
+                </button>
+              </div>
+            </div>
+          )}
           {currentUser && (
-            <div className="mt-2 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
               <Field label="Novo feedback">
                 <textarea rows={2} className={inputCls} value={feedback}
                   onChange={(e) => setFeedback(e.target.value)} />
@@ -455,24 +582,40 @@ export function RicIdeaDetail({
               </button>
             </div>
           )}
-          {events.length === 0 ? (
-            <CompactEmpty title="Nenhum evento registrado ainda" />
-          ) : (
-            <ol className="mt-3 space-y-2">
-              {events.map((event) => (
-                <li key={event.id} className={`${cardCls} px-3 py-2 text-sm`}>
-                  <span className="font-bold">
-                    {EVENT_LABELS[event.event_type] ?? event.event_type}
-                  </span>
-                  <span className="text-neutral-600 dark:text-neutral-400">
-                    {' · '}{names.member(event.actor_id ?? undefined)}
-                    {' · '}{fmtDateTime(event.created_at)}
-                  </span>
-                  <p className="mt-0.5 break-words leading-relaxed">{event.detail}</p>
-                </li>
-              ))}
-            </ol>
-          )}
+          <div className="mt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-bold">
+                Histórico ({events.length} {events.length === 1 ? 'evento' : 'eventos'})
+              </h4>
+              {events.length > 3 && (
+                <button type="button" className={btnGhost}
+                  aria-expanded={historyOpen}
+                  onClick={() => setHistoryOpen((v) => !v)}>
+                  {historyOpen ? 'Mostrar recentes' : 'Mostrar histórico completo'}
+                </button>
+              )}
+            </div>
+            {events.length === 0 ? (
+              <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+                Nenhum evento registrado ainda.
+              </p>
+            ) : (
+              <ol className="mt-2 space-y-2">
+                {visibleEvents.map((event) => (
+                  <li key={event.id} className={`${cardCls} px-3 py-2 text-sm`}>
+                    <span className="font-bold">
+                      {EVENT_LABELS[event.event_type] ?? event.event_type}
+                    </span>
+                    <span className="text-neutral-600 dark:text-neutral-400">
+                      {' · '}{names.member(event.actor_id ?? undefined)}
+                      {' · '}{fmtDateTime(event.created_at)}
+                    </span>
+                    <p className="mt-0.5 break-words leading-relaxed">{event.detail}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
         </section>
       </div>
     </Modal>
