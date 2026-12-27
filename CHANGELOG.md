@@ -4,6 +4,19 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Retorno à aba sem refresh)
+
+- Voltar para a aba não recarrega mais o site: a renovação do
+  token do Supabase e o SIGNED_IN da mesma conta eram tratados
+  como ordem de recarregar a base inteira, com tela de
+  carregamento desmontando rolagem, modal e formulário.
+- Evento de auth só mexe nos dados na entrada de verdade, na
+  troca de conta e na saída. Ausência longa ou rede de volta
+  revalida em silêncio quando a última carga passou de dois
+  minutos, sem tela de espera; troca rápida de aba não busca
+  nada. Recarga manual com sessão na tela também não desmonta
+  mais a interface.
+
 ## 2026-12-27 (RIC: Como funciona no topo e visualização por lista)
 
 - Como funciona o RIC saiu do rodapé para o topo da aba, com

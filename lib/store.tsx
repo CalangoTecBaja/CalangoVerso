@@ -22,6 +22,7 @@ import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import { canTransitionPurchase, isMissing0030Rpc, MISSING_0030_MESSAGE, newIdempotencyKey, type PurchaseStatus } from './integracao-operacional';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { LoadGuard } from './load-guard';
+import { authEventAction, shouldRevalidateOnReturn } from './session-refresh';
 import { exactlyOneAffected } from './escritas-seguras';
 import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, roleLabel, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
@@ -423,11 +424,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
   // descartada sem tocar estado, erro ou loading.
   const loadGuardRef = useRef(new LoadGuard());
   const sessionGuardRef = useRef(new LoadGuard());
+  // Conta cuja carga completa já foi aplicada e quando: renovação
+  // de token e retorno rápido à aba não recarregam nada; retorno
+  // com dado velho revalida em silêncio, sem tela de carregamento
+  // desmontando rolagem, modal e formulário (lib/session-refresh).
+  const loadedOwnerRef = useRef<string | null>(null);
+  const lastLoadedAtRef = useRef<number | null>(null);
   /** Limpeza síncrona de tudo que é da sessão anterior: dado sensível
    *  próprio, diretório, fila de aprovação, hierarquia, cerca e
    *  solicitações saem da memória antes de qualquer leitura nova. */
   const clearSessionState = useCallback(() => {
     sessionGuardRef.current.invalidate();
+    loadedOwnerRef.current = null;
+    lastLoadedAtRef.current = null;
     dataRef.current = EMPTY;
     setData(EMPTY);
     setPendingRegistrations([]);
@@ -503,7 +512,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [mode, persistDemo]);
 
   // ---- carga inicial -------------------------------------------------------
-  const loadSupabase = useCallback(async () => {
+  const loadSupabase = useCallback(async (
+    options?: { silent?: boolean },
+  ) => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
       // Produção sem env: indisponibilidade explícita (nunca demo).
@@ -518,7 +529,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
     // depois de troca de conta, é descartada sem tocar estado.
     const token = loadGuardRef.current.begin(null);
     const stale = () => !loadGuardRef.current.isCurrent(token);
-    setLoading(true);
+    // Tela de carregamento só na primeira carga (ou troca de conta,
+    // abaixo): recarga com sessão já na tela, manual ou silenciosa,
+    // mantém a interface montada e o estado da pessoa intacto.
+    if (!options?.silent && loadedOwnerRef.current === null) {
+      setLoading(true);
+    }
     try {
       const { data: auth } = await supabase.auth.getUser();
       if (stale()) return;
@@ -536,6 +552,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         // Troca de conta no mesmo aparelho: limpeza síncrona de tudo
         // que era da sessão anterior, antes de qualquer leitura nova.
         clearSessionState();
+        setLoading(true);
       }
       if (sessionGuardRef.current.currentOwner !== uidAuth) {
         sessionGuardRef.current.begin(uidAuth);
@@ -704,6 +721,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (stale()) return;
       dataRef.current = normalizeData(next);
       setData(dataRef.current);
+      loadedOwnerRef.current = uidAuth;
+      lastLoadedAtRef.current = Date.now();
       markCollectionState(loadState, loadInfo);
       setLoadError(loadErrors.length ? loadErrors.join(' | ') : null);
     } catch (err) {
@@ -1065,8 +1084,47 @@ export function HubProvider({ children }: { children: ReactNode }) {
     } else {
       void loadSupabase();
       const supabase = getSupabaseBrowserClient();
-      const { data: sub } = supabase?.auth.onAuthStateChange(() => { void loadSupabase(); }) ?? { data: null };
-      return () => sub?.subscription.unsubscribe();
+      // Evento de auth não é ordem de recarregar: token renovado ao
+      // voltar à aba e SIGNED_IN da mesma conta são ignorados, a
+      // interface fica montada. Só entrada de verdade, troca de
+      // conta e saída mexem nos dados (lib/session-refresh).
+      const { data: sub } = supabase?.auth.onAuthStateChange(
+        (event, session) => {
+          const action = authEventAction(
+            event, session?.user?.id ?? null, loadedOwnerRef.current);
+          if (action === 'limpar') {
+            loadGuardRef.current.invalidate();
+            clearSessionState();
+            setLoading(false);
+          } else if (action === 'silencioso') {
+            void loadSupabase({ silent: true });
+          } else if (action === 'completo') {
+            void loadSupabase();
+          }
+        }) ?? { data: null };
+      // Frescor ao voltar: ausência longa ou rede de volta revalida
+      // em silêncio, sem tela de carregamento. Troca rápida de aba
+      // não busca nada.
+      const revalidateIfStale = () => {
+        if (shouldRevalidateOnReturn({
+          now: Date.now(),
+          lastLoadedAt: lastLoadedAtRef.current,
+          hasLoadedSession: loadedOwnerRef.current !== null
+            && loadedOwnerRef.current === userRef.current,
+        })) {
+          void loadSupabase({ silent: true });
+        }
+      };
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible') revalidateIfStale();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('online', revalidateIfStale);
+      return () => {
+        sub?.subscription.unsubscribe();
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('online', revalidateIfStale);
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
