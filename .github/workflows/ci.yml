@@ -279,3 +279,5 @@ jobs:
         run: npm run test:pg-trajetoria
       - name: "Testes — Postgres: Platina e tipos de patrocínio (0057)"
         run: npm run test:pg-platina-tipos-patrocinio
+      - name: "Testes — Postgres: RIC fonte única (0058)"
+        run: npm run test:pg-ric
