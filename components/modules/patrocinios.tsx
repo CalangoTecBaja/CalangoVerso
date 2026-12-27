@@ -174,10 +174,12 @@ export function GestaoPatrociniosModule() {
     query, status: statusFilter, type: typeFilter, planId: planFilter,
   }).sort((a, b) => {
     const order = ['ativo', 'negociacao', 'nao_renovou', 'encerrado', 'recusado'];
+    // Agrupado, o melhor plano vem primeiro e quem não tem plano
+    // fica por último: nível maior primeiro, sem plano vale zero.
     const planOrder = (sponsor: Sponsor) => groupByPlan
-      ? planOfSponsor(sponsor, data.sponsorship_plans)?.sort_order ?? 99
+      ? planOfSponsor(sponsor, data.sponsorship_plans)?.sort_order ?? 0
       : 0;
-    return planOrder(a) - planOrder(b)
+    return planOrder(b) - planOrder(a)
       || order.indexOf(sponsorStatus(a)) - order.indexOf(sponsorStatus(b))
       || a.name.localeCompare(b.name);
   }), [data, query, statusFilter, typeFilter, planFilter, groupByPlan]);

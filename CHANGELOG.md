@@ -4,6 +4,15 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Planos do melhor para o pior)
+
+- Os planos de patrocínio aparecem do melhor para o pior em toda
+  superfície: Diamante, Platina, Ouro, Prata e Bronze nos cartões
+  dos planos, no resumo recolhido, no agrupamento de empresas,
+  no filtro, no seletor do cadastro e no CalangoGPT. Empresa sem
+  plano continua por último no agrupamento. É só apresentação: o
+  nível gravado de cada plano não muda e não há migration.
+
 ## 2026-12-27 (Platina, tipos de patrocínio e cards por plano)
 
 - Plano Platina entre Ouro e Diamante (migration 0057 preparada,

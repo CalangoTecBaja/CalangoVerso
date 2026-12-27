@@ -682,8 +682,8 @@ export interface Sponsor {
   status?: 'ativo' | 'negociacao' | 'nao_renovou' | 'encerrado' | 'recusado';
   starts_at?: string | null; ends_at?: string | null;
   renewal_at?: string | null;
-  /** Plano aderido (0051 e 0057): Bronze, Prata, Ouro, Platina ou
-   *  Diamante. */
+  /** Plano aderido (0051 e 0057): Diamante, Platina, Ouro, Prata
+   *  ou Bronze, do melhor para o pior na tela. */
   plan_id?: string | null;
   /** Tipos de patrocínio que a empresa fornece (0057), seleção
    *  múltipla. Ausente em ambiente anterior à 0057. */
@@ -738,8 +738,8 @@ export interface SponsorStatusHistory {
   created_at: string;
 }
 
-/** Plano de patrocínio (0051 e 0057): catálogo fixo Bronze, Prata,
- *  Ouro, Platina e Diamante, editável por quem gerencia
+/** Plano de patrocínio (0051 e 0057): catálogo fixo Diamante,
+ *  Platina, Ouro, Prata e Bronze na tela, editável por quem gerencia
  *  patrocínios. Nível esperado
  *  em texto qualitativo; valor esperado em dinheiro mora em
  *  SponsorshipPlanAmount, restrito, nunca nesta linha pública. */

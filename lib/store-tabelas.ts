@@ -175,7 +175,7 @@ export const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v15: participantes da etapa (R4).
 // v16: Patrocínios na Gestão com contribuições e histórico (0046).
 // v17: Financeiro restrito com meta de captação (0047).
-// v18: planos de patrocínio Bronze a Diamante (0051).
+// v18: planos de patrocínio Diamante a Bronze (0051).
 // v19: arrecadação como tipo de lançamento (0053).
 // v20: lembretes individuais com dono (0054).
 // v21: trajetória na equipe no perfil (0056).

@@ -128,7 +128,7 @@ check('migration 0046: modelo, migração sem duplicar, RPC e trava', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0046_patrocinios_gestao.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0056'"));
+    .includes("export const SCHEMA_MIGRATION = '0057'"));
 });
 
 check('navegação: Gestão aberta à equipe, verba no Financeiro restrita', () => {
@@ -150,11 +150,15 @@ check('CalangoGPT sem contato e valor só com finance.view', () => {
   assert.ok(!server.includes("patrocinios: ['sponsors', 'sponsor_contacts'"));
 });
 
-check('planos: catálogo Bronze a Diamante com Platina, sem valor inventado', () => {
+check('planos: catálogo do Diamante ao Bronze, sem valor inventado', () => {
   const plans = p.sponsorshipPlans([]);
   assert.deepEqual(plans.map((x) => x.slug),
-    ['bronze', 'prata', 'ouro', 'platina', 'diamante']);
-  assert.deepEqual(plans.map((x) => x.sort_order), [1, 2, 3, 4, 5]);
+    ['diamante', 'platina', 'ouro', 'prata', 'bronze']);
+  assert.deepEqual(plans.map((x) => x.sort_order), [5, 4, 3, 2, 1]);
+  assert.deepEqual(p.sponsorshipPlanSummaries({
+    plans: [], sponsors: [], checklist: [],
+  }).map((x) => x.plan.slug),
+    ['diamante', 'platina', 'ouro', 'prata', 'bronze']);
   assert.ok(plans.every((x) => x.contribution_description === null));
   assert.ok(plans.every((x) => /^#[0-9A-F]{6}$/i.test(x.color)));
   const custom = p.sponsorshipPlans([
@@ -163,7 +167,8 @@ check('planos: catálogo Bronze a Diamante com Platina, sem valor inventado', ()
       is_active: true, created_at: '' },
   ]);
   assert.equal(custom[2].id, 'db-ouro');
-  assert.equal(custom[0].slug, 'bronze');
+  assert.equal(custom[0].slug, 'diamante');
+  assert.equal(custom[4].slug, 'bronze');
 });
 
 check('planos: filtro, indicadores e herança sem apagar o próprio', () => {
@@ -229,8 +234,9 @@ check('migration 0051: planos, vínculo, histórico, checklist e valor restrito'
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0051_planos_patrocinio.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0056'"));
+    .includes("export const SCHEMA_MIGRATION = '0057'"));
   const ui = read('components/modules/patrocinios.tsx');
+  assert.ok(ui.includes('return planOrder(b) - planOrder(a)'));
   for (const token of [
     'Planos de patrocínio', 'Plano aderido', 'Agrupar por plano',
     'Contrapartidas do plano', 'Editar plano',
@@ -304,7 +310,7 @@ check('migration 0057: Platina, tipos migrados e fonte única intacta', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0057_platina_tipos_patrocinio.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0056'"));
+    .includes("export const SCHEMA_MIGRATION = '0057'"));
   const ui = read('components/modules/patrocinios.tsx');
   for (const token of [
     'Tipos de patrocínio fornecidos', 'aria-pressed={active}',

@@ -276,8 +276,10 @@ export function projectedTransactionStatus(
 }
 
 // ---------------------------------------------------------------------------
-// Planos de patrocínio (0051 e 0057): Bronze, Prata, Ouro, Platina
-// e Diamante.
+// Planos de patrocínio (0051 e 0057), do melhor para o pior na
+// tela: Diamante, Platina, Ouro, Prata e Bronze. O sort_order do
+// banco continua sendo o nível do plano, de 1 no Bronze a 5 no
+// Diamante, e a apresentação ordena do maior nível para o menor.
 // Catálogo fixo e editável; nenhum valor ou contrapartida nasce
 // inventado, os campos começam vazios para a equipe preencher.
 // ---------------------------------------------------------------------------
@@ -288,7 +290,7 @@ import type {
 } from './types';
 
 export const SPONSORSHIP_PLAN_SLUGS = [
-  'bronze', 'prata', 'ouro', 'platina', 'diamante',
+  'diamante', 'platina', 'ouro', 'prata', 'bronze',
 ] as const;
 export type SponsorshipPlanSlug = typeof SPONSORSHIP_PLAN_SLUGS[number];
 
@@ -296,22 +298,24 @@ export type SponsorshipPlanSlug = typeof SPONSORSHIP_PLAN_SLUGS[number];
  *  demo antigo: os cinco planos com cor de identidade, nível e
  *  contrapartidas vazios declarados, nunca valor inventado. */
 export const DEFAULT_SPONSORSHIP_PLANS: SponsorshipPlan[] = [
-  { id: 'plan-bronze', slug: 'bronze', name: 'Bronze', sort_order: 1, color: '#CD7F32', contribution_description: null, is_active: true, created_at: '' },
-  { id: 'plan-prata', slug: 'prata', name: 'Prata', sort_order: 2, color: '#9CA3AF', contribution_description: null, is_active: true, created_at: '' },
-  { id: 'plan-ouro', slug: 'ouro', name: 'Ouro', sort_order: 3, color: '#D4AF37', contribution_description: null, is_active: true, created_at: '' },
-  { id: 'plan-platina', slug: 'platina', name: 'Platina', sort_order: 4, color: '#B8C9D9', contribution_description: null, is_active: true, created_at: '' },
   { id: 'plan-diamante', slug: 'diamante', name: 'Diamante', sort_order: 5, color: '#38BDF8', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-platina', slug: 'platina', name: 'Platina', sort_order: 4, color: '#B8C9D9', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-ouro', slug: 'ouro', name: 'Ouro', sort_order: 3, color: '#D4AF37', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-prata', slug: 'prata', name: 'Prata', sort_order: 2, color: '#9CA3AF', contribution_description: null, is_active: true, created_at: '' },
+  { id: 'plan-bronze', slug: 'bronze', name: 'Bronze', sort_order: 1, color: '#CD7F32', contribution_description: null, is_active: true, created_at: '' },
 ];
 
-/** Planos vigentes em ordem, completando com o padrão o que ainda
- *  não veio do banco para a aba nunca abrir sem o catálogo. */
+/** Planos vigentes do melhor para o pior, completando com o padrão
+ *  o que ainda não veio do banco para a aba nunca abrir sem o
+ *  catálogo. Cartões, agrupamento, seletores, filtros e o
+ *  CalangoGPT leem esta ordem. */
 export function sponsorshipPlans(
   plans: SponsorshipPlan[],
 ): SponsorshipPlan[] {
   const bySlug = new Map(plans.map((p) => [p.slug, p]));
   return DEFAULT_SPONSORSHIP_PLANS
     .map((fallback) => bySlug.get(fallback.slug) ?? fallback)
-    .sort((a, b) => a.sort_order - b.sort_order);
+    .sort((a, b) => b.sort_order - a.sort_order);
 }
 
 export function planOfSponsor(
