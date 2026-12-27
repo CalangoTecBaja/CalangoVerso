@@ -44,9 +44,17 @@ check('botões na ordem e com os rótulos exatos', () => {
   assert.deepEqual(ric.RIC_BUTTONS.map((b) => b.label), [
     'Template de apresentação', 'RIC atual', 'Materiais RIC', 'Agenda e ata',
   ]);
-  assert.deepEqual(ric.RIC_FORMS.map((f) => f.title), ['Submeter RIC', 'Adote uma ideia']);
-  assert.equal(ric.RIC_SEASON_LABEL, '2026.2');
+  assert.equal(ric.RIC_FORMS, undefined);
+  assert.equal(ric.RIC_SEASON_LABEL, undefined);
   assert.equal(ric.RIC_FLOW_STEPS.length, 5);
+  assert.deepEqual(ric.RIC_CHANGE_TYPES, [
+    'design_projeto', 'processo', 'ferramenta_dispositivo',
+    'politica_estatuto',
+  ]);
+  assert.deepEqual(ric.RIC_IMPACTS, [
+    'custo', 'performance', 'marketing', 'qualidade', 'manufatura',
+    'organizacional',
+  ]);
 });
 const inventoryPath = join(root, '..', 'calango-hub-brief', 'REPOSITORIO-IDEIAS-RIC.md');
 if (existsSync(inventoryPath)) {
@@ -86,6 +94,7 @@ check('adoção registra adotante e move para Desenvolvimento', () => {
   const patch = ric.adoptRicIdeaPatch('  Maria Silva  ', 'lider', now);
   assert.deepEqual(patch, {
     status: 'desenvolvimento',
+    adopter_id: null,
     adopter_name: 'Maria Silva',
     adopter_role: 'lider',
     adopted_at: now.toISOString(),
@@ -139,13 +148,82 @@ check('seed [DEMO]: cada status do RIC, Velha derivada e Nº sequencial', () => 
   for (const idea of data.ideas) {
     assert.match(idea.title, /\[DEMO\]/);
     assert.ok(idea.author_name && idea.author_role, `autor nome/cargo: ${idea.title}`);
+    assert.ok(idea.change_type, `tipo da alteração: ${idea.title}`);
+    assert.ok((idea.impact_categories ?? []).length > 0,
+      `impacto: ${idea.title}`);
   }
+  assert.ok(data.idea_events.length > 0);
+  assert.ok(data.idea_attachments.length > 0);
   const velha = data.ideas.find((i) => ric.effectiveRicStatus(i) === 'velha');
   assert.equal(velha.status, 'em_espera'); // derivada, não gravada
   assert.ok(ric.ricWaitingDays(velha) >= 30);
   const { active, implemented } = ric.splitRicIdeas(data.ideas);
   assert.equal(implemented.length, 1);
   assert.equal(active.length, data.ideas.length - 1);
+});
+
+
+// --- R1+R2: aviso, checklist, transições e importação -----------------------
+check('aviso de envelhecimento aos 25 dias, velha aos 30', () => {
+  assert.equal(ric.ricAging(waiting(24), now), 'ok');
+  assert.equal(ric.ricAging(waiting(25), now), 'aviso');
+  assert.equal(ric.ricAging(waiting(29), now), 'aviso');
+  assert.equal(ric.ricAging(waiting(30), now), 'velha');
+  assert.equal(ric.ricAging({ ...waiting(90), status: 'desenvolvimento' }, now), 'ok');
+});
+check('transições guardadas do fluxo', () => {
+  assert.equal(ric.canTransitionRic('em_espera', 'desenvolvimento'), true);
+  assert.equal(ric.canTransitionRic('em_espera', 'execucao'), false);
+  assert.equal(ric.canTransitionRic('desenvolvimento', 'execucao'), true);
+  assert.equal(ric.canTransitionRic('desenvolvimento', 'rejeitada'), true);
+  assert.equal(ric.canTransitionRic('implementada', 'em_espera'), false);
+  assert.equal(ric.canTransitionRic('rejeitada', 'em_espera'), true);
+});
+check('checklist dos avaliadores a partir do template', () => {
+  const idea = {
+    id: 'i1', title: 'Teste', status: 'desenvolvimento',
+    change_type: 'processo', impact_categories: ['qualidade'],
+    objective: 'Objetivo', action_steps: 'Passo 1', next_steps: 'Seguir',
+    assistance_needed: 'Nenhuma', estimated_cost: 0,
+    implementation_date: '2027-01-10', presentation_event_id: 'e1',
+    created_at: now.toISOString(),
+  };
+  const items = ric.ricChecklist(idea, [{ idea_id: 'i1', kind: 'apresentacao' }]);
+  assert.equal(ric.ricChecklistReady(items), true);
+  const missing = ric.ricChecklist({ ...idea, objective: '' }, []);
+  assert.equal(missing.find((i) => i.key === 'objetivo').done, false);
+  assert.equal(missing.find((i) => i.key === 'material').done, false);
+});
+check('importação da planilha com prévia e número preservado', () => {
+  const rows = ric.parseRicImport([
+    ['Nº', 'Título', 'Descrição', 'Data de criação', 'Nome do criador',
+      'Cargo', 'Status', 'Desenvolvedor', 'Categoria', 'Impacto', 'Custo'],
+    ['42', 'Organizar RIC por categorias', 'Texto', '01/10/2026',
+      'Autora Teste', 'Líder', 'Desenvolvimento', 'Dev Teste',
+      'Alteração/criação de processo', 'Qualidade, Organizacional',
+      'R$ 1.250,50'],
+    ['', 'Ideia sem número', '', '26/12/2026', 'Autor Teste', 'Membro',
+      'em espera', '', 'Alteração/criação de design/projeto', '', ''],
+    ['7', '', '', '', '', '', '', '', '', '', ''],
+  ]);
+  assert.equal(rows[0].ric_number, 42);
+  assert.equal(rows[0].change_type, 'processo');
+  assert.deepEqual(rows[0].impact_categories, ['qualidade', 'organizacional']);
+  assert.equal(rows[0].estimated_cost, 1250.5);
+  assert.equal(rows[0].author_role, 'lider');
+  assert.equal(rows[0].status, 'desenvolvimento');
+  assert.equal(rows[1].ric_number, null);
+  assert.equal(rows[1].change_type, 'design_projeto');
+  assert.ok(rows[1].import_key.startsWith('ric-sem-numero:'));
+  assert.equal(rows[0].import_key, null);
+  assert.ok(rows[2].error);
+  assert.equal(ric.ricImportAction(rows[0], new Set([42])), 'atualizar');
+  assert.equal(ric.ricImportAction(rows[0], new Set()), 'criar');
+  assert.equal(ric.ricImportAction(rows[2], new Set()), 'erro');
+  assert.equal(ric.ricImportAction(rows[1], new Set()), 'criar');
+  assert.equal(
+    ric.ricImportAction(rows[1], new Set(), new Set([rows[1].import_key])),
+    'atualizar');
 });
 
 console.log(`\n${passed} verificações do RIC passaram.`);

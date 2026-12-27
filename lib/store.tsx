@@ -26,7 +26,7 @@ import { exactlyOneAffected } from './escritas-seguras';
 import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, roleLabel, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence, evaluateScope, scopeFenceErrorText, scopeFenceToggleRefusal, scopeRefusalText, type ScopeArea, type ScopeFenceMode, type ScopeFenceState, type ScopeTarget } from './escopo';
-import { adoptRicIdeaPatch, canAdoptRicIdea, nextRicNumber } from './ric';
+import { adoptRicIdeaPatch, canAdoptRicIdea, nextRicNumber, type RicImportRow } from './ric';
 import { getSupabaseBrowserClient, IS_DEMO_MODE, SUPABASE_CONFIG_ERROR } from './supabase/client';
 import { type Collection, type HubData, type InventoryMoveType, type Member, type MemberEmergencyContact, type MemberHealthData, type MemberPersonalData, type MemberHistoryEvent, type RicRole, type RoleSlug, type SensitiveAccessLog } from './types';
 import {
@@ -201,7 +201,26 @@ interface HubContextValue {
    *  conferida no servidor, auditoria gravada). Demo: espelho local,
    *  incluindo o estado do fluxo operacional em localStorage. */
   deleteInventoryItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
-  adoptIdea: (ideaId: string, adopterName: string, adopterRole: RicRole) => Promise<boolean>;
+  /** Adoção vinculada ao membro (0058): nome e cargo vêm do perfil
+   *  de quem chama; os parâmetros antigos são só compatibilidade. */
+  adoptIdea: (ideaId: string, adopterName?: string, adopterRole?: RicRole) => Promise<boolean>;
+  /** Importação conferida da planilha do RIC (0058), idempotente
+   *  pelo número oficial. Só knowledge.manage, com prévia humana. */
+  importRicIdeas: (rows: RicImportRow[]) => Promise<{
+    created: number; updated: number; skipped: number;
+  } | null>;
+  /** Decisão da reunião registrada na ideia (0058). */
+  recordRicDecision: (
+    ideaId: string, decision: 'aprovada' | 'rejeitada' | 'ajustes',
+    detail: string,
+  ) => Promise<boolean>;
+  /** Reserva de apresentação: evento no Calendário ligado à ideia. */
+  scheduleRicPresentation: (
+    ideaId: string, startsAt: string, endsAt?: string | null,
+    location?: string | null,
+  ) => Promise<boolean>;
+  /** Feedback da reunião no histórico da ideia (0058). */
+  addRicFeedback: (ideaId: string, detail: string) => Promise<boolean>;
   assignRoles: (
     memberId: string, roles: RoleSlug[], subsystemIds: string[],
     primarySubsystemId?: string | null, nucleoId?: string | null,
@@ -1593,6 +1612,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
           .map((sp) => sp.id),
         rec.plan_id ? String(rec.plan_id) : null);
     }
+    if (collection === 'ideas') {
+      next = {
+        ...next,
+        idea_events: [{
+          id: uid('iev'), idea_id: rec.id,
+          actor_id: (rec.author_id as string | undefined) ?? userRef.current,
+          event_type: 'submetida' as const,
+          detail: 'Ideia submetida no Calangoverso.',
+          created_at: String(rec.created_at ?? new Date().toISOString()),
+        }, ...next.idea_events],
+      };
+    }
     recordScopeWarning(collection, 'criar', rec, null);
     applyData(withDemoHistory(next,
       demoHistoryEvents(collection, 'add', null, rec, userRef.current)));
@@ -2232,16 +2263,28 @@ export function HubProvider({ children }: { children: ReactNode }) {
   // Demo: patch local (lib/ric.ts). Supabase: RPC adopt_idea (migration
   // 0007, security definer + is_member), pois quem adota em geral não é o
   // autor e a RLS de update de ideas é autor/knowledge.manage.
-  const adoptIdea = useCallback(async (ideaId: string, adopterName: string, adopterRole: RicRole) => {
+  const adoptIdea = useCallback(async (
+    ideaId: string, adopterName?: string, adopterRole?: RicRole,
+  ) => {
     const idea = dataRef.current.ideas.find((i) => i.id === ideaId);
     if (!idea) { toast('Ideia não encontrada.', 'erro'); return false; }
     if (!canAdoptRicIdea(idea)) {
-      toast('Ideia indisponível para adoção: já adotada, em execução ou implementada.', 'erro');
+      toast('Ideia indisponível para adoção: já adotada, em execução, implementada ou rejeitada.', 'erro');
       return false;
     }
+    const actor = actorMember();
+    if (!actor) { toast('É preciso estar logado para adotar.', 'erro'); return false; }
+    const role = singleRoleOf(actor);
+    const ricRole: RicRole = adopterRole ?? (
+      role === 'capitania' || role === 'vice-capitania' ? 'capitao'
+        : role === 'gerente' ? 'gerente'
+          : role === 'lider_subsistema' ? 'lider'
+            : role === 'trainee' ? 'trainee' : 'membro');
     let patch: ReturnType<typeof adoptRicIdeaPatch>;
     try {
-      patch = adoptRicIdeaPatch(adopterName, adopterRole);
+      patch = adoptRicIdeaPatch(
+        adopterName ?? actor.display_name ?? actor.full_name,
+        ricRole, new Date(), actor.id);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Dados de adoção inválidos.', 'erro');
       return false;
@@ -2258,12 +2301,202 @@ export function HubProvider({ children }: { children: ReactNode }) {
       const ideas = dataRef.current.ideas.map((i) =>
         i.id === ideaId ? { ...i, ...(row ?? patch) } : i);
       applyData({ ...dataRef.current, ideas });
+      await refreshCollections(['idea_events', 'notifications']);
       return true;
     }
     const ideas = dataRef.current.ideas.map((i) => (i.id === ideaId ? { ...i, ...patch } : i));
-    applyData({ ...dataRef.current, ideas });
+    applyData({
+      ...dataRef.current, ideas,
+      idea_events: [...dataRef.current.idea_events, {
+        id: uid('iev'), idea_id: ideaId, actor_id: actor.id,
+        event_type: 'adotada' as const,
+        detail: `Adotada por ${patch.adopter_name}: agora está em Desenvolvimento.`,
+        created_at: new Date().toISOString(),
+      }],
+    });
     return true;
-  }, [mode, applyData, toast]);
+  }, [mode, applyData, toast, actorMember, refreshCollections]);
+
+  // ---- RIC fonte única (0058): importação, decisão, pauta, feedback ----
+  const importRicIdeas = useCallback(async (rows: RicImportRow[]) => {
+    const actor = actorMember();
+    if (!actor || !can(actor, 'knowledge.manage')) {
+      toast('Importação do RIC é de quem modera (knowledge.manage), com prévia conferida.', 'erro');
+      return null;
+    }
+    const valid = rows.filter((row) => !row.error);
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { data: result, error } = await supabase.rpc('import_ric_ideas', {
+        p_rows: valid,
+      });
+      if (error) {
+        toast(`Erro na importação: ${error.message}. Confira se a migration 0058 já foi aplicada.`, 'erro');
+        return null;
+      }
+      await refreshCollections(['ideas', 'idea_events']);
+      return result as { created: number; updated: number; skipped: number };
+    }
+    // Demo: mesmo espelho idempotente pelo número oficial e, sem
+    // número, pela chave estável da linha.
+    let created = 0; let updated = 0;
+    const ideas = [...dataRef.current.ideas];
+    const events = [...dataRef.current.idea_events];
+    for (const row of valid) {
+      const existing = row.ric_number !== null
+        ? ideas.find((i) => i.ric_number === row.ric_number)
+        : row.import_key
+          ? ideas.find((i) => i.import_key === row.import_key)
+          : undefined;
+      if (existing) {
+        Object.assign(existing, {
+          title: row.title,
+          description: row.description ?? existing.description,
+          author_name: row.author_name ?? existing.author_name,
+          author_role: row.author_role ?? existing.author_role,
+          change_type: row.change_type ?? existing.change_type,
+          impact_categories: row.impact_categories.length
+            ? row.impact_categories : existing.impact_categories,
+          estimated_cost: row.estimated_cost ?? existing.estimated_cost,
+          status: row.status,
+          adopter_name: row.adopter_name ?? existing.adopter_name,
+          created_at: row.created_at ?? existing.created_at,
+        });
+        updated += 1;
+        events.push({
+          id: uid('iev'), idea_id: existing.id, actor_id: actor.id,
+          event_type: 'importada',
+          detail: 'Importada da planilha do RIC com prévia conferida.',
+          created_at: new Date().toISOString(),
+        });
+      } else {
+        const idea = {
+          id: uid('idea'),
+          ric_number: row.ric_number ?? nextRicNumber(ideas),
+          title: row.title,
+          description: row.description ?? undefined,
+          author_name: row.author_name ?? undefined,
+          author_role: row.author_role ?? undefined,
+          change_type: row.change_type,
+          impact_categories: row.impact_categories,
+          estimated_cost: row.estimated_cost,
+          import_key: row.import_key,
+          status: row.status,
+          adopter_name: row.adopter_name ?? undefined,
+          adopter_role: row.adopter_name ? 'membro' as const : undefined,
+          adopted_at: row.adopter_name ? new Date().toISOString() : undefined,
+          waiting_since: row.created_at ?? new Date().toISOString(),
+          created_at: row.created_at ?? new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        ideas.push(idea);
+        created += 1;
+        events.push({
+          id: uid('iev'), idea_id: idea.id, actor_id: actor.id,
+          event_type: 'importada',
+          detail: 'Importada da planilha do RIC com prévia conferida.',
+          created_at: new Date().toISOString(),
+        });
+      }
+    }
+    applyData({ ...dataRef.current, ideas, idea_events: events });
+    return { created, updated, skipped: rows.length - valid.length };
+  }, [mode, applyData, toast, actorMember, refreshCollections]);
+
+  const recordRicDecision = useCallback(async (
+    ideaId: string, decision: 'aprovada' | 'rejeitada' | 'ajustes',
+    detail: string,
+  ) => {
+    const actor = actorMember();
+    if (!actor) { toast('É preciso estar logado.', 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('record_ric_decision', {
+        p_idea_id: ideaId, p_decision: decision, p_detail: detail,
+      });
+      if (error) { toast(`Erro ao registrar decisão: ${error.message}`, 'erro'); return false; }
+      await refreshCollections(['ideas', 'idea_events', 'notifications']);
+      return true;
+    }
+    const status = decision === 'aprovada' ? 'execucao' as const
+      : decision === 'rejeitada' ? 'rejeitada' as const
+        : 'desenvolvimento' as const;
+    applyData({
+      ...dataRef.current,
+      ideas: dataRef.current.ideas.map((i) =>
+        i.id === ideaId ? { ...i, status } : i),
+      idea_events: [...dataRef.current.idea_events, {
+        id: uid('iev'), idea_id: ideaId, actor_id: actor.id,
+        event_type: 'decisao' as const, decision, detail,
+        created_at: new Date().toISOString(),
+      }],
+    });
+    return true;
+  }, [mode, applyData, toast, actorMember, refreshCollections]);
+
+  const scheduleRicPresentation = useCallback(async (
+    ideaId: string, startsAt: string, endsAt?: string | null,
+    location?: string | null,
+  ) => {
+    const actor = actorMember();
+    const idea = dataRef.current.ideas.find((i) => i.id === ideaId);
+    if (!actor || !idea) { toast('Ideia não encontrada.', 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('schedule_ric_presentation', {
+        p_idea_id: ideaId, p_starts_at: startsAt,
+        p_ends_at: endsAt ?? null, p_location: location ?? null,
+      });
+      if (error) { toast(`Erro ao reservar apresentação: ${error.message}`, 'erro'); return false; }
+      await refreshCollections(['ideas', 'idea_events', 'events', 'notifications']);
+      return true;
+    }
+    const eventId = uid('evt');
+    applyData({
+      ...dataRef.current,
+      events: [...dataRef.current.events, {
+        id: eventId,
+        title: `Apresentação RIC nº ${idea.ric_number ?? 's/n'}: ${idea.title}`,
+        description: 'Pauta do RIC gerada pelo Calangoverso.',
+        category: 'Reunião', starts_at: startsAt,
+        ends_at: endsAt ?? undefined, location: location ?? undefined,
+        subsystem_id: idea.subsystem_id, created_by: actor.id,
+        created_at: new Date().toISOString(),
+      }],
+      ideas: dataRef.current.ideas.map((i) =>
+        i.id === ideaId ? { ...i, presentation_event_id: eventId } : i),
+      idea_events: [...dataRef.current.idea_events, {
+        id: uid('iev'), idea_id: ideaId, actor_id: actor.id,
+        event_type: 'apresentacao' as const,
+        detail: 'Apresentação reservada no Calendário.',
+        created_at: new Date().toISOString(),
+      }],
+    });
+    return true;
+  }, [mode, applyData, toast, actorMember, refreshCollections]);
+
+  const addRicFeedback = useCallback(async (ideaId: string, detail: string) => {
+    const actor = actorMember();
+    if (!actor) { toast('É preciso estar logado.', 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      const { error } = await supabase.rpc('add_ric_feedback', {
+        p_idea_id: ideaId, p_detail: detail,
+      });
+      if (error) { toast(`Erro ao registrar feedback: ${error.message}`, 'erro'); return false; }
+      await refreshCollections(['idea_events']);
+      return true;
+    }
+    applyData({
+      ...dataRef.current,
+      idea_events: [...dataRef.current.idea_events, {
+        id: uid('iev'), idea_id: ideaId, actor_id: actor.id,
+        event_type: 'feedback' as const, detail,
+        created_at: new Date().toISOString(),
+      }],
+    });
+    return true;
+  }, [mode, applyData, toast, actorMember, refreshCollections]);
 
   // ---- cargos/subsistemas de um membro --------------------------------------
   // Só members.manage (demo e Supabase). Hierarquia de cargo e último
@@ -3669,7 +3902,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     selectedSeasonId, selectedPrototypeId,
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
-    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
+    addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates,
@@ -3685,7 +3918,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     rejectRegistration, selectedSeasonId, selectedPrototypeId,
     selectDemoProfile, signOut, resetDemo, addRecord,
     addRecordReturning, updateRecord, removeRecord, inventoryMove,
-    deleteInventoryItem, adoptIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
+    deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates, toast, loadSupabase, refreshCollections,

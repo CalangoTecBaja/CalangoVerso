@@ -65,6 +65,8 @@ export const TABLE_OF: Partial<Record<Collection, string>> = {
   notifications: 'notifications',
   ideas: 'ideas',
   idea_votes: 'idea_votes',
+  idea_events: 'idea_events',
+  idea_attachments: 'idea_attachments',
   reminders: 'reminders',
   entity_relationships: 'entity_relationships',
   task_dependencies: 'task_dependencies',
@@ -140,7 +142,8 @@ export const EMPTY: HubData = {
   competition_participants: [],
   driver_records: [], recruitment_processes: [], candidates: [],
   knowledge_articles: [], documents: [], suppliers: [], validation_records: [],
-  nonconformities: [], notifications: [], ideas: [], idea_votes: [], reminders: [],
+  nonconformities: [], notifications: [], ideas: [], idea_votes: [], idea_events: [], idea_attachments: [],
+  reminders: [],
   entity_relationships: [], task_dependencies: [], graph_views: [],
   graph_node_positions: [], impact_simulations: [],
   member_personal_data: [], member_health_data: [],
@@ -180,7 +183,8 @@ export const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
 // v20: lembretes individuais com dono (0054).
 // v21: trajetória na equipe no perfil (0056).
 // v22: plano Platina e tipos de patrocínio da empresa (0057).
-export const DEMO_KEY = 'calangoverso-demo-v22';
+// v23: RIC fonte única com categorias, histórico e materiais (0058).
+export const DEMO_KEY = 'calangoverso-demo-v23';
 
 /** Pessoa atual com o selo técnico resolvido (system_admins). Cargo,
 // função Piloto (is_pilot) e selo são coisas separadas na interface. */

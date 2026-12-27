@@ -6,7 +6,7 @@ import { ownReminders } from './lembretes';
 import {
   isTipSilenced, type MascotFrequency, type TipDismissal,
 } from './mascote-prefs';
-import { effectiveRicStatus } from './ric';
+import { effectiveRicStatus, ricAging } from './ric';
 import { blockedTaskIds, isTaskOverdue, subsystemProgress } from './schedule';
 import type { Collection, HubData, Member, Permission, Task } from './types';
 
@@ -487,17 +487,23 @@ function tipIdeasWaiting(ctx: Ctx): MascotTip | null {
   const old = ctx.data.ideas.filter(
     (i) => effectiveRicStatus(i, new Date(ctx.now)) === 'velha',
   );
+  const warning = ctx.data.ideas.filter(
+    (i) => ricAging(i, new Date(ctx.now)) === 'aviso',
+  );
   if (!waiting.length && !old.length) return null;
   const parts: string[] = [];
   if (waiting.length) {
     parts.push(`${waiting.length} em espera aguardando adoção`);
+  }
+  if (warning.length) {
+    parts.push(`${warning.length} perto de virar velha (25 dias ou mais)`);
   }
   if (old.length) parts.push(`${old.length} há 30 dias ou mais (velha)`);
   return {
     id: 'ric-espera',
     actionable: true,
     count: waiting.length + old.length,
-    importance: old.length > 0 ? 'importante' : 'normal',
+    importance: old.length > 0 || warning.length > 0 ? 'importante' : 'normal',
     title: 'Ideias do RIC aguardando adoção',
     detail: `${parts.join(' · ')}. Adotar move a ideia para Desenvolvimento.`,
     href: '/ideias',

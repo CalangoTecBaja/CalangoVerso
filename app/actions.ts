@@ -193,8 +193,9 @@ export async function toggleIdeaVoteServer(ideaId: string) {
 }
 
 /** Adota uma ideia do RIC como o usuário da sessão (Nome e Sobrenome, Cargo,
- *  Nº do RIC). Exige knowledge.view; a RPC adopt_idea (migration 0007)
- *  confere membro ativo, registra adotante/data e move para Desenvolvimento. */
+ *  Nº do RIC). Exige knowledge.view; a RPC adopt_idea (migration 0058)
+ *  vincula o adotante ao membro da sessão e move para Desenvolvimento.
+ *  Nome e cargo dos parâmetros são só compatibilidade. */
 export async function adoptIdeaServer(ideaId: string, adopterName: string, adopterRole: string) {
   const gate = await requirePermission('knowledge.view');
   if ('error' in gate) return { ok: false, message: gate.error };

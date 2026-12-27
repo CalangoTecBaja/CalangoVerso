@@ -1,21 +1,17 @@
-// Repositório de Ideias (RIC) da CalangoTec — configuração e lógica pura.
+// Repositório de Ideias (RIC) da CalangoTec: configuração e lógica pura.
 //
-// Réplica das funções/redirecionamentos do site atual do RIC
-// (Google Sites "2026.2", inventariado em 2026-12-23) dentro do módulo
-// Ideias (/ideias), na identidade do Calangoverso. As 6 URLs externas abaixo
-// são os destinos EXATOS do site atual, centralizados aqui para facilitar a
-// troca futura: para apontar para novos documentos/formulários, altere só
-// esta constante (nenhuma outra parte do código deve repetir essas URLs).
-//
-// Destinos 1–5 caem em login Google sem conta institucional; o conteúdo
-// interno deles (planilhas, template, pasta e campos exatos do formulário
-// "Submeter RIC") NÃO foi verificado por falta de login institucional.
-// Nada é enviado aos formulários pelo Calangoverso: eles são incorporados
-// (iframe) e/ou abertos em nova aba, preservando o fluxo de dados atual.
+// Desde a 0058 (R1+R2 da revisão de automação) o Calangoverso é a fonte
+// única do processo: submissão e adoção internas com autor e adotante
+// vinculados ao membro, categorias em dois eixos, custo estimado,
+// importação conferida da planilha, campos do template, checklist dos
+// avaliadores, pauta no Calendário, decisão e feedbacks na ideia e
+// materiais anexados no bucket privado. As URLs externas abaixo são os
+// destinos históricos do site antigo, preservados só como arquivo: para
+// apontar para novos documentos, altere só esta constante.
 
-import type { Idea, IdeaStatus, RicRole } from './types';
-
-export const RIC_SEASON_LABEL = '2026.2';
+import type {
+  Idea, IdeaAttachment, IdeaStatus, RicChangeType, RicImpact, RicRole,
+} from './types';
 
 export const RIC_URLS = {
   /** Botão "Template de apresentação" (Google Apresentações). */
@@ -46,43 +42,28 @@ export const RIC_BUTTONS = [
   { label: 'Agenda e ata', href: RIC_URLS.agendaAta },
 ] as const;
 
-/** Os 2 formulários Google incorporados, lado a lado. */
-export const RIC_FORMS = [
-  {
-    title: 'Submeter RIC',
-    href: RIC_URLS.formularioSubmeter,
-    requiresInstitutionalLogin: true,
-    hint: 'Exige login institucional SENAI CIMATEC. Se não carregar, abra em nova janela e entre com essa conta.',
-  },
-  {
-    title: 'Adote uma ideia',
-    href: RIC_URLS.formularioAdotar,
-    requiresInstitutionalLogin: false,
-    hint: 'Informe nome, cargo e Nº do RIC. Ou use Adotar ideia na lista, com número preenchido.',
-  },
-] as const;
 
-/** Acordeão "Fluxo de uso do RIC": as 5 etapas do site atual. */
+/** Acordeão "Fluxo de uso do RIC": processo dentro do sistema (R1/R2). */
 export const RIC_FLOW_STEPS = [
   {
     title: 'Submissão ou adoção',
-    body: 'Submeta no formulário Submeter RIC (título, descrição, cargo e nome), com anexos em Materiais RIC. Para adotar, use Adote uma ideia e avise o responsável para reservar agenda.',
+    body: 'Submeta aqui: autor, cargo e subsistema vêm do seu perfil e a ideia nasce numerada, em espera. Para adotar, use Adotar ideia na lista: o status muda na hora.',
   },
   {
-    title: 'Avaliação Inicial',
-    body: 'Responsável transfere para a planilha em até 1 dia útil. Status inicial: Em espera.',
+    title: 'Avaliação inicial',
+    body: 'A ideia fica em espera, visível para a equipe, com o relógio de envelhecimento correndo. Aos 25 dias o aviso aparece; aos 30, vira Velha.',
   },
   {
-    title: 'Classificação',
-    body: 'Adotada: Desenvolvimento. Aprovada em reunião: Execução. 30 dias em espera: Velha.',
+    title: 'Desenvolvimento e apresentação',
+    body: 'Adotada, a ideia entra em Desenvolvimento. Preencha os campos do template, anexe os materiais e reserve a apresentação: a pauta da reunião sai daqui para o Calendário.',
   },
   {
-    title: 'Execução',
-    body: 'Em prática, com acompanhamento da Capitania e prazo definido. Atraso rebaixa o status.',
+    title: 'Decisão em reunião',
+    body: 'A decisão é registrada na ideia: aprovada para Execução, rejeitada com motivo ou de volta para Desenvolvimento com os ajustes pedidos. Os feedbacks ficam no histórico.',
   },
   {
-    title: 'Implementação ou Encerramento',
-    body: 'Concluída, sai para Implementadas. Materiais ficam em Materiais RIC.',
+    title: 'Implementação ou encerramento',
+    body: 'Concluída, a ideia sai para Implementadas com materiais e história completos. Os links antigos do Google ficam só como arquivo histórico.',
   },
 ] as const;
 
@@ -96,7 +77,44 @@ export const RIC_STATUS_LABELS: Record<IdeaStatus, string> = {
   execucao: 'Execução',
   velha: 'Velha',
   implementada: 'Implementada',
+  rejeitada: 'Rejeitada',
 };
+
+export const RIC_CHANGE_TYPE_LABELS: Record<RicChangeType, string> = {
+  design_projeto: 'Alteração/criação de design/projeto',
+  processo: 'Alteração/criação de processo',
+  ferramenta_dispositivo: 'Alteração/criação de ferramenta/dispositivo',
+  politica_estatuto: 'Alteração/criação de política/estatuto',
+};
+
+export const RIC_CHANGE_TYPES = Object.keys(
+  RIC_CHANGE_TYPE_LABELS) as RicChangeType[];
+
+export const RIC_IMPACT_LABELS: Record<RicImpact, string> = {
+  custo: 'Custo',
+  performance: 'Performance',
+  marketing: 'Marketing',
+  qualidade: 'Qualidade',
+  manufatura: 'Manufatura',
+  organizacional: 'Organizacional',
+};
+
+export const RIC_IMPACTS = Object.keys(RIC_IMPACT_LABELS) as RicImpact[];
+
+/** Transições guardadas do processo (0058): o banco repete a regra.
+ *  Velha gravada e rejeitada podem ser reativadas para Em espera. */
+export const RIC_TRANSITIONS: Record<IdeaStatus, IdeaStatus[]> = {
+  em_espera: ['desenvolvimento', 'velha', 'rejeitada'],
+  desenvolvimento: ['execucao', 'em_espera', 'rejeitada'],
+  execucao: ['implementada', 'desenvolvimento'],
+  velha: ['em_espera', 'desenvolvimento', 'rejeitada'],
+  implementada: [],
+  rejeitada: ['em_espera'],
+};
+
+export function canTransitionRic(from: IdeaStatus, to: IdeaStatus): boolean {
+  return from === to || RIC_TRANSITIONS[from].includes(to);
+}
 
 /** Cargos dos formulários do RIC (autor e adotante). */
 export const RIC_ROLE_LABELS: Record<RicRole, string> = {
@@ -182,12 +200,14 @@ export function adoptRicIdeaPatch(
   adopterName: string,
   adopterRole: RicRole,
   now: Date = new Date(),
-): Pick<Idea, 'status' | 'adopter_name' | 'adopter_role' | 'adopted_at'> {
+  adopterId?: string | null,
+): Pick<Idea, 'status' | 'adopter_id' | 'adopter_name' | 'adopter_role' | 'adopted_at'> {
   const name = adopterName.trim();
   if (!name) throw new Error('Informe Nome e Sobrenome de quem adota.');
   if (!RIC_ROLES.includes(adopterRole)) throw new Error('Informe o Cargo de quem adota.');
   return {
     status: 'desenvolvimento',
+    adopter_id: adopterId ?? null,
     adopter_name: name,
     adopter_role: adopterRole,
     adopted_at: now.toISOString(),
@@ -212,4 +232,240 @@ export const LEGACY_IDEA_STATUS_MAP: Record<string, IdeaStatus> = {
 export function mapLegacyIdeaStatus(status: string): IdeaStatus {
   if (status in RIC_STATUS_LABELS) return status as IdeaStatus;
   return LEGACY_IDEA_STATUS_MAP[status] ?? 'em_espera';
+}
+
+// ---------------------------------------------------------------------------
+// Envelhecimento com aviso (R1) e checklist dos avaliadores (R2)
+// ---------------------------------------------------------------------------
+
+/** Aviso antes de virar Velha: a partir de 25 dias em espera. */
+export const RIC_AGING_WARNING_DAYS = 25;
+
+export type RicAging = 'ok' | 'aviso' | 'velha';
+
+export function ricAging(
+  idea: Pick<Idea, 'status' | 'waiting_since' | 'created_at'>,
+  now: Date = new Date(),
+): RicAging {
+  if (idea.status !== 'em_espera') return 'ok';
+  const days = ricWaitingDays(idea, now);
+  if (days >= RIC_WAITING_DAYS_LIMIT) return 'velha';
+  if (days >= RIC_AGING_WARNING_DAYS) return 'aviso';
+  return 'ok';
+}
+
+export interface RicChecklistItem {
+  key: string; label: string; done: boolean;
+}
+
+/** Checklist dos avaliadores (ideia nº 16): conferência automática do
+ *  que a apresentação precisa, a partir dos campos do template. */
+export function ricChecklist(
+  idea: Idea,
+  attachments: Pick<IdeaAttachment, 'idea_id' | 'kind'>[],
+): RicChecklistItem[] {
+  const mine = attachments.filter((a) => a.idea_id === idea.id);
+  const filled = (value?: string | null) => Boolean(value?.trim());
+  return [
+    { key: 'categoria', label: 'Tipo da alteração declarado', done: Boolean(idea.change_type) },
+    { key: 'impacto', label: 'Categoria de impacto declarada', done: (idea.impact_categories ?? []).length > 0 },
+    { key: 'objetivo', label: 'Objetivo preenchido', done: filled(idea.objective) },
+    { key: 'passos', label: 'Mapeamento da ação em passos', done: filled(idea.action_steps) },
+    { key: 'proximos', label: 'Próximos passos preenchidos', done: filled(idea.next_steps) },
+    { key: 'assistencia', label: 'Assistência necessária declarada', done: filled(idea.assistance_needed) },
+    { key: 'custo', label: 'Custo estimado declarado', done: idea.estimated_cost !== null && idea.estimated_cost !== undefined },
+    { key: 'prazo', label: 'Data de implementação pretendida', done: filled(idea.implementation_date) },
+    { key: 'material', label: 'Material anexado', done: mine.length > 0 },
+    { key: 'apresentacao', label: 'Apresentação reservada', done: Boolean(idea.presentation_event_id) },
+  ];
+}
+
+export function ricChecklistReady(items: RicChecklistItem[]): boolean {
+  return items.every((item) => item.done);
+}
+
+// ---------------------------------------------------------------------------
+// Importação conferida da planilha (R1): leitura pura com prévia humana.
+// Aceita o CSV exportado das abas da planilha RIC (principal,
+// Implementadas, Rejeitadas e respostas). Nada grava aqui: quem grava é
+// a RPC import_ric_ideas depois da confirmação, idempotente pelo Nº.
+// ---------------------------------------------------------------------------
+
+export interface RicImportRow {
+  ric_number: number | null;
+  /** Identidade da linha sem número oficial, para reimportação
+   *  idempotente. Linhas numeradas usam o próprio número. */
+  import_key: string | null;
+  title: string;
+  description: string | null;
+  created_at: string | null;
+  author_name: string | null;
+  author_role: RicRole | null;
+  status: IdeaStatus;
+  adopter_name: string | null;
+  change_type: RicChangeType | null;
+  impact_categories: RicImpact[];
+  estimated_cost: number | null;
+  error: string | null;
+}
+
+const normalizeHeader = (value: string) => value
+  .normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Chave determinística da linha sem número: título, autor, data e
+ *  descrição normalizados. A mesma linha exportada de novo gera a
+ *  mesma chave; mudar esses campos na planilha cria outra identidade,
+ *  limite declarado da prévia humana. */
+export function ricImportKey(row: {
+  ric_number: number | null;
+  title: string;
+  description: string | null;
+  created_at: string | null;
+  author_name: string | null;
+}): string | null {
+  if (row.ric_number !== null) return null;
+  const parts = [
+    normalizeHeader(row.title),
+    normalizeHeader(row.author_name ?? ''),
+    (row.created_at ?? '').slice(0, 10),
+    normalizeHeader(row.description ?? ''),
+  ];
+  return `ric-sem-numero:${parts.join('|')}`;
+}
+
+const HEADER_ALIASES: Record<string, string[]> = {
+  ric_number: ['n', 'no', 'numero', 'n do ric', 'numero do ric', 'ric'],
+  title: ['titulo', 'nome da ideia', 'ideia', 'nome'],
+  description: ['descricao', 'descricao breve', 'descricao breve da ideia'],
+  created_at: ['data de criacao', 'data', 'carimbo de data hora', 'criacao'],
+  author_name: ['nome do criador', 'criador', 'autor', 'seu nome e sobrenome',
+    'nome e sobrenome'],
+  author_role: ['cargo', 'seu cargo'],
+  status: ['status', 'estagio', 'situacao'],
+  adopter_name: ['desenvolvedor', 'adotante', 'responsavel'],
+  change_type: ['categoria', 'tipo', 'sua ideia se encaixa em qual alternativa',
+    'tipo da alteracao'],
+  impact_categories: ['impacto', 'categorias de impacto', 'categorias'],
+  estimated_cost: ['custo', 'custo estimado', 'investimento'],
+};
+
+function parseImportStatus(value: string): IdeaStatus {
+  const v = normalizeHeader(value);
+  if (v.startsWith('desenvolvimento')) return 'desenvolvimento';
+  if (v.startsWith('execucao')) return 'execucao';
+  if (v.startsWith('velha')) return 'velha';
+  if (v.startsWith('implementada')) return 'implementada';
+  if (v.startsWith('rejeitada')) return 'rejeitada';
+  return 'em_espera';
+}
+
+function parseImportRole(value: string): RicRole | null {
+  const v = normalizeHeader(value);
+  if (v.startsWith('trainee')) return 'trainee';
+  if (v.startsWith('lider')) return 'lider';
+  if (v.startsWith('gerente')) return 'gerente';
+  if (v.startsWith('capita')) return 'capitao';
+  if (v.startsWith('membro')) return 'membro';
+  return null;
+}
+
+function parseImportChangeType(value: string): RicChangeType | null {
+  const v = normalizeHeader(value);
+  if (!v) return null;
+  if (v.includes('design') || v.includes('projeto')) return 'design_projeto';
+  if (v.includes('processo')) return 'processo';
+  if (v.includes('ferramenta') || v.includes('dispositivo')) {
+    return 'ferramenta_dispositivo';
+  }
+  if (v.includes('politica') || v.includes('estatuto')) return 'politica_estatuto';
+  return null;
+}
+
+function parseImportImpacts(value: string): RicImpact[] {
+  const v = normalizeHeader(value);
+  return RIC_IMPACTS.filter((impact) =>
+    v.includes(normalizeHeader(RIC_IMPACT_LABELS[impact])));
+}
+
+function parseImportDate(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  const br = v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  if (br) {
+    const year = br[3].length === 2 ? `20${br[3]}` : br[3];
+    const iso = `${year}-${br[2].padStart(2, '0')}-${br[1].padStart(2, '0')}`;
+    return Number.isNaN(Date.parse(iso)) ? null : `${iso}T12:00:00.000Z`;
+  }
+  const parsed = Date.parse(v);
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+}
+
+function parseImportCost(value: string): number | null {
+  const v = value.replace(/[^\d.,-]/g, '').trim();
+  if (!v) return null;
+  const normalized = v.includes(',')
+    ? v.replace(/\./g, '').replace(',', '.')
+    : v;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/** Lê as linhas do CSV já parseado (lib/csv.ts) e devolve a prévia. */
+export function parseRicImport(rows: string[][]): RicImportRow[] {
+  if (rows.length < 2) return [];
+  const headers = rows[0].map(normalizeHeader);
+  const column = (field: string) => {
+    const aliases = HEADER_ALIASES[field];
+    return headers.findIndex((h) => aliases.includes(h));
+  };
+  const idx = Object.fromEntries(
+    Object.keys(HEADER_ALIASES).map((field) => [field, column(field)]));
+  const cell = (row: string[], field: string) =>
+    (idx[field] >= 0 ? (row[idx[field]] ?? '').trim() : '');
+  return rows.slice(1)
+    .filter((row) => row.some((c) => c.trim() !== ''))
+    .map((row) => {
+      const numberRaw = cell(row, 'ric_number').replace(/\D/g, '');
+      const ricNumber = numberRaw ? Number(numberRaw) : null;
+      const title = cell(row, 'title');
+      const error = !title
+        ? 'Sem título: linha não importável.'
+        : ricNumber !== null && (!Number.isInteger(ricNumber) || ricNumber < 1)
+          ? 'Nº do RIC inválido.'
+          : null;
+      const parsed = {
+        ric_number: ricNumber,
+        title,
+        description: cell(row, 'description') || null,
+        created_at: parseImportDate(cell(row, 'created_at')),
+        author_name: cell(row, 'author_name') || null,
+        author_role: parseImportRole(cell(row, 'author_role')),
+        status: parseImportStatus(cell(row, 'status')),
+        adopter_name: cell(row, 'adopter_name') || null,
+        change_type: parseImportChangeType(cell(row, 'change_type')),
+        impact_categories: parseImportImpacts(cell(row, 'impact_categories')),
+        estimated_cost: parseImportCost(cell(row, 'estimated_cost')),
+        error,
+      };
+      return { ...parsed, import_key: ricImportKey(parsed) };
+    });
+}
+
+export type RicImportAction = 'criar' | 'atualizar' | 'erro';
+
+/** Classifica a prévia contra números oficiais e chaves sem número
+ *  que já existem. */
+export function ricImportAction(
+  row: RicImportRow,
+  existingNumbers: ReadonlySet<number>,
+  existingKeys: ReadonlySet<string> = new Set(),
+): RicImportAction {
+  if (row.error) return 'erro';
+  if (row.ric_number !== null) {
+    return existingNumbers.has(row.ric_number) ? 'atualizar' : 'criar';
+  }
+  return row.import_key && existingKeys.has(row.import_key)
+    ? 'atualizar'
+    : 'criar';
 }

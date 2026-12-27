@@ -166,6 +166,8 @@ export const COLLECTION_LABELS: Record<string, string> = {
   notifications: 'notificações',
   ideas: 'ideias do RIC',
   idea_votes: 'votos do RIC',
+  idea_events: 'histórico do RIC',
+  idea_attachments: 'materiais do RIC',
   reminders: 'lembretes',
   entity_relationships: 'relações do mapa',
   task_dependencies: 'dependências de atividade',

@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 56 arquivos: 0001–0057, **sem 0022** (número
+Editor do Supabase. São 57 arquivos: 0001–0058, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0056; a 0057 está preparada e pendente de Marcelo rodar.
+produção até a 0057; a 0058 está preparada e pendente de Marcelo rodar.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -71,7 +71,9 @@ produção até a 0056; a 0057 está preparada e pendente de Marcelo rodar.
 
 | 0056 | `0056_trajetoria_equipe.sql` | Trajetória na equipe no perfil: linha do tempo cadastrada pela própria pessoa, com mês e ano, cargo ou função, subsistema ou núcleo de Gestão (um dos dois, ou nenhum), descrição curta opcional e no máximo um marco atual por pessoa, imposto por índice parcial. O perfil deixa de mostrar os eventos do site de cargo atribuído e removido; `member_history` e `audit_logs` continuam gravando para auditoria, nada é apagado. Cadastro pela própria pessoa, Capitania e Vice-capitania corrigem com auditoria sem descrição no log; selo de administrador sozinho e Gerente não editam trajetória alheia. Leitura de quem vê o diretório, escrita direta revogada, só pelas RPCs `save_member_trajectory_entry` e `delete_member_trajectory_entry`, com marco futuro, ano anterior a 2017 e contexto duplo recusados no banco. Sem permissão nova. Aplicada por Marcelo em 26/12/2026; esquema declarado 0056 |
 
-| 0057 | `0057_platina_tipos_patrocinio.sql` | Plano Platina entre Ouro e Diamante no catálogo fixo (Bronze, Prata, Ouro, Platina e Diamante), com nível, valor esperado e contrapartidas nascendo vazios para a equipe preencher, e tipos de patrocínio fornecidos pela empresa em `sponsors.sponsorship_types`, seleção múltipla entre dinheiro, peças, ferramentas, licença de software, serviços, descontos em produtos, descontos em serviços e treinamentos. Cadastro existente migrado das contribuições não canceladas (financeiro para dinheiro, materiais para peças, licenças para licença de software, mentoria para treinamentos, serviços para serviços, equipamentos para ferramentas; outro continua só como apoio), sem apagar contribuição, vínculo com plano ou lançamento. Normalização e recusa de tipo inválido no banco, índice GIN para o filtro e gatilho que soma o tipo correspondente quando contribuição nova entra, sem remover seleção manual. Tipo é classificação: dinheiro marcado não cria lançamento, a verba continua fonte única da contribuição financeira (0046). Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0056 até Marcelo rodar |
+| 0057 | `0057_platina_tipos_patrocinio.sql` | Plano Platina entre Ouro e Diamante no catálogo fixo (Bronze, Prata, Ouro, Platina e Diamante), com nível, valor esperado e contrapartidas nascendo vazios para a equipe preencher, e tipos de patrocínio fornecidos pela empresa em `sponsors.sponsorship_types`, seleção múltipla entre dinheiro, peças, ferramentas, licença de software, serviços, descontos em produtos, descontos em serviços e treinamentos. Cadastro existente migrado das contribuições não canceladas (financeiro para dinheiro, materiais para peças, licenças para licença de software, mentoria para treinamentos, serviços para serviços, equipamentos para ferramentas; outro continua só como apoio), sem apagar contribuição, vínculo com plano ou lançamento. Normalização e recusa de tipo inválido no banco, índice GIN para o filtro e gatilho que soma o tipo correspondente quando contribuição nova entra, sem remover seleção manual. Tipo é classificação: dinheiro marcado não cria lançamento, a verba continua fonte única da contribuição financeira (0046). Sem permissão nova. Aplicada por Marcelo em 27/12/2026; esquema declarado 0057 |
+
+| 0058 | `0058_ric_fonte_unica.sql` | RIC como fonte única (R1+R2): submissão e adoção dentro do sistema com autor e adotante vinculados ao membro, categorias em dois eixos (tipo da alteração e impacto do template), custo estimado com links, importação conferida da planilha com prévia humana e número oficial preservado, idempotente, só `knowledge.manage`. Campos do template na ideia, checklist dos avaliadores derivado, pauta com reserva de apresentação no Calendário, decisão e feedbacks registrados na ideia em `idea_events`, materiais anexados por ideia no bucket privado `ric-materiais`, envelhecimento derivado com aviso aos 25 dias e apoio reativando ideia velha. Status ganha rejeitada e transições guardadas no banco. Responsável do RIC por função: liderança do núcleo Qualidade, Processos e Gestão do Conhecimento, com Capitania e Vice recebendo os avisos sem liderança definida. Sem permissão nova. **Pendente de aplicação**: `SCHEMA_MIGRATION` segue 0057 até Marcelo rodar |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -95,7 +97,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-`0055`, o esquema aplicado em produção.
+`0057`, o esquema aplicado em produção.
 
 ## Regra de ordem SQL × deploy
 

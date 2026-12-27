@@ -4,6 +4,31 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (RIC fonte única R1+R2)
+
+- O RIC virou fonte única do processo (migration 0058 preparada,
+  pendente de Marcelo rodar; esquema declarado segue 0057):
+  submissão e adoção dentro do sistema com autor e adotante
+  vinculados ao membro, sem redigitar nome e cargo e sem
+  formulário Google embutido. Os links antigos ficam recolhidos
+  como arquivo histórico.
+- Categorias em dois eixos com filtro: tipo da alteração, as
+  quatro opções do formulário antigo, e impacto do template em
+  escolha múltipla. Custo estimado e links do que precisa comprar
+  viraram campos da ideia.
+- Importação conferida da planilha por CSV exportado de cada aba,
+  com prévia do que cria e do que atualiza pelo número oficial,
+  idempotente e só para quem modera. Nenhum dado real foi gravado
+  por conta própria: a importação espera a confirmação na tela.
+- Campos do template na ideia com checklist dos avaliadores,
+  reserva de apresentação virando evento no Calendário e pauta
+  na aba, decisão e feedbacks registrados no histórico da ideia
+  e materiais anexados no bucket privado, no lugar das pastas
+  numeradas do Drive.
+- Envelhecimento derivado com aviso aos 25 dias, apoio reativando
+  ideia velha, status rejeitada e transições guardadas no banco.
+  Selo da temporada derivado, sem o 2026.2 fixo.
+
 ## 2026-12-27 (Cards de membros enxutos)
 
 - Card do diretório redistribuído: nome e nome completo sem

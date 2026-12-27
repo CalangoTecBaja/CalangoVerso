@@ -73,6 +73,11 @@ export const ANNOUNCEMENT_DRAFT_CATEGORY = 'Rascunho CalangoGPT';
 export const DOCUMENT_PUBLISHED_STATUS = 'Aprovado';
 export const annotateCitations = (md) => md;
 export const numberCitations = (c) => c;
+export const effectiveRicStatus = (i) => i.status;
+export const ricAging = () => 'ok';
+export const RIC_CHANGE_TYPE_LABELS = {};
+export const RIC_IMPACT_LABELS = {};
+export const RIC_STATUS_LABELS = {};
 `);const cali = await loadTs('lib/cali-ferramentas.ts', 'cali.mjs', (text) => text
   .replaceAll("from './financeiro'", "from './financeiro.mjs'")
   .replaceAll("from './permissions'", "from './permissions.mjs'")

@@ -40,14 +40,14 @@ check('Edo SZ só em título e identidade, nunca em subtítulo pequeno', () => {
   }
 });
 
-check('RIC: lista interna primeiro, fluxo externo recolhido', () => {
+check('RIC: fonte única, arquivo histórico recolhido, sem iframe', () => {
   const ric = read('components/modules/colaboracao.tsx');
   const lista = ric.indexOf('Lista interna do RIC');
-  const externo = ric.indexOf('Fluxo externo do RIC');
+  const externo = ric.indexOf('Arquivo histórico do RIC');
   assert.ok(lista > 0 && externo > lista);
   assert.ok(ric.includes('externalOpen &&'));
-  // Iframe só dentro do bloco recolhido.
-  assert.ok(ric.indexOf('<iframe') > externo);
+  // R1: formulário Google aposentado, nada incorporado.
+  assert.ok(!ric.includes('<iframe'));
 });
 
 check('Oficina e Ferramentas fundidas, sem bancada inventada', () => {

@@ -47,6 +47,8 @@ export const LAZY_COLLECTIONS: readonly Collection[] = [
   'member_trajectory',
   'recruitment_processes',
   'idea_votes',
+  'idea_events',
+  'idea_attachments',
   'graph_views',
   'graph_node_positions',
   'impact_simulations',
@@ -84,7 +86,7 @@ export function collectionsForHub(
       // Lista e detalhe (/projetos/<id>): comentários e links de tarefa.
       return ['task_comments', 'task_links'];
     case 'ideias':
-      return ['idea_votes'];
+      return ['idea_votes', 'idea_events', 'idea_attachments'];
     case 'cali':
       switch (tabSlug) {
         case 'memoria':

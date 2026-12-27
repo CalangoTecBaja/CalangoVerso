@@ -11,6 +11,7 @@ import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, 
 import { displayName } from './members';
 import { contributionStatusLabel, planOfSponsor, sponsorStatus, sponsorStatusLabel, sponsorTypeLabel, sponsorTypes, sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipSummary } from './patrocinios';
 import { derivedProjectStatus, projectProgress } from './projects';
+import { effectiveRicStatus, ricAging, RIC_CHANGE_TYPE_LABELS, RIC_IMPACT_LABELS, RIC_STATUS_LABELS } from './ric';
 import { bestByEvent, bestOverall, displayEventName, groupEntryResults } from './provas-competicao';
 import { dependencyState, isTaskOverdue } from './schedule';
 import { TASK_STATUS_LABELS, type AiCard, type AiCitation, type AiKnowledgeChunk, type AiSpecialty, type HubData, type Permission, type Task } from './types';
@@ -41,7 +42,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'comunicados', label: 'Comunicados', kind: 'leitura', permission: 'announcements.view', specialties: ['geral'], description: 'Avisos oficiais publicados.' },
   { name: 'mapa', label: 'Mapa de Dependências', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados', 'gestao'], description: 'O que trava o carro, quem espera quem, impacto de atraso e a sequência que não pode atrasar.' },
   { name: 'conhecimento', label: 'Base de conhecimento (RAG)', kind: 'leitura', permission: 'knowledge.view', specialties: ['academy', 'engenharia', 'inovacao', 'geral'], description: 'Busca nos trechos indexados autorizados, com citação de documento/seção.' },
-  { name: 'ideias', label: 'Repositório de Ideias (RIC)', kind: 'leitura', permission: 'dashboard.view', specialties: ['inovacao', 'geral'], description: 'Ideias do RIC por status e adoção.' },
+  { name: 'ideias', label: 'Repositório de Ideias (RIC)', kind: 'leitura', permission: 'dashboard.view', specialties: ['inovacao', 'geral'], description: 'Ideias do RIC por status, tipo da alteração, impacto, custo estimado e envelhecimento.' },
 ];
 
 export const WRITE_TOOLS: ToolDef[] = [
@@ -734,15 +735,33 @@ function toolMapa(
 
 function toolIdeias(data: HubData): ToolResult {
   const byStatus = new Map<string, number>();
-  for (const i of data.ideas) byStatus.set(i.status, (byStatus.get(i.status) ?? 0) + 1);
+  for (const i of data.ideas) {
+    const status = effectiveRicStatus(i);
+    byStatus.set(status, (byStatus.get(status) ?? 0) + 1);
+  }
   const shown = [...data.ideas]
     .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 8);
+  const describe = (i: HubData['ideas'][number]) => {
+    const parts = [RIC_STATUS_LABELS[effectiveRicStatus(i)]];
+    if (i.change_type) parts.push(RIC_CHANGE_TYPE_LABELS[i.change_type]);
+    if ((i.impact_categories ?? []).length) {
+      parts.push(i.impact_categories!
+        .map((impact) => RIC_IMPACT_LABELS[impact]).join(', '));
+    }
+    if (i.estimated_cost != null) {
+      parts.push(`custo estimado R$ ${i.estimated_cost}`);
+    }
+    if (ricAging(i) === 'aviso') parts.push('perto de virar velha');
+    return parts.join(' · ');
+  };
   return {
     tool: 'ideias',
     markdown: (data.ideas.length
       ? `### Repositório de Ideias (${data.ideas.length})\n\n`
-        + [...byStatus.entries()].map(([s, n]) => `- ${s.replace('_', ' ')}: ${n}`).join('\n')
-        + '\n\n' + shown.map((i) => `- **#${i.ric_number ?? 's/n'} ${i.title}**: ${i.status.replace('_', ' ')}`).join('\n')
+        + [...byStatus.entries()]
+          .map(([s, n]) => `- ${RIC_STATUS_LABELS[s as keyof typeof RIC_STATUS_LABELS] ?? s}: ${n}`)
+          .join('\n')
+        + '\n\n' + shown.map((i) => `- **#${i.ric_number ?? 's/n'} ${i.title}**: ${describe(i)}`).join('\n')
       : '### Repositório de Ideias\n\nNenhuma ideia cadastrada.')
       + capNote(data.ideas.length, 'ideias do RIC'),
     cards: [],

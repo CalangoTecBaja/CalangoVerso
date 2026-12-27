@@ -465,30 +465,93 @@ export interface TaskHistoryEvent {
  * gravada como em_espera há 30 dias ou mais (ver effectiveRicStatus).
  */
 export type IdeaStatus =
-  | 'em_espera' | 'desenvolvimento' | 'execucao' | 'velha' | 'implementada';
+  | 'em_espera' | 'desenvolvimento' | 'execucao' | 'velha' | 'implementada'
+  | 'rejeitada';
 
 /** Cargos dos formulários do RIC (autor e adotante). */
 export type RicRole = 'trainee' | 'membro' | 'lider' | 'gerente' | 'capitao';
 
-/** Repositório de Ideias (RIC): hub em /ideias (lib/ric.ts). */
+/** Tipo da alteração (0058, R1): as quatro opções do formulário antigo. */
+export type RicChangeType =
+  | 'design_projeto' | 'processo' | 'ferramenta_dispositivo'
+  | 'politica_estatuto';
+
+/** Categorias de impacto do template (0058, R1): escolha múltipla. */
+export type RicImpact =
+  | 'custo' | 'performance' | 'marketing' | 'qualidade' | 'manufatura'
+  | 'organizacional';
+
+/** Repositório de Ideias (RIC): hub em /ideias (lib/ric.ts). Desde a
+ *  0058 o Calangoverso é a fonte única: autor e adotante vinculados ao
+ *  membro (nome/cargo são o retrato histórico, inclusive da importação),
+ *  categorias em dois eixos, custo estimado e os campos do template. */
 export interface Idea {
   id: string;
-  /** Nº do RIC sequencial e visível (sequence no Supabase; demo: max+1). */
+  /** Nº do RIC sequencial e visível (sequence no Supabase; demo: max+1).
+   *  Importação preserva o número oficial da planilha. */
   ric_number?: number;
   title: string; description?: string; subsystem_id?: string;
   author_id?: string;
-  /** Nome/cargo do autor como no formulário do RIC (autor pode não ter conta). */
+  /** Nome/cargo do autor: retrato do perfil na submissão ou texto
+   *  histórico da planilha importada, nunca redigitado na submissão. */
   author_name?: string; author_role?: RicRole;
+  change_type?: RicChangeType | null;
+  impact_categories?: RicImpact[];
+  /** Custo estimado em reais e links do que precisa comprar (ideia 29). */
+  estimated_cost?: number | null;
+  cost_links?: string | null;
   status: IdeaStatus;
   /** Desde quando está em “Em espera” (base da regra dos 30 dias). */
   waiting_since?: string;
-  /** Adoção: quem adotou (nome + cargo) e quando; move p/ Desenvolvimento. */
+  /** Adoção vinculada ao membro; nome/cargo são o retrato histórico. */
+  adopter_id?: string | null;
   adopter_name?: string; adopter_role?: RicRole; adopted_at?: string;
+  /** Campos do template de apresentação (0058, R2). */
+  objective?: string | null;
+  next_steps?: string | null;
+  assistance_needed?: string | null;
+  implementation_date?: string | null;
+  /** Mapeamento da ação em passos, um por linha. */
+  action_steps?: string | null;
+  /** Evento de apresentação reservado no Calendário (0058, R2). */
+  presentation_event_id?: string | null;
+  /** Chave estável da linha sem número na importação conferida (0058):
+   *  reimportar a mesma linha atualiza, nunca duplica. */
+  import_key?: string | null;
   created_at: string; updated_at?: string;
 }
 
 export interface IdeaVote {
   id: string; idea_id: string; user_id: string; created_at: string;
+}
+
+export type IdeaEventType =
+  | 'submetida' | 'adotada' | 'status' | 'decisao' | 'feedback'
+  | 'apresentacao' | 'importada' | 'reativada';
+
+/** Histórico da ideia (0058): decisão e feedbacks da reunião vivem aqui,
+ *  não em planilha de ata. Escrita só por RPC ou gatilho. */
+export interface IdeaEvent {
+  id: string; idea_id: string; actor_id?: string | null;
+  event_type: IdeaEventType;
+  /** Decisão registrada: aprovada, rejeitada ou ajustes. */
+  decision?: 'aprovada' | 'rejeitada' | 'ajustes' | null;
+  detail: string;
+  created_at: string;
+}
+
+export type IdeaAttachmentKind =
+  | 'apresentacao' | 'foto' | 'video' | 'cad' | 'referencia'
+  | 'documento_final';
+
+/** Material da ideia (0058): arquivo no bucket privado ric-materiais,
+ *  ligado à ideia no lugar das pastas numeradas do Drive. */
+export interface IdeaAttachment {
+  id: string; idea_id: string; kind: IdeaAttachmentKind;
+  file_name: string; storage_path: string;
+  mime_type?: string | null; size_bytes?: number | null;
+  uploaded_by?: string | null;
+  created_at: string;
 }
 
 /** Lembrete individual (0054): só o dono vê, nem Capitania nem selo.
@@ -1281,6 +1344,8 @@ export interface HubData {
   notifications: Notification[];
   ideas: Idea[];
   idea_votes: IdeaVote[];
+  idea_events: IdeaEvent[];
+  idea_attachments: IdeaAttachment[];
   reminders: Reminder[];
   entity_relationships: EntityRelationship[];
   task_dependencies: TaskDependency[];

@@ -63,12 +63,13 @@ let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
 // --- 1) coleções preguiçosas -------------------------------------------
-check('preguiçosas são exatamente as 29 de módulo', () => {
+check('preguiçosas são exatamente as 31 de módulo', () => {
   assert.deepEqual([...lazy.LAZY_COLLECTIONS].sort(), [
     'ai_action_runs', 'ai_audit_logs', 'ai_conversations',
     'ai_drafts', 'ai_knowledge_chunks', 'ai_memories', 'ai_messages',
     'ai_settings', 'ai_usage_records', 'driver_records',
-    'graph_node_positions', 'graph_views', 'idea_votes',
+    'graph_node_positions', 'graph_views', 'idea_attachments',
+    'idea_events', 'idea_votes',
     'impact_simulations', 'member_trajectory', 'recruitment_processes',
     'sponsor_contacts',
     'sponsor_plan_counterparties', 'sponsor_plan_history',
@@ -108,7 +109,8 @@ check('mapa hub+aba -> coleções', () => {
       `${hub}/${tab}`);
   eq('projetos', 'projetos', '/projetos', ['task_comments', 'task_links']);
   eq('projetos', 'projetos', '/projetos/abc', ['task_comments', 'task_links']);
-  eq('ideias', 'ideias', '/ideias', ['idea_votes']);
+  eq('ideias', 'ideias', '/ideias',
+    ['idea_votes', 'idea_events', 'idea_attachments']);
   eq('cali', 'conversa', '/cali',
     ['ai_conversations', 'ai_messages', 'ai_action_runs', 'ai_settings']);
   eq('cali', 'memoria', '/cali', ['ai_memories']);
