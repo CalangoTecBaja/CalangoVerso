@@ -147,6 +147,8 @@ jobs:
         run: npm run test:naab
       - name: Testes — Trajetória na equipe
         run: npm run test:trajetoria
+      - name: Testes — Retorno à aba sem refresh
+        run: npm run test:retorno-aba
       - name: Testes — Aniversários e privacidade do ano
         run: npm run test:aniversarios
       - name: Testes — Competições futuras e passadas
