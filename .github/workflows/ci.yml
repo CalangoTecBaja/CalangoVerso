@@ -75,6 +75,8 @@ jobs:
         run: npm run test:dashboard
       - name: Testes — Projetos
         run: npm run test:projects
+      - name: Testes — Cronogramas micro e macro C1 a C5
+        run: npm run test:cronogramas
       - name: Testes — Mapa de dependências
         run: npm run test:graph
       - name: Testes — Presets do mapa
@@ -283,3 +285,5 @@ jobs:
         run: npm run test:pg-platina-tipos-patrocinio
       - name: "Testes — Postgres: RIC fonte única (0058)"
         run: npm run test:pg-ric
+      - name: "Testes — Postgres: cronogramas C1 a C5 (0060 a 0064)"
+        run: npm run test:pg-cronogramas
