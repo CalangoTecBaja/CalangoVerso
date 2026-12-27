@@ -170,17 +170,106 @@ export function seasonLabel(
   return `${base} · ${SEASON_STATUS_LABELS[status]}`;
 }
 
-/** Rótulo único de protótipo em seletor: nome e temporada, para
- *  carro homônimo de outra temporada não ser indistinguível. */
+/** Rótulo único de protótipo em seletor: nome e ano, para carro
+ *  homônimo de outro ano não ser indistinguível. Seletor pede ano,
+ *  nunca nome, status nem período da temporada. */
 export function prototypeSeasonLabel(
   prototype: Pick<Prototype, 'name' | 'season_id'>,
   seasons: Season[],
-  today: string = civilToday(),
 ): string {
   const season = seasons.find((s) => s.id === prototype.season_id);
   return season
-    ? `${prototype.name} · ${seasonLabel(season, today)}`
+    ? `${prototype.name} · ${season.year}`
     : `${prototype.name} · sem temporada`;
+}
+
+// Seletor de ano (2026-12-27, pedido do Marcelo): em campo de
+// formulário e filtro, temporada se escolhe pelo ano, um item por
+// ano, sem repetir nome, "sem período" nem "atual legada". O banco
+// continua guardando temporadas e vínculos como estão: escolher um
+// ano resolve para o registro canônico daquele ano, escolhido aqui
+// de forma declarada. Duplicata real (ex.: "2024" e "Temporada
+// 2024") aparece uma vez só; fundir continua sendo decisão humana
+// na Administração, nunca efeito colateral de selecionar.
+
+/** Registro canônico de um ano, nesta ordem: não arquivada antes de
+ *  arquivada; a atual derivada antes das outras; com período antes
+ *  de sem período; nome padrão "Temporada AAAA" antes de nome
+ *  livre; por fim a ordenação estável de sortSeasons. */
+export function canonicalSeasonForYear(
+  seasons: Season[], year: number, today: string = civilToday(),
+): Season | null {
+  const candidates = seasons.filter((s) => s.year === year);
+  if (!candidates.length) return null;
+  const currentId = derivedCurrentSeason(seasons, today)?.id;
+  const rank = (s: Season): number[] => [
+    s.archived_at ? 1 : 0,
+    s.id === currentId ? 0 : 1,
+    seasonPeriod(s) ? 0 : 1,
+    normalizeSeasonName(s.name) === `temporada ${year}` ? 0 : 1,
+  ];
+  return sortSeasons(candidates).sort((a, b) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    for (let i = 0; i < ra.length; i += 1) {
+      if (ra[i] !== rb[i]) return ra[i] - rb[i];
+    }
+    return 0;
+  })[0];
+}
+
+export interface SeasonYearOption {
+  year: number;
+  /** Registro canônico do ano: é ele que a seleção grava ou filtra. */
+  season: Season;
+  /** Só o ano, com "atual" simples no ano da temporada atual. */
+  label: string;
+  isCurrent: boolean;
+}
+
+/** Anos selecionáveis, mais recente primeiro, um item por ano.
+ *  Arquivada só entra com includeArchived (filtros históricos) ou
+ *  quando é o ano do valor já gravado, para o campo nunca mostrar
+ *  vazio com vínculo existente. */
+export function seasonYearOptions(
+  seasons: Season[],
+  options: {
+    includeArchived?: boolean;
+    valueSeasonId?: string | null;
+    today?: string;
+  } = {},
+): SeasonYearOption[] {
+  const today = options.today ?? civilToday();
+  const valueYear = options.valueSeasonId
+    ? seasons.find((s) => s.id === options.valueSeasonId)?.year
+    : undefined;
+  const years = [...new Set(seasons
+    .filter((s) => options.includeArchived
+      || !s.archived_at || s.year === valueYear)
+    .map((s) => s.year))]
+    .sort((a, b) => b - a);
+  const current = derivedCurrentSeason(seasons, today);
+  return years.flatMap((year) => {
+    const season = canonicalSeasonForYear(seasons, year, today);
+    if (!season) return [];
+    const isCurrent = current?.year === year;
+    return [{
+      year,
+      season,
+      isCurrent,
+      label: isCurrent ? `${year} · atual` : String(year),
+    }];
+  });
+}
+
+/** Ano do vínculo gravado, para o seletor mostrar o ano mesmo
+ *  quando o registro gravado não é o canônico do ano. Sem tocar no
+ *  valor: o vínculo só muda se a pessoa escolher outro ano. */
+export function seasonYearOf(
+  seasons: Season[], seasonId: string | null | undefined,
+): number | null {
+  if (!seasonId) return null;
+  return seasons.find((s) => s.id === seasonId)?.year ?? null;
 }
 
 /** Anos sugeridos para pré-preencher uma temporada nova: passado e

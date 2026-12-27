@@ -4,6 +4,25 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Temporada se escolhe pelo ano)
+
+- Todo seletor de temporada virou seletor de ano único e
+  reutilizável: um item por ano, mais recente primeiro, ano atual
+  marcado só como "atual", sem repetir nome, "sem período" nem
+  "atual legada" em cada item. Vale para o campo de formulário
+  (protótipo, ano de ingresso, carro novo), o recorte do topo e os
+  filtros de Protótipos e Membros; o seletor de protótipo mostra
+  nome e ano.
+- Ano duplicado no banco aparece uma vez só e resolve para o
+  registro canônico do ano, em ordem declarada no código: não
+  arquivada, atual derivada, com período, nome padrão. Nada é
+  apagado nem fundido ao selecionar; vínculo já gravado em
+  duplicata mostra o ano dele e só muda se outro ano for
+  escolhido. Fusão e período continuam na Administração.
+- Ano ainda não listado entra por "Outro ano…", pedindo só o ano;
+  nome nasce padrão e período se ajusta depois na Administração.
+  Sem migration: esquema segue 0059.
+
 ## 2026-12-27 (RIC: lista em grade de zonas fixas)
 
 - L1, grade da lista: cada linha vira grade de cinco zonas fixas

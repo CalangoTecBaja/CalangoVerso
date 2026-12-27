@@ -29,7 +29,8 @@ import {
   visibleHubs, type Hub, type NavGroup,
 } from '@/lib/nav';
 import { NAV_ICONS } from './nav-icons';
-import { prototypeSeasonLabel, seasonLabel, sortSeasons } from '@/lib/seasons';
+import { prototypeSeasonLabel } from '@/lib/seasons';
+import { SeasonYearSelect } from './season-year-select';
 import { notificationsForUser } from '@/lib/notifications';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { isTaskOverdue, isTaskBlocked } from '@/lib/schedule';
@@ -586,20 +587,18 @@ export default function Shell({ children }: { children: ReactNode }) {
             <div className="order-4 flex w-full items-center gap-2 md:order-none md:w-auto">
               <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
                 <span className="hidden shrink-0 xl:inline">Vendo</span>
-                <select
-                  aria-label="Selecionar temporada do recorte"
+                <SeasonYearSelect
+                  seasons={data.seasons}
+                  value={selectedSeasonId}
+                  onChange={(seasonId) => onSeasonChange(seasonId || null)}
+                  emptyLabel="Todos os anos"
+                  ariaLabel="Selecionar ano do recorte"
                   title={selectedSeason
-                    ? `Recorte de visualização: ${seasonLabel(selectedSeason)}. Restringe os protótipos e o que filtra por eles. Não é a temporada atual.`
-                    : 'Recorte de visualização: todas as temporadas'}
-                  value={selectedSeasonId ?? ''}
-                  onChange={(e) => onSeasonChange(e.target.value || null)}
-                  className={`${selectCls} md:w-36`}
-                >
-                  <option value="">Todas as temporadas (recorte)</option>
-                  {sortSeasons(data.seasons).map((s) => (
-                    <option key={s.id} value={s.id}>{seasonLabel(s)}</option>
-                  ))}
-                </select>
+                    ? `Recorte de visualização: ${selectedSeason.year}. Restringe os protótipos e o que filtra por eles.`
+                    : 'Recorte de visualização: todos os anos'}
+                  className={`${selectCls} md:w-32`}
+                  includeArchived
+                />
               </label>
               <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
                 <span className="hidden shrink-0 xl:inline">Protótipo</span>
@@ -608,14 +607,14 @@ export default function Shell({ children }: { children: ReactNode }) {
                   title={selectedPrototype
                     ? `Protótipo: ${selectedPrototype.name}`
                     : selectedSeason
-                      ? `Protótipos da temporada ${selectedSeason.name}`
+                      ? `Protótipos de ${selectedSeason.year}`
                       : 'Protótipo: todos'}
                   value={selectedPrototypeId ?? ''}
                   onChange={(e) => setSelectedPrototypeId(e.target.value || null)}
                   className={`${selectCls} md:w-40`}
                 >
                   <option value="">
-                    {selectedSeason ? 'Todos da temporada' : 'Todos os protótipos'}
+                    {selectedSeason ? 'Todos do ano' : 'Todos os protótipos'}
                   </option>
                   {seasonPrototypes.map((p) => (
                     <option key={p.id} value={p.id}>{prototypeSeasonLabel(p, data.seasons)}</option>

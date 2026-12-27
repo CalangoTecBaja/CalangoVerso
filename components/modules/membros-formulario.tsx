@@ -2034,10 +2034,10 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                       if (suggested) set('entry_season_id', suggested);
                     }} />
                 </Field>
-                {hint('Sugere a temporada ao lado.')}
+                {hint('Sugere o ano ao lado.')}
               </div>
               <div>
-                <span className={labelCls}>Temporada de ingresso</span>
+                <span className={labelCls}>Ano de ingresso</span>
                 <SeasonSelect
                   value={values.entry_season_id}
                   onChange={(v) => set('entry_season_id', v)}

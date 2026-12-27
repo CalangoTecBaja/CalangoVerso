@@ -20,7 +20,6 @@ import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { bestByEvent, catalogResultInputs, displayEventName, filledCatalogCount, groupEntryResults, type CatalogResultInput } from '@/lib/provas-competicao';
 import { AWARD_TYPES, ENTRY_STATUSES, prototypeCoverPath, validateAwardCoherence } from '@/lib/prototypes';
-import { seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
 import type { Competition, CompetitionAward, CompetitionEntry, CompetitionResult, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
@@ -539,7 +538,7 @@ export function CompetitionPanelModal({
                       </Pill>
                       {season && (
                         <span className="text-neutral-600 dark:text-neutral-400">
-                          {seasonLabel(season)}
+                          {season.year}
                         </span>
                       )}
                     </p>
@@ -711,8 +710,8 @@ export function PrototypePanelModal({
           <Pill tone="yellow">{prototype.status}</Pill>
           <span className="text-neutral-600 dark:text-neutral-400">
             {season
-              ? seasonLabel(season)
-              : 'Sem temporada cadastrada'}
+              ? season.year
+              : 'Sem ano cadastrado'}
             {prototype.started_at
               ? ` · início em ${fmtDate(prototype.started_at)}`
               : ''}
@@ -1037,7 +1036,7 @@ export function GuidedHistoryModal({
   );
   const seasonName = (p: Prototype) => {
     const season = data.seasons.find((s) => s.id === p.season_id);
-    return season ? seasonLabel(season) : 'sem temporada';
+    return season ? String(season.year) : 'sem ano';
   };
   const normalize = (text: string) => text.trim().toLowerCase()
     .normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -1342,12 +1341,12 @@ export function GuidedHistoryModal({
               </Field>
               <div>
                 <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                  Temporada
+                  Ano
                 </span>
                 <SeasonSelect
                   value={newCar.season_id}
                   onChange={(seasonId) => setNewCar({ ...newCar, season_id: seasonId })}
-                  emptyLabel="Sem temporada conhecida"
+                  emptyLabel="Sem ano conhecido"
                 />
               </div>
               <Field label="Status do carro">

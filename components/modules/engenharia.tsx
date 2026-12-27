@@ -21,6 +21,7 @@ import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { sortPrototypes } from '@/lib/prototypes';
 import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
+import { SeasonYearSelect } from '../season-year-select';
 import { filterPrototypes } from '@/lib/historia';
 import { PROTOTYPE_PHOTO_BUCKET } from '@/lib/cover-photo';
 import {
@@ -199,19 +200,15 @@ export function PrototiposModule() {
           searchLabel="Buscar protótipo"
           count={`${rows.length} de ${data.prototypes.length}`}
         >
-          <select
-            aria-label="Filtrar temporada do protótipo"
-            className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850"
+          <SeasonYearSelect
+            seasons={data.seasons}
             value={seasonFilter}
-            onChange={(event) => setSeasonFilter(event.target.value)}
-          >
-            <option value="">Todas as temporadas</option>
-            {data.seasons.map((season) => (
-              <option key={season.id} value={season.id}>
-                {seasonLabel(season)}
-              </option>
-            ))}
-          </select>
+            onChange={setSeasonFilter}
+            emptyLabel="Todos os anos"
+            ariaLabel="Filtrar ano do protótipo"
+            className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850"
+            includeArchived
+          />
           <select
             aria-label="Filtrar status do protótipo"
             className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850"
@@ -261,9 +258,9 @@ export function PrototiposModule() {
                     <Pill tone={prototypeTone(proto.status)}>{proto.status}</Pill>
                   </div>
                   <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-                    {season ? seasonLabel(season) : 'Temporada não informada'}
+                    {season ? season.year : 'Ano não informado'}
                     {currentSeason && proto.season_id === currentSeason.id
-                      ? ' · temporada atual' : ''}
+                      ? ' · atual' : ''}
                   </p>
                   {proto.description && (
                     <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -310,10 +307,10 @@ export function PrototiposModule() {
             },
             { key: 'status', label: 'Status', render: (r) => <Pill tone={prototypeTone(String(r.status))}>{String(r.status)}</Pill> },
             {
-              key: 'season_id', label: 'Temporada',
+              key: 'season_id', label: 'Ano',
               render: (r) => {
                 const season = data.seasons.find((x) => x.id === r.season_id);
-                return season ? seasonLabel(season) : 'não informada';
+                return season ? String(season.year) : 'não informado';
               },
             },
             {
@@ -345,7 +342,7 @@ export function PrototiposModule() {
           fields={[
             { key: 'name', label: 'Nome', required: true },
             { key: 'status', label: 'Status', type: 'select', required: true, options: PROTOTYPE_STATUSES.map((v) => ({ value: v, label: v })) },
-            { key: 'season_id', label: 'Temporada', type: 'season' },
+            { key: 'season_id', label: 'Ano', type: 'season' },
             { key: 'started_at', label: 'Início', type: 'date' },
             { key: 'description', label: 'Descrição', type: 'textarea' },
           ]}

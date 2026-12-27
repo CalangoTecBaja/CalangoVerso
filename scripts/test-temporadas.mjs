@@ -125,11 +125,69 @@ check('rótulo único sem ano duplicado e com estado', () => {
   assert.equal(
     seasons.prototypeSeasonLabel(
       { name: 'Calango 4x4', season_id: 'atual' }, list, TODAY),
-    'Calango 4x4 · Temporada 2026 · atual');
+    'Calango 4x4 · 2026');
   assert.equal(
     seasons.prototypeSeasonLabel(
       { name: 'Calango 4x4', season_id: null }, list, TODAY),
     'Calango 4x4 · sem temporada');
+});
+
+check('seletor de ano: um item por ano, sem repetição nem status', () => {
+  const dup2024 = [
+    { id: 'solto', name: '2024', year: 2024, is_current: false },
+    { id: 'padrao', name: 'Temporada 2024', year: 2024, is_current: false },
+  ];
+  const options = seasons.seasonYearOptions(
+    [past, current, future, ...dup2024], { today: TODAY });
+  assert.deepEqual(options.map((o) => o.year), [2027, 2026, 2025, 2024]);
+  assert.deepEqual(options.map((o) => o.label),
+    ['2027', '2026 · atual', '2025', '2024']);
+  // Duplicata real aparece uma vez e resolve para o nome padrão.
+  assert.equal(
+    options.find((o) => o.year === 2024).season.id, 'padrao');
+  assert.ok(!options.some((o) => /sem período|legada|Temporada/.test(o.label)));
+});
+
+check('canônico do ano: atual, período e não arquivada vencem', () => {
+  const legacyCurrent = {
+    id: 'legada', name: '2027', year: 2027, is_current: true,
+  };
+  const standard = {
+    id: 'padrao27', name: 'Temporada 2027', year: 2027,
+    is_current: false,
+  };
+  assert.equal(
+    seasons.canonicalSeasonForYear([standard, legacyCurrent], 2027, TODAY).id,
+    'legada');
+  const withPeriod = {
+    ...standard, id: 'periodo27',
+    starts_at: '2027-01-01', ends_at: '2027-12-31',
+  };
+  assert.equal(
+    seasons.canonicalSeasonForYear([standard, withPeriod], 2027, TODAY).id,
+    'periodo27');
+  assert.equal(
+    seasons.canonicalSeasonForYear(
+      [{ ...standard, archived_at: 'x' }, standard], 2027, TODAY).id,
+    'padrao27');
+  assert.equal(seasons.canonicalSeasonForYear(list, 1999, TODAY), null);
+});
+
+check('ano do vínculo gravado, mesmo fora do canônico', () => {
+  const dup = { id: 'solto', name: '2024', year: 2024, is_current: false };
+  assert.equal(seasons.seasonYearOf([dup, ...list], 'solto'), 2024);
+  assert.equal(seasons.seasonYearOf(list, ''), null);
+  assert.equal(seasons.seasonYearOf(list, 'sumiu'), null);
+  // Arquivada fora do campo, salvo quando é o ano já gravado;
+  // filtro histórico inclui.
+  assert.ok(!seasons.seasonYearOptions(list, { today: TODAY })
+    .some((o) => o.year === 2023));
+  assert.ok(seasons.seasonYearOptions(list, {
+    today: TODAY, valueSeasonId: 'arquivada',
+  }).some((o) => o.year === 2023));
+  assert.ok(seasons.seasonYearOptions(list, {
+    today: TODAY, includeArchived: true,
+  }).some((o) => o.year === 2023));
 });
 
 check('ordenação: recente primeiro, arquivada por último', () => {
@@ -270,6 +328,32 @@ check('criação inline e Administração usam a mesma validação e RPC', () =>
   const sistema = read('components/modules/sistema.tsx');
   assert.ok(sistema.includes('TemporadasAdminPanel'));
   assert.ok(!sistema.includes('Tornar atual'));
+});
+
+check('todo seletor de temporada pede só o ano', () => {
+  const component = read('components/season-year-select.tsx');
+  assert.ok(component.includes('seasonYearOptions'));
+  assert.ok(component.includes('seasonYearOf'));
+  assert.ok(!component.includes('seasonLabel'));
+  const shared = read('components/modules/shared.tsx');
+  assert.ok(shared.includes('SeasonYearSelect'));
+  assert.ok(shared.includes('Outro ano…'));
+  assert.ok(!shared.includes('Nova temporada'));
+  assert.ok(!shared.includes('Nome da nova temporada'));
+  for (const rel of [
+    'components/shell.tsx',
+    'components/modules/membros.tsx',
+    'components/modules/engenharia.tsx',
+  ]) {
+    const source = read(rel);
+    assert.ok(source.includes('SeasonYearSelect'), rel);
+    assert.ok(!source.includes('{seasonLabel(s)}'), rel);
+    assert.ok(!source.includes('{seasonLabel(season)}'), rel);
+  }
+  // Administração continua distinguindo registros para fundir e
+  // gerir período: é a tela própria, não campo de formulário.
+  const admin = read('components/modules/temporadas-admin.tsx');
+  assert.ok(admin.includes('seasonLabel(other)'));
 });
 
 check('selecionada separada da atual no dashboard e no cabeçalho', () => {

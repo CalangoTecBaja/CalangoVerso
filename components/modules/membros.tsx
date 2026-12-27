@@ -20,7 +20,7 @@ import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice, TYPE_SCALE, useFocusTrap } from '../ui';
 import { HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel } from './hierarquia-panels';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SubsystemChip } from './shared';
-import { seasonLabel, sortSeasons } from '@/lib/seasons';
+import { SeasonYearSelect } from '../season-year-select';
 import {
   CompletenessPill, DataRequestsPanel, ExportAuditPanel, MemberAvatar,
   PrivacyPolicyPanel, useMemberDerived,
@@ -233,12 +233,15 @@ export function MembrosModule() {
           <option value="arquivado">Inativos</option>
         </select>
       </Field>
-      <Field label="Temporada de ingresso">
-        <select className={inputCls} value={filters.entrySeasonId}
-          onChange={(e) => setFilters({ ...filters, entrySeasonId: e.target.value })}>
-          <option value="">Todas</option>
-          {sortSeasons(data.seasons).map((s) => <option key={s.id} value={s.id}>{seasonLabel(s)}</option>)}
-        </select>
+      <Field label="Ano de ingresso">
+        <SeasonYearSelect
+          seasons={data.seasons}
+          value={filters.entrySeasonId}
+          onChange={(seasonId) => setFilters({ ...filters, entrySeasonId: seasonId })}
+          emptyLabel="Todos"
+          ariaLabel="Ano de ingresso"
+          includeArchived
+        />
       </Field>
       <Field label="Liderança">
         <select className={inputCls} value={filters.leadership}

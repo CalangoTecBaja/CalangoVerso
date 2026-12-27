@@ -9,7 +9,8 @@ import {
 import { mapDoorAllowedFor, mapHref } from '@/lib/graph';
 import { recordDisplayName } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
-import { seasonLabel, sortSeasons, suggestedPeriodForYear, suggestedSeasonYears, validateNewSeason } from '@/lib/seasons';
+import { validateNewSeason } from '@/lib/seasons';
+import { SeasonYearSelect } from '../season-year-select';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Collection, GraphEntityType } from '@/lib/types';
@@ -729,11 +730,13 @@ export function SimpleCrud({
   );
 }
 
-/** Seletor de temporada extenso: todas as cadastradas, mais recentes
- *  primeiro, e criação na hora para comando (members.approve) ou selo
- *  técnico (admin.access), com a mesma validação da Administração.
- *  Sem permissão, declara o caminho em vez de botão morto. Arquivada
- *  sai do cadastro novo e só aparece se já for o valor gravado. */
+/** Campo de temporada em formulário: pede só o ano, um item por
+ *  ano (SeasonYearSelect). Ano ainda não listado entra por "Outro
+ *  ano…", pedindo só o ano, para comando (members.approve) ou selo
+ *  técnico (admin.access), com a mesma validação da Administração;
+ *  nome nasce padrão e período se ajusta na Administração, nunca
+ *  neste campo. Sem permissão, declara o caminho em vez de botão
+ *  morto. */
 export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
   value: string;
   onChange: (seasonId: string) => void;
@@ -741,20 +744,19 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
 }) {
   const { data, currentUser, saveSeason, toast } = useHub();
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
   const [year, setYear] = useState('');
-  const [startsAt, setStartsAt] = useState('');
-  const [endsAt, setEndsAt] = useState('');
   const [saving, setSaving] = useState(false);
   const canCreate = can(currentUser, 'members.approve')
     || can(currentUser, 'admin.access');
-  const seasons = sortSeasons(data.seasons)
-    .filter((season) => !season.archived_at || season.id === value);
-  const suggestions = suggestedSeasonYears(data.seasons);
+  const listedYears = new Set(data.seasons
+    .filter((season) => !season.archived_at)
+    .map((season) => season.year));
+  const typedYear = Number(year);
+  const yearListed = Number.isInteger(typedYear) && listedYears.has(typedYear);
 
   const create = async () => {
     const check = validateNewSeason(
-      data.seasons, name, year, startsAt || null, endsAt || null);
+      data.seasons, `Temporada ${year.trim()}`, year);
     if (!check.ok) { toast(check.error, 'erro'); return; }
     setSaving(true);
     const id = await saveSeason(check.value);
@@ -762,112 +764,71 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
     if (id) {
       onChange(id);
       setCreating(false);
-      setName(''); setYear(''); setStartsAt(''); setEndsAt('');
-      toast(`Temporada “${check.value.name}” criada e selecionada.`);
+      setYear('');
+      toast(`Ano ${check.value.year} criado e selecionado.`);
     }
   };
 
   return (
     <div className="space-y-2">
-      <select
-        className={inputCls}
+      <SeasonYearSelect
+        seasons={data.seasons}
         value={value}
-        aria-label="Temporada"
-        onChange={(e) => {
-          if (e.target.value === '__nova__') { setCreating(true); return; }
-          onChange(e.target.value);
-        }}
-      >
-        <option value="">{emptyLabel}</option>
-        {seasons.map((s) => (
-          <option key={s.id} value={s.id}>{seasonLabel(s)}</option>
-        ))}
-        {canCreate && <option value="__nova__">+ Nova temporada…</option>}
-      </select>
+        onChange={onChange}
+        emptyLabel={emptyLabel}
+        ariaLabel="Ano da temporada"
+        extraOption={canCreate ? {
+          value: '__outro_ano__',
+          label: 'Outro ano…',
+          onSelect: () => setCreating(true),
+        } : undefined}
+      />
       {!canCreate && (
         <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Falta uma temporada? Capitania e Vice-capitania criam em
+          Falta um ano? Capitania e Vice-capitania criam em
           Administração, bloco Temporadas.
         </p>
       )}
       {canCreate && creating && (
         <div className="space-y-2 rounded-xl border border-neutral-200 p-3 dark:border-carbon-700">
-          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            A atual é derivada do período. Toque em um ano para
-            pré-preencher nome, ano e a sugestão do ano civil inteiro,
-            confira as datas reais e crie.
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {suggestions.map((y) => (
-              <button
-                key={y}
-                type="button"
-                className="density-target inline-flex min-w-10 items-center justify-center rounded-lg border border-neutral-300 px-2 text-xs font-bold hover:border-calango-dark dark:border-carbon-700"
-                onClick={() => {
-                  const suggested = suggestedPeriodForYear(y);
-                  setYear(String(y));
-                  setName(`Temporada ${y}`);
-                  setStartsAt(suggested.startsAt);
-                  setEndsAt(suggested.endsAt);
-                }}
-              >
-                {y}
-              </button>
-            ))}
-          </div>
-          <div className="grid gap-2 sm:grid-cols-[1fr_7rem]">
-            <input
-              className={inputCls}
-              placeholder="Nome (ex.: Temporada 2025)"
-              aria-label="Nome da nova temporada"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <input
-              className={inputCls}
-              type="number"
-              inputMode="numeric"
-              placeholder="Ano"
-              aria-label="Ano da nova temporada"
-              value={year}
-              onChange={(e) => setYear(e.target.value)}
-            />
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input
-              className={inputCls}
-              type="date"
-              aria-label="Início do período da nova temporada"
-              value={startsAt}
-              onChange={(e) => setStartsAt(e.target.value)}
-            />
-            <input
-              className={inputCls}
-              type="date"
-              aria-label="Fim do período da nova temporada"
-              value={endsAt}
-              onChange={(e) => setEndsAt(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className={btnGhost} onClick={() => setCreating(false)}>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-32 flex-1">
+              <span className={labelCls}>Ano</span>
+              <input
+                className={inputCls}
+                type="number"
+                inputMode="numeric"
+                min={2000}
+                max={2100}
+                placeholder="Ex.: 2028"
+                aria-label="Ano ainda não listado"
+                value={year}
+                onChange={(e) => setYear(e.target.value)}
+              />
+            </label>
+            <button type="button" className={btnGhost}
+              onClick={() => setCreating(false)}>
               Cancelar
             </button>
             <button
               type="button"
               className={btnPrimary}
-              disabled={saving || !name.trim() || !year.trim()}
+              disabled={saving || !year.trim() || yearListed}
               onClick={create}
             >
               {saving ? 'Criando…' : 'Criar e selecionar'}
             </button>
           </div>
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {yearListed
+              ? `O ano ${typedYear} já está na lista: selecione ele acima.`
+              : 'O período da temporada se ajusta depois, na Administração.'}
+          </p>
         </div>
       )}
     </div>
   );
 }
-
 
 export function dateCell(value: unknown): string {
   return fmtDate(typeof value === 'string' ? value : null);
