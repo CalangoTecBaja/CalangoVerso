@@ -145,6 +145,8 @@ jobs:
         run: npm run test:lembretes
       - name: Testes — NAAB, apoio e acolhimento ao bajeiro
         run: npm run test:naab
+      - name: Testes — Trajetória na equipe
+        run: npm run test:trajetoria
       - name: Testes — Aniversários e privacidade do ano
         run: npm run test:aniversarios
       - name: Testes — Competições futuras e passadas
@@ -273,3 +275,5 @@ jobs:
         run: npm run test:pg-lembretes
       - name: "Testes — Postgres: NAAB (0055)"
         run: npm run test:pg-naab
+      - name: "Testes — Postgres: trajetória na equipe (0056)"
+        run: npm run test:pg-trajetoria
