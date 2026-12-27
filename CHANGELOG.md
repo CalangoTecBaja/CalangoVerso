@@ -4,6 +4,19 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Trajetória enxuta, atual no topo)
+
+- A Trajetória do perfil ficou enxuta, uma linha por marco, com
+  o marco atual no topo e o primeiro embaixo, em ordem
+  decrescente. O sugestor pelo cargo atual saiu.
+- No formulário, cargo ou função é selecionável da hierarquia e
+  das funções da equipe, de Capitania a Piloto; marco antigo
+  gravado em texto livre continua válido e editável como opção
+  preservada. A área separa subsistemas técnicos de Gestão: em
+  Gestão, quem não é Gerente escolhe um dos seis núcleos, e
+  Gerente de Gestão fica sem núcleo. Sem migration: o esquema
+  segue 0057.
+
 ## 2026-12-27 (Planos do melhor para o pior)
 
 - Os planos de patrocínio aparecem do melhor para o pior em toda

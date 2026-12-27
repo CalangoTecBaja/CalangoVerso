@@ -4,19 +4,22 @@
 // do site continua gravado em member_history e audit_logs para
 // auditoria; ele só sai do perfil.
 //
-// Marco: mês e ano, cargo ou função em texto livre curto,
-// subsistema ou núcleo de Gestão (um dos dois, ou nenhum para
-// marco da equipe inteira), descrição curta opcional e marca de
-// marco atual, no máximo um por pessoa. Cadastro pela própria
-// pessoa; Capitania e Vice-capitania corrigem com auditoria.
-// Selo de administrador sozinho não edita trajetória alheia.
+// Marco: mês e ano, cargo ou função escolhido da hierarquia e
+// das funções da equipe (marco antigo em texto livre continua
+// válido e editável), subsistema técnico ou núcleo de Gestão
+// (um dos dois, ou nenhum para marco da equipe inteira;
+// Gerente de Gestão não tem núcleo), descrição curta opcional
+// e marca de marco atual, no máximo um por pessoa. Cadastro
+// pela própria pessoa; Capitania e Vice-capitania corrigem com
+// auditoria. Selo de administrador sozinho não edita trajetória
+// alheia. A linha do tempo mostra o atual no topo e desce até
+// o primeiro marco.
 
 import { civilToday } from './format';
 import { singleRoleOf, type MemberLike } from './hierarquia';
 import { subsystemColor } from './schedule';
-import {
-  ROLE_LABELS, type GestaoNucleo, type MemberTrajectoryEntry,
-  type NucleoMember, type Subsystem,
+import type {
+  GestaoNucleo, MemberTrajectoryEntry, Subsystem,
 } from './types';
 
 export const TRAJECTORY_MONTHS = [
@@ -86,15 +89,18 @@ export function canEditTrajectory(
   return role === 'capitania' || role === 'vice-capitania';
 }
 
-/** Ordem da linha do tempo: do começo da trajetória até o marco
- *  mais recente. Mesmo mês e ano desempata pela criação. */
+/** Ordem da linha do tempo: marco atual no topo e o primeiro
+ *  marco embaixo, do mais recente para o mais antigo. Mesmo mês
+ *  e ano desempata pela criação, a mais recente primeiro. */
 export function sortTrajectory(
   entries: readonly MemberTrajectoryEntry[],
 ): MemberTrajectoryEntry[] {
-  return [...entries].sort((a, b) => a.year - b.year
-    || a.month - b.month
-    || a.created_at.localeCompare(b.created_at)
-    || a.id.localeCompare(b.id));
+  return [...entries].sort((a, b) =>
+    Number(b.is_current) - Number(a.is_current)
+    || b.year - a.year
+    || b.month - a.month
+    || b.created_at.localeCompare(a.created_at)
+    || b.id.localeCompare(a.id));
 }
 
 /** Cor de cada núcleo de Gestão na linha do tempo. Núcleo não tem
@@ -164,89 +170,81 @@ export function trajectoryContextLabel(
   return 'Equipe inteira';
 }
 
-export interface TrajectorySuggestion extends TrajectoryInput {
-  /** Frase da sugestão, para a pessoa conferir antes de confirmar. */
-  summary: string;
+/** Cargos e funções selecionáveis no marco, na ordem da
+ *  hierarquia, com Piloto como função. Marco antigo gravado em
+ *  texto livre fora desta lista continua válido: o formulário
+ *  o oferece como opção preservada ao editar. */
+export const TRAJECTORY_ROLE_OPTIONS = [
+  'Capitania', 'Vice-capitania', 'Gerente', 'Líder', 'Membro',
+  'Trainee', 'Orientador', 'Piloto',
+] as const;
+
+/** Área do formulário: '' é equipe inteira, 'gestao' é Gestão
+ *  (com núcleo, salvo Gerente) e qualquer outro valor é o id
+ *  de um subsistema técnico. */
+export type TrajectoryArea = string;
+
+export function isGestaoSubsystem(
+  subsystem: Pick<Subsystem, 'slug' | 'name'> | null | undefined,
+): boolean {
+  return subsystem?.slug === 'gestao' || subsystem?.name === 'Gestão';
 }
 
-/**
- * Sugestão de marco a partir do cargo e do vínculo atuais, sem
- * gravar nada: a pessoa confirma no formulário. Núcleo liderado
- * ou principal vence o subsistema quando a pessoa é de Gestão,
- * porque é ali que o cargo dela se exerce. Sem cargo, sem
- * sugestão. Marco igual já cadastrado também não sugere de novo.
- */
-export function suggestTrajectoryEntry(input: {
-  member: MemberLike & {
-    id: string;
-    primary_subsystem_id?: string | null;
-    subsystem_ids?: readonly string[] | null;
-    primary_nucleo_id?: string | null;
-  };
-  subsystems: readonly Subsystem[];
-  nucleos: readonly GestaoNucleo[];
-  nucleoMembers: readonly NucleoMember[];
-  existing: readonly MemberTrajectoryEntry[];
-  now?: Date;
-}): TrajectorySuggestion | null {
-  const role = singleRoleOf(input.member);
-  if (!role) return null;
-  const [year, month] = civilToday(input.now).split('-').map(Number);
+/** Área de um marco já gravado, para abrir a edição no recorte
+ *  certo: núcleo ou subsistema Gestão abrem em Gestão. */
+export function trajectoryAreaOf(
+  entry: Pick<MemberTrajectoryEntry, 'subsystem_id' | 'nucleo_id'>,
+  subsystems: readonly Subsystem[],
+): TrajectoryArea {
+  if (entry.nucleo_id) return 'gestao';
+  if (!entry.subsystem_id) return '';
+  const subsystem = subsystems.find((s) => s.id === entry.subsystem_id);
+  return isGestaoSubsystem(subsystem) ? 'gestao' : entry.subsystem_id;
+}
 
-  const links = input.nucleoMembers.filter(
-    (link) => link.user_id === input.member.id);
-  const ledLink = links.find((link) => link.is_leader);
-  const primaryLink = links.find((link) => link.is_primary)
-    ?? (input.member.primary_nucleo_id
-      ? { nucleo_id: input.member.primary_nucleo_id, is_leader: false }
-      : undefined);
-  const nucleoLink = ledLink ?? primaryLink;
-  const nucleo = nucleoLink
-    ? input.nucleos.find((n) => n.id === nucleoLink.nucleo_id)
-    : undefined;
+/** Gestão pede núcleo, exceto para Gerente, que comanda todos
+ *  os núcleos e não pertence a um só. */
+export function trajectoryNeedsNucleo(
+  area: TrajectoryArea,
+  roleLabel: string,
+): boolean {
+  return area === 'gestao' && roleLabel.trim() !== 'Gerente';
+}
 
-  const primarySubsystemId = input.member.primary_subsystem_id
-    ?? input.member.subsystem_ids?.[0] ?? null;
-  const subsystem = primarySubsystemId
-    ? input.subsystems.find((s) => s.id === primarySubsystemId)
-    : undefined;
-  const inGestao = subsystem?.slug === 'gestao'
-    || subsystem?.name === 'Gestão';
-
-  let roleLabel: string = ROLE_LABELS[role];
-  let subsystemId: string | null = null;
-  let nucleoId: string | null = null;
-  if (nucleo && (inGestao || ledLink)) {
-    nucleoId = nucleo.id;
-    if (ledLink && role === 'lider_subsistema') {
-      roleLabel = 'Líder do núcleo de Gestão';
-    }
-  } else if (subsystem) {
-    subsystemId = subsystem.id;
+/** Vínculo gravado a partir da área e do cargo escolhidos:
+ *  Gestão sem Gerente guarda o núcleo, Gerente de Gestão
+ *  guarda o subsistema Gestão sem núcleo, subsistema técnico
+ *  guarda ele mesmo e equipe inteira não guarda vínculo. */
+export function applyTrajectoryArea(
+  input: Pick<TrajectoryInput, 'nucleo_id'>,
+  area: TrajectoryArea,
+  roleLabel: string,
+  gestaoSubsystemId: string | null,
+): Pick<TrajectoryInput, 'subsystem_id' | 'nucleo_id'> {
+  if (area === 'gestao') {
+    return trajectoryNeedsNucleo(area, roleLabel)
+      ? { subsystem_id: null, nucleo_id: input.nucleo_id ?? null }
+      : { subsystem_id: gestaoSubsystemId, nucleo_id: null };
   }
+  if (area) return { subsystem_id: area, nucleo_id: null };
+  return { subsystem_id: null, nucleo_id: null };
+}
 
-  const suggestion: TrajectoryInput = {
-    month,
-    year,
-    role_label: roleLabel,
-    subsystem_id: subsystemId,
-    nucleo_id: nucleoId,
-    description: null,
-    is_current: true,
-  };
-  const duplicate = input.existing.some((entry) => entry.month === month
-    && entry.year === year
-    && entry.role_label.trim().toLowerCase()
-      === roleLabel.trim().toLowerCase()
-    && (entry.subsystem_id ?? null) === subsystemId
-    && (entry.nucleo_id ?? null) === nucleoId);
-  if (duplicate) return null;
-
-  const context = trajectoryContextLabel(
-    suggestion, input.subsystems, input.nucleos);
-  return {
-    ...suggestion,
-    summary: `${trajectoryDateLabel(month, year)}: ${roleLabel}`
-      + (context === 'Equipe inteira' ? '' : `, ${context}`),
-  };
+/** Validação do formulário: a do banco mais a regra da Gestão,
+ *  núcleo obrigatório para quem não é Gerente. */
+export function validateTrajectoryForm(
+  input: TrajectoryInput,
+  area: TrajectoryArea,
+  now: Date = new Date(),
+): string | null {
+  if (!input.role_label.trim()) {
+    return 'Escolha o cargo ou função do marco.';
+  }
+  const base = validateTrajectoryInput(input, now);
+  if (base) return base;
+  if (trajectoryNeedsNucleo(area, input.role_label)
+    && !input.nucleo_id) {
+    return 'Escolha o núcleo de Gestão deste marco.';
+  }
+  return null;
 }

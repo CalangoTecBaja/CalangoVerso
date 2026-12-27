@@ -138,7 +138,7 @@ check('código morto comprovado removido', () => {
 });
 
 check('documentação no estado real: esquema 0054, 63 permissões, 14 hubs', () => {
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0056'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0057'/);
   for (const rel of ['README.md', 'docs/README.md', 'docs/arquitetura.md']) {
     assert.ok(!texto(rel).includes('0001–0047'),
       `${rel} ainda declara migrations até 0047`);

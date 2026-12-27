@@ -5,23 +5,26 @@
 // atribuído e removido a cada troca). O histórico do site segue
 // gravado para auditoria, só não aparece aqui.
 //
-// Visual: trilho vertical com gradiente na identidade da equipe,
-// nó e faixa lateral na cor do subsistema ou do núcleo de cada
-// marco, data em selo, marco atual com anel amarelo e selo Atual.
-// Cadastro pela própria pessoa; Capitania e Vice corrigem, com
-// auditoria no servidor. Sugestão a partir do cargo e do vínculo
-// atuais só preenche o formulário: nada grava sem confirmar.
+// Visual enxuto: marco atual no topo e o primeiro embaixo, uma
+// linha por marco com data, cargo e contexto na cor do
+// subsistema ou do núcleo. Cadastro pela própria pessoa;
+// Capitania e Vice corrigem, com auditoria no servidor. Cargo
+// ou função é selecionável da hierarquia e das funções da
+// equipe; marco antigo em texto livre continua editável. Em
+// Gestão, quem não é Gerente escolhe um dos núcleos; Gerente
+// de Gestão não tem núcleo.
 
-import { Flag, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { civilToday } from '@/lib/format';
 import { readableTextOn } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import {
-  TRAJECTORY_MONTHS, canEditTrajectory, sortTrajectory,
-  suggestTrajectoryEntry, trajectoryContextLabel,
-  trajectoryDateLabel, trajectoryEntryColor,
-  validateTrajectoryInput, type TrajectoryInput,
+  TRAJECTORY_MONTHS, TRAJECTORY_ROLE_OPTIONS, applyTrajectoryArea,
+  canEditTrajectory, isGestaoSubsystem, sortTrajectory,
+  trajectoryAreaOf, trajectoryContextLabel, trajectoryDateLabel,
+  trajectoryEntryColor, trajectoryNeedsNucleo,
+  validateTrajectoryForm, type TrajectoryArea, type TrajectoryInput,
 } from '@/lib/trajetoria';
 import type { Member, MemberTrajectoryEntry } from '@/lib/types';
 import {
@@ -44,11 +47,12 @@ function emptyDraft(): Draft {
 
 export function MemberTrajectory({ member }: { member: Member }) {
   const {
-    data, currentUser, gestaoNucleos, nucleoMembers,
+    data, currentUser, gestaoNucleos,
     saveTrajectoryEntry, deleteTrajectoryEntry, toast,
     loadedCollections, collectionLoadState, ensureCollections,
   } = useHub();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [area, setArea] = useState<TrajectoryArea>('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [toRemove, setToRemove] = useState<MemberTrajectoryEntry | null>(null);
@@ -66,26 +70,29 @@ export function MemberTrajectory({ member }: { member: Member }) {
   const loaded = loadedCollections.includes('member_trajectory');
   const loadFailed = collectionLoadState.member_trajectory === 'erro';
 
-  const suggestion = useMemo(() => (canEdit && isSelf
-    ? suggestTrajectoryEntry({
-      member,
-      subsystems: data.subsystems,
-      nucleos: gestaoNucleos,
-      nucleoMembers,
-      existing: entries,
-    })
-    : null),
-  [canEdit, isSelf, member, data.subsystems, gestaoNucleos,
-    nucleoMembers, entries]);
+  const gestaoSubsystem = data.subsystems.find(isGestaoSubsystem);
+  const technicalSubsystems = data.subsystems.filter(
+    (subsystem) => subsystem.is_active !== false
+      && !isGestaoSubsystem(subsystem));
+  const activeNucleos = gestaoNucleos.filter(
+    (nucleo) => nucleo.is_active !== false);
+  const needsNucleo = draft
+    ? trajectoryNeedsNucleo(area, draft.role_label) : false;
+  // Marco antigo em texto livre fora da lista continua editável:
+  // o rótulo gravado entra como opção preservada.
+  const legacyRole = draft?.role_label
+    && !(TRAJECTORY_ROLE_OPTIONS as readonly string[])
+      .includes(draft.role_label)
+    ? draft.role_label : null;
 
-  const openNew = (prefill?: TrajectoryInput) => {
+  const openNew = () => {
     setError('');
-    setDraft(prefill
-      ? { ...prefill }
-      : { ...emptyDraft(), is_current: entries.length === 0 });
+    setArea('');
+    setDraft({ ...emptyDraft(), is_current: entries.length === 0 });
   };
   const openEdit = (entry: MemberTrajectoryEntry) => {
     setError('');
+    setArea(trajectoryAreaOf(entry, data.subsystems));
     setDraft({
       id: entry.id,
       month: entry.month,
@@ -97,10 +104,30 @@ export function MemberTrajectory({ member }: { member: Member }) {
       is_current: entry.is_current,
     });
   };
+  const close = () => { setDraft(null); setArea(''); setError(''); };
+
+  const setRole = (roleLabel: string) => {
+    if (!draft) return;
+    setDraft({
+      ...draft, role_label: roleLabel,
+      ...applyTrajectoryArea(
+        draft, area, roleLabel, gestaoSubsystem?.id ?? null),
+    });
+  };
+  const setAreaAndLink = (nextArea: TrajectoryArea) => {
+    if (!draft) return;
+    setArea(nextArea);
+    setDraft({
+      ...draft,
+      ...applyTrajectoryArea(
+        draft, nextArea, draft.role_label,
+        gestaoSubsystem?.id ?? null),
+    });
+  };
 
   const save = async () => {
     if (!draft || saving) return;
-    const check = validateTrajectoryInput(draft);
+    const check = validateTrajectoryForm(draft, area);
     if (check) { setError(check); return; }
     setSaving(true);
     try {
@@ -109,34 +136,10 @@ export function MemberTrajectory({ member }: { member: Member }) {
       });
       if (saved) {
         toast(draft.id ? 'Marco atualizado.' : 'Marco cadastrado na trajetória.');
-        setDraft(null);
+        close();
       }
     } finally {
       setSaving(false);
-    }
-  };
-
-  const contextValue = draft
-    ? draft.nucleo_id
-      ? `nucleo:${draft.nucleo_id}`
-      : draft.subsystem_id
-        ? `sub:${draft.subsystem_id}`
-        : ''
-    : '';
-  const setContext = (value: string) => {
-    if (!draft) return;
-    if (value.startsWith('nucleo:')) {
-      setDraft({
-        ...draft, nucleo_id: value.slice('nucleo:'.length),
-        subsystem_id: null,
-      });
-    } else if (value.startsWith('sub:')) {
-      setDraft({
-        ...draft, subsystem_id: value.slice('sub:'.length),
-        nucleo_id: null,
-      });
-    } else {
-      setDraft({ ...draft, subsystem_id: null, nucleo_id: null });
     }
   };
 
@@ -147,163 +150,115 @@ export function MemberTrajectory({ member }: { member: Member }) {
   }, []);
 
   return (
-    <section className={`${cardCls} max-w-3xl overflow-hidden`}
+    <section className={`${cardCls} max-w-3xl p-4`}
       aria-label="Trajetória na equipe">
-      <div className="hazard-stripe h-2" aria-hidden />
-      <div className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="font-title text-xl leading-tight">
-              Trajetória na equipe
-            </h2>
-            <p className="mt-1 max-w-xl text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              {isSelf
-                ? 'Sua história na CalangoTec, marco a marco: quando entrou, por onde passou e onde está agora.'
-                : 'História desta pessoa na CalangoTec, marco a marco, cadastrada por ela.'}
-            </p>
-          </div>
-          {canEdit && (
-            <button type="button" className={`${btnPrimary} min-h-11`}
-              onClick={() => openNew()}>
-              <Plus size={15} /> Adicionar marco
-            </button>
-          )}
-        </div>
-
-        {suggestion && (
-          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-calango/50 bg-calango/10 px-4 py-3">
-            <Sparkles size={18}
-              className="shrink-0 text-yellow-800 dark:text-calango" />
-            <p className="min-w-0 flex-1 text-sm">
-              <strong>Sugestão pelo cargo atual:</strong>{' '}
-              {suggestion.summary}. Nada é gravado sem você confirmar
-              e ajustar o mês em que começou.
-            </p>
-            <button type="button" className={`${btnGhost} min-h-11`}
-              onClick={() => openNew(suggestion)}>
-              Conferir e cadastrar
-            </button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-title text-lg leading-tight">
+          Trajetória na equipe
+        </h2>
+        {canEdit && (
+          <button type="button" className={`${btnPrimary} min-h-10`}
+            onClick={openNew}>
+            <Plus size={15} /> Adicionar marco
+          </button>
         )}
-
-        {!loaded && !loadFailed ? (
-          <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
-            Carregando a trajetória...
-          </p>
-        ) : loadFailed && entries.length === 0 ? (
-          <div className="mt-4">
-            <CompactEmpty
-              title="Trajetória indisponível neste ambiente"
-              hint="A leitura falhou ou a migration 0056 ainda não foi aplicada. Nada foi fingido: recarregue a página ou avise a Capitania." />
-          </div>
-        ) : entries.length === 0 ? (
-          <div className="mt-4">
-            <CompactEmpty
-              title={isSelf
-                ? 'Sua trajetória ainda está em branco'
-                : 'Nenhum marco cadastrado ainda'}
-              hint={isSelf
-                ? 'Comece pelo ingresso: mês, ano, cargo e subsistema. Ex.: Abril 2025, Trainee de Freios.'
-                : 'A pessoa ainda não cadastrou os marcos dela na equipe.'}
-              action={canEdit ? (
-                <button type="button" className={`${btnPrimary} min-h-11`}
-                  onClick={() => openNew()}>
-                  <Plus size={15} /> Cadastrar primeiro marco
-                </button>
-              ) : undefined} />
-          </div>
-        ) : (
-          <ol className="relative mt-6 space-y-4">
-            <span aria-hidden
-              className="absolute bottom-3 left-[13px] top-3 w-1 rounded-full bg-gradient-to-b from-calango via-neutral-400/50 to-neutral-300 dark:via-carbon-600 dark:to-carbon-700 sm:left-[17px]" />
-            {entries.map((entry) => {
-              const color = trajectoryEntryColor(
-                entry, data.subsystems, gestaoNucleos);
-              const context = trajectoryContextLabel(
-                entry, data.subsystems, gestaoNucleos);
-              return (
-                <li key={entry.id} className="relative pl-10 sm:pl-14">
-                  <span aria-hidden
-                    className={`absolute left-1 top-4 grid h-6 w-6 place-items-center rounded-full border-4 border-white shadow dark:border-carbon-850 sm:left-2 sm:h-8 sm:w-8 ${
-                      entry.is_current
-                        ? 'ring-4 ring-calango/50' : ''}`}
-                    style={{ backgroundColor: color }}>
-                    {entry.is_current && (
-                      <Flag size={12}
-                        style={{ color: readableTextOn(color) }} />
-                    )}
-                  </span>
-                  <article
-                    className={`rounded-xl border bg-neutral-50 p-4 dark:bg-carbon-900 ${
-                      entry.is_current
-                        ? 'border-calango/70 shadow-[0_0_0_1px_rgba(255,204,0,0.35)]'
-                        : 'border-neutral-200 dark:border-carbon-700'}`}
-                    style={{ borderLeftWidth: 5, borderLeftColor: color }}>
-                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                      <div className="min-w-0">
-                        <p className="flex flex-wrap items-center gap-2">
-                          <span
-                            className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold"
-                            style={{
-                              backgroundColor: color,
-                              color: readableTextOn(color),
-                            }}>
-                            {trajectoryDateLabel(entry.month, entry.year)}
-                          </span>
-                          {entry.is_current && (
-                            <Pill tone="yellow">Marco atual</Pill>
-                          )}
-                        </p>
-                        <h3 className="mt-2 font-title text-lg leading-tight">
-                          {entry.role_label}
-                        </h3>
-                        <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-neutral-600 dark:text-neutral-300">
-                          <span aria-hidden
-                            className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: color }} />
-                          <span className="break-words">{context}</span>
-                        </p>
-                        {entry.description && (
-                          <p className="mt-2 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                            {entry.description}
-                          </p>
-                        )}
-                      </div>
-                      {canEdit && (
-                        <div className="flex shrink-0 gap-1">
-                          <button type="button"
-                            aria-label={`Editar marco ${entry.role_label}`}
-                            className="grid h-11 w-11 place-items-center rounded-lg text-yellow-800 hover:bg-calango/15 dark:text-calango"
-                            onClick={() => openEdit(entry)}>
-                            <Pencil size={16} />
-                          </button>
-                          <button type="button"
-                            aria-label={`Excluir marco ${entry.role_label}`}
-                            className="grid h-11 w-11 place-items-center rounded-lg text-red-600 hover:bg-red-500/10 dark:text-red-300"
-                            onClick={() => setToRemove(entry)}>
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </article>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-
-        <p className="mt-4 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          {canEdit && !isSelf
-            ? 'Correção da Capitania ou da Vice-capitania fica registrada em auditoria. '
-            : ''}
-          Os eventos do site continuam gravados para auditoria, fora
-          do perfil.
-        </p>
       </div>
 
+      {!loaded && !loadFailed ? (
+        <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+          Carregando a trajetória...
+        </p>
+      ) : loadFailed && entries.length === 0 ? (
+        <div className="mt-3">
+          <CompactEmpty
+            title="Trajetória indisponível neste ambiente"
+            hint="A leitura falhou ou a migration 0056 ainda não foi aplicada. Nada foi fingido: recarregue a página ou avise a Capitania." />
+        </div>
+      ) : entries.length === 0 ? (
+        <div className="mt-3">
+          <CompactEmpty
+            title={isSelf
+              ? 'Sua trajetória ainda está em branco'
+              : 'Nenhum marco cadastrado ainda'}
+            hint={isSelf
+              ? 'Comece pelo ingresso: mês, ano, cargo e área. Ex.: Abril 2025, Trainee de Freios.'
+              : 'A pessoa ainda não cadastrou os marcos dela na equipe.'}
+            action={canEdit ? (
+              <button type="button" className={`${btnPrimary} min-h-10`}
+                onClick={openNew}>
+                <Plus size={15} /> Cadastrar primeiro marco
+              </button>
+            ) : undefined} />
+        </div>
+      ) : (
+        <ol className="relative mt-2">
+          <span aria-hidden
+            className="absolute bottom-4 left-[5px] top-4 w-px bg-neutral-300 dark:bg-carbon-700" />
+          {entries.map((entry) => {
+            const color = trajectoryEntryColor(
+              entry, data.subsystems, gestaoNucleos);
+            const context = trajectoryContextLabel(
+              entry, data.subsystems, gestaoNucleos);
+            return (
+              <li key={entry.id}
+                className="relative flex items-start gap-3 py-2.5 pl-6">
+                <span aria-hidden
+                  className={`absolute left-0 top-4 h-[11px] w-[11px] rounded-full ${
+                    entry.is_current ? 'ring-4 ring-calango/40' : ''}`}
+                  style={{ backgroundColor: color }} />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span
+                      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold"
+                      style={{
+                        backgroundColor: color,
+                        color: readableTextOn(color),
+                      }}>
+                      {trajectoryDateLabel(entry.month, entry.year)}
+                    </span>
+                    <span className="font-semibold">
+                      {entry.role_label}
+                    </span>
+                    {entry.is_current && (
+                      <Pill tone="yellow">Marco atual</Pill>
+                    )}
+                  </p>
+                  <p className="mt-0.5 break-words text-sm text-neutral-600 dark:text-neutral-400">
+                    {context}
+                    {entry.description ? ` · ${entry.description}` : ''}
+                  </p>
+                </div>
+                {canEdit && (
+                  <div className="flex shrink-0">
+                    <button type="button"
+                      aria-label={`Editar marco ${entry.role_label}`}
+                      className="grid h-10 w-10 place-items-center rounded-lg text-yellow-800 hover:bg-calango/15 dark:text-calango"
+                      onClick={() => openEdit(entry)}>
+                      <Pencil size={15} />
+                    </button>
+                    <button type="button"
+                      aria-label={`Excluir marco ${entry.role_label}`}
+                      className="grid h-10 w-10 place-items-center rounded-lg text-red-600 hover:bg-red-500/10 dark:text-red-300"
+                      onClick={() => setToRemove(entry)}>
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {canEdit && !isSelf && entries.length > 0 && (
+        <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+          Correção da Capitania ou da Vice-capitania fica registrada
+          em auditoria.
+        </p>
+      )}
+
       {draft && (
-        <Modal open onClose={() => setDraft(null)}
+        <Modal open onClose={close}
           title={draft.id ? 'Editar marco da trajetória' : 'Adicionar marco da trajetória'}>
           <div className="space-y-3 text-sm">
             <div className="grid grid-cols-2 gap-3">
@@ -331,43 +286,60 @@ export function MemberTrajectory({ member }: { member: Member }) {
               </Field>
             </div>
             <Field label="Cargo ou função *">
-              <input className={`${inputCls} min-h-11`}
-                value={draft.role_label} maxLength={80}
-                placeholder="Ex.: Trainee, Membro, Líder do núcleo de Gestão"
-                autoComplete="off"
-                onChange={(e) => setDraft({
-                  ...draft, role_label: e.target.value,
-                })} />
-            </Field>
-            <Field label="Subsistema ou núcleo">
               <select className={`${inputCls} min-h-11`}
-                value={contextValue}
-                onChange={(e) => setContext(e.target.value)}>
-                <option value="">Equipe inteira, sem subsistema</option>
+                value={draft.role_label}
+                onChange={(e) => setRole(e.target.value)}>
+                <option value="">Escolha o cargo ou função</option>
+                {TRAJECTORY_ROLE_OPTIONS.map((role) => (
+                  <option key={role} value={role}>{role}</option>
+                ))}
+                {legacyRole && (
+                  <option value={legacyRole}>
+                    {legacyRole} (já cadastrado)
+                  </option>
+                )}
+              </select>
+            </Field>
+            <Field label="Área">
+              <select className={`${inputCls} min-h-11`}
+                value={area}
+                onChange={(e) => setAreaAndLink(e.target.value)}>
+                <option value="">Equipe inteira</option>
                 <optgroup label="Subsistemas">
-                  {data.subsystems
-                    .filter((subsystem) => subsystem.is_active !== false)
-                    .map((subsystem) => (
-                      <option key={subsystem.id}
-                        value={`sub:${subsystem.id}`}>
-                        {subsystem.name}
-                      </option>
-                    ))}
-                </optgroup>
-                <optgroup label="Núcleos de Gestão">
-                  {gestaoNucleos
-                    .filter((nucleo) => nucleo.is_active !== false)
-                    .map((nucleo) => (
-                      <option key={nucleo.id}
-                        value={`nucleo:${nucleo.id}`}>
-                        {nucleo.name}
-                      </option>
-                    ))}
+                  {technicalSubsystems.map((subsystem) => (
+                    <option key={subsystem.id} value={subsystem.id}>
+                      {subsystem.name}
+                    </option>
+                  ))}
+                  <option value="gestao">Gestão</option>
                 </optgroup>
               </select>
             </Field>
+            {needsNucleo && (
+              <Field label="Núcleo de Gestão *">
+                <select className={`${inputCls} min-h-11`}
+                  value={draft.nucleo_id ?? ''}
+                  onChange={(e) => setDraft({
+                    ...draft, nucleo_id: e.target.value || null,
+                    subsystem_id: null,
+                  })}>
+                  <option value="">Escolha o núcleo</option>
+                  {activeNucleos.map((nucleo) => (
+                    <option key={nucleo.id} value={nucleo.id}>
+                      {nucleo.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {area === 'gestao' && !needsNucleo && (
+              <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Gerente de Gestão comanda todos os núcleos: este
+                marco fica sem núcleo.
+              </p>
+            )}
             <Field label="Descrição curta (opcional)">
-              <textarea className={`${inputCls} min-h-20`}
+              <textarea className={`${inputCls} min-h-16`}
                 value={draft.description ?? ''} maxLength={280}
                 placeholder="O que marcou essa fase, em uma ou duas frases."
                 onChange={(e) => setDraft({
@@ -393,7 +365,7 @@ export function MemberTrajectory({ member }: { member: Member }) {
             )}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className={`${btnGhost} min-h-11`}
-                onClick={() => setDraft(null)}>Cancelar</button>
+                onClick={close}>Cancelar</button>
               <button type="button" className={`${btnPrimary} min-h-11`}
                 disabled={saving}
                 onClick={() => void save()}>
