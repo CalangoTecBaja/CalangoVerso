@@ -268,7 +268,7 @@ export function resolveContextRefs(
           ? data.seasons.find((x) => x.id === ref.id) : undefined;
         if (season) out.push({
           kind: 'temporada', id: season.id,
-          label: `Temporada: ${seasonLabel(season)}`,
+          label: seasonLabel(season),
         });
         break;
       }

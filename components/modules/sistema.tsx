@@ -705,9 +705,7 @@ export function AdministracaoModule() {
           ...((isCommandUser || isSeloUser) ? [{
             label: 'Temporadas', value: data.seasons.length,
             hint: currentSeason
-              ? seasonResolution.source === 'legado'
-                ? `Atual legada, período pendente: ${seasonLabel(currentSeason)}`
-                : `Atual pelo período: ${seasonLabel(currentSeason)}`
+              ? `Atual: ${seasonLabel(currentSeason)}`
               : 'Sem temporada atual hoje',
             onClick: () => scrollToBlock('temporadas'),
           }] : []),

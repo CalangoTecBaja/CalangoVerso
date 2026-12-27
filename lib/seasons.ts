@@ -4,8 +4,8 @@ import type { Prototype, Season } from './types';
 // Temporadas (T1 a T3, 2026-12-26): entidade oficial com período
 // civil, status derivado e atual derivada do período em
 // America/Bahia. A flag is_current virou legado: ela só segura a
-// leitura enquanto a temporada marcada ainda não tem período
-// preenchido, declarada como atual legada. Com período preenchido,
+// leitura enquanto a temporada marcada ainda não tem as datas
+// preenchidas. Com as datas preenchidas,
 // quem manda é o calendário cadastrado, sem troca manual.
 //
 // Criação e edição passam pela mesma validação aqui e pela RPC
@@ -22,7 +22,7 @@ export const SEASON_STATUS_LABELS: Record<SeasonStatus, string> = {
   atual: 'atual',
   encerrada: 'encerrada',
   arquivada: 'arquivada',
-  sem_periodo: 'sem período',
+  sem_periodo: 'datas a preencher',
 };
 
 /** Nome comparável: espaços colapsados e caixa baixa, igual ao banco. */
@@ -62,8 +62,8 @@ export function seasonStatus(
 export interface CurrentSeasonResolution {
   /** Temporada atual resolvida, ou null declarada. */
   season: Season | null;
-  /** periodo: derivada do calendário. legado: flag antiga segurando
-   *  temporada ainda sem período. nenhuma: sem atual hoje. */
+  /** periodo: derivada das datas. legado: marcação antiga segurando
+   *  temporada ainda sem datas. nenhuma: sem atual hoje. */
   source: 'periodo' | 'legado' | 'nenhuma';
   /** Mais de um período cobre hoje (dado antigo sobreposto): a
    *  escolhida é a de início mais recente e a ambiguidade é
@@ -75,7 +75,7 @@ export interface CurrentSeasonResolution {
   lastEnded: Season | null;
   /** Atual existe e nenhuma sucessora começa depois dela. */
   successorMissing: boolean;
-  /** Temporadas não arquivadas ainda sem período preenchido. */
+  /** Temporadas não arquivadas ainda sem datas preenchidas. */
   pendingPeriod: Season[];
 }
 
@@ -122,8 +122,8 @@ export function currentSeasonResolution(
     };
   }
 
-  // Legado declarado: a flag antiga só segura temporada que ainda
-  // não tem período. Temporada marcada com período que não cobre
+  // Marcação antiga: ela só segura temporada que ainda não tem
+  // datas. Temporada marcada com datas que não cobrem
   // hoje não volta a ser atual pela flag: a virada já aconteceu.
   const legacy = active.find((s) => s.is_current && !seasonPeriod(s)) ?? null;
   return {
@@ -137,7 +137,7 @@ export function currentSeasonResolution(
   };
 }
 
-/** Temporada atual derivada (com legado declarado na resolução). */
+/** Temporada atual resolvida pelas regras acima. */
 export function derivedCurrentSeason(
   seasons: Season[], today: string = civilToday(),
 ): Season | null {
@@ -152,22 +152,13 @@ export function sortSeasons(seasons: Season[]): Season[] {
     || a.name.localeCompare(b.name, 'pt-BR'));
 }
 
-/** Rótulo único de temporada: nome sem ano duplicado, com o status
- *  derivado. Atual legada sem período é nomeada como legada, nunca
- *  como atual do calendário. */
-export function seasonLabel(
-  season: Season, today: string = civilToday(),
-): string {
-  const base = season.name.includes(String(season.year))
+/** Rótulo único de temporada: só nome sem ano duplicado. Status e
+ *  pendência de datas não entram no rótulo: aparecem uma vez, em
+ *  linguagem simples, na Administração de temporadas. */
+export function seasonLabel(season: Season): string {
+  return season.name.includes(String(season.year))
     ? season.name
     : `${season.name} (${season.year})`;
-  const status = seasonStatus(season, today);
-  if (status === 'sem_periodo') {
-    return season.is_current
-      ? `${base} · atual legada, período pendente`
-      : `${base} · sem período`;
-  }
-  return `${base} · ${SEASON_STATUS_LABELS[status]}`;
 }
 
 /** Rótulo único de protótipo em seletor: nome e ano, para carro
@@ -185,7 +176,7 @@ export function prototypeSeasonLabel(
 
 // Seletor de ano (2026-12-27, pedido do Marcelo): em campo de
 // formulário e filtro, temporada se escolhe pelo ano, um item por
-// ano, sem repetir nome, "sem período" nem "atual legada". O banco
+// ano, sem repetir nome nem jargão de cadastro. O banco
 // continua guardando temporadas e vínculos como estão: escolher um
 // ano resolve para o registro canônico daquele ano, escolhido aqui
 // de forma declarada. Duplicata real (ex.: "2024" e "Temporada
@@ -194,7 +185,7 @@ export function prototypeSeasonLabel(
 
 /** Registro canônico de um ano, nesta ordem: não arquivada antes de
  *  arquivada; a atual derivada antes das outras; com período antes
- *  de sem período; nome padrão "Temporada AAAA" antes de nome
+ *  sem datas; nome padrão "Temporada AAAA" antes de nome
  *  livre; por fim a ordenação estável de sortSeasons. */
 export function canonicalSeasonForYear(
   seasons: Season[], year: number, today: string = civilToday(),

@@ -822,7 +822,7 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
             {yearListed
               ? `O ano ${typedYear} já está na lista: selecione ele acima.`
-              : 'O período da temporada se ajusta depois, na Administração.'}
+              : 'As datas se ajustam depois, na Administração.'}
           </p>
         </div>
       )}

@@ -111,17 +111,15 @@ check('status derivado de cada estado', () => {
   assert.equal(seasons.seasonStatus(archived, TODAY), 'arquivada');
 });
 
-check('rótulo único sem ano duplicado e com estado', () => {
-  assert.equal(
-    seasons.seasonLabel(current, TODAY), 'Temporada 2026 · atual');
+check('rótulo único só com nome e ano, sem jargão', () => {
+  assert.equal(seasons.seasonLabel(current), 'Temporada 2026');
   assert.equal(
     seasons.seasonLabel(
-      { id: 'x', name: 'Estreia 4x4', year: 2027, is_current: false },
-      TODAY),
-    'Estreia 4x4 (2027) · sem período');
+      { id: 'x', name: 'Estreia 4x4', year: 2027, is_current: false }),
+    'Estreia 4x4 (2027)');
   assert.equal(
-    seasons.seasonLabel({ ...pending, is_current: true }, TODAY),
-    'Temporada 2024 · atual legada, período pendente');
+    seasons.seasonLabel({ ...pending, is_current: true }),
+    'Temporada 2024');
   assert.equal(
     seasons.prototypeSeasonLabel(
       { name: 'Calango 4x4', season_id: 'atual' }, list, TODAY),
@@ -409,6 +407,38 @@ check('migration 0052 aditiva e schema declarado 0052', () => {
   assert.ok(store.includes("rpc('save_season'"));
   assert.ok(store.includes("rpc('merge_seasons'"));
   assert.ok(!store.includes('setCurrentSeason'));
+});
+
+check('nenhuma superfície mostra jargão de temporada', () => {
+  const jargon = /legada|período pendente|sem período|atual pelo período|derivada do período|pendente de preenchimento/i;
+  for (const rel of [
+    'lib/seasons.ts',
+    'lib/cali-base.ts',
+    'lib/cali-escrita.ts',
+    'components/modules/inicio-dashboard.tsx',
+    'components/modules/engenharia.tsx',
+    'components/modules/sistema.tsx',
+    'components/modules/temporadas-admin.tsx',
+    'components/modules/colaboracao.tsx',
+    'components/modules/historia.tsx',
+    'components/modules/membros-exportacao.tsx',
+    'components/modules/participacoes-editores.tsx',
+    'components/modules/shared.tsx',
+  ]) {
+    const source = read(rel);
+    // Comentário interno não é superfície; string exibida é.
+    const visible = source.split('\n')
+      .filter((line) => !line.trim().startsWith('//')
+        && !line.trim().startsWith('*'))
+      .join('\n');
+    assert.ok(!jargon.test(visible), rel);
+  }
+  // Pendência de datas: uma vez, acionável, só na Administração.
+  const admin = read('components/modules/temporadas-admin.tsx');
+  assert.equal(admin.split('Falta preencher as datas de').length - 1, 1);
+  assert.ok(admin.includes('Use Editar na lista abaixo'));
+  const inicio = read('components/modules/inicio-dashboard.tsx');
+  assert.ok(inicio.includes('String(greeting.season.year)'));
 });
 
 console.log(`test:temporadas ok (${checks} verificações)`);

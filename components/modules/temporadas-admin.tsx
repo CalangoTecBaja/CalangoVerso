@@ -92,9 +92,8 @@ function SeasonForm({
         </Field>
       </div>
       <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-        O período pode cruzar o ano. Sem período, a temporada nasce
-        declarada como pendente de preenchimento e não vira atual pelo
-        calendário. A atual é derivada do período em America/Bahia.
+        As datas podem cruzar o ano. Sem início e fim, a temporada
+        fica na lista de datas a preencher acima.
       </p>
       <div className="flex flex-wrap justify-end gap-2">
         <button
@@ -180,14 +179,8 @@ export function TemporadasAdminPanel() {
       <div className="space-y-2 text-sm leading-relaxed">
         {resolution.season ? (
           <p>
-            <strong>
-              {resolution.source === 'legado'
-                ? 'Atual legada, período pendente: '
-                : 'Atual pelo período: '}
-            </strong>
-            {seasonLabel(resolution.season)}
-            {resolution.source === 'legado'
-              && ' Preencha o período para a virada passar a ser pelo calendário.'}
+            <strong>Temporada atual: </strong>
+            {seasonLabel(resolution.season)}.
           </p>
         ) : (
           <p>
@@ -201,9 +194,9 @@ export function TemporadasAdminPanel() {
         )}
         {resolution.successorMissing && resolution.season && (
           <p className="font-semibold text-yellow-800 dark:text-calango">
-            Aviso de sucessora ausente: nenhuma temporada começa depois
-            de {seasonLabel(resolution.season)}. Cadastre a próxima antes
-            da virada.
+            Nenhuma temporada começa depois de{' '}
+            {seasonLabel(resolution.season)}. Cadastre a próxima antes
+            do fim desta.
           </p>
         )}
         {resolution.ambiguous.length > 1 && (
@@ -215,10 +208,10 @@ export function TemporadasAdminPanel() {
         )}
         {resolution.pendingPeriod.length > 0 && (
           <p className="text-neutral-600 dark:text-neutral-400">
-            Sem período preenchido:{' '}
-            {resolution.pendingPeriod.map((s) => s.name).join(', ')}.
-            Edite cada uma e confira a sugestão do ano civil antes de
-            salvar.
+            Falta preencher as datas de:{' '}
+            {resolution.pendingPeriod.map((s) => seasonLabel(s)).join(', ')}.
+            Use Editar na lista abaixo para informar início e fim de
+            cada uma.
           </p>
         )}
         {duplicates.length > 0 && (
@@ -285,14 +278,16 @@ export function TemporadasAdminPanel() {
                   <span className="min-w-0 break-words font-medium leading-snug">
                     {seasonLabel(season)}
                   </span>
-                  <Pill tone={status === 'atual' ? 'green' : 'neutral'}>
-                    {SEASON_STATUS_LABELS[status]}
-                  </Pill>
+                  {status !== 'sem_periodo' && (
+                    <Pill tone={status === 'atual' ? 'green' : 'neutral'}>
+                      {SEASON_STATUS_LABELS[status]}
+                    </Pill>
+                  )}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                   {period
-                    ? `Período: ${fmtDate(period.startsAt)} a ${fmtDate(period.endsAt)}. `
-                    : 'Período pendente de preenchimento. '}
+                    ? `${fmtDate(period.startsAt)} a ${fmtDate(period.endsAt)}. `
+                    : ''}
                   {counts.prototypes} protótipo(s), {counts.members}{' '}
                   ingresso(s) vinculados.
                 </p>

@@ -1510,7 +1510,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       return null;
     }
     if (collection === 'seasons') {
-      toast('Temporada se cria e edita pelo caminho oficial, com validação de nome e período.', 'erro');
+      toast('Temporada se cria e edita pelo caminho oficial, com validação de nome e datas.', 'erro');
       return null;
     }
     if (collection === 'member_trajectory') {
@@ -1701,7 +1701,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const updateRecord = useCallback<HubContextValue['updateRecord']>(async (collection, id, patch) => {
     if (collection === 'seasons') {
-      toast('Temporada se edita pelo caminho oficial, com validação de nome e período.', 'erro');
+      toast('Temporada se edita pelo caminho oficial, com validação de nome e datas.', 'erro');
       return false;
     }
     if (collection === 'member_trajectory') {

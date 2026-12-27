@@ -20,7 +20,7 @@ import {
 import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { sortPrototypes } from '@/lib/prototypes';
-import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
+import { currentSeasonResolution } from '@/lib/seasons';
 import { SeasonYearSelect } from '../season-year-select';
 import { filterPrototypes } from '@/lib/historia';
 import { PROTOTYPE_PHOTO_BUCKET } from '@/lib/cover-photo';
@@ -162,7 +162,7 @@ export function PrototiposModule() {
               label: 'Temporadas com carro',
               value: new Set(data.prototypes.map((proto) => proto.season_id).filter(Boolean)).size,
               hint: currentSeason
-                ? `${seasonResolution.source === 'legado' ? 'atual legada, período pendente' : 'atual pelo período'}: ${seasonLabel(currentSeason)}${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
+                ? `${currentSeason.year}${currentCar ? ` · ${currentCar.name}` : ' · sem carro ligado'}`
                 : 'sem temporada atual hoje',
             },
           ]}

@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Temporada sem jargão na tela)
+
+- Nenhuma superfície de uso mostra "legada", "período pendente",
+  "sem período" ou "atual pelo período". O rótulo de temporada
+  virou só nome e ano; Início mostra o ano e o protótipo atual com
+  status, Protótipos mostra ano e carro, RIC e carteirinha mostram
+  só a temporada ou o ano.
+- A pendência de preencher as datas continua existindo uma vez, em
+  linguagem simples e acionável, só na Administração de
+  temporadas: "Falta preencher as datas de: ..." com o caminho de
+  Editar na lista. CalangoGPT também responde sem o jargão.
+- Regra de derivação da temporada atual e dados intactos: limpeza
+  de apresentação, sem migration, esquema segue 0059.
+
 ## 2026-12-27 (Temporada se escolhe pelo ano)
 
 - Todo seletor de temporada virou seletor de ano único e

@@ -1253,11 +1253,8 @@ export function generateBriefing(
       + 'financeiro ou competições por temporada. Não leia os números '
       + 'gerais do Calangoverso como números desta temporada.\n'
       + (resolution.season
-        ? `Temporada atual ${resolution.source === 'legado'
-            ? 'legada, com período pendente'
-            : 'derivada do período'}: ${seasonLabel(resolution.season)}.`
-        : 'Sem temporada atual hoje: nenhuma temporada cobre a data '
-          + 'de hoje em America/Bahia.'));
+        ? `Temporada atual: ${seasonLabel(resolution.season)}.`
+        : 'Sem temporada atual hoje.'));
     sections.push(gatedSection(actor, missing, 'Temporadas',
       'dashboard.view', () => data.seasons.length
         ? data.seasons.map((x) => `- ${seasonLabel(x)}`).join('\n')

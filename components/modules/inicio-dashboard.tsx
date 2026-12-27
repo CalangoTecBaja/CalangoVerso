@@ -20,7 +20,6 @@ import {
 } from '@/lib/dashboard';
 import { readPref, writePref } from '@/lib/preferences';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
-import { seasonLabel } from '@/lib/seasons';
 import { resolveLegacyHref } from '@/lib/nav';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { subsystemColor } from '@/lib/schedule';
@@ -624,13 +623,11 @@ export function DashboardModule() {
   const contextParts: ReactNode[] = [];
   if (mode === 'demo') contextParts.push('Dados [DEMO]');
   contextParts.push(greeting.season
-    ? `${greeting.seasonResolution.source === 'legado'
-        ? 'Atual legada, período pendente'
-        : 'Temporada atual'}: ${seasonLabel(greeting.season)}`
+    ? String(greeting.season.year)
     : 'Sem temporada atual hoje');
   if (greeting.selectedSeason
     && greeting.selectedSeason.id !== greeting.season?.id) {
-    contextParts.push(`Vendo: ${seasonLabel(greeting.selectedSeason)}`);
+    contextParts.push(`Vendo: ${greeting.selectedSeason.year}`);
   }
   if (greeting.prototype) {
     contextParts.push(
