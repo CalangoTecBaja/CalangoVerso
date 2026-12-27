@@ -40,12 +40,12 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key-sem-acesso
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Node.js 20 com cache do npm
-        uses: actions/setup-node@v4
+      - name: Node.js 24 com cache do npm
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       # Guarda primeiro, antes de instalar: lê só package.json e este
@@ -240,12 +240,12 @@ jobs:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Node.js 20 com cache do npm
-        uses: actions/setup-node@v4
+      - name: Node.js 24 com cache do npm
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Instalar dependências (lockfile exato)
