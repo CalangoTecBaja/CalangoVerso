@@ -239,6 +239,8 @@ export const MISSING_0057_MESSAGE =
   'Plano Platina e tipos de patrocínio indisponíveis neste ambiente: falta aplicar a migration 0057 (Platina e tipos de patrocínio) no Supabase. Nada foi gravado.';
 export const MISSING_0056_MESSAGE =
   'Trajetória na equipe indisponível neste ambiente: falta aplicar a migration 0056 (trajetória na equipe) no Supabase. Nada foi gravado.';
+export const MISSING_0059_MESSAGE =
+  'Piloto como função na trajetória indisponível neste ambiente: falta aplicar a migration 0059 (Piloto combinável ao cargo no marco) no Supabase, depois da 0056. Nada foi gravado.';
 export const MISSING_0048_MESSAGE =
   'Leitura sensível auditada indisponível neste ambiente: falta aplicar a migration 0048 (leitura sensível auditada) no Supabase. Nada foi revelado.';
 

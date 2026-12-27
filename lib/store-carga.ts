@@ -387,6 +387,10 @@ export function normalizeData(input: HubData): HubData {
     member_history: input.member_history ?? [],
     member_trajectory: (input.member_trajectory ?? []).map((entry) => ({
       ...entry, is_current: Boolean(entry.is_current),
+      // Marco antigo só de Piloto, lido antes da 0059, já entra
+      // com a função marcada, sem cargo inventado.
+      is_pilot: Boolean(entry.is_pilot)
+        || entry.role_label?.trim().toLowerCase() === 'piloto',
     })),
     sensitive_access_logs: input.sensitive_access_logs ?? [],
     member_data_requests: input.member_data_requests ?? [],

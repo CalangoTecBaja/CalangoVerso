@@ -5,25 +5,27 @@
 // atribuído e removido a cada troca). O histórico do site segue
 // gravado para auditoria, só não aparece aqui.
 //
-// Visual enxuto: marco atual no topo e o primeiro embaixo, uma
-// linha por marco com data, cargo e contexto na cor do
-// subsistema ou do núcleo. Cadastro pela própria pessoa;
-// Capitania e Vice corrigem, com auditoria no servidor. Cargo
-// ou função é selecionável da hierarquia e das funções da
-// equipe; marco antigo em texto livre continua editável. Em
-// Gestão, quem não é Gerente escolhe um dos núcleos; Gerente
-// de Gestão não tem núcleo.
+// Visual de barra de progresso enxuta: trilho vertical com nós,
+// trecho entre marcos em gradiente das cores dos contextos,
+// marco atual no topo em evidência e o primeiro embaixo.
+// Cadastro pela própria pessoa; Capitania e Vice corrigem, com
+// auditoria no servidor. Cargo é selecionável da hierarquia e
+// Piloto é função separada combinável ao cargo (0059): marco
+// antigo só de Piloto continua legível e, ao editar, a pessoa
+// escolhe o cargo da época com a função já marcada. Em Gestão,
+// quem não é Gerente escolhe um dos núcleos; Gerente de Gestão
+// não tem núcleo.
 
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Flag, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { civilToday } from '@/lib/format';
-import { readableTextOn } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import {
   TRAJECTORY_MONTHS, TRAJECTORY_ROLE_OPTIONS, applyTrajectoryArea,
-  canEditTrajectory, isGestaoSubsystem, sortTrajectory,
-  trajectoryAreaOf, trajectoryContextLabel, trajectoryDateLabel,
-  trajectoryEntryColor, trajectoryNeedsNucleo,
+  canEditTrajectory, isGestaoSubsystem, isLegacyPilotOnly,
+  sortTrajectory, trajectoryAreaOf, trajectoryContextLabel,
+  trajectoryDateLabel, trajectoryEntryColor, trajectoryIsPilot,
+  trajectoryNeedsNucleo, trajectoryShowsPilotBadge,
   validateTrajectoryForm, type TrajectoryArea, type TrajectoryInput,
 } from '@/lib/trajetoria';
 import type { Member, MemberTrajectoryEntry } from '@/lib/types';
@@ -40,7 +42,8 @@ interface Draft extends TrajectoryInput {
 function emptyDraft(): Draft {
   const [year, month] = civilToday().split('-').map(Number);
   return {
-    month, year, role_label: '', subsystem_id: null, nucleo_id: null,
+    month, year, role_label: '', is_pilot: false,
+    subsystem_id: null, nucleo_id: null,
     description: null, is_current: false,
   };
 }
@@ -85,6 +88,11 @@ export function MemberTrajectory({ member }: { member: Member }) {
       .includes(draft.role_label)
     ? draft.role_label : null;
 
+  const legacyPilotOnly = draft ? isLegacyPilotOnly(draft) : false;
+  const oldest = entries.length
+    ? [...entries].sort((a, b) => a.year - b.year || a.month - b.month)[0]
+    : null;
+
   const openNew = () => {
     setError('');
     setArea('');
@@ -98,6 +106,7 @@ export function MemberTrajectory({ member }: { member: Member }) {
       month: entry.month,
       year: entry.year,
       role_label: entry.role_label,
+      is_pilot: trajectoryIsPilot(entry),
       subsystem_id: entry.subsystem_id ?? null,
       nucleo_id: entry.nucleo_id ?? null,
       description: entry.description ?? null,
@@ -110,6 +119,8 @@ export function MemberTrajectory({ member }: { member: Member }) {
     if (!draft) return;
     setDraft({
       ...draft, role_label: roleLabel,
+      is_pilot: draft.is_pilot
+        || roleLabel.trim().toLowerCase() === 'piloto',
       ...applyTrajectoryArea(
         draft, area, roleLabel, gestaoSubsystem?.id ?? null),
     });
@@ -153,9 +164,18 @@ export function MemberTrajectory({ member }: { member: Member }) {
     <section className={`${cardCls} max-w-3xl p-4`}
       aria-label="Trajetória na equipe">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-title text-lg leading-tight">
-          Trajetória na equipe
-        </h2>
+        <div className="min-w-0">
+          <h2 className="font-title text-lg leading-tight">
+            Trajetória na equipe
+          </h2>
+          {entries.length > 0 && oldest && (
+            <p className="mt-0.5 text-xs font-medium text-neutral-600 dark:text-neutral-400">
+              {entries.length}{' '}
+              {entries.length === 1 ? 'marco' : 'marcos'} desde{' '}
+              {trajectoryDateLabel(oldest.month, oldest.year)}
+            </p>
+          )}
+        </div>
         {canEdit && (
           <button type="button" className={`${btnPrimary} min-h-10`}
             onClick={openNew}>
@@ -172,7 +192,7 @@ export function MemberTrajectory({ member }: { member: Member }) {
         <div className="mt-3">
           <CompactEmpty
             title="Trajetória indisponível neste ambiente"
-            hint="A leitura falhou ou a migration 0056 ainda não foi aplicada. Nada foi fingido: recarregue a página ou avise a Capitania." />
+            hint="A leitura falhou ou a migration da trajetória ainda não foi aplicada. Nada foi fingido: recarregue a página ou avise a Capitania." />
         </div>
       ) : entries.length === 0 ? (
         <div className="mt-3">
@@ -185,59 +205,87 @@ export function MemberTrajectory({ member }: { member: Member }) {
               : 'A pessoa ainda não cadastrou os marcos dela na equipe.'} />
         </div>
       ) : (
-        <ol className="relative mt-2">
-          <span aria-hidden
-            className="absolute bottom-4 left-[5px] top-4 w-px bg-neutral-300 dark:bg-carbon-700" />
-          {entries.map((entry) => {
+        <ol className="relative mt-3">
+          {entries.map((entry, index) => {
             const color = trajectoryEntryColor(
               entry, data.subsystems, gestaoNucleos);
+            const next = entries[index + 1];
+            const nextColor = next
+              ? trajectoryEntryColor(next, data.subsystems, gestaoNucleos)
+              : color;
             const context = trajectoryContextLabel(
               entry, data.subsystems, gestaoNucleos);
+            const last = index === entries.length - 1;
             return (
               <li key={entry.id}
-                className="relative flex items-start gap-3 py-2.5 pl-6">
-                <span aria-hidden
-                  className={`absolute left-0 top-4 h-[11px] w-[11px] rounded-full ${
-                    entry.is_current ? 'ring-4 ring-calango/40' : ''}`}
-                  style={{ backgroundColor: color }} />
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                aria-current={entry.is_current ? 'true' : undefined}
+                className="relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3">
+                <div aria-hidden className="relative flex justify-center">
+                  {!last && (
                     <span
-                      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold"
+                      className="absolute bottom-[-16px] w-[3px] rounded-full opacity-90"
                       style={{
-                        backgroundColor: color,
-                        color: readableTextOn(color),
-                      }}>
-                      {trajectoryDateLabel(entry.month, entry.year)}
+                        top: entry.is_current ? '2.25rem' : '1.75rem',
+                        background: `linear-gradient(to bottom, ${color}, ${nextColor})`,
+                      }} />
+                  )}
+                  {entry.is_current ? (
+                    <span className="z-10 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-calango text-black shadow-[0_0_18px_rgba(255,204,0,0.45)] ring-4 ring-calango/25">
+                      <Check size={16} strokeWidth={3.5} />
                     </span>
-                    <span className="font-semibold">
-                      {entry.role_label}
+                  ) : (
+                    <span
+                      className="z-10 mt-1 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border-[3px] bg-white dark:bg-carbon-900"
+                      style={{ borderColor: color }}>
+                      <span className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: color }} />
                     </span>
-                    {entry.is_current && (
-                      <Pill tone="yellow">Marco atual</Pill>
-                    )}
-                  </p>
-                  <p className="mt-0.5 break-words text-sm text-neutral-600 dark:text-neutral-400">
-                    {context}
-                    {entry.description ? ` · ${entry.description}` : ''}
-                  </p>
+                  )}
                 </div>
-                {canEdit && (
-                  <div className="flex shrink-0">
-                    <button type="button"
-                      aria-label={`Editar marco ${entry.role_label}`}
-                      className="grid h-10 w-10 place-items-center rounded-lg text-yellow-800 hover:bg-calango/15 dark:text-calango"
-                      onClick={() => openEdit(entry)}>
-                      <Pencil size={15} />
-                    </button>
-                    <button type="button"
-                      aria-label={`Excluir marco ${entry.role_label}`}
-                      className="grid h-10 w-10 place-items-center rounded-lg text-red-600 hover:bg-red-500/10 dark:text-red-300"
-                      onClick={() => setToRemove(entry)}>
-                      <Trash2 size={15} />
-                    </button>
+                <div className={`flex min-w-0 items-start gap-1 ${last ? 'pb-1' : 'pb-5'}`}>
+                  <div className={`min-w-0 flex-1 rounded-xl px-3 py-2 ${
+                    entry.is_current
+                      ? 'bg-calango/10 ring-1 ring-calango/35'
+                      : ''}`}>
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-600 dark:text-neutral-400">
+                      <span aria-hidden
+                        className="h-1.5 w-6 rounded-full"
+                        style={{ backgroundColor: color }} />
+                      {trajectoryDateLabel(entry.month, entry.year)}
+                      {entry.is_current && (
+                        <Pill tone="yellow">Marco atual</Pill>
+                      )}
+                      {trajectoryShowsPilotBadge(entry) && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-calango/60 bg-calango/10 px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal text-yellow-800 dark:text-calango">
+                          <Flag size={11} aria-hidden /> Piloto
+                        </span>
+                      )}
+                    </p>
+                    <p className="mt-1 break-words text-base font-bold leading-snug">
+                      {entry.role_label}
+                    </p>
+                    <p className="mt-0.5 break-words text-sm text-neutral-600 dark:text-neutral-400">
+                      {context}
+                      {entry.description ? ` · ${entry.description}` : ''}
+                    </p>
                   </div>
-                )}
+                  {canEdit && (
+                    <div className="flex shrink-0">
+                      <button type="button"
+                        aria-label={`Editar marco ${entry.role_label}`}
+                        className="grid h-10 w-10 place-items-center rounded-lg text-yellow-800 hover:bg-calango/15 dark:text-calango"
+                        onClick={() => openEdit(entry)}>
+                        <Pencil size={15} />
+                      </button>
+                      <button type="button"
+                        aria-label={`Excluir marco ${entry.role_label}`}
+                        className="grid h-10 w-10 place-items-center rounded-lg text-red-600 hover:bg-red-500/10 dark:text-red-300"
+                        onClick={() => setToRemove(entry)}>
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </li>
             );
           })}
@@ -279,21 +327,43 @@ export function MemberTrajectory({ member }: { member: Member }) {
                 </select>
               </Field>
             </div>
-            <Field label="Cargo ou função *">
+            <Field label="Cargo *">
               <select className={`${inputCls} min-h-11`}
                 value={draft.role_label}
                 onChange={(e) => setRole(e.target.value)}>
-                <option value="">Escolha o cargo ou função</option>
+                <option value="">Escolha o cargo</option>
                 {TRAJECTORY_ROLE_OPTIONS.map((role) => (
                   <option key={role} value={role}>{role}</option>
                 ))}
                 {legacyRole && (
                   <option value={legacyRole}>
-                    {legacyRole} (já cadastrado)
+                    {legacyPilotOnly
+                      ? 'Piloto (marco antigo, escolha o cargo da época)'
+                      : `${legacyRole} (já cadastrado)`}
                   </option>
                 )}
               </select>
             </Field>
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-neutral-300 p-3 dark:border-carbon-700">
+              <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0"
+                checked={draft.is_pilot}
+                disabled={legacyPilotOnly}
+                onChange={(e) => setDraft({
+                  ...draft, is_pilot: e.target.checked,
+                })} />
+              <span>
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <Flag size={14} aria-hidden
+                    className="text-yellow-700 dark:text-calango" />
+                  Também era Piloto neste marco
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {legacyPilotOnly
+                    ? 'Marco antigo só de Piloto. Escolha o cargo da época acima para combinar cargo e função; sem escolher, ele continua legível como Piloto.'
+                    : 'Piloto é função somada ao cargo: a pessoa continua no cargo escolhido e também pilota, sem marco separado.'}
+                </span>
+              </span>
+            </label>
             <Field label="Área">
               <select className={`${inputCls} min-h-11`}
                 value={area}

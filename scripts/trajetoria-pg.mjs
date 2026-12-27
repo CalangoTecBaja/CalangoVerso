@@ -1,9 +1,12 @@
-// Prova da 0056 em Postgres descartável (PGlite WASM): trajetória
-// na equipe cadastrada pela própria pessoa, com Capitania e Vice
-// corrigindo com auditoria. Gerente, selo de administrador e outro
-// membro não editam trajetória alheia, escrita direta é revogada,
-// marco atual é único, futuro e contexto duplo são recusados e o
-// histórico do site em member_history continua intacto.
+// Prova da 0056 e da 0059 em Postgres descartável (PGlite WASM):
+// trajetória na equipe cadastrada pela própria pessoa, com
+// Capitania e Vice corrigindo com auditoria. Gerente, selo de
+// administrador e outro membro não editam trajetória alheia,
+// escrita direta é revogada, marco atual é único, futuro e
+// contexto duplo são recusados e o histórico do site em
+// member_history continua intacto. Na 0059, Piloto é função
+// combinável ao cargo e marco antigo só de Piloto é marcado sem
+// inventar cargo.
 // Requer @electric-sql/pglite fora das dependências do projeto:
 // npm install --no-save @electric-sql/pglite
 // Rode com: node scripts/trajetoria-pg.mjs
@@ -80,6 +83,26 @@ await db.exec(migration);
 await db.exec(migration);
 console.log('0056 aplicada duas vezes');
 
+// Marco antigo só de Piloto, como o do print de Marcelo, gravado
+// antes da 0059 separar cargo e função.
+const legacy = (await db.query(`
+  insert into public.member_trajectory_entries
+    (member_id, month, year, role_label)
+  values ('${U.pessoa[0]}', 9, 2026, 'Piloto')
+  returning id`)).rows[0];
+
+const migration59 = readFileSync(
+  `${root}/supabase/migrations/0059_trajetoria_piloto_funcao.sql`,
+  'utf8');
+await db.exec(migration59);
+await db.exec(migration59);
+console.log('0059 aplicada duas vezes');
+const legacyRow = (await db.query(`
+  select role_label, is_pilot from public.member_trajectory_entries
+  where id = '${legacy.id}'`)).rows[0];
+assert.deepEqual(legacyRow, { role_label: 'Piloto', is_pilot: true },
+  'legado marcado como Piloto sem inventar cargo');
+
 async function asUser(id, sql) {
   await db.exec(
     `set role authenticated; select set_config('test.uid', '${id}', false);`);
@@ -93,12 +116,14 @@ async function failsAs(id, sql, pattern) {
   await assert.rejects(() => asUser(id, sql), pattern);
 }
 const save = (actor, member, month, year, role, sub, nuc, current,
-  id = null, description = null) => asUser(actor, `
-  select id, role_label, is_current from public.save_member_trajectory_entry(
+  id = null, description = null, pilot = false) => asUser(actor, `
+  select id, role_label, is_current, is_pilot
+  from public.save_member_trajectory_entry(
     ${id ? `'${id}'` : 'null'}, '${member}', ${month}, ${year},
     '${role}', ${sub ? `'${sub}'` : 'null'},
     ${nuc ? `'${nuc}'` : 'null'},
-    ${description ? `'${description}'` : 'null'}, ${current})`);
+    ${description ? `'${description}'` : 'null'}, ${current},
+    ${pilot})`);
 
 // A própria pessoa cadastra o exemplo: trainee, membro e líder de
 // núcleo como marco atual.
@@ -114,8 +139,9 @@ const rows = (await asUser(U.pessoa[0], `
   select role_label, is_current from public.member_trajectory_entries
   order by year, month`)).rows;
 assert.deepEqual(rows.map((r) => r.role_label),
-  ['Trainee', 'Membro', 'Líder do núcleo de Gestão']);
-assert.deepEqual(rows.map((r) => r.is_current), [false, false, true],
+  ['Trainee', 'Membro', 'Piloto', 'Líder do núcleo de Gestão']);
+assert.deepEqual(rows.map((r) => r.is_current),
+  [false, false, false, true],
   'marco atual único: o anterior foi desmarcado na mesma transação');
 console.log('trajetória cadastrada pela pessoa, atual único');
 
@@ -124,7 +150,7 @@ for (const key of ['capitania', 'vice', 'gerente', 'outro', 'selo',
   'orientador']) {
   const seen = await asUser(U[key][0],
     'select count(*)::int as total from public.member_trajectory_entries');
-  assert.equal(seen.rows[0].total, 3, `${key} lê a trajetória no perfil`);
+  assert.equal(seen.rows[0].total, 4, `${key} lê a trajetória no perfil`);
 }
 console.log('leitura pelo diretório conferida');
 
@@ -169,6 +195,30 @@ assert.ok(!JSON.stringify(audit).includes('Ingresso pela oficina'),
   'descrição fora do log');
 console.log('correção do comando com auditoria sem conteúdo');
 
+// Gerente e Piloto no mesmo marco, sem marco separado; legado
+// regravado sem a marca continua Piloto; chamada antiga de nove
+// argumentos continua resolvendo na função nova.
+const powertrain = (await db.query(
+  "select id from public.subsystems where slug = 'powertrain'"))
+  .rows[0]?.id;
+const gerentePiloto = await save(U.pessoa[0], U.pessoa[0], 10, 2024,
+  'Gerente', powertrain, null, false, null, null, true);
+assert.deepEqual(
+  [gerentePiloto.rows[0].role_label, gerentePiloto.rows[0].is_pilot],
+  ['Gerente', true], 'cargo e função combinados no mesmo marco');
+const legacyRegravado = await save(U.pessoa[0], U.pessoa[0], 9, 2026,
+  'Piloto', null, null, false, legacy.id, null, false);
+assert.equal(legacyRegravado.rows[0].is_pilot, true,
+  'legado não perde a função ao regravar sem a marca');
+const noveArgs = await asUser(U.pessoa[0], `
+  select id from public.save_member_trajectory_entry(
+    null, '${U.pessoa[0]}', 6, 2026, 'Membro', null, null, null,
+    false)`);
+await asUser(U.pessoa[0], `
+  select public.delete_member_trajectory_entry(
+    '${noveArgs.rows[0].id}')`);
+console.log('Gerente com Piloto, legado preservado, chamada antiga ok');
+
 // Validações do banco: futuro, contexto duplo, ano antigo e
 // descrição longa recusados mesmo chamando a RPC direto.
 await failsAs(U.pessoa[0], `
@@ -195,10 +245,10 @@ await asUser(U.pessoa[0], `
 const left = (await asUser(U.pessoa[0],
   'select count(*)::int as total from public.member_trajectory_entries'))
   .rows[0].total;
-assert.equal(left, 2);
+assert.equal(left, 4);
 const siteHistory = (await db.query(`
   select count(*)::int as total from public.member_history
   where member_id = '${U.pessoa[0]}'`)).rows[0].total;
 assert.ok(siteHistory >= 1, 'histórico do site preservado para auditoria');
 console.log('exclusão auditada e histórico do site preservado');
-console.log('0056 provada em Postgres descartável.');
+console.log('0056 e 0059 provadas em Postgres descartável.');

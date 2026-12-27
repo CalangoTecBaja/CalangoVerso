@@ -232,9 +232,10 @@ export interface MemberHistoryEvent {
   created_at: string;
 }
 
-/** Marco da trajetória na equipe (0056): linha do tempo cadastrada
- *  pela própria pessoa, com mês e ano, cargo ou função, subsistema
- *  ou núcleo de Gestão (um dos dois, ou nenhum) e descrição curta
+/** Marco da trajetória na equipe (0056, Piloto na 0059): linha do
+ *  tempo cadastrada pela própria pessoa, com mês e ano, cargo,
+ *  Piloto como função separada combinável ao cargo, subsistema ou
+ *  núcleo de Gestão (um dos dois, ou nenhum) e descrição curta
  *  opcional. No máximo um marco atual por pessoa. Capitania e
  *  Vice-capitania corrigem com auditoria; escrita só pela RPC. */
 export interface MemberTrajectoryEntry {
@@ -243,6 +244,10 @@ export interface MemberTrajectoryEntry {
   month: number;
   year: number;
   role_label: string;
+  /** Função de Piloto neste marco, somada ao cargo. Ausente em
+   *  leitura anterior à 0059; marco antigo só de Piloto conta
+   *  como Piloto pela leitura em lib/trajetoria.ts. */
+  is_pilot?: boolean;
   subsystem_id?: string | null;
   nucleo_id?: string | null;
   description?: string | null;

@@ -4,6 +4,23 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Trajetória com Piloto como função)
+
+- Piloto virou função separada combinável ao cargo no marco da
+  trajetória (migration 0059 preparada, pendente de Marcelo
+  rodar; esquema declarado segue 0058): a pessoa continua
+  Gerente e também é Piloto no mesmo marco, sem marco só de
+  Piloto. Cargo saiu da lista com Piloto dentro e o formulário
+  ganhou a marca "Também era Piloto neste marco".
+- Marco antigo gravado só como Piloto continua legível como
+  está, marcado com a função sem cargo inventado. Ao editar, a
+  pessoa escolhe o cargo da época com a função já marcada.
+- Visual da trajetória no molde de barra de progresso: trilho
+  vertical com nós, trecho entre marcos em gradiente das cores
+  dos contextos, marco atual no topo com nó amarelo de
+  confirmação e painel destacado, data em selo de leitura
+  rápida e selo Piloto ao lado do cargo, ainda enxuto.
+
 ## 2026-12-27 (RIC fonte única R1+R2)
 
 - O RIC virou fonte única do processo (migration 0058 preparada,

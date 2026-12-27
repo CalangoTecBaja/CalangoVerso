@@ -32,7 +32,7 @@ import { type Collection, type HubData, type InventoryMoveType, type Member, typ
 import {
   DEMO_KEY, EMPTY, EMPTY_HIERARCHY, EMPTY_ROLE_CHANGE_REQUESTS,
   LAZY_SENSITIVE_COLLECTIONS, MANAGER_ROLES, MISSING_0038_MESSAGE,
-  MISSING_0048_MESSAGE, MISSING_0056_MESSAGE,
+  MISSING_0048_MESSAGE, MISSING_0056_MESSAGE, MISSING_0059_MESSAGE,
   PREF_KEY, ROLE_CHANGE_REQUESTS_MISSING_NOTICE, SENSITIVE_VIEW_PERMISSION,
   TABLE_OF, columnsForTable, demoHierarchy, demoScopeFence,
   financeLeaderOf, isMissingNucleoRpc, rhLeaderOf,
@@ -235,9 +235,10 @@ interface HubContextValue {
   /** Fusão guiada de duplicadas (0052): move vínculos para a que
    *  fica e arquiva a outra, com contagens. Nada é excluído. */
   mergeSeasons: (keepId: string, mergeId: string) => Promise<boolean>;
-  /** Trajetória na equipe (0056): marco cadastrado pela própria
-   *  pessoa, com Capitania e Vice podendo corrigir. Escrita só pela
-   *  RPC save_member_trajectory_entry, com auditoria. Demo: espelho
+  /** Trajetória na equipe (0056, Piloto na 0059): marco cadastrado
+   *  pela própria pessoa, cargo e função de Piloto combináveis, com
+   *  Capitania e Vice podendo corrigir. Escrita só pela RPC
+   *  save_member_trajectory_entry, com auditoria. Demo: espelho
    *  local com a mesma validação e permissão. */
   saveTrajectoryEntry: (input: TrajectoryInput & {
     id?: string | null; member_id: string;
@@ -3636,6 +3637,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       month: input.month,
       year: input.year,
       role_label: input.role_label.trim(),
+      // Marco antigo só de Piloto segue Piloto mesmo sem a marca
+      // vir do formulário, até a pessoa escolher o cargo da época.
+      is_pilot: Boolean(input.is_pilot)
+        || input.role_label.trim().toLowerCase() === 'piloto',
       subsystem_id: input.subsystem_id ?? null,
       nucleo_id: input.nucleo_id ?? null,
       description: input.description?.trim() || null,
@@ -3654,10 +3659,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
           p_nucleo_id: clean.nucleo_id,
           p_description: clean.description,
           p_is_current: clean.is_current,
+          p_is_pilot: clean.is_pilot,
         });
       if (error) {
         toast(/save_member_trajectory_entry|schema cache|function|member_trajectory/i.test(error.message)
-          ? MISSING_0056_MESSAGE
+          ? MISSING_0059_MESSAGE
           : friendlyMemberSaveError(error.message), 'erro');
         return null;
       }

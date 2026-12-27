@@ -1,9 +1,11 @@
-// Trajetória na equipe (0056): linha do tempo cadastrada pela
-// própria pessoa no perfil, no lugar dos eventos do site.
-// Validação igual à do banco, quem edita, ordem decrescente com
-// o atual no topo, cor de subsistema e núcleo, cargo selecionável,
-// Gestão com núcleo salvo Gerente e conferência de que o perfil
-// não mostra mais member_history nem o sugestor.
+// Trajetória na equipe (0056, Piloto na 0059): linha do tempo
+// cadastrada pela própria pessoa no perfil, no lugar dos eventos
+// do site. Validação igual à do banco, quem edita, ordem
+// decrescente com o atual no topo, cor de subsistema e núcleo,
+// cargo selecionável com Piloto como função combinável, marco
+// antigo só de Piloto legível, Gestão com núcleo salvo Gerente e
+// conferência de que o perfil não mostra mais member_history nem
+// o sugestor.
 // Uso: npm run test:trajetoria
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -70,7 +72,7 @@ check('exemplo de Marcelo: rótulo, ordem e contexto', () => {
 
 check('validação igual à do banco', () => {
   const valid = {
-    month: 4, year: 2025, role_label: 'Trainee',
+    month: 4, year: 2025, role_label: 'Trainee', is_pilot: false,
     subsystem_id: 'sub-freios', nucleo_id: null,
     description: null, is_current: false,
   };
@@ -107,8 +109,8 @@ check('quem edita: própria pessoa, Capitania e Vice, selo não', () => {
 check('cargo selecionável e Gestão com núcleo salvo Gerente', () => {
   assert.deepEqual([...traj.TRAJECTORY_ROLE_OPTIONS], [
     'Capitania', 'Vice-capitania', 'Gerente', 'Líder', 'Membro',
-    'Trainee', 'Orientador', 'Piloto',
-  ]);
+    'Trainee', 'Orientador',
+  ], 'Piloto fora da lista de cargos: é função separada');
   const subsystems = [
     { id: 'sub-freios', name: 'Freios', slug: 'freios', color: '#EC4899', sort_order: 1, is_active: true },
     { id: 'sub-gestao', name: 'Gestão', slug: 'gestao', color: '#FFCC00', sort_order: 6, is_active: true },
@@ -138,7 +140,7 @@ check('cargo selecionável e Gestão com núcleo salvo Gerente', () => {
     { nucleo_id: 'nuc-plan' }, 'sub-freios', 'Membro', 'sub-gestao'),
   { subsystem_id: 'sub-freios', nucleo_id: null });
   const base = {
-    month: 11, year: 2026, role_label: 'Líder',
+    month: 11, year: 2026, role_label: 'Líder', is_pilot: false,
     subsystem_id: null, nucleo_id: null,
     description: null, is_current: true,
   };
@@ -156,6 +158,42 @@ check('cargo selecionável e Gestão com núcleo salvo Gerente', () => {
     'gestao', now), null, 'marco antigo em texto livre segue válido');
 });
 
+check('Piloto é função combinável ao cargo, legado legível', () => {
+  const gerentePiloto = {
+    month: 10, year: 2024, role_label: 'Gerente', is_pilot: true,
+    subsystem_id: 'sub-powertrain', nucleo_id: null,
+    description: null, is_current: false,
+  };
+  assert.equal(traj.validateTrajectoryInput(gerentePiloto, now), null,
+    'Gerente e Piloto no mesmo marco');
+  assert.equal(traj.trajectoryIsPilot(gerentePiloto), true);
+  assert.equal(traj.trajectoryShowsPilotBadge(gerentePiloto), true,
+    'selo Piloto ao lado do cargo');
+  const legado = { role_label: 'Piloto', is_pilot: false };
+  assert.equal(traj.isLegacyPilotOnly(legado), true);
+  assert.equal(traj.trajectoryIsPilot(legado), true,
+    'marco antigo só de Piloto conta como Piloto sem a coluna');
+  assert.equal(traj.trajectoryShowsPilotBadge(legado), false,
+    'legado não repete Piloto em selo');
+  assert.equal(traj.validateTrajectoryInput(
+    { ...gerentePiloto, role_label: 'Piloto', is_pilot: true }, now),
+  null, 'legado regravado continua válido');
+  assert.match(traj.validateTrajectoryInput(
+    { ...gerentePiloto, is_pilot: undefined }, now), /Piloto/);
+  const ui = texto('components/modules/membro-trajetoria.tsx');
+  assert.match(ui, /Também era Piloto neste marco/);
+  assert.match(ui, /Piloto é função somada ao cargo/);
+  assert.match(ui, /marco antigo, escolha o cargo da época/);
+  assert.match(ui, /trajectoryShowsPilotBadge/);
+  assert.match(ui, /linear-gradient\(to bottom/,
+    'trilho em gradiente entre os nós');
+  assert.ok(!ui.includes('Escolha o cargo ou função'),
+    'cargo e função separados no formulário');
+  const store = texto('lib/store.tsx');
+  assert.match(store, /p_is_pilot: clean\.is_pilot/);
+  assert.match(store, /MISSING_0059_MESSAGE/);
+});
+
 check('perfil mostra trajetória e não os eventos do site', () => {
   const perfil = texto('components/modules/membro-perfil.tsx');
   assert.match(perfil, /label: 'Trajetória'/);
@@ -170,14 +208,14 @@ check('perfil mostra trajetória e não os eventos do site', () => {
     'sugestor retirado');
   assert.ok(!ui.includes('Sparkles'), 'sugestor retirado');
   assert.match(ui, /TRAJECTORY_ROLE_OPTIONS/);
-  assert.match(ui, /Escolha o cargo ou função/);
+  assert.match(ui, /Escolha o cargo</);
   assert.match(ui, /já cadastrado/);
   assert.match(ui, /Núcleo de Gestão \*/);
   assert.match(ui, /Gerente de Gestão comanda todos os núcleos/);
   assert.ok(!ui.includes('—'), 'sem travessão');
 });
 
-check('migration 0056, baseline anexada, schema segue 0057', () => {
+check('migrations 0056 e 0059, baseline anexada, schema segue 0058', () => {
   const mig = texto('supabase/migrations/0056_trajetoria_equipe.sql');
   assert.match(mig, /create table if not exists public\.member_trajectory_entries/);
   assert.match(mig, /member_trajectory_one_current_idx/);
@@ -188,8 +226,16 @@ check('migration 0056, baseline anexada, schema segue 0057', () => {
     'histórico do site preservado');
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0056_trajetoria_equipe.sql (anexada a baseline)'));
+  const mig59 = texto('supabase/migrations/0059_trajetoria_piloto_funcao.sql');
+  assert.match(mig59, /add column if not exists is_pilot boolean/);
+  assert.match(mig59, /lower\(btrim\(role_label\)\) = 'piloto'/,
+    'legado marcado sem inventar cargo');
+  assert.match(mig59, /p_is_pilot boolean default false/);
+  assert.ok(texto('supabase/baseline/0000_baseline.sql')
+    .includes('-- 0059_trajetoria_piloto_funcao.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0057';/);
+    /export const SCHEMA_MIGRATION = '0058';/,
+  'schema segue 0058 até Marcelo rodar a 0059');
 });
 
 check('coleção preguiçosa, demo marcado e escrita só pela RPC', () => {
@@ -199,6 +245,7 @@ check('coleção preguiçosa, demo marcado e escrita só pela RPC', () => {
     /ensureCollections\(\['member_trajectory'\]\)/);
   assert.match(texto('lib/demo-data.ts'), /member_trajectory: \[/);
   assert.match(texto('lib/demo-data.ts'), /Trainee \[DEMO\]/);
+  assert.match(texto('lib/demo-data.ts'), /Membro e Piloto ao mesmo tempo/);
   const store = texto('lib/store.tsx');
   assert.match(store, /save_member_trajectory_entry/);
   assert.match(store, /delete_member_trajectory_entry/);

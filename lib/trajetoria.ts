@@ -4,9 +4,10 @@
 // do site continua gravado em member_history e audit_logs para
 // auditoria; ele só sai do perfil.
 //
-// Marco: mês e ano, cargo ou função escolhido da hierarquia e
-// das funções da equipe (marco antigo em texto livre continua
-// válido e editável), subsistema técnico ou núcleo de Gestão
+// Marco: mês e ano, cargo escolhido da hierarquia (marco antigo
+// em texto livre continua válido e editável) e Piloto como
+// função separada combinável ao cargo (0059), subsistema técnico
+// ou núcleo de Gestão
 // (um dos dois, ou nenhum para marco da equipe inteira;
 // Gerente de Gestão não tem núcleo), descrição curta opcional
 // e marca de marco atual, no máximo um por pessoa. Cadastro
@@ -35,6 +36,9 @@ export interface TrajectoryInput {
   month: number;
   year: number;
   role_label: string;
+  /** Função de Piloto neste marco, combinável a qualquer cargo:
+   *  a pessoa continua Gerente e também é Piloto (0059). */
+  is_pilot: boolean;
   subsystem_id?: string | null;
   nucleo_id?: string | null;
   description?: string | null;
@@ -66,7 +70,10 @@ export function validateTrajectoryInput(
   }
   const role = input.role_label.trim();
   if (role.length < 2 || role.length > 80) {
-    return 'Cargo ou função com 2 a 80 caracteres. Ex.: Trainee, Membro, Líder.';
+    return 'Cargo com 2 a 80 caracteres. Ex.: Trainee, Membro, Líder.';
+  }
+  if (typeof input.is_pilot !== 'boolean') {
+    return 'Marque se neste marco a pessoa também era Piloto.';
   }
   if (input.subsystem_id && input.nucleo_id) {
     return 'Escolha subsistema ou núcleo de Gestão, um dos dois por marco.';
@@ -75,6 +82,33 @@ export function validateTrajectoryInput(
     return 'Descrição curta, até 280 caracteres.';
   }
   return null;
+}
+
+/** Marco antigo gravado só como Piloto, de antes da 0059 separar
+ *  cargo e função. Continua legível como está, sem cargo
+ *  inventado: ao editar, a pessoa escolhe o cargo da época e a
+ *  função Piloto segue marcada. */
+export function isLegacyPilotOnly(
+  entry: Pick<MemberTrajectoryEntry, 'role_label'>,
+): boolean {
+  return entry.role_label.trim().toLowerCase() === 'piloto';
+}
+
+/** A pessoa era Piloto neste marco: marca nova ou marco antigo
+ *  só de Piloto, ainda sem a coluna preenchida na leitura. */
+export function trajectoryIsPilot(
+  entry: Pick<MemberTrajectoryEntry, 'role_label' | 'is_pilot'>,
+): boolean {
+  return Boolean(entry.is_pilot) || isLegacyPilotOnly(entry);
+}
+
+/** Selo Piloto ao lado do cargo: só quando há cargo de verdade
+ *  para combinar. Marco antigo só de Piloto já diz Piloto no
+ *  título, sem repetir em selo. */
+export function trajectoryShowsPilotBadge(
+  entry: Pick<MemberTrajectoryEntry, 'role_label' | 'is_pilot'>,
+): boolean {
+  return trajectoryIsPilot(entry) && !isLegacyPilotOnly(entry);
 }
 
 /** Quem cadastra e corrige: a própria pessoa, Capitania e
@@ -170,13 +204,15 @@ export function trajectoryContextLabel(
   return 'Equipe inteira';
 }
 
-/** Cargos e funções selecionáveis no marco, na ordem da
- *  hierarquia, com Piloto como função. Marco antigo gravado em
- *  texto livre fora desta lista continua válido: o formulário
- *  o oferece como opção preservada ao editar. */
+/** Cargos selecionáveis no marco, na ordem da hierarquia.
+ *  Piloto não está aqui: é função separada, marcada à parte e
+ *  combinável a qualquer cargo (0059). Marco antigo gravado em
+ *  texto livre fora desta lista, inclusive só Piloto, continua
+ *  válido: o formulário o oferece como opção preservada ao
+ *  editar. */
 export const TRAJECTORY_ROLE_OPTIONS = [
   'Capitania', 'Vice-capitania', 'Gerente', 'Líder', 'Membro',
-  'Trainee', 'Orientador', 'Piloto',
+  'Trainee', 'Orientador',
 ] as const;
 
 /** Área do formulário: '' é equipe inteira, 'gestao' é Gestão
@@ -238,7 +274,7 @@ export function validateTrajectoryForm(
   now: Date = new Date(),
 ): string | null {
   if (!input.role_label.trim()) {
-    return 'Escolha o cargo ou função do marco.';
+    return 'Escolha o cargo do marco.';
   }
   const base = validateTrajectoryInput(input, now);
   if (base) return base;
