@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (RIC: planilha exportada pelo sistema)
+
+- Botão Exportar planilha na aba do RIC, para quem modera
+  (`knowledge.manage`, mesma permissão da importação): baixa o
+  `.xlsx` atualizado no mesmo molde da planilha antiga, com as
+  cinco abas, cabeçalhos exatos, status e cargos no vocabulário da
+  planilha, envelhecimento pela fórmula do molde e antifórmula nas
+  células de texto. O arquivo é gerado no navegador, sem biblioteca
+  nova. Leitura parcial sai marcada e falha de leitura desabilita
+  o botão.
+- Arquivo histórico do RIC enxuto: restou só o link da pasta de
+  materiais no Drive. Template, planilhas e formulários externos
+  saíram do fluxo e da tela.
+
 ## 2026-12-27 (Trajetória com Piloto como função)
 
 - Piloto virou função separada combinável ao cargo no marco da

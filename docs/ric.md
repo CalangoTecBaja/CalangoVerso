@@ -37,23 +37,31 @@ redigitar e sem formulário Google embutido.
   cria e do que atualiza pelo número oficial. Idempotente: rodar de
   novo não duplica. Nenhum dado real é gravado sem confirmação na
   tela.
+- **Exportação da planilha**: quem modera (`knowledge.manage`, a
+  mesma permissão da importação) baixa o `.xlsx` gerado pelo
+  sistema, atualizado e no mesmo molde da planilha antiga: abas
+  RIC, Implementadas, Rejeitadas, Ideias submetidas e Requisição de
+  Desenvolvimento, com os cabeçalhos exatos, status e cargos no
+  vocabulário da planilha e envelhecimento pela fórmula do molde
+  (hoje menos a data de criação). Ideia implementada ou rejeitada
+  sai da aba RIC para a aba dela; submetidas traz uma linha por
+  ideia e requisição, uma por adoção registrada. O arquivo é
+  montado no navegador, sem biblioteca nova (`lib/xlsx.ts` gera o
+  OOXML), com antifórmula nas células de texto. Leitura parcial das
+  ideias sai marcada como parcial e falha de leitura desabilita o
+  botão: nenhum arquivo se passa por atualizado sem estar.
 - **Status**: Em espera, Desenvolvimento, Execução, Velha,
   Implementada e Rejeitada, com transições guardadas no banco. O
   selo da temporada é derivado da temporada atual, sem ano fixo.
 
 ## Arquivo histórico
 
-Centralizado em `lib/ric.ts` (`RIC_URLS`). Os destinos antigos do
-Google ficam recolhidos na aba como arquivo histórico, sem etapa
-obrigatória: template, planilha, pasta de materiais e agenda e ata.
-Os formulários antigos não são mais incorporados nem fazem parte do
-processo.
+Centralizado em `lib/ric.ts` (`RIC_URLS`). Do arquivo antigo restou
+um único link visível na aba, a pasta de materiais no Drive, só como
+histórico e sem etapa obrigatória. Formulários e planilhas externas
+saíram do fluxo: submissão e adoção vivem no sistema e a planilha do
+RIC é exportada daqui, atualizada.
 
 | Destino | URL |
 |---|---|
-| Template de apresentação | https://docs.google.com/presentation/d/1W7qlaq6e1NzWfyH3Atkqgl5aBq-tAE03-EUe-w4WvS0/edit?usp=sharing |
-| RIC atual (planilha) | https://docs.google.com/spreadsheets/d/1-abAHYaPErN4qozu951Q9OV1LftkReKZcZPCLG1KxK8/edit?usp=sharing |
 | Materiais RIC (pasta Drive) | https://drive.google.com/drive/folders/1NNovgWxB7PLdoWn7ZlHnxzn-zIwhd5P5?usp=drive_link |
-| Agenda e ata (planilha) | https://docs.google.com/spreadsheets/d/1Bsq5rmPK15sb90b5r_uCJfpv3X4Dgd6A0HdYcQi9bzU/edit?usp=sharing |
-| Formulário "Submeter RIC" (aposentado) | https://docs.google.com/forms/d/e/1FAIpQLSfCJmQwB35Krv5_J5c3nZTOAy2T5kgsmJ1Bt-8jRzs4T1vX-w/viewform |
-| Formulário "Adote uma ideia" (aposentado) | https://docs.google.com/forms/d/e/1FAIpQLSehyScbC5pVOzf6fCe5huMADCNkoQsi9LtimYb6w-sWbiWpUw/viewform |

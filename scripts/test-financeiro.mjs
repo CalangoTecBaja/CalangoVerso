@@ -314,7 +314,7 @@ check('migration 0053 aditiva, baseline anexada, schema segue 0053', () => {
     '-- 0053_arrecadacao_financeiro.sql (anexada a baseline)'));
   assert.ok(baseline.includes(sql.trim()));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0058'/);
+    /SCHEMA_MIGRATION = '0059'/);
 });
 
 check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', () => {
@@ -329,7 +329,7 @@ check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', ()
     sql.slice(sql.indexOf('finance_dashboard('))));
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0047_financeiro_restrito_dashboard.sql'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0058'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0059'/);
 });
 
 console.log(`${passed} verificações de financeiro aprovadas.`);

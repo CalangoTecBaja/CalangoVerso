@@ -10,7 +10,8 @@ import ts from 'typescript';
 
 const MODULOS = [
   'download', 'format', 'seasons', 'lembretes', 'types', 'permissions',
-  'hierarquia', 'schedule', 'trajetoria', 'ric',
+  'hierarquia', 'schedule', 'trajetoria', 'ric', 'xlsx',
+  'ric-exportacao',
   'graph-base', 'graph-montagem', 'graph-espera', 'graph-analise',
   'graph-layout', 'graph-entrada',
   'cali-base', 'cali-ferramentas', 'cali-escrita', 'cali-apresentacao',

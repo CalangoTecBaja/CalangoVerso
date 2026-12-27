@@ -1,9 +1,13 @@
-// Exercita a lógica pura do RIC (lib/ric.ts) e o seed demo — sem navegador,
-// sem Supabase e sem enviar nada aos formulários Google.
+// Exercita a lógica pura do RIC (lib/ric.ts), a exportação da
+// planilha (lib/ric-exportacao.ts + lib/xlsx.ts) e o seed demo, sem
+// navegador e sem Supabase.
 // Uso: npm run test:ric
-// As 6 URLs são conferidas caractere a caractere contra o inventário
+// Do arquivo histórico restou só o link do Drive (Materiais RIC):
+// formulários e planilhas externas saíram do fluxo por decisão do
+// Marcelo, e a planilha passou a ser exportada pelo sistema. A URL
+// restante é conferida caractere a caractere contra o inventário
 // (~/workspace/calango-hub-brief/REPOSITORIO-IDEIAS-RIC.md) quando ele
-// existe; fora deste workspace, confere só formato/unicidade.
+// existe; fora deste workspace, confere só o formato.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,22 +32,22 @@ async function loadTs(relPath, outName) {
 }
 
 const ric = await loadTs('lib/ric.ts', 'ric.mjs');
+const ricExport = await loadTs('lib/ric-exportacao.ts', 'ric-exportacao.mjs');
 const demo = await loadTs('lib/demo-data.ts', 'demo-data.mjs');
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
-// --- URLs exatas -----------------------------------------------------------
+// --- Arquivo histórico: só o Drive -----------------------------------------
 const urls = Object.values(ric.RIC_URLS);
-check('6 URLs externas, únicas e https', () => {
-  assert.equal(urls.length, 6);
-  assert.equal(new Set(urls).size, 6);
-  for (const url of urls) assert.match(url, /^https:\/\/(docs|drive)\.google\.com\//);
-});
-check('botões na ordem e com os rótulos exatos', () => {
-  assert.deepEqual(ric.RIC_BUTTONS.map((b) => b.label), [
-    'Template de apresentação', 'RIC atual', 'Materiais RIC', 'Agenda e ata',
+check('só resta a URL do Drive, como arquivo histórico', () => {
+  assert.deepEqual(urls, [
+    'https://drive.google.com/drive/folders/1NNovgWxB7PLdoWn7ZlHnxzn-zIwhd5P5?usp=drive_link',
   ]);
+});
+check('botão único do arquivo histórico, com o rótulo exato', () => {
+  assert.deepEqual(ric.RIC_BUTTONS.map((b) => b.label), ['Materiais RIC']);
+  assert.equal(ric.RIC_BUTTONS[0].href, ric.RIC_URLS.materiais);
   assert.equal(ric.RIC_FORMS, undefined);
   assert.equal(ric.RIC_SEASON_LABEL, undefined);
   assert.equal(ric.RIC_FLOW_STEPS.length, 5);
@@ -58,11 +62,13 @@ check('botões na ordem e com os rótulos exatos', () => {
 });
 const inventoryPath = join(root, '..', 'calango-hub-brief', 'REPOSITORIO-IDEIAS-RIC.md');
 if (existsSync(inventoryPath)) {
-  check('URLs idênticas às do inventário, caractere a caractere e na ordem', () => {
+  check('URL do Drive idêntica à do inventário, caractere a caractere', () => {
     const inventory = readFileSync(inventoryPath, 'utf8');
     const found = [...inventory.matchAll(/https:\/\/(?:docs|drive)\.google\.com\/[^\s)]+/g)]
       .map((m) => m[0]);
-    assert.deepEqual(found, urls);
+    // O inventário guarda os destinos antigos; o site mostra só o
+    // Drive. As demais URLs saíram do fluxo de propósito.
+    assert.ok(found.includes(urls[0]), 'Materiais RIC fora do inventário');
   });
 } else {
   console.log('aviso - inventário não encontrado; URLs conferidas só por formato');
@@ -224,6 +230,267 @@ check('importação da planilha com prévia e número preservado', () => {
   assert.equal(
     ric.ricImportAction(rows[1], new Set(), new Set([rows[1].import_key])),
     'atualizar');
+});
+
+// --- Exportação da planilha no molde antigo --------------------------------
+// Abre o .xlsx gerado como zip (método store), confere CRC de cada
+// parte e lê as folhas em XML: é a prova de estrutura do arquivo,
+// sem depender de biblioteca de planilha.
+function unzipStore(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const files = new Map();
+  let offset = 0;
+  const crcOf = (data) => {
+    let crc = 0xffffffff;
+    for (const byte of data) {
+      crc ^= byte;
+      for (let k = 0; k < 8; k++) {
+        crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  while (view.getUint32(offset, true) === 0x04034b50) {
+    const crc = view.getUint32(offset + 14, true);
+    const size = view.getUint32(offset + 18, true);
+    const nameLength = view.getUint16(offset + 26, true);
+    const extraLength = view.getUint16(offset + 28, true);
+    const name = new TextDecoder().decode(
+      bytes.subarray(offset + 30, offset + 30 + nameLength));
+    const dataStart = offset + 30 + nameLength + extraLength;
+    const data = bytes.subarray(dataStart, dataStart + size);
+    assert.equal(crcOf(data), crc, `CRC divergente em ${name}`);
+    files.set(name, new TextDecoder().decode(data));
+    offset = dataStart + size;
+  }
+  assert.equal(view.getUint32(offset, true), 0x02014b50,
+    'diretório central do zip ausente');
+  return files;
+}
+
+const unescapeXml = (value) => value
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+
+/** Células de uma folha: mapa referência -> {style, text, number, formula}. */
+function sheetCells(xml) {
+  const cells = new Map();
+  for (const match of xml.matchAll(
+    /<c r="([A-Z]+\d+)" s="(\d+)"(?: t="inlineStr")?(?:\/>|>(.*?)<\/c>)/g)) {
+    const [, ref, style, inner = ''] = match;
+    const text = inner.match(/<t(?: xml:space="preserve")?>(.*?)<\/t>/s);
+    const number = inner.match(/<v>(.*?)<\/v>/);
+    const formula = inner.match(/<f>(.*?)<\/f>/);
+    cells.set(ref, {
+      style: Number(style),
+      text: text ? unescapeXml(text[1]) : null,
+      number: number ? Number(number[1]) : null,
+      formula: formula ? unescapeXml(formula[1]) : null,
+    });
+  }
+  return cells;
+}
+
+const exportNow = new Date('2026-12-27T15:00:00Z'); // 12h na Bahia
+const exportIdeas = [
+  {
+    id: 'i1', ric_number: 1, title: 'Implementar (RIC)',
+    description: 'Criar o repositório', status: 'implementada',
+    author_name: 'Danilo Macedo', author_role: 'gerente',
+    adopter_name: 'Danilo Macedo', adopter_role: 'gerente',
+    adopted_at: '2026-09-02T15:00:00Z',
+    change_type: 'processo', created_at: '2026-09-01T15:00:00Z',
+  },
+  {
+    id: 'i2', ric_number: 2, title: '=HYPERLINK("https://exemplo.invalid")',
+    description: '@somar tudo', status: 'em_espera',
+    waiting_since: '2026-11-01T15:00:00Z',
+    author_name: 'Autora Teste', author_role: 'lider',
+    change_type: 'politica_estatuto', created_at: '2026-11-01T15:00:00Z',
+  },
+  {
+    id: 'i3', ric_number: 3, title: 'Dobradora para olhais',
+    description: 'Dobradora de chapa', status: 'desenvolvimento',
+    author_name: 'Juliana Lisboa', author_role: 'gerente',
+    adopter_name: 'Maria Teste', adopter_role: 'lider',
+    adopted_at: '2026-12-20T15:00:00Z',
+    change_type: 'ferramenta_dispositivo',
+    created_at: '2026-12-10T15:00:00Z',
+  },
+  {
+    id: 'i4', ric_number: 4, title: 'Novo subsistema',
+    description: 'Dinâmica veicular', status: 'rejeitada',
+    author_name: 'Milena Reis', author_role: 'membro',
+    adopter_name: 'Milena Reis', adopter_role: 'gerente',
+    adopted_at: '2026-11-15T15:00:00Z',
+    change_type: 'design_projeto', created_at: '2026-10-01T15:00:00Z',
+  },
+  {
+    id: 'i5', ric_number: 5, title: 'Ideia da madrugada',
+    description: 'Criada às 23h30 na Bahia', status: 'em_espera',
+    waiting_since: '2026-12-26T02:30:00Z',
+    author_name: 'Autor Teste', author_role: 'capitao',
+    change_type: 'processo', created_at: '2026-12-26T02:30:00Z',
+  },
+  {
+    id: 'i6', ric_number: 6, title: 'Rejeitada sem evento',
+    description: '', status: 'rejeitada',
+    author_name: 'Autor Teste', author_role: 'trainee',
+    change_type: 'processo', created_at: '2026-12-01T15:00:00Z',
+  },
+];
+const exportEvents = [
+  {
+    id: 'e1', idea_id: 'i1', event_type: 'status', decision: null,
+    detail: 'Status mudou de execucao para implementada.',
+    created_at: '2026-10-16T15:00:00Z',
+  },
+  {
+    id: 'e2', idea_id: 'i4', event_type: 'decisao', decision: 'rejeitada',
+    detail: 'Rejeitada em reunião.', created_at: '2026-12-01T15:00:00Z',
+  },
+];
+const exportOptions = {
+  now: exportNow, seasonName: '2026.2', events: exportEvents,
+};
+const xlsxBytes = ricExport.buildRicExportXlsx(exportIdeas, exportOptions);
+const xlsxFiles = unzipStore(xlsxBytes);
+const sheetXmlOf = (index) => xlsxFiles.get(`xl/worksheets/sheet${index}.xml`);
+const serialOf = (isoDate) => Math.round(
+  (Date.parse(`${isoDate}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / day);
+
+check('exportação: pacote OOXML válido com as cinco abas do molde', () => {
+  assert.equal(xlsxBytes[0], 0x50); // P
+  assert.equal(xlsxBytes[1], 0x4b); // K
+  for (const part of [
+    '[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml',
+    'xl/_rels/workbook.xml.rels', 'xl/styles.xml',
+    'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml',
+    'xl/worksheets/sheet3.xml', 'xl/worksheets/sheet4.xml',
+    'xl/worksheets/sheet5.xml',
+  ]) assert.ok(xlsxFiles.has(part), `parte ausente: ${part}`);
+  const names = [...xlsxFiles.get('xl/workbook.xml')
+    .matchAll(/<sheet name="([^"]+)"/g)].map((m) => unescapeXml(m[1]));
+  assert.deepEqual(names, [
+    'RIC', 'Implementadas', 'Rejeitadas', 'Ideias submetidas',
+    'Requisição de Desenvolvimento',
+  ]);
+  assert.equal(ricExport.ricExportFilename(exportOptions), 'RIC_2026.2.xlsx');
+  assert.equal(
+    ricExport.ricExportFilename({ now: exportNow }), 'RIC_2026-12-27.xlsx');
+});
+
+check('exportação: cabeçalhos exatos do molde, espaços incluídos', () => {
+  const ricCells = sheetCells(sheetXmlOf(1));
+  assert.deepEqual(
+    ['A2', 'B2', 'C2', 'D2', 'E2', 'F2', 'G2', 'H2', 'I2']
+      .map((ref) => ricCells.get(ref).text),
+    [...ricExport.RIC_EXPORT_HEADERS.ric]);
+  assert.match(ricCells.get('A1').text,
+    /^RIC Repositório de ideias Calangotec +2026\.2$/);
+  const implCells = sheetCells(sheetXmlOf(2));
+  assert.deepEqual(
+    ['A2', 'B2', 'C2', 'D2', 'E2', 'F2', 'G2', 'H2']
+      .map((ref) => implCells.get(ref).text),
+    [...ricExport.RIC_EXPORT_HEADERS.concluidas]);
+  const submittedCells = sheetCells(sheetXmlOf(4));
+  assert.deepEqual(
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1']
+      .map((ref) => submittedCells.get(ref).text),
+    [...ricExport.RIC_EXPORT_HEADERS.submetidas]);
+  const requestCells = sheetCells(sheetXmlOf(5));
+  assert.deepEqual(
+    ['A1', 'B1', 'C1', 'D1'].map((ref) => requestCells.get(ref).text),
+    [...ricExport.RIC_EXPORT_HEADERS.requisicao]);
+  // Congelamento, mescla, filtro e validações do molde.
+  assert.match(sheetXmlOf(1), /<pane ySplit="2"/);
+  assert.match(sheetXmlOf(1), /<mergeCell ref="A1:I1"\/>/);
+  assert.match(sheetXmlOf(1), /<autoFilter ref="A2:I5"\/>/);
+  assert.match(sheetXmlOf(1),
+    /Desenvolvimento,Velhas,Execução,em espera/);
+  assert.match(sheetXmlOf(4), /<pane ySplit="1"/);
+});
+
+check('exportação: ideias nas abas certas, status e cargo da planilha', () => {
+  const ricCells = sheetCells(sheetXmlOf(1));
+  // Ativas por número: 2 (Velhas derivada), 3 e 5 (em espera).
+  assert.deepEqual([ricCells.get('A3').number, ricCells.get('A4').number,
+    ricCells.get('A5').number], [2, 3, 5]);
+  assert.equal(ricCells.get('H3').text, 'Velhas');
+  assert.equal(ricCells.get('H4').text, 'Desenvolvimento');
+  assert.equal(ricCells.get('H5').text, 'em espera');
+  assert.equal(ricCells.get('F3').text, 'Lider'); // sem acento, como o molde
+  assert.equal(ricCells.get('F5').text, 'Capitão/Vice Capitão');
+  assert.equal(ricCells.get('I4').text, 'Maria Teste'); // desenvolvedor
+  const implCells = sheetCells(sheetXmlOf(2));
+  assert.equal(implCells.get('A3').number, 1);
+  assert.equal(implCells.get('E3').text, 'Danilo Macedo');
+  assert.equal(implCells.get('H3').number, serialOf('2026-10-16'));
+  const rejectedCells = sheetCells(sheetXmlOf(3));
+  assert.deepEqual([rejectedCells.get('A3').number,
+    rejectedCells.get('A4').number], [4, 6]);
+  assert.equal(rejectedCells.get('H3').number, serialOf('2026-12-01'));
+  // Sem evento de rejeição, a data fica em branco: nada inventado.
+  assert.equal(rejectedCells.get('H4').number, null);
+});
+
+check('exportação: envelhecimento com a fórmula do molde e cache de hoje', () => {
+  const ricCells = sheetCells(sheetXmlOf(1));
+  assert.equal(ricCells.get('D3').number, serialOf('2026-11-01'));
+  assert.equal(ricCells.get('G3').formula, 'IF(D3="","",TODAY()-D3)');
+  assert.equal(ricCells.get('G3').number, 56); // 01/11 a 27/12
+  assert.equal(ricExport.ricSheetAgingDays(
+    '2026-11-01T15:00:00Z', exportNow), 56);
+  // 02h30 UTC ainda é 23h30 do dia anterior na Bahia.
+  assert.equal(ricCells.get('D5').number, serialOf('2026-12-25'));
+  assert.equal(ricCells.get('G5').number, 2);
+});
+
+check('exportação: submetidas e requisição no molde dos formulários', () => {
+  const submittedCells = sheetCells(sheetXmlOf(4));
+  // Uma linha por ideia, em ordem de criação: 1, 4, 2, 6, 3, 5.
+  assert.equal(submittedCells.get('B2').text, 'Implementar (RIC)');
+  assert.equal(submittedCells.get('B7').text, 'Ideia da madrugada');
+  assert.equal(submittedCells.get('E7').text, 'Capitão/Vice Capitão');
+  assert.equal(submittedCells.get('F4').text,
+    'Alteração/criação de politica/estatuto'); // opção original, sem acento
+  const stamp = submittedCells.get('A7').number;
+  assert.equal(Math.floor(stamp), serialOf('2026-12-25'));
+  assert.ok(Math.abs((stamp % 1) - 23.5 / 24) < 0.001, 'carimbo 23h30 Bahia');
+  const requestCells = sheetCells(sheetXmlOf(5));
+  // Adoções em ordem de carimbo: RIC 1, 4 e 3.
+  assert.deepEqual([requestCells.get('D2').number,
+    requestCells.get('D3').number, requestCells.get('D4').number], [1, 4, 3]);
+  assert.equal(requestCells.get('B4').text, 'Maria Teste');
+  assert.equal(requestCells.get('C4').text, 'Lider');
+  assert.equal(requestCells.get('D5'), undefined);
+});
+
+check('exportação: antifórmula em texto, só o envelhecimento é fórmula', () => {
+  const ricXml = sheetXmlOf(1);
+  const ricCells = sheetCells(ricXml);
+  const title = ricCells.get('B3');
+  assert.equal(title.text, '=HYPERLINK("https://exemplo.invalid")');
+  assert.equal(title.formula, null);
+  // Estilo ímpar é o irmão com quotePrefix (marcador de texto).
+  assert.equal(title.style % 2, 1);
+  assert.equal(ricCells.get('C3').style % 2, 1);
+  assert.match(xlsxFiles.get('xl/styles.xml'), /quotePrefix="1"/);
+  for (const index of [1, 2, 3, 4, 5]) {
+    for (const cell of sheetCells(sheetXmlOf(index)).values()) {
+      if (cell.formula) {
+        assert.match(cell.formula, /^IF\(D\d+="","",TODAY\(\)-D\d+\)$/);
+      }
+    }
+  }
+});
+
+check('exportação: sem ideias, as cinco abas saem só com o molde', () => {
+  const empty = unzipStore(ricExport.buildRicExportXlsx([], exportOptions));
+  assert.equal(empty.size, xlsxFiles.size);
+  const cells = sheetCells(empty.get('xl/worksheets/sheet1.xml'));
+  assert.equal(cells.get('A2').text, 'Nº');
+  assert.equal(cells.get('A3'), undefined);
 });
 
 console.log(`\n${passed} verificações do RIC passaram.`);

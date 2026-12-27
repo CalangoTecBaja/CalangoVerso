@@ -1,8 +1,8 @@
 'use client';
 
 import {
-  BellRing, Check, ChevronDown, ExternalLink, HandHeart, LayoutGrid,
-  Lightbulb, List, Pencil, Plus, RotateCcw, ThumbsUp, Trash2,
+  BellRing, Check, ChevronDown, Download, ExternalLink, HandHeart,
+  LayoutGrid, Lightbulb, List, Pencil, Plus, RotateCcw, ThumbsUp, Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -21,6 +21,10 @@ import {
   RIC_FLOW_STEPS, RIC_IMPACT_LABELS, RIC_IMPACTS, RIC_ROLE_LABELS,
   RIC_STATUS_LABELS, ricWaitingDays, splitRicIdeas,
 } from '@/lib/ric';
+import { downloadBlob } from '@/lib/download';
+import {
+  buildRicExportXlsx, ricExportFilename,
+} from '@/lib/ric-exportacao';
 import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
 import type {
@@ -39,8 +43,10 @@ import {
 // dois eixos, custo estimado, importação conferida da planilha,
 // template e checklist na ideia, pauta no Calendário, decisão e
 // feedbacks registrados, materiais no bucket privado e
-// envelhecimento derivado com aviso aos 25 dias. Os links do Google
-// ficam recolhidos como arquivo histórico, sem formulário embutido.
+// envelhecimento derivado com aviso aos 25 dias. A planilha do RIC é
+// exportada daqui, atualizada e no molde antigo; do arquivo externo
+// restou só a pasta de materiais no Drive, recolhida como histórico,
+// sem formulário nem planilha externa no fluxo.
 // Lembrete é outra regra desde a 0054: individual, só o dono lê,
 // edita e exclui, nem Capitania nem selo de administrador.
 
@@ -66,7 +72,7 @@ const RIC_PILL_TONE: Record<IdeaStatus, 'neutral' | 'yellow' | 'green' | 'red'> 
 export function IdeiasModule() {
   const {
     data, mode, currentUser, gestaoNucleos, addRecord, updateRecord,
-    removeRecord, adoptIdea, toast,
+    removeRecord, adoptIdea, toast, collectionLoadInfo,
   } = useHub();
   const names = useNames();
   const [flowOpen, setFlowOpen] = useState(false);
@@ -102,6 +108,35 @@ export function IdeiasModule() {
   const canDecide = canModerate || isRicResponsible;
   const [now] = useState(() => new Date());
   const season = currentSeasonResolution(data.seasons).season;
+  const ideasLoad = collectionLoadInfo.ideas;
+  const ideasPartial = ideasLoad?.state === 'parcial';
+  const ideasFailed = ideasLoad?.state === 'erro';
+
+  // Planilha do RIC gerada pelo sistema, no molde antigo e com os
+  // dados vivos carregados. Mesma permissão da importação
+  // (knowledge.manage): quem modera o RIC importa e exporta. Leitura
+  // parcial ou com falha nunca vira arquivo apresentado como
+  // atualizado: parcial avisa no toast, falha desabilita o botão.
+  const exportRicSpreadsheet = () => {
+    const options = {
+      now: new Date(),
+      seasonName: season?.name ?? null,
+      memberNames: Object.fromEntries(data.members.map((member) => [
+        member.id, member.display_name ?? member.full_name,
+      ])),
+      events: data.idea_events,
+    };
+    const bytes = buildRicExportXlsx(data.ideas, options);
+    downloadBlob(
+      new Blob([bytes as BlobPart], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+      ricExportFilename(options),
+    );
+    toast(ideasPartial
+      ? `Planilha parcial gerada: ${data.ideas.length} de ${ideasLoad?.total ?? 'mais'} ideias carregadas.`
+      : `Planilha do RIC gerada com ${data.ideas.length} ${data.ideas.length === 1 ? 'ideia' : 'ideias'}.`);
+  };
 
   const votesOf = (ideaId: string) => data.idea_votes.filter((v) => v.idea_id === ideaId);
   const { active, implemented } = useMemo(
@@ -254,10 +289,23 @@ export function IdeiasModule() {
         actions={currentUser && (
           <>
             {canModerate && (
-              <button type="button" className={btnGhost}
-                onClick={() => setImportOpen(true)}>
-                Importar planilha
-              </button>
+              <>
+                <button type="button" className={btnGhost}
+                  onClick={() => setImportOpen(true)}>
+                  Importar planilha
+                </button>
+                <button type="button" className={btnGhost}
+                  disabled={ideasFailed}
+                  title={ideasFailed
+                    ? 'Leitura das ideias falhou: recarregue a página antes de exportar.'
+                    : ideasPartial
+                      ? 'Leitura parcial das ideias: o arquivo sai com o que está carregado.'
+                      : 'Baixar a planilha do RIC atualizada, no molde antigo.'}
+                  onClick={exportRicSpreadsheet}>
+                  <Download size={15} aria-hidden /> Exportar planilha
+                  {ideasPartial ? ' (parcial)' : ''}
+                </button>
+              </>
             )}
             <button type="button" className={btnPrimary}
               onClick={() => openForm('new')}>
@@ -600,11 +648,12 @@ export function IdeiasModule() {
         {externalOpen && (
           <div className="border-t border-neutral-100 px-4 py-4 dark:border-carbon-800">
             <p className="mb-4 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              O processo vive aqui dentro. Os destinos antigos do Google
-              ficam só como arquivo histórico, sem etapa obrigatória e sem
-              formulário para preencher.
+              O processo vive aqui dentro, e a planilha do RIC sai daqui,
+              exportada e atualizada. Do arquivo antigo restou só a pasta
+              de materiais no Drive, como histórico, sem etapa
+              obrigatória e sem formulário para preencher.
             </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 sm:max-w-sm">
               {RIC_BUTTONS.map((button) => (
                 <a key={button.label} href={button.href}
                   target="_blank" rel="noopener noreferrer"

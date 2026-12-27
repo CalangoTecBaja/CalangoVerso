@@ -215,7 +215,7 @@ check('perfil mostra trajetória e não os eventos do site', () => {
   assert.ok(!ui.includes('—'), 'sem travessão');
 });
 
-check('migrations 0056 e 0059, baseline anexada, schema segue 0058', () => {
+check('migrations 0056 e 0059, baseline anexada, schema segue 0059', () => {
   const mig = texto('supabase/migrations/0056_trajetoria_equipe.sql');
   assert.match(mig, /create table if not exists public\.member_trajectory_entries/);
   assert.match(mig, /member_trajectory_one_current_idx/);
@@ -234,8 +234,8 @@ check('migrations 0056 e 0059, baseline anexada, schema segue 0058', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0059_trajetoria_piloto_funcao.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0058';/,
-  'schema segue 0058 até Marcelo rodar a 0059');
+    /export const SCHEMA_MIGRATION = '0059';/,
+  'schema em 0059 após Marcelo rodar a 0059');
 });
 
 check('coleção preguiçosa, demo marcado e escrita só pela RPC', () => {

@@ -26,8 +26,9 @@ real da equipe; com dado real, use ambiente de teste separado.
 4. **Tarefas**: criar tarefa B dependente de A → tentar concluir B
    (bloqueada) → concluir A → concluir B. Editar tarefa sem erro de
    histórico.
-5. **RIC**: submeter/adotar ideia pelo fluxo interno; botões e
-   formulários externos abrem nos destinos de `lib/ric.ts`.
+5. **RIC**: submeter/adotar ideia pelo fluxo interno; exportar a
+   planilha e abrir o `.xlsx` conferindo as cinco abas no molde;
+   arquivo histórico mostra só o link de Materiais RIC no Drive.
 6. **Modelo CAD**: enviar GLB (otimização no navegador), conferir peças,
    cores por subsistema, vista explodida/isolada e clique em peça;
    unidade declarada exibida; link do arquivo completo (Drive) abre.

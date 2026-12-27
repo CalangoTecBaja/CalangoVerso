@@ -5,41 +5,25 @@
 // vinculados ao membro, categorias em dois eixos, custo estimado,
 // importação conferida da planilha, campos do template, checklist dos
 // avaliadores, pauta no Calendário, decisão e feedbacks na ideia e
-// materiais anexados no bucket privado. As URLs externas abaixo são os
-// destinos históricos do site antigo, preservados só como arquivo: para
-// apontar para novos documentos, altere só esta constante.
+// materiais anexados no bucket privado. Do arquivo antigo restou um
+// único link visível, a pasta de materiais no Drive, só como arquivo
+// histórico: formulários e planilhas externas saíram do fluxo, e a
+// planilha do RIC agora é exportada pelo sistema, atualizada, no
+// mesmo molde (lib/ric-exportacao.ts).
 
 import type {
   Idea, IdeaAttachment, IdeaStatus, RicChangeType, RicImpact, RicRole,
 } from './types';
 
 export const RIC_URLS = {
-  /** Botão "Template de apresentação" (Google Apresentações). */
-  templateApresentacao:
-    'https://docs.google.com/presentation/d/1W7qlaq6e1NzWfyH3Atkqgl5aBq-tAE03-EUe-w4WvS0/edit?usp=sharing',
-  /** Botão "RIC atual" (planilha do repositório). */
-  ricAtual:
-    'https://docs.google.com/spreadsheets/d/1-abAHYaPErN4qozu951Q9OV1LftkReKZcZPCLG1KxK8/edit?usp=sharing',
-  /** Botão "Materiais RIC" (pasta do Google Drive). */
+  /** Botão "Materiais RIC" (pasta do Google Drive, arquivo histórico). */
   materiais:
     'https://drive.google.com/drive/folders/1NNovgWxB7PLdoWn7ZlHnxzn-zIwhd5P5?usp=drive_link',
-  /** Botão "Agenda e ata" (planilha). */
-  agendaAta:
-    'https://docs.google.com/spreadsheets/d/1Bsq5rmPK15sb90b5r_uCJfpv3X4Dgd6A0HdYcQi9bzU/edit?usp=sharing',
-  /** Formulário incorporado "Submeter RIC" (exige login institucional). */
-  formularioSubmeter:
-    'https://docs.google.com/forms/d/e/1FAIpQLSfCJmQwB35Krv5_J5c3nZTOAy2T5kgsmJ1Bt-8jRzs4T1vX-w/viewform',
-  /** Formulário incorporado "Adote uma ideia" (aberto). */
-  formularioAdotar:
-    'https://docs.google.com/forms/d/e/1FAIpQLSehyScbC5pVOzf6fCe5huMADCNkoQsi9LtimYb6w-sWbiWpUw/viewform',
 } as const;
 
-/** Os 4 botões amarelos do site atual, nesta ordem e com estes rótulos. */
+/** Único botão do arquivo histórico: a pasta de materiais no Drive. */
 export const RIC_BUTTONS = [
-  { label: 'Template de apresentação', href: RIC_URLS.templateApresentacao },
-  { label: 'RIC atual', href: RIC_URLS.ricAtual },
   { label: 'Materiais RIC', href: RIC_URLS.materiais },
-  { label: 'Agenda e ata', href: RIC_URLS.agendaAta },
 ] as const;
 
 
@@ -63,7 +47,7 @@ export const RIC_FLOW_STEPS = [
   },
   {
     title: 'Implementação ou encerramento',
-    body: 'Concluída, a ideia sai para Implementadas com materiais e história completos. Os links antigos do Google ficam só como arquivo histórico.',
+    body: 'Concluída, a ideia sai para Implementadas com materiais e história completos. A pasta antiga de materiais no Drive fica só como arquivo histórico, e a planilha do RIC sai daqui, exportada e atualizada.',
   },
 ] as const;
 
