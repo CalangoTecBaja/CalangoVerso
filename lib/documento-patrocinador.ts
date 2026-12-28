@@ -25,18 +25,47 @@ export interface SponsorDocumentRow {
   value: string;
 }
 
-export interface SponsorDocumentGroup {
+/** Linha de célula da tabela de apoios: descrição, valor e período
+ *  cada um na sua linha, com o valor em negrito (D2). */
+export interface SponsorDocumentCellLine {
+  text: string;
+  strong?: boolean;
+}
+
+export type SponsorDocumentTableCell =
+  | string
+  | SponsorDocumentCellLine[];
+
+/** Contrapartida unificada para o patrocinador (D2): uma lista só,
+ *  item igual em mais de uma fonte aparece uma vez com o estado
+ *  mais avançado, e a origem fica como marca discreta ao fim. */
+export interface SponsorDocumentCounterparty {
   title: string;
-  items: string[];
-  emptyNote: string;
+  detail?: string;
+  status?: string;
+  origin: string;
+}
+
+/** Item do histórico em três linhas (D3): título, resultado e
+ *  premiações com a fonte oficial, como no modelo anterior do site. */
+export interface SponsorDocumentHistoryItem {
+  title: string;
+  result: string;
+  awards: string;
+  sourceUrl: string | null;
 }
 
 export interface SponsorDocumentSection {
   title: string;
   intro?: string;
-  table?: { head: [string, string]; rows: [string, string][] };
-  groups?: SponsorDocumentGroup[];
-  numbered?: string[];
+  /** Indicadores como cartões de número grande (D3). */
+  highlights?: SponsorDocumentRow[];
+  table?: {
+    head: [string, string];
+    rows: [string, SponsorDocumentTableCell][];
+  };
+  counterparties?: SponsorDocumentCounterparty[];
+  history?: SponsorDocumentHistoryItem[];
   notes?: string[];
 }
 
@@ -45,14 +74,28 @@ export interface SponsorDocument {
   subtitle: string;
   issuedLabel: string;
   fileName: string;
+  /** Frase de destaque da abertura (D2), montada só do cadastro,
+   *  com o nome da empresa em negrito. */
+  opening?: { strong: string; text: string };
+  /** Indicadores de abertura em cartões, folha de conquistas (D3). */
+  highlights?: SponsorDocumentRow[];
   dataRows: SponsorDocumentRow[];
   sections: SponsorDocumentSection[];
-  closing: string;
+  /** Fechamento (D2): slogan em destaque e contato público, sem
+   *  regra de sistema na folha do patrocinador. */
+  closing: { slogan: string; contact: string };
 }
+
+export const SPONSOR_DOCUMENT_CLOSING = {
+  slogan: 'Toda equipe tem uma história. A nossa tem um verso.',
+  contact: 'calangotecbaja@gmail.com · @calangotecbaja',
+};
 
 /** Conquistas reaproveitadas do modelo de história esportiva
  *  (sponsorshipExport em lib/historia.ts), sem participantes,
- *  observações internas ou dado de membro. */
+ *  observações internas ou dado de membro. Os cinco primeiros
+ *  fatos são os indicadores principais e viram cartões; o restante
+ *  (melhores por prova) segue em tabela curta. */
 export interface SponsorDocumentAchievements {
   facts: SponsorDocumentRow[];
   history: {
@@ -121,6 +164,127 @@ function checklistStatusLabel(
       ? `Pendente, prazo ${fmtDate(item.due_at)}` : 'Pendente';
   }
   return 'Não se aplica';
+}
+
+/** Frase de destaque da abertura (D2): empresa, plano e período em
+ *  uma frase, só do cadastro e sem promessa nova. O verbo segue o
+ *  status registrado, para não chamar de parceria ativa o que está
+ *  em negociação, encerrado ou recusado. */
+function openingLine(input: {
+  sponsor: Sponsor;
+  plan: SponsorshipPlan | null;
+}): { strong: string; text: string } {
+  const { sponsor, plan } = input;
+  const status = sponsorStatus(sponsor);
+  const planPart = plan ? ` no Plano ${plan.name}` : '';
+  const period = clean(sponsor.starts_at) && clean(sponsor.ends_at)
+    ? `, de ${fmtDate(sponsor.starts_at)} a ${fmtDate(sponsor.ends_at)}`
+    : clean(sponsor.starts_at)
+      ? `, desde ${fmtDate(sponsor.starts_at)}`
+      : clean(sponsor.ends_at)
+        ? `, até ${fmtDate(sponsor.ends_at)}` : '';
+  const verb = status === 'ativo'
+    ? `é parceira da CalangoTec Baja${planPart}${period}.`
+    : status === 'negociacao'
+      ? `está em negociação de parceria com a CalangoTec Baja${planPart}${period}.`
+      : status === 'recusado'
+        ? `teve proposta de parceria registrada com a CalangoTec Baja${planPart}${period}, sem fechamento.`
+        : `foi parceira da CalangoTec Baja${planPart}${period}.`;
+  return { strong: sponsor.name, text: ` ${verb}` };
+}
+
+const normalizeTitle = (value: string) => value
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+  .trim();
+
+/** Estado mais avançado vence na unificação: entregue acima de
+ *  pendente, pendente acima de prevista no catálogo. */
+const STATUS_RANK: Record<string, number> = {
+  entregue: 3, pendente: 2, prevista: 1, nao_aplica: 0,
+};
+
+interface CounterpartyDraft extends SponsorDocumentCounterparty {
+  rank: number;
+  origins: string[];
+}
+
+function unifyCounterparties(input: {
+  plan: SponsorshipPlan | null;
+  planCounterparties: SponsorshipPlanCounterparty[];
+  checklist: SponsorPlanCounterparty[];
+  promised: SponsorshipContribution[];
+}): SponsorDocumentCounterparty[] {
+  const byTitle = new Map<string, CounterpartyDraft>();
+  const add = (item: CounterpartyDraft) => {
+    const key = normalizeTitle(item.title);
+    if (!key) return;
+    const existing = byTitle.get(key);
+    if (!existing) {
+      byTitle.set(key, item);
+      return;
+    }
+    for (const origin of item.origins) {
+      if (!existing.origins.includes(origin)) {
+        existing.origins.push(origin);
+      }
+    }
+    if (item.rank > existing.rank) {
+      existing.rank = item.rank;
+      existing.status = item.status;
+    }
+    if (!existing.detail && item.detail) {
+      existing.detail = item.detail;
+    }
+  };
+
+  for (const item of input.planCounterparties) {
+    add({
+      title: item.title,
+      detail: clean(item.description) ?? undefined,
+      status: 'Prevista no plano',
+      origin: 'plano',
+      origins: ['plano'],
+      rank: STATUS_RANK.prevista,
+    });
+  }
+  for (const item of input.checklist) {
+    add({
+      title: item.title,
+      status: checklistStatusLabel(item),
+      origin: 'checklist',
+      origins: ['checklist'],
+      rank: STATUS_RANK[item.status] ?? 0,
+    });
+  }
+  for (const contribution of input.promised) {
+    const status = contribution.counterparty_status ?? 'nao_aplica';
+    const parts = [counterpartyStatusLabel(status)];
+    if (status === 'entregue'
+      && clean(contribution.counterparty_delivered_at)) {
+      parts.push('entregue em '
+        + fmtDate(contribution.counterparty_delivered_at));
+    } else if (clean(contribution.counterparty_due_at)) {
+      parts.push('prazo ' + fmtDate(contribution.counterparty_due_at));
+    }
+    add({
+      title: clean(contribution.counterparty_promised)
+        ?? 'Contrapartida sem texto cadastrado',
+      detail: `Ligada ao apoio de `
+        + sponsorshipKindLabel(contribution.kind).toLowerCase(),
+      status: parts.join(' · '),
+      origin: 'apoio',
+      origins: ['apoio'],
+      rank: STATUS_RANK[status] ?? 0,
+    });
+  }
+
+  return [...byTitle.values()].map((item) => ({
+    title: item.title,
+    detail: item.detail,
+    status: item.status,
+    origin: item.origins.join(' · '),
+  }));
 }
 
 export function sponsorDocument(input: {
@@ -201,29 +365,34 @@ export function sponsorDocument(input: {
     }
   }
 
-  const supportRows: [string, string][] = activeContributions
-    .map((contribution) => {
-      const parts = [
-        clean(contribution.description)
+  // Detalhe do apoio em linhas (D2): descrição, valor nomeado em
+  // negrito e período ou recebimento, cada um na sua linha.
+  const supportRows: [string, SponsorDocumentCellLine[]][] =
+    activeContributions.map((contribution) => {
+      const lines: SponsorDocumentCellLine[] = [{
+        text: clean(contribution.description)
           ?? 'Sem descrição cadastrada.',
-      ];
+      }];
       if (input.financeView) {
         const value = contributionValueLabel(
           contribution, amountByContribution.get(contribution.id));
-        if (value) parts.push(value);
+        if (value) lines.push({ text: value, strong: true });
       }
       if (clean(contribution.starts_at) || clean(contribution.ends_at)) {
-        parts.push(
-          `Período: ${periodLabel(
-            contribution.starts_at, contribution.ends_at)}.`);
+        lines.push({
+          text: `Período: ${periodLabel(
+            contribution.starts_at, contribution.ends_at)}.`,
+        });
       }
       if (clean(contribution.received_at)) {
-        parts.push(`Recebido em ${fmtDate(contribution.received_at)}.`);
+        lines.push({
+          text: `Recebido em ${fmtDate(contribution.received_at)}.`,
+        });
       }
       return [
         `${sponsorshipKindLabel(contribution.kind)} · `
           + contributionStatusLabel(contribution.status),
-        parts.join(' '),
+        lines,
       ];
     });
 
@@ -236,17 +405,51 @@ export function sponsorDocument(input: {
     clean(c.counterparty_promised)
     || (c.counterparty_status
       && c.counterparty_status !== 'nao_aplica'));
+  const counterparties = unifyCounterparties({
+    plan, planCounterparties, checklist, promised,
+  });
+  // Fonte vazia continua declarada, sem repetir item: a declaração
+  // fica em nota curta abaixo da lista unificada.
+  const counterpartyNotes: string[] = [];
+  if (counterparties.length === 0) {
+    counterpartyNotes.push(plan
+      ? 'Contrapartidas ainda não definidas pela equipe '
+        + 'para esta empresa.'
+      : 'Empresa sem plano vinculado e sem contrapartida '
+        + 'registrada para listar.');
+  } else {
+    if (plan && planCounterparties.length === 0) {
+      counterpartyNotes.push(
+        'Contrapartidas do plano ainda não definidas pela equipe.');
+    }
+    if (!plan) {
+      counterpartyNotes.push(
+        'Empresa sem plano vinculado. A lista traz só o que está '
+        + 'registrado para esta empresa.');
+    }
+    if (checklist.length === 0) {
+      counterpartyNotes.push(
+        'Nenhum item de checklist herdado registrado '
+        + 'para esta empresa.');
+    }
+    if (promised.length === 0) {
+      counterpartyNotes.push(
+        'Nenhuma contrapartida prometida por apoio registrado.');
+    }
+  }
 
   const achievements = input.achievements ?? null;
-  const historyItems = (achievements?.history ?? []).map((row) => {
-    const parts = [
-      `${row.year ? `${row.year} · ` : ''}${row.competition}, `
-        + `protótipo ${row.prototype}. Colocação geral: ${row.overall}. `
-        + `Provas: ${row.events}. Premiações: ${row.awards}.`,
-    ];
-    if (row.sourceUrl) parts.push(`Fonte oficial: ${row.sourceUrl}`);
-    return parts.join(' ');
-  });
+  const highlightFacts = achievements?.facts.slice(0, 5) ?? [];
+  const extraFacts = achievements?.facts.slice(5) ?? [];
+  const history: SponsorDocumentHistoryItem[] =
+    (achievements?.history ?? []).map((row) => ({
+      title: `${row.year ? `${row.year} · ` : ''}${row.competition}`
+        + `, protótipo ${row.prototype}`,
+      result: `Colocação geral: ${row.overall}. `
+        + `Provas: ${row.events}.`,
+      awards: `Premiações: ${row.awards}.`,
+      sourceUrl: row.sourceUrl,
+    }));
 
   return {
     title: sponsor.name,
@@ -256,6 +459,7 @@ export function sponsorDocument(input: {
     issuedLabel: `Emitido em ${fmtDate(input.issuedAt)}`,
     fileName: 'calangotec-documento-patrocinador-'
       + `${slugify(sponsor.name)}${issuedCivil ? `-${issuedCivil}` : ''}`,
+    opening: openingLine({ sponsor, plan }),
     dataRows,
     sections: [
       {
@@ -280,75 +484,29 @@ export function sponsorDocument(input: {
       },
       {
         title: 'Contrapartidas',
-        intro: 'As contrapartidas aparecem separadas pela fonte: '
-          + 'catálogo do plano, checklist herdado para esta empresa '
-          + 'e promessa ligada a um apoio registrado.',
-        groups: [
-          {
-            title: plan
-              ? `Do catálogo do Plano ${plan.name}`
-              : 'Do catálogo do plano',
-            items: planCounterparties.map((item) =>
-              clean(item.description)
-                ? `${item.title}. ${clean(item.description)}`
-                : item.title),
-            emptyNote: plan
-              ? 'Contrapartidas do plano ainda não definidas '
-                + 'pela equipe.'
-              : 'Empresa sem plano vinculado. Não há contrapartidas '
-                + 'de plano para listar.',
-          },
-          {
-            title: 'Do checklist herdado para esta empresa',
-            items: checklist.map((item) =>
-              `${item.title}. ${checklistStatusLabel(item)}.`),
-            emptyNote: 'Nenhum item de checklist herdado registrado '
-              + 'para esta empresa.',
-          },
-          {
-            title: 'Prometidas por apoio registrado',
-            items: promised.map((contribution) => {
-              const parts = [
-                `${sponsorshipKindLabel(contribution.kind)}: `
-                  + (clean(contribution.counterparty_promised)
-                    ?? 'contrapartida sem texto cadastrado'),
-                counterpartyStatusLabel(
-                  contribution.counterparty_status),
-              ];
-              if (contribution.counterparty_status === 'entregue'
-                && clean(contribution.counterparty_delivered_at)) {
-                parts.push('entregue em '
-                  + fmtDate(contribution.counterparty_delivered_at));
-              } else if (clean(contribution.counterparty_due_at)) {
-                parts.push('prazo '
-                  + fmtDate(contribution.counterparty_due_at));
-              }
-              return `${parts.join(' · ')}.`;
-            }),
-            emptyNote: 'Nenhuma contrapartida prometida por apoio '
-              + 'registrado.',
-          },
-        ],
+        intro: 'O que a equipe entrega em troca do apoio, numa '
+          + 'lista só, com o estado de cada item.',
+        counterparties: counterparties.length
+          ? counterparties : undefined,
+        notes: counterpartyNotes,
       },
       {
         title: 'Conquistas da equipe',
         intro: 'Histórico esportivo calculado do cadastro da '
           + 'CalangoTec Baja.',
-        table: achievements && achievements.facts.length ? {
-          head: ['Indicador', 'Registro'],
-          rows: achievements.facts.map(
+        highlights: highlightFacts.length ? highlightFacts : undefined,
+        table: extraFacts.length ? {
+          head: ['Melhor por prova', 'Registro'],
+          rows: extraFacts.map(
             (fact): [string, string] => [fact.label, fact.value]),
         } : undefined,
-        numbered: historyItems.length ? historyItems : undefined,
-        notes: historyItems.length === 0
+        history: history.length ? history : undefined,
+        notes: history.length === 0
           ? ['Sem histórico de competições cadastrado para listar '
             + 'neste documento.']
           : [],
       },
     ],
-    closing: `Documento emitido em ${fmtDate(input.issuedAt)} a partir `
-      + 'do cadastro da equipe. Campo sem cadastro aparece declarado '
-      + 'como não cadastrado, sem valor ou contrapartida inventados. '
-      + 'Toda equipe tem uma história. A nossa tem um verso.',
+    closing: SPONSOR_DOCUMENT_CLOSING,
   };
 }

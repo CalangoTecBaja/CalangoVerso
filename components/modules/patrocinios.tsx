@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { PROTOTYPE_PHOTO_BUCKET } from '@/lib/cover-photo';
+import { currentPrototype, currentSeason } from '@/lib/dashboard';
 import { sponsorDocument } from '@/lib/documento-patrocinador';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { sponsorshipExport } from '@/lib/historia';
@@ -38,7 +40,9 @@ import { SponsorDocumentDialog } from './documento-patrocinador';
 import { ScopeNotice } from './escopo';
 import {
   competitionAwards, competitionEntries, competitionResults,
+  coverPathOf,
 } from './participacoes-base';
+import { StoredPhoto } from './participacoes-resumo';
 import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock,
 } from './shared';
@@ -232,6 +236,12 @@ export function GestaoPatrociniosModule() {
       }),
     })
     : null;
+  // Foto do protótipo atual (D3): só com capa cadastrada, pequena,
+  // sem imagem inventada quando não houver foto.
+  const documentPrototype = documentFor
+    ? currentPrototype(data, currentSeason(data)) : null;
+  const documentCover = documentPrototype
+    ? coverPathOf(documentPrototype) : null;
 
   const openSponsor = (sponsor: Sponsor | 'new') => {
     if (sponsor === 'new') {
@@ -1518,13 +1528,25 @@ export function GestaoPatrociniosModule() {
           onClose={() => setDocumentFor(null)}
           title={`Documento para patrocinador: ${documentSponsor.name}`}
           note={'A folha leva só o cadastro da empresa, o plano, '
-            + 'os apoios, as contrapartidas por fonte e as conquistas '
-            + 'da equipe. Contato e observação interna ficam fora.'
+            + 'os apoios, as contrapartidas numa lista só e as '
+            + 'conquistas da equipe. Contato e observação interna '
+            + 'ficam fora.'
             + (access.canSeeValue
               ? ' Valores entram nomeados pelo estado do apoio.'
               : ' Sem acesso ao Financeiro, nenhum valor em dinheiro '
                 + 'entra na folha.')}
           doc={sponsorDoc}
+          coverCompact
+          coverCaption={documentPrototype
+            ? `Protótipo atual: ${documentPrototype.name}` : undefined}
+          cover={documentCover && documentPrototype ? (
+            <StoredPhoto
+              bucket={PROTOTYPE_PHOTO_BUCKET}
+              path={documentCover}
+              alt={`Foto de capa de ${documentPrototype.name}`}
+              className="h-full w-full bg-neutral-900 object-cover"
+            />
+          ) : undefined}
         />
       )}
       <ConfirmDeleteModal

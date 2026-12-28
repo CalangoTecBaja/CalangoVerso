@@ -29,16 +29,32 @@ export function printSponsorDocument(fileName: string) {
   window.setTimeout(restore, 1000);
 }
 
-function DiamondPattern({ id }: { id: string }) {
+/** Losangos finos na escala da referência (D1): textura de fundo,
+ *  sem competir com o conteúdo. Desenhados como linhas recortadas
+ *  pelo polígono do timbrado, sem pattern de SVG: pattern deixa
+ *  costura branca entre os ladrilhos na impressão. */
+function DiamondField({ id, points, y, height }: {
+  id: string; points: string; y: number; height: number;
+}) {
+  const slope = height * 3.2 / 8.7;
+  const lines: string[] = [];
+  for (let x = -slope - 6.4; x <= 210 + slope; x += 6.4) {
+    lines.push(`M${x.toFixed(1)} ${y} L${(x + slope).toFixed(1)} ${y + height}`);
+    lines.push(`M${x.toFixed(1)} ${y} L${(x - slope).toFixed(1)} ${y + height}`);
+  }
   return (
-    <defs>
-      <pattern id={id} width="9.6" height="13"
-        patternUnits="userSpaceOnUse">
-        <rect width="9.6" height="13" fill="#1C1C1C" />
-        <path d="M0 6.5 L4.8 0 L9.6 6.5 M0 6.5 L4.8 13 L9.6 6.5"
-          fill="none" stroke="#3C3C3C" strokeWidth="1.2" />
-      </pattern>
-    </defs>
+    <>
+      <defs>
+        <clipPath id={id}>
+          <polygon points={points} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id})`}>
+        <rect x="0" y={y} width="210" height={height} fill="#1C1C1C" />
+        <path d={lines.join(' ')} fill="none" stroke="#2E2E2E"
+          strokeWidth="0.4" />
+      </g>
+    </>
   );
 }
 
@@ -50,14 +66,13 @@ function LetterheadTop() {
     <div className="doc-letterhead-top" aria-hidden="true">
       <svg viewBox="0 0 210 160" preserveAspectRatio="none"
         focusable="false">
-        <DiamondPattern id={patternId} />
-        <polygon fill={`url(#${patternId})`} points={
+        <DiamondField id={patternId} y={0} height={160} points={
           '0,0 210,0 210,21.6 112.3,21.6 95,39.6 13.2,39.6 '
           + '13.2,140.6 0,153.8'} />
-        <polygon fill="#F5C518" points={
+        <polygon fill="#FFC20E" points={
           '13.4,39.6 95,39.6 112.3,21.6 210,21.6 210,23.9 '
           + '110,23.9 92.7,41.8 13.4,41.8'} />
-        <polygon fill="#F5C518" points={
+        <polygon fill="#FFC20E" points={
           '13.4,41.8 14.7,41.8 14.7,140.6 13.4,153.8'} />
       </svg>
       {/* Logo amarela com fundo transparente, a mesma identidade do
@@ -83,13 +98,12 @@ function LetterheadBottom() {
     <div className="doc-letterhead-bottom" aria-hidden="true">
       <svg viewBox="0 247 210 50" preserveAspectRatio="none"
         focusable="false">
-        <DiamondPattern id={patternId} />
-        <polygon fill={`url(#${patternId})`} points={
+        <DiamondField id={patternId} y={247} height={50} points={
           '210,247 210,297 0,297 0,285.1 196.5,285.1 196.5,260.5'} />
-        <polygon fill="#F5C518" points={
+        <polygon fill="#FFC20E" points={
           '195.2,285.1 195.2,261.8 210,247 196.5,260.5 196.5,285.1'} />
         <rect x="0" y="283.1" width="196.5" height="1.9"
-          fill="#F5C518" />
+          fill="#FFC20E" />
       </svg>
       <div className="doc-footer-text">
         <span className="doc-footer-team">CalangoTec Baja SAE</span>
@@ -108,10 +122,14 @@ export interface SponsorDocumentSheetData extends SponsorDocument {
 /** A folha em si. Na tela ela escala para caber no modal; na
  *  impressão volta ao A4 exato pelo CSS de print. */
 export function SponsorDocumentSheet({
-  doc, cover,
+  doc, cover, coverCaption, coverCompact = false,
 }: {
   doc: SponsorDocumentSheetData;
   cover?: ReactNode;
+  coverCaption?: string;
+  /** Foto pequena do protótipo atual no documento por empresa (D3),
+   *  sem empurrar o conteúdo para outra página. */
+  coverCompact?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
@@ -147,14 +165,40 @@ export function SponsorDocumentSheet({
           transform: `scale(${scale})`,
           height: sheetHeight ?? undefined,
         }}>
-        <article ref={sheetRef} className="print-export sponsor-doc">
+        <article ref={sheetRef}
+          className={coverCompact
+            ? 'print-export sponsor-doc doc-has-compact-cover'
+            : 'print-export sponsor-doc'}>
           <LetterheadTop />
           <LetterheadBottom />
           <div className="doc-content">
             <h3 className="doc-title">{doc.title}</h3>
             <p className="doc-subtitle">{doc.subtitle}</p>
             <p className="doc-issued">{doc.issuedLabel}</p>
-            {cover ? <div className="doc-cover">{cover}</div> : null}
+            {cover ? (
+              <figure className={coverCompact
+                ? 'doc-cover doc-cover-compact' : 'doc-cover'}>
+                {cover}
+                {coverCaption && (
+                  <figcaption>{coverCaption}</figcaption>
+                )}
+              </figure>
+            ) : null}
+            {doc.opening && (
+              <p className="doc-opening">
+                <strong>{doc.opening.strong}</strong>{doc.opening.text}
+              </p>
+            )}
+            {doc.highlights && doc.highlights.length > 0 && (
+              <div className="doc-highlights">
+                {doc.highlights.map((fact) => (
+                  <div key={fact.label} className="doc-highlight">
+                    <strong>{fact.value}</strong>
+                    <span>{fact.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {doc.dataRows.length > 0 && (
               <section className="doc-section">
                 <h4 className="doc-section-title">
@@ -162,7 +206,10 @@ export function SponsorDocumentSheet({
                 </h4>
                 <div className="doc-data">
                   {doc.dataRows.map((row) => (
-                    <p key={row.label}>
+                    <p key={row.label}
+                      className={row.label.length > 34
+                        || row.value.length > 55
+                        ? 'doc-data-wide' : undefined}>
                       <strong>{row.label}:</strong> {row.value}
                     </p>
                   ))}
@@ -176,6 +223,16 @@ export function SponsorDocumentSheet({
                 </h4>
                 {section.intro && (
                   <p className="doc-intro">{section.intro}</p>
+                )}
+                {section.highlights && (
+                  <div className="doc-highlights">
+                    {section.highlights.map((fact) => (
+                      <div key={fact.label} className="doc-highlight">
+                        <strong>{fact.value}</strong>
+                        <span>{fact.label}</span>
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {section.table && (
                   <table className="doc-table">
@@ -193,39 +250,73 @@ export function SponsorDocumentSheet({
                       {section.table.rows.map((row, rowIndex) => (
                         <tr key={`${row[0]}-${rowIndex}`}>
                           <td>{row[0]}</td>
-                          <td>{row[1]}</td>
+                          <td>
+                            {typeof row[1] === 'string'
+                              ? row[1]
+                              : row[1].map((line, lineIndex) => (
+                                <span key={lineIndex}
+                                  className={line.strong
+                                    ? 'doc-cell-line doc-cell-strong'
+                                    : 'doc-cell-line'}>
+                                  {line.text}
+                                </span>
+                              ))}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 )}
-                {section.groups?.map((group) => (
-                  <div key={group.title}>
-                    <h5 className="doc-group-title">{group.title}</h5>
-                    {group.items.length ? (
-                      <ol className="doc-numbered">
-                        {group.items.map((item, itemIndex) => (
-                          <li key={`${item}-${itemIndex}`}>{item}</li>
-                        ))}
-                      </ol>
-                    ) : (
-                      <p className="doc-note">{group.emptyNote}</p>
-                    )}
-                  </div>
-                ))}
-                {section.numbered && section.numbered.length > 0 && (
-                  <ol className="doc-numbered">
-                    {section.numbered.map((item, itemIndex) => (
-                      <li key={`${item}-${itemIndex}`}>{item}</li>
+                {section.counterparties && (
+                  <ol className="doc-counterparties">
+                    {section.counterparties.map((item, itemIndex) => (
+                      <li key={`${item.title}-${itemIndex}`}>
+                        <span className="doc-counterparty-title">
+                          {item.title}
+                          {item.detail ? `. ${item.detail}` : ''}
+                        </span>
+                        {(item.status || item.origin) && (
+                          <span className="doc-counterparty-meta">
+                            {[item.status, item.origin]
+                              .filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </li>
                     ))}
                   </ol>
+                )}
+                {section.history && (
+                  <div className="doc-history">
+                    {section.history.map((item, itemIndex) => (
+                      <div key={`${item.title}-${itemIndex}`}
+                        className="doc-history-item">
+                        <p className="doc-history-title">{item.title}</p>
+                        <p>{item.result}</p>
+                        <p className="doc-history-awards">
+                          {item.awards}
+                          {item.sourceUrl && (
+                            <>
+                              {' '}
+                              <a href={item.sourceUrl}
+                                target="_blank" rel="noreferrer">
+                                Fonte oficial
+                              </a>
+                            </>
+                          )}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 )}
                 {section.notes?.map((note) => (
                   <p key={note} className="doc-note">{note}</p>
                 ))}
               </section>
             ))}
-            <p className="doc-closing">{doc.closing}</p>
+            <div className="doc-closing">
+              <p className="doc-closing-slogan">{doc.closing.slogan}</p>
+              <p className="doc-closing-contact">{doc.closing.contact}</p>
+            </div>
           </div>
         </article>
       </div>
@@ -237,7 +328,8 @@ export function SponsorDocumentSheet({
  *  chama pode pôr controles próprios acima da folha (recorte da
  *  exportação de conquistas, por exemplo). */
 export function SponsorDocumentDialog({
-  open, onClose, title, note, doc, cover, children,
+  open, onClose, title, note, doc, cover, coverCaption,
+  coverCompact, children,
 }: {
   open: boolean;
   onClose: () => void;
@@ -245,6 +337,8 @@ export function SponsorDocumentDialog({
   note: string;
   doc: SponsorDocumentSheetData;
   cover?: ReactNode;
+  coverCaption?: string;
+  coverCompact?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -254,7 +348,13 @@ export function SponsorDocumentDialog({
         <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
           {note}
         </p>
-        <SponsorDocumentSheet doc={doc} cover={cover} />
+        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          O PDF em tela é a via principal deste documento. Na
+          impressão em preto e branco, título, tabela e rodapé
+          continuam legíveis sem a cor.
+        </p>
+        <SponsorDocumentSheet doc={doc} cover={cover}
+          coverCaption={coverCaption} coverCompact={coverCompact} />
         <div className="flex flex-wrap justify-end gap-2 print:hidden">
           <button type="button" className={btnGhost} onClick={onClose}>
             Fechar

@@ -1,7 +1,9 @@
 // Documento para patrocinador no papel timbrado: trava de valor
 // por finance.view dentro do modelo, contato fora por construção,
 // empresa sem plano, plano sem valor e sem contrapartidas
-// declarados, contrapartidas nomeadas por fonte e template único.
+// declarados, contrapartidas unificadas com origem discreta,
+// abertura com destaque, detalhe em linhas, indicadores em
+// cartões, histórico em três linhas e template único (D1 a D3).
 // Uso: npm run test:documento-patrocinador
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -152,7 +154,7 @@ check('empresa sem plano declara e não inventa contrapartida', () => {
   assert.match(doc.subtitle, /Sem plano vinculado/);
   assert.match(all, /"label":"Segmento","value":"Não cadastrado"/);
   assert.match(all, /Tipos de apoio fornecidos","value":"Não cadastrados"/);
-  assert.match(all, /Empresa sem plano vinculado\. Não há contrapartidas/);
+  assert.match(all, /Empresa sem plano vinculado e sem contrapartida/);
   assert.match(all, /Nenhum apoio registrado para esta empresa/);
   assert.doesNotMatch(all, /Valor esperado do plano/);
 });
@@ -175,19 +177,48 @@ check('plano sem valor e sem contrapartidas aparece declarado', () => {
   assert.match(all, /Nenhum item de checklist herdado/);
 });
 
-check('contrapartidas nomeadas por fonte, sem misturar', () => {
+check('contrapartidas unificadas, item igual uma vez só', () => {
   const doc = d.sponsorDocument({ ...base, financeView: false });
   const section = doc.sections.find((s) => s.title === 'Contrapartidas');
-  assert.deepEqual(section.groups.map((g) => g.title), [
-    'Do catálogo do Plano Ouro',
-    'Do checklist herdado para esta empresa',
-    'Prometidas por apoio registrado',
-  ]);
-  assert.match(section.groups[0].items[0], /Logo na carenagem\. Lateral/);
-  assert.doesNotMatch(text(section.groups[0]), /Item desativado/);
-  assert.match(section.groups[1].items[0], /Pendente, prazo 01\/07\/2026/);
-  assert.match(section.groups[2].items[0], /Financeiro: Logo no carro/);
-  assert.match(section.groups[2].items[0], /Prometida, pendente/);
+  assert.equal(section.groups, undefined);
+  // Catálogo e checklist têm o mesmo item: aparece uma vez, com o
+  // estado mais avançado e as duas origens na marca discreta.
+  const logo = section.counterparties.filter(
+    (item) => item.title === 'Logo na carenagem');
+  assert.equal(logo.length, 1);
+  assert.equal(logo[0].detail, 'Lateral do carro');
+  assert.match(logo[0].status, /Pendente, prazo 01\/07\/2026/);
+  assert.equal(logo[0].origin, 'plano · checklist');
+  assert.doesNotMatch(text(section), /Item desativado/);
+  const promised = section.counterparties.find(
+    (item) => item.title === 'Logo no carro');
+  assert.equal(promised.origin, 'apoio');
+  assert.match(promised.status, /Prometida, pendente/);
+  assert.match(promised.detail, /apoio de financeiro/);
+});
+
+check('abertura com destaque e detalhe do apoio em linhas', () => {
+  const doc = d.sponsorDocument({ ...base, financeView: true });
+  assert.equal(doc.opening.strong, 'Empresa Exemplo');
+  assert.match(doc.opening.text, /é parceira da CalangoTec Baja no Plano Ouro/);
+  assert.match(doc.opening.text, /de 10\/01\/2026 a 10\/12\/2026/);
+  const apoio = doc.sections.find((s) => s.title === 'Apoio registrado');
+  const lines = apoio.table.rows[0][1];
+  assert.equal(lines[0].text, 'Verba da temporada');
+  assert.match(lines[1].text,
+    /Valor financeiro confirmado: R\$\s?15\.000,00\./);
+  assert.equal(lines[1].strong, true);
+  // Sem finance.view a linha de valor nem existe.
+  const semValor = d.sponsorDocument({ ...base, financeView: false });
+  const apoioSem = semValor.sections.find(
+    (s) => s.title === 'Apoio registrado');
+  assert.doesNotMatch(text(apoioSem), /R\$/);
+  // Status em negociação não vira parceria ativa na frase.
+  const negociando = d.sponsorDocument({
+    ...base, financeView: false,
+    sponsor: { ...sponsor, status: 'negociacao' },
+  });
+  assert.match(negociando.opening.text, /em negociação de parceria/);
 });
 
 check('título, emissão, arquivo e conquistas reaproveitadas', () => {
@@ -200,17 +231,26 @@ check('título, emissão, arquivo e conquistas reaproveitadas', () => {
     'calangotec-documento-patrocinador-empresa-exemplo-2026-12-28');
   const conquistas = doc.sections.find(
     (s) => s.title === 'Conquistas da equipe');
-  assert.deepEqual(conquistas.table.rows,
-    [['Competições disputadas', '12']]);
-  assert.match(conquistas.numbered[0], /2025 · Baja SAE Brasil/);
+  assert.deepEqual(conquistas.highlights,
+    [{ label: 'Competições disputadas', value: '12' }]);
+  assert.equal(conquistas.table, undefined);
+  assert.match(conquistas.history[0].title, /2025 · Baja SAE Brasil/);
+  assert.match(conquistas.history[0].result, /Colocação geral: 1º/);
+  assert.match(conquistas.history[0].awards, /Premiações:/);
+  // Fechamento com slogan e contato, sem regra de sistema.
+  assert.match(doc.closing.slogan, /Toda equipe tem uma história/);
+  assert.match(doc.closing.contact, /calangotecbaja@gmail\.com/);
+  assert.doesNotMatch(text(doc), /Campo sem cadastro aparece/);
 });
 
 check('template único: timbrado, print e porta única no cartão', () => {
   const css = read('app/globals.css');
   for (const needle of [
     '@page', 'size: A4 portrait', 'margin: 0',
-    'print-color-adjust: exact', '#1C1C1C', '#3C3C3C',
-    '#F5C518', '#FFC20E', 'box-decoration-break: clone',
+    'print-color-adjust: exact', '#1C1C1C',
+    '#FFC20E', 'box-decoration-break: clone',
+    '.doc-highlights', '.doc-history-item', 'orphans: 2',
+    'break-inside: avoid', '.doc-cover-compact',
     'width: 210mm', 'min-height: 297mm',
   ]) {
     assert.ok(css.includes(needle), `globals.css sem ${needle}`);
@@ -219,16 +259,25 @@ check('template único: timbrado, print e porta única no cartão', () => {
   for (const needle of [
     'logo-calangotec-baja.png', 'CalangoTec Baja SAE',
     'Universidade SENAI CIMATEC · Salvador - BA',
-    'calangotecbaja@gmail.com · @calangotecbaja',
     'print-export sponsor-doc', 'document.title',
+    'doc-opening', 'doc-counterparties', 'doc-history',
+    'O PDF em tela é a via principal',
   ]) {
     assert.ok(sheet.includes(needle), `folha sem ${needle}`);
   }
+  // Um amarelo só (D1) e losangos finos na escala da referência.
+  assert.doesNotMatch(css + sheet, /#F5C518|#f5c518/);
+  assert.match(sheet, /DiamondField/);
+  assert.doesNotMatch(sheet, /<pattern/);
+  assert.match(css, /\.doc-logo \{[\s\S]*?width: 28mm;/);
   const patrocinios = read('components/modules/patrocinios.tsx');
   assert.equal(
     patrocinios.split('Documento do patrocinador').length - 1, 1,
     'botão do documento deve ser porta única no cartão da empresa');
   assert.match(patrocinios, /financeView: access\.canSeeValue/);
+  // Foto do protótipo atual só com capa cadastrada (D3).
+  assert.match(patrocinios, /currentPrototype\(data, currentSeason\(data\)\)/);
+  assert.match(patrocinios, /coverCompact/);
   const historia = read('components/modules/historia.tsx');
   assert.match(historia, /SponsorDocumentDialog/);
   assert.doesNotMatch(historia, /window\.print\(\)/);

@@ -4,6 +4,25 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Documento do patrocinador, ondas D1 a D3)
+
+- D1, timbrado e ritmo: losangos finos desenhados como linhas
+  recortadas, sem costura branca entre ladrilhos, logo menor com
+  ar até o filete, um amarelo só (#FFC20E) no timbrado e no
+  conteúdo e respiro entre seções no ritmo da referência.
+- D2, leitura do patrocinador: abertura com frase de destaque
+  montada do cadastro, contrapartidas unificadas numa lista só
+  com estado mais avançado e origem discreta, detalhe do apoio em
+  linhas com valor em negrito e fechamento com slogan e contato
+  público, sem regra de sistema na folha.
+- D3, página e conquistas: quebra protegida sem item órfão,
+  indicadores em cartões de número grande, histórico em três
+  linhas com fonte oficial, foto pequena do protótipo atual no
+  documento por empresa quando houver capa cadastrada e
+  conferência em preto e branco com o PDF em tela declarado como
+  via principal na prévia. A folha de conquistas segue o mesmo
+  desenho. Sem migration.
+
 ## 2026-12-28 (Conta criada por administrador)
 
 - Quem tem o selo de administrador cria conta para um novo usuário

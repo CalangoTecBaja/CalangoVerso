@@ -22,6 +22,7 @@ import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
 import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
+import { SPONSOR_DOCUMENT_CLOSING } from '@/lib/documento-patrocinador';
 import { SponsorDocumentDialog } from './documento-patrocinador';
 import {
   awardsForEntry, competitionAwards, competitionEntries,
@@ -460,8 +461,11 @@ export function SponsorshipExport({
     subtitle: sheet.subtitle,
     issuedLabel: issuedAt ? `Emitido em ${fmtDate(issuedAt)}` : '',
     fileName: `calangotec-conquistas-${slug || 'equipe'}`,
-    dataTitle: 'Resumo do recorte',
-    dataRows: sheet.facts,
+    dataTitle: 'Melhores por prova',
+    // Indicadores principais em cartões de número grande (D3) e
+    // melhores por prova no bloco de dados, sem tabela longa.
+    highlights: sheet.facts.slice(0, 5),
+    dataRows: sheet.facts.slice(5),
     sections: [
       ...(sheet.specs.length ? [{
         title: 'Especificações do protótipo',
@@ -473,19 +477,19 @@ export function SponsorshipExport({
       }] : []),
       {
         title: 'Histórico em competições',
-        numbered: sheet.history.length ? sheet.history.map((row) =>
-          `${row.year ? `${row.year} · ` : ''}${row.competition}`
-          + `${selected ? '' : `, protótipo ${row.prototype}`}. `
-          + `Colocação geral: ${row.overall}. Provas: ${row.events}. `
-          + `Premiações: ${row.awards}.`
-          + (row.sourceUrl ? ` Fonte oficial: ${row.sourceUrl}` : ''))
-          : undefined,
+        history: sheet.history.length ? sheet.history.map((row) => ({
+          title: `${row.year ? `${row.year} · ` : ''}${row.competition}`
+            + `${selected ? '' : `, protótipo ${row.prototype}`}`,
+          result: `Colocação geral: ${row.overall}. `
+            + `Provas: ${row.events}.`,
+          awards: `Premiações: ${row.awards}.`,
+          sourceUrl: row.sourceUrl,
+        })) : undefined,
         notes: sheet.history.length === 0
           ? ['Nenhuma competição ligada neste recorte.'] : [],
       },
     ],
-    closing: 'Folha gerada a partir do cadastro da equipe. '
-      + 'Toda equipe tem uma história. A nossa tem um verso.',
+    closing: SPONSOR_DOCUMENT_CLOSING,
   };
   return (
     <>
@@ -504,6 +508,7 @@ export function SponsorshipExport({
           + 'fontes. Participantes, observações internas e dados de '
           + 'membro ficam fora.'}
         doc={doc}
+        coverCaption={selected ? `Protótipo ${selected.name}` : undefined}
         cover={cover && selected ? (
           <StoredPhoto
             bucket={PROTOTYPE_PHOTO_BUCKET}

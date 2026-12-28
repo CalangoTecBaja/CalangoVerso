@@ -255,11 +255,11 @@ html.density-confortavel {
 /* sponsor-doc:start */
 /* Documento para patrocinador no papel timbrado CalangoTec, a partir
    do Guia 3DEXPERIENCE de referência: A4 em pé, timbrado escuro
-   #1C1C1C com losangos #3C3C3C e filetes #F5C518, conteúdo Arial
-   com destaques #FFC20E. Os dois amarelos coexistem de propósito:
-   #F5C518 no timbrado, #FFC20E no conteúdo. A mesma folha serve ao
-   documento por empresa (aba Patrocínios) e à folha de conquistas
-   (Competições, Protótipos e painel do carro). */
+   #1C1C1C com losangos finos e um amarelo só, #FFC20E, no
+   timbrado e no conteúdo (D1). A mesma folha serve ao documento
+   por empresa (aba Patrocínios) e à folha de conquistas
+   (Competições, Protótipos e painel do carro). Título, tabela e
+   rodapé legíveis sem cor, para impressão em preto e branco (D3). */
 @page {
   size: A4 portrait;
   margin: 0;
@@ -294,7 +294,7 @@ html.density-confortavel {
 }
 /* A folha não depende do reset global: margem de parágrafo e de
    título é a do template, medida em mm abaixo. */
-.sponsor-doc :where(p, h3, h4, h5, ol) {
+.sponsor-doc :where(p, h3, h4, h5, ol, figure, figcaption) {
   margin: 0;
   padding: 0;
 }
@@ -323,12 +323,14 @@ html.density-confortavel {
 }
 .doc-letterhead-top svg { height: 160mm; }
 .doc-letterhead-bottom svg { height: 50mm; }
+/* Logo na altura da referência, com ar até o filete (D1). O arquivo
+   da equipe tem 442 por 406 px e é o maior disponível. */
 .doc-logo {
   position: absolute;
-  left: 18.1mm;
-  top: 3.6mm;
-  width: 35mm;
-  height: 32.1mm;
+  left: 19mm;
+  top: 3.2mm;
+  width: 28mm;
+  height: 25.7mm;
   object-fit: contain;
 }
 .doc-header-text {
@@ -339,7 +341,7 @@ html.density-confortavel {
   text-align: right;
 }
 .doc-header-team {
-  color: #f5c518;
+  color: #ffc20e;
   font-family: "Arial Narrow", Arial, Helvetica, sans-serif;
   font-size: 17pt;
   font-weight: 700;
@@ -368,7 +370,7 @@ html.density-confortavel {
   line-height: 1.2;
 }
 .doc-footer-team {
-  color: #f5c518;
+  color: #ffc20e;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -380,7 +382,7 @@ html.density-confortavel {
 .doc-content {
   position: relative;
   z-index: 1;
-  padding: 50mm 20mm 20mm;
+  padding: 47mm 20mm 14mm;
 }
 .doc-title {
   font-size: 18pt;
@@ -401,8 +403,16 @@ html.density-confortavel {
   font-size: 9.5pt;
   line-height: 1.35;
 }
+/* Frase de destaque da abertura (D2), no ritmo da referência. */
+.doc-opening {
+  margin-top: 3.5mm;
+  font-size: 11pt;
+  line-height: 14.5pt;
+  overflow-wrap: break-word;
+}
 .doc-cover {
   margin-top: 5mm;
+  break-inside: avoid;
 }
 .doc-cover img {
   display: block;
@@ -411,21 +421,88 @@ html.density-confortavel {
   object-fit: contain;
   background: #111111;
 }
+/* Foto pequena do protótipo atual no documento por empresa (D3). */
+.doc-cover-compact {
+  float: right;
+  width: 48mm;
+  margin: 4mm 0 3mm 5mm;
+}
+.doc-cover-compact img {
+  height: 27mm;
+  max-height: 27mm;
+  object-fit: cover;
+}
+/* Legenda da foto compacta não encosta na regra da primeira seção. */
+.doc-has-compact-cover .doc-section:first-of-type .doc-section-title {
+  margin-right: 53mm;
+}
+.doc-cover figcaption {
+  margin-top: 1.5mm;
+  color: #555555;
+  font-size: 9pt;
+  line-height: 1.3;
+}
+/* Indicadores como cartões de número grande (D3), de volta do
+   modelo anterior do site. */
+.doc-highlights {
+  display: flex;
+  gap: 3mm;
+  margin-top: 3mm;
+  break-inside: avoid;
+}
+.doc-highlight {
+  flex: 1 1 0;
+  padding: 2mm 1.6mm;
+  background: #f4f4f4;
+  border-top: 1.2mm solid #ffc20e;
+  text-align: center;
+}
+.doc-highlight strong {
+  display: block;
+  font-size: 20pt;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.doc-highlight span {
+  display: block;
+  margin-top: 1mm;
+  color: #444444;
+  font-size: 8.5pt;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
 .doc-data {
-  margin-top: 6mm;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.6mm 6mm;
+  margin-top: 5mm;
   margin-left: -1.3mm;
-  padding: 3.5mm 4mm 3.5mm 3.1mm;
+  padding: 3.2mm 4.5mm 3.2mm 3.1mm;
   background: #f4f4f4;
   border-left: 1.6mm solid #ffc20e;
   break-inside: avoid;
 }
 .doc-data p {
-  font-size: 11pt;
+  flex: 1 1 42%;
+  font-size: 10.5pt;
   line-height: 13.9pt;
   overflow-wrap: break-word;
 }
+.doc-data-wide {
+  flex-basis: 100%;
+}
+/* Respiro entre seções no ritmo da referência (D1), compensado
+   pelo corte da repetição das contrapartidas (D2). */
 .doc-section {
-  margin-top: 7mm;
+  margin-top: 6.5mm;
+}
+/* Quebra protegida (D3): título e introdução nunca ficam órfãos
+   no fim da página, lista curta não quebra e item nenhum parte
+   entre páginas. A seção inteira não é presa: prender seção maior
+   que o espaço restante some com conteúdo na paginação. */
+.doc-section {
+  orphans: 2;
+  widows: 2;
 }
 .doc-section-title {
   padding-bottom: 2.5mm;
@@ -437,46 +514,83 @@ html.density-confortavel {
   overflow-wrap: break-word;
 }
 .doc-intro,
-.doc-note,
-.doc-closing {
-  margin-top: 3mm;
+.doc-note {
+  margin-top: 3.5mm;
   font-size: 11pt;
-  line-height: 13.9pt;
+  line-height: 14.5pt;
   overflow-wrap: break-word;
 }
-.doc-group-title {
-  margin-top: 4.5mm;
-  font-size: 11.5pt;
-  font-weight: 700;
-  line-height: 1.3;
+.doc-intro {
   break-after: avoid;
 }
-.doc-numbered {
-  margin-top: 2.5mm;
+.doc-note {
+  color: #444444;
+  font-size: 10pt;
+}
+/* Contrapartidas unificadas (D2): título, estado e origem discreta
+   na mesma linha de apoio, sem repetir item por fonte. */
+.doc-counterparties {
+  margin-top: 3mm;
   counter-reset: doc-item;
   list-style: none;
 }
-.doc-numbered li {
+.doc-counterparties li {
   position: relative;
   padding-left: 7.9mm;
   font-size: 11pt;
-  line-height: 13.9pt;
+  line-height: 14.5pt;
   overflow-wrap: break-word;
   break-inside: avoid;
 }
-.doc-numbered li + li { margin-top: 1.6mm; }
-.doc-numbered li::before {
+.doc-counterparties li + li { margin-top: 1.7mm; }
+.doc-counterparties li::before {
   counter-increment: doc-item;
   content: counter(doc-item) ".";
   position: absolute;
   left: 0;
   font-weight: 700;
 }
+.doc-counterparty-meta {
+  display: block;
+  color: #555555;
+  font-size: 9.5pt;
+  line-height: 1.35;
+}
+/* Histórico em três linhas (D3), com separador fino entre itens. */
+.doc-history {
+  margin-top: 3mm;
+}
+.doc-history-item {
+  padding: 2mm 0;
+  border-bottom: 0.25mm solid #cccccc;
+  break-inside: avoid;
+}
+.doc-history-item:first-child {
+  padding-top: 0;
+}
+.doc-history-item p {
+  font-size: 11pt;
+  line-height: 14.5pt;
+  overflow-wrap: break-word;
+}
+.doc-history-title {
+  font-weight: 700;
+}
+.doc-history-awards {
+  color: #555555;
+}
+.doc-history-awards a {
+  color: #333333;
+  font-weight: 700;
+}
 .doc-table {
   width: 100%;
-  margin-top: 3.5mm;
+  margin-top: 3.2mm;
   border-collapse: collapse;
   table-layout: fixed;
+}
+.doc-table thead {
+  display: table-header-group;
 }
 .doc-table th {
   background: #111111;
@@ -485,13 +599,13 @@ html.density-confortavel {
   font-weight: 700;
   line-height: 1.3;
   text-align: left;
-  padding: 1.8mm 2mm;
+  padding: 2.2mm 2.6mm;
   overflow-wrap: break-word;
 }
 .doc-table td {
   font-size: 10pt;
-  line-height: 1.35;
-  padding: 1.8mm 2mm;
+  line-height: 1.4;
+  padding: 2.1mm 2.6mm;
   border-bottom: 0.3mm solid #a6a6a6;
   vertical-align: top;
   overflow-wrap: break-word;
@@ -504,9 +618,33 @@ html.density-confortavel {
 .doc-table tbody tr:nth-child(even) td:last-child {
   background: #f4f4f4;
 }
+/* Detalhe do apoio em linhas (D2), valor em negrito. */
+.doc-cell-line {
+  display: block;
+}
+.doc-cell-line + .doc-cell-line {
+  margin-top: 1mm;
+}
+.doc-cell-strong {
+  font-weight: 700;
+}
+/* Fechamento (D2): slogan em destaque e contato público. */
 .doc-closing {
-  margin-top: 8mm;
-  color: #333333;
+  margin-top: 6mm;
+  padding-top: 3mm;
+  border-top: 0.4mm solid #ffc20e;
+  break-inside: avoid;
+}
+.doc-closing-slogan {
+  font-size: 12pt;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.doc-closing-contact {
+  margin-top: 1.5mm;
+  color: #444444;
+  font-size: 10pt;
+  line-height: 1.35;
 }
 /* Imprimir leva só a folha, sem navegação, modal ou controles. O
    timbrado é fixo na impressão para repetir em todas as páginas e o
@@ -551,8 +689,9 @@ html.density-confortavel {
     margin: 0;
   }
   .print-export {
-    position: absolute;
-    inset: 0 auto auto 0;
+    /* Relativa, não absoluta: folha absoluta maior que a página
+       perde conteúdo na paginação de alguns renderizadores. */
+    position: relative;
     width: 210mm;
     min-height: 297mm;
     border: 0;
