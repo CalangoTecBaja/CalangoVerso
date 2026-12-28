@@ -3,11 +3,9 @@
 // Ícones próprios dos sete subsistemas, desenhados numa grade única
 // de 48 com o mesmo traço e pontas arredondadas, para o conjunto ler
 // como família. Dois desenhos por subsistema, mesma identidade: o
-// detalhado, com o acabamento da referência de hexágonos, para
-// tamanho de card e legenda; o simplificado, de traço mais grosso,
-// para pill e lista, onde o detalhe viraria ruído. A moldura
-// hexagonal sutil na cor do subsistema entra só no tamanho grande,
-// sem bloco de cor nem perda da identidade amarelo e preto.
+// detalhado, ocupando a grade inteira sem moldura, para tamanho de
+// card e legenda; o simplificado, de traço mais grosso, para pill e
+// lista, onde o detalhe viraria ruído.
 // O ícone é apoio visual na cor do subsistema e nunca substitui o
 // nome: com nome ao lado ele é decorativo, sem nome ele recebe o
 // rótulo de quem chama.
@@ -55,8 +53,6 @@ export function subsystemIconSlug(
 
 /** A partir daqui o desenho detalhado cabe sem virar ruído. */
 const DETAILED_MIN_SIZE = 20;
-/** A partir daqui a moldura hexagonal entra ao redor do desenho. */
-const FRAME_MIN_SIZE = 26;
 
 const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
   // Motor em V: admissão no topo, cabeçotes inclinados com parafusos,
@@ -79,6 +75,12 @@ const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
       <path d="M18 33h12l-1.6 6h-8.8z" />
       <path d="M21 35v2.5M24 35v2.5M27 35v2.5" />
       <path d="M10 24c-2 1-3 3-3 6M38 24c2 1 3 3 3 6" />
+      <path d="M20 7.5h8M18.5 12.5 13 18M29.5 12.5 35 18" />
+      <path d="M11 20.5 16 15M37 20.5 32 15" strokeOpacity="0.55" />
+      <path d="M14.5 24.5h4M29.5 24.5h4" />
+      <path d="M7 30c-1.8 3.5-1 7 2 9.5M41 30c1.8 3.5 1 7-2 9.5" />
+      <circle cx="18.5" cy="36.5" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="29.5" cy="36.5" r="0.9" fill="currentColor" stroke="none" />
     </>
   ),
   // Pneu com banda de rodagem, cubo, amortecedor inclinado com mola,
@@ -96,6 +98,12 @@ const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
       <path d="M38 34v-8" />
       <circle cx="38" cy="23" r="2.4" />
       <path d="M17 34l-2-4M38 34l3 4" />
+      <path d="M17 30h9M26 30l12-4" />
+      <path d="M20 38h18M24 34v4M34 34v4" strokeOpacity="0.55" />
+      <circle cx="11.5" cy="21.5" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="27" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="8.5" cy="27" r="0.9" fill="currentColor" stroke="none" />
+      <path d="M35.5 10.5c2.5.5 4 2 4.5 4.5" />
     </>
   ),
   // Disco ventilado com furos, ranhuras, cubo parafusado e pinça
@@ -117,6 +125,10 @@ const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
         fillOpacity="0.28"
       />
       <circle cx="33" cy="13.5" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="37.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
+      <path d="M29.5 10.5c3.5 1 6.5 3.2 8.5 6.5" strokeOpacity="0.55" />
+      <path d="M10 33.5c2.5 3.8 6.5 6 11 6.2" />
+      <path d="M8.5 18.5c1.2-3 3.5-5.5 6.5-7" strokeDasharray="3 3.5" />
     </>
   ),
   // Chip com núcleo, pinos nos quatro lados e trilhas com nós
@@ -132,6 +144,10 @@ const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
       <circle cx="39" cy="39" r="1.7" />
       <circle cx="9" cy="39" r="1.7" />
       <circle cx="39" cy="9" r="1.7" />
+      <circle cx="18" cy="18" r="1" fill="currentColor" stroke="none" />
+      <path d="M20.5 24h-3M27.5 24h3M24 20.5v-3M24 27.5v3" strokeOpacity="0.55" />
+      <path d="M15 33l-4 4M33 15l4-4" />
+      <circle cx="24" cy="24" r="1.2" fill="currentColor" stroke="none" />
     </>
   ),
   // Chassi com gaiola: arco principal, teto, diagonais, longarinas e
@@ -149,6 +165,10 @@ const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
       <circle cx="12" cy="27" r="1.6" fill="currentColor" stroke="none" />
       <circle cx="36" cy="27" r="1.6" fill="currentColor" stroke="none" />
       <circle cx="24" cy="41" r="1.6" fill="currentColor" stroke="none" />
+      <path d="M18.5 8.5h11M18.5 8.5 15 13M29.5 8.5 33 13" />
+      <path d="M9.5 34h29" strokeOpacity="0.55" />
+      <path d="M12 27l3.5 7M36 27l-3.5 7" />
+      <circle cx="24" cy="27" r="1.6" fill="currentColor" stroke="none" />
     </>
   ),
   // Viga biapoiada com carga distribuída em setas, apoios hachurados
@@ -163,6 +183,10 @@ const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
       <path d="M5 34h12M31 34h12" />
       <path d="m7 37 2.5-3M11 37l2.5-3M33 37l2.5-3M37 37l2.5-3" />
       <path d="M24 30v7M21 34.5l3 3 3-3" />
+      <path d="M8 9.5h32" strokeDasharray="3 3.5" strokeOpacity="0.55" />
+      <path d="M10.5 18v3.5M16 18v3.5M21.5 18v3.5M27 18v3.5M32.5 18v3.5M38 18v3.5" strokeOpacity="0.55" />
+      <circle cx="24" cy="31.5" r="1.4" fill="currentColor" stroke="none" />
+      <path d="M12 40.5h24M12 38.5v4M36 38.5v4" />
     </>
   ),
   // Pessoa no centro cercada pelos quatro selos da gestão: relógio,
@@ -191,6 +215,10 @@ const DETAILED: Record<SubsystemIconSlug, ReactNode> = {
       >
         $
       </text>
+      <path d="M16.5 12.5c2-2.2 4.8-3.4 7.5-3.4s5.5 1.2 7.5 3.4" strokeOpacity="0.55" />
+      <path d="M16.5 35.5c2 2.2 4.8 3.4 7.5 3.4s5.5-1.2 7.5-3.4" strokeOpacity="0.55" />
+      <circle cx="24" cy="7.5" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="24" cy="40.5" r="1.3" fill="currentColor" stroke="none" />
     </>
   ),
 };
@@ -281,7 +309,6 @@ export function SubsystemIcon({
   const key = subsystemIconSlug(slug);
   if (!key) return null;
   const detailed = size >= DETAILED_MIN_SIZE;
-  const framed = size >= FRAME_MIN_SIZE;
   return (
     <svg
       width={size}
@@ -300,22 +327,7 @@ export function SubsystemIcon({
       focusable="false"
     >
       {label ? <title>{label}</title> : null}
-      {framed ? (
-        <>
-          <polygon
-            points="24,2.5 42.5,13.2 42.5,34.8 24,45.5 5.5,34.8 5.5,13.2"
-            fill="currentColor"
-            fillOpacity="0.09"
-            strokeWidth="2.2"
-            strokeOpacity="0.55"
-          />
-          <g transform="translate(6.2 6.2) scale(0.74)">{DETAILED[key]}</g>
-        </>
-      ) : detailed ? (
-        DETAILED[key]
-      ) : (
-        SIMPLE[key]
-      )}
+      {detailed ? DETAILED[key] : SIMPLE[key]}
     </svg>
   );
 }

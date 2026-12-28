@@ -507,7 +507,7 @@ export function SubsistemasModule() {
                 style={{ borderTop: `4px solid ${subsystemColor(s)}` }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h2 className="flex min-w-0 items-center gap-2 font-title text-xl leading-tight ">
-                    <SubsystemIcon slug={s.slug} size={34} color={subsystemColor(s)} /> {s.name}
+                    <SubsystemIcon slug={s.slug} size={44} color={subsystemColor(s)} /> {s.name}
                   </h2>
                   {!s.is_active && <Pill>Inativo</Pill>}
                 </div>

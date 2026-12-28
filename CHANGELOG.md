@@ -4,6 +4,15 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Ícones dos subsistemas sem hexágono, maiores)
+
+- A moldura hexagonal saiu de todos os tamanhos: o desenho
+  detalhado ocupa a grade inteira, maior nos cards de subsistema
+  (44px) e na legenda do Modelo CAD (40px).
+- O desenho detalhado ganhou mais elementos e acabamento nos sete
+  subsistemas, mantendo cor, conjunto consistente, nome ao lado e
+  a versão simplificada legível em pill e lista.
+
 ## 2026-12-28 (Ícones dos subsistemas detalhados)
 
 - Os sete ícones foram redesenhados com mais detalhe e acabamento,

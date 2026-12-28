@@ -532,11 +532,14 @@ check('ícones dos sete subsistemas: grade única, cor e rótulo acessível', ()
   assert.doesNotMatch(icon, /ergonomia: \{/);
   assert.match(icon, /viewBox="0 0 48 48"/);
   assert.match(icon, /strokeWidth=\{detailed \? 2\.4 : 3\.6\}/);
-  // Dois desenhos por subsistema e moldura hexagonal só no grande.
+  // Dois desenhos por subsistema, sem moldura em nenhum tamanho.
   assert.match(icon, /const DETAILED/);
   assert.match(icon, /const SIMPLE/);
-  assert.match(icon, /FRAME_MIN_SIZE = 26/);
-  assert.match(icon, /<polygon/);
+  assert.doesNotMatch(icon, /FRAME_MIN_SIZE|<polygon|hexagon/i);
+  assert.match(icon, /detailed \? DETAILED\[key\] : SIMPLE\[key\]/);
+  // Ícone grande maior nos cards e na legenda do Modelo CAD.
+  assert.match(read('components/modules/engenharia.tsx'), /<SubsystemIcon slug=\{s\.slug\} size=\{44\}/);
+  assert.match(read('components/modules/modelo-cad.tsx'), /<SubsystemIcon slug=\{subsystem\.slug\} size=\{40\}/);
   assert.match(icon, /aria-hidden=\{label \? undefined : true\}/);
   assert.match(icon, /aria-label=\{label\}/);
   const shared = read('components/modules/shared.tsx');
