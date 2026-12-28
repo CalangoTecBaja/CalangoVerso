@@ -13,20 +13,35 @@
 
 import {
   CAD_SUBSYSTEMS, CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED, CAD_UNGROUPED_COLOR,
-  CAD_UNGROUPED_LABEL, normalizeCadName,
-  type CadGroupKey,
+  CAD_UNGROUPED_LABEL, isGenericCadPartName, normalizeCadName,
+  type CadGroupKey, type CadPartNameSource, type CadPartNameStatus,
 } from './cad';
 
-/** Componente (peça) do modelo carregado, como o viewer o inventaria. */
+/** Componente (peça) do modelo carregado, como o viewer o inventaria.
+ *  Primitivas da mesma malha são uma peça só, com primitiveCount
+ *  declarado; conjunto de instâncias é uma peça com instanceCount. */
 export interface CadComponent {
   /** Identidade estável dentro do modelo (chave de associação, 0021). */
   id: string;
+  /** Nome real da peça, ou o rótulo declarado de peça sem nome. */
   name: string;
   groupKey: CadGroupKey;
   /** Conjuntos ancestrais no arquivo, do mais externo ao mais interno. */
   assemblyPath: string[];
   /** Caixa envolvente nas unidades originais do arquivo (aproximada). */
   dimensions: { width: number; height: number; length: number } | null;
+  /** Estado da identificação no arquivo (ondas N1 a N3). */
+  nameStatus?: CadPartNameStatus;
+  /** Texto genérico original, só detalhe secundário, nunca título. */
+  genericName?: string | null;
+  /** Fonte do nome útil (nó, malha, extras ou arquivo). */
+  nameSource?: CadPartNameSource | null;
+  /** Nome do material como pista declarada, nunca como nome. */
+  materialHint?: string | null;
+  /** Primitivas da malha que formam esta peça (1 no caso comum). */
+  primitiveCount?: number;
+  /** Instâncias do conjunto instanciado, quando o arquivo usa instancing. */
+  instanceCount?: number;
 }
 
 export const CAD_UNNAMED_ASSEMBLY = 'Conjunto sem nome';
@@ -55,6 +70,9 @@ function cleanAssemblyPath(component: {
     if (!label) continue;
     const normalized = normalizeCadName(label);
     if (!normalized || GENERIC_PATH_SEGMENTS.has(normalized)) continue;
+    // Conjunto com nome genérico de corpo não identifica nada: sai do
+    // caminho e a peça cai no conjunto declarado sem nome, se nada restar.
+    if (isGenericCadPartName(label)) continue;
     // Segmento que só repete o subsistema ("Estrutura" dentro de Estrutura)
     // não é conjunto; segmento com mais informação ("Estrutura dianteira",
     // "Freios dianteiros") é conjunto e fica.
@@ -113,13 +131,22 @@ export function componentAssemblyPath(component: {
  * na versão antiga, sem ser reapontada por adivinhação).
  */
 export function cadComponentKey(
-  component: { name: string; groupKey: CadGroupKey; assemblyPath: string[] },
+  component: {
+    name: string; groupKey: CadGroupKey; assemblyPath: string[];
+    genericName?: string | null;
+  },
   occurrence = 1,
 ): string {
   const path = componentAssemblyPath(component)
     .map((segment) => normalizeCadName(segment))
     .join('/');
-  let base = `${component.groupKey}:${path}:${normalizeCadName(component.name)}`;
+  // Peça sem nome: a chave usa o texto genérico original quando existe,
+  // para peças sem nome distintas não colidirem além da ocorrência. O
+  // rótulo declarado nunca vira identidade fingida na tela.
+  const keyName = component.genericName?.trim()
+    ? component.genericName
+    : component.name;
+  let base = `${component.groupKey}:${path}:${normalizeCadName(keyName)}`;
   // Teto da coluna component_key (0021: 500): nome/caminho muito longo é
   // truncado com hash determinístico do inteiro, sem colidir com o vizinho.
   if (base.length > 480) {
@@ -316,9 +343,15 @@ export function searchCadTree(
     trailIds: string[],
   ): CadTreeNode | null => {
     if (node.kind === 'peca') {
-      const haystack = normalizeCadName(
-        [...trailLabels, node.label].join(' '),
-      );
+      // Busca também pelo detalhe declarado: texto genérico original e
+      // pista de material encontram a peça sem nome sem virar título.
+      const haystack = normalizeCadName([
+        ...trailLabels,
+        node.label,
+        node.component?.genericName ?? '',
+        node.component?.materialHint ?? '',
+        node.component?.nameStatus === 'nomeada' ? '' : 'sem nome',
+      ].join(' '));
       if (!terms.every((term) => haystack.includes(term))) return null;
       matchIds.push(node.id);
       trailIds.forEach((id) => expandIds.add(id));

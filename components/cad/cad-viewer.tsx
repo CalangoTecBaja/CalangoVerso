@@ -28,10 +28,12 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED, CAD_UNGROUPED_COLOR, cadDimensions,
-  cadLoadErrorMessage, cadLoadProgress, explodeOffset, resolveCadSubsystem,
-  resolveCadQuality,
-  type CadDimensions, type CadGroupKey, type CadQualityProfile,
-  type CadQualitySettings, type CadSubsystemSlug, type CadView,
+  cadExtrasName, cadIdentificationSummary, cadLoadErrorMessage,
+  cadLoadProgress, explodeOffset, resolveCadPartIdentity,
+  resolveCadSubsystem, resolveCadQuality,
+  type CadDimensions, type CadGroupKey, type CadIdentificationSummary,
+  type CadPartIdentity, type CadQualityProfile, type CadQualitySettings,
+  type CadSubsystemSlug, type CadView,
 } from '@/lib/cad';
 import {
   assignCadComponentIds, cadVisualModeSettings,
@@ -52,6 +54,7 @@ export type CadViewerSource =
 export interface CadPartSelection {
   /** Id estável do componente no modelo (lib/cad-tree.ts). */
   componentId: string;
+  /** Nome real, ou rótulo declarado de peça sem nome no arquivo. */
   name: string;
   groupKey: CadGroupKey;
   /** Conjuntos ancestrais no arquivo (árvore de montagem). */
@@ -59,13 +62,26 @@ export interface CadPartSelection {
   /** Caixa envolvente da peça nas unidades ORIGINAIS do arquivo (medição
    *  aproximada declarada na tela; nunca certificação técnica). */
   dimensions: { width: number; height: number; length: number } | null;
+  /** Identificação declarada: genérico é detalhe, material é pista. */
+  identity: CadPartIdentity;
+  /** Primitivas da malha que formam a peça selecionada. */
+  primitiveCount: number;
+  /** Instâncias do conjunto, quando o arquivo usa instancing. */
+  instanceCount?: number;
+  /** Instância clicada, contando de 1, quando o clique acerta uma. */
+  instanceIndex?: number;
 }
 
 export interface CadModelInfo {
   /** true se alguma peça foi reconhecida em subsistema (ou upload forçado). */
   grouped: boolean;
   counts: Partial<Record<CadGroupKey, number>>;
+  /** Peças do inventário: primitivas da mesma malha contam uma vez. */
   partCount: number;
+  /** Contagem declarada de peças nomeadas, genéricas e sem nome. */
+  identification: CadIdentificationSummary;
+  /** Peças sem subsistema reconhecido. */
+  withoutSubsystemCount: number;
   /** Inventário de componentes p/ a árvore de montagem (subsistema ›
    *  conjunto › peça) e associações. */
   components: CadComponent[];
@@ -124,18 +140,33 @@ function partMaterial(key: CadGroupKey, factor = 1): THREE.MeshStandardMaterial 
   });
 }
 
+interface CadPartTag {
+  /** Chave temporária da peça: primitivas da mesma malha compartilham. */
+  partKey: string;
+  identity: CadPartIdentity;
+  primitiveCount: number;
+  instanceCount?: number;
+}
+
 function tagPart(
   mesh: THREE.Mesh,
   key: CadGroupKey,
   name: string,
   assemblyPath: string[] = [],
+  tag?: CadPartTag,
 ): THREE.Mesh {
   mesh.name = name;
   mesh.userData.cadGroup = key;
   mesh.userData.cadPartName = name;
   // Conjuntos ancestrais no arquivo (árvore de montagem); demo procedural
-  // não tem conjunto — a árvore declara "conjunto não nomeado".
+  // não tem conjunto e a árvore declara "conjunto sem nome".
   mesh.userData.cadAssemblyPath = assemblyPath;
+  mesh.userData.cadPartKey = tag?.partKey ?? mesh.uuid;
+  mesh.userData.cadIdentity = tag?.identity ?? resolveCadPartIdentity([
+    { name, source: 'arquivo' },
+  ]);
+  mesh.userData.cadPrimitiveCount = tag?.primitiveCount ?? 1;
+  mesh.userData.cadInstanceCount = tag?.instanceCount;
   return mesh;
 }
 
@@ -353,6 +384,24 @@ async function loadUploadedModel(
     onProgress(100, buffer.byteLength);
   }
   let loaded: THREE.Object3D;
+  // glTF: associações e JSON originais do loader guardam nome de nó, nome
+  // de malha, extras e material sem o sufixo de unicidade e sem o nome
+  // sintético mesh_<índice> virar identificação (ondas N1 e N2).
+  type GltfParserInfo = {
+    json: {
+      nodes?: { name?: string; mesh?: number; extras?: unknown }[];
+      meshes?: {
+        name?: string; extras?: unknown;
+        primitives?: { material?: number }[];
+      }[];
+      materials?: { name?: string }[];
+      scenes?: { name?: string }[];
+    };
+    associations: Map<THREE.Object3D, {
+      nodes?: number; meshes?: number; primitives?: number;
+    }>;
+  };
+  let gltfParser: GltfParserInfo | null = null;
   if (source.format === 'glb' || source.format === 'gltf') {
     const loader = new GLTFLoader();
     // GLB otimizado pelo site pode vir com EXT_meshopt_compression
@@ -361,6 +410,7 @@ async function loadUploadedModel(
     loader.setMeshoptDecoder(MeshoptDecoder);
     const gltf = await loader.parseAsync(buffer, '');
     loaded = gltf.scene;
+    gltfParser = gltf.parser as unknown as GltfParserInfo;
   } else if (source.format === 'stl') {
     const geometry = new STLLoader().parse(buffer);
     if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
@@ -395,30 +445,120 @@ async function loadUploadedModel(
     return group;
   };
 
+  const originalNameOf = (object: THREE.Object3D): string => {
+    const association = gltfParser?.associations.get(object);
+    if (association?.nodes != null) {
+      return gltfParser?.json.nodes?.[association.nodes]?.name ?? '';
+    }
+    const userDataName = object.userData.name;
+    return typeof userDataName === 'string' ? userDataName : object.name;
+  };
+
+  // Peça é o nó com malha: primitivas da mesma malha e instâncias do
+  // mesmo nó são uma peça só no inventário. Sem glTF, cada malha é uma
+  // peça e ancestral nomeado é conjunto, nunca nome promovido.
+  interface PartGroup {
+    partKey: string;
+    partRoot: THREE.Object3D;
+    meshes: THREE.Mesh[];
+    nodeIndex: number | null;
+    meshIndex: number | null;
+  }
+  const partGroups = new Map<string, PartGroup>();
   for (const mesh of meshes) {
-    const chain: string[] = [];
-    let node: THREE.Object3D | null = mesh;
-    while (node && node !== loaded.parent) {
-      if (node.name) chain.push(node.name);
-      node = node.parent;
+    let partRoot: THREE.Object3D = mesh;
+    let nodeIndex: number | null = null;
+    let meshIndex: number | null = null;
+    if (gltfParser) {
+      let node: THREE.Object3D | null = mesh;
+      while (node) {
+        const association = gltfParser.associations.get(node);
+        if (association?.nodes != null
+          && gltfParser.json.nodes?.[association.nodes]?.mesh != null) {
+          partRoot = node;
+          nodeIndex = association.nodes;
+          meshIndex = gltfParser.json.nodes[association.nodes].mesh ?? null;
+          break;
+        }
+        if (node === loaded) break;
+        node = node.parent;
+      }
+      if (nodeIndex == null) {
+        meshIndex = gltfParser.associations.get(mesh)?.meshes ?? null;
+      }
+    }
+    const partKey = nodeIndex != null ? `no-${nodeIndex}` : mesh.uuid;
+    let group = partGroups.get(partKey);
+    if (!group) {
+      group = { partKey, partRoot, meshes: [], nodeIndex, meshIndex };
+      partGroups.set(partKey, group);
+    }
+    group.meshes.push(mesh);
+  }
+
+  for (const group of partGroups.values()) {
+    const nodeDef = group.nodeIndex != null
+      ? gltfParser?.json.nodes?.[group.nodeIndex] : undefined;
+    const meshDef = group.meshIndex != null
+      ? gltfParser?.json.meshes?.[group.meshIndex] : undefined;
+    const materialNames = [
+      ...(meshDef?.primitives ?? []).map((primitive) => (
+        primitive.material != null
+          ? gltfParser?.json.materials?.[primitive.material]?.name
+          : undefined
+      )),
+      ...group.meshes.flatMap((mesh) => (
+        Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      ).map((material) => material?.name)),
+    ];
+    const identity = gltfParser
+      ? resolveCadPartIdentity([
+        { name: nodeDef?.name, source: 'no' },
+        { name: meshDef?.name, source: 'malha' },
+        { name: cadExtrasName(nodeDef?.extras), source: 'extras' },
+        { name: cadExtrasName(meshDef?.extras), source: 'extras' },
+      ], materialNames)
+      : resolveCadPartIdentity([
+        { name: group.meshes[0].name, source: 'arquivo' },
+      ], materialNames);
+
+    // Conjuntos ancestrais acima da peça, do mais externo ao mais
+    // interno, com nome original. Nome só no conjunto não vira nome da
+    // peça: ela aparece sem nome dentro dele, com o caminho preservado.
+    const assemblyPath: string[] = [];
+    let ancestor = group.partRoot.parent;
+    while (ancestor) {
+      const name = originalNameOf(ancestor).trim();
+      if (name) assemblyPath.unshift(name);
+      if (ancestor === loaded) break;
+      ancestor = ancestor.parent;
     }
     const key: CadGroupKey = source.forcedSubsystem
-      ?? resolveCadSubsystem(chain)
+      ?? resolveCadSubsystem([
+        ...(identity.unnamed ? [] : [identity.name]),
+        ...[...assemblyPath].reverse(),
+      ])
       ?? CAD_UNGROUPED;
-    const partName = mesh.name?.trim()
-      || chain.find((name) => name.trim())
-      || 'Peça sem nome no arquivo';
-    // Cor fixa do subsistema (o material original do arquivo não manda aqui:
-    // a leitura por subsistema é o objetivo da aba).
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    materials.forEach((material) => material?.dispose());
-    mesh.material = partMaterial(key);
-    // Ancestrais no arquivo (do mais externo ao mais interno), sem o nome
-    // da própria peça: são os conjuntos da árvore de montagem. A limpeza
-    // de segmentos genéricos/subsistema é da lógica pura (lib/cad-tree.ts).
-    const assemblyPath = chain.slice(1).reverse();
-    tagPart(mesh, key, partName, assemblyPath);
-    groupOf(key).attach(mesh); // preserva a posição no mundo
+    const instanceCounts = group.meshes
+      .filter((mesh) => (mesh as THREE.InstancedMesh).isInstancedMesh)
+      .map((mesh) => (mesh as THREE.InstancedMesh).count);
+    const tag: CadPartTag = {
+      partKey: group.partKey,
+      identity,
+      primitiveCount: group.meshes.length,
+      instanceCount: instanceCounts.length > 0
+        ? Math.max(...instanceCounts) : undefined,
+    };
+    for (const mesh of group.meshes) {
+      // Cor fixa do subsistema (o material original do arquivo não manda
+      // aqui: a leitura por subsistema é o objetivo da aba). O nome do
+      // material já foi lido como pista antes do descarte.
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      materials.forEach((material) => material?.dispose());
+      mesh.material = partMaterial(key);
+      tagPart(mesh, key, identity.name, assemblyPath, tag);
+      groupOf(key).attach(mesh); // preserva a posição no mundo
+    }
   }
   return root;
 }
@@ -503,7 +643,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
     normalized: CadDimensions | null;
     groundY: number;
     explodeFactor: number;
-    selected: THREE.Mesh | null;
+    selectedComponentId: string | null;
     /** Escala só de exibição; dimensões originais = mundo / displayScale. */
     displayScale: number;
     applyView: (next: CadView) => void;
@@ -648,7 +788,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       normalized: null as CadDimensions | null,
       groundY: -1.2,
       explodeFactor: explodeTargetRef.current,
-      selected: null as THREE.Mesh | null,
+      selectedComponentId: null as string | null,
       displayScale: 1,
       applyView: (_next: CadView) => undefined as void,
       applyVisibility: () => undefined as void,
@@ -729,7 +869,8 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
       const settings = cadVisualModeSettings(visualModeRef.current);
       for (const mesh of state.meshes) {
         const material = mesh.material as THREE.MeshStandardMaterial;
-        const isSelected = state.selected === mesh;
+        const isSelected = state.selectedComponentId != null
+          && mesh.userData.cadComponentId === state.selectedComponentId;
         material.opacity = settings.opacity;
         material.transparent = settings.transparent;
         material.depthWrite = settings.depthWrite;
@@ -762,7 +903,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
           (candidate) => candidate.userData.cadComponentId === componentId,
         ) ?? null
         : null;
-      state.selected = mesh;
+      state.selectedComponentId = componentId;
       state.applyVisualMode();
       return mesh;
     };
@@ -843,6 +984,14 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
           dimensions:
             (mesh.userData.cadDimensions as CadPartSelection['dimensions'])
             ?? null,
+          identity: mesh.userData.cadIdentity as CadPartIdentity,
+          primitiveCount:
+            (mesh.userData.cadPrimitiveCount as number | undefined) ?? 1,
+          instanceCount:
+            mesh.userData.cadInstanceCount as number | undefined,
+          // Instância clicada identificada como instância do conjunto,
+          // contando de 1 para a tela.
+          instanceIndex: hit.instanceId != null ? hit.instanceId + 1 : undefined,
         });
       } else {
         state.highlightComponent(null);
@@ -940,7 +1089,7 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
           state.scene.remove(state.modelRoot);
           disposeObject(state.modelRoot);
         }
-        state.selected = null;
+        state.selectedComponentId = null;
 
         // Cotas da caixa envolvente nas unidades originais do modelo.
         const box = new THREE.Box3().setFromObject(model);
@@ -953,33 +1102,60 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
         // conjunto ancestral, caixa da peça e retrato do emissivo original
         // (para o modo sólido restaurar o material como nasceu).
         model.updateMatrixWorld(true);
-        const rawComponents: Omit<CadComponent, 'id'>[] = [];
-        const inventoryMeshes: THREE.Mesh[] = [];
+        // Peça é a unidade do inventário: primitivas da mesma malha
+        // entram uma vez, com caixa unida e o mesmo id em todas elas,
+        // para clique, destaque e isolamento valerem para a peça inteira.
+        const partMeshes = new Map<string, THREE.Mesh[]>();
         model.traverse((object) => {
           if (!(object as THREE.Mesh).isMesh) return;
           const mesh = object as THREE.Mesh;
-          inventoryMeshes.push(mesh);
-          const partBox = new THREE.Box3().setFromObject(mesh);
+          const material = mesh.material as THREE.MeshStandardMaterial;
+          mesh.userData.cadEmissive = material.emissiveIntensity;
+          mesh.userData.cadEmissiveColor = `#${material.emissive.getHexString()}`;
+          const partKey = (mesh.userData.cadPartKey as string | undefined)
+            ?? mesh.uuid;
+          const list = partMeshes.get(partKey) ?? [];
+          list.push(mesh);
+          partMeshes.set(partKey, list);
+        });
+        const rawComponents: Omit<CadComponent, 'id'>[] = [];
+        const componentMeshes: THREE.Mesh[][] = [];
+        for (const meshesOfPart of partMeshes.values()) {
+          const partBox = new THREE.Box3();
+          for (const mesh of meshesOfPart) {
+            partBox.union(new THREE.Box3().setFromObject(mesh));
+          }
           const partDimensions = partBox.isEmpty() ? null : {
             width: Math.abs(partBox.max.x - partBox.min.x),
             height: Math.abs(partBox.max.y - partBox.min.y),
             length: Math.abs(partBox.max.z - partBox.min.z),
           };
-          mesh.userData.cadDimensions = partDimensions;
-          const material = mesh.material as THREE.MeshStandardMaterial;
-          mesh.userData.cadEmissive = material.emissiveIntensity;
-          mesh.userData.cadEmissiveColor = `#${material.emissive.getHexString()}`;
+          const first = meshesOfPart[0];
+          const identity = first.userData.cadIdentity as CadPartIdentity;
+          for (const mesh of meshesOfPart) {
+            mesh.userData.cadDimensions = partDimensions;
+          }
           rawComponents.push({
-            name: (mesh.userData.cadPartName as string) ?? mesh.name,
-            groupKey: (mesh.userData.cadGroup ?? CAD_UNGROUPED) as CadGroupKey,
+            name: identity.name,
+            groupKey: (first.userData.cadGroup ?? CAD_UNGROUPED) as CadGroupKey,
             assemblyPath:
-              (mesh.userData.cadAssemblyPath as string[] | undefined) ?? [],
+              (first.userData.cadAssemblyPath as string[] | undefined) ?? [],
             dimensions: partDimensions,
+            nameStatus: identity.status,
+            genericName: identity.genericName,
+            nameSource: identity.nameSource,
+            materialHint: identity.materialHint,
+            primitiveCount: meshesOfPart.length,
+            instanceCount:
+              first.userData.cadInstanceCount as number | undefined,
           });
-        });
+          componentMeshes.push(meshesOfPart);
+        }
         const components = assignCadComponentIds(rawComponents);
         components.forEach((component, index) => {
-          inventoryMeshes[index].userData.cadComponentId = component.id;
+          for (const mesh of componentMeshes[index]) {
+            mesh.userData.cadComponentId = component.id;
+          }
         });
 
         const scale = dimensions.maxDimension > 0
@@ -1018,8 +1194,6 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             state.meshes.push(mesh);
-            const meshKey = (object.userData.cadGroup ?? CAD_UNGROUPED) as CadGroupKey;
-            counts[meshKey] = (counts[meshKey] ?? 0) + 1;
           }
         });
         state.applyVisibility();
@@ -1028,10 +1202,17 @@ const CadViewer = forwardRef<CadViewerHandle, CadViewerProps>(function CadViewer
         state.requestRender();
         setProgress(null);
         setStatus('pronto');
+        for (const component of components) {
+          counts[component.groupKey] = (counts[component.groupKey] ?? 0) + 1;
+        }
         callbacksRef.current.onModelInfo({
           grouped: Object.keys(counts).some((key) => key !== CAD_UNGROUPED),
           counts,
-          partCount: state.meshes.length,
+          partCount: components.length,
+          identification: cadIdentificationSummary(
+            components.map((component) => component.nameStatus ?? 'sem-nome'),
+          ),
+          withoutSubsystemCount: counts[CAD_UNGROUPED] ?? 0,
           components,
           dimensions,
         });

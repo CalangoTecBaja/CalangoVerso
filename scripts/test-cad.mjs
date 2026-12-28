@@ -108,6 +108,82 @@ check('groupCadPartNames: contagens, presentes e caso sem reconhecimento', () =>
   assert.equal(ungrouped.counts.completo, 2);
 });
 
+// --- Identificação da peça (N1 e N2) -----------------------------------------
+check('nome sintético e genérico não é identificação', () => {
+  for (const name of [
+    'mesh_37', 'Mesh', 'Object_12', 'Body1', 'Solid1', 'Part1',
+    'Component1', 'Body1_2', 'Peça 12', 'Corpo 3', 'malha_0042', 'unnamed',
+  ]) {
+    assert.equal(cad.isGenericCadPartName(name), true, name);
+  }
+  for (const name of [
+    'Pinça dianteira', 'Corpo da borboleta', 'Part number 123',
+    'Grupo dianteiro', 'Tubo 12', 'Motor', '',
+  ]) {
+    assert.equal(cad.isGenericCadPartName(name), false, name);
+  }
+});
+
+check('identidade: nó, malha e extras na ordem, genérico só detalhe', () => {
+  const byNode = cad.resolveCadPartIdentity([
+    { name: 'Pinça dianteira', source: 'no' },
+    { name: 'mesh_4', source: 'malha' },
+  ], ['Aço']);
+  assert.equal(byNode.name, 'Pinça dianteira');
+  assert.equal(byNode.nameSource, 'no');
+  assert.equal(byNode.materialHint, 'Aço');
+
+  // Nó genérico não esconde nome bom da malha.
+  const byMesh = cad.resolveCadPartIdentity([
+    { name: 'Body1', source: 'no' },
+    { name: 'Disco de freio', source: 'malha' },
+  ]);
+  assert.equal(byMesh.name, 'Disco de freio');
+  assert.equal(byMesh.nameSource, 'malha');
+  assert.equal(byMesh.genericName, 'Body1');
+
+  const byExtras = cad.resolveCadPartIdentity([
+    { name: '', source: 'no' },
+    { name: 'mesh_9', source: 'malha' },
+    { name: cad.cadExtrasName({ codigo: 'FR-01', descricao: 'Pinça' }), source: 'extras' },
+  ]);
+  assert.equal(byExtras.name, 'FR-01 · Pinça');
+  assert.equal(byExtras.nameSource, 'extras');
+
+  // Sem nome útil: declarado sem nome, genérico em detalhe, material pista.
+  const unnamed = cad.resolveCadPartIdentity([
+    { name: 'Solid1', source: 'no' },
+    { name: 'mesh_2', source: 'malha' },
+  ], ['Material', 'Alumínio fundido']);
+  assert.equal(unnamed.name, cad.CAD_UNNAMED_PART_LABEL);
+  assert.equal(unnamed.status, 'generica');
+  assert.equal(unnamed.unnamed, true);
+  assert.equal(unnamed.genericName, 'Solid1');
+  assert.equal(unnamed.materialHint, 'Alumínio fundido');
+
+  const absent = cad.resolveCadPartIdentity([
+    { name: null, source: 'no' }, { name: '', source: 'malha' },
+  ]);
+  assert.equal(absent.status, 'sem-nome');
+  assert.equal(absent.genericName, null);
+});
+
+check('contagem de identificação e redução na otimização', () => {
+  const summary = cad.cadIdentificationSummary(
+    ['nomeada', 'nomeada', 'generica', 'sem-nome'],
+  );
+  assert.deepEqual(summary, {
+    total: 4, named: 2, generic: 1, unnamed: 1, withoutName: 2,
+  });
+  assert.equal(cad.cadIdentificationReduced(summary, summary), false);
+  assert.equal(cad.cadIdentificationReduced(summary, {
+    total: 4, named: 1, generic: 2, unnamed: 1, withoutName: 3,
+  }), true);
+  assert.equal(cad.cadIdentificationReduced(summary, {
+    total: 3, named: 2, generic: 1, unnamed: 0, withoutName: 1,
+  }), true);
+});
+
 // --- Explosão ----------------------------------------------------------------
 check('explosão: fator 0 não move, 100% afasta no eixo, completo parado', () => {
   for (const sub of cad.CAD_SUBSYSTEMS) {
@@ -247,5 +323,168 @@ check('link do arquivo completo só aceita https do Drive/Docs', () => {
     console.log('ok - GLB sintético grande otimiza, cabe no teto e reabre com peças nomeadas');
   } finally {
     rmSync(localTmp, { recursive: true, force: true });
+  }
+}
+
+// GLB hierárquico pequeno (N3): nome só no nó, nome só na malha, sem nome,
+// genérico, extras, malha duplicada com nomes diferentes, primitiva
+// múltipla e conjunto folha vazio nomeado. Otimiza, relê com
+// gltf-transform e com o GLTFLoader do viewer, e confere nome e caminho.
+{
+  const { Document, NodeIO } = await import('@gltf-transform/core');
+  const { EXTMeshoptCompression, KHRMeshQuantization } =
+    await import('@gltf-transform/extensions');
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const scene = doc.createScene('carro');
+  const positions = doc.createAccessor().setType('VEC3')
+    .setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])).setBuffer(buffer);
+  const primitive = (materialName) => {
+    const prim = doc.createPrimitive().setAttribute('POSITION', positions);
+    if (materialName) prim.setMaterial(doc.createMaterial(materialName));
+    return prim;
+  };
+  const part = (nodeName, meshName, prims, extras) => {
+    const mesh = doc.createMesh(meshName);
+    prims.forEach((prim) => mesh.addPrimitive(prim));
+    if (extras) mesh.setExtras(extras);
+    return doc.createNode(nodeName).setMesh(mesh);
+  };
+  const freios = doc.createNode('Freios');
+  freios.addChild(part('Body1', 'Pinça dianteira',
+    [primitive('Aço'), primitive('Borracha')]));
+  freios.addChild(part('Disco de freio', '', [primitive('Aço')]));
+  freios.addChild(part('', '', [primitive('Alumínio fundido')]));
+  freios.addChild(part('Solid1', 'Solid1', [primitive(null)]));
+  freios.addChild(part('', '', [primitive(null)],
+    { codigo: 'EL-01', descricao: 'Sensor de velocidade' }));
+  scene.addChild(freios);
+  const estrutura = doc.createNode('Estrutura');
+  estrutura.addChild(part('', 'Tubo lateral', [primitive(null)]));
+  estrutura.addChild(part('', 'Suporte esquerdo', [primitive(null)]));
+  estrutura.addChild(part('', 'Suporte direito', [primitive(null)]));
+  scene.addChild(estrutura);
+  scene.addChild(doc.createNode('Caixa de ferramentas'));
+
+  const io = new NodeIO()
+    .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]);
+  const original = await io.writeBinary(doc);
+
+  const { mkdtempSync: mkdtemp3, rmSync: rmSync3 } = await import('node:fs');
+  const localTmp = mkdtemp3(join(root, '.cad-hierarquia-test-'));
+  prepararModulosPuros(root, localTmp);
+  try {
+    writeFileSync(join(localTmp, 'cad.mjs'),
+      readFileSync(join(tmp, 'cad.mjs'), 'utf8'));
+    const source = readFileSync(join(root, 'lib/cad-optimize.ts'), 'utf8')
+      .replace("from './cad'", "from './cad.mjs'");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    writeFileSync(join(localTmp, 'cad-optimize.mjs'), outputText);
+    const { optimizeCadGlb } = await import(
+      pathToFileURL(join(localTmp, 'cad-optimize.mjs')).href);
+    const file = new File([original], 'hierarquia.glb',
+      { type: 'model/gltf-binary' });
+    const result = await optimizeCadGlb(file);
+    assert.deepEqual(result.identification.original, {
+      total: 8, named: 6, generic: 1, unnamed: 1, withoutName: 2,
+    });
+    assert.deepEqual(result.identification.optimized,
+      result.identification.original);
+    assert.equal(result.identification.reduced, false);
+
+    const optimizedBytes = new Uint8Array(await result.blob.arrayBuffer());
+    const reopened = await io.readBinary(optimizedBytes);
+    const nodeNames = reopened.getRoot().listNodes().map((n) => n.getName());
+    const meshNames = reopened.getRoot().listMeshes().map((m) => m.getName());
+    assert.ok(nodeNames.includes('Freios'), 'conjunto preservado');
+    assert.ok(nodeNames.includes('Caixa de ferramentas'),
+      'folha vazia nomeada preservada pelo prune');
+    assert.ok(meshNames.includes('Suporte esquerdo')
+      && meshNames.includes('Suporte direito'),
+    'dedup não funde malhas de nomes diferentes');
+    assert.ok(meshNames.includes('Pinça dianteira'), 'nome da malha preservado');
+
+    // Releitura pelo loader do viewer: peça é o nó, primitivas juntas,
+    // nome original sem sufixo e sem nome sintético como identificação.
+    const { GLTFLoader } = await import(
+      'three/examples/jsm/loaders/GLTFLoader.js');
+    const gltf = await new GLTFLoader().parseAsync(
+      optimizedBytes.buffer.slice(
+        optimizedBytes.byteOffset,
+        optimizedBytes.byteOffset + optimizedBytes.byteLength,
+      ), '',
+    );
+    const parts = new Map();
+    gltf.scene.traverse((object) => {
+      if (!object.isMesh) return;
+      let node = object;
+      let nodeIndex = null;
+      while (node) {
+        const association = gltf.parser.associations.get(node);
+        if (association?.nodes != null
+          && gltf.parser.json.nodes[association.nodes]?.mesh != null) {
+          nodeIndex = association.nodes;
+          break;
+        }
+        node = node.parent;
+      }
+      assert.notEqual(nodeIndex, null, 'toda malha tem nó de peça');
+      const entry = parts.get(nodeIndex) ?? { meshes: [], node: null };
+      entry.meshes.push(object);
+      entry.node = node;
+      parts.set(nodeIndex, entry);
+    });
+    assert.equal(parts.size, 8, 'primitivas não multiplicam peças');
+    const identities = [...parts.entries()].map(([nodeIndex, entry]) => {
+      const nodeDef = gltf.parser.json.nodes[nodeIndex];
+      const meshDef = gltf.parser.json.meshes[nodeDef.mesh];
+      const path = [];
+      let ancestor = entry.node.parent;
+      while (ancestor) {
+        const association = gltf.parser.associations.get(ancestor);
+        const name = association?.nodes != null
+          ? gltf.parser.json.nodes[association.nodes]?.name
+          : ancestor.name;
+        if (name) path.unshift(name);
+        ancestor = ancestor.parent;
+      }
+      return {
+        identity: cad.resolveCadPartIdentity([
+          { name: nodeDef.name, source: 'no' },
+          { name: meshDef.name, source: 'malha' },
+          { name: cad.cadExtrasName(nodeDef.extras), source: 'extras' },
+          { name: cad.cadExtrasName(meshDef.extras), source: 'extras' },
+        ], meshDef.primitives.map(
+          (prim) => gltf.parser.json.materials?.[prim.material]?.name,
+        )),
+        primitiveCount: entry.meshes.length,
+        path,
+      };
+    });
+    const byName = new Map(identities.map((entry) => [entry.identity.name, entry]));
+    assert.equal(byName.get('Pinça dianteira').primitiveCount, 2);
+    assert.deepEqual(byName.get('Pinça dianteira').path, ['carro', 'Freios']);
+    assert.equal(byName.get('Disco de freio').identity.nameSource, 'no');
+    assert.equal(byName.get('EL-01 · Sensor de velocidade').identity.nameSource,
+      'extras');
+    assert.ok(byName.has('Suporte esquerdo') && byName.has('Suporte direito'));
+    const unnamedParts = identities.filter((entry) => entry.identity.unnamed);
+    assert.equal(unnamedParts.length, 2);
+    assert.ok(unnamedParts.every(
+      (entry) => entry.identity.name === cad.CAD_UNNAMED_PART_LABEL,
+    ));
+    assert.ok(unnamedParts.some(
+      (entry) => entry.identity.genericName === 'Solid1',
+    ));
+    assert.ok(unnamedParts.some(
+      (entry) => entry.identity.materialHint === 'Alumínio fundido'
+        && entry.path.includes('Freios'),
+    ));
+    passed += 1;
+    console.log('ok - GLB hierárquico otimiza e relê com nome, caminho e sem nome declarados');
+  } finally {
+    rmSync3(localTmp, { recursive: true, force: true });
   }
 }

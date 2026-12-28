@@ -35,8 +35,12 @@ const tree = await import(pathToFileURL(join(tmp, 'cad-tree.mjs')).href);
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
-const comp = (name, groupKey, assemblyPath = []) => ({
-  name, groupKey, assemblyPath, dimensions: { width: 1, height: 2, length: 3 },
+const comp = (name, groupKey, assemblyPath = [], extra = {}) => ({
+  name, groupKey, assemblyPath,
+  dimensions: { width: 1, height: 2, length: 3 },
+  nameStatus: 'nomeada', genericName: null, materialHint: null,
+  primitiveCount: 1,
+  ...extra,
 });
 
 // Inventário sintético: hierarquia real, nome com conjunto, nome solto,
@@ -49,7 +53,10 @@ const inventory = tree.assignCadComponentIds([
   comp('Estrutura — tubo lateral esquerdo [DEMO]', 'estrutura'),
   comp('Cinto de segurança', 'calculo-estrutural'),
   comp('Cinto de segurança', 'calculo-estrutural'),
-  comp('Mesh_0042', 'completo'),
+  comp('Peça sem nome no arquivo', 'completo', ['Freios'], {
+    nameStatus: 'generica', genericName: 'Mesh_0042',
+    materialHint: 'Alumínio fundido', primitiveCount: 2,
+  }),
 ]);
 
 check('chave estável: caminho+nome normalizados, duplicado ganha ocorrência', () => {
@@ -201,6 +208,29 @@ check('degradação sem a 0021 é detectada pela mensagem do banco', () => {
     'relation "public.cad_component_links" does not exist',
   ), true);
   assert.equal(tree.isMissingCadLinksTable('permission denied'), false);
+});
+
+
+
+check('peça sem nome: rótulo declarado, chave pelo genérico e busca pelo detalhe', () => {
+  const unnamed = inventory[inventory.length - 1];
+  assert.equal(unnamed.name, 'Peça sem nome no arquivo');
+  assert.equal(unnamed.id, 'completo:freios:mesh 0042');
+  const roots = tree.buildCadTree(inventory);
+  const completo = roots.find((node) => node.groupKey === 'completo');
+  assert.equal(completo.children[0].children[0].label,
+    'Peça sem nome no arquivo');
+  assert.deepEqual(tree.searchCadTree(roots, 'mesh 0042').matchIds,
+    [unnamed.id]);
+  assert.deepEqual(tree.searchCadTree(roots, 'aluminio').matchIds,
+    [unnamed.id]);
+  assert.ok(tree.searchCadTree(roots, 'sem nome').matchIds
+    .includes(unnamed.id));
+  // Conjunto genérico não vira caminho: cai no declarado sem nome.
+  assert.deepEqual(
+    tree.componentAssemblyPath(comp('Tubo', 'estrutura', ['Body1'])),
+    [tree.CAD_UNNAMED_ASSEMBLY],
+  );
 });
 
 console.log(`\n${passed} verificações da árvore/associações CAD passaram.`);

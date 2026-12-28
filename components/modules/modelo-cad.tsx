@@ -430,6 +430,17 @@ export function ModeloCadModule() {
           + (optimized.passes === 2 ? ' (simplificação agressiva)' : '')
           + '. Completo segue no Drive/CAD.',
         );
+        const report = optimized.identification;
+        toast(
+          `Identificação: ${report.optimized.named} nomeadas, `
+          + `${report.optimized.generic} com nome genérico e `
+          + `${report.optimized.unnamed} sem nome, de ${report.optimized.total} peças.`
+          + (report.reduced
+            ? ' A otimização reduziu a identificação em relação ao original: '
+              + 'confira a prévia antes de usar como referência.'
+            : ''),
+          report.reduced ? 'erro' : undefined,
+        );
       }
       setUploadStage('Enviando…');
       if (mode === 'demo') {
@@ -624,9 +635,15 @@ export function ModeloCadModule() {
             value: modelInfo ? modelInfo.partCount : '–',
             hint: !modelInfo
               ? 'carregando'
-              : grouped
-                ? `${Object.values(counts).filter((c) => c > 0).length} ${Object.values(counts).filter((c) => c > 0).length === 1 ? 'grupo' : 'grupos'} com peças`
-                : 'sem agrupamento por subsistema',
+              : modelInfo.identification.withoutName > 0
+                ? `${modelInfo.identification.withoutName} sem nome no arquivo`
+                  + (modelInfo.withoutSubsystemCount > 0
+                    ? `, ${modelInfo.withoutSubsystemCount} sem subsistema` : '')
+                : grouped
+                  ? `${Object.values(counts).filter((c) => c > 0).length} ${Object.values(counts).filter((c) => c > 0).length === 1 ? 'grupo' : 'grupos'} com peças`
+                  : 'sem agrupamento por subsistema',
+            tone: modelInfo && modelInfo.identification.withoutName > 0
+              ? 'yellow' : 'neutral',
           },
           {
             label: 'Comprimento',
@@ -850,12 +867,32 @@ export function ModeloCadModule() {
               <span className="inline-block h-3 w-3 rounded-sm"
                 style={{ backgroundColor: groupColor(selected.groupKey) }} />
               <strong className="min-w-0 break-words" title={selected.name}>
-                {selected.name.replace(/\s*\[DEMO\]\s*$/, '').split(/\s+[–-]\s+/).slice(-1)[0]}
+                {selected.name.replace(/\s*\[DEMO\]\s*$/, '')}
               </strong>
               {selected.name.includes('[DEMO]') && <Pill tone="yellow">[DEMO]</Pill>}
+              {selected.identity.unnamed && <Pill tone="yellow">sem nome</Pill>}
               <span className="text-neutral-600 dark:text-neutral-400">
                 {groupLabel(selected.groupKey)}
+                {selected.assemblyPath.length > 0
+                  ? ` › ${selected.assemblyPath.join(' › ')}` : ''}
               </span>
+              {selected.identity.genericName && (
+                <span className="text-neutral-600 dark:text-neutral-400">
+                  texto no arquivo: {selected.identity.genericName}
+                </span>
+              )}
+              {selected.identity.materialHint && (
+                <span className="text-neutral-600 dark:text-neutral-400">
+                  pista do material: {selected.identity.materialHint}
+                </span>
+              )}
+              {selected.instanceCount != null && (
+                <span className="text-neutral-600 dark:text-neutral-400">
+                  {selected.instanceCount} instâncias
+                  {selected.instanceIndex != null
+                    ? `, clicada a ${selected.instanceIndex}` : ''}
+                </span>
+              )}
               {selected.dimensions && (
                 <span>
                   Medida aprox.:{' '}
@@ -1131,6 +1168,7 @@ export function ModeloCadModule() {
               <ol className="list-decimal space-y-1.5 pl-5">
                 <li><strong>GLB</strong> preferido: arquivo único, preserva nomes de peças/grupos. GLTF com externos pode não abrir.</li>
                 <li>Nomeie peças/grupos com o subsistema: “Estrutura – gaiola”, “Powertrain – motor”, “Freios – pinça”. Sem nome reconhecível, entra completo.</li>
+                <li>Nomeie corpo e conjunto no CAD antes de exportar e preserve a hierarquia da montagem. Nome genérico de corpo, tipo Body1 ou Solid1, aparece declarado como peça sem nome, com contagem na árvore. Reenviar depois de nomear muda a chave da peça: associação antiga fica na versão anterior.</li>
                 <li><strong>STL</strong>: malha única, separa só pelo nome do arquivo. <strong>OBJ</strong>: separa com grupos exportados.</li>
                 <li><strong>STEP/STP</strong>: arquivo de engenharia para arquivar/baixar; prévia pede GLB/STL/OBJ ao lado.</li>
               </ol>

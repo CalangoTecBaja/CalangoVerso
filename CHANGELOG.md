@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Peças sem nome no CAD, ondas N1 a N3)
+
+- N1: nome sintético do carregador (mesh_37) e nome genérico do
+  exportador (Body1, Solid1, Part1) não são mais identificação. A peça
+  aparece declarada como sem nome no arquivo, com o texto original só
+  em detalhe, contagem de peças, sem nome e sem subsistema na árvore e
+  no indicador, filtro Só sem nome e barra de seleção com nome inteiro
+  e caminho de conjuntos. Nome só no conjunto não é promovido a nome
+  da peça.
+- N2: identidade lida das fontes originais do glTF, nó, malha e
+  extras com código ou descrição, sem sufixo de unicidade. Material
+  vira pista declarada, nunca nome. Primitivas da mesma malha são uma
+  peça só no inventário, no clique e no destaque. Instância clicada é
+  identificada com a contagem do conjunto. Upload de GLB reporta
+  nomeadas, genéricas e sem nome no original e na prévia, avisando
+  quando a otimização reduz a identificação.
+- N3: otimização com dedup preservando nomes únicos e prune
+  preservando folhas nomeadas e extras. Teste hierárquico novo
+  otimiza e relê GLB com nome só no nó, nome só na malha, sem nome,
+  genérico, extras, malha duplicada com nomes diferentes e primitiva
+  múltipla. Sem migration: esquema segue 0064 após as migrations de
+  cronogramas rodadas pelo Marcelo.
+
 ## 2026-12-27 (Cronogramas micro e macro, ondas C1 a C5)
 
 - Três escalas, um cadastro só, sem aba nova: macro é o protótipo,

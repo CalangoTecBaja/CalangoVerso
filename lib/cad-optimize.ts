@@ -19,7 +19,11 @@ import {
   dedup, meshopt, prune, quantize, simplify, weld,
 } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
-import { CAD_OPTIMIZE_TARGET_BYTES, CAD_STORAGE_MAX_BYTES } from './cad';
+import {
+  CAD_OPTIMIZE_TARGET_BYTES, CAD_STORAGE_MAX_BYTES, cadExtrasName,
+  cadIdentificationReduced, cadIdentificationSummary,
+  resolveCadPartIdentity, type CadIdentificationSummary,
+} from './cad';
 
 export interface CadOptimizeResult {
   /** GLB otimizado pronto para upload/prévia. */
@@ -30,6 +34,50 @@ export interface CadOptimizeResult {
   passes: 1 | 2;
   /** Ratio de vértices mantidos no simplify (1 = sem simplificar). */
   simplifyRatio: number;
+  /** Peças nomeadas, genéricas e sem nome no original e na prévia. */
+  identification: {
+    original: CadIdentificationSummary;
+    optimized: CadIdentificationSummary;
+    /** true quando a otimização reduziu a identificação: avisar. */
+    reduced: boolean;
+  };
+}
+
+/**
+ * Conta a identificação das peças do documento: um nó com malha é uma
+ * peça, primitivas não multiplicam a contagem. Mesma regra do viewer:
+ * nó original, malha e extras; genérico não é nome; material é pista.
+ */
+export function cadDocumentIdentification(
+  document: Document,
+): CadIdentificationSummary {
+  const statuses = document.getRoot().listNodes()
+    .filter((node) => node.getMesh() != null)
+    .map((node) => {
+      const mesh = node.getMesh();
+      const identity = resolveCadPartIdentity([
+        { name: node.getName(), source: 'no' },
+        { name: mesh?.getName(), source: 'malha' },
+        { name: cadExtrasName(node.getExtras()), source: 'extras' },
+        { name: cadExtrasName(mesh?.getExtras()), source: 'extras' },
+      ], (mesh?.listPrimitives() ?? []).map(
+        (primitive) => primitive.getMaterial()?.getName(),
+      ));
+      return identity.status;
+    });
+  return cadIdentificationSummary(statuses);
+}
+
+function identificationReport(
+  original: CadIdentificationSummary,
+  document: Document,
+): CadOptimizeResult['identification'] {
+  const optimized = cadDocumentIdentification(document);
+  return {
+    original,
+    optimized,
+    reduced: cadIdentificationReduced(original, optimized),
+  };
 }
 
 export type CadOptimizeProgress = (stage: string) => void;
@@ -108,16 +156,17 @@ export async function optimizeCadGlb(
     ? Math.min(0.85, Math.max(0.08, (CAD_OPTIMIZE_TARGET_BYTES / originalBytes) * 1.15))
     : 1;
   let document = await readDocument(file);
+  const originalIdentification = cadDocumentIdentification(document);
   await document.transform(
-    dedup(),
-    prune(),
+    dedup({ keepUniqueNames: true }),
+    prune({ keepLeaves: true, keepExtras: true }),
     weld(),
     ...(ratio1 < 1
       ? [simplify({ simplifier: MeshoptSimplifier, ratio: ratio1, error: 0.001 })]
       : []),
   );
   await resizeTextures(document, 2048);
-  await document.transform(quantize(), dedup(), prune());
+  await document.transform(quantize(), dedup({ keepUniqueNames: true }), prune({ keepLeaves: true, keepExtras: true }));
   let bytes = await writeGlb(document);
 
   if (bytes.byteLength <= CAD_OPTIMIZE_TARGET_BYTES) {
@@ -127,6 +176,7 @@ export async function optimizeCadGlb(
       optimizedBytes: bytes.byteLength,
       passes: 1,
       simplifyRatio: ratio1,
+      identification: identificationReport(originalIdentification, document),
     };
   }
 
@@ -137,16 +187,16 @@ export async function optimizeCadGlb(
   const ratio2 = Math.max(0.02, ratio1 * 0.35);
   document = await readDocument(file);
   await document.transform(
-    dedup(),
-    prune(),
+    dedup({ keepUniqueNames: true }),
+    prune({ keepLeaves: true, keepExtras: true }),
     weld(),
     simplify({ simplifier: MeshoptSimplifier, ratio: ratio2, error: 0.01 }),
   );
   await resizeTextures(document, 1024);
   await document.transform(
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
-    dedup(),
-    prune(),
+    dedup({ keepUniqueNames: true }),
+    prune({ keepLeaves: true, keepExtras: true }),
   );
   bytes = await writeGlb(document);
 
@@ -164,5 +214,6 @@ export async function optimizeCadGlb(
     optimizedBytes: bytes.byteLength,
     passes: 2,
     simplifyRatio: ratio2,
+    identification: identificationReport(originalIdentification, document),
   };
 }

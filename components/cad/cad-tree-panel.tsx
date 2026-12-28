@@ -18,7 +18,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CadPartSelection } from '@/components/cad/cad-viewer';
 import {
   CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED, CAD_UNGROUPED_COLOR,
-  CAD_UNGROUPED_LABEL, formatCadMeasure, type CadUnit,
+  CAD_UNGROUPED_LABEL, cadIdentificationSummary, formatCadMeasure,
+  type CadUnit,
 } from '@/lib/cad';
 import {
   buildCadTree, cadLinkFromRow, cadTreeAncestorIds, cadTreeExpandableIds,
@@ -76,6 +77,7 @@ export function CadTreePanel({
   canManage, currentUserId, data, toast,
 }: CadTreePanelProps) {
   const [query, setQuery] = useState('');
+  const [onlyUnnamed, setOnlyUnnamed] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [links, setLinks] = useState<CadComponentLink[]>([]);
   const [linksState, setLinksState] = useState<LinksState>('carregando');
@@ -88,9 +90,25 @@ export function CadTreePanel({
   const localLinksRef = useRef(new Map<string, CadComponentLink[]>());
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
 
-  const tree = useMemo(
-    () => buildCadTree(components ?? []),
+  const identification = useMemo(
+    () => cadIdentificationSummary(
+      (components ?? []).map((c) => c.nameStatus ?? 'sem-nome'),
+    ),
     [components],
+  );
+  const withoutSubsystem = useMemo(
+    () => (components ?? []).filter((c) => c.groupKey === CAD_UNGROUPED).length,
+    [components],
+  );
+  const visibleComponents = useMemo(
+    () => (onlyUnnamed
+      ? (components ?? []).filter((c) => c.nameStatus !== 'nomeada')
+      : (components ?? [])),
+    [components, onlyUnnamed],
+  );
+  const tree = useMemo(
+    () => buildCadTree(visibleComponents),
+    [visibleComponents],
   );
   const search = useMemo(() => searchCadTree(tree, query), [tree, query]);
   const searching = query.trim() !== '';
@@ -127,6 +145,7 @@ export function CadTreePanel({
     }
     initializedVersionRef.current = modelVersionId;
     setQuery('');
+    setOnlyUnnamed(false);
     setLinkTargetId('');
     setExpanded(new Set(tree.map((root) => root.id)));
   }, [modelVersionId, tree]);
@@ -380,15 +399,38 @@ export function CadTreePanel({
                   groupKey: node.component.groupKey,
                   assemblyPath: node.component.assemblyPath,
                   dimensions: node.component.dimensions,
+                  identity: {
+                    name: node.component.name,
+                    status: node.component.nameStatus ?? 'sem-nome',
+                    unnamed: node.component.nameStatus !== 'nomeada',
+                    genericName: node.component.genericName ?? null,
+                    nameSource: node.component.nameSource ?? null,
+                    materialHint: node.component.materialHint ?? null,
+                  },
+                  primitiveCount: node.component.primitiveCount ?? 1,
+                  instanceCount: node.component.instanceCount,
                 });
               } else {
                 toggleExpanded(node.id);
               }
             }}
           >
-            {node.kind === 'peca' && modelKind === 'demo'
-              ? shortDemoName(node.label) : node.label}
+            <span className="min-w-0">
+              <span className="block break-words">
+                {node.kind === 'peca' && modelKind === 'demo'
+                  ? shortDemoName(node.label) : node.label}
+              </span>
+              {node.kind === 'peca' && node.component?.genericName && (
+                <span className="block text-xs font-normal text-neutral-600 dark:text-neutral-400">
+                  texto no arquivo: {node.component.genericName}
+                </span>
+              )}
+            </span>
           </button>
+          {node.kind === 'peca' && node.component
+            && node.component.nameStatus !== 'nomeada' && (
+            <Pill tone="yellow">sem nome</Pill>
+          )}
           {linkCount > 0 && (
             <Pill tone="yellow">
               {linkCount} associação{linkCount > 1 ? 'ões' : ''}
@@ -419,9 +461,21 @@ export function CadTreePanel({
     <SectionBlock
       title="Árvore de montagem e associações"
       subtitle="Subsistema, conjunto e peça. Seleção igual no 3D."
-      action={components
-        ? <Pill>{components.length} {components.length === 1 ? 'componente' : 'componentes'}</Pill>
-        : undefined}
+      action={components ? (
+        <span className="flex flex-wrap gap-1.5">
+          <Pill>
+            {components.length} {components.length === 1 ? 'peça' : 'peças'}
+          </Pill>
+          {identification.withoutName > 0 && (
+            <Pill tone="yellow">
+              {identification.withoutName} sem nome
+            </Pill>
+          )}
+          {withoutSubsystem > 0 && (
+            <Pill>{withoutSubsystem} sem subsistema</Pill>
+          )}
+        </span>
+      ) : undefined}
     >
       {components == null ? (
         <CompactEmpty
@@ -450,6 +504,18 @@ export function CadTreePanel({
                 <button type="button" className={btnGhost}
                   onClick={() => setQuery('')}>
                   <X size={15} /> Limpar busca
+                </button>
+              )}
+              {identification.withoutName > 0 && (
+                <button type="button" className={btnGhost}
+                  aria-pressed={onlyUnnamed}
+                  onClick={() => {
+                    setOnlyUnnamed((value) => !value);
+                    setExpanded(new Set(tree.map((root) => root.id)));
+                  }}>
+                  {onlyUnnamed
+                    ? 'Mostrar todas'
+                    : `Só sem nome (${identification.withoutName})`}
                 </button>
               )}
               <button type="button" className={btnGhost}
@@ -519,6 +585,48 @@ export function CadTreePanel({
                       {groupLabel(selectedComponent)}
                     </dd>
                   </div>
+                  {selectedComponent.nameStatus !== 'nomeada' && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-neutral-600 dark:text-neutral-400">Nome</dt>
+                      <dd className="text-right font-semibold">
+                        sem nome no arquivo
+                        {selectedComponent.genericName
+                          ? ` (texto: ${selectedComponent.genericName})` : ''}
+                      </dd>
+                    </div>
+                  )}
+                  {selectedComponent.materialHint && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-neutral-600 dark:text-neutral-400">
+                        Pista do material
+                      </dt>
+                      <dd className="text-right font-semibold">
+                        {selectedComponent.materialHint}
+                      </dd>
+                    </div>
+                  )}
+                  {(selectedComponent.primitiveCount ?? 1) > 1 && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-neutral-600 dark:text-neutral-400">
+                        Primitivas
+                      </dt>
+                      <dd className="text-right font-semibold">
+                        {selectedComponent.primitiveCount} numa peça só
+                      </dd>
+                    </div>
+                  )}
+                  {selectedComponent.instanceCount != null && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-neutral-600 dark:text-neutral-400">
+                        Instâncias
+                      </dt>
+                      <dd className="text-right font-semibold">
+                        {selectedComponent.instanceCount}
+                        {selected?.instanceIndex != null
+                          ? `, clicada a ${selected.instanceIndex}` : ''}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-3">
                     <dt className="text-neutral-600 dark:text-neutral-400">
                       Dimensões aprox.
@@ -586,6 +694,13 @@ export function CadTreePanel({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {selectedComponent.nameStatus !== 'nomeada' && (
+                    <p className="mt-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
+                      Peça sem nome pode ser associada, mas nomear no CAD e
+                      reenviar muda a chave: a associação antiga fica na
+                      versão anterior, sem reapontar sozinha.
+                    </p>
                   )}
                   {canManage ? (
                     <div className="mt-3 space-y-2">

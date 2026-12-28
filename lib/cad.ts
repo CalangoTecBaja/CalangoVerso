@@ -180,6 +180,180 @@ export function resolveCadSubsystem(
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Identificação da peça (ondas N1 a N3, revisão de peças sem nome)
+// ---------------------------------------------------------------------------
+//
+// Nome sintético do carregador (mesh_37) e nome genérico do exportador
+// (Body1, Solid1, Part1) NÃO são identificação: a peça aparece declarada
+// como sem nome, com o texto original só em detalhe secundário. Nome de
+// conjunto ancestral também não vira nome da peça. Material é pista
+// declarada, nunca nome.
+
+export const CAD_UNNAMED_PART_LABEL = 'Peça sem nome no arquivo';
+
+export type CadPartNameStatus = 'nomeada' | 'generica' | 'sem-nome';
+export type CadPartNameSource = 'no' | 'malha' | 'extras' | 'arquivo';
+
+const GENERIC_PART_WORDS = new Set([
+  'mesh', 'object', 'body', 'solid', 'part', 'component', 'node', 'group',
+  'malha', 'objeto', 'corpo', 'solido', 'peca', 'componente', 'grupo',
+  'default', 'unnamed', 'untitled', 'sem nome', 'semnome', 'material',
+]);
+
+/** true para nome sintético ou genérico de corpo, com número e sufixo de
+ *  unicidade opcionais: mesh_37, Mesh, Object_12, Body1, Solid1_2,
+ *  Peça 12. Nome com informação além da palavra genérica não é genérico:
+ *  "Corpo da borboleta" e "Part number 123" ficam. */
+export function isGenericCadPartName(name: string | null | undefined): boolean {
+  const normalized = normalizeCadName(name ?? '');
+  if (!normalized) return false;
+  if (GENERIC_PART_WORDS.has(normalized)) return true;
+  const tokens = normalized.split(' ');
+  // Palavra genérica colada no número: body1, solid42, mesh0042.
+  const glued = /^([a-z]+)(\d+)$/.exec(tokens[0]);
+  const head = glued ? glued[1] : tokens[0];
+  if (!GENERIC_PART_WORDS.has(head)) return false;
+  const rest = glued ? tokens.slice(1) : tokens.slice(1);
+  // Depois da palavra genérica só pode vir número (índice e sufixo de
+  // unicidade do carregador). Qualquer palavra a mais é informação real.
+  return rest.every((token) => /^\d+$/.test(token));
+}
+
+export interface CadPartIdentity {
+  /** Nome de exibição: o nome real, ou o rótulo declarado de sem nome. */
+  name: string;
+  status: CadPartNameStatus;
+  /** true quando nenhuma fonte trouxe nome útil (genérico ou ausente). */
+  unnamed: boolean;
+  /** Texto genérico original do arquivo, só para detalhe secundário. */
+  genericName: string | null;
+  /** Fonte do nome útil, quando existe. */
+  nameSource: CadPartNameSource | null;
+  /** Nome do material como pista declarada, nunca como nome da peça. */
+  materialHint: string | null;
+}
+
+export interface CadPartNameCandidate {
+  name: string | null | undefined;
+  source: CadPartNameSource;
+}
+
+/**
+ * Resolve a identidade da peça a partir das fontes do arquivo, na ordem
+ * recebida (nó original, malha, extras). A primeira fonte com nome útil
+ * vence; fonte genérica é guardada como detalhe e a busca continua, para
+ * nome bom na malha não se perder atrás de nó genérico. Sem nome útil, a
+ * peça é declarada sem nome: nenhum ancestral é promovido a nome dela.
+ */
+export function resolveCadPartIdentity(
+  candidates: CadPartNameCandidate[],
+  materialNames: (string | null | undefined)[] = [],
+): CadPartIdentity {
+  let genericName: string | null = null;
+  for (const candidate of candidates) {
+    const name = (candidate.name ?? '').trim();
+    if (!name) continue;
+    if (isGenericCadPartName(name)) {
+      genericName = genericName ?? name;
+      continue;
+    }
+    return {
+      name,
+      status: 'nomeada',
+      unnamed: false,
+      genericName,
+      nameSource: candidate.source,
+      materialHint: cadMaterialHint(materialNames),
+    };
+  }
+  return {
+    name: CAD_UNNAMED_PART_LABEL,
+    status: genericName ? 'generica' : 'sem-nome',
+    unnamed: true,
+    genericName,
+    nameSource: null,
+    materialHint: cadMaterialHint(materialNames),
+  };
+}
+
+/** Pista de material: primeiro nome de material não genérico, ou null. */
+export function cadMaterialHint(
+  materialNames: (string | null | undefined)[],
+): string | null {
+  for (const raw of materialNames) {
+    const name = (raw ?? '').trim();
+    if (name && !isGenericCadPartName(name)) return name;
+  }
+  return null;
+}
+
+/**
+ * Nome guardado nos extras do glTF (código e descrição que alguns
+ * exportadores gravam), ou null. Código e descrição juntos aparecem
+ * ligados por ponto médio, sem virar segmento de conjunto.
+ */
+export function cadExtrasName(extras: unknown): string | null {
+  if (!extras || typeof extras !== 'object') return null;
+  const record = extras as Record<string, unknown>;
+  const pick = (keys: string[]): string | null => {
+    for (const key of keys) {
+      const value = record[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    }
+    return null;
+  };
+  const code = pick([
+    'code', 'codigo', 'partNumber', 'part_number', 'sku', 'id',
+  ]);
+  const description = pick([
+    'description', 'descricao', 'name', 'nome', 'title', 'titulo',
+  ]);
+  if (code && description && normalizeCadName(code) !== normalizeCadName(description)) {
+    return `${code} · ${description}`;
+  }
+  return description ?? code;
+}
+
+export interface CadIdentificationSummary {
+  total: number;
+  named: number;
+  generic: number;
+  unnamed: number;
+  /** Genéricas mais sem nome: o que a tela declara como sem nome. */
+  withoutName: number;
+}
+
+/** Contagem declarada de identificação, sem fingir nome onde não há. */
+export function cadIdentificationSummary(
+  statuses: CadPartNameStatus[],
+): CadIdentificationSummary {
+  const summary: CadIdentificationSummary = {
+    total: statuses.length, named: 0, generic: 0, unnamed: 0, withoutName: 0,
+  };
+  for (const status of statuses) {
+    if (status === 'nomeada') summary.named += 1;
+    else if (status === 'generica') summary.generic += 1;
+    else summary.unnamed += 1;
+  }
+  summary.withoutName = summary.generic + summary.unnamed;
+  return summary;
+}
+
+/**
+ * A otimização reduziu a identificação? Nomeada a menos, sem nome a mais
+ * ou peça a menos na prévia contam como redução e pedem aviso no upload.
+ */
+export function cadIdentificationReduced(
+  original: CadIdentificationSummary,
+  optimized: CadIdentificationSummary,
+): boolean {
+  return optimized.named < original.named
+    || optimized.withoutName > original.withoutName
+    || optimized.total < original.total;
+}
+
 export interface CadGrouping {
   /** slug (ou 'completo') de cada nome de entrada, na mesma ordem. */
   assignments: CadGroupKey[];
