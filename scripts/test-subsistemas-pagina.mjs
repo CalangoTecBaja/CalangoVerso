@@ -99,7 +99,7 @@ check('interface: oito blocos, cerca declarada e schema continua 0042', () => {
   for (const title of [
     'Apresentação', 'Documentos e manuais', 'Biblioteca',
     'Fornecedores recomendados', 'Projetos e tarefas',
-    'Estoque do subsistema', 'Regulamento',
+    'Estoque do subsistema',
   ]) assert.ok(ui.includes(title), title);
   assert.ok(ui.includes('ScopeNotice'));
   assert.ok(ui.includes('Acervo a confirmar'));

@@ -93,7 +93,8 @@
     "test:pg-ric": "node scripts/ric-pg.mjs",
     "test:retorno-aba": "node scripts/test-retorno-aba.mjs",
     "test:cronogramas": "node scripts/test-cronogramas.mjs",
-    "test:pg-cronogramas": "node scripts/cronogramas-pg.mjs"
+    "test:pg-cronogramas": "node scripts/cronogramas-pg.mjs",
+    "test:regulamento": "node scripts/test-regulamento.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

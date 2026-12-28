@@ -4,6 +4,23 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Regulamento em hub próprio)
+
+- O regulamento da competição sai da página de subsistema, onde
+  ficava repetido nos sete, e ganha hub próprio na barra lateral
+  principal (`/regulamento`, grupo Dia a dia), com leitura online
+  do PDF dentro do site e botão de download. Acesso de todo membro
+  aprovado (`dashboard.view`, trainee e orientador incluídos).
+- A fonte continua sendo o documento oficial cadastrado na
+  Documentação: atualizar versão e link lá atualiza a aba. Sem
+  documento cadastrado, a aba mostra o link oficial conhecido da
+  SAE BRASIL, declarado. Arquivo no bucket privado abre só por URL
+  assinada de leitura e de download.
+- Download do PDF do host oficial passa por rota própria que
+  entrega o arquivo como anexo e só aceita o host da SAE BRASIL.
+  Trechos por subsistema moram na aba nova, recolhidos por
+  subsistema. Navegação passa a 15 hubs e 35 abas. Sem migration.
+
 ## 2026-12-27 (Mapa sai de Engenharia e vai para Projetos)
 
 - A aba Mapa passa a morar no hub Projetos

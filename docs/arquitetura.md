@@ -43,7 +43,7 @@ components/     Shell/sidebar, busca global (Ctrl+K), ui (Modal e
                 ConfirmModal únicos), modules/ (abas, fatiadas por
                 responsabilidade: membros-*, participacoes-*,
                 projetos-*), cad/ e cali/ (um painel por arquivo)
-lib/            Lógica pura e acesso a dados: nav.ts (14 hubs, 34 abas),
+lib/            Lógica pura e acesso a dados: nav.ts (15 hubs, 35 abas),
                 permissions.ts (7 cargos, 63 permissões), store.tsx +
                 store-tabelas.ts + store-carga.ts (estado/demo ×
                 Supabase), ric.ts, cad.ts/cad-optimize.ts/cad-tree.ts,
@@ -62,8 +62,8 @@ middleware.ts   Sessão Supabase e proteção de rotas
 next.config.js  Headers de segurança (CSP etc.)
 ```
 
-Navegação: 14 hubs e 34 abas por frequência de uso (Início, Projetos,
-CalangoGPT, RIC, Protótipos, Subsistemas, Engenharia, Oficina e estoque,
+Navegação: 15 hubs e 35 abas por frequência de uso (Início, Projetos,
+CalangoGPT, RIC, Regulamento, Protótipos, Subsistemas, Engenharia, Oficina e estoque,
 Financeiro, Patrocínios, Equipe, NAAB, Competições, Administração), definidos
 em `lib/nav.ts` com a permissão de cada aba. O Mapa é aba de Projetos
 (`/projetos?aba=mapa-dependencias`, permissão `engineering.view` como

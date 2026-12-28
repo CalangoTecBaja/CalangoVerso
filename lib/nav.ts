@@ -6,8 +6,9 @@ export type ModuleStatus = 'completo' | 'parcial' | 'planejado';
 // Fonte única da navegação (R1 — reorganização visível, 2026-12-23).
 //
 // Antes (Onda A + CalangoGPT): 15 hubs / 33 abas, na ordem do spec original.
-// Agora: 14 hubs / 34 abas, ordenados por frequência de uso, em 3 grupos:
-//   Dia a dia: Início, Projetos, CalangoGPT, Repositório de Ideias (RIC)
+// Agora: 15 hubs / 35 abas, ordenados por frequência de uso, em 3 grupos:
+//   Dia a dia: Início, Projetos, CalangoGPT, Repositório de Ideias (RIC),
+//              Regulamento
 //   Carro:     Protótipos, Subsistemas, Engenharia, Oficina e estoque
 //   Gestão:    Financeiro, Patrocínios, Equipe, NAAB, Competições,
 //              Administração. NAAB (0055) é hub próprio na barra
@@ -118,6 +119,17 @@ export const HUBS: Hub[] = [
     slug: 'ideias', href: '/ideias', label: 'Repositório de Ideias (RIC)', shortLabel: 'RIC', icon: 'Lightbulb', group: 'Dia a dia', defaultTab: 'ideias',
     tabs: [
       { slug: 'ideias', label: 'Repositório de Ideias (RIC)', icon: 'Lightbulb', status: 'completo', permission: 'dashboard.view', description: 'Submeter, adotar e acompanhar ideias.' },
+    ],
+  },
+  {
+    // Regulamento (pedido do Marcelo, 2026-12-27): hub próprio na
+    // barra lateral principal, leitura online e download do PDF
+    // para todo membro aprovado. Saiu da página de subsistema, onde
+    // ficava repetido nos sete. dashboard.view é a permissão que
+    // todo cargo ativo tem, trainee e orientador incluídos.
+    slug: 'regulamento', href: '/regulamento', label: 'Regulamento', icon: 'Scale', group: 'Dia a dia', defaultTab: 'regulamento',
+    tabs: [
+      { slug: 'regulamento', label: 'Regulamento', icon: 'Scale', status: 'completo', permission: 'dashboard.view', description: 'Regulamento da competição: leitura online e download do PDF oficial.' },
     ],
   },
   {

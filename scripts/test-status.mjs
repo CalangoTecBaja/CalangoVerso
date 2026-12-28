@@ -38,13 +38,13 @@ const { SCHEMA_MIGRATION, PENDING_DECISIONS, hubStatusSummary, partialTabs } = s
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
-check('parcial só no hub CalangoGPT, 29 completas de 34 (NAAB entrou completo)', () => {
+check('parcial só no hub CalangoGPT, 30 completas de 35 (Regulamento entrou completo)', () => {
   const partial = partialTabs();
   assert.equal(partial.length, 5);
   assert.ok(partial.every(({ hub }) => hub.slug === 'cali'));
   const total = HUBS.flatMap((h) => h.tabs).length;
-  assert.equal(total, 34);
-  assert.equal(total - partial.length, 29);
+  assert.equal(total, 35);
+  assert.equal(total - partial.length, 30);
 });
 
 check('descrição de aba parcial declara o limite', () => {
@@ -55,9 +55,9 @@ check('descrição de aba parcial declara o limite', () => {
 
 check('resumo por hub soma o total real', () => {
   const summaries = hubStatusSummary();
-  assert.equal(summaries.length, 14);
-  assert.equal(summaries.reduce((s, x) => s + x.total, 0), 34);
-  assert.equal(summaries.reduce((s, x) => s + x.completo, 0), 29);
+  assert.equal(summaries.length, 15);
+  assert.equal(summaries.reduce((s, x) => s + x.total, 0), 35);
+  assert.equal(summaries.reduce((s, x) => s + x.completo, 0), 30);
   const cali = summaries.find((s) => s.hub.slug === 'cali');
   assert.deepEqual(
     { total: cali.total, completo: cali.completo, parcial: cali.parcial },

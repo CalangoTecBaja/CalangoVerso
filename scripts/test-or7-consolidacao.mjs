@@ -137,7 +137,7 @@ check('código morto comprovado removido', () => {
   }
 });
 
-check('documentação no estado real: esquema 0054, 63 permissões, 14 hubs', () => {
+check('documentação no estado real: esquema 0054, 63 permissões, 15 hubs', () => {
   assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0059'/);
   for (const rel of ['README.md', 'docs/README.md', 'docs/arquitetura.md']) {
     assert.ok(!texto(rel).includes('0001–0047'),
@@ -145,7 +145,7 @@ check('documentação no estado real: esquema 0054, 63 permissões, 14 hubs', ()
   }
   assert.match(texto('docs/migrations.md'), /0001–0064/);
   assert.match(texto('docs/permissoes-rbac.md'), /63 permissões/);
-  assert.match(texto('docs/arquitetura.md'), /14 hubs/);
+  assert.match(texto('docs/arquitetura.md'), /15 hubs/);
 });
 
 console.log(`\n${passed} verificações da OR7 passaram.`);

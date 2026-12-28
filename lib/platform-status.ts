@@ -16,7 +16,7 @@ export interface HubStatusSummary {
   planejado: number;
 }
 
-/** Resumo por hub com contagem real, no lugar da lista das 34 abas. */
+/** Resumo por hub com contagem real, no lugar da lista das 35 abas. */
 export function hubStatusSummary(hubs: Hub[] = HUBS): HubStatusSummary[] {
   return hubs.map((hub) => ({
     hub,

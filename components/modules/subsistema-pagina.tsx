@@ -9,7 +9,7 @@ import { fmtDate } from '@/lib/format';
 import { useHub } from '@/lib/store';
 import {
   GESTAO_NUCLEO_PAGE_TEMPLATES, POWERTRAIN_LIBRARY_URL,
-  REGULATION_LABEL, REGULATION_URL, searchLibrary, subsystemPageTemplate,
+  searchLibrary, subsystemPageTemplate,
 } from '@/lib/subsystem-pages';
 import { TASK_STATUS_LABELS, type Subsystem } from '@/lib/types';
 import { btnGhost, btnPrimary, chipCls, Field, inputCls, Modal } from '../ui';
@@ -67,8 +67,6 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
   const openTasks = tasks.filter((t) => t.status !== 'concluido');
   const items = data.inventory_items.filter((i) => i.subsystem_id === subsystem.id);
   const docs = data.documents.filter((d) => d.subsystem_id === subsystem.id);
-  const regulationDoc = data.documents.find(
-    (d) => d.title.includes('Regulamento Administrativo e Técnico'));
   const articles = data.knowledge_articles.filter(
     (a) => a.subsystem_id === subsystem.id);
   const fichaArticles = articles.filter((a) => a.category === 'Ficha técnica');
@@ -590,27 +588,6 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
               ))}
             </ul>
           )}
-        </SectionBlock>
-
-        <SectionBlock
-          title="Regulamento"
-          subtitle="Documento oficial único da equipe, com os trechos que mais afetam este subsistema."
-        >
-          <p className="text-sm">
-            <ExternalLink href={regulationDoc?.external_url || REGULATION_URL}>
-              {REGULATION_LABEL}
-            </ExternalLink>
-          </p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-neutral-700 dark:text-neutral-200">
-            {(isGestao && nucleoTemplate
-              ? nucleoTemplate.regulationTopics
-              : template.regulationTopics).map((topic) => (
-              <li key={topic} className="break-words">{topic}</li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-            Conferir a cada emenda nova e atualizar versão e link no documento oficial.
-          </p>
         </SectionBlock>
 
         {(template.optionalBlocks.length > 0 || validations.length > 0) && (
