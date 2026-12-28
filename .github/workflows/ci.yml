@@ -71,6 +71,8 @@ jobs:
         run: npm run test:cad-tree
       - name: Testes — Navegação
         run: npm run test:nav
+      - name: Testes — Regulamento
+        run: npm run test:regulamento
       - name: Testes — Dashboard
         run: npm run test:dashboard
       - name: Testes — Projetos
