@@ -520,4 +520,22 @@ check('C4: abas do hub são nav com aria-current e descrição acessível, sem t
   assert.match(hub, /flex min-h-10 max-w-full items-center/); // alvo da aba
 });
 
+
+check('ícones dos sete subsistemas: grade única, cor e rótulo acessível', () => {
+  const icon = read('components/subsystem-icon.tsx');
+  for (const slug of [
+    'powertrain', 'suspensao-direcao', 'freios', 'eletronica',
+    'estrutura', 'calculo-estrutural', 'gestao',
+  ]) {
+    assert.match(icon, new RegExp(`'${slug}'`), slug);
+  }
+  assert.doesNotMatch(icon, /ergonomia: \{/);
+  assert.match(icon, /viewBox="0 0 24 24"/);
+  assert.match(icon, /strokeWidth=\{2\}/);
+  assert.match(icon, /aria-hidden=\{label \? undefined : true\}/);
+  assert.match(icon, /aria-label=\{label\}/);
+  const shared = read('components/modules/shared.tsx');
+  assert.match(shared, /<SubsystemIcon/);
+});
+
 console.log(`\n${passed} verificações de acessibilidade/integração passaram.`);

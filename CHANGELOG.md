@@ -4,6 +4,19 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Ícones dos subsistemas)
+
+- Conjunto próprio de sete ícones vetoriais, um por subsistema, na
+  mesma grade e no mesmo traço, cada um na cor do subsistema:
+  motor no Powertrain, amortecedor em Suspensão e Direção, disco
+  em Freios, circuito em Eletrônica, treliça em Estrutura, viga
+  com carga em Cálculo Estrutural e prancheta em Gestão.
+- O desenho entrou onde antes havia ponto ou selo genérico: chip
+  e marca de subsistema em todo o site, cards de subsistema,
+  legenda e árvore do Modelo CAD, contexto da trajetória e nós
+  de subsistema na busca do Mapa. O nome continua ao lado, o ícone
+  é apoio visual e nunca substitui o texto.
+
 ## 2026-12-27 (Regulamento hospedado no site, fora do Google)
 
 - A aba Regulamento não incorpora mais link externo: o documento

@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { downloadCsvText } from '@/lib/csv';
 import { useScreenEntityReference } from '../contexto-entidade';
+import { SubsystemIcon } from '../subsystem-icon';
 import { downloadBlob } from '@/lib/download';
 import { fmtDate, fmtDateTimeFull } from '@/lib/format';
 import {
@@ -1545,7 +1546,15 @@ export function MapaDependenciasModule() {
                         setExpandedIds((prev) => new Set([...prev, node.id]));
                         centerOn(node.id, 1);
                       }}>
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: node.color }} />
+                      {node.type === 'subsistema' ? (
+                        <SubsystemIcon
+                          slug={data.subsystems.find((sub) => sub.id === node.entityId)?.slug}
+                          size={17}
+                          color={node.color}
+                        />
+                      ) : (
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: node.color }} />
+                      )}
                       <span className="min-w-0 flex-1 truncate">{node.label}</span>
                     </button>
                   ))}
@@ -3665,7 +3674,15 @@ export function MapaDependenciasModule() {
                         centerOn(node.id, 1);
                         setPaletteOpen(false);
                       }}>
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: node.color }} />
+                      {node.type === 'subsistema' ? (
+                        <SubsystemIcon
+                          slug={data.subsystems.find((sub) => sub.id === node.entityId)?.slug}
+                          size={17}
+                          color={node.color}
+                        />
+                      ) : (
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: node.color }} />
+                      )}
                       <span className="min-w-0 flex-1 truncate">{node.label}</span>
                       <span className="text-xs text-neutral-600 dark:text-neutral-400">{node.status}</span>
                       {node.blocked && <Pill tone="red">bloqueado</Pill>}

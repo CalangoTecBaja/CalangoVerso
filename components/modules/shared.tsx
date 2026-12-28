@@ -11,6 +11,7 @@ import { recordDisplayName } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { validateNewSeason } from '@/lib/seasons';
 import { SeasonYearSelect } from '../season-year-select';
+import { SubsystemIcon } from '../subsystem-icon';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Collection, GraphEntityType } from '@/lib/types';
@@ -30,6 +31,8 @@ export function useNames() {
     project: (id?: string | null) =>
       data.projects.find((p) => p.id === id)?.name ?? 'Não informado',
     subsystemColor: (id?: string | null) => colorForSubsystemId(data.subsystems, id),
+    subsystemSlug: (id?: string | null) =>
+      data.subsystems.find((s) => s.id === id)?.slug ?? null,
   }), [data]);
 }
 
@@ -850,9 +853,23 @@ export function Pill({ children, tone = 'neutral' }: {
   );
 }
 
-/** Ponto na cor fixa do subsistema (lib/schedule.ts). */
+/**
+ * Ícone do subsistema na cor fixa dele (lib/schedule.ts), no lugar
+ * do ponto genérico de antes. Sem subsistema ou sem desenho para o
+ * slug, volta o ponto, para nenhuma tela perder a marca de cor.
+ */
 export function SubsystemDot({ subsystemId, size = 10 }: { subsystemId?: string | null; size?: number }) {
   const names = useNames();
+  const slug = names.subsystemSlug(subsystemId);
+  if (slug) {
+    return (
+      <SubsystemIcon
+        slug={slug}
+        size={Math.max(size + 6, 16)}
+        color={names.subsystemColor(subsystemId)}
+      />
+    );
+  }
   return (
     <span
       aria-hidden
@@ -862,7 +879,7 @@ export function SubsystemDot({ subsystemId, size = 10 }: { subsystemId?: string 
   );
 }
 
-/** Chip do subsistema com a cor fixa dele (borda + ponto). */
+/** Chip do subsistema com ícone e cor fixa dele (borda + desenho). */
 export function SubsystemChip({ subsystemId }: { subsystemId?: string | null }) {
   const names = useNames();
   const color = names.subsystemColor(subsystemId);
@@ -871,7 +888,11 @@ export function SubsystemChip({ subsystemId }: { subsystemId?: string | null }) 
       className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border px-2 py-0.5 text-left text-[11px] font-bold leading-snug text-neutral-800 dark:text-neutral-100"
       style={{ borderColor: color }}
     >
-      <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+      {subsystemId && names.subsystemSlug(subsystemId) ? (
+        <SubsystemIcon slug={names.subsystemSlug(subsystemId)} size={14} color={color} />
+      ) : (
+        <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+      )}
       {subsystemId ? names.subsystem(subsystemId) : 'Geral'}
     </span>
   );

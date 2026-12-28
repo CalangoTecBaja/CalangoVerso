@@ -34,6 +34,7 @@ import {
   Modal,
 } from '../ui';
 import { CompactEmpty, Pill } from './shared';
+import { SubsystemIcon } from '../subsystem-icon';
 
 interface Draft extends TrajectoryInput {
   id?: string;
@@ -264,8 +265,18 @@ export function MemberTrajectory({ member }: { member: Member }) {
                     <p className="mt-1 break-words text-base font-bold leading-snug">
                       {entry.role_label}
                     </p>
-                    <p className="mt-0.5 break-words text-sm text-neutral-600 dark:text-neutral-400">
-                      {context}
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 break-words text-sm text-neutral-600 dark:text-neutral-400">
+                      {(entry.subsystem_id || entry.nucleo_id) && (
+                        <SubsystemIcon
+                          slug={entry.nucleo_id
+                            ? 'gestao'
+                            : data.subsystems.find(
+                              (sub) => sub.id === entry.subsystem_id)?.slug}
+                          size={15}
+                          color={color}
+                        />
+                      )}
+                      <span>{context}</span>
                       {entry.description ? ` · ${entry.description}` : ''}
                     </p>
                   </div>

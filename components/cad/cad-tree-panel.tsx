@@ -31,6 +31,7 @@ import { exactlyOneAffected } from '@/lib/escritas-seguras';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { HubData } from '@/lib/types';
 import { btnGhost, btnPrimary, ConfirmDeleteModal, inputCls } from '../ui';
+import { SubsystemIcon } from '../subsystem-icon';
 import { CompactEmpty, Pill, SectionBlock } from '../modules/shared';
 
 interface CadTreePanelProps {
@@ -373,10 +374,14 @@ export function CadTreePanel({
           ) : (
             <span className="w-10 shrink-0" aria-hidden />
           )}
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-sm"
-            style={{ backgroundColor: node.color }}
-          />
+          {node.kind === 'subsistema' && node.groupKey !== CAD_UNGROUPED ? (
+            <SubsystemIcon slug={node.groupKey} size={18} color={node.color} />
+          ) : (
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-sm"
+              style={{ backgroundColor: node.color }}
+            />
+          )}
           <button
             type="button"
             ref={node.kind === 'peca'

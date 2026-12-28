@@ -25,6 +25,7 @@ import type {
 } from '@/components/cad/cad-viewer';
 import { CadTreePanel } from '@/components/cad/cad-tree-panel';
 import { BrandLoading } from '@/components/brand-loading';
+import { SubsystemIcon } from '@/components/subsystem-icon';
 import {
   CAD_VISUAL_MODES, type CadVisualMode,
 } from '@/lib/cad-tree';
@@ -918,8 +919,7 @@ export function ModeloCadModule() {
                 return (
                   <li key={subsystem.slug}
                     className="flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
-                    <span className="h-3.5 w-3.5 shrink-0 rounded-sm"
-                      style={{ backgroundColor: subsystem.color }} />
+                    <SubsystemIcon slug={subsystem.slug} size={20} color={subsystem.color} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">{subsystem.name}</span>
                       <span className="block text-xs text-neutral-600 dark:text-neutral-400">
