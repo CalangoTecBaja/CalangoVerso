@@ -303,3 +303,5 @@ jobs:
         run: npm run test:pg-ric
       - name: "Testes — Postgres: cronogramas C1 a C5 (0060 a 0064)"
         run: npm run test:pg-cronogramas
+      - name: "Testes — Postgres: regulamento hospedado (0068)"
+        run: npm run test:pg-regulamento
