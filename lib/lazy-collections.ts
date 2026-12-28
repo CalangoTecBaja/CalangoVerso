@@ -83,6 +83,10 @@ export function collectionsForHub(
 ): Collection[] {
   switch (hubSlug) {
     case 'projetos':
+      // Aba Mapa (veio de Engenharia em 2026-12-27): metadados do grafo.
+      if (tabSlug === 'mapa-dependencias') {
+        return ['graph_views', 'graph_node_positions', 'impact_simulations'];
+      }
       // Lista e detalhe (/projetos/<id>): comentários e links de tarefa.
       return ['task_comments', 'task_links'];
     case 'ideias':
@@ -108,10 +112,6 @@ export function collectionsForHub(
             'ai_settings',
           ];
       }
-    case 'engenharia':
-      return tabSlug === 'mapa-dependencias'
-        ? ['graph_views', 'graph_node_positions', 'impact_simulations']
-        : [];
     case 'oficina-estoque':
       // Oficina lista ferramentas/responsáveis; Estoque não lê `tools`.
       return tabSlug === 'estoque' ? [] : ['tools'];

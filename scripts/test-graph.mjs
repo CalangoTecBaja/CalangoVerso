@@ -418,7 +418,7 @@ check('mascote tem dica por evento GRAPH_* e histórico desfaz/refaz layout', ()
 
 check('atalho Ver no mapa e rota do registro original', () => {
   assert.equal(graph.mapHref('projeto', 'p1'),
-    '/engenharia?aba=mapa-dependencias&foco=projeto%3Ap1');
+    '/projetos?aba=mapa-dependencias&foco=projeto%3Ap1');
   assert.equal(graph.entityHref('subsistema', 's1'), '/subsistemas/s1');
   assert.equal(graph.entityHref('marco', 't1'), '/projetos?tarefa=t1');
   assert.deepEqual(graph.parseNodeId('tarefa:abc'), { type: 'tarefa', entityId: 'abc' });

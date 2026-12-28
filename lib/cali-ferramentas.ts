@@ -722,7 +722,7 @@ function toolMapa(
     : null;
   const parts: string[] = ['### Mapa de Dependências'];
   const cards: AiCard[] = [];
-  const citations: AiCitation[] = [cite('Mapa de Dependências', '/engenharia?aba=mapa-dependencias')];
+  const citations: AiCitation[] = [cite('Mapa de Dependências', '/projetos?aba=mapa-dependencias')];
 
   if (/(gargalo|quem trava quem)/.test(q)) {
     const bottlenecks = bottleneckRadar(graph, 8);
@@ -731,7 +731,7 @@ function toolMapa(
         + bottlenecks.map((b) => `- **${b.node.label}**: ${b.reasons.join('; ')}`).join('\n')
       : 'Ninguém segurando os outros nos registros visíveis.');
     cards.push({
-      kind: 'grafico', title: 'Quem trava quem', href: '/engenharia?aba=mapa-dependencias',
+      kind: 'grafico', title: 'Quem trava quem', href: '/projetos?aba=mapa-dependencias',
       bars: bottlenecks.map((b) => ({
         label: b.node.label, value: b.score,
         max: Math.max(1, ...bottlenecks.map((x) => x.score)),

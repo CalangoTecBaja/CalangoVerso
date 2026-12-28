@@ -113,12 +113,12 @@ check('34 abas: mapa exato por hub, sem função perdida (OR6 fundiu Oficina e F
   const byHub = Object.fromEntries(HUBS.map((h) => [h.slug, h.tabs.map((t) => t.slug)]));
   assert.deepEqual(byHub, {
     inicio: ['dashboard', 'minhas-atividades', 'calendario', 'comunicados', 'lembretes'],
-    projetos: ['projetos'],
+    projetos: ['projetos', 'mapa-dependencias'],
     cali: ['conversa', 'memoria', 'rascunhos', 'base-indexada', 'controle'],
     ideias: ['ideias'],
     prototipos: ['prototipos'],
     subsistemas: ['subsistemas'],
-    engenharia: ['modelo-cad', 'documentacao', 'mapa-dependencias', 'testes', 'conhecimento'],
+    engenharia: ['modelo-cad', 'documentacao', 'testes', 'conhecimento'],
     'oficina-estoque': ['oficina', 'estoque'],
     financeiro: ['financeiro', 'compras', 'patrocinios'],
     patrocinios: ['patrocinios'],
@@ -241,7 +241,7 @@ check('destinos exatos das fusões e das prévias removidas', () => {
   assert.equal(bySource.get('/ferramentas'), '/oficina-e-estoque?aba=oficina');
   // Prévias removidas: destino sensato, sem 404 e sem aba Em breve.
   assert.equal(bySource.get('/futuro/telemetria'), '/engenharia?aba=testes');
-  assert.equal(bySource.get('/futuro/conformidade'), '/engenharia?aba=mapa-dependencias');
+  assert.equal(bySource.get('/futuro/conformidade'), '/projetos?aba=mapa-dependencias');
   assert.equal(bySource.get('/futuro/passaporte'), '/equipe?aba=membros');
   assert.equal(bySource.get('/futuro/garagem-virtual'), '/engenharia?aba=modelo-cad');
   assert.equal(bySource.get('/futuro/calango-ai'), '/cali?aba=conversa');
@@ -310,7 +310,15 @@ check('resolveLegacyHref normaliza href guardado, aba antiga vence a do destino'
   assert.equal(resolveLegacyHref('/pilotos'), '/equipe?aba=pilotos');
   assert.equal(resolveLegacyHref('/futuro/telemetria'), '/engenharia?aba=testes');
   assert.equal(resolveLegacyHref('/futuro/conformidade'),
-    '/engenharia?aba=mapa-dependencias');
+    '/projetos?aba=mapa-dependencias');
+  // Mapa mudou de Engenharia para Projetos: link antigo com recorte
+  // cai na aba nova preservando os parâmetros.
+  assert.equal(resolveLegacyHref('/engenharia?aba=mapa-dependencias&foco=projeto%3Ap1'),
+    '/projetos?aba=mapa-dependencias&foco=projeto%3Ap1');
+  assert.equal(resolveLegacyHref('/mapa-dependencias'),
+    '/projetos?aba=mapa-dependencias');
+  assert.equal(resolveLegacyHref('/engenharia?aba=documentacao'),
+    '/engenharia?aba=documentacao');
   assert.equal(resolveLegacyHref('/futuro/passaporte'), '/equipe?aba=membros');
   assert.equal(resolveLegacyHref('/futuro/garagem-virtual'),
     '/engenharia?aba=modelo-cad');
@@ -347,7 +355,9 @@ check('nenhum link interno aponta para rota antiga (fora de lib/nav.ts)', () => 
 
 // --- URL canônica e aba padrão ----------------------------------------------
 check('tabHref: aba única sem query, hub com abas com ?aba= exata', () => {
-  assert.equal(tabHref(findHub('projetos'), findHub('projetos').tabs[0]), '/projetos');
+  assert.equal(tabHref(findHub('ideias'), findHub('ideias').tabs[0]), '/ideias');
+  assert.equal(tabHref(findHub('projetos'), findHub('projetos').tabs[0]),
+    '/projetos?aba=projetos');
   const inicio = findHub('inicio');
   assert.equal(tabHref(inicio, inicio.tabs.find((t) => t.slug === 'calendario')),
     '/inicio?aba=calendario');
@@ -496,12 +506,24 @@ check('Calendário é aba do Início com calendar.view; sem ela, restrito', () =
   assert.equal(hubEntryHref(findHub('inicio'), soCalendario), '/inicio?aba=calendario');
 });
 
-check('Mapa de Dependências segue aba de Engenharia, restrito ao trainee', () => {
-  const eng = findHub('engenharia');
-  const mapa = eng.tabs.find((t) => t.slug === 'mapa-dependencias');
-  assert.equal(tabHref(eng, mapa), '/engenharia?aba=mapa-dependencias');
-  assert.equal(resolveHubTab('engenharia', 'mapa-dependencias', trainee).state, 'restricted');
-  assert.equal(resolveHubTab('engenharia', 'mapa-dependencias', membro).state, 'ok');
+check('Mapa mora em Projetos, mesma permissão de antes, restrito ao trainee', () => {
+  const proj = findHub('projetos');
+  const mapa = proj.tabs.find((t) => t.slug === 'mapa-dependencias');
+  assert.ok(mapa, 'aba Mapa no hub Projetos');
+  assert.equal(tabHref(proj, mapa), '/projetos?aba=mapa-dependencias');
+  assert.ok(!findHub('engenharia').tabs.some((t) => t.slug === 'mapa-dependencias'),
+    'sem porta duplicada em Engenharia');
+  assert.equal(resolveHubTab('engenharia', 'mapa-dependencias', membro).state,
+    'invalid-tab');
+  // Permissão não mudou com o hub: engineering.view, como em Engenharia.
+  assert.equal(mapa.permission, 'engineering.view');
+  assert.equal(resolveHubTab('projetos', 'mapa-dependencias', trainee).state, 'restricted');
+  assert.equal(resolveHubTab('projetos', 'mapa-dependencias', membro).state, 'ok');
+  assert.equal(resolveHubTab('projetos', 'mapa-dependencias', orientador).state, 'ok');
+  // Trainee continua entrando no hub pela aba Projetos.
+  assert.deepEqual(permittedTabs(proj, trainee).map((t) => t.slug), ['projetos']);
+  assert.equal(hubEntryHref(proj, trainee), '/projetos?aba=projetos');
+  assert.equal(resolveHubTab('projetos', null, membro).active.slug, 'projetos');
 });
 
 check('sem permissão nenhuma: só Configurações (Em breve não existe mais)', () => {
@@ -533,7 +555,9 @@ check('breadcrumb hub › aba nos lugares novos; restrita fora da trilha', () =>
   assert.equal(findHubTab('/financeiro', 'financeiro', membro).tab.slug, 'financeiro');
   assert.equal(findHubTab('/financeiro', 'patrocinios', membro).tab, null);
   assert.equal(findHubTab('/equipe', 'pilotos', membro).tab, null);
-  assert.equal(findHubTab('/projetos', null, admin).tab, null);
+  assert.equal(findHubTab('/projetos', null, admin).tab.slug, 'projetos');
+  assert.equal(findHubTab('/projetos', 'mapa-dependencias', admin).tab.label, 'Mapa');
+  assert.equal(findHubTab('/projetos', 'mapa-dependencias', trainee).tab, null);
   assert.equal(findHubTab('/subsistemas/abc', null, admin).hub.slug, 'subsistemas');
   assert.equal(findHubTab('/administracao', 'em-breve', admin).tab, null);
   assert.equal(findHubTab('/login', null, admin), undefined);
@@ -623,8 +647,7 @@ check('overflow "Mais": ativa priorizada, nenhuma aba some nem duplica', () => {
   const part = partitionOverflowTabs(tabs, 'conhecimento', 3);
   assert.deepEqual(part.visible.map((t) => t.slug),
     ['modelo-cad', 'documentacao', 'conhecimento']);
-  assert.deepEqual(part.overflow.map((t) => t.slug),
-    ['mapa-dependencias', 'testes']);
+  assert.deepEqual(part.overflow.map((t) => t.slug), ['testes']);
   const semAtiva = partitionOverflowTabs(tabs, null, 2);
   assert.deepEqual(semAtiva.visible.map((t) => t.slug), ['modelo-cad', 'documentacao']);
   assert.equal(semAtiva.visible.length + semAtiva.overflow.length, tabs.length);

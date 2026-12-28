@@ -365,7 +365,9 @@ check('dashboard sem filtro de ano nem de protótipo', () => {
   assert.ok(shell.includes('prototypeSeasonLabel'));
   // Os dois filtros saíram do Início e ficam só onde filtram:
   // Projetos, ou outra tela com seleção ativa para limpar.
-  assert.ok(shell.includes("pathname !== '/inicio'"));
+  assert.ok(shell.includes("pathname === '/inicio'"));
+  // Aba Mapa, no hub Projetos, não consome a seleção: sem seletor morto.
+  assert.ok(shell.includes("aba !== 'mapa-dependencias'"));
   assert.ok(shell.includes("pathname === '/projetos'"));
   const inicio = read('components/modules/inicio-dashboard.tsx');
   assert.ok(!inicio.includes('Vendo:'));

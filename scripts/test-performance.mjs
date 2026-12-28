@@ -119,7 +119,7 @@ check('mapa hub+aba -> coleções', () => {
   eq('cali', 'controle', '/cali',
     ['ai_settings', 'ai_audit_logs', 'ai_usage_records',
       'ai_memories', 'ai_knowledge_chunks']);
-  eq('engenharia', 'mapa-dependencias', '/engenharia',
+  eq('projetos', 'mapa-dependencias', '/projetos',
     ['graph_views', 'graph_node_positions', 'impact_simulations']);
   eq('engenharia', 'documentacao', '/engenharia', []);
   eq('engenharia', 'modelo-cad', '/engenharia', []);
@@ -241,7 +241,7 @@ check('casca do hub busca coleção da aba antes do módulo', () => {
 
 check('módulos pesados dinâmicos com fallback acessível', () => {
   const cases = [
-    ['app/(app)/engenharia/page.tsx', 'mapa-dependencias'],
+    ['app/(app)/projetos/page.tsx', 'mapa-dependencias'],
     ['app/(app)/engenharia/page.tsx', 'modelo-cad'],
     ['app/(app)/cali/page.tsx', 'cali-chat'],
     ['app/(app)/cali/page.tsx', 'cali-memory-panel'],

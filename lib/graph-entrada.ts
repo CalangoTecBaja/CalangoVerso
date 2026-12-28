@@ -213,7 +213,7 @@ export function clusterGraph(
           + (clusters[clusters.length - 1].blockedCount
             ? ` · ${clusters[clusters.length - 1].blockedCount} bloqueados` : ''),
         color: subNode?.color ?? ENTITY_COLORS.subsistema,
-        icon: 'Cog', href: subNode?.href ?? '/engenharia?aba=mapa-dependencias',
+        icon: 'Cog', href: subNode?.href ?? '/projetos?aba=mapa-dependencias',
         subsystemId: key === 'geral' ? null : key,
         subsystemIds: key === 'geral' ? [] : [key],
         prototypeId: null, projectId: null, priority: null, assigneeIds: [],

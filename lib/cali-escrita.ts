@@ -503,7 +503,7 @@ export function describeWrite(
     case 'sugerir_relacao_mapa':
       return {
         collection: 'entity_relationships', kind: 'add',
-        href: '/engenharia?aba=mapa-dependencias',
+        href: '/projetos?aba=mapa-dependencias',
         summary: 'Relação sugerida registrada no Mapa de Dependências.',
         record: {
           source_type: payload.source_type, source_id: payload.source_id,

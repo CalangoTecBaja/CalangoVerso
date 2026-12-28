@@ -59,7 +59,7 @@ const SPECIALTY_BY_SCREEN: Record<string, AiSpecialty> = {
   'subsistemas/subsistemas': 'engenharia',
   'engenharia/modelo-cad': 'engenharia',
   'engenharia/documentacao': 'engenharia',
-  'engenharia/mapa-dependencias': 'engenharia',
+  'projetos/mapa-dependencias': 'gestao',
   'engenharia/testes': 'engenharia',
   'engenharia/conhecimento': 'academy',
   'oficina-estoque/oficina': 'engenharia',

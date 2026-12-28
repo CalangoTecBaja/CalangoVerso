@@ -3,8 +3,9 @@
 ## O que é (e o que não é)
 
 - Gestão interna da equipe: membros/cargos, subsistemas, protótipos,
-  projetos/tarefas, estoque, oficina, engenharia (documentos, Modelo CAD,
-  Mapa de Dependências), qualidade, compras, financeiro, patrocínios,
+  projetos/tarefas e Mapa de Dependências (aba de Projetos desde
+  2026-12-27), estoque, oficina, engenharia (documentos, Modelo CAD),
+  qualidade, compras, financeiro, patrocínios,
   competições, pilotos, seletivos, conhecimento, comunicação, calendário,
   RIC e CalangoGPT.
 - **Não** é loja, e-commerce, ERP comercial nem site público. Estoque é
@@ -64,7 +65,10 @@ next.config.js  Headers de segurança (CSP etc.)
 Navegação: 14 hubs e 34 abas por frequência de uso (Início, Projetos,
 CalangoGPT, RIC, Protótipos, Subsistemas, Engenharia, Oficina e estoque,
 Financeiro, Patrocínios, Equipe, NAAB, Competições, Administração), definidos
-em `lib/nav.ts` com a permissão de cada aba. Oficina e Ferramentas são
+em `lib/nav.ts` com a permissão de cada aba. O Mapa é aba de Projetos
+(`/projetos?aba=mapa-dependencias`, permissão `engineering.view` como
+antes); link antigo de Engenharia com essa aba redireciona preservando
+o recorte. Oficina e Ferramentas são
 uma aba só (Oficina e ferramentas, OR6); link antigo `?aba=ferramentas`
 cai nela. Cada aba carrega em chunk próprio (dynamic por aba, OR7).
 Recentes e favoritos não existem na navegação. A UI esconde o que a pessoa não pode ver, mas quem

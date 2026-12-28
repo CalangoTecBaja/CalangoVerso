@@ -1222,7 +1222,7 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   ],
   'engenharia/modelo-cad': [tipCadDocuments, tipDocuments],
   'engenharia/documentacao': [tipDocuments, tipCadDocuments],
-  'engenharia/mapa-dependencias': [tipTeamBlocked, tipNextMilestone],
+  'projetos/mapa-dependencias': [tipTeamBlocked, tipNextMilestone],
   'engenharia/testes': [tipQuality, tipNextMilestone],
   'engenharia/conhecimento': [tipKnowledge, tipDocuments],
   'oficina-estoque/oficina': [tipTools, tipLowStock, tipNextEvent],

@@ -15,7 +15,7 @@
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Bell, ChevronDown, LayoutGrid, LogOut, Menu, Moon,
   Package, PanelLeftClose, PanelLeftOpen, Settings, Sun, X,
@@ -30,6 +30,7 @@ import {
 } from '@/lib/nav';
 import { NAV_ICONS } from './nav-icons';
 import { prototypeSeasonLabel } from '@/lib/seasons';
+import type { Prototype, Season } from '@/lib/types';
 import { SeasonYearSelect } from './season-year-select';
 import { notificationsForUser } from '@/lib/notifications';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -108,6 +109,88 @@ interface HubBadge {
   href?: string;
   /** Sem href, ação local (abrir notificações no cabeçalho). */
   action?: 'notificacoes';
+}
+
+
+/**
+ * Seletor temporada/protótipo do cabeçalho. Visível na aba Projetos
+ * (pathname === '/projetos' sem a aba Mapa), onde a seleção filtra de
+ * verdade, e nas demais telas só com seleção ativa, para limpar sem
+ * voltar. No Início nunca: o dashboard ignora a seleção.
+ */
+function SeasonPrototypeSelector({
+  pathname, seasons, prototypes, selectedSeasonId, selectedPrototypeId,
+  onSeasonChange, setSelectedSeasonId, setSelectedPrototypeId,
+}: {
+  pathname: string;
+  seasons: Season[];
+  prototypes: Prototype[];
+  selectedSeasonId: string | null;
+  selectedPrototypeId: string | null;
+  onSeasonChange: (seasonId: string | null) => void;
+  setSelectedSeasonId: (seasonId: string | null) => void;
+  setSelectedPrototypeId: (prototypeId: string | null) => void;
+}) {
+  const aba = useSearchParams().get('aba');
+  const seasonPrototypes = prototypesForSeason(prototypes, selectedSeasonId);
+  const selectedSeason = seasons.find((s) => s.id === selectedSeasonId);
+  const selectedPrototype = prototypes.find((p) => p.id === selectedPrototypeId);
+  const selectCls = 'density-target min-h-10 w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
+  const filtersHere = pathname === '/projetos' && aba !== 'mapa-dependencias';
+  if (pathname === '/inicio'
+    || !(filtersHere || selectedSeasonId || selectedPrototypeId)) {
+    return null;
+  }
+  return (
+    <div className="order-4 flex w-full items-center gap-2 md:order-none md:w-auto">
+      <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
+        <span className="hidden shrink-0 xl:inline">Vendo</span>
+        <SeasonYearSelect
+          seasons={seasons}
+          value={selectedSeasonId}
+          onChange={(seasonId) => onSeasonChange(seasonId || null)}
+          emptyLabel="Todos os anos"
+          ariaLabel="Selecionar ano do recorte"
+          title={selectedSeason
+            ? `Recorte de visualização: ${selectedSeason.year}. Restringe os protótipos e o que filtra por eles.`
+            : 'Recorte de visualização: todos os anos'}
+          className={`${selectCls} md:w-32`}
+          includeArchived
+        />
+      </label>
+      <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
+        <span className="hidden shrink-0 xl:inline">Protótipo</span>
+        <select
+          aria-label="Selecionar protótipo"
+          title={selectedPrototype
+            ? `Protótipo: ${selectedPrototype.name}`
+            : selectedSeason
+              ? `Protótipos de ${selectedSeason.year}`
+              : 'Protótipo: todos'}
+          value={selectedPrototypeId ?? ''}
+          onChange={(e) => setSelectedPrototypeId(e.target.value || null)}
+          className={`${selectCls} md:w-40`}
+        >
+          <option value="">
+            {selectedSeason ? 'Todos do ano' : 'Todos os protótipos'}
+          </option>
+          {seasonPrototypes.map((p) => (
+            <option key={p.id} value={p.id}>{prototypeSeasonLabel(p, seasons)}</option>
+          ))}
+        </select>
+      </label>
+      {(selectedSeasonId || selectedPrototypeId) && (
+        <button
+          type="button"
+          aria-label="Limpar temporada e protótipo selecionados"
+          onClick={() => { setSelectedSeasonId(null); setSelectedPrototypeId(null); }}
+          className="density-target grid min-h-10 min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-300"
+        >
+          <X size={16} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
 }
 
 export default function Shell({ children }: { children: ReactNode }) {
@@ -491,10 +574,6 @@ export default function Shell({ children }: { children: ReactNode }) {
     </div>
   );
 
-  const seasonPrototypes = prototypesForSeason(data.prototypes, selectedSeasonId);
-  const selectedSeason = data.seasons.find((s) => s.id === selectedSeasonId);
-  const selectedPrototype = data.prototypes.find((p) => p.id === selectedPrototypeId);
-
   const onSeasonChange = (seasonId: string | null) => {
     setSelectedSeasonId(seasonId);
     // Protótipo de outra temporada sai da seleção na hora (efeito
@@ -502,8 +581,6 @@ export default function Shell({ children }: { children: ReactNode }) {
     const valid = prototypeSelectionForSeason(data.prototypes, seasonId, selectedPrototypeId);
     if (valid !== selectedPrototypeId) setSelectedPrototypeId(valid);
   };
-
-  const selectCls = 'density-target min-h-10 w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
 
   return (
     <div className="min-h-dvh bg-neutral-100 text-neutral-900 dark:bg-carbon-950 dark:text-neutral-100">
@@ -579,63 +656,26 @@ export default function Shell({ children }: { children: ReactNode }) {
 
             <GlobalSearch />
 
-            {/* Temporada/protótipo só onde filtram de verdade: Projetos
-                consome a seleção. Com seleção ativa, o recorte aparece
-                nas outras telas para limpar sem voltar, menos no
-                Início: o dashboard não tem esses filtros e ignora a
-                seleção, mostrando sempre o recorte padrão. */}
-            {pathname !== '/inicio'
-              && (pathname === '/projetos'
-                || selectedSeasonId || selectedPrototypeId) && (
-            <div className="order-4 flex w-full items-center gap-2 md:order-none md:w-auto">
-              <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
-                <span className="hidden shrink-0 xl:inline">Vendo</span>
-                <SeasonYearSelect
-                  seasons={data.seasons}
-                  value={selectedSeasonId}
-                  onChange={(seasonId) => onSeasonChange(seasonId || null)}
-                  emptyLabel="Todos os anos"
-                  ariaLabel="Selecionar ano do recorte"
-                  title={selectedSeason
-                    ? `Recorte de visualização: ${selectedSeason.year}. Restringe os protótipos e o que filtra por eles.`
-                    : 'Recorte de visualização: todos os anos'}
-                  className={`${selectCls} md:w-32`}
-                  includeArchived
-                />
-              </label>
-              <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
-                <span className="hidden shrink-0 xl:inline">Protótipo</span>
-                <select
-                  aria-label="Selecionar protótipo"
-                  title={selectedPrototype
-                    ? `Protótipo: ${selectedPrototype.name}`
-                    : selectedSeason
-                      ? `Protótipos de ${selectedSeason.year}`
-                      : 'Protótipo: todos'}
-                  value={selectedPrototypeId ?? ''}
-                  onChange={(e) => setSelectedPrototypeId(e.target.value || null)}
-                  className={`${selectCls} md:w-40`}
-                >
-                  <option value="">
-                    {selectedSeason ? 'Todos do ano' : 'Todos os protótipos'}
-                  </option>
-                  {seasonPrototypes.map((p) => (
-                    <option key={p.id} value={p.id}>{prototypeSeasonLabel(p, data.seasons)}</option>
-                  ))}
-                </select>
-              </label>
-              {(selectedSeasonId || selectedPrototypeId) && (
-                <button
-                  type="button"
-                  aria-label="Limpar temporada e protótipo selecionados"
-                  onClick={() => { setSelectedSeasonId(null); setSelectedPrototypeId(null); }}
-                  className="density-target grid min-h-10 min-w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 text-neutral-600 dark:border-carbon-700 dark:text-neutral-300"
-                >
-                  <X size={16} aria-hidden />
-                </button>
-              )}
-            </div>
-            )}
+            {/* Temporada/protótipo só onde filtram de verdade: a aba
+                Projetos consome a seleção; a aba Mapa, no mesmo hub,
+                tem filtro próprio de protótipo e não consome esta.
+                Com seleção ativa, o recorte aparece nas outras telas
+                para limpar sem voltar, menos no Início: o dashboard
+                não tem esses filtros e ignora a seleção, mostrando
+                sempre o recorte padrão. Filho em Suspense porque lê
+                ?aba= com useSearchParams sem suspender a casca. */}
+            <Suspense fallback={null}>
+              <SeasonPrototypeSelector
+                pathname={pathname}
+                seasons={data.seasons}
+                prototypes={data.prototypes}
+                selectedSeasonId={selectedSeasonId}
+                selectedPrototypeId={selectedPrototypeId}
+                onSeasonChange={onSeasonChange}
+                setSelectedSeasonId={setSelectedSeasonId}
+                setSelectedPrototypeId={setSelectedPrototypeId}
+              />
+            </Suspense>
 
             <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button

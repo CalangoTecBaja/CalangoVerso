@@ -878,7 +878,7 @@ export function SubsystemChip({ subsystemId }: { subsystemId?: string | null }) 
 }
 
 /**
- * Atalho "Ver no mapa": abre Engenharia › Mapa
+ * Atalho "Ver no mapa": abre Projetos › Mapa
  * centrado/focado na entidade via ?foco=tipo:id. Só aparece para quem tem
  * engineering.view (a aba do mapa exige essa permissão; atalho para tela
  * restrita seria botão morto) e só no estado em que o registro ainda

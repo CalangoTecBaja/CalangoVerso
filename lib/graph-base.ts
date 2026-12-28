@@ -176,7 +176,7 @@ export function entityHref(type: GraphEntityType, entityId: string): string {
     case 'membro': return '/equipe?aba=membros';
     case 'competicao': return '/competicoes';
     case 'validacao': return '/engenharia?aba=testes';
-    default: return '/engenharia?aba=mapa-dependencias';
+    default: return '/projetos?aba=mapa-dependencias';
   }
 }
 
@@ -184,7 +184,7 @@ export function entityHref(type: GraphEntityType, entityId: string): string {
  *  A porta já leva o recorte: a aba abre com a resposta em lista daquele
  *  registro (quem ele trava e quem o trava), desenho depois. */
 export function mapHref(type: GraphEntityType, entityId: string): string {
-  return `/engenharia?aba=mapa-dependencias&foco=${encodeURIComponent(nodeId(type, entityId))}`;
+  return `/projetos?aba=mapa-dependencias&foco=${encodeURIComponent(nodeId(type, entityId))}`;
 }
 
 /** Porta do indicador "Bloqueadas" de um subsistema: abre a aba já
@@ -196,7 +196,7 @@ export function blockedSubsystemHref(subsystemId?: string | null): string {
     aba: 'mapa-dependencias', visao: 'bloqueios', flags: 'bloqueadas',
   });
   if (subsystemId) params.set('sub', subsystemId);
-  return `/engenharia?${params.toString()}`;
+  return `/projetos?${params.toString()}`;
 }
 
 /** Porta do indicador "Em atraso / bloqueadas" do detalhe do
@@ -207,7 +207,7 @@ export function subsystemAttentionHref(subsystemId: string): string {
     aba: 'mapa-dependencias', visao: 'bloqueios',
     flags: 'atrasadas-ou-bloqueadas', sub: subsystemId,
   });
-  return `/engenharia?${params.toString()}`;
+  return `/projetos?${params.toString()}`;
 }
 
 /** Escopo recipiente do Mapa: quem tem a espera são as tarefas dentro
@@ -220,7 +220,7 @@ export function scopeMapHref(kind: MapScopeKind, entityId: string): string {
     aba: 'mapa-dependencias',
     escopo: nodeId(kind, entityId),
   });
-  return `/engenharia?${params.toString()}`;
+  return `/projetos?${params.toString()}`;
 }
 
 export interface GraphNode {

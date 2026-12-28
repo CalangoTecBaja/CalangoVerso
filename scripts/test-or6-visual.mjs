@@ -114,7 +114,9 @@ check('shell: selos com destino, seletores só onde filtram', () => {
   assert.ok(shell.includes("action: 'notificacoes'"));
   // Dashboard sem filtros de ano e protótipo: seletores só em
   // Projetos ou com seleção ativa fora do Início.
-  assert.ok(shell.includes("pathname !== '/inicio'"));
+  assert.ok(shell.includes("pathname === '/inicio'"));
+  // Aba Mapa, no hub Projetos, não consome a seleção: sem seletor morto.
+  assert.ok(shell.includes("aba !== 'mapa-dependencias'"));
   assert.ok(shell.includes("pathname === '/projetos'"));
   assert.ok(!shell.includes('Favoritos') && !shell.includes('Recentes'));
 });

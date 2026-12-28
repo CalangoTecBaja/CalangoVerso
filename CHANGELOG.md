@@ -4,6 +4,25 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Mapa sai de Engenharia e vai para Projetos)
+
+- A aba Mapa passa a morar no hub Projetos
+  (`/projetos?aba=mapa-dependencias`), sem porta duplicada em
+  Engenharia. Título, busca, contexto de tela, dicas do mascote e
+  citações do CalangoGPT apontam para a casa nova.
+- Permissão da aba continua `engineering.view`, a mesma de antes da
+  mudança: ninguém ganha nem perde o Mapa por ele ter mudado de hub.
+  Trainee segue sem a aba e entra no hub pela aba Projetos.
+- Link antigo continua chegando: `/mapa-dependencias` e
+  `/engenharia?aba=mapa-dependencias` com recorte (foco, escopo,
+  filtros) redirecionam para a aba nova preservando os parâmetros,
+  no redirect HTTP e na normalização de href guardado.
+- Atalhos Ver no mapa, indicadores de bloqueadas e seção embutida
+  de cadeia completa abrem a aba em Projetos com o mesmo recorte.
+  Coleções do grafo carregam ao abrir a aba no hub novo. O seletor
+  de temporada e protótipo do cabeçalho não aparece na aba Mapa sem
+  seleção ativa, porque ela não consome essa seleção. Sem migration.
+
 ## 2026-12-27 (Peças sem nome no CAD, ondas N1 a N3)
 
 - N1: nome sintético do carregador (mesh_37) e nome genérico do

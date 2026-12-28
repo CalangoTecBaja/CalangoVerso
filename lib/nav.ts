@@ -23,8 +23,12 @@ export type ModuleStatus = 'completo' | 'parcial' | 'planejado';
 //   Modelo CAD e continua redirecionando.
 //
 // Padrão de URL (limpo e compartilhável):
-//   hub de aba única  -> /projetos
+//   hub de aba única  -> /ideias
 //   hub com abas      -> /inicio?aba=calendario
+// Mapa mora em Projetos (pedido do Marcelo, 2026-12-27): gargalo é
+// leitura de projeto e tarefa, não de documento. Link antigo de
+// Engenharia com ?aba=mapa-dependencias redireciona preservando o
+// recorte (LEGACY_REDIRECTS abaixo).
 // A aba ativa está sempre na URL (?aba=<slug>) e sobrevive ao recarregar e
 // ao compartilhamento do link. A base do hub sem ?aba= abre a aba padrão
 // (defaultTab) quando permitida; sem permissão para a padrão, abre a
@@ -93,6 +97,11 @@ export const HUBS: Hub[] = [
     slug: 'projetos', href: '/projetos', label: 'Projetos', icon: 'KanbanSquare', group: 'Dia a dia', defaultTab: 'projetos',
     tabs: [
       { slug: 'projetos', label: 'Projetos', icon: 'KanbanSquare', status: 'completo', permission: 'projects.view', description: 'Kanban, lista, calendário e linha do tempo.', headerRule: 'Bloqueada só conclui após as dependências.' },
+      // Mapa em Projetos desde 2026-12-27 (era aba de Engenharia).
+      // Permissão continua engineering.view, a mesma de antes da
+      // mudança de hub: ninguém ganha nem perde o Mapa por ele ter
+      // mudado de casa (trainee segue sem a aba, como antes).
+      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'completo', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.', headerRule: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.' },
     ],
   },
   {
@@ -128,7 +137,6 @@ export const HUBS: Hub[] = [
     tabs: [
       { slug: 'modelo-cad', label: 'Modelo CAD', icon: 'Box', status: 'completo', permission: 'engineering.view', legacyHref: '/modelo-cad', description: 'Modelo atual em 3D/2D, normal ou explodido, por subsistema.' },
       { slug: 'documentacao', label: 'Documentação', icon: 'FileCog', status: 'completo', permission: 'engineering.view', description: 'Documentos técnicos, versões e revisões.' },
-      { slug: 'mapa-dependencias', label: 'Mapa', icon: 'Network', status: 'completo', permission: 'engineering.view', legacyHref: '/mapa-dependencias', description: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.', headerRule: 'O que trava o carro, quem espera quem e a sequência que não pode atrasar. Depende de dependências cadastradas.' },
       { slug: 'testes', label: 'Testes', icon: 'FlaskConical', status: 'completo', permission: 'quality.view', legacyHref: '/testes', description: 'Validações, requisitos e não conformidades.' },
       { slug: 'conhecimento', label: 'Conhecimento', icon: 'BookOpen', status: 'completo', permission: 'knowledge.view', legacyHref: '/conhecimento', description: 'Wiki interna: guias, procedimentos e lições.' },
     ],
@@ -231,7 +239,7 @@ export const HUBS: Hub[] = [
 //   calango-ai   -> CalangoGPT (já era assim; a prévia virou hub)
 export const REMOVED_PREVIEW_DESTINATIONS: Record<string, string> = {
   telemetria: '/engenharia?aba=testes',
-  conformidade: '/engenharia?aba=mapa-dependencias',
+  conformidade: '/projetos?aba=mapa-dependencias',
   passaporte: '/equipe?aba=membros',
 };
 
@@ -260,7 +268,11 @@ export const LEGACY_REDIRECTS: LegacyRedirect[] = [
   { source: '/modelo-cad', destination: '/engenharia?aba=modelo-cad' },
   { source: '/testes', destination: '/engenharia?aba=testes' },
   { source: '/conhecimento', destination: '/engenharia?aba=conhecimento' },
-  { source: '/mapa-dependencias', destination: '/engenharia?aba=mapa-dependencias' },
+  { source: '/mapa-dependencias', destination: '/projetos?aba=mapa-dependencias' },
+  // Mapa mudou de Engenharia para Projetos (2026-12-27): link antigo
+  // com recorte (?foco=, ?escopo=, filtros) cai na aba nova com os
+  // parâmetros preservados pelo redirect e por resolveLegacyHref.
+  { source: '/engenharia', hasQuery: { aba: 'mapa-dependencias' }, destination: '/projetos?aba=mapa-dependencias' },
   { source: '/oficina', hasQuery: { aba: 'ferramentas' }, destination: '/oficina-e-estoque?aba=oficina' },
   { source: '/oficina', destination: '/oficina-e-estoque?aba=oficina' },
   { source: '/ferramentas', destination: '/oficina-e-estoque?aba=oficina' },

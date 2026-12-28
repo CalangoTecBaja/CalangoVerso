@@ -63,7 +63,7 @@ import {
 } from './mapa-dependencias-base';
 
 // ---------------------------------------------------------------------------
-// Mapa de Dependências (Engenharia › Mapa de Dependências).
+// Mapa de Dependências (Projetos › Mapa, desde 2026-12-27).
 //
 // Canvas próprio em SVG + nós HTML (sem @xyflow/react/ELK/d3-force — decisão
 // e custo documentados no README). Lógica pura em lib/graph.ts; aqui só
@@ -1813,7 +1813,7 @@ export function MapaDependenciasModule() {
               <button type="button" className={btnGhost} onClick={() => {
                 setFocusId(null);
                 centeredFocusRef.current = null;
-                router.replace('/engenharia?aba=mapa-dependencias', { scroll: false });
+                router.replace('/projetos?aba=mapa-dependencias', { scroll: false });
               }}>
                 <X size={14} /> Sair do recorte
               </button>
@@ -1856,7 +1856,7 @@ export function MapaDependenciasModule() {
 
   return (
     <div ref={wrapRef} className="min-w-0 max-w-full overflow-x-clip bg-transparent">
-      <PageHeader {...tabHeader('engenharia', 'mapa-dependencias')} />
+      <PageHeader {...tabHeader('projetos', 'mapa-dependencias')} />
 
       {mode === 'demo' && (
         <p className="mb-3 rounded-xl border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs">

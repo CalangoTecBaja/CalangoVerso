@@ -316,7 +316,7 @@ check('todas as telas mapeadas respondem sem erro e com total real', () => {
     ['/cali', 'memoria'], ['/cali', 'rascunhos'], ['/cali', 'base-indexada'],
     ['/cali', 'controle'], ['/ideias', null], ['/prototipos', null],
     ['/subsistemas', null], ['/engenharia', 'modelo-cad'],
-    ['/engenharia', 'documentacao'], ['/engenharia', 'mapa-dependencias'],
+    ['/projetos', 'mapa-dependencias'], ['/engenharia', 'documentacao'],
     ['/engenharia', 'testes'], ['/engenharia', 'conhecimento'],
     ['/oficina-e-estoque', 'oficina'], ['/oficina-e-estoque', 'ferramentas'],
     ['/oficina-e-estoque', 'estoque'], ['/financeiro', 'financeiro'],
