@@ -101,7 +101,8 @@
     "test:cali-g4": "node scripts/test-cali-g4.mjs",
     "test:cali-g5": "node scripts/test-cali-g5.mjs",
     "test:cali-g6": "node scripts/test-cali-g6.mjs",
-    "test:pg-calangogpt-g5": "node scripts/calangogpt-g5-pg.mjs"
+    "test:pg-calangogpt-g5": "node scripts/calangogpt-g5-pg.mjs",
+    "test:pg-regulamento": "node scripts/regulamento-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

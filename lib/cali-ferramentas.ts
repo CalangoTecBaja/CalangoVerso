@@ -1844,9 +1844,9 @@ function toolRegulamento(
     markdown: '### Regulamento\n\n'
       + `- Documento: **${source.title}**\n`
       + `- Versão: ${source.version ?? 'não informada no cadastro'}\n`
-      + `- Fonte: ${source.fromRecord
-        ? 'documento oficial cadastrado na plataforma'
-        : 'link oficial conhecido da SAE BRASIL; documento cadastrado não visível nesta leitura ou ainda não cadastrado'}\n`
+      + `- Fonte: ${source.hosted
+        ? 'PDF hospedado no site, no bucket privado da equipe'
+        : 'falta hospedar o PDF da versão cadastrada no site; a aba mostra a emenda oficial conhecida declarada, servida pelo próprio site'}\n`
       + (source.notes ? `- Observação do cadastro: ${snippet(source.notes, 200)}\n` : '')
       + '- Leitura online e download: no hub Regulamento, aberto para todo membro aprovado.\n'
       + (shownTopics.length

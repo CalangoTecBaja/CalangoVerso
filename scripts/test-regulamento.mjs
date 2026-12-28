@@ -1,6 +1,7 @@
-// Regulamento em hub próprio: fonte do documento oficial, download
-// pelo host da SAE, bucket privado só por URL assinada, acesso de
-// todo cargo ativo e bloco fora da página de subsistema.
+// Regulamento em hub próprio e hospedado no site: PDF no bucket
+// privado só por URL assinada, link do Google nunca incorporado,
+// falta declarada com upload, emenda conhecida pela rota do site,
+// acesso de todo cargo ativo e bloco fora da página de subsistema.
 // Uso: npm run test:regulamento
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,10 +54,24 @@ check('fonte: documento oficial cadastrado manda, aprovado mais novo', () => {
   assert.equal(source.fromRecord, true);
 });
 
-check('fonte: sem documento, link oficial conhecido declarado', () => {
+check('fonte: sem documento, falta hospedar declarada', () => {
   const source = reg.regulationSource([]);
   assert.equal(source.fromRecord, false);
-  assert.match(source.externalUrl, /arquivos\.saebrasil\.org\.br/);
+  assert.equal(source.hosted, false);
+  assert.equal(source.storagePath, null);
+});
+
+check('fonte: link do Google cadastrado nunca vira incorporação', () => {
+  const source = reg.regulationSource([
+    doc({
+      version: 'Emenda 07',
+      external_url: 'https://drive.google.com/file/d/abc/view?usp=sharing',
+    }),
+  ]);
+  assert.equal(source.hosted, false);
+  assert.equal(source.registeredExternal, 'google');
+  assert.equal(source.version, 'Emenda 07');
+  assert.equal(source.documentId, 'd1');
 });
 
 check('fonte: arquivo no bucket privado tem precedência sobre link', () => {
@@ -64,24 +79,29 @@ check('fonte: arquivo no bucket privado tem precedência sobre link', () => {
     doc({ storage_path: 'regulamento/emenda-07.pdf' }),
   ]);
   assert.equal(source.storagePath, 'regulamento/emenda-07.pdf');
-  assert.equal(source.externalUrl, null);
+  assert.equal(source.hosted, true);
+  assert.equal(source.registeredExternal, null);
 });
 
-check('download: host oficial baixa pela rota própria, outro abre direto', () => {
+check('emenda conhecida só pela rota do site, leitura e download', () => {
+  assert.equal(reg.regulationKnownReadHref(),
+    '/api/regulamento/download?modo=leitura');
+  assert.equal(reg.regulationKnownDownloadHref(),
+    '/api/regulamento/download');
+  assert.equal(reg.REGULATION_KNOWN.version, 'emenda 06/2025');
+  assert.equal(reg.regulationFileName('Emenda 07'),
+    'regulamento-baja-sae-brasil-emenda-07.pdf');
   assert.match(
-    reg.regulationDownloadHref(doc({}).external_url),
-    /^\/api\/regulamento\/download\?url=/);
-  assert.equal(
-    reg.regulationDownloadHref('https://exemplo.com/reg.pdf'),
-    'https://exemplo.com/reg.pdf');
-  assert.equal(reg.regulationFileName(doc({}).external_url),
-    'RATBSB_emenda_06.pdf');
+    reg.regulationStoragePath('RATBSB emenda 07.pdf', 'abc'),
+    /^regulamento\/abc-RATBSB-emenda-07\.pdf$/);
 });
 
-check('rota de download só aceita o host oficial', () => {
+check('rota serve só a emenda conhecida, sem URL arbitrária', () => {
   const route = read('app/api/regulamento/download/route.ts');
-  assert.ok(route.includes('REGULATION_OFFICIAL_HOST'));
+  assert.ok(route.includes('REGULATION_KNOWN.url'));
+  assert.ok(!route.includes('searchParams.get(\'url\')'));
   assert.ok(route.includes('attachment'));
+  assert.ok(route.includes('inline'));
 });
 
 check('hub próprio na barra principal, acesso de todo cargo ativo', () => {
@@ -97,16 +117,32 @@ check('hub próprio na barra principal, acesso de todo cargo ativo', () => {
   assert.ok(perms.ROLE_PERMISSIONS.trainee.includes('dashboard.view'));
 });
 
-check('leitura online e download na aba, assinada para bucket privado', () => {
+check('leitura e download hospedados, upload e falta declarada', () => {
   const ui = read('components/modules/regulamento.tsx');
   assert.ok(ui.includes('<iframe'));
   assert.ok(ui.includes('Baixar PDF'));
   assert.ok(ui.includes('createSignedUrl'));
   assert.ok(ui.includes("from('documentos')"));
+  assert.ok(ui.includes('Falta hospedar o PDF no site'));
+  assert.ok(ui.includes('Hospedar PDF'));
+  assert.ok(ui.includes("can(currentUser, 'engineering.manage')"));
+  assert.ok(ui.includes('regulationStoragePath'));
+  assert.ok(!ui.includes('drive.google.com'));
+  assert.ok(!ui.includes('externalUrl'));
   const config = read('next.config.js');
-  assert.ok(config.includes('frame-src'));
-  assert.ok(config.includes('https://arquivos.saebrasil.org.br'));
-  assert.ok(config.includes('https://*.supabase.co'));
+  assert.ok(config.includes("frame-src 'self' https://*.supabase.co"));
+  assert.ok(!config.includes('drive.google.com'));
+  assert.ok(!config.includes('arquivos.saebrasil.org.br'));
+});
+
+check('migration 0068: prefixo regulamento e leitura para todos', () => {
+  const mig = read('supabase/migrations/0068_regulamento_hospedado.sql');
+  assert.ok(mig.includes('documents_regulamento_select'));
+  assert.ok(mig.includes("name like 'regulamento/%'"));
+  assert.ok(mig.includes("has_permission('dashboard.view')"));
+  assert.ok(mig.includes("has_permission('engineering.manage')"));
+  const baseline = read('supabase/baseline/0000_baseline.sql');
+  assert.ok(baseline.includes('0068_regulamento_hospedado.sql'));
 });
 
 check('bloco fora da página de subsistema, sem porta duplicada', () => {

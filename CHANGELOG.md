@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (Regulamento hospedado no site, fora do Google)
+
+- A aba Regulamento não incorpora mais link externo: o documento
+  cadastrado apontava para o Google Drive e a tela de acesso do
+  Google aparecia dentro do site. Sem PDF hospedado, a aba declara a
+  falta e oferece Hospedar PDF para quem gerencia a documentação,
+  com versão ou emenda declarada; o arquivo fica no bucket privado
+  documentos, prefixo regulamento/, ligado ao documento oficial.
+- Leitura online e download do PDF hospedado por URL assinada da
+  sessão, para todo membro aprovado, trainee incluído. Enquanto a
+  emenda vigente não é hospedada, a emenda oficial conhecida
+  (06/2025) é servida pela rota do próprio site, declarada como
+  versão conhecida anterior à cadastrada quando não é ela.
+- CSP sem incorporação do Google nem do host da SAE: frame-src só
+  rota do site e bucket privado. Auditoria do irmão: nenhum outro
+  documento é incorporado de Drive; o link de materiais do RIC e o
+  campo de link do CAD são botões e cadastro, sem incorporação.
+- Migration 0068 preparada e provada em Postgres descartável:
+  leitura do documento e do prefixo regulamento/ para todo membro
+  aprovado e escrita só de quem gerencia a documentação. Marcelo
+  roda a 0068 antes do push; depois hospeda o PDF da emenda atual
+  na própria aba.
+
 ## 2026-12-27 (CalangoGPT G6: homologação por cargo e processo anti-buraco)
 
 - Toda aba declara a cobertura do assistente em

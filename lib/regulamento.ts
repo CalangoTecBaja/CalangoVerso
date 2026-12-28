@@ -1,11 +1,12 @@
-// Regulamento da competição: fonte única de leitura.
+// Regulamento da competição: fonte única de leitura, hospedada no site.
 //
-// O documento oficial mora no cadastro de documentos (semeado na
-// 0042 com o PDF público da SAE BRASIL) e a aba Regulamento lê dele:
-// atualizar versão e link no documento oficial atualiza a aba, sem
-// código novo. Sem documento cadastrado, cai no link oficial
-// conhecido, declarado como tal na tela. Arquivo no bucket privado
-// (storage_path) tem precedência e só abre por URL assinada.
+// O PDF mora no bucket privado documentos (storage_path no documento
+// oficial cadastrado) e a aba Regulamento lê dele por URL assinada da
+// sessão. Link externo cadastrado, Google Drive incluído, nunca vira
+// incorporação: sem arquivo hospedado, a fonte declara a falta e a aba
+// oferece o upload para quem gerencia a documentação. Enquanto isso, a
+// emenda oficial conhecida pode ser lida pela rota do próprio site,
+// declarada como versão conhecida, sem fingir que é a emenda cadastrada.
 
 import { REGULATION_LABEL, REGULATION_URL } from './subsystem-pages';
 import type { EngDocument } from './types';
@@ -13,11 +14,15 @@ import type { EngDocument } from './types';
 export interface RegulationSource {
   title: string;
   version: string | null;
-  /** PDF externo oficial, quando a fonte é link. */
-  externalUrl: string | null;
-  /** Arquivo no bucket privado documentos, quando a fonte é upload. */
+  /** Arquivo hospedado no bucket privado documentos, quando existe. */
   storagePath: string | null;
-  /** true quando veio do documento cadastrado, false no link conhecido. */
+  /** true só com PDF hospedado no site. */
+  hosted: boolean;
+  /** Documento cadastrado que manda na aba, quando existe. */
+  documentId: string | null;
+  /** Origem externa cadastrada sem hospedagem, só para declarar. */
+  registeredExternal: 'google' | 'externo' | null;
+  /** true quando veio do documento cadastrado, false sem cadastro. */
   fromRecord: boolean;
   notes: string | null;
 }
@@ -35,55 +40,78 @@ export function findRegulationDocument(
     String(b.created_at).localeCompare(String(a.created_at)))[0];
 }
 
+function externalKind(url: string | null | undefined): 'google' | 'externo' | null {
+  if (!url) return null;
+  try {
+    const host = new URL(url).hostname;
+    if (host === 'drive.google.com' || host === 'docs.google.com') return 'google';
+  } catch {
+    return 'externo';
+  }
+  return 'externo';
+}
+
 export function regulationSource(documents: EngDocument[]): RegulationSource {
   const doc = findRegulationDocument(documents);
-  if (doc && (doc.storage_path || doc.external_url)) {
+  if (doc) {
     return {
       title: doc.title,
       version: doc.version || null,
-      externalUrl: doc.storage_path ? null : (doc.external_url ?? null),
       storagePath: doc.storage_path ?? null,
+      hosted: Boolean(doc.storage_path),
+      documentId: doc.id,
+      registeredExternal: doc.storage_path
+        ? null
+        : externalKind(doc.external_url),
       fromRecord: true,
       notes: doc.notes ?? null,
     };
   }
   return {
-    title: REGULATION_LABEL,
-    version: 'emenda 06/2025',
-    externalUrl: REGULATION_URL,
+    title: 'Regulamento Administrativo e Técnico Baja SAE Brasil',
+    version: null,
     storagePath: null,
+    hosted: false,
+    documentId: null,
+    registeredExternal: null,
     fromRecord: false,
     notes: null,
   };
 }
 
+/** Emenda oficial conhecida, servida só pela rota do próprio site. */
+export const REGULATION_KNOWN = {
+  label: REGULATION_LABEL,
+  version: 'emenda 06/2025',
+  url: REGULATION_URL,
+};
+
 /** Host oficial do PDF público da SAE BRASIL. */
 export const REGULATION_OFFICIAL_HOST = 'arquivos.saebrasil.org.br';
 
-/**
- * Link de download: PDF do host oficial baixa pela rota própria, que
- * entrega o arquivo como anexo (download entre origens é ignorado
- * pelo navegador). Outro host abre direto, sem fingir download.
- */
-export function regulationDownloadHref(externalUrl: string): string {
-  try {
-    const url = new URL(externalUrl);
-    if (url.protocol === 'https:' && url.hostname === REGULATION_OFFICIAL_HOST) {
-      return `/api/regulamento/download?url=${encodeURIComponent(externalUrl)}`;
-    }
-  } catch {
-    return externalUrl;
-  }
-  return externalUrl;
+/** Leitura da emenda conhecida pela rota do site, nunca incorporação externa. */
+export function regulationKnownReadHref(): string {
+  return '/api/regulamento/download?modo=leitura';
 }
 
-export function regulationFileName(externalUrl: string): string {
-  try {
-    const name = decodeURIComponent(
-      new URL(externalUrl).pathname.split('/').filter(Boolean).pop() ?? '');
-    if (name.toLowerCase().endsWith('.pdf')) return name;
-  } catch {
-    // cai no nome padrão abaixo
-  }
-  return 'regulamento-baja-sae-brasil.pdf';
+export function regulationKnownDownloadHref(): string {
+  return '/api/regulamento/download';
+}
+
+export function regulationFileName(version?: string | null): string {
+  const slug = (version ?? '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return slug
+    ? `regulamento-baja-sae-brasil-${slug}.pdf`
+    : 'regulamento-baja-sae-brasil.pdf';
+}
+
+/** Caminho no bucket privado para o PDF hospedado pela equipe. */
+export function regulationStoragePath(fileName: string, unique: string): string {
+  const safe = fileName.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
+    || 'regulamento.pdf';
+  const pdf = safe.toLowerCase().endsWith('.pdf') ? safe : `${safe}.pdf`;
+  return `regulamento/${unique}-${pdf}`;
 }

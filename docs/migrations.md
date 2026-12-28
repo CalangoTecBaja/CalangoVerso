@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 66 arquivos: 0001–0067, **sem 0022** (número
+Editor do Supabase. São 67 arquivos: 0001–0068, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
 produção até a 0064; as 0065 a 0067 estão preparadas e pendentes de Marcelo rodar, nesta ordem, antes do código subir.
 
@@ -84,6 +84,7 @@ produção até a 0064; as 0065 a 0067 estão preparadas e pendentes de Marcelo 
 | 0065 | `0065_calangogpt_vetores_extracoes.sql` | G5: vetor persistido no trecho com modelo, dimensão, hash e permissão da fonte, invalidação ao editar ou despublicar, ranking semântico no servidor só de fonte visível, extração de PDF e planilha cadastrada e conferida por outra pessoa, Regulamento só por extração conferida, uso companheiro sem consumir limite diário de novo. Sem permissão nova. **Pendente de aplicação** |
 | 0066 | `0066_calangogpt_preferencias_retencao.sql` | G5: preferência do assistente sincronizada por conta, só do dono, e retenção declarada com rotina no banco via pg_cron quando disponível, estado e última execução no Control Center e passo manual documentado quando não agendada. Memória aprovada, extração conferida e trecho indexado nunca entram. Sem permissão nova. **Pendente de aplicação** |
 | 0067 | `0067_calangogpt_auditoria_memoria.sql` | G5: memória com motivo de rejeição e desarquivar ou reabrir com motivo voltando a pendente, eventos de auditoria de prévia, memória, indexação, extração, configuração e conversa excluída, sem conteúdo sensível no detalhe. Sem permissão nova. **Pendente de aplicação** |
+| 0068 | `0068_regulamento_hospedado.sql` | Regulamento hospedado no site: PDF no bucket privado documentos, prefixo regulamento/, leitura do documento e do arquivo para todo membro aprovado com trainee incluído, escrita só de quem gerencia a documentação nos prefixos conhecidos. Link do Google nunca incorporado. Sem permissão nova. **Pendente de aplicação** |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.

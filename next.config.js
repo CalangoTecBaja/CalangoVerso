@@ -7,9 +7,9 @@
 // script-src mantém 'unsafe-inline' (e 'unsafe-eval' só em dev, para o
 // HMR; 'wasm-unsafe-eval' é do decoder meshopt do viewer CAD). O resto
 // é fechado: frame-ancestors 'none', object-src 'none', base-uri e
-// form-action 'self'. frame-src libera os embeds Google do RIC
-// (formulários/docs/drive), o PDF oficial do regulamento no host da
-// SAE BRASIL e URL assinada do bucket privado no Supabase; connect-src libera Supabase (REST/Auth/
+// form-action 'self'. frame-src libera só a rota do próprio site
+// (emenda conhecida do regulamento) e URL assinada do bucket privado
+// no Supabase, nunca incorporação do Google; connect-src libera Supabase (REST/Auth/
 // Storage/Realtime) e blob: (GLB local do viewer CAD); script-src
 // libera cdn.jsdelivr.net só para o loader WASM do MediaPipe da foto
 // de perfil (versão fixada em lib/background-removal.ts): sem isso o
@@ -27,7 +27,7 @@ const contentSecurityPolicy = [
   "media-src 'self' blob: https://*.supabase.co",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
-  "frame-src https://docs.google.com https://drive.google.com https://arquivos.saebrasil.org.br https://*.supabase.co",
+  "frame-src 'self' https://*.supabase.co",
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",

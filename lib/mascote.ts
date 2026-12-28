@@ -657,9 +657,9 @@ function tipRegulation(ctx: Ctx): MascotTip | null {
     importance: 'normal',
     title: 'Regulamento da competição',
     detail: `${source.title}${source.version ? `, versão ${source.version}` : ''}. `
-      + (source.fromRecord
-        ? 'Fonte: documento oficial cadastrado.'
-        : 'Fonte: link oficial conhecido; documento cadastrado não visível nesta leitura ou ainda não cadastrado.'),
+      + (source.hosted
+        ? 'PDF hospedado no site.'
+        : 'Falta hospedar o PDF no site; a aba mostra a emenda oficial conhecida declarada.'),
     href: '/regulamento',
     actionLabel: 'Abrir Regulamento',
   };

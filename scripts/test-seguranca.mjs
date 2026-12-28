@@ -129,8 +129,11 @@ await check('cabeçalhos: CSP/HSTS/XFO/nosniff/referrer/permissions, sem powered
   const byKey = Object.fromEntries(entry.headers.map((h) => [h.key, h.value]));
   has(byKey['Content-Security-Policy'], "frame-ancestors 'none'");
   has(byKey['Content-Security-Policy'], "object-src 'none'");
-  has(byKey['Content-Security-Policy'], 'frame-src https://docs.google.com https://drive.google.com');
-  has(byKey['Content-Security-Policy'], 'https://*.supabase.co');
+  has(byKey['Content-Security-Policy'], "frame-src 'self' https://*.supabase.co");
+  assert.ok(!byKey['Content-Security-Policy'].includes('drive.google.com'),
+    'CSP sem incorporação do Google');
+  assert.ok(!byKey['Content-Security-Policy'].includes('docs.google.com'),
+    'CSP sem incorporação do Google');
   assert.equal(byKey['X-Frame-Options'], 'DENY');
   assert.equal(byKey['X-Content-Type-Options'], 'nosniff');
   has(byKey['Referrer-Policy'], 'strict-origin-when-cross-origin');

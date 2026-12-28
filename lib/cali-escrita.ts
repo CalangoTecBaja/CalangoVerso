@@ -1279,7 +1279,8 @@ function draftSections(
   sections.push(gatedSection(actor, missing, 'Regulamento', 'dashboard.view', () => {
     const source = regulationSource(data.documents);
     return `- Fonte: ${source.title}`
-      + `${source.version ? `, versão ${source.version}` : ''}\n`
+      + `${source.version ? `, versão ${source.version}` : ''}`
+      + `${source.hosted ? ', PDF hospedado no site' : ', falta hospedar o PDF no site'}\n`
       + '- Regra do PDF só por extração conferida na Base '
       + 'indexada; sem extração sobre o tema, a falta é declarada '
       + 'e nenhuma regra é resumida daqui.';
