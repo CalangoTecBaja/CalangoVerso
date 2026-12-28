@@ -1,13 +1,13 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 67 (0001_core.sql … 0068_regulamento_hospedado.sql)
+Migrations: 68 (0001_core.sql … 0069_conta_criada_administrador.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
 | tabelas | 113 | 113 | idêntico |
 | policies | 299 | 299 | idêntico |
-| funcoes | 236 | 236 | idêntico |
-| triggers | 151 | 151 | idêntico |
+| funcoes | 241 | 241 | idêntico |
+| triggers | 152 | 152 | idêntico |
 | indices | 148 | 148 | idêntico |
 | rls | 116 | 116 | idêntico |
 | tipos | 0 | 0 | idêntico |

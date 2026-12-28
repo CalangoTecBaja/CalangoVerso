@@ -4,6 +4,25 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Conta criada por administrador)
+
+- Quem tem o selo de administrador cria conta para um novo usuário
+  em Equipe, Membros, Novo membro, Criar conta agora, com os dados
+  que já tiver em mãos: nome, e-mail de login e, opcionais, nome de
+  exibição, curso, telefone, subsistema e data de ingresso.
+  Documentos, saúde e emergência quem preenche é a própria pessoa.
+- A conta nasce aprovada pelo administrador que criou, cargo
+  inicial Trainee, sem selo e com ficha incompleta declarada. A
+  senha padrão inicial vive só no provedor de autenticação, nunca
+  em tabela, log ou auditoria, e a criação fica auditada com quem
+  criou.
+- No primeiro acesso, a tela de troca de senha é obrigatória antes
+  de usar o sistema, com confirmação e saída sem entrar. Com a
+  senha padrão ainda vigente, nenhuma permissão vale no banco.
+  Depois da troca, a obrigação some e a pessoa cai no perfil para
+  finalizar a ficha com os campos obrigatórios atuais.
+- Migration 0069, pendente de Marcelo rodar antes do push.
+
 ## 2026-12-28 (Documento para patrocinador no papel timbrado)
 
 - A aba Patrocínios ganhou, no cartão de cada empresa, o botão

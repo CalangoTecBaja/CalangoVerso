@@ -70,6 +70,22 @@ export async function middleware(request: NextRequest) {
     const redirect = new URL(destino, request.nextUrl.origin);
     return NextResponse.redirect(redirect);
   }
+  // Conta criada por administrador (0069): com a senha padrão inicial
+  // ainda vigente, toda rota interna cai na tela de troca. A cerca de
+  // verdade é has_permission false no banco; aqui é o caminho da tela.
+  // API fica fora do redirect: a permissão negada responde por lá.
+  if (user && pathname !== '/trocar-senha' && !pathname.startsWith('/api/')) {
+    const { data: mustChange } = await supabase
+      .rpc('own_must_change_password');
+    if (mustChange) {
+      const redirect = request.nextUrl.clone();
+      redirect.pathname = '/trocar-senha';
+      redirect.search = '';
+      const destino = safeInternalNext(`${pathname}${request.nextUrl.search}`);
+      if (destino !== '/inicio') redirect.searchParams.set('next', destino);
+      return NextResponse.redirect(redirect);
+    }
+  }
   return response;
 }
 

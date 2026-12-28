@@ -6,7 +6,8 @@
 
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { inviteMember } from '@/app/actions';
+import { createMemberAccount, inviteMember } from '@/app/actions';
+import { SENHA_PADRAO_INICIAL, validarDadosContaCriada } from '@/lib/conta-criada';
 import { ageLabel } from '@/lib/birthdays';
 import { fmtDate } from '@/lib/format';
 import { EMERGENCY_FORM_FIELDS, HEALTH_FORM_FIELDS, INSTITUTIONAL_FORM_FIELDS, MEMBER_COURSES, MEMBER_FORM_STEPS, NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES, SITUATION_LABELS, TEAM_FORM_FIELDS, buildInstitutionalMemberPatch, buildTeamMemberPatch, canAccessCategory, canGrantRole, categoryPatchFields, changedFormFields, cpfInputMask, dataRequestPatch, diffAssignment, displayName, emergencySaveAction, formatPhoneBR, friendlyMemberSaveError, inferIdentityModel, isDataRequestOpen, maskCpf, normalizeCpf, normalizePhoneBR, phoneInputMask, shouldSaveCategory, grantableRoles, validateMemberFormField, validateRoleGovernance, type MemberDataRequestDetail, type MemberFormField, type MemberFormValues } from '@/lib/members';
@@ -179,9 +180,18 @@ export function MemberFormModal({ member, onClose, initialStep }: {
 }
 
 function InviteMemberModal({ onClose }: { onClose: () => void }) {
-  const { toast } = useHub();
+  const { toast, currentUser, data } = useHub();
+  // Criar conta direto é só do selo de administrador (0069), conferido
+  // de novo no servidor. Sem selo, o caminho segue o convite comum.
+  const podeCriarConta = isSystemAdmin(currentUser);
+  const [modo, setModo] = useState<'convite' | 'criar'>('convite');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [course, setCourse] = useState('');
+  const [phone, setPhone] = useState('');
+  const [subsystemId, setSubsystemId] = useState('');
+  const [entryDate, setEntryDate] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
 
@@ -192,6 +202,29 @@ function InviteMemberModal({ onClose }: { onClose: () => void }) {
   };
 
   const send = async () => {
+    if (modo === 'criar') {
+      const dados = {
+        fullName, email, displayName, course, phone, subsystemId, entryDate,
+      };
+      const invalido = validarDadosContaCriada(dados);
+      if (invalido) {
+        toast(invalido, 'erro');
+        return;
+      }
+      setSending(true);
+      try {
+        const created = await createMemberAccount(dados);
+        if (!created.ok) {
+          toast(friendlyMemberSaveError(created.message ?? 'Falha ao criar a conta.'), 'erro');
+          return;
+        }
+        toast(created.message ?? 'Conta criada.');
+        onClose();
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     const values = { ...EMPTY_FORM, full_name: fullName, auth_email: email };
     const nextErrors: Record<string, string> = {};
     for (const field of ['full_name', 'auth_email'] as const) {
@@ -215,7 +248,33 @@ function InviteMemberModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal open onClose={onClose} title="Convidar membro">
+    <Modal open onClose={onClose}
+      title={modo === 'criar' ? 'Criar conta de novo usuário' : 'Convidar membro'}>
+      {podeCriarConta && (
+        <div className="mb-4 grid grid-cols-2 gap-2" role="group"
+          aria-label="Como a pessoa entra">
+          {([
+            ['convite', 'Convidar por e-mail'],
+            ['criar', 'Criar conta agora'],
+          ] as const).map(([valor, rotulo]) => (
+            <button key={valor} type="button" aria-pressed={modo === valor}
+              className={modo === valor ? btnPrimary : btnGhost}
+              onClick={() => setModo(valor)}>
+              {rotulo}
+            </button>
+          ))}
+        </div>
+      )}
+      {modo === 'criar' && (
+        <p className="mb-4 rounded-xl border border-amber-500/50 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          A conta nasce aprovada por você, como Trainee, com ficha
+          incompleta. Preencha só os dados que já tiver em mãos: a
+          pessoa finaliza o perfil depois. Passe para ela o e-mail de
+          login e a senha padrão inicial{' '}
+          <strong>{SENHA_PADRAO_INICIAL}</strong>: no primeiro acesso o
+          sistema pede a troca da senha antes de usar.
+        </p>
+      )}
       <div className="grid gap-3">
         <Field label="Nome completo *">
           <input className={inputCls} value={fullName} autoComplete="off"
@@ -238,9 +297,51 @@ function InviteMemberModal({ onClose }: { onClose: () => void }) {
             </span>
           )}
           <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-            A pessoa recebe o convite e entra na fila de aprovação.
+            {modo === 'criar'
+              ? 'É com este e-mail e a senha padrão inicial que a pessoa entra pela primeira vez.'
+              : 'A pessoa recebe o convite e entra na fila de aprovação.'}
           </span>
         </Field>
+        {modo === 'criar' && (
+          <>
+            <Field label="Nome de exibição (opcional)">
+              <input className={inputCls} value={displayName} autoComplete="off"
+                onChange={(e) => setDisplayName(e.target.value)} />
+            </Field>
+            <Field label="Curso (opcional)">
+              <select className={inputCls} value={course}
+                onChange={(e) => setCourse(e.target.value)}>
+                <option value="">A pessoa completa depois</option>
+                {MEMBER_COURSES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Telefone (opcional)">
+              <input className={inputCls} value={phone} autoComplete="off"
+                inputMode="tel" placeholder="(71) 99999-9999"
+                onChange={(e) => setPhone(e.target.value)} />
+            </Field>
+            <Field label="Subsistema (opcional)">
+              <select className={inputCls} value={subsystemId}
+                onChange={(e) => setSubsystemId(e.target.value)}>
+                <option value="">Definir depois</option>
+                {data.subsystems.filter((s) => s.is_active !== false).map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Data de ingresso (opcional)">
+              <input className={inputCls} type="date" value={entryDate}
+                onChange={(e) => setEntryDate(e.target.value)} />
+            </Field>
+            <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Documentos, saúde e contato de emergência não entram
+              aqui: quem preenche é a própria pessoa, na ficha dela,
+              com os campos obrigatórios atuais.
+            </p>
+          </>
+        )}
       </div>
       <div className="mt-6 flex flex-wrap justify-between gap-2">
         <button type="button" className={btnGhost} onClick={onClose}>
@@ -248,7 +349,9 @@ function InviteMemberModal({ onClose }: { onClose: () => void }) {
         </button>
         <button type="button" className={btnPrimary} disabled={sending}
           onClick={() => void send()}>
-          {sending ? 'Enviando…' : 'Enviar convite'}
+          {sending
+            ? (modo === 'criar' ? 'Criando…' : 'Enviando…')
+            : (modo === 'criar' ? 'Criar conta' : 'Enviar convite')}
         </button>
       </div>
     </Modal>

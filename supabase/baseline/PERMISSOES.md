@@ -37,8 +37,8 @@ Total: **63 permissões × 7 cargos**
 | purchases.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 20 | 18 |
 | purchases.request | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 20 | 18 |
 | purchases.approve | 3/7 | capitania, vice-capitania, gerente | 25 | 23 |
-| finance.view | 2/7 | capitania, vice-capitania | 17 | 28 |
-| finance.manage | 2/7 | capitania, vice-capitania | 2 | 17 |
+| finance.view | 2/7 | capitania, vice-capitania | 17 | 31 |
+| finance.manage | 2/7 | capitania, vice-capitania | 2 | 20 |
 | sponsors.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 0 | 14 |
 | sponsors.manage | 3/7 | capitania, vice-capitania, gerente | 3 | 25 |
 | members.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 2 | 99 |
@@ -62,8 +62,8 @@ Total: **63 permissões × 7 cargos**
 | knowledge.view | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 14 | 24 |
 | knowledge.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 8 | 38 |
 | reports.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 3 | 13 |
-| settings.manage | 0/7 | — (selo técnico) | 0 | 14 |
-| admin.access | 0/7 | — (selo técnico) | 12 | 42 |
+| settings.manage | 0/7 | — (selo técnico) | 0 | 17 |
+| admin.access | 0/7 | — (selo técnico) | 13 | 46 |
 | ai.use | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 17 | 64 |
 | ai.use_internal_tools | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 8 | 10 |
 | ai.use_external_search | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 5 | 6 |

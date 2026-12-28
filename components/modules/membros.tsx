@@ -14,7 +14,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fmtDate } from '@/lib/format';
 import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgNode } from '@/lib/members';
-import { canHierarquia as can, canManageNucleos, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
+import { canHierarquia as can, canManageNucleos, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice, TYPE_SCALE, useFocusTrap } from '../ui';
@@ -73,6 +73,9 @@ export function MembrosModule() {
   const searchParams = useSearchParams();
   const canManage = can(currentUser, 'members.manage');
   const canApprove = can(currentUser, 'members.approve');
+  // Criar conta direto é do selo de administrador (0069), mesmo sem
+  // members.manage: o botão aparece para o selo e o servidor confere.
+  const canCreateAccount = mode === 'supabase' && isSystemAdmin(currentUser);
   // Gerente edita a ficha institucional do subsistema dele, sem
   // aprovar cadastro nem conceder cargo além de Líder.
   const canEditFicha = (m: Member) => canManage || currentUser?.id === m.id
@@ -364,6 +367,11 @@ export function MembrosModule() {
                 className="inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-300 hover:bg-red-950"
                 onClick={() => setEmergencyMember('choose')}>
                 <Siren size={16} /> Emergência
+              </button>
+            )}
+            {canCreateAccount && !canManage && (
+              <button type="button" className={btnPrimary} onClick={() => setFormMember('new')}>
+                <Plus size={16} /> Novo membro
               </button>
             )}
             {canManage && (

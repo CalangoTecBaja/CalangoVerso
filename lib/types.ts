@@ -96,6 +96,12 @@ export interface Member {
   is_system_admin?: boolean;
   /** Mesmo selo, no nome que o store expõe para a interface. */
   isSystemAdmin?: boolean;
+  /** Conta criada por administrador ainda com a senha padrão inicial
+   *  (0069). Não vem do diretório: só a própria sessão lê, pela RPC
+   *  own_must_change_password. */
+  must_change_password?: boolean;
+  /** Administrador que criou a conta (0069), quando foi esse o caminho. */
+  account_created_by?: string | null;
   subsystem_ids: string[];
   /** Núcleos de Gestão da pessoa (public.nucleo_members); uma pessoa
    *  pode estar em mais de um núcleo, com um principal. */
