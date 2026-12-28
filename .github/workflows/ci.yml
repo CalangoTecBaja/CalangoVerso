@@ -181,6 +181,8 @@ jobs:
         run: npm run test:subsistemas-pagina
       - name: Testes — Patrocínios na Gestão
         run: npm run test:patrocinios
+      - name: Testes — Documento para patrocinador
+        run: npm run test:documento-patrocinador
       - name: Testes — Financeiro restrito e dashboard agregado
         run: npm run test:financeiro
 
