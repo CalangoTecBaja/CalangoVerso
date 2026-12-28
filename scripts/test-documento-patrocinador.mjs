@@ -248,7 +248,8 @@ check('template único: timbrado, print e porta única no cartão', () => {
   for (const needle of [
     '@page', 'size: A4 portrait', 'margin: 0',
     'print-color-adjust: exact', '#1C1C1C',
-    '#FFC20E', 'box-decoration-break: clone',
+    '#FFC20E', 'table-header-group', 'table-footer-group',
+    '.doc-sheet-table', 'transform-origin: top left',
     '.doc-highlights', '.doc-history-item', 'orphans: 2',
     'break-inside: avoid', '.doc-cover-compact',
     'width: 210mm', 'min-height: 297mm',
@@ -267,8 +268,20 @@ check('template único: timbrado, print e porta única no cartão', () => {
   }
   // Um amarelo só (D1) e losangos finos na escala da referência.
   assert.doesNotMatch(css + sheet, /#F5C518|#f5c518/);
-  assert.match(sheet, /DiamondField/);
+  assert.match(sheet, /DiamondPolygon/);
   assert.doesNotMatch(sheet, /<pattern/);
+  // Regressão da impressão real: timbrado fixo ou absoluto com
+  // recorte SVG cobria a página e o conteúdo saía numa faixa.
+  // Cabeçalho e rodapé moram no thead e tfoot da tabela da folha.
+  assert.doesNotMatch(sheet, /<clipPath/);
+  assert.match(sheet, /doc-sheet-table/);
+  assert.match(sheet, /<thead>/);
+  assert.match(sheet, /<tfoot>/);
+  const printCss = css.split('@media print')[1] ?? '';
+  assert.doesNotMatch(printCss, /position:\s*fixed/);
+  assert.doesNotMatch(css, /height: 160mm|height: 50mm/);
+  // Prévia escalada com largura já escalada, sem cortar a direita.
+  assert.match(sheet, /width: sheetSize\.width \* scale/);
   assert.match(css, /\.doc-logo \{[\s\S]*?width: 28mm;/);
   const patrocinios = read('components/modules/patrocinios.tsx');
   assert.equal(

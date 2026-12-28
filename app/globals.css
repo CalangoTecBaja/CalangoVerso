@@ -269,9 +269,8 @@ html.density-confortavel {
   width: 100%;
 }
 .doc-preview-scale {
-  width: fit-content;
   margin-inline: auto;
-  transform-origin: top center;
+  transform-origin: top left;
 }
 .sponsor-doc {
   position: relative;
@@ -298,22 +297,36 @@ html.density-confortavel {
   margin: 0;
   padding: 0;
 }
-.doc-letterhead-top {
-  position: absolute;
-  top: 0;
-  left: 0;
+/* A folha é uma tabela: cabeçalho e rodapé do timbrado são thead
+   e tfoot, que repetem em cada página impressa reservando o
+   próprio espaço. A versão anterior punha o timbrado fixo de
+   160mm e 50mm sobre o conteúdo com recorte SVG; na impressão
+   real do navegador o recorte não era aplicado, o escuro cobria
+   a página e o conteúdo aparecia só numa faixa no meio. */
+.doc-sheet-table {
   width: 210mm;
-  height: 160mm;
-  z-index: 2;
+  min-height: 296.5mm;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.doc-sheet-table thead { display: table-header-group; }
+.doc-sheet-table tfoot { display: table-footer-group; }
+.doc-sheet-table > thead > tr > td,
+.doc-sheet-table > tbody > tr > td,
+.doc-sheet-table > tfoot > tr > td {
+  padding: 0;
+  vertical-align: top;
+}
+.doc-letterhead-top {
+  position: relative;
+  width: 210mm;
+  height: 42mm;
   pointer-events: none;
 }
 .doc-letterhead-bottom {
-  position: absolute;
-  bottom: 0;
-  left: 0;
+  position: relative;
   width: 210mm;
-  height: 50mm;
-  z-index: 2;
+  height: 20mm;
   pointer-events: none;
 }
 .doc-letterhead-top svg,
@@ -321,8 +334,8 @@ html.density-confortavel {
   display: block;
   width: 210mm;
 }
-.doc-letterhead-top svg { height: 160mm; }
-.doc-letterhead-bottom svg { height: 50mm; }
+.doc-letterhead-top svg { height: 42mm; }
+.doc-letterhead-bottom svg { height: 20mm; }
 /* Logo na altura da referência, com ar até o filete (D1). O arquivo
    da equipe tem 442 por 406 px e é o maior disponível. */
 .doc-logo {
@@ -380,9 +393,7 @@ html.density-confortavel {
   white-space: nowrap;
 }
 .doc-content {
-  position: relative;
-  z-index: 1;
-  padding: 47mm 20mm 14mm;
+  padding: 3mm 20mm 5mm;
 }
 .doc-title {
   font-size: 18pt;
@@ -452,6 +463,7 @@ html.density-confortavel {
 }
 .doc-highlight {
   flex: 1 1 0;
+  min-width: 0;
   padding: 2mm 1.6mm;
   background: #f4f4f4;
   border-top: 1.2mm solid #ffc20e;
@@ -462,6 +474,7 @@ html.density-confortavel {
   font-size: 20pt;
   font-weight: 700;
   line-height: 1.1;
+  overflow-wrap: break-word;
 }
 .doc-highlight span {
   display: block;
@@ -494,7 +507,7 @@ html.density-confortavel {
 /* Respiro entre seções no ritmo da referência (D1), compensado
    pelo corte da repetição das contrapartidas (D2). */
 .doc-section {
-  margin-top: 6.5mm;
+  margin-top: 5mm;
 }
 /* Quebra protegida (D3): título e introdução nunca ficam órfãos
    no fim da página, lista curta não quebra e item nenhum parte
@@ -561,7 +574,7 @@ html.density-confortavel {
   margin-top: 3mm;
 }
 .doc-history-item {
-  padding: 2mm 0;
+  padding: 1.6mm 0;
   border-bottom: 0.25mm solid #cccccc;
   break-inside: avoid;
 }
@@ -630,8 +643,8 @@ html.density-confortavel {
 }
 /* Fechamento (D2): slogan em destaque e contato público. */
 .doc-closing {
-  margin-top: 6mm;
-  padding-top: 3mm;
+  margin-top: 4mm;
+  padding-top: 2.5mm;
   border-top: 0.4mm solid #ffc20e;
   break-inside: avoid;
 }
@@ -646,11 +659,10 @@ html.density-confortavel {
   font-size: 10pt;
   line-height: 1.35;
 }
-/* Imprimir leva só a folha, sem navegação, modal ou controles. O
-   timbrado é fixo na impressão para repetir em todas as páginas e o
-   respiro do conteúdo repete por página com box-decoration-break,
-   então a página seguinte também nasce abaixo do cabeçalho e acima
-   do rodapé. */
+/* Imprimir leva só a folha, sem navegação, modal ou controles.
+   Cabeçalho e rodapé repetem pelo thead e tfoot da tabela da
+   folha, reservando espaço em cada página, e o conteúdo flui
+   entre eles sem corte e sem estouro horizontal. */
 @media print {
   body * {
     visibility: hidden;
@@ -685,31 +697,19 @@ html.density-confortavel {
   }
   .doc-preview-scale {
     transform: none !important;
+    width: auto !important;
     height: auto !important;
     margin: 0;
   }
   .print-export {
-    /* Relativa, não absoluta: folha absoluta maior que a página
-       perde conteúdo na paginação de alguns renderizadores. */
     position: relative;
     width: 210mm;
-    min-height: 297mm;
+    min-height: 0;
     border: 0;
     box-shadow: none;
   }
-  .doc-letterhead-top {
-    position: fixed;
-    top: 0;
-    left: 0;
-  }
-  .doc-letterhead-bottom {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-  }
-  .doc-content {
-    box-decoration-break: clone;
-    -webkit-box-decoration-break: clone;
+  .doc-sheet-table {
+    min-height: 296.5mm;
   }
 }
 /* sponsor-doc:end */

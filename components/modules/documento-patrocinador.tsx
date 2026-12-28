@@ -8,7 +8,7 @@
 // vive nos SVG abaixo e em app/globals.css (.sponsor-doc).
 
 import {
-  useId, useLayoutEffect, useRef, useState, type ReactNode,
+  useLayoutEffect, useRef, useState, type ReactNode,
 } from 'react';
 import type { SponsorDocument } from '@/lib/documento-patrocinador';
 import { btnGhost, btnPrimary, Modal } from '../ui';
@@ -30,50 +30,102 @@ export function printSponsorDocument(fileName: string) {
 }
 
 /** Losangos finos na escala da referência (D1): textura de fundo,
- *  sem competir com o conteúdo. Desenhados como linhas recortadas
- *  pelo polígono do timbrado, sem pattern de SVG: pattern deixa
- *  costura branca entre os ladrilhos na impressão. */
-function DiamondField({ id, points, y, height }: {
-  id: string; points: string; y: number; height: number;
-}) {
-  const slope = height * 3.2 / 8.7;
-  const lines: string[] = [];
-  for (let x = -slope - 6.4; x <= 210 + slope; x += 6.4) {
-    lines.push(`M${x.toFixed(1)} ${y} L${(x + slope).toFixed(1)} ${y + height}`);
-    lines.push(`M${x.toFixed(1)} ${y} L${(x - slope).toFixed(1)} ${y + height}`);
+ *  sem competir com o conteúdo. As linhas já nascem recortadas
+ *  pela geometria do polígono, sem clipPath e sem pattern: na
+ *  impressão real do navegador o recorte do timbrado fixo não era
+ *  aplicado e o retângulo escuro cobria o conteúdo, deixando só
+ *  uma faixa branca no meio da página. Linha recortada na conta
+ *  não tem recorte de renderizador para falhar. */
+function diamondLines(points: string): string {
+  const polygon = points.trim().split(/\s+/).map((pair) => {
+    const [x, y] = pair.split(',').map(Number);
+    return { x, y };
+  });
+  const ys = polygon.map((point) => point.y);
+  const yMin = Math.min(...ys);
+  const yMax = Math.max(...ys);
+  const slope = 3.2 / 8.7;
+  const inside = (x: number, y: number) => {
+    let result = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length;
+      j = i++) {
+      const a = polygon[i];
+      const b = polygon[j];
+      if ((a.y > y) !== (b.y > y)
+        && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) {
+        result = !result;
+      }
+    }
+    return result;
+  };
+  const segments: string[] = [];
+  for (const direction of [1, -1]) {
+    for (let startX = -80; startX <= 290; startX += 6.4) {
+      const x1 = startX;
+      const y1 = yMin;
+      const x2 = startX + direction * slope * (yMax - yMin);
+      const y2 = yMax;
+      const cuts = [0, 1];
+      for (let i = 0, j = polygon.length - 1; i < polygon.length;
+        j = i++) {
+        const a = polygon[j];
+        const b = polygon[i];
+        const denominator = (x2 - x1) * (b.y - a.y)
+          - (y2 - y1) * (b.x - a.x);
+        if (denominator === 0) continue;
+        const t = ((a.x - x1) * (b.y - a.y)
+          - (a.y - y1) * (b.x - a.x)) / denominator;
+        const u = ((a.x - x1) * (y2 - y1)
+          - (a.y - y1) * (x2 - x1)) / denominator;
+        if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.push(t);
+      }
+      cuts.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const from = cuts[k];
+        const to = cuts[k + 1];
+        if (to - from < 0.001) continue;
+        const mid = (from + to) / 2;
+        if (!inside(x1 + (x2 - x1) * mid, y1 + (y2 - y1) * mid)) {
+          continue;
+        }
+        segments.push(
+          `M${(x1 + (x2 - x1) * from).toFixed(1)} `
+          + `${(y1 + (y2 - y1) * from).toFixed(1)} `
+          + `L${(x1 + (x2 - x1) * to).toFixed(1)} `
+          + `${(y1 + (y2 - y1) * to).toFixed(1)}`);
+      }
+    }
   }
+  return segments.join(' ');
+}
+
+function DiamondPolygon({ points }: { points: string }) {
   return (
     <>
-      <defs>
-        <clipPath id={id}>
-          <polygon points={points} />
-        </clipPath>
-      </defs>
-      <g clipPath={`url(#${id})`}>
-        <rect x="0" y={y} width="210" height={height} fill="#1C1C1C" />
-        <path d={lines.join(' ')} fill="none" stroke="#2E2E2E"
-          strokeWidth="0.4" />
-      </g>
+      <polygon fill="#1C1C1C" points={points} />
+      <path d={diamondLines(points)} fill="none" stroke="#2E2E2E"
+        strokeWidth="0.4" />
     </>
   );
 }
 
 /** Topo do timbrado: faixa escura com diagonal e filete amarelo,
- *  lateral esquerda descendo até sumir, logo e cabeçalho à direita. */
+ *  logo e cabeçalho à direita. Altura fechada de 42mm porque ele
+ *  mora no cabeçalho da tabela da folha e repete em cada página
+ *  reservando o próprio espaço, sem cobrir o conteúdo. */
 function LetterheadTop() {
-  const patternId = useId().replace(/[^a-zA-Z0-9]/g, '');
   return (
     <div className="doc-letterhead-top" aria-hidden="true">
-      <svg viewBox="0 0 210 160" preserveAspectRatio="none"
+      <svg viewBox="0 0 210 42" preserveAspectRatio="none"
         focusable="false">
-        <DiamondField id={patternId} y={0} height={160} points={
+        <DiamondPolygon points={
           '0,0 210,0 210,21.6 112.3,21.6 95,39.6 13.2,39.6 '
-          + '13.2,140.6 0,153.8'} />
+          + '13.2,40.5 0,42'} />
         <polygon fill="#FFC20E" points={
           '13.4,39.6 95,39.6 112.3,21.6 210,21.6 210,23.9 '
           + '110,23.9 92.7,41.8 13.4,41.8'} />
         <polygon fill="#FFC20E" points={
-          '13.4,41.8 14.7,41.8 14.7,140.6 13.4,153.8'} />
+          '13.4,41.8 14.7,41.8 14.7,41.9 13.4,41.9'} />
       </svg>
       {/* Logo amarela com fundo transparente, a mesma identidade do
           restante do sistema. */}
@@ -91,18 +143,19 @@ function LetterheadTop() {
 
 /** Rodapé do timbrado: canto inferior direito escuro com filete,
  *  faixa amarela e faixa escura de largura total com os contatos
- *  públicos da equipe. Sem número de página, como no original. */
+ *  públicos da equipe. Altura fechada de 20mm no rodapé da tabela
+ *  da folha, repetindo em cada página sem cobrir o conteúdo.
+ *  Sem número de página, como no original. */
 function LetterheadBottom() {
-  const patternId = useId().replace(/[^a-zA-Z0-9]/g, '');
   return (
     <div className="doc-letterhead-bottom" aria-hidden="true">
-      <svg viewBox="0 247 210 50" preserveAspectRatio="none"
+      <svg viewBox="0 0 210 20" preserveAspectRatio="none"
         focusable="false">
-        <DiamondField id={patternId} y={247} height={50} points={
-          '210,247 210,297 0,297 0,285.1 196.5,285.1 196.5,260.5'} />
+        <DiamondPolygon points={
+          '0,8.1 196.5,8.1 210,0 210,20 0,20'} />
         <polygon fill="#FFC20E" points={
-          '195.2,285.1 195.2,261.8 210,247 196.5,260.5 196.5,285.1'} />
-        <rect x="0" y="283.1" width="196.5" height="1.9"
+          '195.2,8.1 208.7,0 210,0 196.5,8.1'} />
+        <rect x="0" y="6.2" width="196.5" height="1.9"
           fill="#FFC20E" />
       </svg>
       <div className="doc-footer-text">
@@ -134,7 +187,8 @@ export function SponsorDocumentSheet({
   const wrapRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const [scale, setScale] = useState(1);
-  const [sheetHeight, setSheetHeight] = useState<number | null>(null);
+  const [sheetSize, setSheetSize] = useState<
+    { width: number; height: number } | null>(null);
 
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
@@ -146,7 +200,9 @@ export function SponsorDocumentSheet({
       if (available > 0 && natural > 0) {
         setScale(Math.min(1, available / natural));
       }
-      setSheetHeight(sheet.offsetHeight);
+      setSheetSize({
+        width: sheet.offsetWidth, height: sheet.offsetHeight,
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -157,20 +213,32 @@ export function SponsorDocumentSheet({
 
   const firstSectionNumber = doc.dataRows.length ? 2 : 1;
   return (
-    <div ref={wrapRef} className="doc-preview"
-      style={sheetHeight
-        ? { height: sheetHeight * scale } : undefined}>
+    <div ref={wrapRef} className="doc-preview">
+      {/* A caixa da escala tem a largura já escalada e a origem no
+          canto: escalar a partir do centro com largura sem escala
+          empurrava a folha para fora do modal e cortava o lado
+          direito na prévia. */}
       <div className="doc-preview-scale"
-        style={{
+        style={sheetSize ? {
           transform: `scale(${scale})`,
-          height: sheetHeight ?? undefined,
-        }}>
+          width: sheetSize.width * scale,
+          height: sheetSize.height * scale,
+        } : undefined}>
         <article ref={sheetRef}
           className={coverCompact
             ? 'print-export sponsor-doc doc-has-compact-cover'
             : 'print-export sponsor-doc'}>
-          <LetterheadTop />
-          <LetterheadBottom />
+          {/* Cabeçalho e rodapé são thead e tfoot da tabela da
+              folha: na impressão eles repetem em cada página
+              reservando o próprio espaço e o conteúdo flui entre
+              eles. Timbrado fixo ou absoluto cobria o conteúdo
+              na impressão real do navegador. */}
+          <table className="doc-sheet-table">
+            <thead>
+              <tr><td><LetterheadTop /></td></tr>
+            </thead>
+            <tbody>
+              <tr><td>
           <div className="doc-content">
             <h3 className="doc-title">{doc.title}</h3>
             <p className="doc-subtitle">{doc.subtitle}</p>
@@ -318,6 +386,12 @@ export function SponsorDocumentSheet({
               <p className="doc-closing-contact">{doc.closing.contact}</p>
             </div>
           </div>
+              </td></tr>
+            </tbody>
+            <tfoot>
+              <tr><td><LetterheadBottom /></td></tr>
+            </tfoot>
+          </table>
         </article>
       </div>
     </div>

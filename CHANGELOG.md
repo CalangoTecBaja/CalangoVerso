@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Documento do patrocinador, impressão corrigida)
+
+- A impressão real pelo navegador estava quebrada: o timbrado
+  fixo de 160mm e 50mm com recorte SVG cobria a página e o
+  conteúdo aparecia só numa faixa branca no meio, cortado no topo
+  e no rodapé. Cabeçalho e rodapé passaram a ser thead e tfoot
+  da tabela da folha, repetindo em cada página reservando o
+  próprio espaço, com as linhas dos losangos recortadas pela
+  geometria, sem recorte de renderizador e sem pattern. A prévia em tela também cortava a direita
+  porque a escala partia do centro com largura sem escala; a
+  caixa agora tem a largura já escalada. Vale para o documento
+  por empresa e para a folha de conquistas, que usam a mesma
+  folha. Sem migration.
+
 ## 2026-12-28 (Documento do patrocinador, ondas D1 a D3)
 
 - D1, timbrado e ritmo: losangos finos desenhados como linhas
