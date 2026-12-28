@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Ícones dos subsistemas detalhados)
+
+- Os sete ícones foram redesenhados com mais detalhe e acabamento,
+  no espírito da referência de hexágonos: motor em V com correia e
+  cárter aletado, pneu com amortecedor e bandeja, disco ventilado
+  com pinça, chip com pinos e trilhas, chassi com gaiola e nós de
+  solda, viga biapoiada com carga distribuída e deflexão, gestão
+  com pessoa cercada por relógio, engrenagem, gráfico e dinheiro.
+- Dois desenhos por subsistema, mesma identidade: detalhado a
+  partir de 20px, simplificado de traço grosso em pill e lista.
+  Moldura hexagonal sutil na cor do subsistema a partir de 26px,
+  nos cards de subsistema e na legenda do Modelo CAD, sem bloco de
+  cor. O nome continua ao lado em todos os casos.
+
 ## 2026-12-27 (Ícones dos subsistemas)
 
 - Conjunto próprio de sete ícones vetoriais, um por subsistema, na

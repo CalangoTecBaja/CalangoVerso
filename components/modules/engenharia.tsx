@@ -18,6 +18,7 @@ import {
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
+import { SubsystemIcon } from '../subsystem-icon';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
 import { useScreenEntityReference } from '../contexto-entidade';
 import { sortPrototypes } from '@/lib/prototypes';
@@ -506,7 +507,7 @@ export function SubsistemasModule() {
                 style={{ borderTop: `4px solid ${subsystemColor(s)}` }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h2 className="flex min-w-0 items-center gap-2 font-title text-xl leading-tight ">
-                    <SubsystemDot subsystemId={s.id} size={12} /> {s.name}
+                    <SubsystemIcon slug={s.slug} size={34} color={subsystemColor(s)} /> {s.name}
                   </h2>
                   {!s.is_active && <Pill>Inativo</Pill>}
                 </div>

@@ -530,8 +530,13 @@ check('ícones dos sete subsistemas: grade única, cor e rótulo acessível', ()
     assert.match(icon, new RegExp(`'${slug}'`), slug);
   }
   assert.doesNotMatch(icon, /ergonomia: \{/);
-  assert.match(icon, /viewBox="0 0 24 24"/);
-  assert.match(icon, /strokeWidth=\{2\}/);
+  assert.match(icon, /viewBox="0 0 48 48"/);
+  assert.match(icon, /strokeWidth=\{detailed \? 2\.4 : 3\.6\}/);
+  // Dois desenhos por subsistema e moldura hexagonal só no grande.
+  assert.match(icon, /const DETAILED/);
+  assert.match(icon, /const SIMPLE/);
+  assert.match(icon, /FRAME_MIN_SIZE = 26/);
+  assert.match(icon, /<polygon/);
   assert.match(icon, /aria-hidden=\{label \? undefined : true\}/);
   assert.match(icon, /aria-label=\{label\}/);
   const shared = read('components/modules/shared.tsx');
