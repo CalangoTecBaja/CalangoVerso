@@ -91,6 +91,18 @@ jobs:
         run: npm run test:cali
       - name: Testes — Transparência do CalangoGPT
         run: npm run test:cali-transparencia
+      - name: Testes — CalangoGPT onda G1
+        run: npm run test:cali-g1
+      - name: CalangoGPT onda G2, cobertura de leitura por área
+        run: npm run test:cali-g2
+      - name: CalangoGPT onda G3, contexto de tela e escrita
+        run: npm run test:cali-g3
+      - name: CalangoGPT onda G4, provedor simulado sem chave real
+        run: npm run test:cali-g4
+      - name: CalangoGPT onda G5, semântica e extração conferida
+        run: npm run test:cali-g5
+      - name: CalangoGPT onda G6, cobertura por aba anti-buraco
+        run: npm run test:cali-g6
       - name: Testes — Remoção de demo
         run: npm run test:remove-demo
 
@@ -271,6 +283,8 @@ jobs:
         run: npm run test:pg-verdade-numeros
       - name: "Testes — Postgres: orçamento do CalangoGPT (0050)"
         run: npm run test:pg-orcamento-calangogpt
+      - name: "Testes — Postgres: CalangoGPT G5 vetores e retenção (0065 a 0067)"
+        run: npm run test:pg-calangogpt-g5
       - name: "Testes — Postgres: planos de patrocínio (0051)"
         run: npm run test:pg-planos-patrocinio
       - name: "Testes — Postgres: temporadas (0052)"
