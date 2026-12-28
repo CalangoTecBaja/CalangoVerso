@@ -21,7 +21,9 @@ prepararModulosPuros(root, tmp);
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'permissions',
   'hierarquia', 'nav', 'birthdays', 'seasons', 'lembretes',
-  'dashboard', 'mascote-prefs', 'contexto-tela', 'mascote',
+  'dashboard', 'cad', 'subsystem-pages', 'regulamento', 'mascote-prefs',
+  'contexto-tela',
+  'mascote',
 ];
 
 async function loadTs(name) {

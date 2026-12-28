@@ -28,6 +28,7 @@ import { TaskDetailModal } from './projetos-tarefa-detalhe';
 import { ProjectFormModal, TaskFormModal } from './projetos-formularios';
 import { BaselineProjeto, MacroCronograma, SemanaCronograma } from './projetos-cronograma';
 import { purchaseRisk, weightedProgress } from '@/lib/cronogramas';
+import { useScreenEntityReference } from '../contexto-entidade';
 
 // Compatibilidade (OR7): PriorityPill continua importável daqui.
 export { PriorityPill } from './projetos-acoes';
@@ -236,6 +237,9 @@ export function ProjetosModule() {
   const [detailParam, setDetailParam] = useState<string | null>(
     () => searchParams.get('tarefa'));
   const actions = useTaskActions(setDetailParam);
+  // Atividade aberta em tela vira referência do launcher (G3).
+  useScreenEntityReference('projetos-tarefa', detailParam
+    ? [{ kind: 'atividade', id: detailParam }] : []);
   const [projectForm, setProjectForm] = useState<{ editing: Project | null; nonce: number } | null>(null);
   const [confirmDeleteProject, setConfirmDeleteProject] = useState<Project | null>(null);
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null);
@@ -753,6 +757,10 @@ export function ProjetoDetalheModule({ id, voltar }: {
   // Resumo (só apresentação: não muda registro nem permissão).
   const [taskScope, setTaskScope] = useState<
     'todas' | 'abertas' | 'atrasadas' | 'bloqueadas'>('todas');
+  // Projeto em tela vira referência do launcher (G3).
+  useScreenEntityReference('projeto-detalhe', [
+    { kind: 'projeto', id },
+  ]);
 
   // Voltar preserva os filtros da aba (query guardada no link); valor
   // estranho cai para a aba limpa — nunca vira redirect externo.

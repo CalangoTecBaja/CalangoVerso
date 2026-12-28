@@ -7,6 +7,9 @@ import {
   isTipSilenced, type MascotFrequency, type TipDismissal,
 } from './mascote-prefs';
 import { effectiveRicStatus, ricAging } from './ric';
+import { regulationSource } from './regulamento';
+import { currentSeasonResolution, seasonLabel } from './seasons';
+import { isGenericCadPartName, CAD_UNNAMED_PART_LABEL } from './cad';
 import { blockedTaskIds, isTaskOverdue, subsystemProgress } from './schedule';
 import type { Collection, HubData, Member, Permission, Task } from './types';
 
@@ -643,6 +646,101 @@ function tipCadDocuments(ctx: Ctx): MascotTip | null {
   };
 }
 
+
+function tipRegulation(ctx: Ctx): MascotTip | null {
+  if (!ctx.has('dashboard.view')) return null;
+  const source = regulationSource(ctx.data.documents);
+  return {
+    id: 'regulamento-versao',
+    actionable: false,
+    count: 1,
+    importance: 'normal',
+    title: 'Regulamento da competição',
+    detail: `${source.title}${source.version ? `, versão ${source.version}` : ''}. `
+      + (source.fromRecord
+        ? 'Fonte: documento oficial cadastrado.'
+        : 'Fonte: link oficial conhecido; documento cadastrado não visível nesta leitura ou ainda não cadastrado.'),
+    href: '/regulamento',
+    actionLabel: 'Abrir Regulamento',
+  };
+}
+
+function tipSeason(ctx: Ctx): MascotTip | null {
+  if (!ctx.has('dashboard.view') || !ctx.data.seasons.length) return null;
+  const resolution = currentSeasonResolution(ctx.data.seasons);
+  if (!resolution.pendingPeriod.length && !resolution.successorMissing
+    && resolution.season) return null;
+  const parts: string[] = [];
+  if (resolution.season) {
+    parts.push(`Atual: ${seasonLabel(resolution.season)}`);
+  } else {
+    parts.push('Sem temporada atual resolvida para hoje');
+  }
+  if (resolution.pendingPeriod.length) {
+    parts.push(`${resolution.pendingPeriod.length} com datas a preencher`);
+  }
+  if (resolution.successorMissing) parts.push('atual sem sucessora planejada');
+  return {
+    id: 'temporada-pendente',
+    actionable: true,
+    count: resolution.pendingPeriod.length
+      + (resolution.successorMissing ? 1 : 0)
+      + (resolution.season ? 0 : 1),
+    importance: 'normal',
+    title: 'Temporada pede conferência',
+    detail: `${parts.join(' · ')}. Período não é inventado: preencha na Administração.`,
+    href: '/prototipos',
+    actionLabel: 'Abrir Protótipos',
+  };
+}
+
+function tipSchedule(ctx: Ctx): MascotTip | null {
+  if (!ctx.has('projects.view')) return null;
+  const lateMilestones = ctx.data.tasks.filter(
+    (t) => t.is_milestone && isOpen(t) && isTaskOverdue(t, ctx.now));
+  const unassigned = ctx.data.tasks.filter(
+    (t) => isOpen(t) && t.assignee_ids.length === 0);
+  if (!lateMilestones.length && !unassigned.length) return null;
+  const parts: string[] = [];
+  if (lateMilestones.length) {
+    parts.push(`${lateMilestones.length} ${plural(lateMilestones.length, 'marco atrasado', 'marcos atrasados')}`);
+  }
+  if (unassigned.length) {
+    parts.push(`${unassigned.length} ${plural(unassigned.length, 'atividade aberta sem responsável', 'atividades abertas sem responsável')}`);
+  }
+  return {
+    id: 'cronograma-risco',
+    actionable: true,
+    count: lateMilestones.length + unassigned.length,
+    importance: lateMilestones.length ? 'importante' : 'normal',
+    title: 'Cronograma pede atenção',
+    detail: `${parts.join(' · ')}. Linha de base, WIP e risco de compra ficam no cronograma.`,
+    href: '/projetos?visao=macro',
+    actionLabel: 'Abrir cronograma macro',
+  };
+}
+
+function tipCadUnnamed(ctx: Ctx): MascotTip | null {
+  if (!ctx.has('engineering.view')) return null;
+  const links = ctx.data.cad_component_links ?? [];
+  if (!links.length) return null;
+  const unnamed = links.filter((link) =>
+    !link.component_name.trim()
+    || link.component_name.trim() === CAD_UNNAMED_PART_LABEL
+    || isGenericCadPartName(link.component_name));
+  if (!unnamed.length) return null;
+  return {
+    id: 'cad-sem-nome',
+    actionable: true,
+    count: unnamed.length,
+    importance: 'normal',
+    title: `${unnamed.length} ${plural(unnamed.length, 'peça associada do CAD sem nome útil', 'peças associadas do CAD sem nome útil')}`,
+    detail: 'Genérica ou sem nome no arquivo: a contagem é das peças associadas, sem fingir identificação.',
+    href: '/engenharia?aba=modelo-cad',
+    actionLabel: 'Abrir Modelo CAD',
+  };
+}
+
 function tipQuality(ctx: Ctx): MascotTip | null {
   if (!ctx.has('quality.view')) return null;
   const openNc = ctx.data.nonconformities.filter((n) => n.status !== 'fechada');
@@ -1208,7 +1306,7 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'inicio/comunicados': [tipLatestAnnouncement, tipUnreadNotifications],
   'inicio/lembretes': [tipMyReminders, tipNextMilestone],
   'projetos/projetos': [
-    tipMyOverdue, tipMyBlocked, tipTeamBlocked, tipNextMilestone,
+    tipMyOverdue, tipMyBlocked, tipTeamBlocked, tipSchedule, tipNextMilestone,
   ],
   'cali/conversa': PERSONAL_TIPS,
   'cali/memoria': [tipAiMemories, tipMyOverdue],
@@ -1216,11 +1314,11 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'cali/base-indexada': [tipKnowledge, tipMyOverdue],
   'cali/controle': [tipAiMemories, tipPendingRegistrations],
   'ideias/ideias': [tipIdeasWaiting, tipMyIdeas],
-  'prototipos/prototipos': [tipPrototype, tipNextMilestone],
+  'prototipos/prototipos': [tipPrototype, tipSeason, tipNextMilestone],
   'subsistemas/subsistemas': [
     tipMySubsystem, tipSubsystemsWithoutLeader, tipTeamBlocked,
   ],
-  'engenharia/modelo-cad': [tipCadDocuments, tipDocuments],
+  'engenharia/modelo-cad': [tipCadUnnamed, tipCadDocuments, tipDocuments],
   'engenharia/documentacao': [tipDocuments, tipCadDocuments],
   'projetos/mapa-dependencias': [tipTeamBlocked, tipNextMilestone],
   'engenharia/testes': [tipQuality, tipNextMilestone],
@@ -1249,6 +1347,8 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
     tipPendingRegistrations, tipDataRequests, tipMembers,
   ],
   'administracao/status': [tipPendingRegistrations, tipAiMemories],
+  'regulamento/regulamento': [tipRegulation, tipCompetition],
+  'naab/naab': PERSONAL_TIPS,
 };
 
 /**
@@ -1265,6 +1365,15 @@ const SCREEN_LAZY_COLLECTIONS: Record<string, Collection[]> = {
   'cali/rascunhos': ['ai_drafts'],
   'administracao/status': ['ai_memories'],
 };
+
+/** Telas com dica declarada (G6): conferido contra
+ *  lib/cali-cobertura.ts na CI. Aba nova sem entrada aqui e sem
+ *  declaração fora por desenho quebra a CI, em vez de cair calada
+ *  nas dicas pessoais. */
+export const SCREEN_TIP_SCREENS: string[] = Object.keys(SCREEN_TIPS);
+export const PERSONAL_TIP_SCREENS: string[] = Object.entries(SCREEN_TIPS)
+  .filter(([, builders]) => builders === PERSONAL_TIPS)
+  .map(([screen]) => screen);
 
 export function mascoteTips(input: MascotInput): MascotScreenTips {
   const ctx: Ctx = {
@@ -1442,6 +1551,10 @@ export const TIP_QUESTIONS: Record<string, string> = {
   'cali-memorias-pendentes': 'Quantas memórias do CalangoGPT aguardam aprovação?',
   'cali-meus-rascunhos': 'Quais rascunhos meus do CalangoGPT posso revisar?',
   'relatorios-tarefas': 'Como está o andamento das atividades da equipe?',
+  'regulamento-versao': 'Qual é a versão do regulamento e os tópicos por subsistema?',
+  'temporada-pendente': 'Qual é a temporada atual, a próxima e as datas pendentes?',
+  'cronograma-risco': 'Como está o cronograma C1 a C5, com marcos atrasados, linha de base e WIP?',
+  'cad-sem-nome': 'Quantas peças associadas do CAD estão nomeadas, genéricas e sem nome?',
 };
 
 export function questionForTip(tipId: string): string {

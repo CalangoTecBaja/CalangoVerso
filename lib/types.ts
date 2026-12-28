@@ -1206,6 +1206,14 @@ export interface AiMemory {
   proposed_by?: string | null;
   approved_by?: string | null;
   valid_until?: string | null;
+  /** Motivo da rejeição, registrado por quem decidiu (0067). */
+  decision_reason?: string | null;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  /** Motivo de desarquivar ou reabrir, de quem propôs (0067). */
+  reopen_reason?: string | null;
+  reopened_by?: string | null;
+  reopened_at?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -1276,9 +1284,40 @@ export interface AiKnowledgeChunk {
   content: string;
   required_permission?: Permission | null;
   subsystem_id?: string | null;
-  /** Vetor serializado (JSON) quando há provedor de embeddings; no banco,
-   *  coluna pgvector (migration 0013). */
+  /** Legado da 0013, sem uso novo desde a 0065. */
   embedding?: string | null;
+  /** Vetor persistido (0065). Nunca desce para o navegador: a carga
+   *  da coleção lê colunas nomeadas sem o vetor. */
+  embedding_values?: number[] | null;
+  embedding_model?: string | null;
+  embedding_dimensions?: number | null;
+  embedding_content_hash?: string | null;
+  embedded_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+/** Extração de PDF ou planilha cadastrada e conferida (0065): só
+ *  conferida por outra pessoa indexa, com a permissão da fonte.
+ *  Regulamento sem extração conferida não é lido pelo assistente. */
+export interface AiKnowledgeExtraction {
+  id: string;
+  kind: 'pdf' | 'planilha';
+  is_regulamento: boolean;
+  document_id?: string | null;
+  source_title: string;
+  source_url?: string | null;
+  source_version?: string | null;
+  section?: string | null;
+  page_label?: string | null;
+  extracted_text: string;
+  required_permission: Permission;
+  subsystem_id?: string | null;
+  status: 'pendente' | 'conferida' | 'rejeitada' | 'arquivada';
+  created_by?: string | null;
+  checked_by?: string | null;
+  checked_at?: string | null;
+  check_note?: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -1304,6 +1343,8 @@ export interface AiSettings {
   daily_message_limit: number;
   monthly_budget_usd?: number | null;
   retention_days: number;
+  retention_last_run_at?: string | null;
+  retention_last_deleted?: number | null;
   created_at: string;
   updated_at?: string;
 }
@@ -1348,6 +1389,41 @@ export interface SubsystemWipLimit {
 export interface ScheduleSettings {
   id: string; week_start_day: number; person_wip_limit: number;
   updated_by?: string | null; updated_at?: string;
+}
+
+/** Metadados de uma versão do Modelo CAD (0008, 0017, 0019). A lista
+ *  de peças do arquivo não mora no banco: nomeada, genérica e sem
+ *  nome só são contáveis nas peças associadas (CadComponentLink) ou
+ *  ao abrir o modelo na aba. storage_path nunca é exposto em leitura
+ *  do CalangoGPT, só metadado. */
+export interface CadModelRecord {
+  id: string; name: string; original_filename?: string;
+  format: string; size_bytes?: number;
+  subsystem_id?: string | null; prototype_id?: string | null;
+  is_current: boolean; uploaded_by?: string | null;
+  notes?: string | null; unit?: string | null;
+  external_url?: string | null; original_size_bytes?: number | null;
+  created_at: string; updated_at?: string;
+}
+
+/** Associação de componente do CAD a registro da plataforma (0021).
+ *  component_name é o retrato do rótulo da peça no vínculo. */
+export interface CadComponentLink {
+  id: string; cad_model_id: string; component_key: string;
+  component_name: string; subsystem_slug?: string | null;
+  link_type: string;
+  task_id?: string | null; purchase_request_id?: string | null;
+  document_id?: string | null; inventory_item_id?: string | null;
+  subsystem_id?: string | null;
+  created_by?: string | null; created_at: string;
+}
+
+/** Solicitação de cargo como o banco entrega (0037), recorte de
+ *  contagem para a Administração agregada do CalangoGPT: nenhum
+ *  campo pessoal é exibido, só status contado. */
+export interface RoleChangeRequestRecord {
+  id: string; member_id: string; requested_by: string;
+  status: string; created_at: string; decided_at?: string | null;
 }
 
 export interface HubData {
@@ -1440,9 +1516,22 @@ export interface HubData {
   ai_audit_logs: AiAuditLog[];
   ai_usage_records: AiUsageRecord[];
   ai_knowledge_chunks: AiKnowledgeChunk[];
+  ai_knowledge_extractions: AiKnowledgeExtraction[];
   ai_drafts: AiDraft[];
   ai_settings: AiSettings[];
+  // Leitura do CalangoGPT (G2): coleções fora do store principal,
+  // carregadas pelo servidor com a RLS de quem pergunta e semeadas
+  // no demo. Opcionais porque a tela de cada área lê a sua tabela
+  // direto; ausência aqui é declarada, nunca vira zero inventado.
+  cad_models?: CadModelRecord[];
+  cad_component_links?: CadComponentLink[];
+  gestao_nucleos?: GestaoNucleo[];
+  nucleo_members?: NucleoMember[];
+  system_admins?: SystemAdmin[];
+  role_change_requests?: RoleChangeRequestRecord[];
 }
 
 export type Collection = Exclude<
-  keyof HubData, 'finance_dashboard' | 'finance_dashboard_error'>;
+  keyof HubData, 'finance_dashboard' | 'finance_dashboard_error'
+  | 'cad_models' | 'cad_component_links' | 'gestao_nucleos'
+  | 'nucleo_members' | 'system_admins' | 'role_change_requests'>;

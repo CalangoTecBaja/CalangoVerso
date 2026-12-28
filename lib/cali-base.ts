@@ -98,6 +98,13 @@ export interface DirectoryEntry {
   subsystems: string[];
   skills: string[];
   responsibilities: string[];
+  /** Núcleos de Gestão com liderança marcada (G2). */
+  nucleos: string[];
+  /** Aniversário só dia e mês, nunca ano de nascimento. */
+  birthday: string | null;
+  entryYear: number | null;
+  /** Marco atual da trajetória cadastrada pela pessoa. */
+  trajectoryCurrent: string | null;
   href: string;
 }
 
@@ -125,6 +132,43 @@ export function directoryEntry(
     subsystems: member.subsystem_ids.map(subName),
     skills: member.skills ?? [],
     responsibilities,
+    nucleos: (() => {
+      const links = (data.nucleo_members ?? [])
+        .filter((link) => link.user_id === member.id);
+      const ids = links.length
+        ? links.map((link) => link.nucleo_id)
+        : member.nucleo_ids ?? [];
+      return ids.flatMap((id) => {
+        const name = (data.gestao_nucleos ?? [])
+          .find((nucleo) => nucleo.id === id)?.name;
+        if (!name) return [];
+        const leader = links.some(
+          (link) => link.nucleo_id === id && link.is_leader)
+          || (member.nucleo_leader_ids ?? []).includes(id);
+        return [leader ? `${name} (liderança)` : name];
+      });
+    })(),
+    birthday: (() => {
+      const row = data.member_birthdays
+        .find((b) => b.member_id === member.id);
+      return row
+        ? `${String(row.birth_day).padStart(2, '0')}/${String(row.birth_month).padStart(2, '0')}`
+        : null;
+    })(),
+    entryYear: member.entry_year
+      ?? (member.entry_date
+        ? Number(member.entry_date.slice(0, 4)) || null : null)
+      ?? (member.entry_season_id
+        ? data.seasons.find(
+          (season) => season.id === member.entry_season_id)?.year ?? null
+        : null),
+    trajectoryCurrent: (() => {
+      const current = data.member_trajectory
+        .find((entry) => entry.member_id === member.id && entry.is_current);
+      return current
+        ? `${current.role_label}${current.is_pilot ? ' + Piloto (função)' : ''}`
+        : null;
+    })(),
     href: `/equipe/membros/${member.id}`,
   };
 }
@@ -144,13 +188,13 @@ export interface SpecialtyDef {
 }
 
 export const SPECIALTIES: SpecialtyDef[] = [
-  { slug: 'geral', label: 'CalangoGPT Geral', icon: 'Bot', description: 'Visão da equipe inteira: prazos, tarefas, comunicados e próximos passos.', instructions: 'Responda com o panorama da equipe e indique o registro de origem de cada fato.', tools: ['tarefas', 'calendario', 'comunicados', 'membros'], sources: ['Registros internos'] },
-  { slug: 'engenharia', label: 'CalangoGPT Engenharia', icon: 'FileCog', description: 'Documentação, testes, mapa de dependências e base técnica.', instructions: 'Priorize documentos, versões, validações e dependências; cite documento e versão.', tools: ['documentos', 'mapa', 'conhecimento', 'estoque'], sources: ['Documentação', 'Mapa de Dependências', 'Base de conhecimento'] },
-  { slug: 'gestao', label: 'CalangoGPT Gestão', icon: 'KanbanSquare', description: 'Projetos, atividades, bloqueios, progresso e responsáveis.', instructions: 'Foque em progresso derivado, bloqueios, atrasos e responsáveis; nunca invente percentual.', tools: ['projetos', 'tarefas', 'mapa', 'compras', 'patrocinios'], sources: ['Projetos e atividades', 'Patrocínios'] },
+  { slug: 'geral', label: 'CalangoGPT Geral', icon: 'Bot', description: 'Visão da equipe inteira: prazos, tarefas, comunicados e próximos passos.', instructions: 'Responda com o panorama da equipe e indique o registro de origem de cada fato.', tools: ['tarefas', 'calendario', 'comunicados', 'membros', 'lembretes', 'regulamento', 'temporadas'], sources: ['Registros internos'] },
+  { slug: 'engenharia', label: 'CalangoGPT Engenharia', icon: 'FileCog', description: 'Documentação, testes, mapa de dependências e base técnica.', instructions: 'Priorize documentos, versões, validações e dependências; cite documento e versão.', tools: ['documentos', 'mapa', 'conhecimento', 'estoque', 'cad', 'oficina', 'testes', 'prototipos', 'regulamento'], sources: ['Documentação', 'Mapa de Dependências', 'Base de conhecimento'] },
+  { slug: 'gestao', label: 'CalangoGPT Gestão', icon: 'KanbanSquare', description: 'Projetos, atividades, bloqueios, progresso e responsáveis.', instructions: 'Foque em progresso derivado, bloqueios, atrasos e responsáveis; nunca invente percentual.', tools: ['projetos', 'tarefas', 'mapa', 'compras', 'patrocinios', 'cronogramas', 'temporadas', 'administracao', 'lembretes'], sources: ['Projetos e atividades', 'Patrocínios'] },
   { slug: 'financeiro', label: 'CalangoGPT Financeiro', icon: 'Wallet', description: 'Saldo, meta de arrecadação do mês, contas a pagar, gastos e arrecadação por subsistema. Lançamento individual só com acesso completo.', instructions: 'Sem finance.view, responda só com agregados do dashboard, sem descrição, categoria ou credor de lançamento. Com finance.view, pode detalhar.', tools: ['financeiro', 'compras', 'patrocinios'], sources: ['Financeiro (agregado ou completo)', 'Compras', 'Patrocínios'] },
-  { slug: 'competicao', label: 'CalangoGPT Competição', icon: 'Trophy', description: 'Etapas Baja SAE, prazos, checklists e preparação.', instructions: 'Foque em datas cadastradas, prazos e pendências; data não cadastrada é declarada como falta.', tools: ['competicoes', 'calendario', 'tarefas'], sources: ['Competições', 'Calendário'] },
-  { slug: 'academy', label: 'CalangoGPT Academy', icon: 'BookOpen', description: 'Aprendizado: base de conhecimento, guias e procedimentos.', instructions: 'Ensine a partir da base indexada e cite o artigo; conhecimento geral é rotulado como tal.', tools: ['conhecimento', 'documentos'], sources: ['Base de conhecimento'] },
-  { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, quem trava quem e a sequência que não pode atrasar.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque'], sources: ['Indicadores derivados'] },
+  { slug: 'competicao', label: 'CalangoGPT Competição', icon: 'Trophy', description: 'Etapas Baja SAE, prazos, checklists e preparação.', instructions: 'Foque em datas cadastradas, prazos e pendências; data não cadastrada é declarada como falta.', tools: ['competicoes', 'calendario', 'tarefas', 'regulamento', 'temporadas', 'testes'], sources: ['Competições', 'Calendário'] },
+  { slug: 'academy', label: 'CalangoGPT Academy', icon: 'BookOpen', description: 'Aprendizado: base de conhecimento, guias e procedimentos.', instructions: 'Ensine a partir da base indexada e cite o artigo; conhecimento geral é rotulado como tal.', tools: ['conhecimento', 'documentos', 'regulamento'], sources: ['Base de conhecimento'] },
+  { slug: 'dados', label: 'CalangoGPT Dados', icon: 'BarChart3', description: 'Indicadores derivados dos registros, quem trava quem e a sequência que não pode atrasar.', instructions: 'Todo número precisa da contagem que o gerou; sem registro, declare a ausência.', tools: ['mapa', 'projetos', 'estoque', 'cad', 'administracao', 'temporadas'], sources: ['Indicadores derivados'] },
   { slug: 'inovacao', label: 'CalangoGPT Inovação', icon: 'Lightbulb', description: 'RIC: ideias, adoção e propostas de melhoria.', instructions: 'Conecte ideias do RIC a problemas reais cadastrados; proposta nova nasce como rascunho.', tools: ['ideias', 'conhecimento'], sources: ['Repositório de Ideias'] },
   { slug: 'automatico', label: 'CalangoGPT Automático', icon: 'Sparkles', description: 'Classifica a pergunta e escolhe a especialidade.', instructions: 'Classifique e declare a especialidade escolhida na resposta.', tools: [], sources: ['Todas as fontes permitidas'] },
 ];
@@ -163,6 +207,9 @@ export function specialtyDef(slug: AiSpecialty): SpecialtyDef {
 export function classifySpecialty(question: string): AiSpecialty {
   const q = normalizeText(question);
   const rules: [AiSpecialty, RegExp][] = [
+    ['competicao', /(regulamento|temporada)/],
+    ['engenharia', /(\bcad\b|modelo 3d|oficina|ferramenta|ferramental|nao conformidade|validacao)/],
+    ['gestao', /(lembrete|administracao|cadastros aguardando|solicitacoes de cargo)/],
     ['gestao', /(patrocin|parceria|contrapartida)/],
     ['financeiro', /(financeir|receita|arrecadac|despesa|orcamento|saldo|compra|aprovac|cotac)/],
     ['competicao', /(competica|baja|etapa|prova|inscricao|checklist da compet)/],
@@ -201,12 +248,18 @@ export function parseContext(raw: string | null | undefined): CaliContextRef[] {
   return [{ kind: 'geral', label: 'Geral' }];
 }
 
-/** Referências de contexto só entram se a pessoa pode abrir o registro. */
+/** Referências de contexto só entram se a pessoa pode abrir o registro
+ *  E o registro existe nos dados visíveis (G3): temporada, protótipo e
+ *  subsistema também resolvem contra o registro real, no servidor e no
+ *  cliente. Referência inventada, de outra equipe ou fora da permissão
+ *  cai aqui e nunca amplia acesso nem vira instrução. Sem id, a
+ *  referência de entidade não resolve: recorte sem registro não existe. */
 export function authorizedContext(
   data: HubData, actor: CaliActor, refs: CaliContextRef[],
 ): CaliContextRef[] {
   return refs.filter((ref) => {
     switch (ref.kind) {
+      case 'geral': return true;
       case 'projeto': return actor.has('projects.view')
         && data.projects.some((p) => p.id === ref.id);
       case 'documento': return actor.has('engineering.view')
@@ -215,10 +268,16 @@ export function authorizedContext(
         && data.tasks.some((t) => t.id === ref.id);
       case 'competicao': return actor.has('competitions.view')
         && data.competitions.some((c) => c.id === ref.id);
-      case 'subsistema': case 'meu_subsistema': case 'minha_area':
-        return actor.has('subsystems.view');
-      case 'prototipo': return actor.has('prototypes.view');
-      default: return true;
+      case 'subsistema': return actor.has('subsystems.view')
+        && data.subsystems.some((x) => x.id === ref.id);
+      case 'prototipo': return actor.has('prototypes.view')
+        && data.prototypes.some((x) => x.id === ref.id);
+      case 'temporada': return actor.has('dashboard.view')
+        && data.seasons.some((x) => x.id === ref.id);
+      case 'meu_subsistema': case 'minha_area':
+        return actor.has('subsystems.view')
+          && Boolean(actor.member?.subsystem_ids.length);
+      default: return false;
     }
   }).slice(0, CALI_LIMITS.maxContextRefs);
 }
@@ -237,10 +296,16 @@ export function resolveContextRefs(
         out.push({ kind: 'geral', label: 'Geral' });
         break;
       case 'minha_area':
-        out.push({ kind: 'minha_area', label: 'Minha área' });
+        if (actor.has('subsystems.view')
+          && actor.member?.subsystem_ids.length) {
+          out.push({ kind: 'minha_area', label: 'Minha área' });
+        }
         break;
       case 'meu_subsistema':
-        out.push({ kind: 'meu_subsistema', label: 'Meu subsistema' });
+        if (actor.has('subsystems.view')
+          && actor.member?.subsystem_ids.length) {
+          out.push({ kind: 'meu_subsistema', label: 'Meu subsistema' });
+        }
         break;
       case 'subsistema': {
         const sub = actor.has('subsystems.view')
@@ -389,6 +454,44 @@ export function contextSubsystemIds(
 export function contextProjectIds(refs: CaliContextRef[]): string[] | null {
   const ids = refs.filter((r) => r.kind === 'projeto' && r.id).map((r) => r.id!);
   return ids.length ? ids : null;
+}
+
+export function contextPrototypeIds(
+  refs: CaliContextRef[],
+): string[] | null {
+  const ids = refs.filter((r) => r.kind === 'prototipo' && r.id)
+    .map((r) => r.id!);
+  return ids.length ? [...new Set(ids)] : null;
+}
+
+export function contextSeasonIds(refs: CaliContextRef[]): string[] | null {
+  const ids = refs.filter((r) => r.kind === 'temporada' && r.id)
+    .map((r) => r.id!);
+  return ids.length ? [...new Set(ids)] : null;
+}
+
+/** Declaração do recorte aplicado, para a resposta nunca fingir filtro
+ *  que não houve (G3). Rótulos vêm de referências já resolvidas contra
+ *  o registro (resolveContextRefs), nunca do texto do cliente.
+ *  Referência pedida que não resolveu é declarada de forma genérica,
+ *  sem confirmar existência de registro fora do acesso. */
+export function contextCutNote(
+  requested: CaliContextRef[], resolved: CaliContextRef[],
+): string | null {
+  const applied = resolved.filter((r) => r.kind !== 'geral');
+  const dropped = requested.some((ref) => ref.kind !== 'geral'
+    && !resolved.some((r) => r.kind === ref.kind && r.id === ref.id));
+  const parts: string[] = [];
+  if (applied.length) {
+    parts.push(`Recorte de tela aplicado: ${applied.map((r) => r.label).join('; ')}. `
+      + 'Ferramenta cujo registro não tem esse vínculo não é filtrada por ele.');
+  }
+  if (dropped) {
+    parts.push('Referência de tela fora do seu acesso ou inexistente foi '
+      + 'ignorada: a resposta não usa esse recorte e referência nunca '
+      + 'amplia acesso.');
+  }
+  return parts.length ? parts.join(' ') : null;
 }
 
 // ---------------------------------------------------------------------------

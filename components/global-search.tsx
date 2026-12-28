@@ -13,7 +13,7 @@
  */
 
 import { Search } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   useEffect, useMemo, useRef, useState, type KeyboardEvent,
 } from 'react';
@@ -71,6 +71,8 @@ export function GlobalSearch() {
   const { prefs: assistentePrefs, prefsLoaded: assistenteLoaded } =
     useMascotePrefs(currentUser?.id);
   const router = useRouter();
+  const pathname = usePathname();
+  const inCali = pathname?.startsWith('/cali') ?? false;
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -115,11 +117,15 @@ export function GlobalSearch() {
       if (score !== null) hits.push({ id: `${category}:${id}`, category, label, subtitle, href, score });
     };
 
-    // Assistente (onda C): porta adicional pelo Ctrl+K. Só aparece o
-    // modo que a pessoa não ocultou; Perguntar sem o modo visível cai
-    // para a conversa completa com a pergunta preenchida, sem enviar.
-    if (assistenteLoaded && assistentePrefs.visible) {
-      if (assistentePrefs.dicasVisible && !q) {
+    // Assistente (onda C + G1): porta adicional pelo Ctrl+K. Dicas só
+    // com o modo visível e fora de /cali. Perguntar aparece sempre
+    // para quem tem ai.use, mesmo com o launcher totalmente oculto:
+    // sem painel visível, ou já dentro de /cali, o caminho é a
+    // conversa completa com a pergunta preenchida, sem enviar. Em
+    // /cali nada sai pelo painel escondido, fora do histórico.
+    if (assistenteLoaded) {
+      if (assistentePrefs.visible && assistentePrefs.dicasVisible
+        && !q && !inCali) {
         hits.push({
           id: 'Assistente:dicas', category: 'Assistente',
           label: 'Ver dicas desta tela', href: '', score: 0,
@@ -128,6 +134,8 @@ export function GlobalSearch() {
         });
       }
       if (has('ai.use')) {
+        const panelPath = assistentePrefs.visible
+          && assistentePrefs.perguntarVisible && !inCali;
         hits.push({
           id: 'Assistente:perguntar', category: 'Assistente',
           label: q
@@ -135,9 +143,11 @@ export function GlobalSearch() {
             : 'Perguntar ao CalangoGPT',
           href: '', score: 0,
           action: 'perguntar',
-          subtitle: assistentePrefs.perguntarVisible
+          subtitle: panelPath
             ? 'Abre o assistente e envia esta pergunta'
-            : 'Abre a conversa completa com a pergunta preenchida, sem enviar',
+            : inCali
+              ? 'Preenche a conversa completa, sem enviar'
+              : 'Abre a conversa completa com a pergunta preenchida, sem enviar',
         });
       }
     }
@@ -279,7 +289,7 @@ export function GlobalSearch() {
           .slice(0, category === 'Módulos' && !q ? 12 : 5),
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, data, currentUser, gestaoNucleos, nucleoMembers, assistenteLoaded, assistentePrefs]);
+  }, [query, data, currentUser, gestaoNucleos, nucleoMembers, assistenteLoaded, assistentePrefs, inCali]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
 
@@ -303,14 +313,16 @@ export function GlobalSearch() {
       return;
     }
     if (hit.action === 'perguntar') {
-      if (assistentePrefs.perguntarVisible) {
+      if (assistentePrefs.visible && assistentePrefs.perguntarVisible
+        && !inCali) {
         window.dispatchEvent(new CustomEvent<AbrirAssistenteDetail>(
           ABRIR_ASSISTENTE_EVENT,
           { detail: { mode: 'perguntar', question: text || undefined } },
         ));
       } else {
-        // Modo oculto não ressuscita: conversa completa com a pergunta
-        // preenchida, envio continua sendo ato da pessoa.
+        // Launcher oculto, modo oculto ou já em /cali (G1): painel
+        // escondido nunca recebe pergunta. Conversa completa com a
+        // pergunta preenchida, sem autoSend; enviar é ato da pessoa.
         if (text) {
           try {
             sessionStorage.setItem(
@@ -319,7 +331,11 @@ export function GlobalSearch() {
             );
           } catch { /* sem sessionStorage: abre sem pergunta */ }
         }
-        router.push('/cali');
+        if (inCali) {
+          window.dispatchEvent(new Event('calango:abrir-cali'));
+        } else {
+          router.push('/cali');
+        }
       }
       return;
     }

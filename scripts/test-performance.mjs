@@ -63,10 +63,11 @@ let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
 // --- 1) coleções preguiçosas -------------------------------------------
-check('preguiçosas são exatamente as 31 de módulo', () => {
+check('preguiçosas são exatamente as 32 de módulo', () => {
   assert.deepEqual([...lazy.LAZY_COLLECTIONS].sort(), [
     'ai_action_runs', 'ai_audit_logs', 'ai_conversations',
-    'ai_drafts', 'ai_knowledge_chunks', 'ai_memories', 'ai_messages',
+    'ai_drafts', 'ai_knowledge_chunks', 'ai_knowledge_extractions',
+    'ai_memories', 'ai_messages',
     'ai_settings', 'ai_usage_records', 'driver_records',
     'graph_node_positions', 'graph_views', 'idea_attachments',
     'idea_events', 'idea_votes',
@@ -115,10 +116,12 @@ check('mapa hub+aba -> coleções', () => {
     ['ai_conversations', 'ai_messages', 'ai_action_runs', 'ai_settings']);
   eq('cali', 'memoria', '/cali', ['ai_memories']);
   eq('cali', 'rascunhos', '/cali', ['ai_drafts']);
-  eq('cali', 'base-indexada', '/cali', ['ai_knowledge_chunks']);
+  eq('cali', 'base-indexada', '/cali',
+    ['ai_knowledge_chunks', 'ai_knowledge_extractions']);
   eq('cali', 'controle', '/cali',
     ['ai_settings', 'ai_audit_logs', 'ai_usage_records',
-      'ai_memories', 'ai_knowledge_chunks']);
+      'ai_memories', 'ai_knowledge_chunks',
+      'ai_knowledge_extractions']);
   eq('projetos', 'mapa-dependencias', '/projetos',
     ['graph_views', 'graph_node_positions', 'impact_simulations']);
   eq('engenharia', 'documentacao', '/engenharia', []);

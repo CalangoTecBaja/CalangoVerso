@@ -404,6 +404,7 @@ export function normalizeData(input: HubData): HubData {
     ai_audit_logs: input.ai_audit_logs ?? [],
     ai_usage_records: input.ai_usage_records ?? [],
     ai_knowledge_chunks: input.ai_knowledge_chunks ?? [],
+    ai_knowledge_extractions: input.ai_knowledge_extractions ?? [],
     ai_drafts: input.ai_drafts ?? [],
     ai_settings: input.ai_settings ?? [],
     competition_entries: input.competition_entries ?? [],

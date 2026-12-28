@@ -136,11 +136,20 @@ check('aba na barra lateral, rota própria e recorte local', () => {
 
 check('CalangoGPT e exportação geral fora do NAAB', () => {
   for (const file of [
-    'lib/cali-base.ts', 'lib/cali-ferramentas.ts', 'lib/cali-escrita.ts',
-    'lib/cali-context-server.ts', 'components/modules/sistema.tsx',
+    'lib/cali-base.ts', 'lib/cali-escrita.ts',
+    'components/modules/sistema.tsx',
   ]) {
     assert.ok(!/naab/i.test(texto(file)), `${file} sem NAAB`);
   }
+  // G1: a única menção permitida é a declaração de área excluída,
+  // sem tabela, ferramenta, contexto ou leitura de registro do NAAB.
+  const ferramentas = texto('lib/cali-ferramentas.ts');
+  assert.match(ferramentas, /NAAB é área excluída do CalangoGPT por desenho/);
+  assert.ok(!/naab_cases|naab_slots|naab_create|naab_list/.test(ferramentas),
+    'ferramentas sem acesso ao NAAB');
+  const servidor = texto('lib/cali-context-server.ts');
+  assert.ok(!/naab_cases|naab_slots/.test(servidor),
+    'servidor do assistente sem tabela do NAAB');
   assert.ok(!texto('lib/store-tabelas.ts').includes('naab_cases'),
     'NAAB fora das coleções globais do store');
 });
@@ -157,7 +166,7 @@ check('migration 0055, baseline anexada, schema segue 0055', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0055_naab.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0059';/);
+    /export const SCHEMA_MIGRATION = '0064';/);
 });
 
 check('demo fictício marcado e liderança resolvida por vínculo', () => {

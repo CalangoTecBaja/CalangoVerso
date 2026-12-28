@@ -356,10 +356,13 @@ check('status expõe limites do servidor; demo declara indisponível', () => {
 
 check('embeddings revalidam fonte publicada e permissão exata', () => {
   const route = read('app/api/cali/embeddings/route.ts');
-  assert.ok(route.includes('isChunkSourceIndexable'));
-  assert.ok(route.includes('KNOWLEDGE_SOURCE_PERMISSION'));
-  assert.ok(route.includes("from('knowledge_articles')"));
-  assert.ok(route.includes("from('documents')"));
+  const semantica = read('lib/cali-semantica-server.ts');
+  assert.ok(semantica.includes('isChunkSourceIndexable'));
+  assert.ok(semantica.includes('KNOWLEDGE_SOURCE_PERMISSION'));
+  assert.ok(semantica.includes("'knowledge_articles'"));
+  assert.ok(semantica.includes("'documents'"));
+  assert.ok(route.includes('semanticSearchServer'));
+  assert.ok(route.includes('indexChunkEmbeddings'));
 });
 
 check('migration 0024 invalida trecho e está anexada à baseline', () => {

@@ -16,7 +16,7 @@ import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock } from '../
 import { CaliMarkdown } from './markdown';
 
 export function CaliDraftsPanel() {
-  const { data, currentUser, addRecord, updateRecord, removeRecord, toast } = useHub();
+  const { data, currentUser, addRecord, updateRecord, removeRecord, toast, loadedCollections } = useHub();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
   const [kind, setKind] = useState<DraftKind>('relatorio_semanal');
   const [briefingScope, setBriefingScope] = useState<BriefingScope>('diario');
@@ -29,6 +29,15 @@ export function CaliDraftsPanel() {
   const [statusFilter, setStatusFilter] = useState<'todos' | 'rascunho' | 'em_revisao' | 'descartado'>('todos');
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState<
     (typeof data.ai_drafts)[number] | null>(null);
+  const [savingPreview, setSavingPreview] = useState(false);
+
+  const kindLabel = (kind: string) =>
+    DRAFT_KINDS.find((d) => d.slug === kind)?.label
+    ?? (kind.startsWith('briefing_')
+      ? `Briefing ${kind.replace('briefing_', '')}` : kind);
+  const statusLabel = (status: string) =>
+    status === 'em_revisao' ? 'Em revisão'
+      : status === 'descartado' ? 'Descartado' : 'Rascunho';
 
   const mine = data.ai_drafts.filter((d) => d.owner_id === currentUser?.id);
   const countByStatus = (status: string) =>
@@ -63,6 +72,10 @@ export function CaliDraftsPanel() {
           {
             label: 'Em revisão', value: countByStatus('em_revisao'),
           },
+          {
+            label: 'Descartados', value: countByStatus('descartado'),
+            hint: 'Restauráveis na lista',
+          },
         ]}
       />
       <SectionBlock title="Gerar rascunho ou briefing">
@@ -77,7 +90,8 @@ export function CaliDraftsPanel() {
           <div className="flex items-end">
             <button type="button" className={btnPrimary}
               onClick={() => setPreview({
-                ...generateDraft(kind, data, actor), kind,
+                ...generateDraft(kind, data, actor, [], Date.now(),
+                  { loadedCollections }), kind,
               })}>
               Gerar rascunho
             </button>
@@ -101,7 +115,8 @@ export function CaliDraftsPanel() {
                       ? [{ kind: 'subsistema', id: briefingSubsystemId, label: '' }]
                       : briefingScope === 'projeto' && briefingProjectId
                         ? [{ kind: 'projeto', id: briefingProjectId, label: '' }]
-                        : []),
+                        : [],
+                    Date.now(), { loadedCollections }),
                   kind: `briefing_${briefingScope}`,
                 })}>
                 Gerar
@@ -161,15 +176,28 @@ export function CaliDraftsPanel() {
             </h3>
             <div className="mb-2 flex flex-wrap gap-2">
               <button type="button" className={btnPrimary}
+                disabled={savingPreview}
                 onClick={async () => {
-                  const ok = await addRecord('ai_drafts', {
-                    owner_id: currentUser?.id ?? null, kind: preview.kind,
-                    title: preview.title, content: preview.content,
-                    status: 'rascunho',
-                  });
-                  if (ok) toast('Rascunho salvo para revisão.');
+                  // Salvar uma vez (G1): desabilita durante a gravação
+                  // e limpa a prévia ao salvar, sem duplicar no clique
+                  // repetido. Gerar de novo é ato explícito.
+                  if (savingPreview) return;
+                  setSavingPreview(true);
+                  try {
+                    const ok = await addRecord('ai_drafts', {
+                      owner_id: currentUser?.id ?? null, kind: preview.kind,
+                      title: preview.title, content: preview.content,
+                      status: 'rascunho',
+                    });
+                    if (ok) {
+                      toast('Rascunho salvo para revisão.');
+                      setPreview(null);
+                    }
+                  } finally {
+                    setSavingPreview(false);
+                  }
                 }}>
-                Salvar rascunho
+                {savingPreview ? 'Salvando…' : 'Salvar rascunho'}
               </button>
               <button type="button" className={btnGhost}
                 onClick={() => download(preview.title, preview.content)}>
@@ -210,8 +238,8 @@ export function CaliDraftsPanel() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <h3 className="min-w-0 flex-1 basis-56 break-words font-bold leading-snug">{d.title}</h3>
               <span className="flex flex-wrap items-center gap-1.5 text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                <Pill tone={d.status === 'em_revisao' ? 'yellow' : 'neutral'}>{d.status}</Pill>
-                <span className="break-words">{d.kind} · {fmtDate(d.created_at)}</span>
+                <Pill tone={d.status === 'em_revisao' ? 'yellow' : 'neutral'}>{statusLabel(d.status)}</Pill>
+                <span className="break-words">{kindLabel(d.kind)} · {fmtDate(d.created_at)}</span>
               </span>
             </div>
             <div className="mt-2 max-h-64 overflow-y-auto">
@@ -228,10 +256,29 @@ export function CaliDraftsPanel() {
                   Marcar em revisão
                 </button>
               )}
-              <button type="button" className={btnGhost}
-                onClick={() => setConfirmDiscardDraft(d)}>
-                <Trash2 size={14} aria-hidden /> Descartar
-              </button>
+              {d.status === 'descartado' ? (
+                <>
+                  <button type="button" className={btnGhost}
+                    onClick={() => void updateRecord('ai_drafts', d.id, { status: 'rascunho' })}>
+                    Restaurar
+                  </button>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setConfirmDiscardDraft(d)}>
+                    <Trash2 size={14} aria-hidden /> Excluir definitivo
+                  </button>
+                </>
+              ) : (
+                <button type="button" className={btnGhost}
+                  onClick={async () => {
+                    // Descartar é status alcançável e restaurável
+                    // (G1), não exclusão disfarçada.
+                    const ok = await updateRecord(
+                      'ai_drafts', d.id, { status: 'descartado' });
+                    if (ok) toast('Rascunho descartado. Dá para restaurar no filtro Descartados.');
+                  }}>
+                  Descartar
+                </button>
+              )}
             </div>
           </section>
         ))}
@@ -240,20 +287,22 @@ export function CaliDraftsPanel() {
       </SectionBlock>
       <ConfirmDeleteModal
         open={confirmDiscardDraft !== null}
-        title="Descartar rascunho?"
+        title="Excluir rascunho definitivo?"
         body={confirmDiscardDraft ? (
           <p>
-            Descarta o rascunho <strong>{confirmDiscardDraft.title}</strong>{' '}
+            Exclui o rascunho descartado{' '}
+            <strong>{confirmDiscardDraft.title}</strong>{' '}
             com todo o conteúdo salvo nele. Nada foi publicado a partir
-            dele e não há desfazer.
+            dele e não há desfazer. Restaurar continua possível até
+            confirmar aqui.
           </p>
         ) : null}
-        confirmLabel="Descartar rascunho"
+        confirmLabel="Excluir definitivo"
         onClose={() => setConfirmDiscardDraft(null)}
         onConfirm={async () => {
           if (!confirmDiscardDraft) return false;
           const ok = await removeRecord('ai_drafts', confirmDiscardDraft.id);
-          if (ok) toast('Rascunho descartado.');
+          if (ok) toast('Rascunho excluído.');
           return ok;
         }}
       />

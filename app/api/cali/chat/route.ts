@@ -4,15 +4,20 @@ import { guardCaliRoute, readJsonBody } from '@/lib/cali-api-guard';
 import { parseCaliChatRequest } from '@/lib/cali-contract';
 import {
   buildCaliChatContext, buildCaliLocalAnswer,
-  caliUsageRecordingConfigured, estimateReservedCostUsd,
-  loadCaliSettings, recordCaliAudit, recordCaliUsage,
-  reserveCaliProviderUsage, resolveCaliProviderReservation,
+  caliUsageRecordingConfigured, loadCaliSettings, recordCaliAudit,
+  recordCaliUsage, reserveCaliProviderUsage,
+  resolveCaliProviderReservation,
 } from '@/lib/cali-context-server';
 import {
-  externalSearch, externalSearchConfig, fallbackConfigs, providerConfig,
-  streamChat, type ExternalResult, type ProviderConfig, type ProviderUsage,
-  type StreamEvent,
+  eligibleFallbackConfigs, embeddingsReady,
+  estimateChatReservedCostUsd, estimateEmbeddingReservedCostUsd,
+  externalSearch, externalSearchConfig, providerConfig,
+  type ExternalResult,
 } from '@/lib/cali-server';
+import { startProviderChat } from '@/lib/cali-provider-run';
+import {
+  semanticHitsCitations, semanticHitsMarkdown, semanticSearchServer,
+} from '@/lib/cali-semantica-server';
 
 // Chat com provedor real (streaming de texto). Fronteira de confiança
 // P0 §4+§6: o cliente envia só {conversationId?, question, specialty,
@@ -24,7 +29,12 @@ import {
 // determinística é montada no servidor (ferramentas com RLS, memórias
 // aprovadas citadas, uso local custo zero e ferramenta negada
 // registrados) e limite diário/orçamento de provedor não se aplicam.
-// Sem mode e sem provedor: 409 modo local declarado.
+// Sem mode e sem provedor: 409 modo local declarado. Com provedor
+// (G4), a reserva é pelo pior caso entre principal e fallbacks com
+// preço próprio, somando pesquisa externa e embeddings da pergunta
+// quando ligados; sem preço, bloqueia e o local segue. Busca
+// semântica (G5) entra no contexto só com vetor indexado de fonte
+// visível, ranqueada no servidor.
 export async function POST(request: Request) {
   const guard = await guardCaliRoute(request, {
     route: 'chat', permissions: ['ai.use'], perMinute: 20,
@@ -91,6 +101,7 @@ export async function POST(request: Request) {
       { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
   }
 
+
   const cfg = providerConfig();
   if (!cfg) {
     return NextResponse.json({
@@ -100,69 +111,162 @@ export async function POST(request: Request) {
   }
 
   const settings = await loadCaliSettings(guard.supabase);
-  // Reserva atômica ANTES de qualquer gasto externo (pesquisa
-  // embutida e provedor): orçamento global e limite diário são
-  // conferidos e reservados no banco numa transação só (0050). O
-  // custo reservado é o teto estimável desta chamada: contexto no
-  // limite do contrato mais pergunta e anexo, saída no teto
-  // configurado, aos preços configurados. Sem preço e com
-  // orçamento, bloqueia; modo local segue disponível.
-  const reservation = await reserveCaliProviderUsage({
-    supabase: guard.supabase, userId: guard.userId, route: 'chat',
-    countDaily: true,
-    reservedCostUsd: estimateReservedCostUsd({
-      inputChars: CALI_LIMITS.maxContextCharsToProvider
-        + input.question.length + (input.attachmentText?.length ?? 0),
-      maxOutputTokens: cfg.maxOutputTokens,
-      inputPricePerMillion: cfg.inputPricePerMillion,
-      outputPricePerMillion: cfg.outputPricePerMillion,
-    }),
-  });
-  if (!reservation.ok) {
-    await recordCaliAudit(guard.supabase, guard.userId,
-      'limite_excedido', 'provedor',
-      'Provedor bloqueado por limite diário ou orçamento; modo local '
-      + 'segue disponível.');
-    return NextResponse.json(
-      { error: reservation.error, mode: 'local' },
-      { status: reservation.status });
-  }
-  const releaseReservation = () => resolveCaliProviderReservation({
-    userId: guard.userId, reservationId: reservation.reservationId,
-    outcome: 'liberada',
-  });
+  const fallbacks = eligibleFallbackConfigs();
+  const configs = [cfg, ...fallbacks];
 
-  // Pesquisa externa embutida: permissão + ai_settings + config do
-  // servidor, tudo conferido aqui (o cliente só pede o booleano).
-  let externalResults: ExternalResult[] | undefined;
-  let externalNote = '';
+  // Pesquisa externa embutida: permissão, Control Center, config do
+  // servidor e preço próprio conferidos antes da reserva. Desligada
+  // por padrão; sem preço, desligada declarada.
+  let searchPrice: number | null = null;
   if (input.externalSearch) {
     if (!guard.supabase
       || !(await guard.hasPermission('ai.use_external_search'))) {
-      await releaseReservation();
       return NextResponse.json({
         error: 'Sem ai.use_external_search para pesquisa externa.',
       }, { status: 403 });
     }
     if (!settings.external_search_enabled) {
-      await releaseReservation();
       return NextResponse.json({
         error: 'Pesquisa externa desligada nas configurações.',
       }, { status: 403 });
     }
-    if (!externalSearchConfig()) {
-      await releaseReservation();
+    const searchCfg = externalSearchConfig();
+    if (!searchCfg) {
       return NextResponse.json({
-        error: 'Pesquisa externa indisponível: sem provedor de busca.',
+        error: 'Pesquisa externa desligada no servidor.',
       }, { status: 409 });
     }
+    if (searchCfg.pricePerSearchUsd == null) {
+      return NextResponse.json({
+        error: 'Pesquisa externa desligada: falta o preço próprio '
+          + 'por busca no servidor.',
+      }, { status: 409 });
+    }
+    searchPrice = searchCfg.pricePerSearchUsd;
+  }
+
+  // Busca semântica só com embeddings prontos e vetor indexado
+  // visível para quem pergunta. Sem vetor, não embedda a pergunta
+  // à toa e o estado vai declarado no header.
+  let semanticState: 'ativos' | 'sem-vetores' | 'desligado'
+    | 'indisponivel' = embeddingsReady(cfg) ? 'sem-vetores' : 'desligado';
+  let semanticCost: number | null = null;
+  if (embeddingsReady(cfg) && guard.supabase && guard.userId
+    && await guard.hasPermission('ai.use_internal_tools')) {
+    const { count, error } = await guard.supabase
+      .from('ai_knowledge_chunks')
+      .select('id', { count: 'exact', head: true })
+      .eq('embedding_model', cfg.embeddingModel);
+    if (error) {
+      semanticState = 'indisponivel';
+      console.error('[cali] contagem de vetores falhou:', error.message);
+    } else if ((count ?? 0) > 0) {
+      semanticState = 'ativos';
+      semanticCost = estimateEmbeddingReservedCostUsd(
+        cfg, input.question.length);
+    }
+  }
+
+  // Reserva atômica ANTES de qualquer gasto externo: pior caso do
+  // chat entre principal e fallbacks elegíveis, mais pesquisa
+  // externa e embeddings da pergunta quando ligados. Principal sem
+  // preço devolve null e, com orçamento, o banco bloqueia.
+  const chatReserved = estimateChatReservedCostUsd(
+    configs,
+    CALI_LIMITS.maxContextCharsToProvider
+      + input.question.length + (input.attachmentText?.length ?? 0));
+  const reservedCostUsd = chatReserved == null
+    || (searchPrice != null && semanticCost == null
+      && semanticState === 'ativos')
+    ? null
+    : chatReserved + (searchPrice ?? 0) + (semanticCost ?? 0);
+  const reservation = await reserveCaliProviderUsage({
+    supabase: guard.supabase, userId: guard.userId, route: 'chat',
+    countDaily: true,
+    reservedCostUsd,
+  });
+  if (!reservation.ok) {
+    await recordCaliAudit(guard.supabase, guard.userId,
+      'limite_excedido', 'provedor',
+      'Provedor bloqueado por limite diário, orçamento ou preço '
+      + 'não configurado; modo local segue disponível.');
+    return NextResponse.json(
+      { error: reservation.error, mode: 'local' },
+      { status: reservation.status });
+  }
+  let companionCostRecorded = false;
+  const releaseReservation = () => resolveCaliProviderReservation({
+    userId: guard.userId, reservationId: reservation.reservationId,
+    outcome: companionCostRecorded ? 'concluida' : 'liberada',
+  });
+
+  let externalResults: ExternalResult[] | undefined;
+  let externalNote = '';
+  if (input.externalSearch && searchPrice != null) {
     try {
       externalResults = await externalSearch(
         sanitizeExternalQuery(input.question));
+      const searchCfg = externalSearchConfig();
+      await recordCaliUsage(guard.supabase, guard.userId, {
+        mode: 'provedor',
+        provider: searchCfg?.provider ?? 'busca_externa',
+        model: null,
+        usage: { inputTokens: null, outputTokens: null },
+        estimatedCostUsdOverride: searchPrice,
+        countsDaily: false,
+        action: 'busca_externa',
+        tool: 'pesquisa_externa',
+        detail: `Resultados externos: ${externalResults.length} `
+          + '(termo sanitizado, sem dado interno).',
+      });
+      companionCostRecorded = true;
     } catch (err) {
       console.error('[cali] busca externa no chat falhou:', err);
       externalNote = '\n\n> Pesquisa externa indisponível nesta resposta '
         + '(falha registrada no servidor); respondi com os registros internos.';
+    }
+  }
+
+  // Embeddings da pergunta e ranking no servidor. Falha aqui não
+  // derruba a resposta: declara no header e segue com as
+  // ferramentas textuais, sem fingir trecho semântico.
+  let semantic: { markdown: string; citations: ReturnType<
+    typeof semanticHitsCitations> } | undefined;
+  if (semanticState === 'ativos' && embeddingsReady(cfg)
+    && guard.supabase) {
+    try {
+      const result = await semanticSearchServer({
+        supabase: guard.supabase, cfg, query: input.question, limit: 5,
+      });
+      await recordCaliUsage(guard.supabase, guard.userId, {
+        mode: 'provedor',
+        provider: cfg.slug,
+        model: cfg.embeddingModel,
+        usage: result.usage,
+        inputPricePerMillion: cfg.embeddingPricePerMillion,
+        outputPricePerMillion: 0,
+        countsDaily: false,
+        action: 'embeddings',
+        tool: 'conhecimento',
+        detail: 'Embeddings da pergunta com ranking no servidor: '
+          + `${result.hits.length} trechos visíveis.`,
+      });
+      companionCostRecorded = true;
+      if (result.hits.length) {
+        semantic = {
+          markdown: semanticHitsMarkdown(result.hits),
+          citations: semanticHitsCitations(result.hits),
+        };
+      } else {
+        semanticState = 'sem-vetores';
+      }
+    } catch (err) {
+      semanticState = 'indisponivel';
+      console.error('[cali] busca semântica no chat falhou:', err);
+      await recordCaliAudit(guard.supabase, guard.userId,
+        'embeddings_falhou', 'conhecimento',
+        'Busca semântica indisponível nesta resposta; ferramentas '
+        + 'textuais seguiram.');
     }
   }
 
@@ -172,6 +276,7 @@ export async function POST(request: Request) {
     hasPermission: guard.hasPermission,
     request: input,
     externalResults,
+    semantic,
   });
   if ('error' in context) {
     await releaseReservation();
@@ -179,49 +284,18 @@ export async function POST(request: Request) {
       { error: context.error }, { status: context.status });
   }
 
-  // Fallback só ANTES do primeiro delta: tentamos cada provedor autorizado
-  // até o primeiro texto; depois disso, erro encerra a resposta declarando
-  // a interrupção (nunca mistura dois provedores na mesma resposta).
-  // Como o primeiro delta é aguardado antes de responder, os headers
-  // refletem o provedor/modelo REAIS que responderam.
-  const configs = [cfg, ...fallbackConfigs()];
-  let chosen: ProviderConfig | null = null;
-  let iterator: AsyncIterator<StreamEvent> | null = null;
-  let firstDelta = '';
-  let usage: ProviderUsage = { inputTokens: null, outputTokens: null };
-  let lastError: unknown = null;
-
-  for (const config of configs) {
-    try {
-      const it = streamChat(config, context.messages, request.signal)
-        [Symbol.asyncIterator]();
-      for (;;) {
-        const next = await it.next();
-        if (next.done) break;
-        if (next.value.usage) usage = next.value.usage;
-        if (next.value.delta) {
-          chosen = config;
-          iterator = it;
-          firstDelta = next.value.delta;
-          break;
-        }
-      }
-      if (chosen) break;
-      lastError = new Error(`Provedor ${config.slug} não retornou texto.`);
-    } catch (err) {
-      lastError = err;
-      console.error(
-        `[cali] chat: provedor ${config.slug} falhou antes do 1º delta:`, err);
-    }
-  }
-
-  if (!chosen || !iterator) {
+  // Fallback só antes do primeiro trecho, entre autorizados com
+  // preço próprio. Depois dele, interrupção declarada sem misturar
+  // provedores. Headers refletem quem respondeu de verdade.
+  const started = await startProviderChat({
+    configs, messages: context.messages, signal: request.signal,
+  });
+  if ('error' in started) {
     await releaseReservation();
     await recordCaliAudit(guard.supabase, guard.userId,
       'consulta_provedor_falhou', context.toolsUsed.join(',') || 'nenhuma',
-      `Especialidade ${context.specialtyUsed}; nenhum provedor autorizado `
-      + 'respondeu (detalhe no log do servidor).');
-    void lastError;
+      `Especialidade ${context.specialtyUsed}; nenhum provedor `
+      + 'autorizado respondeu (detalhe no log do servidor).');
     return NextResponse.json({
       error: 'Provedor indisponível: resposta local.',
       mode: 'local',
@@ -229,17 +303,18 @@ export async function POST(request: Request) {
   }
 
   const encoder = new TextEncoder();
-  const provider = chosen;
-  const streamIterator = iterator;
+  const provider = started.config;
+  const streamIterator = started.iterator;
+  const usageRef = started.usageRef;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let interrupted = false;
       try {
-        controller.enqueue(encoder.encode(firstDelta));
+        controller.enqueue(encoder.encode(started.firstDelta));
         for (;;) {
           const next = await streamIterator.next();
           if (next.done) break;
-          if (next.value.usage) usage = next.value.usage;
+          if (next.value.usage) usageRef.current = next.value.usage;
           if (next.value.delta) {
             controller.enqueue(encoder.encode(next.value.delta));
           }
@@ -247,7 +322,8 @@ export async function POST(request: Request) {
       } catch (err) {
         interrupted = true;
         console.error(
-          `[cali] chat: provedor ${provider.slug} interrompeu após delta:`, err);
+          `[cali] chat: provedor ${provider.slug} interrompeu após trecho:`,
+          err);
         controller.enqueue(encoder.encode(
           '\n\n> [CalangoGPT] O provedor interrompeu a resposta no meio; '
           + 'o texto acima pode estar incompleto. Sem fallback após o '
@@ -264,7 +340,7 @@ export async function POST(request: Request) {
         mode: 'provedor',
         provider: provider.slug,
         model: provider.model,
-        usage,
+        usage: usageRef.current,
         inputPricePerMillion: provider.inputPricePerMillion,
         outputPricePerMillion: provider.outputPricePerMillion,
         action: interrupted
@@ -272,9 +348,14 @@ export async function POST(request: Request) {
         tool: context.toolsUsed.join(',') || 'nenhuma',
         detail: `Especialidade ${context.specialtyUsed}; ferramentas `
           + `${context.toolsUsed.join(', ') || 'nenhuma'}`
+          + `${provider.isFallback ? '; respondeu o fallback' : ''}`
+          + `${started.attemptedSlugs.length
+            ? `; tentados antes: ${started.attemptedSlugs.join(', ')}`
+            : ''}`
           + `${context.deniedTools.length
             ? `; negadas: ${context.deniedTools.join(', ')}` : ''}`
           + `${externalResults ? '; com pesquisa externa' : ''}`
+          + `; busca semântica: ${semanticState}`
           + `${context.internalContextIncluded
             ? '' : '; sem contexto interno'}`
           + `; memórias aprovadas: ${context.memoriesUsed}`,
@@ -294,11 +375,6 @@ export async function POST(request: Request) {
     },
   });
 
-  // Transparência (Fase 8): fontes/ferramentas REAIS executadas no
-  // servidor vão em headers para a UI exibir [n] clicável e o modo
-  // exato — o cliente não recalcula citação de resposta de provedor.
-  // Citações são só registros que quem pergunta já pode abrir (RLS);
-  // teto de tamanho do header corta a lista declarando o corte.
   let citationsHeader = encodeURIComponent(
     JSON.stringify(context.citations));
   let citationsTruncated = false;
@@ -313,6 +389,8 @@ export async function POST(request: Request) {
       'content-type': 'text/plain; charset=utf-8',
       'x-cali-provider': provider.slug,
       'x-cali-model': provider.model,
+      'x-cali-fallback': provider.isFallback ? 'sim' : 'nao',
+      'x-cali-semantic': semanticState,
       'x-cali-specialty': context.specialtyUsed,
       'x-cali-tools': context.toolsUsed.join(','),
       'x-cali-denied-tools': context.deniedTools.join(','),

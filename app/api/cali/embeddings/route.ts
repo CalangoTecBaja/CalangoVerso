@@ -1,8 +1,5 @@
 import { NextResponse } from 'next/server';
 import {
-  KNOWLEDGE_SOURCE_PERMISSION, isChunkSourceIndexable,
-} from '@/lib/cali';
-import {
   caliServerError, guardCaliRoute, readJsonBody,
 } from '@/lib/cali-api-guard';
 import { parseCaliEmbeddingsRequest } from '@/lib/cali-contract';
@@ -10,15 +7,25 @@ import {
   recordCaliAudit, recordCaliUsage, reserveCaliProviderUsage,
   resolveCaliProviderReservation,
 } from '@/lib/cali-context-server';
-import { embedTexts, providerConfig } from '@/lib/cali-server';
+import {
+  estimateEmbeddingReservedCostUsd, embeddingsReady, providerConfig,
+} from '@/lib/cali-server';
+import {
+  indexChunkEmbeddings, semanticSearchServer,
+} from '@/lib/cali-semantica-server';
 
-// Embeddings para busca semântica (RAG). Fronteira de confiança: o cliente
-// envia só {query, chunkIds}; o texto dos trechos é carregado aqui de
-// ai_knowledge_chunks com a RLS do usuário (trecho sem permissão não
-// volta e não é embeddado). Teto total de caracteres aplicado no
-// servidor. Sem provedor/modelo de embedding: 409 declarado e a busca
-// textual local continua valendo.
-const MAX_TOTAL_CHARS = 48000;
+// Embeddings e busca semântica (G5). Fronteira de confiança: o
+// cliente pede buscar ou indexar, nunca manda texto de trecho nem
+// vetor. Buscar embedda só a consulta e o ranking é a RPC
+// cali_search_knowledge_semantic com a RLS de quem pergunta: trecho
+// só volta com a permissão gravada e a fonte publicada ou conferida,
+// com título, seção e link. Indexar grava vetor persistido nos
+// trechos que faltam, em lote com teto declarado, só para quem
+// gerencia a base e só trecho cuja fonte a pessoa pode ver.
+// Sem modelo ou preço próprio de embeddings: desligado declarado,
+// busca textual segue. Reserva atômica antes do gasto, pelo preço
+// próprio, nas duas ações.
+const MAX_INDEX_INPUT_CHARS = 40 * 4000;
 
 export async function POST(request: Request) {
   const guard = await guardCaliRoute(request, {
@@ -35,101 +42,105 @@ export async function POST(request: Request) {
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
-  const { query, chunkIds } = parsed.value;
 
   const cfg = providerConfig();
-  if (!cfg?.embeddingModel) {
+  const hasEmbeddingModel = Boolean(cfg?.embeddingModel);
+  if (!embeddingsReady(cfg)) {
     return NextResponse.json({
-      error: 'Busca semântica indisponível: sem embeddings no servidor.',
+      error: hasEmbeddingModel
+        ? 'Busca semântica desligada: falta o preço próprio dos '
+          + 'embeddings no servidor '
+          + '(CALI_EMBEDDING_PRICE_PER_MILLION_USD). A busca textual '
+          + 'segue valendo.'
+        : 'Busca semântica desligada: sem provedor com embeddings '
+          + 'no servidor. A busca textual segue valendo.',
       mode: 'local',
+      embeddingsConfigured: false,
     }, { status: 409 });
   }
   if (!guard.supabase || !guard.userId) {
-    // Sem banco não há trecho autorizado a carregar: texto arbitrário do
-    // cliente nunca é embeddado.
     return NextResponse.json({
       error: 'Busca semântica exige sessão.',
       mode: 'local',
     }, { status: 403 });
   }
 
-  const { data: rows, error } = await guard.supabase
-    .from('ai_knowledge_chunks')
-    .select('id, title, content, source_type, source_id, required_permission')
-    .in('id', chunkIds);
-  if (error) return caliServerError('leitura de trechos p/ embeddings', error);
-  const byId = new Map((rows ?? []).map((r) => [r.id as string, r]));
+  if (parsed.value.action === 'indexar') {
+    if (!(await guard.hasPermission('ai.manage_knowledge'))) {
+      return NextResponse.json({
+        error: 'Sem ai.manage_knowledge para indexar vetores.',
+      }, { status: 403 });
+    }
+    const reservation = await reserveCaliProviderUsage({
+      supabase: guard.supabase, userId: guard.userId,
+      route: 'embeddings', countDaily: true,
+      reservedCostUsd: estimateEmbeddingReservedCostUsd(
+        cfg, MAX_INDEX_INPUT_CHARS),
+    });
+    if (!reservation.ok) {
+      return NextResponse.json(
+        { error: reservation.error, mode: 'local' },
+        { status: reservation.status });
+    }
+    try {
+      const result = await indexChunkEmbeddings({
+        supabase: guard.supabase, cfg,
+        hasPermission: guard.hasPermission,
+      });
+      if (result.indexed > 0) {
+        await recordCaliUsage(guard.supabase, guard.userId, {
+          mode: 'provedor',
+          provider: cfg.slug,
+          model: cfg.embeddingModel,
+          usage: result.usage,
+          inputPricePerMillion: cfg.embeddingPricePerMillion,
+          outputPricePerMillion: 0,
+          action: 'embeddings',
+          tool: 'conhecimento',
+          detail: `Vetores indexados: ${result.indexed}; já atuais: `
+            + `${result.alreadyCurrent}; fora do acesso de quem `
+            + `indexou: ${result.skippedUnauthorized}; acima do teto `
+            + `do lote: ${result.pendingOverCap}.`,
+        });
+        await recordCaliAudit(guard.supabase, guard.userId,
+          'conhecimento_indexado', 'conhecimento',
+          `Vetores gravados em ${result.indexed} trechos da base.`);
+      }
+      await resolveCaliProviderReservation({
+        userId: guard.userId,
+        reservationId: reservation.reservationId,
+        outcome: result.indexed > 0 ? 'concluida' : 'liberada',
+      });
+      return NextResponse.json({
+        action: 'indexar',
+        indexed: result.indexed,
+        alreadyCurrent: result.alreadyCurrent,
+        skippedUnauthorized: result.skippedUnauthorized,
+        pendingOverCap: result.pendingOverCap,
+        model: cfg.embeddingModel,
+        note: result.pendingOverCap > 0
+          ? `Lote de até 40 trechos por vez: restam `
+            + `${result.pendingOverCap} para a próxima indexação.`
+          : 'Nenhum trecho pendente de vetor neste lote.',
+      }, { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
+    } catch (err) {
+      await resolveCaliProviderReservation({
+        userId: guard.userId,
+        reservationId: reservation.reservationId,
+        outcome: 'liberada',
+      });
+      await recordCaliAudit(guard.supabase, guard.userId,
+        'embeddings_falhou', 'conhecimento',
+        'Falha ao indexar vetores (detalhe no log do servidor).');
+      return caliServerError('indexação de vetores', err);
+    }
+  }
 
-  // Revalidação da FONTE no servidor (Fase 8): retrato gravado não basta.
-  // Trecho cuja fonte despublicou (artigo), saiu de Aprovado (documento),
-  // virou rascunho (comunicado), foi excluída, ou cuja permissão gravada
-  // é mais fraca que a da fonte / que quem busca não tem, NÃO é
-  // embeddado nem devolvido — quem não vê o documento não recebe o trecho.
-  const sourceIds = (type: string) => [...new Set((rows ?? [])
-    .filter((r) => r.source_type === type)
-    .map((r) => r.source_id as string))];
-  const [articles, documents, announcements] = await Promise.all([
-    sourceIds('artigo').length
-      ? guard.supabase.from('knowledge_articles')
-        .select('id, is_published').in('id', sourceIds('artigo'))
-      : Promise.resolve({ data: [], error: null }),
-    sourceIds('documento').length
-      ? guard.supabase.from('documents')
-        .select('id, status').in('id', sourceIds('documento'))
-      : Promise.resolve({ data: [], error: null }),
-    sourceIds('comunicado').length
-      ? guard.supabase.from('announcements')
-        .select('id, category').in('id', sourceIds('comunicado'))
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (articles.error || documents.error || announcements.error) {
-    return caliServerError('revalidação da fonte dos trechos',
-      articles.error ?? documents.error ?? announcements.error);
-  }
-  const sourceByKey = new Map<string, {
-    is_published?: boolean; status?: string; category?: string;
-  }>();
-  for (const a of articles.data ?? []) {
-    sourceByKey.set(`artigo:${a.id}`, { is_published: a.is_published });
-  }
-  for (const d of documents.data ?? []) {
-    sourceByKey.set(`documento:${d.id}`, { status: d.status });
-  }
-  for (const a of announcements.data ?? []) {
-    sourceByKey.set(`comunicado:${a.id}`, { category: a.category });
-  }
-  const authorized: string[] = [];
-  for (const id of chunkIds) {
-    const row = byId.get(id);
-    if (!row) continue;
-    const expected = KNOWLEDGE_SOURCE_PERMISSION[row.source_type as string];
-    if (!expected || row.required_permission !== expected) continue;
-    if (!(await guard.hasPermission(expected))) continue;
-    const source = sourceByKey.get(`${row.source_type}:${row.source_id}`);
-    if (!isChunkSourceIndexable(row.source_type as string, source)) continue;
-    authorized.push(id);
-  }
-  const missingChunkIds = chunkIds.filter((id) => !authorized.includes(id));
-  if (!authorized.length) {
-    return NextResponse.json({
-      error: 'Nenhum trecho autorizado. Reindexe a base.',
-    }, { status: 404 });
-  }
-
-  const perChunk = Math.max(200,
-    Math.floor((MAX_TOTAL_CHARS - query.length) / authorized.length));
-  const texts = [
-    query,
-    ...authorized.map((id) =>
-      String(byId.get(id)?.content ?? '').slice(0, perChunk)),
-  ];
-
-  // Reserva atômica antes do gasto: embeddings não têm preço
-  // próprio configurado, então o custo reservado é desconhecido e,
-  // com orçamento mensal, o banco bloqueia (fail-closed declarado).
+  const query = parsed.value.query;
   const reservation = await reserveCaliProviderUsage({
     supabase: guard.supabase, userId: guard.userId,
-    route: 'embeddings', countDaily: true, reservedCostUsd: null,
+    route: 'embeddings', countDaily: true,
+    reservedCostUsd: estimateEmbeddingReservedCostUsd(cfg, query.length),
   });
   if (!reservation.ok) {
     return NextResponse.json(
@@ -137,23 +148,20 @@ export async function POST(request: Request) {
       { status: reservation.status });
   }
   try {
-    const { embeddings, usage } = await embedTexts(cfg, texts);
-    const [queryEmbedding, ...chunkEmbeddings] = embeddings;
+    const result = await semanticSearchServer({
+      supabase: guard.supabase, cfg, query, limit: 5,
+    });
     await recordCaliUsage(guard.supabase, guard.userId, {
       mode: 'provedor',
       provider: cfg.slug,
       model: cfg.embeddingModel,
-      usage,
-      // Preço de embeddings não é o preço do modelo de chat: sem preço
-      // próprio configurado, custo é desconhecido (null), nunca estimado
-      // com a tarifa errada.
-      inputPricePerMillion: null,
-      outputPricePerMillion: null,
+      usage: result.usage,
+      inputPricePerMillion: cfg.embeddingPricePerMillion,
+      outputPricePerMillion: 0,
       action: 'embeddings',
       tool: 'conhecimento',
-      detail: `Trechos embeddados: ${authorized.length}`
-        + `${missingChunkIds.length
-          ? `; sem acesso: ${missingChunkIds.length}` : ''}.`,
+      detail: `Busca semântica com ranking no servidor: `
+        + `${result.hits.length} trechos visíveis devolvidos.`,
     });
     await resolveCaliProviderReservation({
       userId: guard.userId,
@@ -161,12 +169,23 @@ export async function POST(request: Request) {
       outcome: 'concluida',
     });
     return NextResponse.json({
-      queryEmbedding,
-      embeddings: authorized.map((chunkId, i) => ({
-        chunkId, embedding: chunkEmbeddings[i] ?? [],
+      action: 'buscar',
+      model: result.model,
+      hits: result.hits.map((hit) => ({
+        id: hit.chunkId,
+        title: hit.title,
+        section: hit.section,
+        version: hit.version,
+        content: hit.content,
+        href: hit.href,
+        score: hit.score,
+        isRegulamento: hit.isRegulamento,
       })),
-      missingChunkIds,
-      model: cfg.embeddingModel,
+      note: result.hits.length
+        ? 'Ranking no servidor sobre vetor persistido, só trecho de '
+          + 'fonte visível para você.'
+        : 'Nenhum trecho com vetor de fonte visível para você. '
+          + 'Indexe os vetores na base ou use a busca textual.',
     }, { headers: { 'x-cali-rate-limit': guard.rateLimitMode } });
   } catch (err) {
     await resolveCaliProviderReservation({
@@ -176,7 +195,7 @@ export async function POST(request: Request) {
     });
     await recordCaliAudit(guard.supabase, guard.userId,
       'embeddings_falhou', 'conhecimento',
-      'Falha no provedor de embeddings (detalhe no log do servidor).');
-    return caliServerError('embeddings', err);
+      'Falha na busca semântica (detalhe no log do servidor).');
+    return caliServerError('busca semântica', err);
   }
 }

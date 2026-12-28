@@ -11,10 +11,12 @@
 // * Especialidade é sugestão de roteamento, nunca amplia acesso: quem
 //   responde continua filtrando cada ferramenta pela permissão de quem
 //   pergunta (lib/cali.ts).
-// * Referências tipadas nascem vazias aqui. Quem está vendo uma entidade
-//   (projeto, subsistema, item) acrescenta { kind, id } ao consumir; o
-//   rótulo do registro é resolvido no servidor a partir do id, nunca
-//   confiando em texto vindo do cliente.
+// * Referências tipadas da entidade em tela (G3): o módulo que está
+//   mostrando a entidade registra { kind, id } no registro abaixo, sem
+//   botão de perguntar próprio. O launcher lê o registro e envia só
+//   kind + id; o rótulo do registro é resolvido contra o dado real e
+//   revalidado no servidor, nunca confiando em texto do cliente.
+//   Referência é recorte, nunca instrução e nunca amplia acesso.
 
 import { findHubByPathname, resolveHubTab } from './nav';
 import type { AiSpecialty, Permission } from './types';
@@ -45,10 +47,54 @@ export interface ScreenContextInput {
   pathname: string;
   aba?: string | null;
   has: (permission: Permission) => boolean;
+  /** Entidade em tela registrada pelo módulo (só kind + id). */
+  entityReferences?: ScreenReference[];
 }
 
-/** Especialidade sugerida por hub/aba. Sem entrada, 'geral'. */
-const SPECIALTY_BY_SCREEN: Record<string, AiSpecialty> = {
+// Registro da entidade em tela (G3): mapa por fonte (módulo), para um
+// módulo desmontar sem apagar a referência de outro. Só kind + id
+// moram aqui: nenhum nome de registro, nenhum dado sensível. Quem lê
+// é o launcher; quem escreve é o módulo via hook em
+// components/contexto-entidade.tsx. Sem porta duplicada de perguntar:
+// a única porta continua sendo o launcher.
+export const SCREEN_ENTITY_EVENT = 'calangoverso:entidade-em-tela';
+
+const entityRegistry = new Map<string, ScreenReference[]>();
+
+export function setScreenEntityReferences(
+  source: string, references: ScreenReference[],
+): void {
+  const clean = references
+    .filter((ref) => ref.kind && ref.id)
+    .slice(0, 6)
+    .map((ref) => ({ kind: ref.kind, id: ref.id }));
+  const before = JSON.stringify(entityRegistry.get(source) ?? []);
+  if (clean.length) entityRegistry.set(source, clean);
+  else entityRegistry.delete(source);
+  if (JSON.stringify(clean) !== before
+    && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SCREEN_ENTITY_EVENT));
+  }
+}
+
+export function screenEntityReferences(): ScreenReference[] {
+  const seen = new Set<string>();
+  const out: ScreenReference[] = [];
+  for (const refs of entityRegistry.values()) {
+    for (const ref of refs) {
+      const key = `${ref.kind}:${ref.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(ref);
+    }
+  }
+  return out.slice(0, 6);
+}
+
+/** Especialidade sugerida por hub/aba (G6: explícita para toda aba,
+ *  conferida contra lib/cali-cobertura.ts na CI; o padrão 'geral'
+ *  abaixo é só rede de segurança, nunca declaração de cobertura). */
+export const SPECIALTY_BY_SCREEN: Record<string, AiSpecialty> = {
   'inicio/dashboard': 'gestao',
   'inicio/minhas-atividades': 'gestao',
   'inicio/calendario': 'competicao',
@@ -76,6 +122,15 @@ const SPECIALTY_BY_SCREEN: Record<string, AiSpecialty> = {
   'administracao/relatorios': 'dados',
   'administracao/administracao': 'gestao',
   'administracao/status': 'dados',
+  'regulamento/regulamento': 'competicao',
+  'inicio/comunicados': 'geral',
+  'naab/naab': 'geral',
+  'cali/conversa': 'geral',
+  'cali/memoria': 'geral',
+  'cali/rascunhos': 'geral',
+  'cali/base-indexada': 'academy',
+  'cali/controle': 'dados',
+  'administracao/configuracoes': 'geral',
 };
 
 export function screenContext(input: ScreenContextInput): ScreenContext {
@@ -117,6 +172,8 @@ export function screenContext(input: ScreenContextInput): ScreenContext {
       : hub.label,
     permitted: true,
     suggestedSpecialty: SPECIALTY_BY_SCREEN[`${hub.slug}/${tab.slug}`] ?? 'geral',
-    references: [],
+    references: (input.entityReferences ?? [])
+      .filter((ref) => ref.kind && ref.id)
+      .slice(0, 6),
   };
 }

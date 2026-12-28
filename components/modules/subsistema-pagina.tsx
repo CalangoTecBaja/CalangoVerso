@@ -15,6 +15,7 @@ import { TASK_STATUS_LABELS, type Subsystem } from '@/lib/types';
 import { btnGhost, btnPrimary, chipCls, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SectionBlock, SubsystemDot } from './shared';
 import { ScopeNotice } from './escopo';
+import { useScreenEntityReference } from '../contexto-entidade';
 import { TravandoTravadoPor } from './mapa-resumo';
 import {
   GuidedScheduleImport, LibraryPendingAction, ManualUploadButton,
@@ -38,6 +39,10 @@ function ExternalLink({ href, children }: { href: string; children: string }) {
 }
 
 export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
+  // Entidade em tela para o launcher (G3), sem botão de perguntar aqui.
+  useScreenEntityReference('subsistema-pagina', [
+    { kind: 'subsistema', id: subsystem.id },
+  ]);
   const {
     data, currentUser, addRecord, updateRecord, toast,
     gestaoNucleos, nucleoMembers,

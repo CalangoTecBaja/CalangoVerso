@@ -23304,3 +23304,1569 @@ create trigger notify_purchase_schedule_risk
 
 -- Rollback: dropar gatilhos e colunas apaga datas e avisos novos;
 -- compras e tarefas continuam existindo.
+
+-- 0065_calangogpt_vetores_extracoes.sql (anexada a baseline)
+-- Calangoverso: 0065, busca semântica e conhecimento completos do
+-- CalangoGPT (onda G5, 2026-12-27). Aditiva e idempotente. Rodar
+-- depois da 0064 e antes de subir o código G4+G5.
+--
+-- O que entra:
+-- 1. Vetor persistido no trecho (ai_knowledge_chunks), com modelo,
+--    dimensão, hash do conteúdo e data. O vetor mora em
+--    embedding_values (double precision[]) para a dimensão ser a do
+--    modelo que a equipe configurar, sem prender a base a 1536 nem
+--    exigir índice vetorial: o ranking é cosseno no servidor, sobre
+--    os trechos visíveis, na escala da equipe (varredura declarada,
+--    sem índice aproximado fingido). A coluna vector(1536) da 0013
+--    fica como legado sem uso novo.
+-- 2. Ranking no servidor (cali_search_knowledge_semantic): só trecho
+--    cuja permissão gravada quem pergunta tem E cuja fonte continua
+--    publicada ou conferida no ato da busca. Trecho de fonte
+--    despublicada, editada ou arquivada não volta, mesmo se o
+--    retrato ainda existir. Resultado carrega título, seção e
+--    versão para a interface linkar a fonte.
+-- 3. Extração cadastrada e conferida de PDF e planilha
+--    (ai_knowledge_extractions): texto só entra na base depois de
+--    outra pessoa com ai.manage_knowledge conferir contra o
+--    arquivo. Editar o texto conferido devolve a extração para
+--    pendente e apaga os trechos dela no ato. Regulamento é
+--    extração com is_regulamento e permissão dashboard.view, para
+--    todo membro aprovado: sem extração conferida, o assistente
+--    continua sem ler o PDF e declara a falta, nunca inventa regra.
+-- 4. Invalidação: editar ou despublicar artigo, documento,
+--    comunicado ou extração apaga trecho e vetor juntos (o vetor
+--    mora na linha do trecho). Documento ligado a extração que muda
+--    de título, versão ou status devolve a extração para pendente.
+--
+-- Cercas que não mudam: sensível, NAAB, pilotos, candidatos e
+-- contato continuam fora de trecho, vetor e busca. Extração com
+-- padrão de CPF ou e-mail é recusada no banco. Sem permissão nova.
+
+-- ---------------------------------------------------------------------------
+-- 1. Vetor persistido no trecho
+-- ---------------------------------------------------------------------------
+alter table public.ai_knowledge_chunks
+  add column if not exists embedding_values double precision[];
+alter table public.ai_knowledge_chunks
+  add column if not exists embedding_model text;
+alter table public.ai_knowledge_chunks
+  add column if not exists embedding_dimensions integer;
+alter table public.ai_knowledge_chunks
+  add column if not exists embedding_content_hash text;
+alter table public.ai_knowledge_chunks
+  add column if not exists embedded_at timestamptz;
+
+comment on column public.ai_knowledge_chunks.embedding_values is
+  'Vetor do trecho (0065): dimensão do modelo configurado pela equipe, '
+  'com modelo, hash do conteúdo e data nas colunas vizinhas. Editar o '
+  'conteúdo limpa o vetor no guard; despublicar a fonte apaga a linha.';
+comment on column public.ai_knowledge_chunks.embedding is
+  'Legado da 0013 (vector 1536), sem uso novo desde a 0065: o vetor '
+  'vigente é embedding_values, com a dimensão do modelo configurado.';
+
+-- ---------------------------------------------------------------------------
+-- 2. Extração cadastrada e conferida de PDF e planilha
+-- ---------------------------------------------------------------------------
+create table if not exists public.ai_knowledge_extractions (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('pdf', 'planilha')),
+  is_regulamento boolean not null default false,
+  document_id uuid references public.documents (id) on delete cascade,
+  source_title text not null check (char_length(trim(source_title)) > 0),
+  source_url text check (
+    source_url is null or source_url ~ '^https://'),
+  source_version text,
+  section text,
+  page_label text,
+  extracted_text text not null check (
+    char_length(trim(extracted_text)) > 0
+    and char_length(extracted_text) <= 20000),
+  required_permission text not null check (required_permission in (
+    'dashboard.view', 'knowledge.view', 'engineering.view',
+    'announcements.view')),
+  subsystem_id uuid references public.subsystems (id) on delete set null,
+  status text not null default 'pendente' check (status in (
+    'pendente', 'conferida', 'rejeitada', 'arquivada')),
+  created_by uuid references public.profiles (id) on delete set null,
+  checked_by uuid references public.profiles (id) on delete set null,
+  checked_at timestamptz,
+  check_note text check (
+    check_note is null or char_length(check_note) <= 500),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (not is_regulamento
+         or required_permission = 'dashboard.view')
+);
+create index if not exists ai_knowledge_extractions_status_idx
+  on public.ai_knowledge_extractions (status, is_regulamento);
+create index if not exists ai_knowledge_extractions_document_idx
+  on public.ai_knowledge_extractions (document_id);
+
+alter table public.ai_knowledge_extractions enable row level security;
+
+-- Leitura: quem gerencia a base vê tudo para conferir; quem cadastrou
+-- vê a própria; os demais só extração conferida cuja permissão da
+-- fonte eles têm. Pendente de outra pessoa não vaza texto.
+drop policy if exists ai_extractions_select
+  on public.ai_knowledge_extractions;
+create policy ai_extractions_select on public.ai_knowledge_extractions
+  for select to authenticated
+  using (
+    auth.uid() is not null and public.has_permission('ai.use') and (
+      public.has_permission('ai.manage_knowledge')
+      or created_by = auth.uid()
+      or (status = 'conferida'
+          and public.has_permission(required_permission))));
+
+drop policy if exists ai_extractions_insert
+  on public.ai_knowledge_extractions;
+create policy ai_extractions_insert on public.ai_knowledge_extractions
+  for insert to authenticated
+  with check (
+    auth.uid() is not null
+    and public.has_permission('ai.manage_knowledge')
+    and created_by = auth.uid() and status = 'pendente');
+
+drop policy if exists ai_extractions_update
+  on public.ai_knowledge_extractions;
+create policy ai_extractions_update on public.ai_knowledge_extractions
+  for update to authenticated
+  using (
+    auth.uid() is not null
+    and public.has_permission('ai.manage_knowledge'))
+  with check (
+    auth.uid() is not null
+    and public.has_permission('ai.manage_knowledge'));
+
+drop policy if exists ai_extractions_delete
+  on public.ai_knowledge_extractions;
+create policy ai_extractions_delete on public.ai_knowledge_extractions
+  for delete to authenticated
+  using (
+    auth.uid() is not null
+    and public.has_permission('ai.manage_knowledge'));
+
+create or replace function public.guard_ai_knowledge_extraction()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_text_changed boolean;
+  v_forced_pending boolean := false;
+begin
+  -- auth.uid() nulo é SQL Editor ou service role: a trava vale para
+  -- sessão de usuário, como nas demais guardas do assistente.
+  if auth.uid() is null then
+    return new;
+  end if;
+  if new.extracted_text ~ '\m[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}\M'
+     or new.extracted_text ~*
+       '\m[[:alnum:]][[:alnum:]._%+-]*@[[:alnum:].-]+\.[[:alpha:]]{2,}\M'
+     or new.source_title ~*
+       '\m[[:alnum:]][[:alnum:]._%+-]*@[[:alnum:].-]+\.[[:alpha:]]{2,}\M' then
+    raise exception
+      'Extração com dado sensível é proibida: remova CPF e e-mail.';
+  end if;
+  if tg_op = 'INSERT' then
+    if new.created_by is distinct from auth.uid()
+       or new.status <> 'pendente'
+       or new.checked_by is not null or new.checked_at is not null then
+      raise exception
+        'Extração nasce pendente, em nome próprio e sem conferência.';
+    end if;
+    return new;
+  end if;
+  if new.kind is distinct from old.kind
+     or new.is_regulamento is distinct from old.is_regulamento
+     or new.document_id is distinct from old.document_id
+     or new.created_by is distinct from old.created_by then
+    raise exception
+      'Tipo, vínculo e autoria da extração são imutáveis.';
+  end if;
+  v_text_changed :=
+    new.extracted_text is distinct from old.extracted_text
+    or new.source_title is distinct from old.source_title
+    or new.source_url is distinct from old.source_url
+    or new.source_version is distinct from old.source_version
+    or new.section is distinct from old.section
+    or new.page_label is distinct from old.page_label
+    or new.required_permission is distinct from old.required_permission
+    or new.subsystem_id is distinct from old.subsystem_id;
+  if v_text_changed and old.status = 'conferida'
+     and new.status = 'conferida' then
+    -- Texto conferido editado volta a pendente: a conferência era
+    -- sobre o texto anterior. Os trechos somem pelo trigger de
+    -- invalidação, no mesmo ato.
+    new.status := 'pendente';
+    new.checked_by := null;
+    new.checked_at := null;
+    v_forced_pending := true;
+  end if;
+  if v_forced_pending then
+    -- Devolução automática por edição: não é transição pedida pela
+    -- pessoa e não passa pela matriz abaixo.
+    null;
+  elsif new.status is distinct from old.status then
+    if new.status = 'conferida' then
+      if old.status <> 'pendente' or v_text_changed then
+        raise exception
+          'Só extração pendente e sem edição simultânea é conferida.';
+      end if;
+      if old.created_by = auth.uid() then
+        raise exception
+          'Quem cadastrou a extração não confere a própria.';
+      end if;
+      new.checked_by := auth.uid();
+      new.checked_at := now();
+    elsif new.status = 'rejeitada' then
+      if old.status <> 'pendente' then
+        raise exception 'Só extração pendente pode ser rejeitada.';
+      end if;
+      if old.created_by = auth.uid() then
+        raise exception
+          'Quem cadastrou arquiva a própria extração, não rejeita.';
+      end if;
+      if coalesce(char_length(trim(new.check_note)), 0) = 0 then
+        raise exception 'Rejeitar extração exige o motivo registrado.';
+      end if;
+      new.checked_by := auth.uid();
+      new.checked_at := now();
+    elsif new.status = 'arquivada' then
+      if old.created_by is distinct from auth.uid()
+         and not public.has_permission('ai.manage_knowledge') then
+        raise exception 'Sem permissão para arquivar esta extração.';
+      end if;
+    elsif new.status = 'pendente' then
+      if old.status not in ('rejeitada', 'arquivada') then
+        raise exception
+          'Transição de extração não permitida: % para pendente.',
+          old.status;
+      end if;
+      new.checked_by := null;
+      new.checked_at := null;
+    else
+      raise exception 'Transição de extração não permitida: % para %.',
+        old.status, new.status;
+    end if;
+  elsif new.checked_by is distinct from old.checked_by
+     or new.checked_at is distinct from old.checked_at then
+    raise exception 'Conferência só muda na decisão sobre a extração.';
+  end if;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_ai_knowledge_extractions
+  on public.ai_knowledge_extractions;
+create trigger guard_ai_knowledge_extractions
+  before insert or update on public.ai_knowledge_extractions
+  for each row execute function public.guard_ai_knowledge_extraction();
+
+create or replace function public.guard_ai_extraction_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null and old.status = 'conferida' then
+    raise exception
+      'Extração conferida se arquiva antes de excluir.';
+  end if;
+  return old;
+end;
+$$;
+
+drop trigger if exists guard_ai_extraction_delete_trigger
+  on public.ai_knowledge_extractions;
+create trigger guard_ai_extraction_delete_trigger
+  before delete on public.ai_knowledge_extractions
+  for each row execute function public.guard_ai_extraction_delete();
+
+comment on table public.ai_knowledge_extractions is
+  'Extração de PDF ou planilha cadastrada e conferida por outra '
+  'pessoa (0065): só conferida indexa, com a permissão da fonte. '
+  'Regulamento sem extração conferida continua fora da leitura do '
+  'assistente, declarado, nunca inventado.';
+
+-- ---------------------------------------------------------------------------
+-- 3. Trecho de extração: fonte nova no retrato, mesma cerca
+-- ---------------------------------------------------------------------------
+alter table public.ai_knowledge_chunks
+  drop constraint if exists ai_knowledge_chunks_source_type_check;
+alter table public.ai_knowledge_chunks
+  drop constraint if exists ai_knowledge_chunks_source_type_check_v2;
+alter table public.ai_knowledge_chunks
+  add constraint ai_knowledge_chunks_source_type_check_v2
+  check (source_type in (
+    'artigo', 'documento', 'comunicado', 'extracao'));
+
+-- Leitura do trecho aperta: permissão gravada nula não lê mais nada
+-- (a 0024 já limpou os órfãos; trecho válido sempre tem a exata).
+drop policy if exists ai_chunks_select on public.ai_knowledge_chunks;
+create policy ai_chunks_select on public.ai_knowledge_chunks
+  for select to authenticated
+  using (
+    auth.uid() is not null and public.has_permission('ai.use')
+    and required_permission is not null
+    and public.has_permission(required_permission));
+
+create or replace function public.guard_ai_knowledge_chunk()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_expected_permission text;
+  v_extraction_permission text;
+begin
+  if new.source_type = 'extracao' then
+    select e.required_permission into v_extraction_permission
+      from public.ai_knowledge_extractions e
+     where e.id = new.source_id and e.status = 'conferida';
+    if v_extraction_permission is null then
+      raise exception
+        'Fonte do trecho (extração) não existe ou não está conferida.';
+    end if;
+    v_expected_permission := v_extraction_permission;
+  else
+    v_expected_permission := case new.source_type
+      when 'artigo' then 'knowledge.view'
+      when 'documento' then 'engineering.view'
+      when 'comunicado' then 'announcements.view'
+      else null
+    end;
+    if v_expected_permission is null then
+      raise exception 'Tipo de fonte de trecho desconhecido: %.',
+        new.source_type;
+    end if;
+    if new.source_type = 'artigo' and not exists (
+      select 1 from public.knowledge_articles a
+       where a.id = new.source_id and a.is_published) then
+      raise exception
+        'Fonte do trecho (artigo) não existe ou não está publicada.';
+    end if;
+    if new.source_type = 'documento' and not exists (
+      select 1 from public.documents d
+       where d.id = new.source_id and d.status = 'Aprovado') then
+      raise exception
+        'Fonte do trecho (documento) não existe ou não está Aprovado.';
+    end if;
+    if new.source_type = 'comunicado' and not exists (
+      select 1 from public.announcements an
+       where an.id = new.source_id
+         and an.category <> 'Rascunho CalangoGPT') then
+      raise exception
+        'Fonte do trecho (comunicado) não existe ou é rascunho.';
+    end if;
+  end if;
+  if new.required_permission is distinct from v_expected_permission then
+    raise exception
+      'Trecho de % exige required_permission = % (permissão da fonte).',
+      new.source_type, v_expected_permission;
+  end if;
+  -- Vetor é tudo ou nada, com dimensão conferida contra o array.
+  if (new.embedding_values is null)
+     <> (new.embedding_model is null)
+     or (new.embedding_values is null)
+     <> (new.embedding_dimensions is null)
+     or (new.embedding_values is null)
+     <> (new.embedding_content_hash is null)
+     or (new.embedding_values is null)
+     <> (new.embedded_at is null) then
+    raise exception
+      'Vetor do trecho exige modelo, dimensão, hash e data juntos.';
+  end if;
+  if new.embedding_values is not null and (
+       new.embedding_dimensions < 1
+       or new.embedding_dimensions > 8192
+       or cardinality(new.embedding_values)
+          <> new.embedding_dimensions
+       or exists (
+         select 1 from unnest(new.embedding_values) as v(x)
+          where x is null or x = 'NaN'::double precision
+             or x = 'Infinity'::double precision
+             or x = '-Infinity'::double precision)) then
+    raise exception 'Vetor do trecho com dimensão ou valor inválido.';
+  end if;
+  if tg_op = 'UPDATE' then
+    -- Conteúdo editado sem vetor novo: o vetor antigo era de outro
+    -- texto e sai no ato, para o ranking nunca casar trecho velho.
+    if (new.content is distinct from old.content
+        or new.title is distinct from old.title
+        or new.section is distinct from old.section)
+       and new.embedding_values is not distinct from old.embedding_values
+       and new.embedding_content_hash
+           is not distinct from old.embedding_content_hash then
+      new.embedding_values := null;
+      new.embedding_model := null;
+      new.embedding_dimensions := null;
+      new.embedding_content_hash := null;
+      new.embedded_at := null;
+    end if;
+    new.updated_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_ai_knowledge_chunks
+  on public.ai_knowledge_chunks;
+create trigger guard_ai_knowledge_chunks
+  before insert or update on public.ai_knowledge_chunks
+  for each row execute function public.guard_ai_knowledge_chunk();
+
+-- Invalidação da extração e do documento ligado a ela.
+drop trigger if exists invalidate_ai_chunks_extraction
+  on public.ai_knowledge_extractions;
+create trigger invalidate_ai_chunks_extraction
+  after update of extracted_text, source_title, source_url,
+    source_version, section, page_label, required_permission,
+    subsystem_id, status
+     or delete on public.ai_knowledge_extractions
+  for each row execute function
+    public.invalidate_ai_knowledge_chunks('extracao');
+
+create or replace function public.reopen_extractions_on_document_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  -- Documento mudou de título, versão ou status: a extração conferida
+  -- era da versão anterior e volta a pendente até nova conferência.
+  -- O update dispara a invalidação dos trechos da extração.
+  update public.ai_knowledge_extractions
+     set status = 'pendente', checked_by = null, checked_at = null
+   where document_id = old.id and status = 'conferida';
+  return old;
+end;
+$$;
+
+drop trigger if exists reopen_extractions_on_document
+  on public.documents;
+create trigger reopen_extractions_on_document
+  after update of title, version, status on public.documents
+  for each row execute function
+    public.reopen_extractions_on_document_change();
+
+-- ---------------------------------------------------------------------------
+-- 4. Ranking semântico no servidor, só fonte visível
+-- ---------------------------------------------------------------------------
+create or replace function public.cali_cosine_similarity(
+  p_a double precision[], p_b double precision[]
+)
+returns double precision
+language sql
+immutable
+as $$
+  select case
+    when p_a is null or p_b is null
+      or cardinality(p_a) <> cardinality(p_b)
+      or cardinality(p_a) = 0 then 0::double precision
+    else coalesce((
+      select sum(x * y)
+             / nullif(sqrt(sum(x * x)) * sqrt(sum(y * y)), 0)
+        from unnest(p_a, p_b) as t(x, y)
+    ), 0::double precision)
+  end;
+$$;
+
+revoke execute on function
+  public.cali_cosine_similarity(double precision[], double precision[])
+  from anon, public;
+grant execute on function
+  public.cali_cosine_similarity(double precision[], double precision[])
+  to authenticated;
+
+-- Security invoker de propósito: a RLS de quem pergunta vale, e a
+-- função ainda confere permissão gravada e fonte publicada ou
+-- conferida no ato. Vetor de outro modelo ou dimensão não entra no
+-- ranking, declarado pela contagem que a interface mostra.
+create or replace function public.cali_search_knowledge_semantic(
+  p_query_embedding double precision[],
+  p_embedding_model text,
+  p_limit integer default 5,
+  p_min_score double precision default 0
+)
+returns table (
+  chunk_id uuid,
+  source_type text,
+  source_id uuid,
+  title text,
+  section text,
+  version text,
+  content text,
+  required_permission text,
+  subsystem_id uuid,
+  is_regulamento boolean,
+  score double precision
+)
+language plpgsql
+stable
+set search_path = public
+as $$
+begin
+  if auth.uid() is null
+     or not public.has_permission('ai.use')
+     or not public.has_permission('ai.use_internal_tools') then
+    raise exception 'Sem ai.use para busca semântica.';
+  end if;
+  if p_query_embedding is null
+     or cardinality(p_query_embedding) < 1
+     or cardinality(p_query_embedding) > 8192
+     or coalesce(char_length(trim(p_embedding_model)), 0) = 0 then
+    raise exception 'Vetor de consulta inválido.';
+  end if;
+  return query
+  select c.id, c.source_type, c.source_id, c.title, c.section,
+         c.version, c.content, c.required_permission, c.subsystem_id,
+         coalesce(e.is_regulamento, false),
+         public.cali_cosine_similarity(
+           p_query_embedding, c.embedding_values) as score
+    from public.ai_knowledge_chunks c
+    left join public.ai_knowledge_extractions e
+      on c.source_type = 'extracao' and e.id = c.source_id
+   where c.embedding_values is not null
+     and c.embedding_model = p_embedding_model
+     and c.embedding_dimensions = cardinality(p_query_embedding)
+     and c.required_permission is not null
+     and public.has_permission(c.required_permission)
+     and case c.source_type
+       when 'artigo' then exists (
+         select 1 from public.knowledge_articles a
+          where a.id = c.source_id and a.is_published)
+       when 'documento' then exists (
+         select 1 from public.documents d
+          where d.id = c.source_id and d.status = 'Aprovado')
+       when 'comunicado' then exists (
+         select 1 from public.announcements an
+          where an.id = c.source_id
+            and an.category <> 'Rascunho CalangoGPT')
+       when 'extracao' then e.status = 'conferida'
+       else false
+     end
+     and public.cali_cosine_similarity(
+           p_query_embedding, c.embedding_values)
+         >= coalesce(p_min_score, 0)
+   order by score desc, c.title, c.id
+   limit least(greatest(coalesce(p_limit, 5), 1), 10);
+end;
+$$;
+
+revoke execute on function public.cali_search_knowledge_semantic(
+  double precision[], text, integer, double precision)
+  from anon, public;
+grant execute on function public.cali_search_knowledge_semantic(
+  double precision[], text, integer, double precision)
+  to authenticated;
+
+comment on function public.cali_search_knowledge_semantic(
+  double precision[], text, integer, double precision) is
+  'Ranking semântico do CalangoGPT no servidor (0065): cosseno sobre '
+  'vetor persistido, só trecho com a permissão de quem pergunta e '
+  'fonte publicada ou conferida no ato. Sem trecho de fonte '
+  'despublicada, mesmo com retrato gravado.';
+
+-- ---------------------------------------------------------------------------
+-- 5. Uso companheiro dentro do chat não conta o dia em dobro
+-- ---------------------------------------------------------------------------
+-- Pesquisa externa e embeddings embutidos numa pergunta gravam uso
+-- próprio, com custo próprio, mas a pergunta é um uso diário só.
+-- counts_daily falso marca o companheiro: o orçamento mensal soma
+-- todos, o limite diário conta só o uso principal.
+alter table public.ai_usage_records
+  add column if not exists counts_daily boolean not null default true;
+
+comment on column public.ai_usage_records.counts_daily is
+  'Uso companheiro dentro do chat, como busca externa e embeddings '
+  'da pergunta, grava custo próprio sem consumir o limite diário '
+  'de novo (0065). Orçamento mensal soma todos.';
+
+create or replace function public.cali_limits_snapshot(p_actor uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_daily_limit integer;
+  v_budget numeric;
+  v_day_start timestamptz :=
+    date_trunc('day', now() at time zone 'America/Sao_Paulo')
+      at time zone 'America/Sao_Paulo';
+  v_month_start timestamptz :=
+    date_trunc('month', now() at time zone 'America/Sao_Paulo')
+      at time zone 'America/Sao_Paulo';
+  v_used_today bigint;
+  v_spent_known numeric;
+  v_unknown bigint;
+begin
+  select daily_message_limit, monthly_budget_usd
+    into v_daily_limit, v_budget
+    from public.ai_settings
+    order by created_at asc
+    limit 1;
+  v_daily_limit := coalesce(v_daily_limit, 200);
+  select
+    (select count(*) from public.ai_usage_records u
+      where u.actor_id = p_actor and u.mode = 'provedor'
+        and u.counts_daily
+        and u.created_at >= v_day_start)
+    + (select count(*) from public.ai_provider_reservations r
+      where r.actor_id = p_actor and r.count_daily
+        and r.status = 'reservada' and r.expires_at > now()
+        and r.created_at >= v_day_start)
+    into v_used_today;
+  select
+    coalesce((select sum(u.estimated_cost_usd)
+      from public.ai_usage_records u
+      where u.mode = 'provedor' and u.created_at >= v_month_start), 0)
+    + coalesce((select sum(r.reserved_cost_usd)
+      from public.ai_provider_reservations r
+      where r.status = 'reservada' and r.expires_at > now()
+        and r.created_at >= v_month_start), 0),
+    (select count(*) from public.ai_usage_records u
+      where u.mode = 'provedor' and u.estimated_cost_usd is null
+        and u.created_at >= v_month_start)
+    + (select count(*) from public.ai_provider_reservations r
+      where r.status = 'reservada' and r.expires_at > now()
+        and r.reserved_cost_usd is null
+        and r.created_at >= v_month_start)
+    into v_spent_known, v_unknown;
+  return jsonb_build_object(
+    'daily_limit', v_daily_limit,
+    'provider_used_today', v_used_today,
+    'monthly_budget_usd', v_budget,
+    'budget_spent_known_usd', v_spent_known,
+    'budget_unknown_count', v_unknown);
+end;
+$$;
+
+revoke execute on function public.cali_limits_snapshot(uuid)
+  from public, anon, authenticated, service_role;
+
+-- 0066_calangogpt_preferencias_retencao.sql (anexada a baseline)
+-- Calangoverso: 0066, preferência do assistente por conta e retenção
+-- agendada declarada do CalangoGPT (decisões 9 e 10, onda G5,
+-- 2026-12-27). Aditiva e idempotente. Rodar depois da 0065 e antes
+-- de subir o código G4+G5.
+--
+-- 1. Preferência sincronizada por conta: ocultar, silêncio, quais
+--    dicas, último modo e movimento reduzido são escolha da pessoa,
+--    não do aparelho. A linha é só do dono, sem dado da equipe e sem
+--    dado sensível. O navegador continua guardando a cópia local
+--    como reserva declarada quando a conta não responde; havendo
+--    linha na conta, ela vence na entrada.
+-- 2. Retenção executada sozinha: cali_apply_retention apaga conversa
+--    e auditoria vencidas pelo prazo de ai_settings.retention_days,
+--    que a equipe define no Control Center, mais rascunho e prévia
+--    terminal vencidos e reserva expirada antiga. Memória aprovada,
+--    extração conferida e trecho indexado nunca são apagados pela
+--    retenção. O agendamento usa pg_cron quando a extensão está
+--    disponível no projeto, sem segredo novo; sem pg_cron, a
+--    migration não falha e o estado declara o passo manual em
+--    docs/calangogpt-configuracao-provedor.md e no Control Center,
+--    pela RPC cali_retention_status.
+
+-- ---------------------------------------------------------------------------
+-- 1. Preferência do assistente por conta
+-- ---------------------------------------------------------------------------
+create table if not exists public.ai_assistant_preferences (
+  user_id uuid primary key
+    references public.profiles (id) on delete cascade,
+  mascote_visivel boolean not null default true,
+  calango_gpt_visivel boolean not null default true,
+  ultimo_modo text not null default 'dicas'
+    check (ultimo_modo in ('dicas', 'perguntar')),
+  quais_dicas text not null default 'importantes'
+    check (quais_dicas in ('sempre', 'importantes', 'desligado')),
+  silencio boolean not null default false,
+  movimento_reduzido boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.ai_assistant_preferences enable row level security;
+
+-- Só o dono, em qualquer operação. Selo de administrador não lê
+-- preferência alheia: é escolha pessoal de interface.
+drop policy if exists ai_assistant_preferences_owner
+  on public.ai_assistant_preferences;
+create policy ai_assistant_preferences_owner
+  on public.ai_assistant_preferences
+  for all to authenticated
+  using (auth.uid() is not null and user_id = auth.uid())
+  with check (auth.uid() is not null and user_id = auth.uid());
+
+create or replace function public.guard_ai_assistant_preferences()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null and new.user_id is distinct from auth.uid() then
+    raise exception 'Preferência do assistente só em nome próprio.';
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.user_id is distinct from old.user_id then
+      raise exception 'Dono da preferência é imutável.';
+    end if;
+    new.updated_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_ai_assistant_preferences_trigger
+  on public.ai_assistant_preferences;
+create trigger guard_ai_assistant_preferences_trigger
+  before insert or update on public.ai_assistant_preferences
+  for each row execute function public.guard_ai_assistant_preferences();
+
+comment on table public.ai_assistant_preferences is
+  'Preferência do assistente sincronizada por conta (0066, decisão '
+  '9): ocultar, silêncio, dicas, último modo e movimento reduzido. '
+  'Só o dono lê e grava; a cópia do navegador é reserva declarada.';
+
+-- ---------------------------------------------------------------------------
+-- 2. Retenção: prazo da equipe, execução registrada, agendamento
+-- ---------------------------------------------------------------------------
+alter table public.ai_settings
+  add column if not exists retention_last_run_at timestamptz;
+alter table public.ai_settings
+  add column if not exists retention_last_deleted integer;
+
+create or replace function public.cali_apply_retention()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_settings public.ai_settings%rowtype;
+  v_deleted integer := 0;
+  v_count integer;
+  v_cutoff timestamptz;
+begin
+  select * into v_settings from public.ai_settings limit 1;
+  if v_settings.id is null or v_settings.retention_days is null then
+    return 0;
+  end if;
+  v_cutoff := now() - make_interval(days => v_settings.retention_days);
+  -- Conversa vencida leva as mensagens dela pela cascata. Memória,
+  -- extração e trecho indexado ficam fora da retenção de propósito.
+  delete from public.ai_conversations where updated_at < v_cutoff;
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted + v_count;
+  delete from public.ai_drafts where updated_at < v_cutoff;
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted + v_count;
+  -- Prévia terminal vencida: executada, recusada, expirada ou falha.
+  -- Prévia aberta nunca é apagada pela retenção.
+  delete from public.ai_action_runs
+   where status in ('executada', 'recusada', 'expirada', 'falhou')
+     and updated_at < v_cutoff;
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted + v_count;
+  delete from public.ai_provider_reservations
+   where status in ('concluida', 'liberada', 'expirada')
+     and created_at < v_cutoff;
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted + v_count;
+  delete from public.ai_audit_logs where created_at < v_cutoff;
+  get diagnostics v_count = row_count;
+  v_deleted := v_deleted + v_count;
+  update public.ai_settings
+     set retention_last_run_at = now(),
+         retention_last_deleted = v_deleted
+   where id = v_settings.id;
+  if v_deleted > 0 then
+    insert into public.ai_audit_logs (actor_id, action, tool, detail)
+    values (null, 'retencao_executada', 'retencao',
+      'Retenção agendada apagou ' || v_deleted
+      || ' registros vencidos pelo prazo de '
+      || v_settings.retention_days || ' dias.');
+  end if;
+  return v_deleted;
+end;
+$$;
+
+revoke execute on function public.cali_apply_retention()
+  from anon, authenticated, public;
+grant execute on function public.cali_apply_retention()
+  to service_role;
+
+comment on function public.cali_apply_retention() is
+  'Retenção do CalangoGPT (0066, decisão 10): apaga conversa, '
+  'rascunho, prévia terminal, reserva fechada e auditoria vencidos '
+  'pelo prazo de ai_settings.retention_days. Memória aprovada, '
+  'extração conferida e trecho indexado nunca entram.';
+
+-- Agendamento sem segredo novo: pg_cron roda dentro do banco. Se a
+-- extensão não estiver disponível neste projeto, nada falha aqui e
+-- o passo manual fica declarado no documento de configuração e no
+-- Control Center. Horário em UTC do pg_cron: 07:00 UTC, madrugada
+-- em Salvador.
+do $$
+begin
+  if exists (
+    select 1 from pg_available_extensions where name = 'pg_cron'
+  ) then
+    begin
+      create extension if not exists pg_cron;
+    exception when others then
+      raise notice
+        'pg_cron indisponível para criar nesta migration: %', sqlerrm;
+    end;
+  end if;
+  if exists (
+    select 1 from pg_extension where extname = 'pg_cron'
+  ) then
+    begin
+      perform cron.unschedule('cali-retencao');
+    exception when others then
+      null;
+    end;
+    perform cron.schedule(
+      'cali-retencao', '0 7 * * *',
+      'select public.cali_apply_retention()');
+  end if;
+end;
+$$;
+
+-- Estado honesto da retenção para o Control Center: agendada ou
+-- passo manual pendente, prazo vigente e última execução. Só
+-- agregado, nenhum conteúdo de conversa ou auditoria.
+create or replace function public.cali_retention_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_settings public.ai_settings%rowtype;
+  v_cron boolean := false;
+  v_job boolean := false;
+  v_schedule text := null;
+begin
+  if auth.uid() is null
+     or not public.has_permission('ai.view_usage') then
+    raise exception 'Sem ai.view_usage para o estado da retenção.';
+  end if;
+  select * into v_settings from public.ai_settings limit 1;
+  v_cron := exists (
+    select 1 from pg_extension where extname = 'pg_cron');
+  if v_cron then
+    begin
+      select true, schedule into v_job, v_schedule
+        from cron.job where jobname = 'cali-retencao' and active
+        limit 1;
+    exception when others then
+      v_job := false;
+    end;
+  end if;
+  return jsonb_build_object(
+    'retention_days', v_settings.retention_days,
+    'pg_cron_installed', v_cron,
+    'scheduled', coalesce(v_job, false),
+    'schedule', v_schedule,
+    'last_run_at', v_settings.retention_last_run_at,
+    'last_deleted', v_settings.retention_last_deleted,
+    'manual_step', case
+      when coalesce(v_job, false) then null
+      else 'Habilitar pg_cron no Supabase e agendar cali-retencao, '
+        || 'conforme docs/calangogpt-configuracao-provedor.md.'
+    end);
+end;
+$$;
+
+revoke execute on function public.cali_retention_status()
+  from anon, public;
+grant execute on function public.cali_retention_status()
+  to authenticated;
+
+comment on function public.cali_retention_status() is
+  'Estado da retenção do CalangoGPT (0066): prazo, agendamento '
+  'pg_cron ou passo manual declarado e última execução, só para '
+  'ai.view_usage e sem conteúdo de conversa.';
+
+-- 0067_calangogpt_auditoria_memoria.sql (anexada a baseline)
+-- Calangoverso: 0067, auditoria completa e memória sem beco do
+-- CalangoGPT (onda G5, 2026-12-27). Aditiva e idempotente. Rodar
+-- depois da 0066 e antes de subir o código G4+G5.
+--
+-- 1. Eventos de auditoria que faltavam, gravados por trigger no
+--    banco, sem depender da tela lembrar: prévia criada, prévia
+--    recusada pela pessoa, prévia confirmada, memória proposta,
+--    aprovada, rejeitada, arquivada e reaberta, indexação e
+--    remoção de trechos em contagem, extração cadastrada e
+--    conferida ou rejeitada, mudança de configuração do assistente
+--    e conversa excluída pela dona ou dono. Detalhe é só escopo,
+--    ferramenta interna e contagem: conteúdo de memória, pergunta,
+--    título de lembrete e texto de trecho nunca entram no log.
+-- 2. Memória desarquiva e reabre com motivo: rejeitada guarda o
+--    motivo da decisão, arquivada e rejeitada voltam a pendente
+--    pela mão de quem propôs, com motivo da reabertura registrado,
+--    e passam por nova aprovação de outra pessoa. Nada volta a
+--    aprovada direto. Validade no passado é recusada no banco.
+--
+-- Cercas que não mudam: aprovação sempre por outra pessoa,
+-- institucional só Capitania ou Administrador no desenho vigente,
+-- memória aprovada não editável, sensível proibido. Sem permissão
+-- nova.
+
+-- ---------------------------------------------------------------------------
+-- 1. Memória: motivo da decisão e reabertura
+-- ---------------------------------------------------------------------------
+alter table public.ai_memories
+  add column if not exists decision_reason text;
+alter table public.ai_memories
+  add column if not exists decided_by uuid
+    references public.profiles (id) on delete set null;
+alter table public.ai_memories
+  add column if not exists decided_at timestamptz;
+alter table public.ai_memories
+  add column if not exists reopen_reason text;
+alter table public.ai_memories
+  add column if not exists reopened_by uuid
+    references public.profiles (id) on delete set null;
+alter table public.ai_memories
+  add column if not exists reopened_at timestamptz;
+
+-- Dono enxerga e reabre a própria em qualquer status e escopo; o
+-- trigger decide a transição exata. Aprovador continua decidindo
+-- pendente e arquivando coletiva aprovada.
+drop policy if exists ai_memories_update on public.ai_memories;
+create policy ai_memories_update on public.ai_memories
+  for update to authenticated
+  using (
+    auth.uid() is not null and (
+      owner_id = auth.uid()
+      or (proposed_by is distinct from auth.uid()
+          and public.has_permission('ai.approve_memories')
+          and (status = 'pendente'
+               or (status = 'aprovada'
+                   and scope in ('subsistema', 'projeto', 'prototipo',
+                                 'institucional'))))))
+  with check (
+    auth.uid() is not null and (
+      owner_id = auth.uid()
+      or public.has_permission('ai.approve_memories')));
+
+-- Rejeitar ou arquivar memória coletiva precisa enxergar a linha
+-- nova: sem esta cláusula, a policy de leitura barrava o update do
+-- aprovador no ato da decisão. Aprovador vê o que ele decidiu e
+-- coletiva rejeitada ou arquivada; individual alheia decidida por
+-- outra pessoa continua fora.
+drop policy if exists ai_memories_select on public.ai_memories;
+create policy ai_memories_select on public.ai_memories
+  for select to authenticated
+  using (
+    auth.uid() is not null and public.has_permission('ai.use') and (
+      owner_id = auth.uid()
+      or (status = 'aprovada'
+          and scope in ('subsistema', 'projeto', 'prototipo',
+                        'institucional')
+          and public.ai_memory_scope_member(scope, scope_id, auth.uid()))
+      or (status = 'pendente'
+          and proposed_by is distinct from auth.uid()
+          and public.has_permission('ai.approve_memories'))
+      or (decided_by = auth.uid()
+          and public.has_permission('ai.approve_memories'))
+      or (status in ('rejeitada', 'arquivada')
+          and scope in ('subsistema', 'projeto', 'prototipo',
+                        'institucional')
+          and public.has_permission('ai.approve_memories'))));
+
+create or replace function public.guard_ai_memory()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  if new.content ~ '\m[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}\M'
+     or new.content ~*
+       '\m[[:alnum:]][[:alnum:]._%+-]*@[[:alnum:].-]+\.[[:alpha:]]{2,}\M'
+     or coalesce(new.decision_reason, '') ~*
+       '\m[[:alnum:]][[:alnum:]._%+-]*@[[:alnum:].-]+\.[[:alpha:]]{2,}\M'
+     or coalesce(new.reopen_reason, '') ~*
+       '\m[[:alnum:]][[:alnum:]._%+-]*@[[:alnum:].-]+\.[[:alpha:]]{2,}\M' then
+    raise exception 'Memória com dado sensível é proibida.';
+  end if;
+  if coalesce(char_length(new.decision_reason), 0) > 500
+     or coalesce(char_length(new.reopen_reason), 0) > 500 then
+    raise exception 'Motivo de memória acima de 500 caracteres.';
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.owner_id is distinct from auth.uid()
+       or new.proposed_by is distinct from auth.uid() then
+      raise exception 'Memória só pode ser proposta em nome próprio.';
+    end if;
+    if new.approved_by is not null or new.status <> 'pendente'
+       or new.decision_reason is not null
+       or new.decided_by is not null or new.decided_at is not null
+       or new.reopen_reason is not null
+       or new.reopened_by is not null or new.reopened_at is not null then
+      raise exception 'Memória nasce pendente e sem decisão.';
+    end if;
+    if new.valid_until is not null and new.valid_until <= now() then
+      raise exception 'Validade da memória no passado.';
+    end if;
+    if new.scope in ('individual', 'conversa', 'institucional')
+       and new.scope_id is not null then
+      raise exception 'Escopo % não aceita scope_id.', new.scope;
+    end if;
+    if new.scope = 'subsistema' and not exists (
+      select 1 from public.subsystem_members sm
+       where sm.subsystem_id = new.scope_id and sm.user_id = auth.uid()) then
+      raise exception 'Só membro do subsistema propõe memória dele.';
+    end if;
+    if new.scope = 'projeto' and not exists (
+      select 1 from public.projects pr where pr.id = new.scope_id) then
+      raise exception 'Projeto da memória não existe.';
+    end if;
+    if new.scope = 'prototipo' and not exists (
+      select 1 from public.prototypes pt where pt.id = new.scope_id) then
+      raise exception 'Protótipo da memória não existe.';
+    end if;
+    return new;
+  end if;
+
+  if new.owner_id is distinct from old.owner_id
+     or new.proposed_by is distinct from old.proposed_by
+     or new.scope is distinct from old.scope
+     or new.scope_id is distinct from old.scope_id
+     or new.origin is distinct from old.origin then
+    raise exception
+      'Dono, proponente, escopo e origem da memória são imutáveis.';
+  end if;
+  if old.status = 'aprovada'
+     and (new.content is distinct from old.content
+          or new.valid_until is distinct from old.valid_until) then
+    raise exception
+      'Memória aprovada não é editável: arquive e proponha uma nova.';
+  end if;
+  if new.valid_until is distinct from old.valid_until
+     and new.valid_until is not null and new.valid_until <= now()
+     and new.status in ('pendente', 'aprovada') then
+    raise exception 'Validade da memória no passado.';
+  end if;
+
+  if new.status is distinct from old.status then
+    if new.status in ('aprovada', 'rejeitada') then
+      if old.status <> 'pendente' then
+        raise exception
+          'Só memória pendente pode ser aprovada ou rejeitada.';
+      end if;
+      if not public.has_permission('ai.approve_memories') then
+        raise exception
+          'Sem ai.approve_memories para aprovar ou rejeitar memória.';
+      end if;
+      if old.proposed_by = auth.uid() then
+        raise exception 'Quem propôs não aprova a própria memória.';
+      end if;
+      if old.scope = 'institucional' and not public.ai_user_has_role(
+           auth.uid(), array['capitania', 'administrador']) then
+        raise exception
+          'Memória institucional só Capitania ou Administrador aprova.';
+      end if;
+      if new.status = 'rejeitada'
+         and coalesce(char_length(trim(new.decision_reason)), 0) = 0 then
+        raise exception 'Rejeitar memória exige o motivo registrado.';
+      end if;
+      new.approved_by := case when new.status = 'aprovada'
+                              then auth.uid() else null end;
+      new.decided_by := auth.uid();
+      new.decided_at := now();
+      if new.status = 'aprovada' then
+        new.decision_reason := null;
+      end if;
+    elsif new.status = 'arquivada' then
+      if not ((old.owner_id = auth.uid()
+               and (old.scope in ('individual', 'conversa')
+                    or old.status = 'pendente'))
+              or (old.proposed_by is distinct from auth.uid()
+                  and public.has_permission('ai.approve_memories')
+                  and (old.status = 'pendente'
+                       or (old.status = 'aprovada'
+                           and old.scope in ('subsistema', 'projeto',
+                                             'prototipo',
+                                             'institucional'))))) then
+        raise exception 'Sem permissão para arquivar esta memória.';
+      end if;
+    elsif new.status = 'pendente' then
+      -- Desarquivar e reabrir: só quem propôs, com motivo, e a
+      -- memória volta a pendente para nova aprovação de outra
+      -- pessoa. Coletiva aprovada arquivada também reabre assim,
+      -- nunca direto para aprovada.
+      if old.status not in ('arquivada', 'rejeitada') then
+        raise exception
+          'Transição de status de memória não permitida: % para %.',
+          old.status, new.status;
+      end if;
+      if old.owner_id is distinct from auth.uid() then
+        raise exception
+          'Só quem propôs desarquiva ou reabre a memória.';
+      end if;
+      if coalesce(char_length(trim(new.reopen_reason)), 0) = 0 then
+        raise exception
+          'Desarquivar ou reabrir memória exige o motivo registrado.';
+      end if;
+      if new.valid_until is not null and new.valid_until <= now() then
+        raise exception
+          'Validade vencida: ajuste a validade ao reabrir.';
+      end if;
+      new.approved_by := null;
+      new.reopened_by := auth.uid();
+      new.reopened_at := now();
+    else
+      raise exception
+        'Transição de status de memória não permitida: % para %.',
+        old.status, new.status;
+    end if;
+  else
+    if new.approved_by is distinct from old.approved_by
+       or new.decided_by is distinct from old.decided_by
+       or new.decided_at is distinct from old.decided_at
+       or new.reopened_by is distinct from old.reopened_by
+       or new.reopened_at is distinct from old.reopened_at then
+      raise exception 'Decisão e reabertura só mudam na transição.';
+    end if;
+    if new.decision_reason is distinct from old.decision_reason
+       and old.status <> 'rejeitada' then
+      raise exception 'Motivo da decisão só muda na rejeição.';
+    end if;
+    if new.reopen_reason is distinct from old.reopen_reason
+       and old.status <> 'pendente' then
+      raise exception 'Motivo da reabertura só muda ao reabrir.';
+    end if;
+  end if;
+
+  if old.owner_id is distinct from auth.uid()
+     and (new.content is distinct from old.content
+          or new.valid_until is distinct from old.valid_until) then
+    raise exception 'Aprovador não edita o conteúdo da memória alheia.';
+  end if;
+  -- Coletiva aprovada: dono não edita nem arquiva por update direto
+  -- além das transições acima; conteúdo já está travado e status
+  -- arquivada pelo dono só vale nos casos da regra.
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_ai_memories on public.ai_memories;
+create trigger guard_ai_memories
+  before insert or update on public.ai_memories
+  for each row execute function public.guard_ai_memory();
+
+comment on table public.ai_memories is
+  'Memórias do CalangoGPT (0067): nascem pendentes, aprovação por '
+  'outra pessoa, rejeição com motivo, desarquivar e reabrir pelo '
+  'proponente com motivo voltando a pendente para nova aprovação.';
+
+-- ---------------------------------------------------------------------------
+-- 2. Lista fechada de auditoria ganha os eventos novos
+-- ---------------------------------------------------------------------------
+create or replace function public.log_ai_event_server(
+  p_actor_id uuid,
+  p_action text,
+  p_tool text default null,
+  p_detail text default null,
+  p_mode text default null,
+  p_provider text default null,
+  p_model text default null,
+  p_input_tokens integer default null,
+  p_output_tokens integer default null,
+  p_estimated_cost_usd numeric default null,
+  p_usage_source text default 'desconhecido',
+  p_record_audit boolean default true,
+  p_record_usage boolean default false,
+  p_counts_daily boolean default true
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_audit public.ai_audit_logs%rowtype;
+  v_usage public.ai_usage_records%rowtype;
+begin
+  if p_actor_id is null
+     or not public.ai_user_has_permission(p_actor_id, 'ai.use') then
+    raise exception 'Ator sem perfil ativo com ai.use.';
+  end if;
+  if p_action is null or p_action not in (
+    'consulta_local', 'consulta_provedor', 'busca_externa',
+    'ferramenta_negada', 'acao_previa', 'acao_confirmada',
+    'acao_executada', 'acao_recusada', 'acao_falhou',
+    'memoria_proposta', 'memoria_aprovada', 'memoria_rejeitada',
+    'memoria_arquivada', 'memoria_reaberta',
+    'conhecimento_indexado', 'extracao_cadastrada',
+    'extracao_conferida', 'extracao_rejeitada',
+    'configuracao_alterada', 'retencao_executada',
+    'limite_excedido', 'erro_provedor', 'exportacao_conversa',
+    'conversa_excluida'
+  ) then
+    raise exception 'Ação de auditoria fora da lista fechada: %.', p_action;
+  end if;
+  if coalesce(char_length(p_detail), 0) > 300 then
+    raise exception 'Detalhe de auditoria acima de 300 caracteres.';
+  end if;
+  if p_tool is not null
+     and p_tool !~ '^[a-z0-9][a-z0-9_,/-]{0,119}$' then
+    raise exception 'Ferramenta de auditoria fora do padrão interno.';
+  end if;
+  if coalesce(char_length(p_provider), 0) > 120
+     or coalesce(char_length(p_model), 0) > 120 then
+    raise exception 'Provedor ou modelo acima de 120 caracteres.';
+  end if;
+  if not coalesce(p_record_audit, false)
+     and not coalesce(p_record_usage, false) then
+    raise exception 'Nada a registrar (auditoria e uso desligados).';
+  end if;
+  if coalesce(p_record_audit, false) then
+    insert into public.ai_audit_logs (actor_id, action, tool, detail)
+    values (p_actor_id, p_action, p_tool, p_detail)
+    returning * into v_audit;
+  end if;
+  if coalesce(p_record_usage, false) then
+    if p_mode is null or p_mode not in ('local', 'provedor') then
+      raise exception 'Modo de uso inválido: %.', p_mode;
+    end if;
+    if coalesce(p_input_tokens, 0) < 0
+       or coalesce(p_output_tokens, 0) < 0 then
+      raise exception 'Tokens não podem ser negativos.';
+    end if;
+    if p_estimated_cost_usd is not null and p_estimated_cost_usd < 0 then
+      raise exception 'Custo não pode ser negativo.';
+    end if;
+    if p_mode = 'local' then
+      if coalesce(p_input_tokens, 0) <> 0
+         or coalesce(p_output_tokens, 0) <> 0
+         or coalesce(p_estimated_cost_usd, 0) <> 0
+         or p_provider is not null or p_model is not null then
+        raise exception
+          'Uso local só grava tokens zero, custo zero e sem provedor.';
+      end if;
+      insert into public.ai_usage_records (
+        actor_id, mode, provider, model, input_tokens, output_tokens,
+        estimated_cost_usd, usage_source, counts_daily)
+      values (p_actor_id, 'local', null, null, 0, 0, 0, 'local', false)
+      returning * into v_usage;
+    else
+      if coalesce(p_usage_source, 'desconhecido')
+           not in ('real', 'desconhecido') then
+        raise exception 'usage_source de provedor inválido: %.',
+          p_usage_source;
+      end if;
+      if p_usage_source = 'real'
+         and (p_input_tokens is null or p_output_tokens is null) then
+        raise exception 'Uso real exige tokens informados pelo provedor.';
+      end if;
+      insert into public.ai_usage_records (
+        actor_id, mode, provider, model, input_tokens, output_tokens,
+        estimated_cost_usd, usage_source, counts_daily)
+      values (
+        p_actor_id, 'provedor', p_provider, p_model,
+        coalesce(p_input_tokens, 0), coalesce(p_output_tokens, 0),
+        p_estimated_cost_usd,
+        coalesce(p_usage_source, 'desconhecido'),
+        coalesce(p_counts_daily, true))
+      returning * into v_usage;
+    end if;
+  end if;
+  return jsonb_build_object(
+    'audit', case when v_audit.id is null then null
+                  else to_jsonb(v_audit) end,
+    'usage', case when v_usage.id is null then null
+                  else to_jsonb(v_usage) end);
+end;
+$$;
+
+revoke execute on function public.log_ai_event_server(
+  uuid, text, text, text, text, text, text, integer, integer, numeric,
+  text, boolean, boolean, boolean) from anon, authenticated, public;
+grant execute on function public.log_ai_event_server(
+  uuid, text, text, text, text, text, text, integer, integer, numeric,
+  text, boolean, boolean, boolean) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 3. Triggers de auditoria dos eventos que faltavam
+-- ---------------------------------------------------------------------------
+create or replace function public.cali_audit_insert(
+  p_actor uuid, p_action text, p_tool text, p_detail text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.ai_audit_logs (actor_id, action, tool, detail)
+  values (p_actor, p_action,
+          case when p_tool ~ '^[a-z0-9][a-z0-9_,/-]{0,119}$'
+               then p_tool else 'desconhecida' end,
+          left(p_detail, 300));
+end;
+$$;
+
+revoke execute on function
+  public.cali_audit_insert(uuid, text, text, text)
+  from anon, authenticated, public;
+
+create or replace function public.audit_ai_action_run()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' and new.status = 'previa' then
+    perform public.cali_audit_insert(
+      coalesce(auth.uid(), new.owner_id), 'acao_previa', new.tool,
+      'Prévia de escrita criada, aguardando confirmação da pessoa.');
+  elsif tg_op = 'UPDATE' and new.status is distinct from old.status then
+    if new.status = 'recusada' then
+      perform public.cali_audit_insert(
+        coalesce(auth.uid(), new.owner_id), 'acao_recusada', new.tool,
+        'Prévia recusada pela pessoa, sem execução.');
+    elsif new.status = 'confirmada' then
+      perform public.cali_audit_insert(
+        coalesce(auth.uid(), new.owner_id), 'acao_confirmada', new.tool,
+        'Prévia confirmada, execução reivindicada pelo servidor.');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists audit_ai_action_runs on public.ai_action_runs;
+create trigger audit_ai_action_runs
+  after insert or update of status on public.ai_action_runs
+  for each row execute function public.audit_ai_action_run();
+
+create or replace function public.audit_ai_memory()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_action text;
+begin
+  if tg_op = 'INSERT' then
+    perform public.cali_audit_insert(
+      coalesce(auth.uid(), new.proposed_by), 'memoria_proposta',
+      'memoria',
+      'Memória proposta no escopo ' || new.scope
+      || ', aguardando aprovação de outra pessoa.');
+  elsif new.status is distinct from old.status then
+    v_action := case new.status
+      when 'aprovada' then 'memoria_aprovada'
+      when 'rejeitada' then 'memoria_rejeitada'
+      when 'arquivada' then 'memoria_arquivada'
+      when 'pendente' then 'memoria_reaberta'
+      else null end;
+    if v_action is not null then
+      perform public.cali_audit_insert(
+        coalesce(auth.uid(), new.owner_id), v_action, 'memoria',
+        'Memória do escopo ' || new.scope || ': '
+        || old.status || ' para ' || new.status
+        || case when new.status in ('rejeitada', 'pendente')
+                then ', motivo registrado na memória.'
+                else '.' end);
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists audit_ai_memories on public.ai_memories;
+create trigger audit_ai_memories
+  after insert or update of status on public.ai_memories
+  for each row execute function public.audit_ai_memory();
+
+create or replace function public.audit_ai_knowledge_chunks_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer;
+begin
+  select count(*) into v_count from new_rows;
+  if v_count > 0 and auth.uid() is not null then
+    perform public.cali_audit_insert(
+      auth.uid(), 'conhecimento_indexado', 'conhecimento',
+      'Trechos indexados gravados: ' || v_count || '.');
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists audit_ai_chunks_insert
+  on public.ai_knowledge_chunks;
+create trigger audit_ai_chunks_insert
+  after insert on public.ai_knowledge_chunks
+  referencing new table as new_rows
+  for each statement
+  execute function public.audit_ai_knowledge_chunks_insert();
+
+create or replace function public.audit_ai_knowledge_chunks_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer;
+begin
+  select count(*) into v_count from old_rows;
+  if v_count > 0 and auth.uid() is not null then
+    perform public.cali_audit_insert(
+      auth.uid(), 'conhecimento_indexado', 'conhecimento',
+      'Trechos indexados removidos por reindexação ou '
+      || 'invalidação da fonte: ' || v_count || '.');
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists audit_ai_chunks_delete
+  on public.ai_knowledge_chunks;
+create trigger audit_ai_chunks_delete
+  after delete on public.ai_knowledge_chunks
+  referencing old table as old_rows
+  for each statement
+  execute function public.audit_ai_knowledge_chunks_delete();
+
+create or replace function public.audit_ai_extraction()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_action text;
+begin
+  if tg_op = 'INSERT' then
+    perform public.cali_audit_insert(
+      coalesce(auth.uid(), new.created_by), 'extracao_cadastrada',
+      'conhecimento',
+      'Extração de ' || new.kind || ' cadastrada'
+      || case when new.is_regulamento then ' do Regulamento' else '' end
+      || ', aguardando conferência de outra pessoa.');
+  elsif new.status is distinct from old.status then
+    v_action := case new.status
+      when 'conferida' then 'extracao_conferida'
+      when 'rejeitada' then 'extracao_rejeitada'
+      else null end;
+    if v_action is not null then
+      perform public.cali_audit_insert(
+        coalesce(auth.uid(), new.checked_by), v_action,
+        'conhecimento',
+        'Extração de ' || new.kind || ': ' || old.status
+        || ' para ' || new.status || '.');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists audit_ai_extractions
+  on public.ai_knowledge_extractions;
+create trigger audit_ai_extractions
+  after insert or update of status on public.ai_knowledge_extractions
+  for each row execute function public.audit_ai_extraction();
+
+create or replace function public.audit_ai_settings()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_fields text[] := array[]::text[];
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    perform public.cali_audit_insert(
+      auth.uid(), 'configuracao_alterada', 'configuracao',
+      'Configuração do CalangoGPT criada.');
+    return new;
+  end if;
+  if new.external_search_enabled is distinct from
+       old.external_search_enabled then
+    v_fields := array_append(v_fields, 'pesquisa externa');
+  end if;
+  if new.daily_message_limit is distinct from old.daily_message_limit then
+    v_fields := array_append(v_fields, 'limite diário');
+  end if;
+  if new.monthly_budget_usd is distinct from old.monthly_budget_usd then
+    v_fields := array_append(v_fields, 'orçamento mensal');
+  end if;
+  if new.retention_days is distinct from old.retention_days then
+    v_fields := array_append(v_fields, 'retenção');
+  end if;
+  if cardinality(v_fields) > 0 then
+    perform public.cali_audit_insert(
+      auth.uid(), 'configuracao_alterada', 'configuracao',
+      'Configuração do CalangoGPT alterada: '
+      || array_to_string(v_fields, ', ') || '.');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists audit_ai_settings_trigger on public.ai_settings;
+create trigger audit_ai_settings_trigger
+  after insert or update on public.ai_settings
+  for each row execute function public.audit_ai_settings();
+
+create or replace function public.audit_ai_conversation_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  -- Só exclusão pela própria pessoa gera evento. Retenção agendada
+  -- roda sem sessão e registra o total dela, sem linha por conversa.
+  if auth.uid() is not null and auth.uid() = old.owner_id then
+    perform public.cali_audit_insert(
+      auth.uid(), 'conversa_excluida', 'conversa',
+      'Conversa excluída pela pessoa dona dela.');
+  end if;
+  return old;
+end;
+$$;
+
+drop trigger if exists audit_ai_conversations_delete
+  on public.ai_conversations;
+create trigger audit_ai_conversations_delete
+  after delete on public.ai_conversations
+  for each row execute function public.audit_ai_conversation_delete();
+
+comment on function public.cali_audit_insert(uuid, text, text, text) is
+  'Escrita interna de auditoria do CalangoGPT pelos triggers da '
+  '0067: detalhe só com escopo, ferramenta interna e contagem, '
+  'nunca conteúdo de memória, pergunta ou trecho.';

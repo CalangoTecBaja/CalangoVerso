@@ -61,6 +61,10 @@ export const ROLE_LABELS = {}; export const TASK_STATUS_LABELS = {};
 export const CALI_LIMITS = {}; export const CaliActor = null;
 export const CaliContextRef = null;
 export const authorizedContext = (d, a, refs) => refs;
+export const resolveContextRefs = (d, a, refs) => refs;
+export const contextCutNote = () => null;
+export const contextPrototypeIds = () => null;
+export const contextSeasonIds = () => null;
 export const classifySpecialty = () => 'geral';
 export const contextProjectIds = () => null;
 export const contextSubsystemIds = () => null;
@@ -72,6 +76,7 @@ export const specialtyDef = () => ({ label: 'CalangoGPT' });
 export const ANNOUNCEMENT_DRAFT_CATEGORY = 'Rascunho CalangoGPT';
 export const DOCUMENT_PUBLISHED_STATUS = 'Aprovado';
 export const annotateCitations = (md) => md;
+export const knowledgeSourceHref = () => '/cali?aba=base-indexada';
 export const numberCitations = (c) => c;
 export const effectiveRicStatus = (i) => i.status;
 export const ricAging = () => 'ok';
@@ -83,6 +88,30 @@ export const macroSummary = () => ({
   milestonesOnTime: 0, milestonesTotal: 0, lateFronts: 0,
   openWorkEnd: null, slackDays: null, undatedFronts: 0,
 });
+export const civilToday = () => '2026-12-27';
+export const cadIdentificationSummary = () => ({ named: 0, generic: 0, unnamed: 0 });
+export const isGenericCadPartName = () => false;
+export const CAD_UNNAMED_PART_LABEL = 'Peça sem nome no arquivo';
+export const ownReminders = (rows, ownerId) => rows.filter((r) => r.owner_id === ownerId);
+export const reminderState = () => 'futuro';
+export const sortReminders = (rows) => rows;
+export const REMINDER_STATE_LABEL = {};
+export const regulationSource = () => ({ title: 'Regulamento', version: null, url: '', fromRecord: false, note: '' });
+export const currentSeasonResolution = () => ({ season: null, source: 'none', ambiguous: [], pendingPeriod: [], next: null, lastEnded: null, successorMissing: false });
+export const seasonLabel = (season) => season.name;
+export const seasonPeriod = () => '';
+export const seasonStatus = () => 'planejada';
+export const SEASON_STATUS_LABELS = {};
+export const sortSeasons = (rows) => rows;
+export const SUBSYSTEM_PAGE_TEMPLATES = {};
+export const baselineExpected = () => null;
+export const baselineStatus = () => ({ status: 'sem-base', slippageDays: null, expected: null, actual: null, detail: '' });
+export const BASELINE_READING_LABELS = {};
+export const purchaseRisk = () => ({ level: 'sem-risco', detail: '' });
+export const scheduleConfig = () => ({ targetDate: null, targetSource: null, wipLimitPerPerson: null });
+export const subsystemWipLimit = () => null;
+export const ricChecklist = () => ({ items: [], missing: [] });
+export const RIC_ROLE_LABELS = {};
 export const weekSummary = () => ({
   window: { start: '', end: '' }, committed: [], blocked: [],
   dueThisWeek: [], doneThisWeek: [], unassignedOpen: [],
@@ -324,7 +353,7 @@ check('migration 0053 aditiva, baseline anexada, schema segue 0053', () => {
     '-- 0053_arrecadacao_financeiro.sql (anexada a baseline)'));
   assert.ok(baseline.includes(sql.trim()));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0059'/);
+    /SCHEMA_MIGRATION = '0064'/);
 });
 
 check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', () => {
@@ -339,7 +368,7 @@ check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', ()
     sql.slice(sql.indexOf('finance_dashboard('))));
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0047_financeiro_restrito_dashboard.sql'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0059'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0064'/);
 });
 
 console.log(`${passed} verificações de financeiro aprovadas.`);

@@ -14,19 +14,31 @@ import { buildKnowledgeIndex } from './cali-ferramentas';
 export type MarkdownBlock =
   | { type: 'heading'; level: number; text: string }
   | { type: 'paragraph'; text: string }
-  | { type: 'list'; items: string[]; ordered: boolean }
+  | { type: 'list'; items: { text: string; level: number }[]; ordered: boolean }
   | { type: 'quote'; text: string }
   | { type: 'code'; text: string; language?: string }
   | { type: 'table'; headers: string[]; rows: string[][] };
 
 /** Remove HTML bruto: o renderizador só cria elementos próprios a partir
- *  destes blocos, então <script>/<img onerror> do modelo viram texto. */
+ *  destes blocos, então <script>/<img onerror> do modelo viram texto.
+ *  Só tag de verdade sai: comparação matemática legítima como
+ *  "massa < 10 kg e folga > 2 mm" continua texto (G1). */
 export function stripRawHtml(text: string): string {
-  return text.replace(/<[^>]*>/g, '');
+  return text
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^>]*)?\/?>/g, '');
 }
 
 export function parseMarkdownSafe(source: string): MarkdownBlock[] {
-  const lines = stripRawHtml(source).split('\n');
+  // Imagem e nota de rodapé (G6): imagem do modelo nunca carrega
+  // arquivo externo na conversa; vira texto com o alternativo
+  // declarado. Nota vira texto comum, sem âncora inventada.
+  const normalized = stripRawHtml(source)
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g,
+      (_m, alt: string) => `[imagem não carregada${alt ? `: ${alt}` : ''}]`)
+    .replace(/^\[\^[^\]]+\]:\s*/gm, 'Nota: ')
+    .replace(/\[\^[^\]]+\]/g, '');
+  const lines = normalized.split('\n');
   const blocks: MarkdownBlock[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -60,10 +72,14 @@ export function parseMarkdownSafe(source: string): MarkdownBlock[] {
     }
     if (/^\s*[-*]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
       const ordered = /^\s*\d+\.\s+/.test(line);
-      const items: string[] = [];
+      const items: { text: string; level: number }[] = [];
       while (i < lines.length
         && (/^\s*[-*]\s+/.test(lines[i]) || /^\s*\d+\.\s+/.test(lines[i]))) {
-        items.push(lines[i].replace(/^\s*(?:[-*]|\d+\.)\s+/, ''));
+        const indent = lines[i].match(/^\s*/)?.[0].length ?? 0;
+        items.push({
+          text: lines[i].replace(/^\s*(?:[-*]|\d+\.)\s+/, ''),
+          level: Math.min(3, Math.floor(indent / 2)),
+        });
         i += 1;
       }
       blocks.push({ type: 'list', items, ordered });
@@ -97,11 +113,27 @@ export type CaliProviderSlug =
   | 'openai' | 'gemini' | 'anthropic' | 'deepseek' | 'groq' | 'compativel';
 
 export interface CaliProviderStatus {
-  mode: 'local' | 'provedor';
+  /** 'nao-verificado' (G1): a leitura do status falhou no cliente.
+   *  Não é modo local confirmado nem custo zero declarado: é falta
+   *  de verificação, e a interface declara assim. */
+  mode: 'local' | 'provedor' | 'nao-verificado';
   provider?: CaliProviderSlug;
   model?: string;
+  /** Pesquisa externa pronta para uso: ligada no servidor, com chave
+   *  e preço próprio. Sem preço, desligada de forma declarada (G4). */
   externalSearchConfigured: boolean;
+  /** Embeddings prontos para uso: modelo e preço próprio. Sem preço,
+   *  desligados de forma declarada e a busca textual segue (G4). */
   embeddingsConfigured: boolean;
+  /** Preço do provedor principal configurado. Sem preço, o provedor
+   *  bloqueia na reserva e o modo local segue (fail-closed). */
+  providerPriceConfigured?: boolean;
+  /** Fallbacks autorizados com preço próprio, elegíveis na reserva.
+   *  Fallback sem preço próprio nunca é usado. */
+  fallbackConfigured?: number;
+  /** Fallbacks autorizados mas sem preço próprio: declarados e fora
+   *  de uso até a equipe configurar a tarifa deles. */
+  fallbackWithoutPrice?: number;
   /** Aviso de processamento externo (LGPD) quando há provedor. */
   externalProcessingNotice?: string;
   /** Limites restantes conferidos no servidor (null = desconhecido,
@@ -131,10 +163,20 @@ export function estimateCostUsd(input: {
 }
 
 export const EXTERNAL_PROCESSING_NOTICE =
-  'Com provedor, sua pergunta e os registros necessários, já filtrados '
-  + 'pela sua permissão e sem dado sensível de membros, são processados '
-  + 'fora do Calangoverso pelo provedor da administração. Sem provedor, '
-  + 'tudo fica local. Conversas e memórias podem ser excluídas (LGPD).';
+  'Provedor ligado: a pergunta que você digita e o anexo que você '
+  + 'cola vão como você escreveu para o provedor configurado pela '
+  + 'equipe, junto dos registros necessários já filtrados pela sua '
+  + 'permissão e sem dado sensível de membros. Não cole dado '
+  + 'sensível na pergunta nem no anexo. A pergunta também fica no '
+  + 'seu histórico. Conversas e memórias podem ser excluídas (LGPD).';
+
+/** Declaração do estado de hoje, sem provedor (G4): a interface diz
+ *  que nada sai e o que muda quando a equipe ligar um provedor. */
+export const LOCAL_PROCESSING_NOTICE =
+  'Hoje o modo é local: nenhuma pergunta, anexo ou registro sai do '
+  + 'Calangoverso e o custo é zero. Se a equipe ligar um provedor, '
+  + 'a pergunta digitada e o anexo colado passam a ir para esse '
+  + 'provedor, e esta tela declara isso antes do envio.';
 
 // ---------------------------------------------------------------------------
 // Custo de uso: desconhecido nunca vira US$ 0
@@ -192,6 +234,8 @@ export const KNOWLEDGE_SOURCE_PERMISSION: Record<string, Permission> = {
   artigo: 'knowledge.view',
   documento: 'engineering.view',
   comunicado: 'announcements.view',
+  // Extração tem permissão própria gravada na fonte e no trecho
+  // (0065): este mapa não fixa uma para ela.
 };
 
 /** A fonte continua publicável/indexável? Artigo publicado, documento
@@ -212,6 +256,7 @@ export function isChunkSourceIndexable(
     case 'comunicado':
       return Boolean(source.category)
         && source.category !== ANNOUNCEMENT_DRAFT_CATEGORY;
+    case 'extracao': return source.status === 'conferida';
     default: return false;
   }
 }
@@ -398,7 +443,14 @@ const KNOWLEDGE_HREF: Record<string, string> = {
   artigo: '/engenharia?aba=conhecimento',
   documento: '/engenharia?aba=documentacao',
   comunicado: '/inicio?aba=comunicados',
+  extracao: '/cali?aba=base-indexada',
 };
+
+/** Aba da fonte indexada, para resultado de busca sempre linkar a
+ *  origem (G1). Tipo desconhecido cai na própria base. */
+export function knowledgeSourceHref(sourceType: string): string {
+  return KNOWLEDGE_HREF[sourceType] ?? '/cali?aba=base-indexada';
+}
 
 function chunkFingerprint(chunk: {
   source_type: string; source_id: string; title: string;
@@ -584,8 +636,10 @@ export const SUGGESTION_CATALOG: SuggestionDef[] = [
     modules: { documentacao: { specialty: 'engenharia', order: 0 }, conhecimento: { specialty: 'engenharia', order: 1 } } },
   { question: 'Próxima competição?', permission: 'competitions.view', generic: 11,
     modules: { inicio: { specialty: 'competicao', order: 4 }, competicoes: { specialty: 'competicao', order: 0 } } },
-  { question: 'Quem lidera cada subsistema?', permission: 'members.view_directory', generic: 12,
+  { question: 'Quem está em cada subsistema?', permission: 'members.view_directory', generic: 12,
     modules: { equipe: { specialty: 'geral', order: 0 } } },
+  { question: 'Como está o cronograma macro e a semana?', permission: 'projects.view',
+    modules: { projetos: { specialty: 'gestao', order: 5 } } },
   { question: 'Ideias do RIC aguardam adoção?', permission: 'dashboard.view', generic: 13,
     modules: { ideias: { specialty: 'inovacao', order: 0 } } },
   { question: 'Atividades atrasadas?', permission: 'projects.view',
@@ -598,6 +652,40 @@ export const SUGGESTION_CATALOG: SuggestionDef[] = [
     modules: { documentacao: { specialty: 'engenharia', order: 1 } } },
   { question: 'Qual sequência não pode atrasar?', permission: 'engineering.view',
     modules: { mapa: { specialty: 'dados', order: 1 } } },
+  { question: 'Quais lembretes meus estão vencidos?', permission: 'dashboard.view',
+    modules: { inicio: { specialty: 'gestao', order: 5 }, lembretes: { specialty: 'gestao', order: 0 } } },
+  { question: 'Qual é a versão do regulamento e os tópicos por subsistema?', permission: 'dashboard.view',
+    modules: { regulamento: { specialty: 'competicao', order: 0 }, competicoes: { specialty: 'competicao', order: 3 } } },
+  { question: 'Qual é a temporada atual, a próxima e as datas pendentes?', permission: 'dashboard.view',
+    modules: { prototipos: { specialty: 'gestao', order: 0 }, competicoes: { specialty: 'competicao', order: 4 }, administracao: { specialty: 'gestao', order: 1 } } },
+  { question: 'Quantas peças associadas do CAD estão nomeadas, genéricas e sem nome?', permission: 'engineering.view',
+    modules: { cad: { specialty: 'engenharia', order: 0 }, documentacao: { specialty: 'engenharia', order: 3 } } },
+  { question: 'Quais ferramentas estão em manutenção ou comigo?', permission: 'workshop.view',
+    modules: { oficina: { specialty: 'engenharia', order: 0 }, estoque: { specialty: 'engenharia', order: 4 } } },
+  { question: 'Quais validações estão pendentes e quais não conformidades estão abertas?', permission: 'quality.view',
+    modules: { testes: { specialty: 'engenharia', order: 0 } } },
+  { question: 'Quem lidera cada subsistema e quais estão sem líder?', permission: 'subsystems.view',
+    modules: { equipe: { specialty: 'gestao', order: 1 }, prototipos: { specialty: 'gestao', order: 1 } } },
+  { question: 'Qual é o protótipo mais recente, status e especificações?', permission: 'prototypes.view',
+    modules: { prototipos: { specialty: 'engenharia', order: 2 } } },
+  { question: 'O que eu retirei do estoque e ainda não devolvi?', permission: 'inventory.view',
+    modules: { estoque: { specialty: 'engenharia', order: 5 }, inicio: { specialty: 'geral', order: 6 } } },
+  { question: 'Quais compras têm risco de entrega ou estão sem data?', permission: 'purchases.view',
+    modules: { financeiro: { specialty: 'financeiro', order: 3 }, projetos: { specialty: 'gestao', order: 6 } } },
+  { question: 'Como está o cronograma C1 a C5, com linha de base e WIP?', permission: 'projects.view',
+    modules: { projetos: { specialty: 'gestao', order: 7 } } },
+  { question: 'Quem faz aniversário nos próximos 7 dias?', permission: 'members.view_directory',
+    modules: { equipe: { specialty: 'geral', order: 3 }, inicio: { specialty: 'geral', order: 7 } } },
+  { question: 'Quantos cadastros e solicitações de cargo aguardam na administração?', permission: 'members.approve',
+    modules: { administracao: { specialty: 'gestao', order: 0 } } },
+  { question: 'Quais ideias do RIC estão velhas e o que falta no checklist?', permission: 'dashboard.view',
+    modules: { ideias: { specialty: 'inovacao', order: 1 } } },
+  { question: 'Quais eventos, tarefas com prazo e marcos vêm aí?', permission: 'calendar.view',
+    modules: { inicio: { specialty: 'competicao', order: 8 }, competicoes: { specialty: 'competicao', order: 5 } } },
+  { question: 'Quais patrocínios estão em negociação e quais contrapartidas vencem?', permission: 'dashboard.view',
+    modules: { patrocinios: { specialty: 'gestao', order: 0 }, financeiro: { specialty: 'financeiro', order: 4 } } },
+  { question: 'Quais patrocínios estão ativos, por plano e tipo de apoio?', permission: 'dashboard.view',
+    modules: { patrocinios: { specialty: 'gestao', order: 1 } } },
 ];
 
 /** Rótulo de tela ou pathname -> chave de módulo das sugestões. Só texto
@@ -605,15 +693,32 @@ export const SUGGESTION_CATALOG: SuggestionDef[] = [
 export function caliModuleKey(hint: string | null | undefined): string | null {
   if (!hint) return null;
   const h = normalizeText(hint);
+  // Fora por desenho (G6): tela sem sugestão declarada em
+  // lib/cali-cobertura.ts resolve para nenhuma sugestão, em vez de
+  // herdar a do hub vizinho. Base indexada vem antes: ela tem
+  // sugestão própria pelo módulo de documentação.
+  if (/(base indexada)/.test(h)) return 'documentacao';
+  if (/(piloto|seletivo|candidato|\bnaab\b|configurac|calangogpt)/.test(h)) {
+    return null;
+  }
   const rules: [string, RegExp][] = [
+    ['regulamento', /(regulamento)/],
+    ['lembretes', /(lembrete)/],
+    ['cad', /(modelo cad|\bcad\b)/],
+    ['testes', /(testes|validac|nao conformidade)/],
+    ['oficina', /(ferramenta|oficina\s*$)/],
+    ['administracao', /(administracao|status da plataforma)/],
     ['financeiro', /(financeir|compras)/],
-    ['estoque', /(estoque|oficina)/],
+    ['patrocinios', /(patrocinio)/],
+    ['estoque', /(estoque)/],
+    ['oficina', /(oficina)/],
     ['mapa', /(mapa|dependencia)/],
-    ['documentacao', /(document|engenharia|conhecimento|academy|base indexada|prototipo)/],
-    ['competicoes', /(competica|temporada)/],
+    ['prototipos', /(prototipo|subsistema)/],
+    ['documentacao', /(document|engenharia|conhecimento|academy|base indexada)/],
+    ['competicoes', /(competic|temporada)/],
     ['projetos', /(projeto|cronograma|atividade|minha area|meu subsistema)/],
     ['ideias', /(ideia|ric)/],
-    ['equipe', /(equipe|membro|subsistema)/],
+    ['equipe', /(equipe|membro)/],
     ['inicio', /(dashboard|inicio|calendario|comunicado)/],
   ];
   for (const [key, re] of rules) if (re.test(h)) return key;

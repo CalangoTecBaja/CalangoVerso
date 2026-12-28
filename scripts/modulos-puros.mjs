@@ -16,8 +16,10 @@ const MODULOS = [
   'graph-base', 'graph-montagem', 'graph-espera', 'graph-analise',
   'graph-layout', 'graph-entrada', 'graph-portas',
   'cali-base', 'cali-ferramentas', 'cali-escrita', 'cali-apresentacao',
+  'cali-cobertura', 'mascote', 'lazy-collections',
   'members-validacao', 'members-diretorio', 'members-exportacao',
-  'members-governanca',
+  'members-governanca', 'cad', 'regulamento', 'subsystem-pages',
+  'birthdays', 'dashboard', 'mascote-prefs', 'contexto-tela', 'nav',
 ];
 
 export function prepararModulosPuros(root, tmp) {
@@ -80,6 +82,7 @@ const PARTES = {
   'lib/cali.ts': [
     'lib/cali.ts', 'lib/cali-base.ts', 'lib/cali-ferramentas.ts',
     'lib/cali-escrita.ts', 'lib/cali-apresentacao.ts',
+    'lib/cali-cobertura.ts',
   ],
   'lib/members.ts': [
     'lib/members.ts', 'lib/members-validacao.ts',

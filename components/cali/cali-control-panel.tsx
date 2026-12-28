@@ -3,7 +3,7 @@
 // Control Center do CalangoGPT (OR7: separado de cali-panels.tsx).
 // Uso, limites e custo; sem ler conversa privada alheia.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PENDING_SOURCES, READ_TOOLS, SPECIALTIES, WRITE_TOOLS, summarizeUsageCost } from '@/lib/cali';
 import { fmtDate, fmtNumber } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -12,6 +12,7 @@ import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, inputCls, labelCls, PageHeader } from '../ui';
 import { CompactEmpty, SectionBlock } from '../modules/shared';
 import { CaliLimitsStrip, CaliModeBadge, useCaliStatus } from './cali-shared';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 
 type UsagePeriod = '7d' | '30d' | '90d' | 'tudo' | 'personalizado';
 
@@ -45,7 +46,7 @@ function inPeriod(createdAt: string, filters: UsageFilters, now: number): boolea
 }
 
 export function CaliControlPanel() {
-  const { data, currentUser, addRecord, updateRecord, toast } = useHub();
+  const { data, currentUser, mode, addRecord, updateRecord, toast } = useHub();
   const { status } = useCaliStatus();
   const [testResult, setTestResult] = useState<string | null>(null);
   const settings = data.ai_settings[0];
@@ -129,6 +130,33 @@ export function CaliControlPanel() {
     (a) => /falh|erro/.test(a.action) && inPeriod(a.created_at, filters, now),
   );
   const pendingMemories = data.ai_memories.filter((m) => m.status === 'pendente').length;
+  const [retentionStatus, setRetentionStatus] = useState<{
+    scheduled?: boolean; schedule?: string | null;
+    last_run_at?: string | null; last_deleted?: number | null;
+    manual_step?: string | null;
+  } | null>(null);
+  useEffect(() => {
+    if (mode !== 'supabase' || !canViewUsage) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void supabase.rpc('cali_retention_status').then(({ data: row, error }) => {
+      if (cancelled) return;
+      if (error) {
+        console.warn('[cali] estado da retenção indisponível:', error.message);
+        setRetentionStatus({
+          scheduled: false,
+          manual_step: 'Estado da retenção indisponível: falta aplicar '
+            + 'a migration 0066 no Supabase.',
+        });
+        return;
+      }
+      setRetentionStatus(row as typeof retentionStatus);
+    });
+    return () => { cancelled = true; };
+    // canViewUsage deriva do cargo; recarrega quando ele muda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, canViewUsage]);
 
   async function testConnection() {
     setTestResult('Testando conexão real com o provedor…');
@@ -170,9 +198,22 @@ export function CaliControlPanel() {
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300 [&>li]:break-words">
             <li>Provedor e modelo definidos no servidor pela administração. A chave nunca aparece aqui.</li>
             <li>Adaptadores: OpenAI, Gemini, Anthropic, DeepSeek, Groq e OpenAI-compatível.</li>
-            <li>Fallback só entre provedores autorizados no servidor.</li>
-            <li>Embeddings: {status?.embeddingsConfigured ? 'configurados' : 'não configurados (só busca textual)'}.</li>
-            <li>Pesquisa externa: {status?.externalSearchConfigured ? 'configurada' : 'não configurada (indisponível)'}.</li>
+            <li>
+              {status?.mode === 'provedor'
+                ? status.providerPriceConfigured
+                  ? 'Preço do provedor configurado: a reserva usa a tarifa dele.'
+                  : 'Sem preço do provedor: ele bloqueia na reserva até a equipe configurar a tarifa. Modo local segue.'
+                : 'Hoje o modo é local, custo zero. Ligar provedor pede dono da conta, orçamento, limite diário e preços, conforme o documento de configuração.'}
+            </li>
+            <li>
+              Fallback autorizado com preço próprio: {status?.fallbackConfigured ?? 0}
+              {(status?.fallbackWithoutPrice ?? 0) > 0
+                ? ` · sem preço próprio e fora de uso: ${status?.fallbackWithoutPrice}`
+                : ''}.
+            </li>
+            <li>Embeddings: {status?.embeddingsConfigured ? 'prontos, com modelo e preço próprio' : 'desligados sem modelo ou preço (só busca textual)'}.</li>
+            <li>Pesquisa externa: {status?.externalSearchConfigured ? 'pronta no servidor, ainda pede liberação abaixo e permissão' : 'desligada por padrão ou sem preço próprio (indisponível)'}.</li>
+            <li>Pergunta digitada e anexo colado vão ao provedor quando ele estiver ligado; hoje, em modo local, nada sai.</li>
           </ul>
           {can(currentUser, 'ai.manage_models') && (
             <button type="button" className={`${btnGhost} mt-3`}
@@ -372,6 +413,24 @@ export function CaliControlPanel() {
           <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
             Limite de 20 mensagens por minuto e tetos de anexo, contexto e
             ferramentas valem sempre.
+          </p>
+          <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Retenção: conversa, rascunho, prévia terminal e auditoria
+            vencidos pelo prazo acima são apagados pela rotina
+            agendada. Memória aprovada, extração conferida e trecho
+            indexado nunca entram.{' '}
+            {mode !== 'supabase'
+              ? 'No demo não há rotina agendada.'
+              : retentionStatus == null
+                ? 'Verificando o agendamento…'
+                : retentionStatus.scheduled
+                  ? `Agendada no banco (${retentionStatus.schedule ?? 'pg_cron'}).`
+                  : retentionStatus.manual_step
+                    ?? 'Agendamento pendente: passo manual no documento de configuração.'}
+            {retentionStatus?.last_run_at
+              ? ` Última execução em ${fmtDate(retentionStatus.last_run_at)}, `
+                + `${retentionStatus.last_deleted ?? 0} registros apagados.`
+              : ' Nenhuma execução registrada ainda.'}
           </p>
         </SectionBlock>
 

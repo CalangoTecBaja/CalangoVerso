@@ -113,6 +113,9 @@ export function stableOrderColumns(table: string): string[] {
   if (table === 'member_birthdays' || table === 'member_directory_completeness') {
     return ['member_id'];
   }
+  if (table === 'gestao_nucleos') return ['sort_order', 'id'];
+  if (table === 'nucleo_members') return ['user_id', 'nucleo_id'];
+  if (table === 'system_admins') return ['created_at', 'user_id'];
   return ['created_at', 'id'];
 }
 

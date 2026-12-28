@@ -17,11 +17,13 @@ import {
   type MascotFrequency, type MascotPrefs, type TipDismissal,
 } from '@/lib/mascote-prefs';
 import {
-  ASSISTENTE_PREFS_EVENT, assistenteStorageKey, frequenciaEfetiva,
+  ASSISTENTE_PREFS_EVENT, assistentePrefsFromRow,
+  assistentePrefsToRow, assistenteStorageKey, frequenciaEfetiva,
   launcherState, parseAssistentePrefs, readAssistentePrefs,
   writeAssistentePrefs,
   type AssistentePrefs, type AssistentePrefsEventDetail,
 } from '@/lib/preferences';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { inputCls, labelCls } from './ui';
 
 /** AssistentePrefs (fonte única) na visão dos painéis flutuantes. */
@@ -38,22 +40,83 @@ function toMascotPrefs(prefs: AssistentePrefs): MascotPrefs {
   };
 }
 
+export type AssistentePrefsSync = 'verificando' | 'conta' | 'local';
+
 export function useMascotePrefs(userId: string | null | undefined) {
   const [prefs, setPrefs] = useState<MascotPrefs>(DEFAULT_MASCOT_PREFS);
   const [loaded, setLoaded] = useState(false);
+  const [prefsSync, setPrefsSync] =
+    useState<AssistentePrefsSync>('verificando');
   const assistenteRef = useRef<AssistentePrefs | null>(null);
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
     if (!userId) {
       setLoaded(false);
+      setPrefsSync('local');
       return;
     }
+    dirtyRef.current = false;
     // Primeira leitura migra as chaves antigas sem ressuscitar
-    // presença ocultada (lib/preferences.ts).
+    // presença ocultada (lib/preferences.ts). A conta vence quando
+    // responde (0066): trocar de aparelho mantém ocultar e silêncio.
     const assistente = readAssistentePrefs(userId);
     assistenteRef.current = assistente;
     setPrefs(toMascotPrefs(assistente));
     setLoaded(true);
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setPrefsSync('local');
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (cancelled) return;
+      if (sessionData.session?.user.id !== userId) {
+        setPrefsSync('local');
+        return;
+      }
+      const { data, error } = await supabase
+        .from('ai_assistant_preferences')
+        .select('user_id, mascote_visivel, calango_gpt_visivel, '
+          + 'ultimo_modo, quais_dicas, silencio, movimento_reduzido')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (cancelled) return;
+      if (error) {
+        // Migration 0066 ainda não chegou ou conta não respondeu:
+        // a cópia local vale, declarado em Configurações.
+        console.warn('[cali] preferência da conta indisponível:',
+          error.message);
+        setPrefsSync('local');
+        return;
+      }
+      const remote = assistentePrefsFromRow(
+        data as Record<string, unknown> | null);
+      if (remote && !dirtyRef.current) {
+        assistenteRef.current = remote;
+        setPrefs(toMascotPrefs(remote));
+        writeAssistentePrefs(userId, remote);
+      } else {
+        // Sem linha na conta, ou escolha feita antes da leitura:
+        // a escolha local sobe e vira a da conta.
+        const current = assistenteRef.current ?? assistente;
+        const { error: upsertError } = await supabase
+          .from('ai_assistant_preferences')
+          .upsert(assistentePrefsToRow(userId, current),
+            { onConflict: 'user_id' });
+        if (cancelled) return;
+        if (upsertError) {
+          console.warn('[cali] gravar preferência da conta falhou:',
+            upsertError.message);
+          setPrefsSync('local');
+          return;
+        }
+      }
+      setPrefsSync('conta');
+    })();
+    return () => { cancelled = true; };
   }, [userId]);
 
   useEffect(() => {
@@ -111,13 +174,34 @@ export function useMascotePrefs(userId: string | null | undefined) {
       }
     }
     assistenteRef.current = next;
+    dirtyRef.current = true;
     setPrefs(toMascotPrefs(next));
     // Grava a unificada, o espelho transitório e avisa a própria aba
     // (o evento volta para este hook com os mesmos valores).
     writeAssistentePrefs(userId, next);
+    // E sincroniza na conta (0066), sem bloquear a tela: falha aqui
+    // mantém a cópia local e declara local em Configurações.
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      void supabase.auth.getSession().then(async ({ data }) => {
+        if (data.session?.user.id !== userId) {
+          setPrefsSync('local');
+          return;
+        }
+        const { error } = await supabase
+          .from('ai_assistant_preferences')
+          .upsert(assistentePrefsToRow(userId, next),
+            { onConflict: 'user_id' });
+        setPrefsSync(error ? 'local' : 'conta');
+        if (error) {
+          console.warn('[cali] sincronizar preferência falhou:',
+            error.message);
+        }
+      });
+    }
   }, [userId]);
 
-  return { prefs, prefsLoaded: loaded, updatePrefs };
+  return { prefs, prefsLoaded: loaded, prefsSync, updatePrefs };
 }
 
 interface DismissalsEventDetail {
@@ -281,7 +365,8 @@ export function MascotePrefsFields({
 
 /** Bloco completo p/ Configurações (hook próprio, por usuário). */
 export function MascotePrefsControls({ userId }: { userId: string }) {
-  const { prefs, prefsLoaded, updatePrefs } = useMascotePrefs(userId);
+  const { prefs, prefsLoaded, prefsSync, updatePrefs } =
+    useMascotePrefs(userId);
   if (!prefsLoaded) {
     return (
       <LoadingNotice message="Carregando preferências" />
@@ -292,8 +377,13 @@ export function MascotePrefsControls({ userId }: { userId: string }) {
       <MascotePrefsFields prefs={prefs} onChange={updatePrefs} />
       <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
         Um botão só, com Dicas da tela e o CalangoGPT. O silêncio vale
-        para as dicas e para as sugestões. Preferência só deste
-        navegador e da sua conta.
+        para as dicas e para as sugestões.{' '}
+        {prefsSync === 'conta'
+          ? 'Preferência sincronizada na sua conta: vale em outro aparelho.'
+          : prefsSync === 'verificando'
+            ? 'Verificando a preferência da sua conta…'
+            : 'Preferência guardada só neste navegador agora: a conta '
+              + 'não respondeu ou a sincronização ainda não chegou.'}
       </p>
     </div>
   );

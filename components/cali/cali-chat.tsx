@@ -14,11 +14,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CALI_LIMITS, CALI_OPEN_EVENT, CALI_READY_QUESTION_KEY,
-  EXTERNAL_PROCESSING_NOTICE, SPECIALTIES,
+  EXTERNAL_PROCESSING_NOTICE, LOCAL_PROCESSING_NOTICE, SPECIALTIES,
   WRITE_PAYLOAD_FIELDS, WRITE_TOOLS, answerLocal, buildWritePreview,
   caliActor, checkRateLimit, describeWrite,
   detectWriteIntent, externalSearchGate,
   findIdempotentResult, parseContext, parseReadyQuestion,
+  normalizeText, relationEntityName, RELATION_ENTITY_TYPES,
   resolveContextRefs, sanitizeExternalQuery,
   suggestionsFor, validateAttachment, validateConfirmation,
   validateMemoryProposal,
@@ -42,6 +43,7 @@ import {
   type AiMemoryScope, type AiSpecialty,
 } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
+import { useMascotePrefs } from '../mascote-prefs';
 import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls, Modal, TYPE_SCALE } from '../ui';
 import { CompactEmpty } from '../modules/shared';
 import {
@@ -81,9 +83,21 @@ export function CaliChat({
   } = useHub();
   const { status, refresh: refreshStatus } = useCaliStatus();
   const actor = useMemo(() => caliActor(currentUser), [currentUser]);
+  // Movimento reduzido é a preferência das Configurações (G1): a
+  // conversa lê e grava a mesma fonte do launcher, por usuário.
+  const { prefs: assistentePrefs, updatePrefs: updateAssistentePrefs } =
+    useMascotePrefs(currentUser?.id);
+  const reducedMotion = assistentePrefs.reducedMotion;
 
+  // Especialidade da URL fora do catálogo cai para Automático
+  // declarado, nunca seletor sem opção nem descrição vazia (G1).
+  const validSpecialty = (value: string | null | undefined): AiSpecialty =>
+    SPECIALTIES.some((s) => s.slug === value)
+      ? value as AiSpecialty : 'automatico';
+  const invalidInitialSpecialty = Boolean(initialSpecialty)
+    && !SPECIALTIES.some((s) => s.slug === initialSpecialty);
   const [specialty, setSpecialty] = useState<AiSpecialty>(
-    (initialSpecialty as AiSpecialty) || 'automatico');
+    validSpecialty(initialSpecialty));
   const [contextRefs, setContextRefs] = useState<CaliContextRef[]>(
     () => parseContext(initialContext));
   const [question, setQuestion] = useState('');
@@ -98,7 +112,7 @@ export function CaliChat({
   const [previewRunId, setPreviewRunId] = useState<string | null>(null);
   const [useProvider, setUseProvider] = useState(true);
   const [useExternal, setUseExternal] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [showHistoryMobile, setShowHistoryMobile] = useState(false);
   const [actionTool, setActionTool] = useState<string>('');
   const [actionForm, setActionForm] = useState<WritePayload>({});
   const [renameTarget, setRenameTarget] = useState<AiConversation | null>(null);
@@ -201,29 +215,122 @@ export function CaliChat({
     setStreamText('');
 
     // Escrita detectada na frase: vira PRÉVIA, nunca execução direta.
+    // Cobre as 11 ferramentas (G3): campo obrigatório faltando, alvo
+    // ambíguo ou não encontrado abre o formulário Pedir ação
+    // preenchido e declarado, sem presumir data, valor ou registro.
     const writeIntent = detectWriteIntent(text);
     if (writeIntent && can(currentUser, 'ai.execute_actions')) {
       setMascot('analyzing');
-      if (writeIntent.tool === 'criar_evento'
-        || writeIntent.tool === 'solicitar_compra') {
-        // Falta campo obrigatório (data do evento, valor da compra):
-        // abre o formulário preenchido e declara. Nada nasce com data
-        // de hoje nem valor presumido.
+      const openForm = async (
+        form: WritePayload, missingField: string,
+      ) => {
         setActionTool(writeIntent.tool);
-        setActionForm({ title: writeIntent.title });
+        setActionForm(form);
         setActionOpen(true);
-        const missingField = writeIntent.tool === 'criar_evento'
-          ? 'a data e a hora do evento. Sem data, nenhum evento é criado'
-          : 'o valor estimado da solicitação';
         await addRecord('ai_messages', {
           conversation_id: convId, owner_id: currentUser?.id ?? null,
           role: 'assistant', mode: 'local', specialty: askSpecialty,
-          content: `Para gerar a prévia de "${writeIntent.title}", `
-            + `informe ${missingField} no formulário "Pedir ação" abaixo `
-            + 'e toque em Gerar prévia. Nada foi gravado ainda.',
+          content: `Para gerar a prévia, ${missingField} no formulário `
+            + '"Pedir ação" abaixo e toque em Gerar prévia. '
+            + 'Nada foi gravado ainda.',
           tools_used: JSON.stringify([writeIntent.tool]),
         });
         setBusy(false);
+      };
+      if (writeIntent.tool === 'criar_evento'
+        || writeIntent.tool === 'solicitar_compra'
+        || writeIntent.tool === 'criar_lembrete') {
+        const missingField = writeIntent.tool === 'criar_evento'
+          ? 'informe a data e a hora do evento. Sem data, nenhum evento é criado'
+          : writeIntent.tool === 'criar_lembrete'
+            ? 'informe a data e a hora do lembrete. Sem data, nenhum lembrete é criado'
+            : 'informe o valor estimado da solicitação';
+        await openForm({ title: writeIntent.title }, missingField);
+        return;
+      }
+      if (writeIntent.tool === 'atualizar_atividade') {
+        // Alvo resolve por título exato ou único parcial, só entre
+        // atividades que a pessoa pode atualizar. Ambíguo ou ausente
+        // não presume: formulário com a escolha declarada.
+        const wanted = normalizeText(writeIntent.title);
+        const editable = data.tasks.filter((task) =>
+          task.assignee_ids.includes(currentUser?.id ?? '')
+          || can(currentUser, 'projects.manage'));
+        const exact = editable.filter(
+          (task) => normalizeText(task.title) === wanted);
+        const partial = wanted
+          ? editable.filter((task) =>
+            normalizeText(task.title).includes(wanted))
+          : [];
+        const found = exact.length === 1 ? exact
+          : partial.length === 1 ? partial : [];
+        if (found.length === 1
+          && (writeIntent.status || writeIntent.priority)) {
+          await openPreview(writeIntent.tool, {
+            task_id: found[0].id,
+            ...(writeIntent.status
+              ? { status: writeIntent.status } : {}),
+            ...(writeIntent.priority
+              ? { priority: writeIntent.priority } : {}),
+          }, convId);
+          setBusy(false);
+          return;
+        }
+        await openForm(
+          found.length === 1 ? { task_id: found[0].id } : {},
+          found.length === 1
+            ? 'escolha o que muda na atividade (status, prioridade ou prazo)'
+            : `escolha a atividade alvo${writeIntent.title ? ` para "${writeIntent.title}"` : ''}: o nome não resolveu para uma única atividade sua ou gerenciável`);
+        return;
+      }
+      if (writeIntent.tool === 'sugerir_relacao_mapa') {
+        // Cada lado resolve por nome único entre os tipos do contrato
+        // que a pessoa pode abrir. Sem resolução única dos dois lados,
+        // formulário declarado, sem relação presumida.
+        const resolveSide = (name: string) => {
+          const wanted = normalizeText(name);
+          if (!wanted) return [];
+          const hits: { type: string; id: string }[] = [];
+          const collections: Record<string, { id: string }[]> = {
+            prototipo: data.prototypes, subsistema: data.subsystems,
+            projeto: data.projects, tarefa: data.tasks,
+            marco: data.tasks.filter((t) => t.is_milestone),
+            item_estoque: data.inventory_items,
+            documento: data.documents, compra: data.purchase_requests,
+            membro: data.members, competicao: data.competitions,
+            validacao: data.validation_records,
+          };
+          for (const def of RELATION_ENTITY_TYPES) {
+            if (!can(currentUser, def.permission)) continue;
+            for (const row of collections[def.type] ?? []) {
+              const label = relationEntityName(data, def.type, row.id);
+              if (label && normalizeText(label) === wanted) {
+                hits.push({ type: def.type, id: row.id });
+              }
+            }
+          }
+          return hits;
+        };
+        const source = resolveSide(writeIntent.title);
+        const target = resolveSide(writeIntent.targetTitle ?? '');
+        if (source.length === 1 && target.length === 1
+          && !(source[0].type === target[0].type
+            && source[0].id === target[0].id)) {
+          await openPreview(writeIntent.tool, {
+            source_type: source[0].type, source_id: source[0].id,
+            target_type: target[0].type, target_id: target[0].id,
+            relation_type: 'RELACIONADO_A',
+          }, convId);
+          setBusy(false);
+          return;
+        }
+        await openForm({}, 'escolha as duas entidades da relação: '
+          + 'o nome de um dos lados não resolveu para um único '
+          + 'registro que você pode abrir');
+        return;
+      }
+      if (!writeIntent.title) {
+        await openForm({}, 'informe o título da ação');
         return;
       }
       await openPreview(writeIntent.tool, { title: writeIntent.title }, convId);
@@ -352,12 +459,15 @@ export function CaliChat({
     setTimeout(() => setMascot('idle'), 2200);
   }
 
+  // Link com pergunta pronta (G1): preenche e declara, sem autoenvio.
+  // Enviar é o clique em Perguntar, como na pergunta pronta da dica.
   useEffect(() => {
     if (initialQuestion && !askedInitial.current) {
       askedInitial.current = true;
-      void ask(initialQuestion);
+      setQuestion(initialQuestion);
+      setReadyNotice('Pergunta do link preenchida abaixo. Confira e '
+        + 'toque em Perguntar para enviar: nada foi enviado ainda.');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuestion]);
 
   // Contexto vindo da URL (botão Perguntar): só kind + id valem. O
@@ -398,7 +508,7 @@ export function CaliChat({
       void ask(ready.question, { specialty: ready.specialty, refs });
     } else {
       setQuestion(ready.question);
-      setReadyNotice('Pergunta pronta da dica preenchida abaixo. '
+      setReadyNotice('Pergunta pronta preenchida abaixo. '
         + 'Confira e toque em Perguntar para enviar: nada foi enviado ainda.');
     }
   };
@@ -657,7 +767,8 @@ export function CaliChat({
         ? data.projects.map((p) => ({ id: p.id, label: p.name })) : [];
       case 'prototipo': return can(currentUser, 'prototypes.view')
         ? data.prototypes.map((p) => ({ id: p.id, label: p.name })) : [];
-      case 'temporada': return data.seasons.map((s) => ({ id: s.id, label: s.name }));
+      case 'temporada': return can(currentUser, 'dashboard.view')
+        ? data.seasons.map((s) => ({ id: s.id, label: s.name })) : [];
       case 'competicao': return can(currentUser, 'competitions.view')
         ? data.competitions.map((c) => ({ id: c.id, label: c.name })) : [];
       case 'documento': return can(currentUser, 'engineering.view')
@@ -666,6 +777,29 @@ export function CaliChat({
         ? data.tasks.slice(0, 60).map((t) => ({ id: t.id, label: t.title })) : [];
       default: return [];
     }
+  }
+
+  /** Opções de entidade da relação do mapa (G3): todos os tipos do
+   *  contrato, só registro que a pessoa pode abrir, com corte de 60
+   *  declarado no formulário quando a coleção passa dele. */
+  function relationOptions(type: string): { id: string; label: string }[] {
+    const def = RELATION_ENTITY_TYPES.find((x) => x.type === type);
+    if (!def || !can(currentUser, def.permission)) return [];
+    const collections: Record<string, { id: string }[]> = {
+      prototipo: data.prototypes, subsistema: data.subsystems,
+      projeto: data.projects, tarefa: data.tasks,
+      marco: data.tasks.filter((t) => t.is_milestone),
+      item_estoque: data.inventory_items, documento: data.documents,
+      compra: data.purchase_requests, membro: data.members,
+      competicao: data.competitions,
+      validacao: data.validation_records,
+    };
+    return (collections[type] ?? [])
+      .map((row) => ({
+        id: row.id,
+        label: relationEntityName(data, type, row.id) ?? row.id,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
   }
 
   const [contextKind, setContextKind] = useState<CaliContextKind>('geral');
@@ -699,6 +833,24 @@ export function CaliChat({
       return `## ${m.role === 'user' ? 'Você' : 'CalangoGPT'} (${modo})\n\n${m.content}${fontes}`;
     }).join('\n\n')}\n`;
     downloadText('conversa-cali.md', md, 'text/markdown');
+    // Auditoria da exportação no servidor, sem conteúdo. Falha aqui
+    // não desfaz o download da própria conversa, mas é declarada.
+    if (mode === 'supabase') {
+      void fetch('/api/cali/audit', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'exportacao_conversa' }),
+      }).then(async (res) => {
+        const json = await res.json().catch(() => null) as
+          { recorded?: boolean } | null;
+        if (!res.ok || !json?.recorded) {
+          toast('Conversa exportada, mas a auditoria da exportação '
+            + 'não foi registrada no servidor.', 'erro');
+        }
+      }).catch(() => {
+        toast('Conversa exportada, mas a auditoria da exportação '
+          + 'não foi registrada no servidor.', 'erro');
+      });
+    }
   }
 
   const lastUserQuestion = [...messages].reverse()
@@ -706,8 +858,15 @@ export function CaliChat({
 
   return (
     <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
+      {/* Mobile: histórico recolhido atrás de botão, sem rolar a
+          conversa inteira para trocar de conversa (G1). */}
+      <button type="button" className={`${btnGhost} order-1 lg:hidden`}
+        aria-expanded={showHistoryMobile}
+        onClick={() => setShowHistoryMobile((v) => !v)}>
+        {showHistoryMobile ? 'Ocultar conversas' : `Conversas (${myConversations.length})`}
+      </button>
       {/* Histórico */}
-      <aside className={`${cardCls} order-2 p-3 lg:order-1`}>
+      <aside className={`${cardCls} order-2 p-3 lg:order-1 ${showHistoryMobile ? '' : 'hidden'} lg:block`}>
         <div className="mb-2 flex items-center justify-between gap-2">
           <p className="font-title text-xl">Conversas</p>
           <button type="button" className={btnGhost}
@@ -735,8 +894,9 @@ export function CaliChat({
               <button type="button" title={c.title} className="block w-full break-words text-left text-sm font-medium leading-snug"
                 onClick={() => {
                   setConversationId(c.id);
-                  setSpecialty(c.specialty);
+                  setSpecialty(validSpecialty(c.specialty));
                   setContextRefs(parseContext(c.context));
+                  setShowHistoryMobile(false);
                 }}>
                 {c.is_favorite ? '★ ' : ''}{c.title}
                 {c.is_archived ? ' (arquivada)' : ''}
@@ -812,7 +972,7 @@ export function CaliChat({
       </aside>
 
       {/* Conversa */}
-      <section className="order-1 lg:order-2">
+      <section className="order-3 lg:order-2">
         <div className={`${cardCls} p-4`}>
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <CaliMascot state={mascot} size={72} reducedMotion={reducedMotion} />
@@ -831,7 +991,9 @@ export function CaliChat({
                 <CaliModeBadge status={status} />
                 <label className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
                   <input type="checkbox" checked={reducedMotion}
-                    onChange={(e) => setReducedMotion(e.target.checked)} />
+                    onChange={(e) => updateAssistentePrefs({
+                      reducedMotion: e.target.checked,
+                    })} />
                   Movimento reduzido
                 </label>
                 {status?.mode === 'provedor' && (
@@ -844,14 +1006,27 @@ export function CaliChat({
               </div>
             </div>
           </div>
-          {status?.mode === 'provedor' && (
-            <p className="mt-3 rounded-lg border border-calango/40 bg-calango/10 px-3 py-2 text-xs">
-              {EXTERNAL_PROCESSING_NOTICE}
+          {status?.mode === 'provedor' ? (
+            <p className="mt-3 break-words rounded-lg border border-calango/40 bg-calango/10 px-3 py-2 text-xs leading-relaxed">
+              {useProvider
+                ? EXTERNAL_PROCESSING_NOTICE
+                : 'Provedor configurado, mas desligado por você nesta '
+                  + 'tela: a próxima pergunta fica local e nada sai.'}
             </p>
-          )}
+          ) : status?.mode === 'local' ? (
+            <p className="mt-3 break-words rounded-lg border border-neutral-300 px-3 py-2 text-xs leading-relaxed dark:border-carbon-700">
+              {LOCAL_PROCESSING_NOTICE}
+            </p>
+          ) : null}
           {status == null ? (
             <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
               Verificando modo no servidor…
+            </p>
+          ) : status.mode === 'nao-verificado' ? (
+            <p className="mt-3 break-words text-xs text-red-700 dark:text-red-300">
+              Não foi possível verificar o modo no servidor. Isso não
+              confirma modo local nem custo zero: a resposta declara a
+              origem real quando chegar.
             </p>
           ) : status.mode === 'provedor' ? (
             <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
@@ -903,6 +1078,10 @@ export function CaliChat({
                 {SPECIALTIES.find((s) => s.slug === specialty)?.description}{' '}
                 Fontes: {SPECIALTIES.find((s) => s.slug === specialty)?.sources.join(', ')}.
                 Não amplia seu acesso.
+                {invalidInitialSpecialty && (
+                  <> A especialidade do link não existe no catálogo e
+                    foi trocada por Automático.</>
+                )}
               </span>
             </label>
             <div>
@@ -924,6 +1103,15 @@ export function CaliChat({
                 )}
                 <button type="button" className={btnGhost} onClick={addContext}>Adicionar</button>
               </div>
+              {contextKind === 'atividade'
+                && can(currentUser, 'projects.view')
+                && data.tasks.length > 60 && (
+                <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  Seletor cortado: mostrando 60 de {data.tasks.length}{' '}
+                  atividades. A referência de tela do launcher não tem
+                  esse corte.
+                </p>
+              )}
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {contextRefs.map((ref, i) => (
                   <span key={`${ref.kind}-${ref.id ?? i}`}
@@ -941,8 +1129,13 @@ export function CaliChat({
           </div>
         </div>
 
-        {/* Mensagens */}
-        <div className="mt-4 space-y-3" aria-live="polite">
+        {/* Mensagens: sem região viva na conversa inteira (leitura
+            excessiva); só anúncio curto de estado para leitor de tela. */}
+        <p className="sr-only" role="status">
+          {busy ? 'CalangoGPT consultando e escrevendo a resposta.'
+            : messages.length ? 'Resposta pronta na conversa.' : ''}
+        </p>
+        <div className="mt-4 space-y-3">
           {messages.map((m) => (
             <MessageBubble key={m.id} message={m}
               onFeedback={(feedback) => void updateRecord('ai_messages', m.id, { feedback })} />
@@ -1020,6 +1213,14 @@ export function CaliChat({
                           </option>
                         ))}
                     </select>
+                    {data.tasks.length > 60 && (
+                      <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                        Seletor cortado: mostrando 60 de{' '}
+                        {data.tasks.length} atividades, na ordem
+                        carregada. Atividade fora da lista se atualiza
+                        na aba Projetos ou por frase com o título exato.
+                      </span>
+                    )}
                   </label>
                   <label className="block">
                     <span className={labelCls}>Novo status</span>
@@ -1070,27 +1271,95 @@ export function CaliChat({
                 </>
               ) : actionTool === 'sugerir_relacao_mapa' ? (
                 <>
+                  {(['source', 'target'] as const).map((side) => {
+                    const typeField = side === 'source'
+                      ? 'source_type' : 'target_type';
+                    const idField = side === 'source'
+                      ? 'source_id' : 'target_id';
+                    const type = String(
+                      actionForm[typeField] ?? 'tarefa');
+                    const options = relationOptions(type);
+                    return (
+                      <div key={side} className="grid gap-3">
+                        <label className="block">
+                          <span className={labelCls}>
+                            {side === 'source' ? 'De (tipo)' : 'Para (tipo)'}
+                          </span>
+                          <select className={inputCls}
+                            aria-label={side === 'source'
+                              ? 'Tipo da entidade de origem'
+                              : 'Tipo da entidade de destino'}
+                            value={type}
+                            onChange={(e) => setActionForm((f) => ({
+                              ...f,
+                              [typeField]: e.target.value,
+                              [idField]: '',
+                            }))}>
+                            {RELATION_ENTITY_TYPES
+                              .filter((def) => can(
+                                currentUser, def.permission))
+                              .map((def) => (
+                                <option key={def.type} value={def.type}>
+                                  {def.label}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className={labelCls}>
+                            {side === 'source' ? 'De (registro)' : 'Para (registro)'}
+                          </span>
+                          <select className={inputCls}
+                            aria-label={side === 'source'
+                              ? 'Entidade de origem'
+                              : 'Entidade de destino'}
+                            value={String(actionForm[idField] ?? '')}
+                            onChange={(e) => setActionForm((f) => ({
+                              ...f,
+                              [typeField]: type,
+                              [idField]: e.target.value,
+                            }))}>
+                            <option value="">Escolher…</option>
+                            {options.slice(0, 60).map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                          {options.length > 60 && (
+                            <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                              Seletor cortado: mostrando 60 de{' '}
+                              {options.length} registros deste tipo, em
+                              ordem alfabética.
+                            </span>
+                          )}
+                          {options.length === 0 && (
+                            <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                              Nenhum registro deste tipo que você pode
+                              abrir.
+                            </span>
+                          )}
+                        </label>
+                      </div>
+                    );
+                  })}
                   <label className="block">
-                    <span className={labelCls}>De (atividade)</span>
-                    <select className={inputCls} aria-label="Entidade de origem"
+                    <span className={labelCls}>Tipo da relação</span>
+                    <select className={inputCls}
+                      aria-label="Tipo da relação"
+                      value={String(
+                        actionForm.relation_type ?? 'RELACIONADO_A')}
                       onChange={(e) => setActionForm((f) => ({
-                        ...f, source_type: 'tarefa', source_id: e.target.value,
+                        ...f, relation_type: e.target.value,
                       }))}>
-                      <option value="">Escolher…</option>
-                      {data.tasks.slice(0, 60).map((t) => (
-                        <option key={t.id} value={t.id}>{t.title}</option>))}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className={labelCls}>Para (projeto)</span>
-                    <select className={inputCls} aria-label="Entidade de destino"
-                      onChange={(e) => setActionForm((f) => ({
-                        ...f, target_type: 'projeto', target_id: e.target.value,
-                        relation_type: 'RELACIONADO_A',
-                      }))}>
-                      <option value="">Escolher…</option>
-                      {data.projects.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name}</option>))}
+                      {['RELACIONADO_A', 'PERTENCE_A', 'CONTEM',
+                        'DEPENDE_DE', 'BLOQUEIA', 'UTILIZA', 'REQUER',
+                        'DOCUMENTADO_POR', 'VALIDADO_POR',
+                        'RESPONSAVEL_POR', 'FORNECIDO_POR',
+                        'FINANCIADO_POR', 'SUBSTITUI', 'REVISA',
+                        'ASSOCIADO_A', 'AFETADO_POR'].map((type) => (
+                        <option key={type} value={type}>{type}</option>
+                      ))}
                     </select>
                   </label>
                 </>
@@ -1101,6 +1370,7 @@ export function CaliChat({
                     <input className={inputCls} value={String(actionForm.title ?? '')}
                       onChange={(e) => setActionForm((f) => ({ ...f, title: e.target.value }))} />
                   </label>
+                  {actionTool !== 'criar_lembrete' && (
                   <label className="block">
                     <span className={labelCls}>Subsistema</span>
                     <select className={inputCls} aria-label="Subsistema da ação"
@@ -1112,6 +1382,7 @@ export function CaliChat({
                         <option key={s.id} value={s.id}>{s.name}</option>))}
                     </select>
                   </label>
+                  )}
                   {['criar_atividade', 'solicitar_compra', 'documento_rascunho']
                     .includes(actionTool) && (
                     <label className="block">
@@ -1191,10 +1462,12 @@ export function CaliChat({
                     </label>
                   )}
                   {(actionTool === 'criar_atividade' || actionTool === 'criar_evento'
-                    || actionTool === 'criar_projeto') && (
+                    || actionTool === 'criar_projeto'
+                    || actionTool === 'criar_lembrete') && (
                     <label className="block">
                       <span className={labelCls}>
                         {actionTool === 'criar_evento'
+                          || actionTool === 'criar_lembrete'
                           ? 'Data e hora (obrigatória)'
                           : actionTool === 'criar_projeto'
                             ? 'Término previsto' : 'Prazo'}
@@ -1216,10 +1489,14 @@ export function CaliChat({
                                 : undefined,
                             }),
                         }))} />
-                      {actionTool === 'criar_evento' && (
+                      {(actionTool === 'criar_evento'
+                        || actionTool === 'criar_lembrete') && (
                         <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                          Sem data, nenhum evento é criado: ele não nasce
-                          hoje automaticamente.
+                          Sem data, nada é criado: não nasce hoje
+                          automaticamente.
+                          {actionTool === 'criar_lembrete'
+                            ? ' Lembrete é só seu: ninguém mais lê.'
+                            : ''}
                         </span>
                       )}
                     </label>

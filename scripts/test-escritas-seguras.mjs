@@ -221,7 +221,9 @@ check('exclusões imediatas ganharam confirmação nomeando o registro', () => {
   const panels = read('components/cali/cali-panels.tsx');
   assert.match(panels, /Excluir memória\?/);
   assert.match(panels, /confirmDeleteMemory\.content/);
-  assert.match(panels, /Descartar rascunho\?/);
+  // G1: descartar é status restaurável; exclusão definitiva confirma.
+  assert.match(panels, /Excluir rascunho definitivo\?/);
+  assert.match(panels, /status: 'descartado'/);
   assert.match(panels, /confirmDiscardDraft\.title/);
   const mapa = read('components/modules/mapa-dependencias.tsx');
   assert.match(mapa, /Excluir visualização salva\?/);

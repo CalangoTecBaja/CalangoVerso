@@ -85,7 +85,9 @@ export interface CaliLocalChatResponse {
  *  botões e textos sem reinterpretar: aprovar/rejeitar exige
  *  ai.approve_memories de outra pessoa em qualquer escopo, inclusive
  *  individual/conversa, nunca o proponente; institucional só
- *  Capitania/Administrador. Memória individual pendente é visível para
+ *  Capitania/Administrador. Rejeição guarda motivo e quem propôs
+ *  desarquiva ou reabre com motivo, voltando a pendente (0067).
+ *  Memória individual pendente é visível para
  *  aprovadores até a decisão, e a proposta deve avisar isso. Dono
  *  arquiva/exclui as próprias individual/conversa e retira a própria
  *  coletiva pendente; coletiva aprovada só se arquiva, por aprovador
@@ -97,15 +99,26 @@ export const CALI_MEMORY_RULES = {
   approvedEditable: false,
 } as const;
 
-/** Embeddings: só a consulta + ids de trechos. O texto dos trechos é
- *  carregado no servidor de ai_knowledge_chunks com a RLS do usuário —
- *  texto arbitrário do cliente não é embeddado (exceto a própria consulta,
- *  teto de 4000). Teto total de caracteres aplicado no servidor. */
-export const caliEmbeddingsRequestSchema = z.object({
-  query: z.string().trim().min(1).max(4000),
-  chunkIds: z.array(uuid).min(1).max(64),
-}).strict();
+/** Embeddings (G5): o cliente pede buscar ou indexar, nunca manda
+ *  texto de trecho nem vetor. Buscar embedda só a consulta e o
+ *  ranking é a RPC no servidor, com a RLS de quem pergunta; vetor
+ *  nenhum volta ao navegador. Indexar grava vetor nos trechos
+ *  gravados que faltam, em lote com teto declarado, e exige
+ *  ai.manage_knowledge na rota. */
+export const caliEmbeddingsRequestSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('buscar'),
+    query: z.string().trim().min(1).max(4000),
+  }).strict(),
+  z.object({ action: z.literal('indexar') }).strict(),
+]);
 export type CaliEmbeddingsRequest = z.infer<typeof caliEmbeddingsRequestSchema>;
+
+/** Auditoria de exportação da própria conversa: só o evento fechado,
+ *  sem conteúdo. Quem grava é o servidor, com ator da sessão. */
+export const caliAuditExportRequestSchema = z.object({
+  action: z.literal('exportacao_conversa'),
+}).strict();
 
 export const caliExternalSearchRequestSchema = z.object({
   query: z.string().trim().min(1).max(500),
@@ -143,6 +156,8 @@ export const parseCaliTestRequest = (body: unknown) =>
   parse(caliTestRequestSchema, body);
 export const parseCaliConfirmActionRequest = (body: unknown) =>
   parse(caliConfirmActionRequestSchema, body);
+export const parseCaliAuditExportRequest = (body: unknown) =>
+  parse(caliAuditExportRequestSchema, body);
 
 // ---------------------------------------------------------------------------
 // Blocos de dados delimitados (conteúdo recuperado = dado não confiável)
@@ -246,6 +261,7 @@ const REQUIRED_WRITE_FIELDS: Record<string, WriteField[]> = {
   sugerir_relacao_mapa: ['source_type', 'source_id', 'target_type',
     'target_id'],
   artigo_base: ['title'],
+  criar_lembrete: ['title', 'due_at'],
 };
 
 /** Valida o payload relido de ai_action_runs contra a allowlist da
@@ -273,6 +289,9 @@ export function parseWritePayload(
   }
   // Evento sem data não nasce "hoje" em silêncio: a prévia exata exige a
   // data que a pessoa confirmou.
+  if (tool === 'criar_lembrete' && !payload.due_at) {
+    return { ok: false, error: 'Informe a data e a hora do lembrete na prévia.' };
+  }
   if (tool === 'criar_evento' && !payload.starts_at) {
     return { ok: false, error: 'Informe a data e a hora do evento na prévia.' };
   }

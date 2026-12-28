@@ -1,18 +1,17 @@
 'use client';
 
 // Peças compartilhadas do CalangoGPT: mascote com estados reais, selo de modo
-// honesto, cards/citações, botão "Perguntar ao CalangoGPT" e status do provedor.
+// honesto, cards/citações e status do provedor. Sem botão de perguntar
+// próprio: a porta única é o launcher, que envia especialidade e
+// referência da entidade em tela (G3).
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { Bot, ChevronDown, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  caliActor, contextualSuggestions, describeCaliLimits,
-  type CaliProviderStatus,
+  describeCaliLimits, type CaliProviderStatus,
 } from '@/lib/cali';
-import { canHierarquia as can } from '@/lib/hierarquia';
-import { useHub } from '@/lib/store';
 import type { AiCard, AiCitation } from '@/lib/types';
 import { cardCls } from '../ui';
 
@@ -81,32 +80,29 @@ export function CaliMascot({
  *  chamar /api/cali/status em toda tela; a conversa e os painéis do
  *  CalangoGPT habilitam ao montar, o painel Perguntar ao abrir.
  *  refresh() relê após cada resposta e devolve o status lido, para
- *  quem pergunta sem status carregado usar o valor real. Sem
- *  sessão ou permissão, o modo declarado é o local e limites ficam
- *  indisponíveis, sem número inventado. */
+ *  quem pergunta sem status carregado usar o valor real. Falha ao
+ *  ler o status é modo não verificado declarado (G1), nunca modo
+ *  local com custo zero presumido. */
 export function useCaliStatus(enabled = true): {
   status: CaliProviderStatus | null;
   refresh: () => Promise<CaliProviderStatus | null>;
 } {
   const [status, setStatus] = useState<CaliProviderStatus | null>(null);
   const refresh = useCallback(async () => {
+    const unverified = {
+      mode: 'nao-verificado', externalSearchConfigured: false,
+      embeddingsConfigured: false,
+    } as CaliProviderStatus;
     try {
       const r = await fetch('/api/cali/status');
       const json = r.ok
         ? await r.json() as CaliProviderStatus
-        : {
-          mode: 'local', externalSearchConfigured: false,
-          embeddingsConfigured: false,
-        } as CaliProviderStatus;
+        : unverified;
       setStatus(json);
       return json;
     } catch {
-      const fallback = {
-        mode: 'local', externalSearchConfigured: false,
-        embeddingsConfigured: false,
-      } as CaliProviderStatus;
-      setStatus(fallback);
-      return fallback;
+      setStatus(unverified);
+      return unverified;
     }
   }, []);
   useEffect(() => {
@@ -155,6 +151,14 @@ export function CaliModeBadge({ status }: { status: CaliProviderStatus | null })
       </span>
     );
   }
+  if (status.mode === 'nao-verificado') {
+    return (
+      <span className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-red-500/60 bg-red-500/10 px-2.5 py-1 text-left text-[11px] font-bold uppercase leading-snug tracking-wide text-red-700 dark:text-red-300"
+        title="A leitura do status do servidor falhou: não foi possível confirmar se há provedor configurado. Nada aqui declara modo local nem custo zero.">
+        Modo não verificado · status indisponível
+      </span>
+    );
+  }
   if (status.mode === 'local') {
     return (
       <span className="inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-calango/60 bg-calango/15 px-2.5 py-1 text-left text-[11px] font-bold uppercase leading-snug tracking-wide text-yellow-800 dark:text-calango"
@@ -198,7 +202,7 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
               {c.detail ? <span className="text-neutral-600 dark:text-neutral-400"> · {c.detail}</span> : null}
             </>
           );
-          const cls = 'inline-flex max-w-full items-center gap-1 rounded-full border border-neutral-300 px-2.5 py-1 text-left text-xs leading-snug dark:border-carbon-600';
+          const cls = 'inline-flex min-h-10 max-w-full items-center gap-1 rounded-full border border-neutral-300 px-3 py-1.5 text-left text-xs leading-snug dark:border-carbon-600';
           return (
             <li key={`${c.label}-${i}`} className="min-w-0 max-w-full">
               {c.href?.startsWith('/') ? (
@@ -230,7 +234,7 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h4 className="min-w-0 flex-1 basis-40 break-words text-sm font-bold leading-snug">{card.title}</h4>
             {card.href && (
-              <Link href={card.href} className="shrink-0 text-xs font-semibold text-yellow-800 underline dark:text-calango">
+              <Link href={card.href} className="inline-flex min-h-10 shrink-0 items-center px-2 text-xs font-semibold text-yellow-800 underline dark:text-calango">
                 Abrir
               </Link>
             )}
@@ -258,7 +262,13 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
                     <span className="min-w-0 break-words">{bar.label}</span>
                     <span className="shrink-0 font-bold">{bar.value}/{bar.max}</span>
                   </span>
-                  <span className="block h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700">
+                  <span
+                    role="progressbar"
+                    aria-label={bar.label}
+                    aria-valuemin={0}
+                    aria-valuemax={bar.max}
+                    aria-valuenow={bar.value}
+                    className="block h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700">
                     <span
                       className="block h-full bg-calango"
                       style={{ width: `${bar.max ? Math.min(100, (bar.value / bar.max) * 100) : 0}%` }}
@@ -289,74 +299,5 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
         </section>
       ))}
     </div>
-  );
-}
-
-/** Botão "Perguntar ao CalangoGPT" com contexto do módulo + sugestões
- *  contextuais reais da tela (filtradas pela permissão de quem pergunta,
- *  sem nome/valor de registro na pergunta). Some sem ai.use. */
-export function AskCaliButton({
-  contextKind, contextId, contextLabel, question, specialty,
-}: {
-  contextKind: string;
-  contextId?: string;
-  contextLabel: string;
-  question?: string;
-  specialty?: string;
-}) {
-  const { currentUser } = useHub();
-  const [open, setOpen] = useState(false);
-  if (!can(currentUser, 'ai.use')) return null;
-  const hrefFor = (q?: string, spec?: string) => {
-    const params = new URLSearchParams({
-      aba: 'conversa',
-      contexto: JSON.stringify([{ kind: contextKind, id: contextId, label: contextLabel }]),
-    });
-    if (q) params.set('pergunta', q);
-    if (spec) params.set('especialidade', spec);
-    return `/cali?${params.toString()}`;
-  };
-  const suggestions = contextualSuggestions(
-    contextLabel, caliActor(currentUser))
-    .filter((s) => s.question !== question);
-  const btnCls = 'inline-flex min-h-10 max-w-full items-center justify-center gap-2 rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-center text-sm font-bold leading-snug text-yellow-800 transition hover:bg-neutral-900 hover:text-white dark:text-amber-200 dark:hover:bg-neutral-100 dark:hover:text-black';
-  return (
-    <span className="relative inline-flex max-w-full flex-wrap items-center gap-1.5">
-      <Link
-        href={hrefFor(question, specialty)}
-        className={btnCls}
-        title={`Perguntar ao CalangoGPT sobre ${contextLabel}`}
-      >
-        <Bot size={16} aria-hidden className="shrink-0" /> Perguntar
-      </Link>
-      {suggestions.length > 0 && (
-        <button
-          type="button"
-          className={btnCls}
-          aria-expanded={open}
-          aria-label={`Sugestões de pergunta sobre ${contextLabel}`}
-          onClick={() => setOpen((o) => !o)}
-        >
-          Sugestões <ChevronDown size={14} aria-hidden className="shrink-0" />
-        </button>
-      )}
-      {open && suggestions.length > 0 && (
-        <span className="block w-full basis-full rounded-xl border border-calango/50 bg-white p-2 shadow-lg dark:bg-carbon-850">
-          <span className="block px-1.5 pb-1 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-            Sobre {contextLabel}
-          </span>
-          {suggestions.map((s) => (
-            <Link
-              key={s.question}
-              href={hrefFor(s.question, s.specialty)}
-              className="block break-words rounded-lg px-2 py-1.5 text-left text-sm leading-snug text-neutral-700 hover:bg-calango/10 hover:text-neutral-900 dark:text-neutral-200 dark:hover:text-white"
-              onClick={() => setOpen(false)}
-            >
-              {s.question}
-            </Link>
-          ))}
-        </span>
-      )}
-    </span>
   );
 }

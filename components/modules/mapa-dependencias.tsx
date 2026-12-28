@@ -17,6 +17,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { downloadCsvText } from '@/lib/csv';
+import { useScreenEntityReference } from '../contexto-entidade';
 import { downloadBlob } from '@/lib/download';
 import { fmtDate, fmtDateTimeFull } from '@/lib/format';
 import {
@@ -672,6 +673,19 @@ export function MapaDependenciasModule() {
 
   const selectedNode = selectedIds.size === 1
     ? fullById.get([...selectedIds][0]) ?? null : null;
+  // Nó único selecionado vira referência do launcher (G3): só tipos
+  // que o contexto do CalangoGPT resolve; membro nunca vira contexto.
+  const selectedContextKind = selectedNode
+    ? ({
+      tarefa: 'atividade', projeto: 'projeto',
+      subsistema: 'subsistema', prototipo: 'prototipo',
+      competicao: 'competicao', documento: 'documento',
+    } as Record<string, string>)[selectedNode.type]
+    : undefined;
+  useScreenEntityReference('mapa-dependencias',
+    selectedNode && selectedContextKind
+      ? [{ kind: selectedContextKind, id: selectedNode.entityId }]
+      : []);
   const selectedEdge = selectedEdgeId
     ? fullGraph.edges.find((e) => e.id === selectedEdgeId) ?? null : null;
 

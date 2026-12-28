@@ -244,9 +244,9 @@ export function buildDemoData(): HubData {
       { id: 'tool-3', name: 'Paquímetro digital [DEMO]', category: 'Medição', location: 'Gaveta de metrologia [DEMO]', status: 'manutencao', created_at: iso(-60) },
     ],
     purchase_requests: [
-      { id: 'pr-1', title: 'Tubos de aço para o chassi [DEMO]', subsystem_id: 'sub-estrutura', project_id: 'proj-chassi', estimated_value: 1800, status: 'em_cotacao', requested_by: 'm-lider', created_at: iso(-6) },
+      { id: 'pr-1', title: 'Tubos de aço para o chassi [DEMO]', subsystem_id: 'sub-estrutura', project_id: 'proj-chassi', estimated_value: 1800, supplier_name: 'Fornecedor de tubos [DEMO]', quantity_requested: 12, unit: 'm', needed_by: iso(5).slice(0, 10), expected_delivery_at: iso(9).slice(0, 10), status: 'em_cotacao', requested_by: 'm-lider', created_at: iso(-6) },
       { id: 'pr-2', title: 'Pneus de competição [DEMO]', subsystem_id: 'sub-suspensao', estimated_value: 2400, status: 'solicitada', requested_by: 'm-piloto', created_at: iso(-2) },
-      { id: 'pr-3', title: 'Pastilhas e fluido de freio [DEMO]', subsystem_id: 'sub-freios', project_id: 'proj-freio', estimated_value: 320, status: 'aprovada', requested_by: 'm-membro', created_at: iso(-4) },
+      { id: 'pr-3', title: 'Pastilhas e fluido de freio [DEMO]', subsystem_id: 'sub-freios', project_id: 'proj-freio', estimated_value: 320, supplier_name: 'Fornecedor de freios [DEMO]', quantity_requested: 2, unit: 'par', needed_by: iso(7).slice(0, 10), expected_delivery_at: iso(3).slice(0, 10), status: 'aprovada', requested_by: 'm-membro', approved_by: 'm-capitania', approved_at: iso(-3), created_at: iso(-4) },
       { id: 'pr-4', title: 'Mangueiras aeroquip de freio [DEMO]', subsystem_id: 'sub-freios', project_id: 'proj-freio', estimated_value: 540, status: 'solicitada', requested_by: 'm-membro', created_at: iso(-1) },
       { id: 'pr-5', title: 'Sensores de rotação e temperatura [DEMO]', subsystem_id: 'sub-eletronica', estimated_value: 460, status: 'em_cotacao', requested_by: 'm-trainee', created_at: iso(-3) },
       { id: 'pr-6', title: 'Correia e polias do CVT [DEMO]', subsystem_id: 'sub-powertrain', estimated_value: 890, status: 'comprada', requested_by: 'm-gerente', created_at: iso(-8) },
@@ -469,9 +469,46 @@ export function buildDemoData(): HubData {
       { id: 'ai-usage-1', actor_id: 'm-capitania', mode: 'local', provider: null, model: null, input_tokens: 0, output_tokens: 0, estimated_cost_usd: 0, created_at: iso(-1) },
     ],
     ai_knowledge_chunks: [],
+    ai_knowledge_extractions: [],
     ai_drafts: [],
     ai_settings: [
       { id: 'ai-settings-1', external_search_enabled: false, daily_message_limit: 200, monthly_budget_usd: null, retention_days: 365, created_at: iso(-30) },
+    ],
+    // Leitura do CalangoGPT (G2) [DEMO]: CAD, núcleos, selo e
+    // solicitações de cargo fictícios, marcados, para a ferramenta
+    // executar no demo igual ao servidor. Peça genérica e sem nome
+    // entram de propósito para a contagem declarada.
+    cad_models: [
+      { id: 'cad-demo-1', name: 'Modelo completo 4x4 [DEMO]', original_filename: 'modelo-4x4-demo.glb', format: 'glb', size_bytes: 5242880, prototype_id: 'proto-4x4', is_current: true, uploaded_by: 'm-lider', unit: 'mm', notes: 'Versão fictícia de demonstração [DEMO].', created_at: iso(-5), updated_at: iso(-5) },
+      { id: 'cad-demo-0', name: 'Modelo anterior [DEMO]', original_filename: 'modelo-anterior-demo.stl', format: 'stl', size_bytes: 1048576, prototype_id: 'proto-anterior', is_current: false, uploaded_by: 'm-gerente', unit: 'desconhecida', created_at: iso(-90), updated_at: iso(-90) },
+    ],
+    cad_component_links: [
+      { id: 'cadlink-demo-1', cad_model_id: 'cad-demo-1', component_key: 'chassi/tubo-principal', component_name: 'Tubo principal do chassi [DEMO]', subsystem_slug: 'estrutura', link_type: 'estoque', inventory_item_id: 'inv-4', created_by: 'm-lider', created_at: iso(-4) },
+      { id: 'cadlink-demo-2', cad_model_id: 'cad-demo-1', component_key: 'freios/mesh_37', component_name: 'mesh_37', subsystem_slug: 'freios', link_type: 'tarefa', task_id: 't-1', created_by: 'm-membro', created_at: iso(-4) },
+      { id: 'cadlink-demo-3', cad_model_id: 'cad-demo-1', component_key: 'suspensao/peca-sem-nome', component_name: 'Peça sem nome no arquivo', subsystem_slug: 'suspensao-direcao', link_type: 'documento', document_id: 'doc-2', created_by: 'm-lider', created_at: iso(-3) },
+    ],
+    gestao_nucleos: [
+      { id: 'nuc-demo-1', slug: 'recursos-humanos', name: 'Recursos Humanos', sort_order: 0, is_active: true },
+      { id: 'nuc-demo-2', slug: 'patrocinios-e-parcerias', name: 'Patrocínios e Parcerias', sort_order: 1, is_active: true },
+      { id: 'nuc-demo-3', slug: 'marketing-comunicacao-e-eventos', name: 'Marketing, Comunicação e Eventos', sort_order: 2, is_active: true },
+      { id: 'nuc-demo-4', slug: 'financeiro-compras-e-logistica', name: 'Financeiro, Compras e Logística', sort_order: 3, is_active: true },
+      { id: 'nuc-demo-5', slug: 'planejamento-estrategico-e-gestao-de-projetos', name: 'Planejamento Estratégico e Gestão de Projetos', sort_order: 4, is_active: true },
+      { id: 'nuc-demo-6', slug: 'qualidade-processos-e-gestao-do-conhecimento', name: 'Qualidade, Processos e Gestão do Conhecimento', sort_order: 5, is_active: true },
+    ],
+    nucleo_members: [
+      { user_id: 'm-vice', nucleo_id: 'nuc-demo-1', is_primary: true, is_leader: true },
+      { user_id: 'm-admin', nucleo_id: 'nuc-demo-3', is_primary: true, is_leader: true },
+      { user_id: 'm-gerente', nucleo_id: 'nuc-demo-4', is_primary: true, is_leader: false },
+      { user_id: 'm-lider', nucleo_id: 'nuc-demo-4', is_primary: true, is_leader: true },
+      { user_id: 'm-gerente', nucleo_id: 'nuc-demo-1', is_primary: false, is_leader: false },
+      { user_id: 'm-capitania', nucleo_id: 'nuc-demo-5', is_primary: true, is_leader: false },
+    ],
+    system_admins: [
+      { user_id: 'm-admin', granted_by: 'm-capitania', approved_by: 'm-capitania', created_at: iso(-80) },
+      { user_id: 'm-capitania', granted_by: 'm-admin', approved_by: 'm-admin', created_at: iso(-85) },
+    ],
+    role_change_requests: [
+      { id: 'rcr-demo-1', member_id: 'm-trainee', requested_by: 'm-trainee', status: 'pendente', created_at: iso(-1) },
     ],
     notifications: [
       { id: 'n-1', title: 'Estoque abaixo do mínimo [DEMO]', body: 'Rolamento 6205 e Tubo de aço estão no/abaixo do mínimo.', href: '/oficina-e-estoque?aba=estoque', is_read: false, created_at: iso(-1) },

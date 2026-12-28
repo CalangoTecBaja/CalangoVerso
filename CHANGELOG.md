@@ -4,6 +4,55 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-27 (CalangoGPT G6: homologação por cargo e processo anti-buraco)
+
+- Toda aba declara a cobertura do assistente em
+  `lib/cali-cobertura.ts`: leitura, escrita, citação, sugestão,
+  dica e especialidade, ou fora por desenho com motivo. A suíte
+  `test:cali-g6`, na CI, quebra quando aba nova fica sem declaração,
+  ferramenta fica órfã ou dica, especialidade e sugestão divergem
+  do código real. Onda nova declara a cobertura no mesmo ato, regra
+  escrita em `docs/calangogpt.md`.
+- Roteiro de homologação ao vivo por cargo salvo fora do repositório,
+  na pasta de briefs, com passo, esperado e folha de registro.
+  Nada está homologado sem ter sido clicado.
+- Lacunas menores fechadas sem migration e sem chave: sugestão
+  contextual pela tela real e não só pela rota, com Pilotos, NAAB,
+  seletivos e Configurações sem sugestão herdada do hub; sugestões
+  próprias de Patrocínios; especialidade explícita das abas do
+  CalangoGPT e de Configurações; briefing e relatório com
+  cronogramas, mapa, RIC, patrocínios, regulamento, lembretes
+  próprios só em contagem e modelo CAD, com coleção não carregada
+  declarada; imagem de markdown sem carregar arquivo externo.
+- Sem migration nova, sem chave inventada e modo local identificado
+  segue oficial. Migrations 0065 a 0067 continuam pendentes de
+  Marcelo rodar antes do código subir.
+
+## 2026-12-27 (CalangoGPT G3: contexto de tela e escrita completa)
+
+- O launcher passa a enviar a especialidade sugerida da tela e as
+  referências da entidade em tela; sugestão contextual mantém a
+  especialidade dela. Módulos registram a entidade mostrada (página
+  de subsistema, projeto, atividade aberta, protótipo e temporada em
+  Protótipos, competição e protótipo em Competições, nó único do
+  Mapa, temporada e protótipo do cabeçalho onde o recorte filtra)
+  sem botão de perguntar próprio, e o botão contextual morto sai.
+- Referência de temporada, protótipo e subsistema vira recorte de
+  verdade nas ferramentas cujo registro tem o vínculo e resolve no
+  servidor contra o registro visível: rótulo nasce do dado, fora do
+  acesso ou inexistente cai declarado sem confirmar existência, e a
+  resposta declara o recorte aplicado. Referência nunca amplia
+  acesso nem vira instrução.
+- Escrita por frase cobre as 11 ferramentas, incluindo atualizar
+  atividade, comunicado e documento em rascunho, artigo da base,
+  relação do mapa e lembrete próprio com prévia e data obrigatória,
+  só de quem confirma e sem título no resumo de auditoria. Campo
+  faltando ou alvo ambíguo abre o formulário Pedir ação declarado.
+  Seletores cortados em 60 declaram o corte. A relação do mapa
+  aceita os 11 tipos do contrato, cada um com a permissão do módulo
+  dono. Sem migration, sem tool-calling nativo, escrita continua
+  fora do painel do launcher.
+
 ## 2026-12-27 (Regulamento em hub próprio)
 
 - O regulamento da competição sai da página de subsistema, onde

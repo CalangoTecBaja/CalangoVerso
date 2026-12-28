@@ -14,10 +14,11 @@
 // ferramentas internas determinísticas e declara o modo. Nenhuma chave é
 // inventada, reutilizada de outro serviço ou pedida ao usuário final.
 
-import {
-  redactSensitive, sanitizeExternalQuery,
-  type CaliProviderSlug, type CaliProviderStatus,
-} from './cali';
+import { redactSensitive } from './cali-base';
+import { sanitizeExternalQuery } from './cali-escrita';
+import type {
+  CaliProviderSlug, CaliProviderStatus,
+} from './cali-apresentacao';
 
 export interface ProviderConfig {
   slug: CaliProviderSlug;
@@ -30,6 +31,12 @@ export interface ProviderConfig {
   inputPricePerMillion: number | null;
   outputPricePerMillion: number | null;
   embeddingModel: string | null;
+  /** Preço próprio dos embeddings, por milhão de tokens de entrada.
+   *  Sem ele, embeddings ficam desligados de forma declarada (G4):
+   *  nunca se estima com a tarifa do modelo de chat. */
+  embeddingPricePerMillion: number | null;
+  /** true quando é provedor de reserva autorizado (fallback). */
+  isFallback: boolean;
 }
 
 const DEFAULT_BASE: Record<CaliProviderSlug, string> = {
@@ -84,12 +91,23 @@ export function providerConfig(
     inputPricePerMillion: price(env.CALI_INPUT_PRICE_PER_MILLION_USD),
     outputPricePerMillion: price(env.CALI_OUTPUT_PRICE_PER_MILLION_USD),
     embeddingModel: env.CALI_EMBEDDING_MODEL?.trim() || null,
+    embeddingPricePerMillion:
+      price(env.CALI_EMBEDDING_PRICE_PER_MILLION_USD),
+    isFallback: false,
   };
 }
 
 /** Fallback só entre provedores autorizados explicitamente
- *  (CALI_FALLBACK_PROVIDERS=openai,groq com as respectivas chaves/modelos
- *  CALI_FALLBACK_MODEL_<SLUG>). Sem lista, sem fallback silencioso. */
+ *  (CALI_FALLBACK_PROVIDERS=openai,groq com as respectivas chaves e
+ *  modelos CALI_FALLBACK_MODEL_<SLUG>). Sem lista, sem fallback
+ *  silencioso. Cada fallback tem preço próprio (G4):
+ *  CALI_FALLBACK_INPUT_PRICE_PER_MILLION_USD_<SLUG> e
+ *  CALI_FALLBACK_OUTPUT_PRICE_PER_MILLION_USD_<SLUG>, conferidos na
+ *  página do provedor pela equipe. Fallback sem preço próprio é
+ *  declarado no status e nunca entra na tentativa: a reserva é pelo
+ *  pior caso entre principal e fallbacks elegíveis, nunca pela
+ *  tarifa errada. Base própria opcional em
+ *  CALI_FALLBACK_BASE_URL_<SLUG>, obrigatória para compativel. */
 export function fallbackConfigs(
   env: NodeJS.ProcessEnv = process.env,
 ): ProviderConfig[] {
@@ -100,44 +118,135 @@ export function fallbackConfigs(
     if (!(slug in DEFAULT_BASE)) continue;
     const apiKey = env[KEY_ENV[slug]]?.trim();
     const model = env[`CALI_FALLBACK_MODEL_${slug.toUpperCase()}`]?.trim();
-    const baseUrl = DEFAULT_BASE[slug];
+    const baseUrl = (env[`CALI_FALLBACK_BASE_URL_${slug.toUpperCase()}`]
+      ?.trim() || DEFAULT_BASE[slug]).replace(/\/$/, '');
     if (!apiKey || !model || !baseUrl) continue;
+    const tag = slug.toUpperCase();
     out.push({
       slug, apiKey, model, baseUrl,
       temperature: num(env.CALI_TEMPERATURE, 0.3),
       timeoutMs: num(env.CALI_TIMEOUT_MS, 60000),
       maxOutputTokens: num(env.CALI_MAX_OUTPUT_TOKENS, 2048),
-      // Sem preço próprio configurado p/ o fallback: custo desconhecido
-      // (null), nunca estimado com a tarifa do provedor principal.
-      inputPricePerMillion: null, outputPricePerMillion: null,
+      inputPricePerMillion:
+        price(env[`CALI_FALLBACK_INPUT_PRICE_PER_MILLION_USD_${tag}`]),
+      outputPricePerMillion:
+        price(env[`CALI_FALLBACK_OUTPUT_PRICE_PER_MILLION_USD_${tag}`]),
       embeddingModel: null,
+      embeddingPricePerMillion: null,
+      isFallback: true,
     });
   }
   return out;
 }
 
+/** Fallback elegível é o que tem preço próprio completo. Sem preço,
+ *  fora da tentativa e declarado: fail-closed, nunca tarifa do
+ *  principal emprestada. */
+export function eligibleFallbackConfigs(
+  env: NodeJS.ProcessEnv = process.env,
+): ProviderConfig[] {
+  return fallbackConfigs(env).filter((cfg) =>
+    cfg.inputPricePerMillion != null
+    && cfg.outputPricePerMillion != null);
+}
+
+/** Embeddings prontos: modelo e preço próprio. Sem um dos dois,
+ *  desligados de forma declarada e a busca textual segue. */
+export function embeddingsReady(
+  cfg: ProviderConfig | null,
+): cfg is ProviderConfig {
+  return Boolean(cfg?.embeddingModel)
+    && cfg?.embeddingPricePerMillion != null;
+}
+
+/** Teto reservável de uma chamada, aos preços de um provedor:
+ *  entrada conservadora de 1 token a cada 3 caracteres mais o teto
+ *  de saída. Sem preço, null: com orçamento a reserva bloqueia. */
+export function estimateProviderReservedCostUsd(
+  cfg: ProviderConfig, inputChars: number,
+): number | null {
+  if (cfg.inputPricePerMillion == null
+    || cfg.outputPricePerMillion == null) return null;
+  const inputTokens = Math.ceil(Math.max(0, inputChars) / 3);
+  return (inputTokens * cfg.inputPricePerMillion
+    + Math.max(0, cfg.maxOutputTokens)
+      * cfg.outputPricePerMillion) / 1_000_000;
+}
+
+/** Reserva do chat é o pior caso entre principal e fallbacks
+ *  elegíveis (G4): quem responder, o teto já estava reservado com a
+ *  tarifa dele. Principal sem preço devolve null e bloqueia. */
+export function estimateChatReservedCostUsd(
+  configs: ProviderConfig[], inputChars: number,
+): number | null {
+  if (!configs.length) return null;
+  const estimates = configs.map((cfg) =>
+    estimateProviderReservedCostUsd(cfg, inputChars));
+  if (estimates.some((value) => value == null)) return null;
+  return Math.max(...(estimates as number[]));
+}
+
+/** Teto reservável dos embeddings: caracteres a 1 token por 3, ao
+ *  preço próprio. Sem preço, null e a rota recusa declarando. */
+export function estimateEmbeddingReservedCostUsd(
+  cfg: ProviderConfig, inputChars: number,
+): number | null {
+  if (cfg.embeddingPricePerMillion == null) return null;
+  const inputTokens = Math.ceil(Math.max(0, inputChars) / 3);
+  return (inputTokens * cfg.embeddingPricePerMillion) / 1_000_000;
+}
+
+export interface ExternalSearchConfig {
+  provider: 'tavily' | 'brave';
+  apiKey: string;
+  /** Preço próprio por busca, em dólar. Sem ele, pesquisa externa
+   *  fica desligada de forma declarada (G4, decisão 8). */
+  pricePerSearchUsd: number | null;
+}
+
+/** Pesquisa externa desligada por padrão (decisão 8): só liga com
+ *  CALI_EXTERNAL_SEARCH_ENABLED=true, provedor e chave da equipe, e
+ *  ainda pede Control Center e permissão na rota. Preço próprio em
+ *  CALI_SEARCH_PRICE_PER_SEARCH_USD entra na reserva; sem preço, a
+ *  rota recusa declarando a falta. */
 export function externalSearchConfig(
   env: NodeJS.ProcessEnv = process.env,
-): { provider: 'tavily' | 'brave'; apiKey: string } | null {
+): ExternalSearchConfig | null {
   if (env.CALI_EXTERNAL_SEARCH_ENABLED !== 'true') return null;
   const provider = (env.CALI_SEARCH_PROVIDER ?? '').trim().toLowerCase();
   const apiKey = env.CALI_SEARCH_API_KEY?.trim();
   if ((provider !== 'tavily' && provider !== 'brave') || !apiKey) return null;
-  return { provider, apiKey };
+  return {
+    provider, apiKey,
+    pricePerSearchUsd: price(env.CALI_SEARCH_PRICE_PER_SEARCH_USD),
+  };
 }
 
 export function caliStatus(
   env: NodeJS.ProcessEnv = process.env,
 ): CaliProviderStatus {
   const cfg = providerConfig(env);
+  const search = externalSearchConfig(env);
+  const fallbacks = fallbackConfigs(env);
+  const eligible = fallbacks.filter((f) =>
+    f.inputPricePerMillion != null && f.outputPricePerMillion != null);
   return {
     mode: cfg ? 'provedor' : 'local',
     provider: cfg?.slug,
     model: cfg?.model,
-    externalSearchConfigured: Boolean(externalSearchConfig(env)),
-    embeddingsConfigured: Boolean(cfg?.embeddingModel),
+    // Pronto para uso é com preço: sem preço, desligado declarado.
+    externalSearchConfigured: Boolean(search)
+      && search?.pricePerSearchUsd != null,
+    embeddingsConfigured: embeddingsReady(cfg),
+    providerPriceConfigured: Boolean(cfg)
+      && cfg?.inputPricePerMillion != null
+      && cfg?.outputPricePerMillion != null,
+    fallbackConfigured: eligible.length,
+    fallbackWithoutPrice: fallbacks.length - eligible.length,
     externalProcessingNotice: cfg
-      ? 'Provedor externo configurado: pergunta e registros necessários são processados fora do Calangoverso.'
+      ? 'Provedor ligado: a pergunta digitada e o anexo colado vão '
+        + 'para o provedor configurado pela equipe, junto dos '
+        + 'registros necessários filtrados pela sua permissão.'
       : undefined,
   };
 }
@@ -268,16 +377,19 @@ export interface StreamEvent {
  *  Defesa em profundidade: redação sensível na entrada (a garantia
  *  estrutural é a ferramenta nunca ler coleção sensível).
  *  Erro do provedor: detalhe vai para o log do servidor, nunca ao cliente. */
+export type CaliFetch = typeof fetch;
+
 export async function* streamChat(
   cfg: ProviderConfig, messages: ChatMessage[],
   signal?: AbortSignal,
+  fetchImpl: CaliFetch = fetch,
 ): AsyncGenerator<StreamEvent> {
   const safe = messages.map((m) => ({ ...m, content: redactSensitive(m.content) }));
   const { url, body } = chatRequest(cfg, safe);
   const timeout = AbortSignal.timeout(cfg.timeoutMs);
   const combined = signal
     ? AbortSignal.any([signal, timeout]) : timeout;
-  const res = await fetch(url, {
+  const res = await fetchImpl(url, {
     method: 'POST', headers: headers(cfg),
     body: JSON.stringify(body), signal: combined,
   });
@@ -325,9 +437,12 @@ export async function* streamChat(
  *  erro do provedor fica no log do servidor. */
 export async function testProviderConnection(
   env: NodeJS.ProcessEnv = process.env,
+  fetchImpl: CaliFetch = fetch,
 ): Promise<{
   ok: boolean; mode: 'local' | 'provedor'; message: string;
   provider?: CaliProviderSlug; model?: string; usage?: ProviderUsage;
+  priceConfigured?: boolean; embeddingsConfigured?: boolean;
+  fallbackConfigured?: number; fallbackWithoutPrice?: number;
 }> {
   const cfg = providerConfig(env);
   if (!cfg) {
@@ -341,15 +456,24 @@ export async function testProviderConnection(
     let usage: ProviderUsage = { inputTokens: null, outputTokens: null };
     for await (const event of streamChat(cfg, [
       { role: 'user', content: 'Responda apenas: ok' },
-    ])) {
+    ], undefined, fetchImpl)) {
       text += event.delta;
       if (event.usage) usage = event.usage;
       if (text.length > 20 && event.usage) break;
     }
+    const status = caliStatus(env);
     return {
       ok: true, mode: 'provedor', provider: cfg.slug, model: cfg.model,
       usage,
-      message: `Conexão real com ${cfg.slug} (${cfg.model}) respondeu.`,
+      priceConfigured: status.providerPriceConfigured,
+      embeddingsConfigured: status.embeddingsConfigured,
+      fallbackConfigured: status.fallbackConfigured,
+      fallbackWithoutPrice: status.fallbackWithoutPrice,
+      message: `Conexão com ${cfg.slug} (${cfg.model}) respondeu.`
+        + (status.providerPriceConfigured
+          ? ' Preço configurado.'
+          : ' Sem preço configurado: o provedor bloqueia na reserva '
+            + 'até a equipe configurar a tarifa.'),
     };
   } catch (err) {
     console.error('[cali] teste de conexão falhou:', err);
@@ -365,13 +489,14 @@ export async function testProviderConnection(
  *  Devolve também os tokens reais de entrada quando o provedor informa. */
 export async function embedTexts(
   cfg: ProviderConfig, texts: string[],
+  fetchImpl: CaliFetch = fetch,
 ): Promise<{ embeddings: number[][]; usage: ProviderUsage }> {
   if (!cfg.embeddingModel) {
     throw new Error('Busca semântica indisponível: sem embeddings no servidor.');
   }
   const safe = texts.map((t) => redactSensitive(t).slice(0, 4000));
   if (cfg.slug === 'gemini') {
-    const res = await fetch(
+    const res = await fetchImpl(
       `${cfg.baseUrl}/models/${encodeURIComponent(cfg.embeddingModel)}:batchEmbedContents`,
       {
         method: 'POST', headers: headers(cfg),
@@ -390,14 +515,16 @@ export async function embedTexts(
     const json = await res.json() as { embeddings?: { values: number[] }[] };
     return {
       embeddings: (json.embeddings ?? []).map((e) => e.values),
-      // batchEmbedContents não informa tokens: desconhecido, nunca 0.
-      usage: { inputTokens: null, outputTokens: null },
+      // batchEmbedContents não informa tokens de entrada:
+      // desconhecido, nunca 0. Saída de embedding é zero por
+      // desenho, não é token gerado.
+      usage: { inputTokens: null, outputTokens: 0 },
     };
   }
   if (cfg.slug === 'anthropic') {
     throw new Error('Este provedor não oferece embeddings: use a busca textual.');
   }
-  const res = await fetch(`${cfg.baseUrl}/embeddings`, {
+  const res = await fetchImpl(`${cfg.baseUrl}/embeddings`, {
     method: 'POST', headers: headers(cfg),
     body: JSON.stringify({ model: cfg.embeddingModel, input: safe }),
     signal: AbortSignal.timeout(cfg.timeoutMs),
@@ -415,17 +542,34 @@ export async function embedTexts(
     usage: {
       inputTokens: typeof json.usage?.prompt_tokens === 'number'
         ? json.usage.prompt_tokens : null,
-      outputTokens: null,
+      outputTokens: 0,
     },
   };
 }
 
 export interface ExternalResult { title: string; url: string; snippet: string }
 
+/** Resultado externo é dado não confiável: só link http(s), sem tag. */
+function cleanExternalResults(rows: ExternalResult[]): ExternalResult[] {
+  const strip = (value: string) => value.replace(/<[^>]*>/g, '').trim();
+  return rows.flatMap((row) => {
+    try {
+      const url = new URL(row.url);
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') return [];
+      return [{
+        title: strip(row.title).slice(0, 200),
+        url: url.href,
+        snippet: strip(row.snippet).slice(0, 300),
+      }];
+    } catch { return []; }
+  });
+}
+
 /** Pesquisa externa real (Tavily ou Brave) — só com configuração do
  *  servidor; o termo já chega sanitizado e é sanitizado de novo aqui. */
 export async function externalSearch(
   query: string, env: NodeJS.ProcessEnv = process.env,
+  fetchImpl: CaliFetch = fetch,
 ): Promise<ExternalResult[]> {
   const cfg = externalSearchConfig(env);
   if (!cfg) {
@@ -433,7 +577,7 @@ export async function externalSearch(
   }
   const q = sanitizeExternalQuery(query);
   if (cfg.provider === 'tavily') {
-    const res = await fetch('https://api.tavily.com/search', {
+    const res = await fetchImpl('https://api.tavily.com/search', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ api_key: cfg.apiKey, query: q, max_results: 5 }),
@@ -443,11 +587,11 @@ export async function externalSearch(
     const json = await res.json() as {
       results?: { title: string; url: string; content: string }[];
     };
-    return (json.results ?? []).map((r) => ({
-      title: r.title, url: r.url, snippet: r.content?.slice(0, 300) ?? '',
-    }));
+    return cleanExternalResults((json.results ?? []).map((r) => ({
+      title: r.title, url: r.url, snippet: r.content ?? '',
+    })));
   }
-  const res = await fetch(
+  const res = await fetchImpl(
     `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=5`,
     {
       headers: { 'x-subscription-token': cfg.apiKey, accept: 'application/json' },
@@ -457,9 +601,9 @@ export async function externalSearch(
   const json = await res.json() as {
     web?: { results?: { title: string; url: string; description: string }[] };
   };
-  return (json.web?.results ?? []).map((r) => ({
-    title: r.title, url: r.url, snippet: r.description?.slice(0, 300) ?? '',
-  }));
+  return cleanExternalResults((json.web?.results ?? []).map((r) => ({
+    title: r.title, url: r.url, snippet: r.description ?? '',
+  })));
 }
 
 // Rate limit em memória: FALLBACK quando a RPC persistente

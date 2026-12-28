@@ -24,7 +24,7 @@ import { dependencyState } from '@/lib/schedule';
 // (update ... where status='previa') e o alvo é executado com o cliente
 // escopado ao usuário — a RLS do módulo dono continua valendo.
 // Idempotência: segunda confirmação de ação já executada devolve o
-// resultado gravado sem duplicar o alvo. Todas as 10 ferramentas de
+// resultado gravado sem duplicar o alvo. Todas as 11 ferramentas de
 // escrita cabem aqui (mesmo descritor de lib/cali.ts que a UI usava).
 // Prévia exata revalidada aqui: expiração obrigatória, evento exige a
 // data confirmada (nunca nasce hoje em silêncio), subsistema/projeto e
@@ -252,6 +252,8 @@ export async function POST(request: Request) {
       'inventory_items', 'documents', 'purchase_requests',
       'competitions', 'validation_records',
     ],
+    // Lembrete próprio não precisa de tabela de validação: dono é
+    // quem confirma e a RLS de reminders exige owner_id = auth.uid().
   });
   const payloadError = validateWritePayload(run.tool, payload, actor, data);
   if (payloadError) {
@@ -277,6 +279,9 @@ export async function POST(request: Request) {
     }
     if (run.tool === 'criar_evento' && !payload.starts_at) {
       return 'Informe a data e a hora do evento na prévia.';
+    }
+    if (run.tool === 'criar_lembrete' && !payload.due_at) {
+      return 'Informe a data e a hora do lembrete na prévia.';
     }
     if (run.tool === 'sugerir_relacao_mapa') {
       const collections: Record<string, { id: string }[]> = {

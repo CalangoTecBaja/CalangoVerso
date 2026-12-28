@@ -59,6 +59,7 @@ export const LAZY_COLLECTIONS: readonly Collection[] = [
   'ai_audit_logs',
   'ai_usage_records',
   'ai_knowledge_chunks',
+  'ai_knowledge_extractions',
   'ai_drafts',
   'ai_settings',
 ];
@@ -98,12 +99,13 @@ export function collectionsForHub(
         case 'rascunhos':
           return ['ai_drafts'];
         case 'base-indexada':
-          return ['ai_knowledge_chunks'];
+          return ['ai_knowledge_chunks', 'ai_knowledge_extractions'];
         case 'controle':
           // Control Center também conta memórias pendentes e trechos.
           return [
             'ai_settings', 'ai_audit_logs', 'ai_usage_records',
             'ai_memories', 'ai_knowledge_chunks',
+            'ai_knowledge_extractions',
           ];
         default:
           // Conversa (aba padrão).

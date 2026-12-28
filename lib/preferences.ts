@@ -401,3 +401,50 @@ export function writeAssistentePrefs(userId: string, prefs: AssistentePrefs): vo
   } catch { /* ambiente sem window */ }
   announcePreferenceChange();
 }
+
+// --- Sincronização por conta (0066, decisão 9) ---------------------------
+//
+// A linha em ai_assistant_preferences é a fonte entre aparelhos; a
+// cópia do navegador é reserva declarada quando a conta não responde
+// ou a migration ainda não chegou. Mapeamento puro para a suíte
+// provar ida e volta sem banco.
+
+export interface AssistentePrefsRow {
+  user_id: string;
+  mascote_visivel: boolean;
+  calango_gpt_visivel: boolean;
+  ultimo_modo: string;
+  quais_dicas: string;
+  silencio: boolean;
+  movimento_reduzido: boolean;
+}
+
+export function assistentePrefsToRow(
+  userId: string, prefs: AssistentePrefs,
+): AssistentePrefsRow {
+  return {
+    user_id: userId,
+    mascote_visivel: prefs.mascoteVisivel,
+    calango_gpt_visivel: prefs.calangoGptVisivel,
+    ultimo_modo: prefs.ultimoModo,
+    quais_dicas: prefs.quaisDicas,
+    silencio: prefs.silencio,
+    movimento_reduzido: prefs.movimentoReduzido,
+  };
+}
+
+export function assistentePrefsFromRow(
+  row: Partial<AssistentePrefsRow> | Record<string, unknown> | null | undefined,
+): AssistentePrefs | null {
+  if (!row || typeof row !== 'object') return null;
+  const r = row as Partial<AssistentePrefsRow>;
+  return {
+    mascoteVisivel: r.mascote_visivel !== false,
+    calangoGptVisivel: r.calango_gpt_visivel !== false,
+    ultimoModo: parseAssistenteModo(r.ultimo_modo),
+    dicasMapaVisiveis: true,
+    quaisDicas: parseDicasFrequency(r.quais_dicas),
+    silencio: r.silencio === true,
+    movimentoReduzido: r.movimento_reduzido === true,
+  };
+}

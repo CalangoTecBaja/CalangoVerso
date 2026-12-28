@@ -1166,11 +1166,11 @@ export function StatusPlataformaModule() {
     {
       name: 'CalangoGPT: embeddings e pesquisa externa',
       state: cali.state === 'ok'
-        ? `Embeddings ${cali.embeddingsConfigured ? 'configurados' : 'não configurados'}; pesquisa externa ${cali.externalSearchConfigured
-          ? (aiSettings?.external_search_enabled ? 'configurada e ligada' : 'configurada e desligada no Control Center')
-          : 'não configurada'}`
+        ? `Embeddings ${cali.embeddingsConfigured ? 'prontos, com preço próprio' : 'desligados sem modelo ou preço'}; pesquisa externa ${cali.externalSearchConfigured
+          ? (aiSettings?.external_search_enabled ? 'pronta e ligada' : 'pronta e desligada no Control Center')
+          : 'desligada por padrão ou sem preço próprio'}`
         : caliLabel,
-      detail: 'Sem embeddings, a base indexada busca por termos, sem busca semântica.',
+      detail: 'Sem embeddings prontos, a base indexada busca por termos. Sem preço próprio, embeddings e pesquisa externa ficam desligados de forma declarada.',
     },
     cadRow,
     {
@@ -1191,7 +1191,7 @@ export function StatusPlataformaModule() {
     unavailable.push('Respostas de provedor de IA do CalangoGPT (modo local ativo, declarado na conversa).');
   }
   if (cali.state === 'ok' && !cali.embeddingsConfigured) {
-    unavailable.push('Busca semântica da base indexada (embeddings não configurados).');
+    unavailable.push('Busca semântica da base indexada (embeddings desligados sem modelo ou preço próprio).');
   }
   if (loadError) {
     unavailable.push(`Carga de dados com erro relatado: ${loadError}`);

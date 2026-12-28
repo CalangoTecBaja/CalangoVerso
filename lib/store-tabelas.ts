@@ -105,6 +105,7 @@ export const TABLE_OF: Partial<Record<Collection, string>> = {
   ai_audit_logs: 'ai_audit_logs',
   ai_usage_records: 'ai_usage_records',
   ai_knowledge_chunks: 'ai_knowledge_chunks',
+  ai_knowledge_extractions: 'ai_knowledge_extractions',
   ai_drafts: 'ai_drafts',
   ai_settings: 'ai_settings',
 };
@@ -160,7 +161,8 @@ export const EMPTY: HubData = {
   member_completeness: [], member_birthdays: [],
   ai_conversations: [], ai_messages: [], ai_memories: [],
   ai_action_runs: [], ai_audit_logs: [], ai_usage_records: [],
-  ai_knowledge_chunks: [], ai_drafts: [], ai_settings: [],
+  ai_knowledge_chunks: [], ai_knowledge_extractions: [],
+  ai_drafts: [], ai_settings: [],
 };
 
 // v6: Membros (2026-12-23) — categorias sensíveis [DEMO] separadas no seed;
@@ -497,16 +499,24 @@ export type RefreshScope = Collection
 export const COLUMNS_BY_TABLE: Record<string, string> = {
   ai_knowledge_chunks: 'id, source_type, source_id, title, section, '
     + 'version, content, required_permission, subsystem_id, '
+    + 'embedding_model, embedding_dimensions, embedded_at, '
+    + 'created_at, updated_at',
+  ai_knowledge_extractions: 'id, kind, is_regulamento, document_id, '
+    + 'source_title, source_url, source_version, section, page_label, '
+    + 'extracted_text, required_permission, subsystem_id, status, '
+    + 'created_by, checked_by, checked_at, check_note, '
     + 'created_at, updated_at',
   ai_usage_records: 'id, actor_id, mode, provider, model, '
     + 'input_tokens, output_tokens, estimated_cost_usd, usage_source, '
     + 'created_at',
   ai_audit_logs: 'id, actor_id, action, tool, detail, created_at',
   ai_settings: 'id, external_search_enabled, daily_message_limit, '
-    + 'monthly_budget_usd, retention_days, created_at, updated_at',
+    + 'monthly_budget_usd, retention_days, retention_last_run_at, '
+    + 'retention_last_deleted, created_at, updated_at',
   ai_memories: 'id, scope, scope_id, content, status, origin, '
-    + 'owner_id, proposed_by, approved_by, valid_until, created_at, '
-    + 'updated_at',
+    + 'owner_id, proposed_by, approved_by, valid_until, '
+    + 'decision_reason, decided_by, decided_at, reopen_reason, '
+    + 'reopened_by, reopened_at, created_at, updated_at',
 };
 
 export function columnsForTable(table: string): string {

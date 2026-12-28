@@ -33,7 +33,14 @@ export async function POST(request: Request) {
   const searchCfg = externalSearchConfig();
   if (!searchCfg) {
     return NextResponse.json({
-      error: 'Pesquisa externa indisponível no servidor.',
+      error: 'Pesquisa externa desligada no servidor: ela nasce '
+        + 'desligada e só liga com configuração da equipe.',
+    }, { status: 409 });
+  }
+  if (searchCfg.pricePerSearchUsd == null) {
+    return NextResponse.json({
+      error: 'Pesquisa externa desligada: falta o preço próprio por '
+        + 'busca no servidor (CALI_SEARCH_PRICE_PER_SEARCH_USD).',
     }, { status: 409 });
   }
 
@@ -48,13 +55,13 @@ export async function POST(request: Request) {
   // Demo com segredo: sem banco não há ai_settings; a trava é a flag do
   // demo + segredo + CALI_EXTERNAL_SEARCH_ENABLED (ver cali-api-guard).
 
-  // Reserva atômica antes do gasto: busca externa não tem preço
-  // configurado, então com orçamento mensal o banco bloqueia
-  // (fail-closed declarado). Demo sem banco não reserva.
+  // Reserva atômica antes do gasto, pelo preço próprio por busca
+  // (G4). Sem preço a rota já recusou acima: fail-closed declarado.
+  // Demo sem banco não reserva.
   const reservation = await reserveCaliProviderUsage({
     supabase: guard.supabase, userId: guard.userId,
     route: 'external-search', countDaily: true,
-    reservedCostUsd: null,
+    reservedCostUsd: searchCfg.pricePerSearchUsd,
   });
   if (!reservation.ok) {
     return NextResponse.json(
@@ -70,6 +77,7 @@ export async function POST(request: Request) {
       usage: { inputTokens: null, outputTokens: null },
       inputPricePerMillion: null,
       outputPricePerMillion: null,
+      estimatedCostUsdOverride: searchCfg.pricePerSearchUsd,
       action: 'busca_externa',
       tool: 'pesquisa_externa',
       detail: `Resultados externos: ${results.length} `

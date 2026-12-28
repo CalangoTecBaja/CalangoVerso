@@ -77,8 +77,15 @@ export async function requestCaliAnswer(input: {
     }
     // Modo local no servidor: ferramentas com RLS, memórias
     // aprovadas citadas e uso de custo zero gravado pelo servidor.
-    // Falha aqui mantém a resposta local do cliente, sem fingir
-    // registro nem memória do banco.
+    // Falha aqui mantém a resposta local do cliente, declarando a
+    // falha: sem fingir registro, memória do banco nem resposta do
+    // servidor (G1, era a máscara do defeito de cronogramas).
+    const serverFailed = (detail: string): CaliClientAnswer => ({
+      ...base,
+      answerText: `${base.answerText}\n\n> O servidor não respondeu `
+        + `(${detail}): esta é a resposta local do navegador, sem `
+        + 'memória aprovada do banco e sem registro de uso.',
+    });
     try {
       const res = await fetch('/api/cali/chat', {
         method: 'POST',
@@ -98,7 +105,7 @@ export async function requestCaliAnswer(input: {
       const json = await res.json().catch(() => ({})) as {
         markdown?: string; citations?: AiCitation[]; cards?: AiCard[];
         toolsUsed?: string[]; deniedTools?: string[];
-        usageRecorded?: boolean;
+        usageRecorded?: boolean; error?: string;
       };
       if (res.ok && json.markdown) {
         return {
@@ -113,8 +120,14 @@ export async function requestCaliAnswer(input: {
           serverAnswered: true,
         };
       }
-    } catch { /* mantém a resposta local do cliente */ }
-    return base;
+      return serverFailed(json && typeof json === 'object'
+        && 'error' in json && typeof json.error === 'string'
+        ? json.error : `HTTP ${res.status}`);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') throw err;
+      return serverFailed(
+        err instanceof Error ? err.message : 'erro de rede');
+    }
   }
 
   const res = await fetch('/api/cali/chat', {

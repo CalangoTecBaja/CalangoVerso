@@ -5,8 +5,9 @@
 
 import { Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { caliActor, canApproveMemory, canArchiveMemory, canDeleteMemory, memoryVisibleInPanel, validateMemoryProposal } from '@/lib/cali';
+import { caliActor, canApproveMemory, canArchiveMemory, canDeleteMemory, canReopenMemory, memoryVisibleInPanel, validateMemoryProposal } from '@/lib/cali';
 import { fmtDate } from '@/lib/format';
+import { displayName } from '@/lib/members';
 import { useHub } from '@/lib/store';
 import type { AiMemory, AiMemoryScope } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
@@ -43,9 +44,23 @@ export function CaliMemoryPanel() {
       || `${m.content} ${m.origin} ${SCOPE_LABELS[m.scope]} ${m.status}`
         .toLowerCase().includes(query.trim().toLowerCase())));
 
+  // Quem propôs/aprovou no card (G1): nome só do diretório que a
+  // pessoa já pode ver, ou ela mesma. Sem diretório, papel genérico.
+  const personLabel = (id: string | null | undefined): string | null => {
+    if (!id) return null;
+    if (id === currentUser?.id) return 'você';
+    if (!actor.has('members.view_directory')) return 'outra pessoa';
+    const member = data.members.find((m) => m.id === id);
+    return member ? displayName(member) : 'pessoa fora do diretório';
+  };
+
   async function propose() {
     const error = validateMemoryProposal(content, scope);
     if (error) { toast(error, 'erro'); return; }
+    if (validUntil && new Date(`${validUntil}T23:59:59`).getTime() < Date.now()) {
+      toast('Validade no passado: a memória nasceria vencida e fora das respostas. Escolha uma data futura ou deixe sem validade.', 'erro');
+      return;
+    }
     if (['subsistema', 'projeto', 'prototipo'].includes(scope) && !scopeId) {
       toast('Escolha o registro do escopo: o banco exige scope_id.', 'erro');
       return;
@@ -143,8 +158,16 @@ export function CaliMemoryPanel() {
           <label className="block">
             <span className={labelCls}>Validade</span>
             <input type="date" value={validUntil} className={inputCls}
+              min={new Date().toISOString().slice(0, 10)}
               onChange={(e) => setValidUntil(e.target.value)} />
           </label>
+          {scope === 'conversa' && (
+            <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400 md:col-span-3">
+              Escopo conversa não se vincula a uma conversa específica
+              hoje: o banco não aceita esse vínculo e a memória vale
+              como individual depois de aprovada. Sem seletor fingido.
+            </p>
+          )}
         </div>
         <button type="button" className={`${btnPrimary} mt-3`} onClick={() => void propose()}>
           Sugerir para aprovação
@@ -208,11 +231,47 @@ export function CaliMemoryPanel() {
           <MemoryCard key={m.id} memory={m}
             canApprove={canApproveMemory(actor, m)}
             canArchive={canArchiveMemory(actor, m)}
+            canReopen={canReopenMemory(actor, m)}
             canDelete={canDeleteMemory(actor, m)}
             mine={m.owner_id === currentUser?.id}
-            onStatus={(status) => void updateRecord('ai_memories', m.id, {
-              status, approved_by: status === 'aprovada' ? currentUser?.id : undefined,
-            })}
+            proposerLabel={personLabel(m.proposed_by ?? m.owner_id)}
+            approverLabel={personLabel(m.approved_by)}
+            onStatus={async (status, reason) => {
+              const patch: Record<string, unknown> = { status };
+              if (status === 'aprovada') {
+                patch.approved_by = currentUser?.id;
+              }
+              if (status === 'rejeitada') {
+                patch.decision_reason = reason;
+              }
+              if (status === 'pendente') {
+                patch.reopen_reason = reason;
+                patch.approved_by = null;
+              }
+              const ok = await updateRecord('ai_memories', m.id, patch);
+              if (ok) {
+                toast(status === 'pendente'
+                  ? 'Memória reaberta, aguardando nova aprovação de outra pessoa.'
+                  : 'Memória atualizada.');
+              }
+              return Boolean(ok);
+            }}
+            onEdit={async (nextContent, nextValidUntil) => {
+              const error = validateMemoryProposal(nextContent, m.scope);
+              if (error) { toast(error, 'erro'); return false; }
+              if (nextValidUntil
+                && new Date(`${nextValidUntil}T23:59:59`).getTime() < Date.now()) {
+                toast('Validade no passado: escolha uma data futura ou deixe sem validade.', 'erro');
+                return false;
+              }
+              const ok = await updateRecord('ai_memories', m.id, {
+                content: nextContent.trim(),
+                valid_until: nextValidUntil
+                  ? new Date(nextValidUntil).toISOString() : null,
+              });
+              if (ok) toast('Memória atualizada.');
+              return ok;
+            }}
             onDelete={() => setConfirmDeleteMemory(m)} />
         ))}
       </div>
@@ -242,16 +301,45 @@ export function CaliMemoryPanel() {
 }
 
 function MemoryCard({
-  memory, canApprove, canArchive, canDelete, mine, onStatus, onDelete,
+  memory, canApprove, canArchive, canReopen, canDelete, mine,
+  proposerLabel, approverLabel, onStatus, onEdit, onDelete,
 }: {
   memory: AiMemory;
   canApprove: boolean;
   canArchive: boolean;
+  canReopen: boolean;
   canDelete: boolean;
   mine: boolean;
-  onStatus: (status: AiMemory['status']) => void;
+  proposerLabel: string | null;
+  approverLabel: string | null;
+  onStatus: (
+    status: AiMemory['status'], reason?: string,
+  ) => Promise<boolean>;
+  onEdit: (content: string, validUntil: string) => Promise<boolean>;
   onDelete: () => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [editContent, setEditContent] = useState(memory.content);
+  const [editValidUntil, setEditValidUntil] = useState(
+    memory.valid_until ? memory.valid_until.slice(0, 10) : '');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [reason, setReason] = useState('');
+  const [deciding, setDeciding] = useState(false);
+  async function decide(status: AiMemory['status'], withReason = false) {
+    if (withReason && !reason.trim()) return;
+    setDeciding(true);
+    try {
+      if (await onStatus(status, withReason ? reason.trim() : undefined)) {
+        setReason('');
+      }
+    } finally {
+      setDeciding(false);
+    }
+  }
+  // Editar a própria pendente, rejeitada ou arquivada (0067):
+  // aprovada não se edita no banco. Editar não reabre sozinho: a
+  // reabertura é o botão com motivo, para nova aprovação.
+  const canEdit = mine && memory.status !== 'aprovada';
   return (
     <section className={`${cardCls} min-w-0 p-4`}>
       <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
@@ -263,34 +351,140 @@ function MemoryCard({
         <span className="break-words">origem: {memory.origin}</span>
         {memory.valid_until && <span>válida até {fmtDate(memory.valid_until)}</span>}
       </div>
-      <p className="mt-2 break-words text-sm leading-relaxed">{memory.content}</p>
-      {mine && memory.status === 'pendente'
-        && (memory.scope === 'individual' || memory.scope === 'conversa') && (
+      <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        {proposerLabel ? `Proposta por ${proposerLabel}` : 'Proponente não registrado'}
+        {` em ${fmtDate(memory.created_at)}`}
+        {memory.status === 'aprovada' && approverLabel
+          ? ` · aprovada por ${approverLabel}` : ''}
+        {memory.decided_at
+          ? ` · decidida em ${fmtDate(memory.decided_at)}` : ''}
+        {memory.reopened_at
+          ? ` · reaberta em ${fmtDate(memory.reopened_at)}` : ''}
+        {memory.updated_at && memory.updated_at !== memory.created_at
+          ? ` · atualizada em ${fmtDate(memory.updated_at)}` : ''}
+        .
+      </p>
+      {editing ? (
+        <div className="mt-2 space-y-2">
+          <label className="block">
+            <span className={labelCls}>Conteúdo</span>
+            <input value={editContent} className={inputCls}
+              aria-label="Conteúdo da memória"
+              onChange={(e) => setEditContent(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className={labelCls}>Validade</span>
+            <input type="date" value={editValidUntil} className={inputCls}
+              min={new Date().toISOString().slice(0, 10)}
+              aria-label="Validade da memória"
+              onChange={(e) => setEditValidUntil(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={btnPrimary}
+              disabled={savingEdit}
+              onClick={async () => {
+                if (savingEdit) return;
+                setSavingEdit(true);
+                try {
+                  if (await onEdit(editContent, editValidUntil)) {
+                    setEditing(false);
+                  }
+                } finally {
+                  setSavingEdit(false);
+                }
+              }}>
+              {savingEdit ? 'Salvando…' : 'Salvar edição'}
+            </button>
+            <button type="button" className={btnGhost}
+              onClick={() => {
+                setEditContent(memory.content);
+                setEditValidUntil(
+                  memory.valid_until ? memory.valid_until.slice(0, 10) : '');
+                setEditing(false);
+              }}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-2 break-words text-sm leading-relaxed">{memory.content}</p>
+      )}
+      {mine && memory.status === 'pendente' && (
         <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
           Aguardando aprovação de outra pessoa com ai.approve_memories.
           Quem propôs não aprova a própria memória.
         </p>
       )}
-      {mine && memory.status === 'pendente'
-        && memory.scope !== 'individual' && memory.scope !== 'conversa' && (
+      {memory.status === 'rejeitada' && (
         <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          Aguardando aprovação de outra pessoa com ai.approve_memories.
-          Quem propôs não aprova a própria memória.
+          {memory.decision_reason
+            ? `Motivo da rejeição: ${memory.decision_reason}`
+            : 'Rejeitada antes do registro de motivo.'}
+          {canReopen
+            ? ' Você pode reabrir com motivo: ela volta a pendente e '
+              + 'precisa de nova aprovação de outra pessoa.'
+            : ''}
         </p>
+      )}
+      {memory.status === 'arquivada' && (
+        <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Arquivada fora das respostas.
+          {canReopen
+            ? ' Você pode desarquivar com motivo: ela volta a '
+              + 'pendente e precisa de nova aprovação de outra pessoa.'
+            : ''}
+        </p>
+      )}
+      {memory.reopen_reason && memory.status === 'pendente' && (
+        <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Motivo da reabertura: {memory.reopen_reason}
+        </p>
+      )}
+      {((memory.status === 'pendente' && canApprove) || canReopen) && (
+        <label className="mt-2 block">
+          <span className={labelCls}>
+            {canReopen
+              ? 'Motivo para desarquivar ou reabrir (obrigatório)'
+              : 'Motivo da rejeição (obrigatório para rejeitar)'}
+          </span>
+          <input value={reason} className={inputCls} maxLength={500}
+            placeholder="Sem dado sensível"
+            onChange={(e) => setReason(e.target.value)} />
+        </label>
       )}
       <div className="mt-3 flex flex-wrap gap-1.5">
+        {canEdit && !editing && (
+          <button type="button" className={btnGhost}
+            onClick={() => setEditing(true)}>
+            Editar
+          </button>
+        )}
         {memory.status === 'pendente' && canApprove && (
           <>
-            <button type="button" className={btnPrimary} onClick={() => onStatus('aprovada')}>
+            <button type="button" className={btnPrimary} disabled={deciding}
+              onClick={() => void decide('aprovada')}>
               Aprovar
             </button>
-            <button type="button" className={btnGhost} onClick={() => onStatus('rejeitada')}>
-              Rejeitar
+            <button type="button" className={btnGhost}
+              disabled={deciding || !reason.trim()}
+              title={reason.trim() ? undefined : 'Informe o motivo da rejeição'}
+              onClick={() => void decide('rejeitada', true)}>
+              Rejeitar com motivo
             </button>
           </>
         )}
+        {canReopen && (
+          <button type="button" className={btnPrimary}
+            disabled={deciding || !reason.trim()}
+            title={reason.trim() ? undefined : 'Informe o motivo'}
+            onClick={() => void decide('pendente', true)}>
+            {memory.status === 'arquivada'
+              ? 'Desarquivar com motivo' : 'Reabrir com motivo'}
+          </button>
+        )}
         {canArchive && (
-          <button type="button" className={btnGhost} onClick={() => onStatus('arquivada')}>
+          <button type="button" className={btnGhost} disabled={deciding}
+            onClick={() => void decide('arquivada')}>
             Arquivar
           </button>
         )}

@@ -1383,7 +1383,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
       return can(actor, 'ai.manage_settings') ? null
         : 'Sem ai.manage_settings para alterar a configuração do CalangoGPT.';
     }
-    if (collection === 'ai_knowledge_chunks') {
+    if (collection === 'ai_knowledge_chunks'
+      || collection === 'ai_knowledge_extractions') {
       return can(actor, 'ai.manage_knowledge') ? null
         : 'Sem ai.manage_knowledge para alterar a base indexada.';
     }

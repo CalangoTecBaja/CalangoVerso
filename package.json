@@ -94,7 +94,14 @@
     "test:retorno-aba": "node scripts/test-retorno-aba.mjs",
     "test:cronogramas": "node scripts/test-cronogramas.mjs",
     "test:pg-cronogramas": "node scripts/cronogramas-pg.mjs",
-    "test:regulamento": "node scripts/test-regulamento.mjs"
+    "test:regulamento": "node scripts/test-regulamento.mjs",
+    "test:cali-g1": "node scripts/test-cali-g1.mjs",
+    "test:cali-g2": "node scripts/test-cali-g2.mjs",
+    "test:cali-g3": "node scripts/test-cali-g3.mjs",
+    "test:cali-g4": "node scripts/test-cali-g4.mjs",
+    "test:cali-g5": "node scripts/test-cali-g5.mjs",
+    "test:cali-g6": "node scripts/test-cali-g6.mjs",
+    "test:pg-calangogpt-g5": "node scripts/calangogpt-g5-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

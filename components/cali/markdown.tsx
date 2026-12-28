@@ -15,7 +15,7 @@ function inline(
   const parts: ReactNode[] = [];
   // [n] só vira link quando existe a fonte n da resposta (citação
   // numerada); marcador sem fonte continua texto — nada é inventado.
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|\[\d+\])/g;
+  const re = /(\*\*[^*]+\*\*|\*[^*\n]+\*|(?<![\w])_[^_\n]+_(?![\w])|`[^`]+`|\[[^\]]+\]\([^)]+\)|\[\d+\])/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let i = 0;
@@ -25,6 +25,9 @@ function inline(
     const key = `${keyPrefix}-${i++}`;
     if (token.startsWith('**')) {
       parts.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+    } else if ((token.startsWith('*') && token.endsWith('*'))
+      || (token.startsWith('_') && token.endsWith('_'))) {
+      parts.push(<em key={key}>{token.slice(1, -1)}</em>);
     } else if (token.startsWith('`')) {
       parts.push(
         <code key={key} className="rounded bg-neutral-200 px-1 py-0.5 text-[0.85em] dark:bg-carbon-800">
@@ -92,18 +95,56 @@ export function CaliMarkdown({
         const key = `b-${i}`;
         switch (block.type) {
           case 'heading': {
+            // Título semântico para leitor de tela (G1): a resposta
+            // vive dentro da página, então o topo vira h3 e o resto h4.
             const cls = block.level <= 2
               ? 'font-display text-lg font-bold uppercase tracking-wide'
               : 'font-bold';
-            return <p key={key} className={cls}>{inline(block.text, key, citations)}</p>;
+            const Tag = block.level <= 2 ? 'h3' : 'h4';
+            return <Tag key={key} className={cls}>{inline(block.text, key, citations)}</Tag>;
           }
           case 'list': {
             const Tag = block.ordered ? 'ol' : 'ul';
+            const cls = block.ordered
+              ? 'list-decimal space-y-1 pl-5' : 'list-disc space-y-1 pl-5';
+            // Lista aninhada de verdade: item de nível maior entra
+            // como sublista do item anterior.
+            const renderItems = (
+              items: typeof block.items, level: number, prefix: string,
+            ): ReactNode[] => {
+              const out: ReactNode[] = [];
+              let j = 0;
+              while (j < items.length) {
+                const item = items[j];
+                const children: typeof block.items = [];
+                let k = j + 1;
+                while (k < items.length && items[k].level > level) {
+                  children.push(items[k]);
+                  k += 1;
+                }
+                out.push(
+                  <li key={`${prefix}-${j}`}>
+                    {inline(item.text, `${prefix}-${j}`, citations)}
+                    {children.length > 0 && (
+                      <Tag className={cls}>
+                        {renderItems(
+                          children,
+                          Math.min(...children.map((c) => c.level)),
+                          `${prefix}-${j}`,
+                        )}
+                      </Tag>
+                    )}
+                  </li>,
+                );
+                j = k;
+              }
+              return out;
+            };
+            const baseLevel = block.items.length
+              ? Math.min(...block.items.map((item) => item.level)) : 0;
             return (
-              <Tag key={key} className={block.ordered ? 'list-decimal space-y-1 pl-5' : 'list-disc space-y-1 pl-5'}>
-                {block.items.map((item, j) => (
-                  <li key={`${key}-${j}`}>{inline(item, `${key}-${j}`, citations)}</li>
-                ))}
+              <Tag key={key} className={cls}>
+                {renderItems(block.items, baseLevel, key)}
               </Tag>
             );
           }
@@ -126,7 +167,7 @@ export function CaliMarkdown({
                   <thead>
                     <tr className="border-b border-neutral-300 text-[11px] uppercase tracking-widest text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                       {block.headers.map((h, j) => (
-                        <th key={j} className="py-1.5 pr-3">{inline(h, `${key}-h${j}`, citations)}</th>
+                        <th key={j} scope="col" className="py-1.5 pr-3">{inline(h, `${key}-h${j}`, citations)}</th>
                       ))}
                     </tr>
                   </thead>

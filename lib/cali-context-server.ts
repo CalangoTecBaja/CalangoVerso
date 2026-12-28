@@ -22,10 +22,11 @@ import { randomUUID } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   ANNOUNCEMENT_DRAFT_CATEGORY, CALI_LIMITS, CALI_LIMITS_UNAVAILABLE,
-  READ_TOOLS, WRITE_TOOLS, annotateCitations, authorizedContext,
-  classifySpecialty, computeCaliLimits, detectInjection, detectReadTools,
-  directoryEntry, estimateCostUsd, normalizeText, numberCitations,
-  redactSensitive, runReadTools, specialtyDef, visibleMemories,
+  READ_TOOLS, WRITE_TOOLS, annotateCitations, classifySpecialty,
+  computeCaliLimits, contextCutNote, detectInjection, detectMissingAreas,
+  detectReadTools, directoryEntry, estimateCostUsd, missingAreasMarkdown,
+  normalizeText, numberCitations, redactSensitive, resolveContextRefs,
+  runReadTools, specialtyDef, visibleMemories,
   type CaliActor, type CaliContextRef, type CaliLimitsStatus,
   type ToolResult,
 } from './cali';
@@ -233,6 +234,12 @@ export interface CaliUsageInput {
   usage: ProviderUsage;
   inputPricePerMillion?: number | null;
   outputPricePerMillion?: number | null;
+  /** Custo conhecido por tarifa própria sem token, como preço por
+   *  busca externa somado ao chat. Sem isto, custo sai dos tokens. */
+  estimatedCostUsdOverride?: number | null;
+  /** Uso companheiro dentro do chat não consome o limite diário de
+   *  novo; o orçamento mensal soma todos (0065). */
+  countsDaily?: boolean;
   action: string;
   tool: string;
   detail: string;
@@ -253,6 +260,20 @@ const AUDIT_ACTION_MAP: Record<string, string> = {
   busca_externa_falhou: 'erro_provedor',
   teste_conexao: 'consulta_provedor',
   teste_conexao_falhou: 'erro_provedor',
+  acao_previa: 'acao_previa',
+  acao_confirmada: 'acao_confirmada',
+  memoria_proposta: 'memoria_proposta',
+  memoria_aprovada: 'memoria_aprovada',
+  memoria_rejeitada: 'memoria_rejeitada',
+  memoria_arquivada: 'memoria_arquivada',
+  memoria_reaberta: 'memoria_reaberta',
+  conhecimento_indexado: 'conhecimento_indexado',
+  extracao_cadastrada: 'extracao_cadastrada',
+  extracao_conferida: 'extracao_conferida',
+  extracao_rejeitada: 'extracao_rejeitada',
+  configuracao_alterada: 'configuracao_alterada',
+  exportacao_conversa: 'exportacao_conversa',
+  conversa_excluida: 'conversa_excluida',
   acao_executada: 'acao_executada',
   acao_falhou: 'acao_falhou',
   acao_expirada: 'acao_recusada',
@@ -264,7 +285,10 @@ const AUDIT_ACTION_MAP: Record<string, string> = {
  *  leitura continua com o cliente escopado ao usuário e a RLS dele.
  *  Sem SUPABASE_SERVICE_ROLE_KEY no servidor, devolve null e o registro
  *  cai no caminho transitório abaixo, declarado na resposta. */
-function caliServiceClient(): SupabaseClient | null {
+/** Exportado para a indexação de vetores gravar o vetor no trecho
+ *  já validado (G5). Continua proibido para leitura de dado da
+ *  equipe: leitura é sempre com a sessão de quem pergunta. */
+export function caliServiceClient(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return null;
@@ -300,6 +324,7 @@ interface CaliEventRecord {
   estimatedCostUsd?: number | null;
   usageSource?: string;
   recordUsage: boolean;
+  countsDaily?: boolean;
 }
 
 /** Grava um evento de auditoria (e uso, quando pedido) pelo servidor.
@@ -335,6 +360,7 @@ async function recordCaliEvent(
     p_usage_source: event.usageSource ?? 'desconhecido',
     p_record_audit: true,
     p_record_usage: event.recordUsage,
+    p_counts_daily: event.countsDaily ?? true,
   };
   const service = caliServiceClient();
   if (service) {
@@ -367,7 +393,9 @@ export async function recordCaliUsage(
   supabase: SupabaseClient | null, userId: string | null,
   input: CaliUsageInput,
 ): Promise<boolean> {
-  const estimated = estimateCostUsd({
+  const estimated = input.estimatedCostUsdOverride !== undefined
+    ? input.estimatedCostUsdOverride
+    : estimateCostUsd({
     mode: input.mode,
     inputTokens: input.usage.inputTokens,
     outputTokens: input.usage.outputTokens,
@@ -390,6 +418,7 @@ export async function recordCaliUsage(
       : (input.usage.inputTokens != null
         && input.usage.outputTokens != null ? 'real' : 'desconhecido'),
     recordUsage: true,
+    countsDaily: local ? false : input.countsDaily ?? true,
   });
 }
 
@@ -411,7 +440,8 @@ export async function recordCaliAudit(
 // Colunas de diretório apenas: e-mail/telefone de profiles NUNCA são
 // selecionados para o contexto do CalangoGPT.
 const PROFILE_COLUMNS = 'id, full_name, display_name, status, skills, '
-  + 'primary_subsystem_id, created_at';
+  + 'primary_subsystem_id, is_pilot, entry_year, entry_date, '
+  + 'entry_season_id, created_at';
 
 /** Página genérica do servidor (OR3): range com ordem estável e
  *  contagem exata, até esgotar ou bater no teto de segurança. */
@@ -472,6 +502,10 @@ async function loadMembers(
     primary_subsystem_id: p.primary_subsystem_id as string | undefined,
     status: (p.status as Member['status']) ?? 'pendente',
     skills: Array.isArray(p.skills) ? p.skills as string[] : [],
+    is_pilot: Boolean(p.is_pilot),
+    entry_year: typeof p.entry_year === 'number' ? p.entry_year : undefined,
+    entry_date: (p.entry_date as string) ?? undefined,
+    entry_season_id: (p.entry_season_id as string) ?? undefined,
     created_at: (p.created_at as string) ?? new Date().toISOString(),
   }));
   return {
@@ -512,6 +546,10 @@ export async function loadCaliMember(
     primary_subsystem_id: p.primary_subsystem_id as string | undefined,
     status: (p.status as Member['status']) ?? 'pendente',
     skills: Array.isArray(p.skills) ? p.skills as string[] : [],
+    is_pilot: Boolean(p.is_pilot),
+    entry_year: typeof p.entry_year === 'number' ? p.entry_year : undefined,
+    entry_date: (p.entry_date as string) ?? undefined,
+    entry_season_id: (p.entry_season_id as string) ?? undefined,
     created_at: (p.created_at as string) ?? new Date().toISOString(),
   };
 }
@@ -523,9 +561,19 @@ export async function loadCaliMember(
  *  custava dezenas de has_permission. */
 const TOOL_EXTRA_PERMISSIONS: Record<string, Permission[]> = {
   tarefas: ['subsystems.view', 'members.view_directory'],
+  cronogramas: ['subsystems.view', 'members.view_directory',
+    'purchases.view', 'purchases.request', 'purchases.approve',
+    'prototypes.view'],
+  calendario: ['projects.view', 'subsystems.view'],
+  compras: ['members.view_directory'],
+  estoque: ['members.view_directory'],
+  oficina: ['workshop.view', 'tools.view', 'members.view_directory'],
+  prototipos: ['prototypes.view', 'subsystems.view',
+    'members.view_directory'],
+  administracao: ['members.approve', 'admin.access'],
+  ideias: ['members.view_directory'], 
   financeiro: ['finance.view'],
   patrocinios: ['finance.view'],
-  compras: ['purchases.view', 'purchases.request', 'purchases.approve'],
   conhecimento: ['knowledge.view', 'engineering.view',
     'announcements.view'],
   mapa: ['prototypes.view', 'subsystems.view', 'projects.view',
@@ -549,7 +597,7 @@ export async function buildCaliActor(
     'ai.execute_actions', 'projects.manage', 'projects.view',
     'purchases.request', 'purchases.approve', 'subsystems.view',
     'prototypes.view', 'competitions.view', 'engineering.view',
-    'members.view_directory',
+    'members.view_directory', 'dashboard.view',
   ]);
   if (toolNames) {
     for (const tool of READ_TOOLS) {
@@ -579,39 +627,70 @@ export async function buildCaliActor(
  *  as tabelas das ferramentas detectadas e permitidas, não as 25 de
  *  antes. Diretório de membros entra à parte, só nas ferramentas
  *  que mostram nome de pessoa. */
-const TOOL_TABLES_BY_TOOL: Record<string, string[]> = {
-  tarefas: ['tasks', 'subsystems'],
-  projetos: ['projects', 'tasks'],
-  estoque: ['inventory_items'],
-  financeiro: ['financial_transactions', 'subsystems'],
+export const TOOL_TABLES_BY_TOOL: Record<string, string[]> = {
+  tarefas: ['tasks', 'subsystems', 'projects', 'prototypes', 'seasons'],
+  projetos: ['projects', 'tasks', 'subsystems', 'prototypes', 'seasons',
+    'ideas'],
+  // Cronogramas C1 a C5 (0060 a 0064): macro, catálogo, linha de
+  // base, semana, WIP, vínculo RIC e risco de compra.
+  cronogramas: ['prototypes', 'projects', 'tasks', 'schedule_settings',
+    'subsystem_wip_limits', 'schedule_milestone_catalog',
+    'project_baselines', 'ideas', 'purchase_requests', 'subsystems'],
+  estoque: ['inventory_items', 'inventory_transactions', 'subsystems'],
+  financeiro: ['financial_transactions', 'subsystems', 'finance_goals',
+    'finance_goal_history', 'seasons'],
   patrocinios: ['sponsors', 'sponsorship_contributions',
     'sponsorship_financial_amounts', 'financial_transactions',
-    'sponsorship_plans', 'sponsor_plan_counterparties'],
-  compras: ['purchase_requests'],
-  documentos: ['documents'],
+    'sponsorship_plans', 'sponsor_plan_counterparties',
+    'sponsor_status_history', 'sponsor_plan_history', 'seasons'],
+  compras: ['purchase_requests', 'projects', 'tasks', 'inventory_items',
+    'subsystems', 'prototypes', 'seasons'],
+  documentos: ['documents', 'subsystems', 'prototypes', 'projects'],
   competicoes: [
     'competitions', 'competition_entries', 'competition_results',
     'competition_awards', 'competition_checklists',
-    'competition_participants', 'prototypes',
+    'competition_participants', 'prototypes', 'seasons',
   ],
-  calendario: ['events'],
+  calendario: ['events', 'tasks', 'subsystems', 'seasons', 'projects',
+    'prototypes'],
   comunicados: ['announcements'],
-  membros_diretorio: ['subsystems', 'tasks'],
+  membros_diretorio: ['subsystems', 'tasks', 'member_trajectory',
+    'member_birthdays', 'member_completeness', 'gestao_nucleos',
+    'nucleo_members', 'seasons'],
   mapa: [
     'entity_relationships', 'task_dependencies', 'tasks', 'projects',
     'subsystems', 'prototypes', 'documents', 'inventory_items',
     'purchase_requests', 'competitions', 'competition_entries',
     'validation_records',
   ],
-  ideias: ['ideas'],
-  conhecimento: ['knowledge_articles', 'documents', 'announcements'],
+  ideias: ['ideas', 'idea_votes', 'idea_events', 'idea_attachments',
+    'events', 'projects', 'subsystems'],
+  conhecimento: ['knowledge_articles', 'documents', 'announcements',
+    'ai_knowledge_extractions'],
+  // G2: lembretes só de quem pergunta, com recorte repetido na carga
+  // e na ferramenta. Regulamento lê o documento oficial cadastrado;
+  // texto do PDF nunca entra. CAD lê metadados e associações, nunca
+  // o arquivo. Administração só contagem e estado.
+  lembretes: ['reminders', 'tasks', 'competitions'],
+  regulamento: ['documents', 'ai_knowledge_extractions'],
+  temporadas: ['seasons', 'prototypes'],
+  cad: ['cad_models', 'cad_component_links', 'subsystems', 'prototypes'],
+  oficina: ['tools'],
+  testes: ['validation_records', 'nonconformities', 'subsystems',
+    'prototypes'],
+  prototipos: ['prototypes', 'seasons', 'prototype_photos',
+    'competition_entries', 'competitions', 'subsystems',
+    'gestao_nucleos', 'nucleo_members'],
+  administracao: ['seasons', 'role_change_requests', 'system_admins'],
 };
 
 const TOOLS_NEEDING_MEMBERS = new Set([
-  'tarefas', 'competicoes', 'membros_diretorio', 'mapa',
+  'tarefas', 'competicoes', 'membros_diretorio', 'mapa', 'cronogramas',
+  'estoque', 'compras', 'oficina', 'prototipos', 'administracao',
+  'ideias', 'cad',
 ]);
 
-/** Tabela que authorizedContext consulta para validar cada tipo de
+/** Tabela que a resolução de referência consulta para validar cada tipo de
  *  referência, com a permissão do módulo dono. */
 const REF_TABLE_BY_KIND: Record<string, {
   table: string; permission: Permission;
@@ -620,6 +699,9 @@ const REF_TABLE_BY_KIND: Record<string, {
   documento: { table: 'documents', permission: 'engineering.view' },
   atividade: { table: 'tasks', permission: 'projects.view' },
   competicao: { table: 'competitions', permission: 'competitions.view' },
+  temporada: { table: 'seasons', permission: 'dashboard.view' },
+  prototipo: { table: 'prototypes', permission: 'prototypes.view' },
+  subsistema: { table: 'subsystems', permission: 'subsystems.view' },
 };
 
 export interface CaliToolDataScope {
@@ -633,6 +715,8 @@ export interface CaliToolDataScope {
   tables?: string[];
   /** Força o diretório de membros (confirmação de escrita). */
   members?: boolean;
+  /** Pergunta, só para o ano do agregado financeiro. */
+  question?: string;
 }
 
 function toolAllowed(actor: CaliActor | undefined, name: string): boolean {
@@ -642,11 +726,26 @@ function toolAllowed(actor: CaliActor | undefined, name: string): boolean {
     return actor.has('purchases.view') || actor.has('purchases.request')
       || actor.has('purchases.approve');
   }
+  if (name === 'oficina') {
+    return actor.has('workshop.view') || actor.has('tools.view');
+  }
+  if (name === 'prototipos') {
+    return actor.has('prototypes.view') || actor.has('subsystems.view');
+  }
+  if (name === 'administracao') {
+    return actor.has('members.approve') || actor.has('admin.access');
+  }
   const def = READ_TOOLS.find((t) => t.name === name);
   return def ? actor.has(def.permission) : false;
 }
 
-function emptyHubData(): HubData {
+/** Toda coleção do HubData nasce inicializada (G1): ferramenta que lê
+ *  coleção ausente quebra a requisição inteira, como cronogramas
+ *  quebrou com schedule_settings e subsystem_wip_limits fora daqui.
+ *  A trava em scripts/test-cali-g1.mjs exige esta lista igual às
+ *  chaves de HubData. Coleção sensível nasce vazia e nunca é carregada:
+ *  ela não está em TOOL_TABLES_BY_TOOL. */
+export function emptyHubData(): HubData {
   const data = {} as Record<string, unknown[]>;
   for (const key of [
     'seasons', 'members', 'prototypes', 'subsystems', 'projects', 'tasks',
@@ -663,16 +762,21 @@ function emptyHubData(): HubData {
     'competition_awards', 'competition_checklists',
     'competition_participants', 'prototype_photos',
     'driver_records', 'recruitment_processes', 'candidates',
-    'knowledge_articles', 'documents', 'validation_records',
-    'nonconformities', 'notifications', 'ideas', 'idea_votes', 'reminders',
+    'knowledge_articles', 'documents', 'suppliers', 'validation_records',
+    'nonconformities', 'notifications', 'ideas',
+    'schedule_milestone_catalog', 'project_baselines',
+    'subsystem_wip_limits', 'schedule_settings',
+    'idea_votes', 'idea_events', 'idea_attachments', 'reminders',
     'entity_relationships', 'task_dependencies', 'graph_views',
     'graph_node_positions', 'impact_simulations', 'member_personal_data',
     'member_health_data', 'member_emergency_contacts', 'member_history',
-    'sensitive_access_logs', 'member_data_requests', 'member_completeness',
-    'member_birthdays',
+    'member_trajectory', 'sensitive_access_logs', 'member_data_requests',
+    'member_completeness', 'member_birthdays',
     'ai_conversations', 'ai_messages', 'ai_memories', 'ai_action_runs',
-    'ai_audit_logs', 'ai_usage_records', 'ai_knowledge_chunks', 'ai_drafts',
-    'ai_settings',
+    'ai_audit_logs', 'ai_usage_records', 'ai_knowledge_chunks',
+    'ai_knowledge_extractions', 'ai_drafts',
+    'ai_settings', 'cad_models', 'cad_component_links', 'gestao_nucleos',
+    'nucleo_members', 'system_admins', 'role_change_requests',
   ]) data[key] = [];
   return data as unknown as HubData;
 }
@@ -722,8 +826,10 @@ export async function loadCaliToolDataWithMeta(
   }
   for (const table of tables) {
     jobs.push((async () => {
+      const physical = table === 'member_completeness'
+        ? 'member_directory_completeness' : table;
       const { rows, info, error } = await fetchServerPaged(
-        supabase, table, '*', stableOrderColumns(table));
+        supabase, physical, '*', stableOrderColumns(physical));
       if (!error) {
         if (info.state === 'parcial') truncatedTables.push(table);
         (data as unknown as Record<string, unknown[]>)[table] = rows;
@@ -734,6 +840,32 @@ export async function loadCaliToolDataWithMeta(
     })());
   }
   await Promise.all(jobs);
+  // Selo e núcleos carregados viram retrato no diretório: badge de
+  // administrador e núcleo de Gestão aparecem na leitura do servidor
+  // igual à tela, sem selecionar contato nem dado sensível.
+  if (data.members.length
+    && ((data.system_admins ?? []).length
+      || (data.nucleo_members ?? []).length)) {
+    const adminIds = new Set(
+      (data.system_admins ?? []).map((row) => row.user_id));
+    data.members = data.members.map((member) => {
+      const links = (data.nucleo_members ?? [])
+        .filter((link) => link.user_id === member.id);
+      return {
+        ...member,
+        is_system_admin: adminIds.has(member.id)
+          || member.is_system_admin,
+        nucleo_ids: links.length
+          ? links.map((link) => link.nucleo_id) : member.nucleo_ids,
+        primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id
+          ?? member.primary_nucleo_id,
+        nucleo_leader_ids: links.length
+          ? links.filter((link) => link.is_leader)
+            .map((link) => link.nucleo_id)
+          : member.nucleo_leader_ids,
+      };
+    });
+  }
   data.announcements = data.announcements.filter(
     (a) => a.category !== ANNOUNCEMENT_DRAFT_CATEGORY);
   // Lembrete é individual (0054): a RLS já só entrega os de quem
@@ -747,7 +879,8 @@ export async function loadCaliToolDataWithMeta(
     // finance.view; aqui a coleção ainda é zerada quando o agregado
     // declara acesso parcial, para nenhuma ferramenta tocar
     // lançamento por engano. Erro da RPC nunca vira zero (OR3).
-    const year = new Date().getFullYear();
+    const askedYear = scope.question?.match(/\b(20\d{2})\b/)?.[1];
+    const year = askedYear ? Number(askedYear) : new Date().getFullYear();
     const { data: dashboardRow, error: dashboardError } = await supabase
       .rpc('finance_dashboard', { p_year: year });
     if (!dashboardError) {
@@ -788,243 +921,23 @@ export async function loadCaliToolData(
 }
 
 // ---------------------------------------------------------------------------
-// Ferramentas do servidor: busca por nome e truncamento declarado
+// Ferramentas do servidor: mesma base, truncamento declarado
 // ---------------------------------------------------------------------------
 //
-// runReadTools (lib/cali.ts) continua sendo a base e a barreira de
-// permissão por ferramenta. Aqui o servidor corrige o que a revisão
-// apontou nas ferramentas que ele executa: estoque/documentos/membros
-// buscam pelo termo da pergunta (sem correspondência é resposta honesta,
-// nunca lista genérica disfarçada), comunicados nunca incluem rascunho
-// (já removido na carga) e todo corte de lista ou teto de leitura é
-// declarado na própria resposta.
+// runReadTools (lib/cali-ferramentas.ts) é a base e a barreira de
+// permissão por ferramenta, com busca antes do corte em cada área.
+// O servidor só acrescenta a declaração de leitura parcial quando a
+// tabela bateu no teto: override de ferramenta aqui já apagou
+// movimentação de estoque e trajetória da resposta, então não volta.
 
-const SEARCH_STOPWORDS = new Set([
-  'a', 'o', 'e', 'de', 'da', 'do', 'das', 'dos', 'em', 'no', 'na', 'nos',
-  'nas', 'para', 'por', 'com', 'sem', 'que', 'qual', 'quais', 'quem',
-  'onde', 'quando', 'como', 'tem', 'temos', 'existe', 'existem', 'ha',
-  'mostra', 'mostrar', 'lista', 'listar', 'busca', 'buscar', 'procura',
-  'procurar', 'encontra', 'encontrar', 'ver', 'veja', 'me', 'meu',
-  'minha', 'meus', 'minhas', 'sobre', 'esse', 'essa', 'este', 'esta',
-  'isso', 'algum', 'alguma', 'alguns', 'algumas', 'todos', 'todas',
-  'estoque', 'item', 'itens', 'documento', 'documentos', 'membro',
-  'membros', 'equipe', 'pessoa', 'pessoas', 'comunicado', 'comunicados',
-  'aviso', 'avisos', 'baixo', 'baixa', 'abaixo', 'minimo', 'faltando',
-  'acabando', 'zerado', 'zerada', 'revisao', 'revisar', 'pendente',
-  'pendentes', 'cadastrado', 'cadastrada', 'cadastrados', 'cadastradas',
-  'disponivel', 'disponiveis', 'quantidade', 'saldo', 'localizacao',
-  'responsavel', 'responsaveis', 'sabe', 'sabem', 'faz', 'fazem',
-  'estao', 'foi', 'foram', 'sao', 'ser', 'ter', 'tinha', 'preciso',
-  'quero', 'gostaria', 'pode', 'poderia', 'favor', 'obrigado', 'ola',
-  'trabalha', 'trabalham', 'ultimo', 'ultima', 'ultimos', 'ultimas',
-  'recente', 'recentes', 'novo', 'nova', 'novos', 'novas',
-]);
-
-/** Termos de busca da pergunta: palavras com 3+ letras fora do
- *  vocabulário genérico da intenção. Vazio significa pergunta genérica
- *  (listar o recorte), não busca sem resultado. */
-export function caliSearchTerms(question: string): string[] {
-  const terms = normalizeText(question)
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 3 && !SEARCH_STOPWORDS.has(w));
-  return [...new Set(terms)].slice(0, 8);
+function truncationNote(tableTruncated: boolean): string {
+  return tableTruncated
+    ? '\n\n_Leitura parcial no teto de segurança de 5000 registros '
+      + 'visíveis: pode haver mais registro fora desta contagem, que '
+      + 'não é o total._'
+    : '';
 }
 
-function matchesTerms(haystack: string, terms: string[]): boolean {
-  const hay = normalizeText(haystack);
-  return terms.some((t) => hay.includes(t));
-}
-
-function truncationNote(
-  shown: number, total: number, tableTruncated: boolean,
-): string {
-  const parts: string[] = [];
-  if (total > shown) {
-    parts.push(`Mostrando ${shown} de ${total} neste recorte.`);
-  }
-  if (tableTruncated) {
-    parts.push('Leitura parcial no teto de segurança de 5000 '
-      + 'registros visíveis: pode haver mais registro fora desta '
-      + 'contagem, que não é o total.');
-  }
-  return parts.length ? `\n\n_${parts.join(' ')}_` : '';
-}
-
-function serverToolEstoque(
-  data: HubData, question: string, tableTruncated: boolean,
-): ToolResult {
-  const q = normalizeText(question);
-  const terms = caliSearchTerms(question);
-  const low = /(baixo|abaixo|minimo|faltando|acabando|zerad)/.test(q);
-  const active = data.inventory_items.filter((i) => i.is_active);
-  let matched = terms.length
-    ? active.filter((i) => matchesTerms(
-      `${i.name} ${i.sku ?? ''} ${i.category} ${i.location}`, terms))
-    : active;
-  if (low) matched = matched.filter((i) => i.quantity <= i.min_quantity);
-  const shown = [...matched]
-    .sort((a, b) => a.name.localeCompare(b.name)).slice(0, 14);
-  const title = terms.length
-    ? `Estoque: busca por "${terms.join(' ')}"`
-    : low ? 'Itens no/abaixo do mínimo' : 'Estoque';
-  if (!shown.length) {
-    return {
-      tool: 'estoque', cards: [], citations: [],
-      markdown: `### ${title}\n\nNenhum item ativo encontrado`
-        + `${terms.length ? ' para esse termo' : ' neste recorte'} `
-        + `nos ${active.length} itens ativos visíveis para você.`
-        + truncationNote(0, 0, tableTruncated),
-    };
-  }
-  return {
-    tool: 'estoque',
-    markdown: `### ${title} (${matched.length} de ${active.length} itens ativos)\n\n`
-      + shown.map((i) => `- **${i.name}**: ${i.quantity} ${i.unit}`
-        + ` (mínimo ${i.min_quantity} ${i.unit}) · ${i.location}`
-        + `${i.quantity <= i.min_quantity ? ' · **no/abaixo do mínimo**' : ''}`)
-        .join('\n')
-      + truncationNote(shown.length, matched.length, tableTruncated),
-    cards: [{
-      kind: 'tabela', title, href: '/oficina-e-estoque?aba=estoque',
-      table: {
-        headers: ['Item', 'Saldo', 'Mínimo', 'Localização', 'Situação'],
-        rows: shown.map((i) => [
-          i.name, `${i.quantity} ${i.unit}`, `${i.min_quantity} ${i.unit}`,
-          i.location, i.quantity <= i.min_quantity ? 'abaixo/no mínimo' : 'ok',
-        ]),
-      },
-    }],
-    citations: shown.slice(0, 5).map((i) => ({
-      kind: 'interno' as const, label: i.name,
-      href: '/oficina-e-estoque?aba=estoque',
-      detail: `${i.quantity} ${i.unit} · ${i.location}`,
-    })),
-  };
-}
-
-function serverToolDocumentos(
-  data: HubData, question: string, tableTruncated: boolean,
-): ToolResult {
-  const q = normalizeText(question);
-  const terms = caliSearchTerms(question);
-  // Filtra ANTES de cortar: documento fora dos 12 primeiros continua
-  // encontrável pelo nome.
-  let matched = terms.length
-    ? data.documents.filter((d) => matchesTerms(
-      `${d.title} ${d.doc_type} ${d.status} ${d.version}`, terms))
-    : data.documents;
-  if (/(revisao|revisar|pendente)/.test(q)) {
-    matched = matched.filter((d) => /revis/i.test(d.status));
-  }
-  const shown = matched.slice(0, 12);
-  const title = terms.length
-    ? `Documentos: busca por "${terms.join(' ')}"` : 'Documentos';
-  if (!shown.length) {
-    return {
-      tool: 'documentos', cards: [], citations: [],
-      markdown: `### ${title}\n\nNenhum documento encontrado`
-        + `${terms.length ? ' para esse termo' : ''} nos `
-        + `${data.documents.length} documentos visíveis para você.`
-        + truncationNote(0, 0, tableTruncated),
-    };
-  }
-  return {
-    tool: 'documentos',
-    markdown: `### ${title} (${matched.length} de ${data.documents.length} cadastrados)\n\n`
-      + shown.map((d) => `- **${d.title}**: ${d.doc_type} · versão `
-        + `${d.version} · ${d.status}`).join('\n')
-      + truncationNote(shown.length, matched.length, tableTruncated),
-    cards: [],
-    citations: shown.slice(0, 5).map((d) => ({
-      kind: 'documento' as const, label: d.title,
-      href: '/engenharia?aba=documentacao',
-      detail: `${d.version} · ${d.status}`,
-    })),
-  };
-}
-
-function serverToolMembros(
-  data: HubData, question: string, tableTruncated: boolean,
-): ToolResult {
-  const terms = caliSearchTerms(question);
-  const active = data.members.filter((m) => m.status === 'ativo');
-  const entries = active.map((m) => directoryEntry(data, m));
-  const matched = terms.length
-    ? entries.filter((e) => matchesTerms(
-      `${e.display_name} ${e.roles.join(' ')} ${e.subsystems.join(' ')} `
-      + `${e.skills.join(' ')}`, terms))
-    : entries;
-  const shown = matched.slice(0, 10);
-  const title = terms.length
-    ? `Diretório: busca por "${terms.join(' ')}"` : 'Diretório da equipe';
-  if (!shown.length) {
-    return {
-      tool: 'membros_diretorio', cards: [], citations: [],
-      markdown: `### ${title}\n\nNenhum membro ativo encontrado para esse `
-        + `termo nos ${active.length} membros ativos do diretório. `
-        + 'Só diretório: dado sensível nunca entra no CalangoGPT.'
-        + truncationNote(0, 0, tableTruncated),
-    };
-  }
-  return {
-    tool: 'membros_diretorio',
-    markdown: `### ${title} (${matched.length} de ${active.length} membros ativos)\n\n`
-      + shown.map((e) => `- **${e.display_name}**: `
-        + `${e.roles.join(', ') || 'sem cargo'}`
-        + `${e.subsystems.length ? ` · ${e.subsystems.join(', ')}` : ''}`
-        + `${e.skills.length ? ` · competências: ${e.skills.join(', ')}` : ''}`)
-        .join('\n')
-      + '\n\nSó diretório: dado sensível nunca entra no CalangoGPT.'
-      + truncationNote(shown.length, matched.length, tableTruncated),
-    cards: [],
-    citations: shown.slice(0, 5).map((e) => ({
-      kind: 'interno' as const, label: e.display_name,
-      href: e.href, detail: 'diretório',
-    })),
-  };
-}
-
-function serverToolComunicados(
-  data: HubData, question: string, tableTruncated: boolean,
-): ToolResult {
-  const terms = caliSearchTerms(question);
-  // data.announcements já vem sem rascunho da carga do servidor.
-  const matched = (terms.length
-    ? data.announcements.filter((a) => matchesTerms(
-      `${a.title} ${a.category} ${a.body}`, terms))
-    : data.announcements)
-    .slice()
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const shown = matched.slice(0, 6);
-  const title = terms.length
-    ? `Comunicados publicados: busca por "${terms.join(' ')}"`
-    : 'Comunicados publicados recentes';
-  if (!shown.length) {
-    return {
-      tool: 'comunicados', cards: [], citations: [],
-      markdown: `### ${title}\n\nNenhum comunicado publicado encontrado`
-        + `${terms.length ? ' para esse termo' : ''}. Rascunho aguardando `
-        + 'revisão não é comunicado publicado e não entra aqui.'
-        + truncationNote(0, 0, tableTruncated),
-    };
-  }
-  return {
-    tool: 'comunicados',
-    markdown: `### ${title} (${matched.length} publicados)\n\n`
-      + shown.map((a) => `- **${a.title}**: ${a.body.slice(0, 160)}`)
-        .join('\n')
-      + truncationNote(shown.length, matched.length, tableTruncated),
-    cards: [],
-    citations: shown.slice(0, 5).map((a) => ({
-      kind: 'interno' as const, label: a.title,
-      href: '/inicio?aba=comunicados', detail: a.category,
-    })),
-  };
-}
-
-/** Ferramentas de leitura executadas no servidor, no máximo do acesso
- *  de quem pergunta: permissão por ferramenta é a de runReadTools e a
- *  leitura já veio com a RLS do usuário. */
 export function runServerReadTools(input: {
   data: HubData;
   actor: CaliActor;
@@ -1040,24 +953,9 @@ export function runServerReadTools(input: {
     if (result.denied) return result;
     const tableTruncated = (TOOL_TABLES_BY_TOOL[result.tool] ?? [])
       .some((t) => truncated.has(t));
-    switch (result.tool) {
-      case 'estoque':
-        return serverToolEstoque(input.data, input.question, tableTruncated);
-      case 'documentos':
-        return serverToolDocumentos(input.data, input.question, tableTruncated);
-      case 'membros_diretorio':
-        return serverToolMembros(input.data, input.question, tableTruncated);
-      case 'comunicados':
-        return serverToolComunicados(input.data, input.question, tableTruncated);
-      default:
-        return tableTruncated
-          ? {
-            ...result,
-            markdown: result.markdown
-              + truncationNote(0, 0, true),
-          }
-          : result;
-    }
+    return tableTruncated
+      ? { ...result, markdown: result.markdown + truncationNote(true) }
+      : result;
   });
 }
 
@@ -1099,6 +997,9 @@ export async function buildCaliChatContext(input: {
   hasPermission: (p: Permission) => Promise<boolean>;
   request: CaliChatRequest;
   externalResults?: { title: string; url: string; snippet: string }[];
+  /** Trechos por busca semântica já ranqueados no servidor (G5),
+   *  só de fonte visível. Entram como dado delimitado e citação. */
+  semantic?: { markdown: string; citations: AiCitation[] };
 }): Promise<CaliChatContext | { error: string; status: number }> {
   const { supabase, userId, request } = input;
   const specialtyUsed = request.specialty === 'automatico'
@@ -1115,6 +1016,17 @@ export async function buildCaliChatContext(input: {
 
   const refs: CaliContextRef[] = request.contextRefs ?? [];
 
+  // Área sem ferramenta (G1): o provedor declara a falta com estas
+  // palavras do servidor, sem responder outra área com cara de
+  // completa e sem inventar o conteúdo que não foi lido.
+  const missingAreas = detectMissingAreas(request.question);
+  if (missingAreas.length) {
+    notes.push('Área sem ferramenta nesta pergunta. Declare a falta '
+      + 'antes de qualquer outra parte da resposta, nestes termos, e '
+      + 'não responda outra área como se fosse esta:\n'
+      + missingAreasMarkdown(missingAreas));
+  }
+
   if (supabase && userId) {
     const internalAllowed = await input.hasPermission('ai.use_internal_tools');
     if (!internalAllowed) {
@@ -1127,15 +1039,21 @@ export async function buildCaliChatContext(input: {
       const actor = await buildCaliActor(
         supabase, member, input.hasPermission, toolNames);
       const loaded = await loadCaliToolDataWithMeta(supabase, {
-        toolNames, refs, actor,
+        toolNames, refs, actor, question: request.question,
       });
       const data = loaded.data;
       truncatedTables = loaded.truncatedTables;
-      const authorized = authorizedContext(data, actor, refs);
+      // Referência resolve no servidor contra o registro visível:
+      // rótulo nasce do dado, fora do acesso ou inexistente cai e a
+      // queda é declarada sem confirmar existência (G3).
+      const authorized = resolveContextRefs(data, actor, refs)
+        .filter((r) => r.kind !== 'geral');
       if (authorized.length) {
         blocks.push(dataBlock(marker, 'contexto_selecionado',
           authorized.map((r) => `- ${r.kind}: ${r.label}`).join('\n')));
       }
+      const cutNoteText = contextCutNote(refs, authorized);
+      if (cutNoteText) notes.push(cutNoteText);
 
       // Histórico autorizado do banco (dono conferido; conversa alheia
       // ou inexistente é erro, nunca contexto vazio silencioso).
@@ -1201,6 +1119,12 @@ export async function buildCaliChatContext(input: {
       if (results.length) {
         blocks.push(dataBlock(marker, 'registros_internos',
           truncate(results.map((r) => r.markdown).join('\n\n'), 8000)));
+      }
+      if (input.semantic?.markdown) {
+        blocks.push(dataBlock(marker, 'trechos_semanticos',
+          truncate(input.semantic.markdown, 4000)));
+        toolCitations = [...toolCitations, ...input.semantic.citations];
+        toolsUsed = [...toolsUsed, 'busca_semantica'];
       }
     }
   } else {
@@ -1331,6 +1255,8 @@ export async function buildCaliLocalAnswer(input: {
 
   if (!internalAllowed) {
     deniedTools = toolNames;
+    const missing = detectMissingAreas(request.question);
+    if (missing.length) parts.push(missingAreasMarkdown(missing));
     parts.push('### Sem contexto interno\n\nSeu cargo não tem '
       + '`ai.use_internal_tools`: nenhum registro interno nem memória '
       + 'aprovada foi consultado nesta resposta.');
@@ -1340,9 +1266,11 @@ export async function buildCaliLocalAnswer(input: {
       supabase, member, input.hasPermission, toolNames);
     const loaded = await loadCaliToolDataWithMeta(supabase, {
       toolNames, refs: request.contextRefs ?? [], actor,
+      question: request.question,
     });
-    const authorized = authorizedContext(
-      loaded.data, actor, request.contextRefs ?? []);
+    const authorized = resolveContextRefs(
+      loaded.data, actor, request.contextRefs ?? [])
+      .filter((r) => r.kind !== 'geral');
     const results = runServerReadTools({
       data: loaded.data, actor, toolNames,
       question: request.question, refs: authorized,
@@ -1351,7 +1279,19 @@ export async function buildCaliLocalAnswer(input: {
     toolsUsed = results.filter((r) => !r.denied).map((r) => r.tool);
     deniedTools = results.filter((r) => r.denied).map((r) => r.tool);
     cards = results.flatMap((r) => r.cards);
-    citations = results.flatMap((r) => r.citations);
+    const missing = detectMissingAreas(request.question);
+    citations = [
+      ...missing.filter((a) => a.href).map((a) => ({
+        kind: 'interno' as const, label: a.label, href: a.href!,
+        detail: a.excluded
+          ? 'fora do CalangoGPT por desenho' : 'ainda sem leitura',
+      })),
+      ...results.flatMap((r) => r.citations),
+    ];
+    if (missing.length) parts.push(missingAreasMarkdown(missing));
+    const cutNoteText = contextCutNote(
+      request.contextRefs ?? [], authorized);
+    if (cutNoteText) parts.push(`_${cutNoteText}_`);
     parts.push(...results.map((r) => r.markdown));
 
     const { data: memoryRows } = await supabase

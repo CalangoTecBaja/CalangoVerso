@@ -234,7 +234,7 @@ check('migrations 0056 e 0059, baseline anexada, schema segue 0059', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0059_trajetoria_piloto_funcao.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0059';/,
+    /export const SCHEMA_MIGRATION = '0064';/,
   'schema em 0059 após Marcelo rodar a 0059');
 });
 

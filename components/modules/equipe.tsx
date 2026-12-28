@@ -17,6 +17,7 @@ import {
   SimpleCrud, SubsystemChip, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
+import { useScreenEntityReference } from '../contexto-entidade';
 import {
   competitionAwards, competitionEntries, competitionResults,
   CompetitionEntrySummary, CompetitionPanelModal,
@@ -422,6 +423,14 @@ export function CompeticoesModule() {
   const historyCollapsed = legacyQueueLength <= 5;
   const panelCompetition = data.competitions
     .find((c) => c.id === panelCompetitionId) ?? null;
+  // Competição aberta e protótipo do filtro viram referência do
+  // launcher (G3), sem botão de perguntar nesta aba.
+  useScreenEntityReference('competicoes', [
+    ...(panelCompetitionId
+      ? [{ kind: 'competicao', id: panelCompetitionId }] : []),
+    ...(prototypeFilter
+      ? [{ kind: 'prototipo', id: prototypeFilter }] : []),
+  ]);
   const asRows = (list: typeof grouped.upcoming) => list as unknown as Rec[];
   const years = [...new Set(data.competitions
     .map(competitionYear)

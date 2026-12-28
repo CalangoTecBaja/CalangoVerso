@@ -19,6 +19,7 @@ import {
 } from './shared';
 import { ScopeNotice } from './escopo';
 import { SubsistemaPaginaComum } from './subsistema-pagina';
+import { useScreenEntityReference } from '../contexto-entidade';
 import { sortPrototypes } from '@/lib/prototypes';
 import { macroSummary } from '@/lib/cronogramas';
 import { fmtDate } from '@/lib/format';
@@ -105,6 +106,14 @@ export function PrototiposModule() {
   const statusFilterLabel = statusFilter?.join(' / ');
   const panelPrototype = data.prototypes
     .find((proto) => proto.id === panelPrototypeId) ?? null;
+  // Protótipo aberto e temporada do filtro viram referência do
+  // launcher (G3), sem botão de perguntar nesta aba.
+  useScreenEntityReference('prototipos', [
+    ...(panelPrototypeId
+      ? [{ kind: 'prototipo', id: panelPrototypeId }] : []),
+    ...(seasonFilter
+      ? [{ kind: 'temporada', id: seasonFilter }] : []),
+  ]);
   const hasFilters = Boolean(query || seasonFilter || statusFilter);
   const clearFilters = () => {
     setQuery(''); setSeasonFilter(''); setStatusFilter(null);

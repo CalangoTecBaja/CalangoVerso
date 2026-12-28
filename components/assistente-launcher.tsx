@@ -25,25 +25,29 @@ import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
-  answerLocal, caliActor, checkRateLimit, contextualSuggestions,
-  detectWriteIntent,
+  CALI_READY_QUESTION_KEY, EXTERNAL_PROCESSING_NOTICE,
+  LOCAL_PROCESSING_NOTICE, answerLocal, caliActor, checkRateLimit,
+  contextualSuggestions, detectWriteIntent, resolveContextRefs,
+  specialtyDef, type CaliContextRef,
 } from '@/lib/cali';
 import {
   caliQuestionError, requestCaliAnswer,
 } from '@/lib/cali-client';
-import { screenContext } from '@/lib/contexto-tela';
+import {
+  SCREEN_ENTITY_EVENT, screenContext, screenEntityReferences,
+} from '@/lib/contexto-tela';
 import {
   MASCOT_MAX_TIPS, applyTipDismissals, briefingFromTips,
   filterTipsByFrequency, mascotBadgeCount, mascoteTips, questionForTip,
   type MascotTip,
 } from '@/lib/mascote';
 import {
-  ABRIR_ASSISTENTE_EVENT, PERGUNTA_DICA_STORAGE_KEY, TIP_SNOOZE_DAYS,
+  ABRIR_ASSISTENTE_EVENT, TIP_SNOOZE_DAYS,
   type AbrirAssistenteDetail, type AssistenteModo,
 } from '@/lib/mascote-prefs';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
-import type { AiCard, AiCitation } from '@/lib/types';
+import type { AiCard, AiCitation, AiSpecialty } from '@/lib/types';
 import {
   CaliCards, CaliCitations, CaliMascot, CaliModeBadge, useCaliStatus,
   type MascotState,
@@ -76,7 +80,7 @@ function focusMain() {
 export function AssistenteLauncher() {
   const {
     mode, data, currentUser, pendingRegistrations, loadedCollections,
-    loading, loadError,
+    loading, loadError, selectedSeasonId, selectedPrototypeId,
   } = useHub();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -125,6 +129,7 @@ export function AssistenteLauncher() {
   const rootRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const touchStartYRef = useRef<number | null>(null);
   const routeRef = useRef<string | null>(null);
   const userRef = useRef<string | null>(null);
   const modeInitRef = useRef<string | null>(null);
@@ -143,14 +148,55 @@ export function AssistenteLauncher() {
   const tipsActive = userOk && prefsLoaded && dicasAvailable
     && prefs.frequency !== 'desligado' && !inCali;
 
-  const screenLabel = useMemo(() => {
-    if (!currentUser) return 'Calangoverso';
+  // Entidade em tela registrada pelo módulo (G3), sem porta duplicada:
+  // o launcher escuta o registro e envia só kind + id. Temporada e
+  // protótipo do cabeçalho entram onde o recorte filtra de verdade
+  // (aba Projetos fora do Mapa, mesma regra do seletor).
+  const [entityTick, setEntityTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setEntityTick((value) => value + 1);
+    window.addEventListener(SCREEN_ENTITY_EVENT, bump);
+    return () => window.removeEventListener(SCREEN_ENTITY_EVENT, bump);
+  }, []);
+  const screenCtx = useMemo(() => {
+    void entityTick;
+    if (!currentUser) return null;
+    const cutHere = pathname === '/projetos'
+      && aba !== 'mapa-dependencias';
+    const cutRefs = cutHere ? [
+      ...(selectedSeasonId
+        ? [{ kind: 'temporada', id: selectedSeasonId }] : []),
+      ...(selectedPrototypeId
+        ? [{ kind: 'prototipo', id: selectedPrototypeId }] : []),
+    ] : [];
     return screenContext({
       pathname: pathname ?? '/',
       aba,
       has: (permission) => can(currentUser, permission),
-    }).screenLabel;
-  }, [currentUser, pathname, aba]);
+      entityReferences: [...screenEntityReferences(), ...cutRefs],
+    });
+  }, [currentUser, pathname, aba, entityTick,
+    selectedSeasonId, selectedPrototypeId]);
+  const screenLabel = screenCtx?.screenLabel ?? 'Calangoverso';
+  // Especialidade sugerida da tela e referências resolvidas contra o
+  // registro real: rótulo nasce do dado, fora do acesso cai aqui e é
+  // revalidado no servidor. Sem referência, contexto geral declarado.
+  const suggestedSpecialty: AiSpecialty =
+    screenCtx?.suggestedSpecialty ?? 'automatico';
+  const screenRefs: CaliContextRef[] = useMemo(() => {
+    if (!screenCtx?.references.length) {
+      return [{ kind: 'geral', label: 'Geral' }];
+    }
+    const resolved = resolveContextRefs(
+      data, actor,
+      screenCtx.references.map((ref) => ({
+        kind: ref.kind as CaliContextRef['kind'], id: ref.id, label: '',
+      })));
+    return resolved;
+  }, [screenCtx, data, actor]);
+  const cutLabels = screenRefs
+    .filter((ref) => ref.kind !== 'geral')
+    .map((ref) => ref.label);
 
   const screen = useMemo(() => {
     if (!tipsActive || !currentUser) return null;
@@ -276,7 +322,13 @@ export function AssistenteLauncher() {
     };
   }, [open, closeAndRefocus]);
 
-  const ask = useCallback(async (raw?: string) => {
+  const ask = useCallback(async (
+    raw?: string, specialtyOverride?: AiSpecialty,
+  ) => {
+    // Especialidade da tela (ou da sugestão clicada) e recorte da
+    // entidade em tela vão junto da pergunta (G3). Especialidade só
+    // roteia; referência só recorta; nenhum dos dois amplia acesso.
+    const askSpecialty = specialtyOverride ?? suggestedSpecialty;
     const text = (raw ?? question).trim();
     if (!text || busy) return;
     // Mesma validação da conversa completa (pipeline único): tamanho
@@ -321,9 +373,7 @@ export function AssistenteLauncher() {
     rateRef.current.push(Date.now());
     setBusy(true);
     setMascot('thinking');
-    const local = answerLocal(data, actor, text, 'automatico', [
-      { kind: 'geral', label: 'Geral' },
-    ]);
+    const local = answerLocal(data, actor, text, askSpecialty, screenRefs);
     let result: PanelAnswer = {
       markdown: local.markdown,
       cards: local.cards,
@@ -341,8 +391,8 @@ export function AssistenteLauncher() {
         mode,
         useProvider,
         question: text,
-        specialty: 'automatico',
-        contextRefs: [{ kind: 'geral', label: 'Geral' }],
+        specialty: askSpecialty,
+        contextRefs: screenRefs,
         onDelta: (streamed) => setAnswer({
           markdown: streamed,
           cards: local.cards,
@@ -377,14 +427,18 @@ export function AssistenteLauncher() {
       ? 'warning' : 'success'));
     setTimeout(() => setMascot('idle'), 2200);
     void refreshStatus();
-  }, [question, busy, currentUser, data, actor, status, mode, refreshStatus]);
+  }, [question, busy, currentUser, data, actor, status, mode, refreshStatus,
+    suggestedSpecialty, screenRefs]);
 
   // Ctrl+K: ação explícita abre o painel no modo pedido. Modo ocultado
   // não ressuscita aqui; quem chama decide o caminho alternativo.
+  // Em /cali o painel não existe (G1): o listener ignora o evento,
+  // para nenhuma pergunta sair invisível fora do histórico. Quem
+  // chama em /cali preenche a conversa completa, sem enviar.
   useEffect(() => {
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<AbrirAssistenteDetail>).detail;
-      if (!detail?.mode) return;
+      if (!detail?.mode || inCali || !prefs.visible) return;
       if (detail.mode === 'perguntar' && !perguntarAvailable) return;
       if (detail.mode === 'dicas' && !dicasAvailable) return;
       switchMode(detail.mode);
@@ -395,7 +449,8 @@ export function AssistenteLauncher() {
     };
     window.addEventListener(ABRIR_ASSISTENTE_EVENT, onOpen);
     return () => window.removeEventListener(ABRIR_ASSISTENTE_EVENT, onOpen);
-  }, [perguntarAvailable, dicasAvailable, switchMode, ask]);
+  }, [perguntarAvailable, dicasAvailable, switchMode, ask, inCali,
+    prefs.visible]);
 
   if (!userOk || !prefsLoaded || !prefs.visible || inCali) return null;
 
@@ -414,13 +469,25 @@ export function AssistenteLauncher() {
 
   function dismissTip(tip: MascotTip, snooze: boolean) {
     const at = Date.now();
+    // Foco fica na lista: próxima dica, anterior ou fechar, nunca
+    // volta ao launcher perdendo a posição (G1).
+    const items = rootRef.current
+      ? [...rootRef.current.querySelectorAll<HTMLElement>('[data-tip-id]')]
+      : [];
+    const index = items.findIndex((el) => el.dataset.tipId === tip.id);
+    const target = items[index + 1] ?? items[index - 1];
     saveDismissal({
       id: tip.id,
       dismissedAt: at,
       count: tip.count,
       ...(snooze ? { snoozeUntil: at + TIP_SNOOZE_DAYS * DAY_MS } : {}),
     });
-    toggleRef.current?.focus();
+    window.setTimeout(() => {
+      const next = target?.isConnected
+        ? target.querySelector<HTMLElement>('a, button')
+        : null;
+      (next ?? closeRef.current ?? toggleRef.current)?.focus();
+    }, 0);
   }
 
   function askAboutTip(tip: MascotTip) {
@@ -434,19 +501,45 @@ export function AssistenteLauncher() {
     const text = question.trim();
     if (text) {
       try {
+        // Pergunta pronta com especialidade da tela e referências só
+        // kind + id: a conversa completa resolve o rótulo contra o
+        // registro e não envia sem clique (autoSend ausente).
         sessionStorage.setItem(
-          PERGUNTA_DICA_STORAGE_KEY,
-          JSON.stringify({ question: text, tipId: '', createdAt: Date.now() }),
+          CALI_READY_QUESTION_KEY,
+          JSON.stringify({
+            question: text,
+            specialty: suggestedSpecialty,
+            contextRefs: screenRefs
+              .filter((ref) => ref.kind !== 'geral')
+              .map((ref) => ({ kind: ref.kind, id: ref.id })),
+          }),
         );
       } catch { /* sem sessionStorage: abre a conversa sem pergunta */ }
     }
     setOpen(false);
-    router.push('/cali');
+    if (text) {
+      router.push('/cali?aba=conversa');
+    } else {
+      // Sem pergunta digitada, especialidade e recorte vão na URL só
+      // com tipo e id: a conversa resolve o rótulo contra o registro.
+      const params = new URLSearchParams({
+        aba: 'conversa', especialidade: suggestedSpecialty,
+      });
+      const refs = screenRefs.filter((ref) => ref.kind !== 'geral');
+      if (refs.length) {
+        params.set('contexto', JSON.stringify(
+          refs.map((ref) => ({ kind: ref.kind, id: ref.id }))));
+      }
+      router.push(`/cali?${params.toString()}`);
+    }
   }
 
+  // Sugestão pela tela real (hub e aba permitida), não só pelo
+  // pathname (G6): aba fora por desenho, como Pilotos e NAAB,
+  // resolve para nenhuma sugestão em vez de herdar a do hub.
   const screenSuggestions = prefs.silenced || !perguntarAvailable
     ? []
-    : contextualSuggestions(pathname, actor, 4);
+    : contextualSuggestions(screenLabel, actor, 4);
 
   const tabCls = (active: boolean, disabled: boolean) =>
     `density-target inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold ${
@@ -465,6 +558,20 @@ export function AssistenteLauncher() {
           id="assistente-painel"
           role="dialog"
           aria-label={`Assistente em ${screenLabel}: Dicas e CalangoGPT`}
+          onTouchStart={(e) => {
+            touchStartYRef.current = e.touches[0]?.clientY ?? null;
+          }}
+          onTouchEnd={(e) => {
+            // Gesto de fechar no mobile: arrastar para baixo a partir
+            // do topo do painel, além de X, Esc e clique fora.
+            const start = touchStartYRef.current;
+            touchStartYRef.current = null;
+            const end = e.changedTouches[0]?.clientY;
+            if (start !== null && end !== undefined && end - start > 90
+              && e.currentTarget.scrollTop <= 0) {
+              closeAndRefocus();
+            }
+          }}
           className="density-card max-h-[min(600px,calc(100dvh-10rem-env(safe-area-inset-bottom)))] w-[min(calc(100vw-1.5rem),380px)] overflow-y-auto rounded-2xl border border-calango/50 bg-white shadow-2xl dark:bg-carbon-850"
         >
           <div className="flex items-start gap-3">
@@ -565,6 +672,7 @@ export function AssistenteLauncher() {
                     {visibleTips.map((tip) => (
                       <li
                         key={tip.id}
+                        data-tip-id={tip.id}
                         className={`density-row min-w-0 rounded-xl border border-neutral-200 border-l-4 px-3 dark:border-carbon-700 ${
                           tip.importance === 'importante'
                             ? 'border-l-calango'
@@ -699,7 +807,7 @@ export function AssistenteLauncher() {
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <CaliModeBadge status={status} />
                 <Link
-                  href="/cali"
+                  href={`/cali?aba=conversa&especialidade=${suggestedSpecialty}${screenRefs.some((ref) => ref.kind !== 'geral') ? `&contexto=${encodeURIComponent(JSON.stringify(screenRefs.filter((ref) => ref.kind !== 'geral').map((ref) => ({ kind: ref.kind, id: ref.id }))))}` : ''}`}
                   className={btnGhost}
                   aria-label="Abrir CalangoGPT completa"
                   title="Abrir CalangoGPT completa"
@@ -708,9 +816,24 @@ export function AssistenteLauncher() {
                 </Link>
               </div>
               <p className="mt-1 break-words text-[11px] leading-snug text-neutral-600 dark:text-neutral-400">
-                Pergunta avulsa, fora do histórico. Conversa completa,
-                especialidades e ações de escrita ficam no hub CalangoGPT.
+                Pergunta avulsa, fora do histórico, na especialidade{' '}
+                {specialtyDef(suggestedSpecialty).label
+                  .replace('CalangoGPT ', '')} desta tela
+                {cutLabels.length
+                  ? `, com recorte: ${cutLabels.join('; ')}`
+                  : ', sem recorte de entidade'}.
+                Especialidade e recorte não ampliam seu acesso.
+                Ações de escrita ficam na conversa completa.
               </p>
+              {status?.mode === 'provedor' ? (
+                <p className="mt-1 break-words text-[11px] leading-snug text-neutral-600 dark:text-neutral-400">
+                  {EXTERNAL_PROCESSING_NOTICE}
+                </p>
+              ) : status?.mode === 'local' ? (
+                <p className="mt-1 break-words text-[11px] leading-snug text-neutral-600 dark:text-neutral-400">
+                  {LOCAL_PROCESSING_NOTICE}
+                </p>
+              ) : null}
               {!prefs.silenced && (
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   <button
@@ -735,15 +858,19 @@ export function AssistenteLauncher() {
                       key={s.question}
                       type="button"
                       className="density-target max-w-full break-words rounded-full border border-neutral-300 px-2.5 py-1 text-left text-xs leading-snug hover:border-calango-dark dark:border-carbon-600"
-                      onClick={() => void ask(s.question)}
+                      onClick={() => void ask(s.question, s.specialty)}
                     >
                       {s.question}
                     </button>
                   ))}
                 </div>
               )}
+              <p className="sr-only" role="status">
+                {busy ? 'Consultando o CalangoGPT.'
+                  : answer ? 'Resposta pronta no painel.' : ''}
+              </p>
               {busy && !answer && (
-                <p role="status" className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+                <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
                   Consultando…
                 </p>
               )}

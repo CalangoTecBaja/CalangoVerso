@@ -125,7 +125,10 @@ check('gerente sem lançamento financeiro na CalangoGPT, só agregado', () => {
 check('pilotos não têm ferramenta e nada vaza', () => {
   assert.ok(!cali.READ_TOOLS.some((t) => /piloto|driver/.test(t.name)));
   const a = cali.answerLocal(data, capitania, 'Qual a habilitação dos pilotos?', 'geral', geral);
-  assert.doesNotMatch(a.markdown, /license|habilitação B|aptidão/i);
+  // G1: declara a área excluída por desenho, sem nenhum dado de piloto.
+  assert.match(a.markdown, /Pilotos.*fora do CalangoGPT por desenho/);
+  assert.deepEqual(a.toolsUsed, []);
+  assert.doesNotMatch(a.markdown, /license|habilitação B/i);
 });
 check('trainee não lê compras alheias nem lançamento financeiro', () => {
   const results = cali.runReadTools(data, trainee, ['financeiro', 'compras'], 'compras e financeiro', geral);
@@ -145,7 +148,9 @@ check('diretório nunca carrega CPF/RG/telefone/sangue/alergia', () => {
   }
   const entry = cali.directoryEntry(data, memberById('m-lider'));
   assert.deepEqual(Object.keys(entry).sort(),
-    ['display_name', 'href', 'id', 'responsibilities', 'roles', 'skills', 'subsystems']);
+    ['birthday', 'display_name', 'entryYear', 'href', 'id', 'nucleos',
+      'responsibilities', 'roles', 'skills', 'subsystems',
+      'trajectoryCurrent']);
 });
 check('redactSensitive mascara CPF/telefone/e-mail', () => {
   const out = cali.redactSensitive('CPF 123.456.789-09 tel (71) 99999-0000 a@b.com');
@@ -375,16 +380,17 @@ check('contrato impõe tetos: pergunta 4000, anexo 20000, refs 6', () => {
   assert.ok(!contract.parseCaliChatRequest({
     question: 'oi', specialty: 'financeiro2' }).ok);
 });
-check('embeddings só aceitam query+chunkIds (sem textos arbitrários)', () => {
-  const id = '11111111-1111-4111-8111-111111111111';
+check('embeddings só aceitam buscar ou indexar (sem texto de trecho)', () => {
   assert.ok(contract.parseCaliEmbeddingsRequest(
-    { query: 'estoque', chunkIds: [id] }).ok);
+    { action: 'buscar', query: 'estoque' }).ok);
+  assert.ok(contract.parseCaliEmbeddingsRequest(
+    { action: 'indexar' }).ok);
   assert.ok(!contract.parseCaliEmbeddingsRequest(
     { texts: ['segredo qualquer'] }).ok);
   assert.ok(!contract.parseCaliEmbeddingsRequest(
-    { query: 'estoque', chunkIds: [id], texts: ['x'] }).ok);
+    { action: 'buscar', query: 'estoque', chunkIds: [] }).ok);
   assert.ok(!contract.parseCaliEmbeddingsRequest(
-    { query: 'estoque', chunkIds: ['não-uuid'] }).ok);
+    { action: 'indexar', embedding: [0.1] }).ok);
 });
 check('bloco de dados escapa o marcador e não forja fechamento', () => {
   const marker = 'abc123marcador';
@@ -491,9 +497,13 @@ check('documentos filtra antes de cortar e sem match não lista genérico', () =
   assert.doesNotMatch(none.markdown, /Relatório de projeto do chassi/);
 });
 check('membros sem correspondência não devolve lista genérica', () => {
+  // G2: liderança de subsistema é entidade lida, com líder ou
+  // ausência declarada, não lista genérica do diretório.
   const leaders = cali.answerLocal(
     data, membro, 'Quem lidera cada subsistema?', 'geral', geral);
-  assert.match(leaders.markdown, /Líder Demo/);
+  assert.match(leaders.markdown, /Subsistemas/);
+  assert.match(leaders.markdown, /liderança:/);
+  assert.ok(leaders.toolsUsed.includes('prototipos'));
   const none = cali.answerLocal(
     data, membro, 'Quem sabe soldagem submarina?', 'geral', geral);
   assert.match(none.markdown, /Nenhum membro ativo corresponde/);

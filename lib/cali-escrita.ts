@@ -11,6 +11,7 @@ import { groupEntryResults } from './provas-competicao';
 import {
   currentSeasonResolution, prototypeSeasonLabel, seasonLabel,
 } from './seasons';
+import { regulationSource } from './regulamento';
 import { dependencyState, isTaskOverdue } from './schedule';
 import { TASK_STATUS_LABELS, type AiActionRun, type AiCard, type AiMemory, type AiMemoryScope, type HubData, type Permission, type Task } from './types';
 import { CALI_LIMITS, CaliActor, CaliContextRef, containsSensitivePattern, contextProjectIds, contextSubsystemIds, normalizeText, redactSensitive } from './cali-base';
@@ -57,19 +58,60 @@ export function confirmationHash(
 
 const FORBIDDEN_WRITE = /(cargo|permiss|privileg|senha|credencial|chave|pagamento|pagar|transferir|admin)/i;
 
+/** Tipos de entidade que o contrato da relação do mapa promete
+ *  (lib/cali-contract.ts) e a permissão do módulo dono de cada um.
+ *  Relação só nasce entre registros que quem confirma pode abrir:
+ *  existência e nome de registro fora do acesso não vazam pela prévia. */
+export const RELATION_ENTITY_TYPES: {
+  type: string; label: string; permission: Permission;
+}[] = [
+  { type: 'prototipo', label: 'Protótipo', permission: 'prototypes.view' },
+  { type: 'subsistema', label: 'Subsistema', permission: 'subsystems.view' },
+  { type: 'projeto', label: 'Projeto', permission: 'projects.view' },
+  { type: 'tarefa', label: 'Atividade', permission: 'projects.view' },
+  { type: 'marco', label: 'Marco', permission: 'projects.view' },
+  { type: 'item_estoque', label: 'Item de estoque', permission: 'inventory.view' },
+  { type: 'documento', label: 'Documento', permission: 'engineering.view' },
+  { type: 'compra', label: 'Compra', permission: 'purchases.view' },
+  { type: 'membro', label: 'Membro (diretório)', permission: 'members.view_directory' },
+  { type: 'competicao', label: 'Competição', permission: 'competitions.view' },
+  { type: 'validacao', label: 'Validação', permission: 'quality.view' },
+];
+
+export function relationEntityPermission(
+  type: string | undefined,
+): Permission | null {
+  return RELATION_ENTITY_TYPES.find((x) => x.type === type)?.permission
+    ?? null;
+}
+
 /** Nome real da entidade de uma relação do mapa, ou null se o tipo não
- *  é suportado ou o registro não existe. Tipos espelham o grafo. */
+ *  é suportado ou o registro não existe. Cobre todos os tipos do
+ *  contrato (G3): marco é atividade marcada como marco, membro é só
+ *  nome de exibição do diretório, nunca dado sensível. */
 export function relationEntityName(
   data: HubData, type: string | undefined, id: string | undefined,
 ): string | null {
   if (!type || !id) return null;
   switch (type) {
     case 'tarefa': return data.tasks.find((t) => t.id === id)?.title ?? null;
+    case 'marco': return data.tasks
+      .find((t) => t.id === id && t.is_milestone)?.title ?? null;
     case 'projeto': return data.projects.find((x) => x.id === id)?.name ?? null;
     case 'documento': return data.documents.find((x) => x.id === id)?.title ?? null;
     case 'subsistema': return data.subsystems.find((x) => x.id === id)?.name ?? null;
     case 'prototipo': return data.prototypes.find((x) => x.id === id)?.name ?? null;
     case 'competicao': return data.competitions.find((x) => x.id === id)?.name ?? null;
+    case 'item_estoque': return data.inventory_items
+      .find((x) => x.id === id)?.name ?? null;
+    case 'compra': return data.purchase_requests
+      .find((x) => x.id === id)?.title ?? null;
+    case 'validacao': return data.validation_records
+      .find((x) => x.id === id)?.title ?? null;
+    case 'membro': {
+      const member = data.members.find((x) => x.id === id);
+      return member ? displayName(member) : null;
+    }
     default: return null;
   }
 }
@@ -161,14 +203,24 @@ export function validateWritePayload(
       [payload.source_type, payload.source_id],
       [payload.target_type, payload.target_id],
     ] as const) {
-      if (!relationEntityName(data, type, id)) {
-        return 'Entidade da relação não encontrada ou tipo não suportado.';
+      const permission = relationEntityPermission(type);
+      // Compra: quem só solicita também abre as próprias no módulo;
+      // a relação exige a leitura ampla, sem expor compra alheia.
+      if (!permission || !actor.has(permission)
+        || !relationEntityName(data, type, id)) {
+        return 'Entidade da relação não encontrada, tipo não suportado '
+          + 'ou fora do seu acesso.';
       }
     }
     if (payload.source_type === payload.target_type
       && payload.source_id === payload.target_id) {
       return 'Relação de uma entidade com ela mesma não faz sentido.';
     }
+  }
+  if (tool === 'criar_lembrete' && !payload.due_at) {
+    // Lembrete sem data não nasce hoje em silêncio, como o evento.
+    return 'Informe a data e a hora do lembrete. Sem data, nenhum '
+      + 'lembrete é criado: ele não nasce hoje automaticamente.';
   }
   if (tool === 'solicitar_compra'
     && !(Number.isFinite(Number(payload.estimated_value))
@@ -255,7 +307,10 @@ export function buildWritePreview(
     lines.push(bodyText
       ? `${payload.body ? 'Corpo' : 'Descrição'}: ${bodyText}`
       : 'Descrição/corpo: vazio');
-    if ('subsystem_id' in payload || tool !== 'comunicado_rascunho') {
+    if (tool === 'criar_lembrete') {
+      lines.push('Dono: só você. Lembrete é individual: ninguém mais '
+        + 'lê, nem Capitania, Vice-capitania ou selo de administrador.');
+    } else if ('subsystem_id' in payload || tool !== 'comunicado_rascunho') {
       lines.push(`Subsistema: ${subName ?? 'Geral (sem subsistema)'}`);
     }
     if (['criar_atividade', 'solicitar_compra', 'documento_rascunho']
@@ -316,6 +371,12 @@ export function buildWritePreview(
         'Status inicial no RIC: em espera.',
       );
       break;
+    case 'criar_lembrete':
+      lines.push(
+        `Vence em: ${payload.due_at ? fmtDateTime(String(payload.due_at)) : 'sem data'}`,
+        'Situação inicial: pendente.',
+      );
+      break;
     case 'artigo_base':
       lines.push(
         `Categoria: ${payload.category ?? 'Procedimentos (padrão)'}`,
@@ -371,7 +432,7 @@ export function findIdempotentResult(
 export interface WriteDescriptor {
   collection: 'tasks' | 'projects' | 'purchase_requests' | 'events'
     | 'announcements' | 'documents' | 'ideas' | 'entity_relationships'
-    | 'knowledge_articles';
+    | 'knowledge_articles' | 'reminders';
   kind: 'add' | 'update';
   record?: Record<string, unknown>;
   id?: string;
@@ -526,21 +587,100 @@ export function describeWrite(
           updated_at: new Date().toISOString(),
         },
       };
+    case 'criar_lembrete': {
+      if (!payload.due_at
+        || Number.isNaN(new Date(String(payload.due_at)).getTime())) {
+        throw new Error(
+          'Lembrete sem data e hora: nada foi criado. Gere uma nova prévia com a data.');
+      }
+      return {
+        collection: 'reminders', kind: 'add',
+        href: '/inicio?aba=lembretes',
+        // Resumo sem o título: lembrete é individual e o resumo vai
+        // para auditoria e mensagem, sem conteúdo do lembrete.
+        summary: 'Lembrete próprio criado.',
+        record: {
+          title: payload.title,
+          notes: payload.description ?? undefined,
+          due_at: payload.due_at,
+          owner_id: me ?? undefined,
+          assignee_id: me ?? undefined,
+          created_by: me ?? undefined,
+          is_done: false,
+        },
+      };
+    }
     default:
       throw new Error(`Ferramenta de escrita desconhecida: ${tool}`);
   }
 }
 
-/** Intenção de escrita na pergunta (modo local): só título extraído; o resto
- *  é preenchido/conferido na prévia. Nunca executa direto da frase. */
-export function detectWriteIntent(
-  question: string,
-): { tool: string; title: string } | null {
+/** Intenção de escrita na pergunta (modo local, G3): cobre as 11
+ *  ferramentas de escrita por frase. Só extrai título e, quando a
+ *  frase declara, status, prioridade ou o outro lado da relação; o
+ *  resto é preenchido e conferido na prévia. Nunca executa direto da
+ *  frase, nunca presume data, valor ou registro: alvo ambíguo ou
+ *  campo obrigatório faltando abre o formulário Pedir ação declarado. */
+export interface WriteIntent {
+  tool: string;
+  title: string;
+  /** Atualizar atividade: status declarado na frase. */
+  status?: string;
+  /** Atualizar atividade: prioridade declarada na frase. */
+  priority?: string;
+  /** Relação do mapa: nome do outro lado, para resolver na conversa. */
+  targetTitle?: string;
+}
+
+export function detectWriteIntent(question: string): WriteIntent | null {
   const q = normalizeText(question);
   const grab = (re: RegExp) => {
     const m = question.match(re);
-    return m?.[1]?.trim().replace(/[."']+$/, '') ?? '';
+    return m?.[1]?.trim().replace(/[."]+$/, '') ?? '';
   };
+  // Relação do mapa: "relacionar X com Y no mapa", "ligar X a Y".
+  if (/(relacionar|ligar|conectar|sugerir relacao|criar relacao)/.test(q)
+    && /(mapa|relacao|dependencia)/.test(q)) {
+    const m = question.match(
+      /(?:relacionar|ligar|conectar)\s+(.+?)\s+(?:com|a|ao|à)\s+(.+?)(?:\s+no mapa|\s+na relacao)?[.]?$/i);
+    return {
+      tool: 'sugerir_relacao_mapa',
+      title: m?.[1]?.trim() ?? '',
+      targetTitle: m?.[2]?.trim().replace(/[."]+$/, '') ?? '',
+    };
+  }
+  // Atualizar atividade: concluir, reabrir, bloquear, prioridade.
+  const statusByPhrase: [RegExp, string][] = [
+    [/(concluir|como concluida|como concluido|dar como feita|finalizar)/, 'concluido'],
+    [/(reabrir|voltar para a fazer)/, 'a_fazer'],
+    [/(bloquear|como bloqueada|como bloqueado)/, 'bloqueado'],
+    [/(comecar|iniciar|em andamento)/, 'em_andamento'],
+    [/(mandar para revisao|em revisao)/, 'em_revisao'],
+  ];
+  const priorityMatch = q.match(
+    /prioridade (baixa|media|alta|critica)/);
+  if (/(atualizar|alterar|mudar|concluir|reabrir|bloquear|finalizar|comecar|iniciar|marcar|colocar|mandar)/.test(q)
+    && /(atividade|tarefa)/.test(q)
+    && (statusByPhrase.some(([re]) => re.test(q)) || priorityMatch
+      || /(atualizar|alterar|mudar)/.test(q))) {
+    const status = statusByPhrase.find(([re]) => re.test(q))?.[1];
+    const title = grab(
+      /(?:atividade|tarefa)\s+(?:para\s+|de\s+|:)?(.+?)(?:\s+como\s+|\s+para\s+(?:concluida|bloqueada|em andamento|em revisao|a fazer)|\s+com prioridade|\s+prioridade|$)/i)
+      || grab(/(?:concluir|reabrir|bloquear|finalizar)\s+(?:a\s+)?(.+)$/i);
+    return {
+      tool: 'atualizar_atividade',
+      title: title.replace(/^(a|o)\s+/i, ''),
+      ...(status ? { status } : {}),
+      ...(priorityMatch ? { priority: priorityMatch[1] } : {}),
+    };
+  }
+  if (/(criar|adicionar|novo|nova) (um |uma )?(lembrete)/.test(q)
+    || /^me lembre\b/.test(q) || /\bme lembra de\b/.test(q)) {
+    return {
+      tool: 'criar_lembrete',
+      title: grab(/(?:lembrete(?:\s+para|\s+de|:)?|me lembre(?:\s+de)?|me lembra de)\s+(.+)/i),
+    };
+  }
   if (/(criar|nova|adicionar) (uma )?(atividade|tarefa)/.test(q)) {
     return { tool: 'criar_atividade', title: grab(/(?:atividade|tarefa)(?:\s+para|\s+de|:)?\s+(.+)/i) };
   }
@@ -553,8 +693,29 @@ export function detectWriteIntent(
   if (/(criar|marcar|agendar) (um |uma )?(evento|reuniao)/.test(q)) {
     return { tool: 'criar_evento', title: grab(/(?:evento|reuniao)(?:\s+para|\s+de|:)?\s+(.+)/i) };
   }
-  if (/(proposta|ideia) (para o ric|no ric|de melhoria)/.test(q)) {
-    return { tool: 'proposta_ric', title: grab(/(?:proposta|ideia)(?:\s+de|:)?\s+(.+)/i) };
+  if (/(criar|escrever|rascunho de|novo) (um )?(comunicado)/.test(q)
+    || /comunicado (sobre|de|para)/.test(q)) {
+    return {
+      tool: 'comunicado_rascunho',
+      title: grab(/comunicado(?:\s+sobre|\s+de|\s+para|:)?\s+(.+)/i),
+    };
+  }
+  if (/(criar|escrever|rascunho de|novo) (um )?(documento)/.test(q)) {
+    return {
+      tool: 'documento_rascunho',
+      title: grab(/documento(?:\s+sobre|\s+de|\s+para|:)?\s+(.+)/i),
+    };
+  }
+  if (/(criar|escrever|novo) (um )?artigo/.test(q)
+    || /artigo (na base|de conhecimento|sobre)/.test(q)) {
+    return {
+      tool: 'artigo_base',
+      title: grab(/artigo(?:\s+na base(?:\s+de conhecimento)?|\s+de conhecimento|\s+sobre|\s+de|:)?\s+(.+)/i),
+    };
+  }
+  if (/(proposta|ideia) (para o ric|no ric|de melhoria)/.test(q)
+    || /(criar|adicionar|nova) (uma )?(ideia|proposta)/.test(q)) {
+    return { tool: 'proposta_ric', title: grab(/(?:proposta|ideia)(?:\s+para o ric|\s+no ric)?(?:\s+de|:)?\s+(.+)/i) };
   }
   return null;
 }
@@ -624,6 +785,18 @@ export function canArchiveMemory(
 /** Excluir segundo a 0028: só o dono, e só individual/conversa ou
  *  coletiva ainda pendente. Coletiva aprovada não some pela mão de quem
  *  propôs nem do aprovador. */
+/** Desarquivar e reabrir segundo a 0067: só quem propôs, de
+ *  arquivada ou rejeitada, com motivo, voltando a pendente para nova
+ *  aprovação de outra pessoa. Nunca direto para aprovada. */
+export function canReopenMemory(
+  actor: CaliActor,
+  memory: Pick<AiMemory, 'owner_id' | 'status'>,
+): boolean {
+  const me = actor.member?.id;
+  return Boolean(me && memory.owner_id === me
+    && (memory.status === 'arquivada' || memory.status === 'rejeitada'));
+}
+
 export function canDeleteMemory(
   actor: CaliActor,
   memory: Pick<AiMemory, 'scope' | 'owner_id' | 'status'>,
@@ -878,10 +1051,28 @@ const inScope = (
   && (!scope.projIds || Boolean(row.project_id
     && scope.projIds.includes(row.project_id)));
 
+export interface DraftGenerationOptions {
+  /** Coleções preguiçosas já carregadas na sessão. Sem a lista, o
+   *  chamador declara que o dado em memória é o retrato completo
+   *  (demo e teste); com a lista, seção cuja coleção não carregou
+   *  declara a falta em vez de contar vazio como zero (G6). */
+  loadedCollections?: readonly string[];
+}
+
 function draftSections(
   data: HubData, actor: CaliActor, scope: DraftScope, missing: string[],
-  opts: { periodDays?: number; now?: number } = {},
+  opts: { periodDays?: number; now?: number } & DraftGenerationOptions = {},
 ): string[] {
+  const loaded = opts.loadedCollections
+    ? new Set(opts.loadedCollections) : null;
+  const notLoaded = (collection: string, title: string): string | null => {
+    if (!loaded || loaded.has(collection)) return null;
+    missing.push(`${title} não incluído: coleção ${collection} `
+      + 'ainda não carregada nesta sessão.');
+    return `## ${title}\nNão incluído: os registros desta seção `
+      + 'ainda não foram carregados nesta sessão. Abra a aba dona '
+      + 'e gere de novo; vazio aqui não significa zero.';
+  };
   const now = opts.now ?? Date.now();
   const tasks = data.tasks.filter((t) => inScope(scope, t));
   const open = tasks.filter((t) => t.status !== 'concluido');
@@ -1032,6 +1223,94 @@ function draftSections(
         }).join('\n')
         : '- Nenhuma competição cadastrada.';
     }));
+  // Áreas novas no briefing e no relatório (G6): a revisão apontou
+  // rascunho sem mapa, cronogramas, RIC, regulamento, lembretes,
+  // CAD e patrocínios. Cada seção tem a permissão do módulo dono,
+  // declara coleção não carregada e nunca lê contato, valor sem
+  // acesso completo, lembrete alheio ou regra do PDF sem extração.
+  sections.push(gatedSection(actor, missing, 'Cronogramas', 'projects.view', () => {
+    const marcos = data.schedule_milestone_catalog ?? [];
+    const baselines = data.project_baselines ?? [];
+    const wip = data.subsystem_wip_limits ?? [];
+    return `- Marcos de integração no catálogo: ${marcos.length}\n`
+      + `- Linhas de base registradas: ${baselines.length}\n`
+      + `- Limites de WIP por subsistema: ${wip.length}\n`
+      + '- Detalhe C1 a C5, escorregamento e risco de compra ficam '
+      + 'na ferramenta de cronogramas e na aba Projetos.';
+  }));
+  sections.push(gatedSection(actor, missing, 'Mapa de Dependências',
+    'engineering.view', () => {
+      const relations = data.entity_relationships ?? [];
+      return `- Relações cadastradas: ${relations.length} `
+        + '(sem recorte de subsistema nesta contagem)\n'
+        + '- Gargalo e sequência que não pode atrasar ficam na '
+        + 'ferramenta do mapa, derivados das dependências.';
+    }));
+  sections.push(gatedSection(actor, missing, 'RIC', 'dashboard.view', () => {
+    const ideas = data.ideas.filter((x) => inScope(scope, x));
+    const waiting = ideas.filter((x) => x.status === 'em_espera');
+    const old = ideas.filter((x) => x.status === 'velha'
+      || (x.waiting_since
+        && now - new Date(x.waiting_since).getTime() > 30 * 86400000));
+    return `- Ideias no escopo: ${ideas.length}; em espera: `
+      + `${waiting.length}; velhas: ${old.length}`
+      + (waiting.length
+        ? `\n${waiting.slice(0, 5).map((x) => `- #${x.ric_number ?? 's/n'} ${x.title}`).join('\n')}`
+        : '\n- Nenhuma ideia em espera neste escopo.')
+      + capNote(data.ideas.length, 'ideias do RIC');
+  }));
+  sections.push(notLoaded('sponsors', 'Patrocínios')
+    ?? gatedSection(actor, missing, 'Patrocínios', 'dashboard.view', () => {
+      const active = data.sponsors.filter((x) => (x.status ?? x.stage) === 'ativo'
+        || x.stage === 'fechado');
+      const negotiating = data.sponsors.filter(
+        (x) => (x.status ?? x.stage) === 'negociacao');
+      const pendingCounterparts = (data.sponsor_plan_counterparties ?? [])
+        .filter((x) => x.status === 'pendente').length;
+      return `- Ativos: ${active.length}; em negociação: `
+        + `${negotiating.length}; contrapartidas pendentes: `
+        + `${pendingCounterparts}`
+        + (negotiating.length
+          ? `\n${negotiating.slice(0, 5).map((x) => `- ${x.name}: em negociação`).join('\n')}`
+          : '')
+        + '\n- Contato nunca entra; valor só com acesso completo '
+        + 'ao Financeiro, na ferramenta de patrocínios.';
+    }));
+  sections.push(gatedSection(actor, missing, 'Regulamento', 'dashboard.view', () => {
+    const source = regulationSource(data.documents);
+    return `- Fonte: ${source.title}`
+      + `${source.version ? `, versão ${source.version}` : ''}\n`
+      + '- Regra do PDF só por extração conferida na Base '
+      + 'indexada; sem extração sobre o tema, a falta é declarada '
+      + 'e nenhuma regra é resumida daqui.';
+  }));
+  sections.push(gatedSection(actor, missing, 'Meus lembretes', 'dashboard.view', () => {
+    const mine = data.reminders.filter((r) => actor.member
+      && (r.owner_id === actor.member.id
+        || r.assignee_id === actor.member.id
+        || r.created_by === actor.member.id));
+    const openMine = mine.filter((r) => !r.is_done && !r.archived_at);
+    const overdueMine = openMine.filter(
+      (r) => new Date(r.due_at).getTime() < now);
+    return `- Seus lembretes abertos: ${openMine.length}; `
+      + `vencidos: ${overdueMine.length}. Só contagem, sem título, `
+      + 'e lembrete alheio nunca entra.';
+  }));
+  sections.push(gatedSection(actor, missing, 'Modelo CAD', 'engineering.view', () => {
+    if (!data.cad_models) {
+      missing.push('Modelo CAD não incluído: coleção do modelo '
+        + 'ainda não carregada nesta sessão.');
+      return '- Não incluído: o modelo CAD ainda não foi '
+        + 'carregado nesta sessão. Abra Engenharia, Modelo CAD, '
+        + 'e gere de novo; vazio aqui não significa zero.';
+    }
+    const current = data.cad_models.filter((m) => m.is_current);
+    const links = data.cad_component_links ?? [];
+    return `- Modelos cadastrados: ${data.cad_models.length}; `
+      + `atuais: ${current.length}; peças associadas: ${links.length}\n`
+      + '- Nomeadas, genéricas e sem nome ficam na ferramenta do '
+      + 'CAD; total de peças do arquivo não é persistido.';
+  }));
   sections.push(pilotsSection(missing));
   return sections;
 }
@@ -1042,6 +1321,7 @@ function draftSections(
 export function generateDraft(
   kind: DraftKind, data: HubData, actor: CaliActor,
   refs: CaliContextRef[] = [], now = Date.now(),
+  options: DraftGenerationOptions = {},
 ): { title: string; content: string } {
   const label = DRAFT_KINDS.find((d) => d.slug === kind)?.label ?? kind;
   const today = fmtDate(new Date(now).toISOString());
@@ -1138,6 +1418,7 @@ export function generateDraft(
         periodDays: kind === 'relatorio_semanal' ? 7
           : kind === 'relatorio_mensal' ? 30 : undefined,
         now,
+        loadedCollections: options.loadedCollections,
       }).join('\n\n');
   }
   return {
@@ -1149,6 +1430,7 @@ export function generateDraft(
 export function generateBriefing(
   scopeKind: BriefingScope, data: HubData, actor: CaliActor,
   refs: CaliContextRef[] = [], now = Date.now(),
+  options: DraftGenerationOptions = {},
 ): { title: string; content: string } {
   const labels: Record<BriefingScope, string> = {
     diario: 'Briefing diário', semanal: 'Briefing semanal',
@@ -1268,10 +1550,14 @@ export function generateBriefing(
   } else {
     // Subsistema, projeto e competição: seções completas já filtradas
     // pelo escopo real (competições entram na seção própria).
-    sections.push(...draftSections(data, actor, scope, missing, { now }));
+    sections.push(...draftSections(data, actor, scope, missing, {
+      now, loadedCollections: options.loadedCollections,
+    }));
   }
   if (scopeKind === 'diario' || scopeKind === 'semanal') {
-    sections.push(...draftSections(data, actor, scope, missing, { now }));
+    sections.push(...draftSections(data, actor, scope, missing, {
+      now, loadedCollections: options.loadedCollections,
+    }));
   }
 
   const header = `# ${labels[scopeKind]}: rascunho CalangoGPT (${today})\n\n`
