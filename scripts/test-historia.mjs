@@ -257,8 +257,12 @@ check('interface R3 e R4 ligada nas duas abas e painéis', () => {
     'Completude do legado', 'Comparar carros', 'Evolução por prova',
     'Exportar para patrocínio', 'Participantes da etapa',
     'Resultado ao vivo',
-    'print-export',
+    // Folha no papel timbrado compartilhado com o documento por
+    // empresa da aba Patrocínios.
+    'SponsorDocumentDialog',
   ]) assert.ok(historiaUi.includes(text), text);
+  const folha = read('components/modules/documento-patrocinador.tsx');
+  assert.ok(folha.includes('print-export sponsor-doc'));
   assert.ok(legado.includes('PrototypeCoverThumb'));
   assert.ok(legado.includes('competitionHref'));
   assert.ok(legado.includes('prototypeHref'));

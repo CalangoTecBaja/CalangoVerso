@@ -64,6 +64,7 @@
     "test:provas": "node scripts/test-provas.mjs",
     "test:historia": "node scripts/test-historia.mjs",
     "test:patrocinios": "node scripts/test-patrocinios.mjs",
+    "test:documento-patrocinador": "node scripts/test-documento-patrocinador.mjs",
     "test:financeiro": "node scripts/test-financeiro.mjs",
     "test:next-datas": "node scripts/test-next-datas.mjs",
     "test:refinamento-numeros": "node scripts/test-refinamento-numeros.mjs",

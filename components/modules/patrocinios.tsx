@@ -1,13 +1,15 @@
 'use client';
 
 import {
-  Award, Banknote, BadgePercent, Cog, Crown, Gem, GraduationCap,
-  Handshake, History, KeyRound, Medal, Pencil, Percent, Plus,
-  Sparkles, Trash2, Wrench, type LucideIcon,
+  Award, Banknote, BadgePercent, Cog, Crown, FileText, Gem,
+  GraduationCap, Handshake, History, KeyRound, Medal, Pencil,
+  Percent, Plus, Sparkles, Trash2, Wrench, type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { sponsorDocument } from '@/lib/documento-patrocinador';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
+import { sponsorshipExport } from '@/lib/historia';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   CONTRIBUTION_STATUSES, COUNTERPARTY_STATUSES, SPONSORSHIP_KINDS,
@@ -32,7 +34,11 @@ import {
   inputCls,
   Modal, PageHeader, RestrictedNotice,
 } from '../ui';
+import { SponsorDocumentDialog } from './documento-patrocinador';
 import { ScopeNotice } from './escopo';
+import {
+  competitionAwards, competitionEntries, competitionResults,
+} from './participacoes-base';
 import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock,
 } from './shared';
@@ -189,6 +195,43 @@ export function GestaoPatrociniosModule() {
   [data.sponsorship_financial_amounts]);
   const detailSponsor = detail
     ? data.sponsors.find((s) => s.id === detail.id) ?? null : null;
+  // Documento para patrocinador: porta única no cartão da empresa.
+  // A data de emissão nasce no clique e fica fixa enquanto a folha
+  // estiver aberta.
+  const [documentFor, setDocumentFor] = useState<{
+    sponsorId: string; issuedAt: string;
+  } | null>(null);
+  const documentSponsor = documentFor
+    ? data.sponsors.find((s) => s.id === documentFor.sponsorId)
+      ?? null
+    : null;
+  const sponsorDoc = documentFor && documentSponsor
+    ? sponsorDocument({
+      sponsor: documentSponsor,
+      plans: data.sponsorship_plans,
+      // Sem finance.view o valor nem é entregue ao modelo, e o
+      // modelo também trava por dentro: defesa em duas camadas.
+      planAmount: access.canSeeValue
+        ? data.sponsorship_plan_amounts.find(
+          (a) => a.plan_id === documentSponsor.plan_id) ?? null
+        : null,
+      planCounterparties: data.sponsorship_plan_counterparties,
+      checklist: data.sponsor_plan_counterparties,
+      contributions: data.sponsorship_contributions,
+      financialAmounts: access.canSeeValue
+        ? data.sponsorship_financial_amounts : [],
+      financeView: access.canSeeValue,
+      issuedAt: documentFor.issuedAt,
+      achievements: sponsorshipExport({
+        seasons: data.seasons,
+        prototypes: data.prototypes,
+        competitions: data.competitions,
+        entries: competitionEntries(data),
+        results: competitionResults(data),
+        awards: competitionAwards(data),
+      }),
+    })
+    : null;
 
   const openSponsor = (sponsor: Sponsor | 'new') => {
     if (sponsor === 'new') {
@@ -1044,6 +1087,13 @@ export function GestaoPatrociniosModule() {
                     onClick={() => setDetail(sponsor)}>
                     <History size={14} /> Histórico
                   </button>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setDocumentFor({
+                      sponsorId: sponsor.id,
+                      issuedAt: new Date().toISOString(),
+                    })}>
+                    <FileText size={14} /> Documento do patrocinador
+                  </button>
                   {access.canManage && (
                     <>
                       <button type="button" className={btnGhost}
@@ -1462,6 +1512,21 @@ export function GestaoPatrociniosModule() {
         )}
       </Modal>
 
+      {sponsorDoc && documentSponsor && (
+        <SponsorDocumentDialog
+          open
+          onClose={() => setDocumentFor(null)}
+          title={`Documento para patrocinador: ${documentSponsor.name}`}
+          note={'A folha leva só o cadastro da empresa, o plano, '
+            + 'os apoios, as contrapartidas por fonte e as conquistas '
+            + 'da equipe. Contato e observação interna ficam fora.'
+            + (access.canSeeValue
+              ? ' Valores entram nomeados pelo estado do apoio.'
+              : ' Sem acesso ao Financeiro, nenhum valor em dinheiro '
+                + 'entra na folha.')}
+          doc={sponsorDoc}
+        />
+      )}
       <ConfirmDeleteModal
         open={deleteSponsor !== null}
         title="Excluir patrocinador?"

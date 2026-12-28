@@ -19,7 +19,8 @@ const MODULOS = [
   'cali-cobertura', 'mascote', 'lazy-collections',
   'members-validacao', 'members-diretorio', 'members-exportacao',
   'members-governanca', 'cad', 'regulamento', 'subsystem-pages',
-  'birthdays', 'dashboard', 'mascote-prefs', 'contexto-tela', 'nav',
+  'birthdays', 'dashboard', 'patrocinios',
+  'documento-patrocinador', 'mascote-prefs', 'contexto-tela', 'nav',
 ];
 
 export function prepararModulosPuros(root, tmp) {

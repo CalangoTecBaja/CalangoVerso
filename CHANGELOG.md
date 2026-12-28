@@ -4,6 +4,26 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Documento para patrocinador no papel timbrado)
+
+- A aba Patrocínios ganhou, no cartão de cada empresa, o botão
+  Documento do patrocinador: folha A4 no papel timbrado CalangoTec
+  do Guia 3DEXPERIENCE de referência, pronta para imprimir ou
+  salvar em PDF pelo navegador, com nome de arquivo sugerido.
+- O documento sai só do cadastro real: empresa, segmento, plano,
+  tipos de apoio, período, renovação, apoios com estado,
+  contrapartidas separadas por fonte (catálogo do plano, checklist
+  herdado e promessa por apoio) e conquistas da equipe. Campo sem
+  cadastro aparece declarado. Contato e observação interna ficam
+  fora por construção.
+- Valor em dinheiro só entra com finance.view, travado no modelo
+  puro (lib/documento-patrocinador.ts) e nomeado pelo estado:
+  valor esperado do plano, previsto, confirmado ou entregue.
+  Sem a permissão, nenhum valor chega à folha.
+- A folha de conquistas de Competições, Protótipos e painel do
+  carro passou ao mesmo timbrado, com os mesmos botões e recortes.
+  Sem migration.
+
 ## 2026-12-28 (Ícones dos subsistemas sem hexágono, maiores)
 
 - A moldura hexagonal saiu de todos os tamanhos: o desenho

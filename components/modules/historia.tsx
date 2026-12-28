@@ -21,7 +21,8 @@ import { RESULT_STATUSES } from '@/lib/prototypes';
 import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
 import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
-import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
+import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
+import { SponsorDocumentDialog } from './documento-patrocinador';
 import {
   awardsForEntry, competitionAwards, competitionEntries,
   competitionResults, coverPathOf, DeleteButton, entriesForCompetition,
@@ -434,6 +435,7 @@ export function SponsorshipExport({
 }) {
   const { data } = useHub();
   const [open, setOpen] = useState(false);
+  const [issuedAt, setIssuedAt] = useState('');
   const [selectedId, setSelectedId] = useState(prototype?.id ?? '');
   const selected = prototype
     ?? data.prototypes.find((item) => item.id === selectedId)
@@ -448,120 +450,81 @@ export function SponsorshipExport({
     awards: competitionAwards(data),
   });
   const cover = selected ? coverPathOf(selected) : null;
+  const slug = sheet.title.normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  // Mesma folha timbrada do documento por empresa da aba
+  // Patrocínios: um template só de documento para patrocinador.
+  const doc = {
+    title: sheet.title,
+    subtitle: sheet.subtitle,
+    issuedLabel: issuedAt ? `Emitido em ${fmtDate(issuedAt)}` : '',
+    fileName: `calangotec-conquistas-${slug || 'equipe'}`,
+    dataTitle: 'Resumo do recorte',
+    dataRows: sheet.facts,
+    sections: [
+      ...(sheet.specs.length ? [{
+        title: 'Especificações do protótipo',
+        table: {
+          head: ['Item', 'Registro'] as [string, string],
+          rows: sheet.specs.map(
+            (spec): [string, string] => [spec.label, spec.value]),
+        },
+      }] : []),
+      {
+        title: 'Histórico em competições',
+        numbered: sheet.history.length ? sheet.history.map((row) =>
+          `${row.year ? `${row.year} · ` : ''}${row.competition}`
+          + `${selected ? '' : `, protótipo ${row.prototype}`}. `
+          + `Colocação geral: ${row.overall}. Provas: ${row.events}. `
+          + `Premiações: ${row.awards}.`
+          + (row.sourceUrl ? ` Fonte oficial: ${row.sourceUrl}` : ''))
+          : undefined,
+        notes: sheet.history.length === 0
+          ? ['Nenhuma competição ligada neste recorte.'] : [],
+      },
+    ],
+    closing: 'Folha gerada a partir do cadastro da equipe. '
+      + 'Toda equipe tem uma história. A nossa tem um verso.',
+  };
   return (
     <>
-      <button type="button" className={btnGhost} onClick={() => setOpen(true)}>
+      <button type="button" className={btnGhost}
+        onClick={() => {
+          setIssuedAt(new Date().toISOString());
+          setOpen(true);
+        }}>
         Exportar para patrocínio
       </button>
-      <Modal open={open} onClose={() => setOpen(false)}
-        title="Exportação para patrocínio" wide>
-        <div className="space-y-4">
-          {!prototype && (
-            <Field label="Recorte da exportação">
-              <select className={inputCls} value={selectedId}
-                onChange={(event) => setSelectedId(event.target.value)}>
-                <option value="">Equipe inteira</option>
-                {data.prototypes.map((item) => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
-                ))}
-              </select>
-            </Field>
-          )}
-          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            A folha leva só história esportiva, ficha do carro e fontes.
-            Participantes, observações internas e dados de membro ficam fora.
-          </p>
-          <article className="print-export rounded-xl border border-neutral-300 bg-white p-5 text-neutral-900">
-            <p className="text-xs font-bold uppercase tracking-widest text-yellow-800">
-              CalangoTec Baja
-            </p>
-            <h3 className="mt-1 font-title text-lg leading-tight">{sheet.title}</h3>
-            <p className="mt-1 text-sm text-neutral-600">{sheet.subtitle}</p>
-            {cover && selected && (
-              <StoredPhoto
-                bucket={PROTOTYPE_PHOTO_BUCKET}
-                path={cover}
-                alt={`Foto de capa de ${selected.name}`}
-                className="mt-4 aspect-video w-full rounded-xl bg-neutral-900 object-contain"
-              />
-            )}
-            <dl className="mt-4 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-              {sheet.facts.map((fact) => (
-                <div key={fact.label}
-                  className="rounded-lg border border-neutral-200 px-2 py-2">
-                  <dt className="break-words text-[11px] font-bold uppercase tracking-wide text-neutral-600">
-                    {fact.label}
-                  </dt>
-                  <dd className="break-words font-display text-xl font-bold">
-                    {fact.value}
-                  </dd>
-                </div>
+      <SponsorDocumentDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Exportação para patrocínio"
+        note={'A folha leva só história esportiva, ficha do carro e '
+          + 'fontes. Participantes, observações internas e dados de '
+          + 'membro ficam fora.'}
+        doc={doc}
+        cover={cover && selected ? (
+          <StoredPhoto
+            bucket={PROTOTYPE_PHOTO_BUCKET}
+            path={cover}
+            alt={`Foto de capa de ${selected.name}`}
+            className="aspect-video w-full bg-neutral-900 object-contain"
+          />
+        ) : undefined}
+      >
+        {!prototype && (
+          <Field label="Recorte da exportação">
+            <select className={inputCls} value={selectedId}
+              onChange={(event) => setSelectedId(event.target.value)}>
+              <option value="">Equipe inteira</option>
+              {data.prototypes.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
               ))}
-            </dl>
-            {sheet.specs.length > 0 && (
-              <>
-                <h4 className="mt-5 font-title text-lg">Especificações</h4>
-                <dl className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {sheet.specs.map((spec) => (
-                    <div key={spec.label} className="rounded-lg bg-neutral-100 px-3 py-2">
-                      <dt className="text-xs font-bold uppercase tracking-wide text-neutral-600">
-                        {spec.label}
-                      </dt>
-                      <dd className="break-words font-semibold">{spec.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </>
-            )}
-            <h4 className="mt-5 font-title text-lg">Histórico em competições</h4>
-            {sheet.history.length === 0 ? (
-              <p className="mt-2 text-sm text-neutral-600">
-                Nenhuma competição ligada neste recorte.
-              </p>
-            ) : (
-              <ol className="mt-2 space-y-3">
-                {sheet.history.map((row, index) => (
-                  <li key={`${row.competition}-${index}`}
-                    className="border-b border-neutral-200 pb-3 last:border-0">
-                    <p className="break-words font-bold">
-                      {row.year ? `${row.year} · ` : ''}{row.competition}
-                      {!selected ? ` · ${row.prototype}` : ''}
-                    </p>
-                    <p className="break-words text-sm">
-                      Geral: {row.overall}. Provas: {row.events}.
-                    </p>
-                    <p className="break-words text-sm text-neutral-600">
-                      Premiações: {row.awards}.
-                      {row.sourceUrl ? (
-                        <>
-                          {' '}
-                          <a href={row.sourceUrl} target="_blank" rel="noreferrer"
-                            className="font-bold text-yellow-800 hover:underline">
-                            Fonte oficial
-                          </a>
-                        </>
-                      ) : null}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <p className="mt-5 text-xs text-neutral-600">
-              Toda equipe tem uma história. A nossa tem um verso.
-            </p>
-          </article>
-          <div className="flex flex-wrap justify-end gap-2 print:hidden">
-            <button type="button" className={btnGhost}
-              onClick={() => setOpen(false)}>
-              Fechar
-            </button>
-            <button type="button" className={btnPrimary}
-              onClick={() => window.print()}>
-              Imprimir ou salvar em PDF
-            </button>
-          </div>
-        </div>
-      </Modal>
+            </select>
+          </Field>
+        )}
+      </SponsorDocumentDialog>
     </>
   );
 }
