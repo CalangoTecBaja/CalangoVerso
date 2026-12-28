@@ -73,6 +73,8 @@ jobs:
         run: npm run test:nav
       - name: Testes — Regulamento
         run: npm run test:regulamento
+      - name: Testes — Conta criada por administrador
+        run: npm run test:conta-criada
       - name: Testes — Dashboard
         run: npm run test:dashboard
       - name: Testes — Projetos
@@ -307,3 +309,5 @@ jobs:
         run: npm run test:pg-cronogramas
       - name: "Testes — Postgres: regulamento hospedado (0068)"
         run: npm run test:pg-regulamento
+      - name: "Testes — Postgres: conta criada por administrador (0069)"
+        run: npm run test:pg-conta-criada
