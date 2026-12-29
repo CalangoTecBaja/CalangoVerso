@@ -103,6 +103,15 @@ check('aprovação mantém cargo/subsistema e notifica sem dado sensível', () =
   assert.match(sistema, /notificação interna para completar a ficha/);
 });
 
+check('erro de aprovação com fila desatualizada atualiza a fila e registra o código', () => {
+  const store = read('lib/store.tsx');
+  assert.match(store, /approve_registration: \$\{error\.code/);
+  assert.match(store, /reject_registration: \$\{error\.code/);
+  assert.match(store, /cadastro pendente não encontrado\|já existe perfil/);
+  assert.match(store, /não está mais na fila/);
+  assert.match(store, /A fila foi atualizada, confira em Membros/);
+});
+
 // --- Dica de onboarding no assistente --------------------------------------
 const mascoteSource = read('lib/mascote.ts');
 const tipSection = mascoteSource.slice(

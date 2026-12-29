@@ -3931,6 +3931,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
       p_nucleo_id: nucleoId ?? null,
     });
     if (error) {
+      // Código e mensagem crus ficam no console para diagnóstico; a
+      // tela mostra a recusa em português da RPC. Fila desatualizada
+      // (conta já aprovada, recusada ou criada por administrador em
+      // outra tela) atualiza a fila em vez de repetir o erro seco.
+      console.error(
+        `approve_registration: ${error.code ?? 'sem código'} ${error.message}`);
+      if (/cadastro pendente não encontrado|já existe perfil/i
+        .test(error.message)) {
+        await refreshCollections([
+          'members', 'hierarchy', 'pending_registrations',
+        ]);
+        toast('Este cadastro não está mais na fila: a conta já foi aprovada, recusada ou criada por um administrador. A fila foi atualizada, confira em Membros.', 'erro');
+        return false;
+      }
       toast(isMissingNucleoRpc(error)
         ? MISSING_0038_MESSAGE
         : `Erro ao aprovar: ${friendlyMemberSaveError(error.message)}`,
@@ -3957,7 +3971,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return false;
     const { error } = await supabase.rpc('reject_registration', { p_user_id: userId });
-    if (error) { toast(`Erro ao recusar: ${error.message}`, 'erro'); return false; }
+    if (error) {
+      console.error(
+        `reject_registration: ${error.code ?? 'sem código'} ${error.message}`);
+      if (/cadastro pendente não encontrado|já existe perfil/i
+        .test(error.message)) {
+        await refreshCollections([
+          'members', 'hierarchy', 'pending_registrations',
+        ]);
+        toast('Este cadastro não está mais na fila: a conta já foi aprovada, recusada ou criada por um administrador. A fila foi atualizada, confira em Membros.', 'erro');
+        return false;
+      }
+      toast(`Erro ao recusar: ${friendlyMemberSaveError(error.message)}`,
+        'erro');
+      return false;
+    }
     toast('Cadastro recusado.');
     await refreshCollections(['pending_registrations']);
     return true;

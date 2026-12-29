@@ -4,6 +4,21 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Aprovação de cadastro, erro diagnosticável)
+
+- Investigação do erro ao autorizar conta nova: o fluxo de
+  aprovação foi reproduzido em Postgres descartável e funciona
+  para Capitania e Vice-capitania, incluindo conta criada por
+  administrador e promoção direta pelo selo. As recusas
+  desenhadas seguem: selo sem comando não aprova cadastro,
+  Gestão sem núcleo principal não aprova e perfil já existente
+  não é sobrescrito. O que faltava era diagnóstico: erro de
+  aprovar ou recusar agora registra código e mensagem no
+  console e, quando a fila estava desatualizada (conta já
+  aprovada, recusada ou criada por administrador em outra
+  tela), a fila atualiza e a tela declara o estado em vez do
+  erro seco. Sem migration.
+
 ## 2026-12-28 (Documento do patrocinador, impressão corrigida)
 
 - A impressão real pelo navegador estava quebrada: o timbrado
