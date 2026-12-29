@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtMoney } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { adjacentTaskStatus, canEditTask, derivedProjectStatus, EMPTY_TASK_FILTERS, filterTasks, hasActiveTaskFilters, nextProjectDeadline, parseTaskFilters, PRIORITY_LABELS, projectDocuments, projectProgress, projectPurchases, projectTasks, serializeTaskFilters, sortTasks, TASK_COLUMNS, type TaskFilters, type TaskViewMode } from '@/lib/projects';
-import { colorForSubsystemId, dependencyState, isTaskOverdue, nextDeadline } from '@/lib/schedule';
+import { colorForSubsystemId, isTaskBlocked, isTaskOverdue, nextDeadline } from '@/lib/schedule';
 import { taskDeleteBlocker, taskDeleteSummary } from '@/lib/integracao-operacional';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS, type Project, type Task, type TaskStatus } from '@/lib/types';
@@ -298,8 +298,7 @@ export function ProjetosModule() {
       .includes(derivedProjectStatus(p, data.tasks).status));
   const openTasks = scopedTasks.filter((t) => t.status !== 'concluido');
   const overdueTasks = scopedTasks.filter((t) => isTaskOverdue(t));
-  const blockedTasks = scopedTasks.filter((t) =>
-    t.status !== 'concluido' && dependencyState(t, data.tasks).blocked);
+  const blockedTasks = scopedTasks.filter((t) => isTaskBlocked(t, data.tasks));
   const doneLast30d = scopedTasks.filter((t) => {
     if (t.status !== 'concluido' || !t.completed_at) return false;
     const at = new Date(t.completed_at).getTime();
@@ -385,7 +384,7 @@ export function ProjetosModule() {
             tone: openTasks.length ? 'yellow' : 'neutral',
             onClick: () => {
               setCollapsedColumns((prev) => ({ ...prev, concluido: true }));
-              applyIndicator({ view: 'kanban' });
+              applyIndicator({ status: 'abertas', view: 'kanban' });
             },
           },
           {
@@ -403,7 +402,7 @@ export function ProjetosModule() {
           {
             label: 'Bloqueadas',
             value: blockedTasks.length,
-            hint: 'dependência aberta',
+            hint: 'dependência pendente ou status bloqueado',
             tone: blockedTasks.length ? 'yellow' : 'neutral',
             onClick: () => applyIndicator({ onlyBlocked: true }),
           },
@@ -518,6 +517,7 @@ export function ProjetosModule() {
               value={filters.status}
               onChange={(e) => setFilter('status', e.target.value as TaskFilters['status'])}>
               <option value="">Todos</option>
+              <option value="abertas">Abertas (não concluídas)</option>
               {TASK_COLUMNS.map((s) => (
                 <option key={s} value={s}>{TASK_STATUS_LABELS[s]}</option>
               ))}
@@ -792,8 +792,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
     : taskScope === 'atrasadas'
       ? tasks.filter((t) => isTaskOverdue(t))
       : taskScope === 'bloqueadas'
-        ? tasks.filter((t) => t.status !== 'concluido'
-          && dependencyState(t, data.tasks).blocked)
+        ? tasks.filter((t) => isTaskBlocked(t, data.tasks))
         : tasks;
   const visibleTasks = taskQuery.trim()
     ? filterTasks(scopedProjectTasks, { ...EMPTY_TASK_FILTERS, q: taskQuery }, { projects: data.projects })
@@ -896,7 +895,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
             {
               label: 'Bloqueadas',
               value: progress.blocked,
-              hint: 'dependência aberta',
+              hint: 'dependência pendente ou status bloqueado',
               tone: progress.blocked ? 'yellow' : 'neutral',
               onClick: () => applyScope('bloqueadas'),
             },

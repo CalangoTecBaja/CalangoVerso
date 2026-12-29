@@ -510,6 +510,24 @@ check('C3/C4: FilterBar com busca em largura total no celular e alvos de 40px', 
   assert.match(css, /\.filter-bar button, \.filter-bar select, \.filter-bar input, \.filter-bar a \{\s*min-height: var\(--density-target\);/);
 });
 
+check('Pacote 03: busca genérica diferencia vazio de filtro e formulário protege envio', () => {
+  const shared = read('components/modules/shared.tsx');
+  const crud = shared.slice(shared.indexOf('export function SimpleCrud'), shared.indexOf('export function SeasonSelect'));
+  assert.ok(crud.includes('normalizeText(String(r[k]'));
+  assert.ok(crud.includes('searching && filteredTotal === 0'));
+  assert.ok(crud.includes('Limpar busca'));
+  assert.ok(crud.includes('required={f.required}'));
+  assert.ok(crud.includes('<form onSubmit='));
+  assert.ok(crud.includes('type="submit"'));
+  assert.ok(crud.includes('savingRef.current = true'));
+  assert.ok(crud.includes('finally {'));
+  assert.ok(crud.includes('savingRef.current = false'));
+  assert.ok(crud.includes('onClose={closeForm}'));
+  const central = read('components/modules/central.tsx');
+  assert.ok(central.includes("parseMyTaskFilter(searchParams.get('filtro'))"));
+  assert.ok(central.includes("params.set('filtro', next)"));
+  assert.ok(central.includes("query.trim() ? 'Limpar busca' : 'Ver tarefas abertas'"));
+});
 check('C4: skip link antes de sidebar/header, main com id e tabIndex -1, um só', () => {
   const shell = read('components/shell.tsx');
   const skip = shell.indexOf('href="#conteudo"');

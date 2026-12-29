@@ -15,7 +15,7 @@ import { inputCls } from './ui';
 export function SeasonYearSelect({
   seasons, value, onChange, emptyLabel = 'Selecione…',
   ariaLabel = 'Ano', title, className = inputCls,
-  includeArchived = false, extraOption,
+  includeArchived = false, extraOption, required,
 }: {
   seasons: Season[];
   /** Id da temporada gravada ou filtrada; '' ou null é vazio. */
@@ -24,6 +24,7 @@ export function SeasonYearSelect({
   emptyLabel?: string;
   ariaLabel?: string;
   title?: string;
+  required?: boolean;
   className?: string;
   /** Filtros históricos incluem anos de temporadas arquivadas. */
   includeArchived?: boolean;
@@ -39,6 +40,7 @@ export function SeasonYearSelect({
       className={className}
       aria-label={ariaLabel}
       title={title}
+      required={required}
       value={selectedYear === null ? '' : String(selectedYear)}
       onChange={(event) => {
         const picked = event.target.value;

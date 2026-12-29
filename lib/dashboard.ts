@@ -696,14 +696,14 @@ export function greetingContext(input: DashboardInput): GreetingContext {
       pending.push({
         id: 'tarefas-atrasadas',
         label: overdue === 1 ? 'tarefa sua em atraso' : 'tarefas suas em atraso',
-        count: overdue, href: '/inicio?aba=minhas-atividades', tone: 'red',
+        count: overdue, href: '/inicio?aba=minhas-atividades&filtro=atraso', tone: 'red',
       });
     }
     if (blocked) {
       pending.push({
         id: 'tarefas-bloqueadas',
         label: blocked === 1 ? 'tarefa sua bloqueada' : 'tarefas suas bloqueadas',
-        count: blocked, href: '/inicio?aba=minhas-atividades', tone: 'yellow',
+        count: blocked, href: '/inicio?aba=minhas-atividades&filtro=bloqueadas', tone: 'yellow',
       });
     }
   }
@@ -886,21 +886,21 @@ export function indicators(input: DashboardInput): IndicatorGroups {
     personal.push(
       {
         id: 'minhas', label: 'Minhas atividades', value: mine.length,
-        hint: 'abertas', href: '/inicio?aba=minhas-atividades', tone: 'neutral',
+        hint: 'abertas', href: '/inicio?aba=minhas-atividades&filtro=abertas', tone: 'neutral',
       },
       {
         id: 'andamento', label: 'Em andamento', value: inProgress.length,
         hint: inReview ? `${inReview} em revisão` : undefined,
-        href: '/inicio?aba=minhas-atividades', tone: 'neutral',
+        href: '/inicio?aba=minhas-atividades&filtro=andamento', tone: 'neutral',
       },
       {
         id: 'atrasadas', label: 'Atrasadas', value: overdue.length,
-        href: '/inicio?aba=minhas-atividades',
+        href: '/inicio?aba=minhas-atividades&filtro=atraso',
         tone: overdue.length ? 'red' : 'neutral',
       },
       {
         id: 'bloqueadas', label: 'Bloqueadas', value: blocked.length,
-        hint: 'por dependência ou status', href: '/inicio?aba=minhas-atividades',
+        hint: 'por dependência ou status', href: '/inicio?aba=minhas-atividades&filtro=bloqueadas',
         tone: blocked.length ? 'yellow' : 'neutral',
       },
       {
@@ -908,7 +908,7 @@ export function indicators(input: DashboardInput): IndicatorGroups {
         hint: upcoming.length
           ? `em 7 dias · próximo: ${upcoming[0].title}`
           : 'nos próximos 7 dias',
-        href: '/inicio?aba=calendario', tone: upcoming.length ? 'yellow' : 'neutral',
+        href: '/inicio?aba=minhas-atividades&filtro=semana', tone: upcoming.length ? 'yellow' : 'neutral',
       },
     );
 
@@ -920,16 +920,16 @@ export function indicators(input: DashboardInput): IndicatorGroups {
       {
         id: 'equipe-abertas', label: 'Abertas da equipe', value: open.length,
         hint: `${done}/${data.tasks.length} ${done === 1 ? 'concluída' : 'concluídas'} no total`,
-        href: '/projetos', tone: 'neutral',
+        href: '/projetos?status=abertas&visao=lista', tone: 'neutral',
       },
       {
         id: 'equipe-atrasadas', label: 'Atrasadas da equipe', value: teamOverdue,
-        href: '/projetos',
+        href: '/projetos?atrasadas=1&visao=lista',
         tone: teamOverdue ? 'red' : 'neutral',
       },
       {
         id: 'equipe-bloqueadas', label: 'Bloqueadas da equipe', value: teamBlocked,
-        href: '/projetos',
+        href: '/projetos?bloqueadas=1&visao=lista',
         tone: teamBlocked ? 'yellow' : 'neutral',
       },
     );

@@ -4,6 +4,13 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Pacote 03: fluxos e consistência)
+- Indicadores do Início abrem os filtros correspondentes em Minhas atividades e Projetos; filtro pessoal preservado na URL.
+- Projetos distingue abertas de concluídas e adota a definição compartilhada de bloqueio (dependência ou status manual), inclusive no detalhe.
+- Busca dos cadastros genéricos e das abas pessoais tolera acentos; diferencia lista vazia de busca sem resultado, mostra contagem filtrada e permite limpar a busca.
+- Formulários genéricos: validação de campos obrigatórios, envio por teclado e bloqueio de reenvio durante o salvamento; valores e regras de acesso preservados.
+- Sem novos módulos, alterações de permissões, migrations ou operações em dados de produção.
+
 ## 2026-12-28 (Refinamento visual: casca, tabelas e projetos)
 
 - Assistente passa ao cabeçalho, com mascote e mesmas funções, sem sobrepor ações quando fechado; menus do perfil e notificações ancoram na largura do cabeçalho no celular.

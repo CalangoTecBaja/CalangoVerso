@@ -77,6 +77,30 @@ check('só atrasadas / bloqueadas / sem responsável', () => {
   assert.deepEqual(ids(proj.filterTasks(tasks, F({ onlyBlocked: true }), { projects, now })), ['d']);
   assert.deepEqual(ids(proj.filterTasks(tasks, F({ onlyUnassigned: true }), { projects, now })), ['b']);
 });
+check('filtro abertas não inclui concluídas, inclusive pela URL', () => {
+  const filters = proj.parseTaskFilters(new URLSearchParams('status=abertas&visao=lista'));
+  assert.equal(filters.status, 'abertas');
+  assert.equal(proj.serializeTaskFilters(filters), 'status=abertas&visao=lista');
+  assert.deepEqual(ids(proj.filterTasks(tasks, filters, { projects, now })), ['a', 'b', 'c', 'd']);
+});
+check('bloqueio manual e dependências seguem a mesma definição no filtro e progresso', () => {
+  const sample = [
+    ...tasks,
+    task({ id: 'manual', project_id: 'p1', status: 'bloqueado' }),
+    task({ id: 'done-dep', project_id: 'p1', status: 'concluido', depends_on_ids: ['a'] }),
+  ];
+  assert.deepEqual(ids(proj.filterTasks(sample, F({ onlyBlocked: true }), { projects, now })), ['d', 'manual']);
+  assert.equal(proj.projectProgress('p1', sample, now).blocked, 1);
+});
+check('filtro pessoal da URL aceita somente os valores conhecidos', () => {
+  for (const value of ['abertas', 'andamento', 'atraso', 'bloqueadas', 'semana', 'concluidas']) {
+    assert.equal(proj.parseMyTaskFilter(value), value);
+  }
+  assert.equal(proj.parseMyTaskFilter('invalido'), 'abertas');
+  assert.equal(proj.parseMyTaskFilter(null), 'abertas');
+  assert.equal(proj.normalizeText('  Desenho TÉCNICO  '), 'desenho tecnico');
+  assert.equal(proj.normalizeText('Regulamento Administrativo e Técnico').includes(proj.normalizeText('tecnico')), true);
+});
 check('filtro de protótipo é estrito: sem projeto fica fora', () => {
   const filtered = proj.filterTasks(tasks, F(), { projects, selectedPrototypeId: 'proto-4x4', now });
   assert.deepEqual(ids(filtered).sort(), ['a', 'b']);

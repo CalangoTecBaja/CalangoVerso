@@ -248,6 +248,15 @@ check('indicadores pessoais × institucionais, sem repetir métrica', () => {
   assert.equal(personal.atrasadas.value, 1);
   assert.equal(personal.bloqueadas.value, 1);
   assert.equal(personal.prazos.value, 1);
+  for (const [id, filtro] of Object.entries({
+    minhas: 'abertas', andamento: 'andamento', atrasadas: 'atraso',
+    bloqueadas: 'bloqueadas', prazos: 'semana',
+  })) {
+    const url = new URL(personal[id].href, 'https://example.test');
+    assert.equal(url.pathname, '/inicio', id);
+    assert.equal(url.searchParams.get('aba'), 'minhas-atividades', id);
+    assert.equal(url.searchParams.get('filtro'), filtro, id);
+  }
   assert.equal(personal.notificacoes.value, 2);
   assert.equal(personal.notificacoes.href, '/projetos');
   const institutional = Object.fromEntries(groups.institutional.map((i) => [i.id, i]));
@@ -255,6 +264,9 @@ check('indicadores pessoais × institucionais, sem repetir métrica', () => {
   assert.match(institutional['equipe-abertas'].hint, /1\/5/);
   assert.equal(institutional['equipe-atrasadas'].value, 2);
   assert.equal(institutional['equipe-bloqueadas'].value, 1);
+  assert.equal(institutional['equipe-abertas'].href, '/projetos?status=abertas&visao=lista');
+  assert.equal(institutional['equipe-atrasadas'].href, '/projetos?atrasadas=1&visao=lista');
+  assert.equal(institutional['equipe-bloqueadas'].href, '/projetos?bloqueadas=1&visao=lista');
   assert.equal(institutional.membros.value, 2);
   const ids = [...groups.personal, ...groups.institutional].map((i) => i.id);
   assert.equal(new Set(ids).size, ids.length);

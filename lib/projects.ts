@@ -1,4 +1,4 @@
-import { dependencyState, isTaskOverdue, wouldCreateCycle } from './schedule';
+import { isTaskBlocked, isTaskOverdue, wouldCreateCycle } from './schedule';
 import {
   TASK_STATUS_LABELS,
   type EngDocument, type Member, type Project, type PurchaseRequest,
@@ -35,6 +35,14 @@ export function normalizeText(value: string): string {
 // Busca + filtros combináveis + ordenação (P1 item 7)
 // ---------------------------------------------------------------------------
 
+// Filtro da aba Minhas atividades, compartilhável via URL. Não é status persistido.
+export const MY_TASK_FILTERS = ['abertas', 'andamento', 'atraso', 'bloqueadas', 'semana', 'concluidas'] as const;
+export type MyTaskFilter = typeof MY_TASK_FILTERS[number];
+
+export function parseMyTaskFilter(value: string | null): MyTaskFilter {
+  return MY_TASK_FILTERS.find((filter) => filter === value) ?? 'abertas';
+}
+
 export type TaskSort = 'prazo' | 'prioridade';
 export type TaskViewMode = 'macro' | 'semana' | 'kanban' | 'lista' | 'calendario' | 'gantt';
 
@@ -45,7 +53,7 @@ export interface TaskFilters {
   assigneeId: string;
   priority: '' | Task['priority'];
   projectId: string;
-  status: '' | TaskStatus;
+  status: '' | 'abertas' | TaskStatus;
   onlyOverdue: boolean;
   onlyBlocked: boolean;
   onlyUnassigned: boolean;
@@ -75,7 +83,7 @@ export function parseTaskFilters(params: URLSearchParams): TaskFilters {
     priority: (['baixa', 'media', 'alta', 'critica'].includes(priority)
       ? priority : '') as TaskFilters['priority'],
     projectId: params.get('projeto') ?? '',
-    status: (TASK_COLUMNS.includes(status as TaskStatus)
+    status: (status === 'abertas' || TASK_COLUMNS.includes(status as TaskStatus)
       ? status : '') as TaskFilters['status'],
     onlyOverdue: params.get('atrasadas') === '1',
     onlyBlocked: params.get('bloqueadas') === '1',
@@ -140,10 +148,11 @@ export function filterTasks(
     if (filters.assigneeId && !task.assignee_ids.includes(filters.assigneeId)) return false;
     if (filters.priority && task.priority !== filters.priority) return false;
     if (filters.projectId && task.project_id !== filters.projectId) return false;
-    if (filters.status && task.status !== filters.status) return false;
+    if (filters.status === 'abertas') {
+      if (task.status === 'concluido') return false;
+    } else if (filters.status && task.status !== filters.status) return false;
     if (filters.onlyOverdue && !isTaskOverdue(task, now)) return false;
-    if (filters.onlyBlocked
-      && (task.status === 'concluido' || !dependencyState(task, tasks).blocked)) return false;
+    if (filters.onlyBlocked && !isTaskBlocked(task, tasks)) return false;
     if (filters.onlyUnassigned && task.assignee_ids.length > 0) return false;
     return true;
   });
@@ -365,8 +374,7 @@ export function projectProgress(
     done,
     open: own.length - done,
     overdue: own.filter((t) => isTaskOverdue(t, now)).length,
-    blocked: own.filter((t) => t.status !== 'concluido'
-      && dependencyState(t, tasks).blocked).length,
+    blocked: own.filter((t) => isTaskBlocked(t, tasks)).length,
     ratio: own.length ? done / own.length : 0,
   };
 }

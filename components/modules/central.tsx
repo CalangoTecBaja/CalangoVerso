@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Cake, Flag, Pin, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { birthdayOccurrencesInYear } from '@/lib/birthdays';
@@ -10,6 +11,7 @@ import {
   readableTextOn,
   type CalendarItem, type CalendarItemKind,
 } from '@/lib/schedule';
+import { normalizeText, parseMyTaskFilter, type MyTaskFilter } from '@/lib/projects';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
@@ -53,10 +55,9 @@ export function ComunicadosModule() {
     .filter((a) => scope === 'todos' || (scope === 'fixados' ? a.is_pinned : new Date(a.created_at).getTime() >= weekAgo))
     .filter((a) => !category || a.category === category)
     .filter((a) => {
-      const q = query.trim().toLowerCase();
+      const q = normalizeText(query);
       if (!q) return true;
-      return `${a.title} ${a.body} ${a.category} ${a.audience} ${names.member(a.author_id)}`
-        .toLowerCase().includes(q);
+      return normalizeText(`${a.title} ${a.body} ${a.category} ${a.audience} ${names.member(a.author_id)}`).includes(q);
     });
   const hasFilter = Boolean(query || category || scope !== 'todos');
   const clearFilters = () => { setQuery(''); setCategory(''); setScope('todos'); };
@@ -621,10 +622,9 @@ export function CalendarioModule() {
   );
 }
 
-type MyTaskFilter = 'abertas' | 'atraso' | 'bloqueadas' | 'semana' | 'concluidas';
-
 const MY_TASK_FILTER_LABELS: Record<MyTaskFilter, string> = {
   abertas: 'Tarefas abertas',
+  andamento: 'Em andamento',
   atraso: 'Em atraso',
   bloqueadas: 'Bloqueadas',
   semana: 'Vencem em 7 dias',
@@ -635,7 +635,16 @@ export function MinhasAtividadesModule() {
   const { data, currentUser, updateRecord, toast } = useHub();
   const names = useNames();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<MyTaskFilter>('abertas');
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filter = parseMyTaskFilter(searchParams.get('filtro'));
+  const setFilter = (next: MyTaskFilter) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('aba', 'minhas-atividades');
+    params.set('filtro', next);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
   if (!currentUser) return null;
 
   const myTasks = data.tasks
@@ -658,16 +667,16 @@ export function MinhasAtividadesModule() {
 
   const byFilter: Record<MyTaskFilter, typeof myTasks> = {
     abertas: open,
+    andamento: open.filter((t) => t.status === 'em_andamento'),
     atraso: overdueMine,
     bloqueadas: blockedMine,
     semana: dueSoon,
     concluidas: done,
   };
   const shown = byFilter[filter].filter((t) => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeText(query);
     if (!q) return true;
-    return `${t.title} ${names.subsystem(t.subsystem_id)} ${TASK_STATUS_LABELS[t.status]}`
-      .toLowerCase().includes(q);
+    return normalizeText(`${t.title} ${names.subsystem(t.subsystem_id)} ${TASK_STATUS_LABELS[t.status]}`).includes(q);
   });
 
   return (
@@ -680,6 +689,11 @@ export function MinhasAtividadesModule() {
             label: 'Abertas', value: open.length,
             active: filter === 'abertas',
             onClick: () => setFilter('abertas'),
+          },
+          {
+            label: 'Em andamento', value: byFilter.andamento.length,
+            active: filter === 'andamento',
+            onClick: () => setFilter('andamento'),
           },
           {
             label: 'Em atraso', value: overdueMine.length,
@@ -731,17 +745,20 @@ export function MinhasAtividadesModule() {
       >
         {shown.length === 0 ? (
           <CompactEmpty
-            title={query
+            title={query.trim()
               ? 'Nenhuma tarefa nesta busca'
               : filter === 'abertas'
                 ? 'Nenhuma tarefa aberta'
                 : `Nada em “${MY_TASK_FILTER_LABELS[filter]}”`}
-            action={query || filter !== 'abertas' ? (
+            action={query.trim() || filter !== 'abertas' ? (
               <button
                 type="button" className={btnGhost}
-                onClick={() => { setQuery(''); setFilter('abertas'); }}
+                onClick={() => {
+                  if (query.trim()) setQuery('');
+                  else setFilter('abertas');
+                }}
               >
-                Ver tarefas abertas
+                {query.trim() ? 'Limpar busca' : 'Ver tarefas abertas'}
               </button>
             ) : undefined}
           />

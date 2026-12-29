@@ -7,6 +7,7 @@ import {
   civilDateOf, civilDateTimeToIso, fmtDate, fmtDateTime,
 } from '@/lib/format';
 import { mapDoorAllowedFor, mapHref } from '@/lib/graph';
+import { normalizeText } from '@/lib/projects';
 import { recordDisplayName } from '@/lib/escritas-seguras';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { validateNewSeason } from '@/lib/seasons';
@@ -408,17 +409,18 @@ export function SimpleCrud({
   const [confirmDelete, setConfirmDelete] = useState<Rec | null>(null);
   const [detail, setDetail] = useState<Rec | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const matches = (r: Rec, q: string) =>
-    !q || searchKeys.some((k) => String(r[k] ?? '').toLowerCase().includes(q));
+    !q || searchKeys.some((k) => normalizeText(String(r[k] ?? '')).includes(q));
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeText(query);
     return rows.filter((r) => matches(r, q));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, query, searchKeys]);
   const filteredGroups = useMemo(() => {
     if (!groups) return null;
-    const q = query.trim().toLowerCase();
+    const q = normalizeText(query);
     return groups.map((g) => ({ ...g, rows: g.rows.filter((r) => matches(r, q)) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groups, query, searchKeys]);
@@ -426,7 +428,12 @@ export function SimpleCrud({
     ? filteredGroups.reduce((sum, g) => sum + g.rows.length, 0)
     : filtered.length;
 
+  const total = groups ? groups.reduce((sum, g) => sum + g.rows.length, 0) : rows.length;
+  const searching = Boolean(normalizeText(query));
+  const closeForm = () => { if (!savingRef.current) setEditing(null); };
+
   const openForm = (row: Rec | 'new') => {
+    if (!canManage || savingRef.current) return;
     const initial: Record<string, string> = {};
     for (const f of fields) {
       const v = row === 'new' ? defaults?.[f.key] : row[f.key];
@@ -457,28 +464,39 @@ export function SimpleCrud({
   }, [newInHeader, canManage, collection, newLabel]);
 
   const submit = async () => {
+    if (editing === null || !canManage || savingRef.current) return;
     const payload: Record<string, unknown> = { ...(editing === 'new' ? defaults : {}) };
     for (const f of fields) {
       const raw = form[f.key]?.trim() ?? '';
       if (f.required && !raw) { toast(`Preencha: ${f.label}`, 'erro'); return; }
-      if (f.type === 'number') payload[f.key] = raw === '' ? undefined : Number(raw);
+      if (f.type === 'number') {
+        if (raw !== '' && !Number.isFinite(Number(raw))) {
+          toast(`Informe um número válido: ${f.label}`, 'erro'); return;
+        }
+        payload[f.key] = raw === '' ? undefined : Number(raw);
+      }
       // Select/data vazios viram null EXPLÍCITO: é o que limpa vínculo
       // (ex.: projeto do documento) no update; undefined não limparia.
       else if (f.type === 'date') payload[f.key] = raw === '' ? null : civilDateTimeToIso(raw, '12:00');
       else if (f.type === 'select' || f.type === 'season') payload[f.key] = raw === '' ? null : raw;
       else payload[f.key] = raw === '' ? undefined : raw;
     }
-    const finalPayload = transformPayload
-      ? transformPayload(payload, editing as Rec | 'new')
-      : payload;
+    savingRef.current = true;
     setSaving(true);
-    const ok = editing === 'new'
-      ? await addRecord(collection, finalPayload as never)
-      : await updateRecord(collection, (editing as Rec).id, finalPayload as never);
-    setSaving(false);
-    if (ok) {
-      toast(editing === 'new' ? 'Registro criado.' : 'Registro atualizado.');
-      setEditing(null);
+    try {
+      const finalPayload = transformPayload ? transformPayload(payload, editing) : payload;
+      const ok = editing === 'new'
+        ? await addRecord(collection, finalPayload as never)
+        : await updateRecord(collection, editing.id, finalPayload as never);
+      if (ok) {
+        toast(editing === 'new' ? 'Registro criado.' : 'Registro atualizado.');
+        setEditing(null);
+      }
+    } catch {
+      toast('Não foi possível confirmar o salvamento. Confira a lista antes de tentar novamente.', 'erro');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -573,7 +591,9 @@ export function SimpleCrud({
       <FilterBar
         query={hideSearch ? undefined : query}
         onQuery={hideSearch ? undefined : setQuery}
-        count={`${filteredTotal} ${filteredTotal === 1 ? 'registro' : 'registros'}`}
+        count={searching
+          ? `${filteredTotal} de ${total} ${total === 1 ? 'registro' : 'registros'}`
+          : `${filteredTotal} ${filteredTotal === 1 ? 'registro' : 'registros'}`}
         action={canManage && !newInHeader ? (
           <button type="button" className={btnPrimary} onClick={() => openForm('new')}>
             <Plus size={16} /> {newLabel}
@@ -581,13 +601,12 @@ export function SimpleCrud({
         ) : undefined}
       />
 
-      {filteredGroups ? (
-        filteredTotal === 0 && query.trim() ? (
-          <CompactEmpty title="Nada encontrado para a busca"
-            action={<button type="button" className={btnGhost} onClick={() => setQuery('')}>Limpar busca</button>} />
-        ) : (
+      {searching && filteredTotal === 0 ? (
+        <CompactEmpty title="Nada encontrado para a busca"
+          action={<button type="button" className={btnGhost} onClick={() => setQuery('')}>Limpar busca</button>} />
+      ) : filteredGroups ? (
           <div className="space-y-4">
-            {filteredGroups.map((group) => (
+            {filteredGroups.filter((group) => !searching || group.rows.length > 0).map((group) => (
               <SectionBlock key={group.key} title={group.title} subtitle={group.subtitle}
                 className={group.variant === 'destaque' ? 'border-calango/60' : ''}>
                 {group.rows.length === 0 ? (
@@ -600,7 +619,6 @@ export function SimpleCrud({
               </SectionBlock>
             ))}
           </div>
-        )
       ) : filtered.length === 0 ? (
         <EmptyState title={emptyTitle} hint={emptyHint} />
       ) : viewMode === 'cartoes' ? (
@@ -611,25 +629,27 @@ export function SimpleCrud({
 
       <Modal
         open={editing !== null}
-        onClose={() => setEditing(null)}
+        onClose={closeForm}
         title={editing === 'new' ? newLabel : 'Editar registro'}
       >
-        <div className="space-y-3">
+        <form onSubmit={(event) => { event.preventDefault(); void submit(); }} aria-busy={saving}>
+          <fieldset disabled={saving} className="min-w-0 space-y-3">
           {fields.map((f) => f.type === 'season' ? (
             <div key={f.key}>
               <span className={labelCls}>{f.label}{f.required ? ' *' : ''}</span>
               <SeasonSelect
                 value={form[f.key] ?? ''}
+                required={f.required}
                 onChange={(v) => setForm({ ...form, [f.key]: v })}
               />
             </div>
           ) : (
             <Field key={f.key} label={`${f.label}${f.required ? ' *' : ''}`}>
               {f.type === 'textarea' ? (
-                <textarea rows={4} className={inputCls} value={form[f.key] ?? ''}
+                <textarea rows={4} className={inputCls} required={f.required} value={form[f.key] ?? ''}
                   onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
               ) : f.type === 'select' ? (
-                <select className={inputCls} value={form[f.key] ?? ''}
+                <select className={inputCls} required={f.required} value={form[f.key] ?? ''}
                   onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}>
                   <option value="">Selecione…</option>
                   {(f.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -637,7 +657,8 @@ export function SimpleCrud({
               ) : (
                 <input
                   type={f.type ?? 'text'}
-                  step={f.step}
+                  step={f.step ?? (f.type === 'number' ? 'any' : undefined)}
+                  required={f.required}
                   className={inputCls}
                   value={form[f.key] ?? ''}
                   onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
@@ -672,12 +693,13 @@ export function SimpleCrud({
             );
           })()}
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancelar</button>
-            <button type="button" className={btnPrimary} disabled={saving} onClick={submit}>
+            <button type="button" className={btnGhost} disabled={saving} onClick={closeForm}>Cancelar</button>
+            <button type="submit" className={btnPrimary} disabled={saving || !canManage}>
               {saving ? 'Salvando…' : 'Salvar'}
             </button>
           </div>
-        </div>
+          </fieldset>
+        </form>
       </Modal>
 
       <Modal
@@ -751,10 +773,11 @@ export function SimpleCrud({
  *  nome nasce padrão e período se ajusta na Administração, nunca
  *  neste campo. Sem permissão, declara o caminho em vez de botão
  *  morto. */
-export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
+export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…', required }: {
   value: string;
   onChange: (seasonId: string) => void;
   emptyLabel?: string;
+  required?: boolean;
 }) {
   const { data, currentUser, saveSeason, toast } = useHub();
   const [creating, setCreating] = useState(false);
@@ -791,6 +814,7 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
         onChange={onChange}
         emptyLabel={emptyLabel}
         ariaLabel="Ano da temporada"
+        required={required}
         extraOption={canCreate ? {
           value: '__outro_ano__',
           label: 'Outro ano…',
@@ -816,6 +840,10 @@ export function SeasonSelect({ value, onChange, emptyLabel = 'Selecione…' }: {
                 max={2100}
                 placeholder="Ex.: 2028"
                 aria-label="Ano ainda não listado"
+                onKeyDown={(event) => {
+                  // Enter neste campo não deve enviar o formulário do registro.
+                  if (event.key === 'Enter') event.preventDefault();
+                }}
                 value={year}
                 onChange={(e) => setYear(e.target.value)}
               />
