@@ -453,7 +453,7 @@ export function ProjetosModule() {
                 <button key={key} type="button" onClick={() => setFilter('view', key)}
                   aria-pressed={filters.view === key}
                   className={`density-target flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-center text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 ${filters.view === key ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black' : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}>
-                  <Icon size={15} aria-hidden className="shrink-0" /> <span className="min-w-0 break-words">{label}</span>
+                  <Icon size={15} aria-hidden className="shrink-0" /> <span className="min-w-0 break-normal">{label}</span>
                 </button>
               ))}
             </div>

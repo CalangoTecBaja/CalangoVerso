@@ -4,6 +4,9 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (RIC: benefício sem quebra)
+- Benefício esperado em três colunas e duas linhas no modal largo, duas colunas no celular: nome inteiro sem partir no meio, visto no fluxo com vaga reservada sem cobrir a letra. Tipo do RIC e visões de Projetos quebram só entre palavras.
+
 ## 2026-12-29 (RIC: classificação completa)
 - Migration 0072 preenche benefício esperado e subsistema das 53 ideias pela tabela aprovada, sem sobrescrever preenchimento humano e com evento no histórico. Tipo mantido.
 

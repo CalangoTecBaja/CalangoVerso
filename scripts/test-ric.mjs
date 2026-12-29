@@ -810,9 +810,16 @@ check('F1: pergunta guia uma vez só, benefício sem parágrafo, rodapé só na 
   assert.deepEqual(Object.keys(ric.RIC_BENEFIT_HINTS).sort(),
     [...ric.RIC_BENEFITS].sort());
   assert.ok(paineis.includes('hint: RIC_BENEFIT_HINTS[key]'));
-  // Grade de uma linha no modal largo, ícone por benefício e
-  // selecionado amarelo com visto.
-  assert.ok(ideias.includes('grid grid-cols-3 gap-1.5 sm:grid-cols-6'));
+  // Grade de três colunas no modal largo e duas no celular:
+  // seis colunas partiam o nome no meio. Nome inteiro sem
+  // quebra, visto no fluxo com vaga reservada, nunca absoluto
+  // sobre a letra. Ícone por benefício e selecionado amarelo.
+  assert.ok(ideias.includes('grid grid-cols-2 gap-1.5 sm:grid-cols-3'));
+  assert.ok(!ideias.includes('sm:grid-cols-6'));
+  assert.ok(ideias.includes(
+    '<span className="whitespace-nowrap">{benefit.label}</span>'));
+  assert.ok(!ideias.includes('absolute right-1 top-1'));
+  assert.ok(ideias.includes('w-[13px] shrink-0'));
   assert.ok(ideias.includes('RIC_BENEFIT_ICONS'));
   assert.ok(ideias.includes('border-calango-dark bg-calango text-black'));
   // Teto explicado no gesto: terceiro botão clicável com

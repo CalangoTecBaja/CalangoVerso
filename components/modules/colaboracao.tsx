@@ -1198,7 +1198,7 @@ export function IdeiasModule() {
                     }`}>
                     <span aria-hidden
                       className={`h-2 w-2 shrink-0 rounded-full ${type.dotCls}`} />
-                    {type.label}
+                    <span className="break-normal">{type.label}</span>
                   </button>
                 );
               })}
@@ -1222,9 +1222,12 @@ export function IdeiasModule() {
                 : 'Escolha o tipo acima e responda à pergunta dele aqui.'}
               onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
-          {/* Benefício em grade de uma linha no modal largo e duas
-              no celular: ícone e nome, significado curto na linha
-              do título ao passar, focar ou tocar, vagas do teto ao
+          {/* Benefício em grade de três colunas e duas linhas no
+              modal largo, duas colunas no celular: seis colunas
+              partiam Performance, Qualidade, Formação e
+              Visibilidade no meio. Nome inteiro sem quebra, ícone
+              e visto no fluxo, significado curto na linha do
+              título ao passar, focar ou tocar, vagas do teto ao
               lado e aviso de teto nascido do gesto de marcar o
               terceiro. Selecionado é amarelo com visto, diferente
               do tipo, que é escolha única. */}
@@ -1261,7 +1264,7 @@ export function IdeiasModule() {
                 {form.impact_categories.length} de {RIC_BENEFIT_MAX} escolhidos
               </span>
             </legend>
-            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {RIC_BENEFIT_OPTIONS.map((benefit) => {
                 const selected = form.impact_categories.includes(benefit.key);
                 const full = !selected
@@ -1274,7 +1277,7 @@ export function IdeiasModule() {
                     onMouseEnter={() => setBenefitFocus(benefit.key)}
                     onFocus={() => setBenefitFocus(benefit.key)}
                     onClick={() => toggleBenefit(benefit.key)}
-                    className={`relative flex min-h-10 items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[13px] font-bold leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 sm:text-sm ${
+                    className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-bold leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
                       selected
                         ? 'border-calango-dark bg-calango text-black'
                         : full
@@ -1282,11 +1285,13 @@ export function IdeiasModule() {
                           : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
                     }`}>
                     <Icon size={15} aria-hidden className="shrink-0" />
-                    <span className="min-w-0 break-words">{benefit.label}</span>
-                    {selected && (
-                      <Check size={13} aria-hidden
-                        className="absolute right-1 top-1 shrink-0" />
-                    )}
+                    <span className="whitespace-nowrap">{benefit.label}</span>
+                    {/* Visto no fluxo, com vaga reservada sempre:
+                        absoluto cobria a última letra e, sem vaga,
+                        marcar empurrava o nome. */}
+                    <span aria-hidden className="flex w-[13px] shrink-0 justify-center">
+                      {selected && <Check size={13} strokeWidth={3} />}
+                    </span>
                     <span className="sr-only">: {benefit.hint}</span>
                   </button>
                 );
