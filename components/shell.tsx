@@ -523,7 +523,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       <nav
         aria-label="Navegação principal"
         className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
-        onScroll={() => setTooltip(null)}
+        onScroll={() => { if (tooltip) setTooltip(null); }}
       >
         {(['Dia a dia', 'Carro', 'Gestão'] as NavGroup[]).map((group) => {
           const groupHubs = hubs.filter((hub) => hub.group === group);
@@ -608,7 +608,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           da tela é sempre o h1 da página, sem h2 órfão antes dele. */}
       <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[80] focus:inline-flex focus:min-h-10 focus:items-center focus:rounded-lg focus:bg-calango focus:px-3 focus:py-2 focus:font-bold focus:text-black">Pular para o conteúdo</a>
       {/* Sidebar desktop */}
-      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-carbon-700 bg-carbon-900 transition-all lg:block ${collapsed ? 'w-[68px]' : 'w-64'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-carbon-700 bg-carbon-900 transition-[width] lg:block ${collapsed ? 'w-[68px]' : 'w-64'}`}>
         {sidebarContent(collapsed, false)}
       </aside>
 
@@ -653,13 +653,13 @@ export default function Shell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <div className={`min-w-0 transition-all ${collapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}>
+      <div className={`min-w-0 transition-[padding] ${collapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}>
         {mode === 'demo' && (
           <div className="break-words border-b border-amber-500/60 bg-amber-100 px-4 py-1.5 text-center text-xs font-bold leading-snug text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
             MODO DEMONSTRAÇÃO: dados fictícios [DEMO] neste navegador; a entrada por perfil não é login real.
           </div>
         )}
-        <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white/90 backdrop-blur dark:border-carbon-700 dark:bg-carbon-900/90">
+        <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white dark:border-carbon-700 dark:bg-carbon-900">
           <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-5">
             <button
               type="button"

@@ -4,6 +4,14 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Rolagem com mousepad)
+- Rolagem da página direta, sem suavização global somando atraso ao gesto contínuo do mousepad. Faixa horizontal, como kanban e cartões de projeto, rola só na horizontal e não prende mais o gesto de dois dedos nem vaza para a página no fim. Lista interna não arrasta a página ao chegar no fim.
+- Cabeçalho fixo com fundo sólido, sem desfoque repintando a cada quadro da rolagem, e transições da casca limitadas a largura e respiro. Sem migration.
+
+## 2026-12-29 (Importação cadastral em lote)
+- Equipe, Membros ganha Lote cadastral só para o selo de administrador: lê XLSX ou CSV no navegador, envia ao servidor só dado institucional seguro e mostra prévia por pessoa antes de criar. Documento, saúde, emergência, nascimento e e-mail pessoal são ignorados e cada pessoa completa a própria ficha.
+- Conta nasce Trainee aprovada com senha padrão e troca obrigatória, sem permissão até trocar. Cargo da planilha é só proposta. Gestão nasce sem núcleo, com pendência declarada para preencher manualmente depois. Duplicado é pulado sem redefinir senha nem cargo, falha é isolada por pessoa e rodar de novo é idempotente. Sem migration.
+
 ## 2026-12-29 (Documentos e assinaturas A1 a A4)
 - Superfície enxuta: declaração de limite uma vez em Para assinar, curta no ato e completa no PDF; Para assinar sem indicadores e com um selo só quando atrasado, vence hoje ou em preenchimento; Meus documentos só com concluídos e recusas, busca sem acento e três recortes; Coletas com uma ação primária, resto no menu de três pontos, barra de progresso, busca e filtro de pessoas com faltantes primeiro e filtro de abertas e encerradas; Modelos com busca, filtro por estado, versão atual em uma linha, histórico recolhido e duplicar como rascunho.
 - Criar sem fricção: seis modelos de partida em rascunho para revisar (ciência do Regulamento, oficina e EPI, presença, imagem, viagem e entrega de ferramenta), nova coleta em dois passos herdando do modelo com conferência nominal do público, novo modelo com prévia de quem assina, campos compactos reordenáveis e interruptores visíveis de mostrar signatários (desligado por padrão) e exigir motivo de recusa. Repetir coleta encerrada com público e prazo novos.

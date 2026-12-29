@@ -471,4 +471,15 @@ const asc = (...columns) => columns.map(column => [column, { ascending: true }])
   check('diretório mantém colunas seguras, ordem e fallback apenas no erro', () => {});
 }
 
+// --- rolagem com mousepad: sem captura nem repintura por quadro ------
+check('rolagem direta, faixa horizontal sem prender o gesto e cabeçalho sem blur', () => {
+  const css = readFileSync(join(root, 'app/globals.css'), 'utf8');
+  assert.ok(!css.includes('scroll-behavior: smooth'));
+  assert.match(css, /\.overflow-x-auto\s*\{[^}]*overflow-y: hidden;[^}]*overscroll-behavior-x: contain;/s);
+  assert.match(css, /\.overflow-y-auto\s*\{[^}]*overscroll-behavior-y: contain;/s);
+  const shell = readFileSync(join(root, 'components/shell.tsx'), 'utf8');
+  assert.ok(!shell.includes('backdrop-blur'));
+  assert.ok(!shell.includes('transition-all'));
+});
+
 console.log(`test-performance: ${passed} verificações OK`);

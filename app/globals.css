@@ -2,8 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Rolagem da página direta: sem scroll-behavior suave global, que
+   somava atraso ao gesto contínuo do mousepad. Âncora continua
+   funcionando, só sem animação. */
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
+}
+
+/* Faixa horizontal (kanban, cartões de projeto, tabelas) rola só na
+   horizontal: sem isso o navegador tratava a faixa também como
+   rolável na vertical e o gesto de dois dedos do mousepad ficava
+   preso nela em vez de rolar a página. O contain impede o gesto
+   horizontal de vazar para a página no fim da faixa. */
+.overflow-x-auto {
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+/* Lista interna que rola na vertical não arrasta a página junto ao
+   chegar no fim. */
+.overflow-y-auto {
+  overscroll-behavior-y: contain;
 }
 
 body {
