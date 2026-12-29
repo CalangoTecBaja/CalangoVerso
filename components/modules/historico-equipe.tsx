@@ -6,7 +6,9 @@
 // pendência como estado da linha e ações no menu. Conquistas e
 // Evolução continuam fora, leitura agregada.
 // Enxugamento (2026-12-29): uma ação neutra por linha no máximo, o
-// restante das pendências no menu, fonte curta e ano em grade fixa.
+// restante das pendências no menu e fonte curta. Protótipo mora ao
+// lado da competição em que participou, foto e nome na mesma linha;
+// carro do ano sem etapa ligada aparece no fim do ano, sem sumir.
 // Amarelo fica para marca e ação primária da aba, nunca para fila.
 
 import Link from 'next/link';
@@ -266,6 +268,20 @@ export function HistoricoEquipe({
     && competitionYear(competition) === null
     && competitionVisible(competition)));
 
+  // Pendência do carro aparece uma vez, na primeira etapa visível dele.
+  const firstCarStage = new Map<string, string>();
+  for (const competition of [
+    ...upcoming,
+    ...yearGroups.flatMap((group) => group.rows),
+    ...undated,
+  ]) {
+    for (const entry of entriesForCompetition(data, competition.id)) {
+      if (!firstCarStage.has(entry.prototype_id)) {
+        firstCarStage.set(entry.prototype_id, competition.id);
+      }
+    }
+  }
+
   const runQueueItem = async (item: LegacyQueueItem) => {
     if (item.sourceAction && canManage) {
       const competition = data.competitions.find(
@@ -324,6 +340,72 @@ export function HistoricoEquipe({
     ) : null
   );
 
+  const carMenu = (prototype: Prototype) => {
+    const items = canManage ? itemsForPrototype(prototype.id) : [];
+    if (!items.length) return null;
+    return (
+      <details className="relative shrink-0">
+        <summary
+          aria-label={`Pendências de ${prototype.name}: ${items.length}`}
+          title={`${items.length} ${items.length === 1 ? 'pendência' : 'pendências'} do carro`}
+          className={menuSummaryCls}>
+          <MoreVertical size={16} aria-hidden />
+        </summary>
+        <div className="absolute left-0 z-20 mt-1 flex w-56 flex-col rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-carbon-700 dark:bg-carbon-850">
+          <p className={menuLabelCls}>Pendências do carro</p>
+          {items.map((item) => queueButton(item, 'menu'))}
+          <div className="my-1 border-t border-neutral-100 dark:border-carbon-800" />
+          <Link href={prototypeHref(prototype.id)} className={menuItemCls}>
+            Abrir ficha do carro
+          </Link>
+        </div>
+      </details>
+    );
+  };
+
+  const carRail = (competition: Competition) => {
+    const entries = entriesForCompetition(data, competition.id);
+    if (!entries.length) {
+      return (
+        <div className="grid h-[4.25rem] w-full place-items-center rounded-lg border border-dashed border-neutral-300 px-2 text-center text-xs font-medium text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+          Sem carro ligado
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-3">
+        {entries.map((entry) => {
+          const prototype = data.prototypes.find(
+            (item) => item.id === entry.prototype_id);
+          if (!prototype) {
+            return (
+              <p key={entry.id} className="text-sm text-neutral-600 dark:text-neutral-400">
+                Protótipo não encontrado
+              </p>
+            );
+          }
+          const first = firstCarStage.get(prototype.id) === competition.id;
+          return (
+            <div key={entry.id} className="min-w-0">
+              <Link href={prototypeHref(prototype.id)}
+                aria-label={`Abrir ficha de ${prototype.name}`}
+                className="block overflow-hidden rounded-lg [&_img]:!h-[4.25rem] [&_img]:!w-full [&_span]:!h-[4.25rem] [&_span]:!w-full">
+                <PrototypeCoverThumb prototype={prototype} />
+              </Link>
+              <div className="mt-1 flex items-center gap-1">
+                <Link href={prototypeHref(prototype.id)}
+                  className="min-w-0 flex-1 truncate text-sm font-semibold text-neutral-800 hover:underline dark:text-neutral-100">
+                  {prototype.name}
+                </Link>
+                {first && carMenu(prototype)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   const competitionLine = (competition: Competition, withYear: boolean) => {
     const timing = competitionTiming(competition);
     const entries = entriesForCompetition(data, competition.id);
@@ -346,8 +428,9 @@ export function HistoricoEquipe({
     const pendingCount = items.length;
     return (
       <li key={competition.id}
-        className="grid gap-x-4 gap-y-2 border-b border-neutral-100 py-3 last:border-0 dark:border-carbon-800 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-        <div className="min-w-0">
+        className="-mx-2 grid grid-cols-[6.75rem_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-xl border-b border-neutral-100 px-2 py-4 last:border-0 hover:bg-neutral-50 dark:border-carbon-800 dark:hover:bg-carbon-850/60 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-start">
+        {carRail(competition)}
+        <div className="min-w-0 pt-0.5">
           <button type="button" title={competition.name}
             aria-label={`Participação e resultado de ${competition.name}`}
             className="break-words text-left text-base font-semibold leading-snug text-neutral-900 hover:underline dark:text-neutral-50"
@@ -358,11 +441,7 @@ export function HistoricoEquipe({
             {support}
             {sourceLink(competition)}
           </p>
-          {entries.length === 0 ? (
-            <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Sem carro ligado
-            </p>
-          ) : entries.map((entry) => {
+          {entries.map((entry) => {
             const prototype = data.prototypes.find(
               (p) => p.id === entry.prototype_id);
             const awards = awardsForEntry(data, entry.id);
@@ -377,13 +456,16 @@ export function HistoricoEquipe({
               entry.category,
               ...awards.map((award) => award.title),
             ].filter(Boolean);
+            if (!facts.length) return null;
             return (
               <p key={entry.id}
                 className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                <strong className="font-semibold text-neutral-800 dark:text-neutral-200">
-                  {prototype?.name ?? 'Protótipo não encontrado'}
-                </strong>
-                {facts.length ? ` · ${facts.join(' · ')}` : ''}
+                {entries.length > 1 && (
+                  <strong className="font-semibold text-neutral-800 dark:text-neutral-200">
+                    {prototype?.name ?? 'Protótipo não encontrado'}{' · '}
+                  </strong>
+                )}
+                {facts.join(' · ')}
               </p>
             );
           })}
@@ -393,7 +475,7 @@ export function HistoricoEquipe({
             </p>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5 sm:justify-end">
+        <div className="col-span-2 flex shrink-0 items-center justify-end gap-1.5 sm:col-span-1">
           {items[0] && queueButton(items[0], 'primary')}
           <details className="relative">
             <summary
@@ -436,46 +518,33 @@ export function HistoricoEquipe({
     );
   };
 
-  const carHeader = (prototype: Prototype) => {
+  const orphanCar = (prototype: Prototype) => {
     const items = canManage ? itemsForPrototype(prototype.id) : [];
     return (
-      <div key={prototype.id}
-        className="grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3">
-        <span className="block [&_span]:!h-10 [&_span]:!w-[4.5rem] [&_img]:!h-10 [&_img]:!w-[4.5rem]">
+      <li key={prototype.id}
+        className="-mx-2 grid grid-cols-[6.75rem_minmax(0,1fr)_auto] items-center gap-x-4 rounded-xl px-2 py-3 hover:bg-neutral-50 dark:hover:bg-carbon-850/60 sm:grid-cols-[8rem_minmax(0,1fr)_auto]">
+        <Link href={prototypeHref(prototype.id)}
+          aria-label={`Abrir ficha de ${prototype.name}`}
+          className="block overflow-hidden rounded-lg [&_img]:!h-[4.25rem] [&_img]:!w-full [&_span]:!h-[4.25rem] [&_span]:!w-full">
           <PrototypeCoverThumb prototype={prototype} />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+        </Link>
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
             Carro do ano
-          </span>
+          </p>
           <Link href={prototypeHref(prototype.id)}
             className="block truncate font-semibold text-neutral-900 hover:underline dark:text-neutral-50">
             {prototype.name}
           </Link>
-          {items.length > 0 && (
-            <span className="block text-xs font-medium text-neutral-600 dark:text-neutral-400">
-              {items.length} {items.length === 1 ? 'pendência' : 'pendências'} no menu
-            </span>
-          )}
-        </span>
-        {items.length > 0 && (
-          <details className="relative">
-            <summary
-              aria-label={`Pendências de ${prototype.name}`}
-              className={menuSummaryCls}>
-              <MoreVertical size={16} aria-hidden />
-            </summary>
-            <div className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-carbon-700 dark:bg-carbon-850">
-              <p className={menuLabelCls}>Pendências do carro</p>
-              {items.map((item) => queueButton(item, 'menu'))}
-              <div className="my-1 border-t border-neutral-100 dark:border-carbon-800" />
-              <Link href={prototypeHref(prototype.id)} className={menuItemCls}>
-                Abrir ficha do carro
-              </Link>
-            </div>
-          </details>
-        )}
-      </div>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Sem competição ligada neste recorte
+            {items.length > 0
+              ? ` · ${items.length} ${items.length === 1 ? 'pendência' : 'pendências'} no menu`
+              : ''}
+          </p>
+        </div>
+        {carMenu(prototype)}
+      </li>
     );
   };
 
@@ -538,35 +607,42 @@ export function HistoricoEquipe({
               </ul>
             </section>
           )}
-          {yearGroups.map((group) => (
+          {yearGroups.map((group) => {
+            const linkedIds = new Set(group.rows.flatMap((competition) =>
+              entriesForCompetition(data, competition.id)
+                .map((entry) => entry.prototype_id)));
+            const orphanCars = group.cars.filter(
+              (prototype) => !linkedIds.has(prototype.id));
+            return (
             <section key={group.year} aria-label={`Ano ${group.year}`}
-              className="border-t border-neutral-200 py-4 first:border-t-0 first:pt-1 dark:border-carbon-800">
-              <div className="grid gap-x-5 gap-y-3 lg:grid-cols-[5rem_minmax(0,1fr)]">
-                <h3 className="font-display text-2xl font-bold leading-none text-neutral-900 dark:text-neutral-50">
+              className="border-t border-neutral-200 py-5 first:border-t-0 first:pt-1 dark:border-carbon-800">
+              <div className="flex items-baseline gap-3">
+                <h3 className="font-display text-xl font-bold leading-none tracking-wide text-neutral-900 dark:text-neutral-50">
                   {group.year}
                 </h3>
-                {group.cars.length > 0 ? (
-                  <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2 2xl:grid-cols-3">
-                    {group.cars.map(carHeader)}
-                  </div>
-                ) : (
-                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                    Carro do ano não cadastrado neste recorte.
-                  </p>
-                )}
+                <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                  {group.rows.length} {group.rows.length === 1 ? 'etapa' : 'etapas'}
+                </p>
               </div>
-              {group.rows.length > 0 ? (
-                <ul className="mt-2 lg:ml-[6.25rem]">
+              {group.rows.length > 0 && (
+                <ul className="mt-1">
                   {group.rows.map((competition) =>
                     competitionLine(competition, false))}
                 </ul>
-              ) : (
-                <p className="mt-2 break-words text-sm text-neutral-600 dark:text-neutral-400 lg:ml-[6.25rem]">
+              )}
+              {orphanCars.length > 0 && (
+                <ul className={group.rows.length ? 'mt-2 border-t border-dashed border-neutral-200 dark:border-carbon-800' : 'mt-1'}>
+                  {orphanCars.map(orphanCar)}
+                </ul>
+              )}
+              {group.rows.length === 0 && orphanCars.length === 0 && (
+                <p className="mt-2 break-words text-sm text-neutral-600 dark:text-neutral-400">
                   Temporada cadastrada sem competição ligada neste ano.
                 </p>
               )}
             </section>
-          ))}
+            );
+          })}
           {undated.length > 0 && (
             <section aria-label="Sem ano definido"
               className="border-t border-neutral-200 py-4 dark:border-carbon-800">

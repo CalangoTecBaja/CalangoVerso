@@ -105,8 +105,10 @@ check('histórico enxuto sem parede de ações amarelas', () => {
   assert.match(historico, /items\.slice\(1\)\.map\(\(item\) => queueButton\(item, 'menu'\)\)/);
   assert.match(historico, /Outras pendências/);
   assert.match(historico, /Pendências do carro/);
-  assert.match(historico, /lg:grid-cols-\[5rem_minmax\(0,1fr\)\]/);
-  assert.match(historico, /md:grid-cols-2 2xl:grid-cols-3/);
+  assert.match(historico, /carRail\(competition\)/);
+  assert.match(historico, /firstCarStage/);
+  assert.match(historico, /orphanCars/);
+  assert.doesNotMatch(historico, /carHeader|md:grid-cols-2 2xl:grid-cols-3/);
   assert.equal((historico.match(/\{sourceLink\(competition\)\}/g) ?? []).length, 1);
   assert.match(historico, />\s*Fonte oficial\s*</);
 });
