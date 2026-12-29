@@ -121,7 +121,13 @@ export function DashboardModule() {
   const {
     data, currentUser, mode, pendingRegistrations, toast,
   } = useHub();
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    const timer = window.setInterval(update, 60_000);
+    window.addEventListener('focus', update);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', update); };
+  }, []);
   const [customizing, setCustomizing] = useState(false);
   const [dashState, setDashState] = useState<DashboardState | null>(null);
   const [newViewName, setNewViewName] = useState('');

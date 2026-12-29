@@ -54,6 +54,11 @@ check('fonte: documento oficial cadastrado manda, aprovado mais novo', () => {
   assert.equal(source.fromRecord, true);
 });
 
+check('fonte: só rascunhos não os apresenta como oficiais', () => {
+  const source = reg.regulationSource([doc({ status: 'Em revisão', storage_path: 'regulamento/rascunho.pdf' })]);
+  assert.equal(source.fromRecord, false);
+  assert.equal(source.hosted, false);
+});
 check('fonte: sem documento, falta hospedar declarada', () => {
   const source = reg.regulationSource([]);
   assert.equal(source.fromRecord, false);

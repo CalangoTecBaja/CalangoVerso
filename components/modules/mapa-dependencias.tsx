@@ -1272,6 +1272,9 @@ export function MapaDependenciasModule() {
     setSearchInput('');
     setViewMode('global');
     setFocusId(null);
+    setFocusDimOnly(false);
+    setSelectedIds(new Set());
+    setSelectedEdgeId(null);
     setExpandedIds(new Set());
     setHiddenIds(new Set());
     setExpandedClusters(new Set());
@@ -1668,14 +1671,7 @@ export function MapaDependenciasModule() {
           {hiddenCount > 0 && ` · ${hiddenCount} recolhidos`}
         </span>
         {hasActiveGraphFilters(filters) && (
-          <button type="button" className={btnGhost} onClick={() => {
-            setFilters(EMPTY_GRAPH_FILTERS);
-            setSearchInput('');
-            setExpandedIds(new Set());
-            setHiddenIds(new Set());
-            setPresetNote(null);
-            setPresetAnswer([]);
-          }}>
+          <button type="button" className={btnGhost} onClick={showEverything}>
             <X size={14} /> Limpar filtros
           </button>
         )}
@@ -1864,7 +1860,7 @@ export function MapaDependenciasModule() {
           <span className="min-w-0 flex-1">{presetNote ?? entryNote}</span>
           {!showStructure && (
             <button type="button" className="font-bold underline"
-              onClick={() => setShowStructure(true)}>
+              onClick={showEverything}>
               Mostrar estrutura
             </button>
           )}
@@ -2089,7 +2085,7 @@ export function MapaDependenciasModule() {
                   title="Nada neste recorte."
                   action={(
                     <button type="button" className={btnGhost}
-                      onClick={() => { setFilters(EMPTY_GRAPH_FILTERS); setSearchInput(''); }}>
+                      onClick={showEverything}>
                       Limpar filtros e busca
                     </button>
                   )}
@@ -2353,7 +2349,7 @@ export function MapaDependenciasModule() {
                         : undefined}
                       action={(
                         <button type="button" className={btnGhost}
-                          onClick={() => { setFilters(EMPTY_GRAPH_FILTERS); setSearchInput(''); }}>
+                          onClick={showEverything}>
                           Limpar filtros e busca
                         </button>
                       )}

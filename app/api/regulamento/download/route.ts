@@ -10,8 +10,13 @@ import { REGULATION_KNOWN, regulationFileName } from '@/lib/regulamento';
 
 export async function GET(request: Request) {
   const inline = new URL(request.url).searchParams.get('modo') === 'leitura';
-  const upstream = await fetch(REGULATION_KNOWN.url, { redirect: 'follow' });
-  if (!upstream.ok || !upstream.body) {
+  let upstream: Response;
+  try {
+    upstream = await fetch(REGULATION_KNOWN.url, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
+  } catch {
+    return Response.json({ error: 'PDF oficial conhecido indisponível no momento' }, { status: 502 });
+  }
+  if (!upstream.ok || !upstream.body || !upstream.headers.get('content-type')?.toLowerCase().includes('application/pdf')) {
     return Response.json(
       { error: 'PDF oficial conhecido indisponível no momento' },
       { status: 502 });

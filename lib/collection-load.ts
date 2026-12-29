@@ -60,7 +60,7 @@ export async function fetchPagedRows<Row>(
   const maxRows = opts.maxRows ?? MAX_ROWS_PER_COLLECTION;
   const rows: Row[] = [];
   let total: number | null = null;
-  for (let from = 0; ; from += pageSize) {
+  for (let from = 0; ; from = rows.length) {
     // Uma linha além do teto prova que há mais sem carregar tudo:
     // a última página pede no máximo até maxRows (inclusive a sonda).
     const to = Math.min(from + pageSize - 1, maxRows);
@@ -76,17 +76,6 @@ export async function fetchPagedRows<Row>(
     const batch = page.rows ?? [];
     rows.push(...batch);
     const exhausted = batch.length < (to - from + 1);
-    if (exhausted) {
-      return {
-        rows,
-        info: {
-          state: 'carregada',
-          loaded: rows.length,
-          total: total ?? rows.length,
-        },
-        error: null,
-      };
-    }
     if (rows.length > maxRows) {
       // Sonda confirmou registro além do teto: parcial declarado,
       // nunca subconjunto apresentado como total.
@@ -103,6 +92,19 @@ export async function fetchPagedRows<Row>(
         info: { state: 'carregada', loaded: rows.length, total },
         error: null,
       };
+    }
+    // Um servidor pode limitar o tamanho da página abaixo do range pedido.
+    // Contagem exata maior prova que uma página curta não é o fim.
+    if (exhausted && (total === null || batch.length === 0)) {
+      return {
+        rows,
+        info: { state: total !== null && rows.length < total ? 'parcial' : 'carregada',
+          loaded: rows.length, total: total ?? rows.length },
+        error: null,
+      };
+    }
+    if (rows.length >= maxRows && total !== null && rows.length < total) {
+      return { rows, info: { state: 'parcial', loaded: rows.length, total }, error: null };
     }
   }
 }

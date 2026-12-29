@@ -159,6 +159,19 @@ await checkAsync('paginação busca todas as páginas, sem teto de 500', async (
   assert.equal(result.error, null);
 });
 
+await checkAsync('página curta com contagem maior continua sem pular registros', async () => {
+  const all = Array.from({ length: 7 }, (_, id) => ({ id }));
+  const result = await load.fetchPagedRows(async (from, to) => ({
+    rows: all.slice(from, Math.min(to + 1, from + 2)), count: all.length, error: null,
+  }), { pageSize: 5 });
+  assert.deepEqual(result.rows, all);
+  assert.equal(result.info.state, 'carregada');
+});
+await checkAsync('contagem contraditória com página vazia é parcial', async () => {
+  const result = await load.fetchPagedRows(async () => ({ rows: [], count: 7, error: null }));
+  assert.equal(result.info.state, 'parcial');
+  assert.equal(result.info.total, 7);
+});
 await checkAsync('vazio conferido é carregada com zero, não erro', async () => {
   const result = await load.fetchPagedRows(pageOf([]));
   assert.deepEqual(result.rows, []);

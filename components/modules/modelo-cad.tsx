@@ -140,6 +140,7 @@ export function ModeloCadModule() {
   const [isolated, setIsolated] = useState<CadGroupKey | null>(null);
   const [selected, setSelected] = useState<CadPartSelection | null>(null);
   const [modelInfo, setModelInfo] = useState<CadModelInfo | null>(null);
+  const [viewerError, setViewerError] = useState<string | null>(null);
   const [uploadSubsystem, setUploadSubsystem] = useState<string>('');
   const [uploadPrototype, setUploadPrototype] = useState<string>('');
   const [uploading, setUploading] = useState(false);
@@ -262,8 +263,14 @@ export function ModeloCadModule() {
   const onSelect = useCallback((selection: CadPartSelection | null) => {
     setSelected(selection);
   }, []);
-  const onModelInfo = useCallback((info: CadModelInfo) => setModelInfo(info), []);
+  const onModelInfo = useCallback((info: CadModelInfo) => {
+    setViewerError(null);
+    setModelInfo(info);
+  }, []);
   const onViewerError = useCallback((message: string) => {
+    setViewerError(message);
+    setModelInfo(null);
+    setSelected(null);
     toast(`Pré-visualização: ${message}`, 'erro');
   }, [toast]);
 
@@ -274,6 +281,8 @@ export function ModeloCadModule() {
 
   const previewVersionById = (id: string | null) => {
     setPreviewId(id);
+    setModelInfo(null);
+    setViewerError(null);
     resetVisibility();
     setSelected(null);
   };
@@ -635,7 +644,7 @@ export function ModeloCadModule() {
             label: 'Peças na cena',
             value: modelInfo ? modelInfo.partCount : '–',
             hint: !modelInfo
-              ? 'carregando'
+              ? (viewerError ? 'prévia indisponível' : 'carregando')
               : modelInfo.identification.withoutName > 0
                 ? `${modelInfo.identification.withoutName} sem nome no arquivo`
                   + (modelInfo.withoutSubsystemCount > 0
@@ -657,7 +666,7 @@ export function ModeloCadModule() {
               ? (readings.unitUnknown
                 ? 'unidade desconhecida'
                 : `Largura ${formatCadMeasure(readings.original.width, readings.original.unit)} × Altura ${formatCadMeasure(readings.original.height, readings.original.unit)}`)
-              : 'carregando',
+              : (viewerError ? 'prévia indisponível' : 'carregando'),
             tone: readings?.unitUnknown ? 'yellow' : 'neutral',
           },
           {
@@ -923,7 +932,9 @@ export function ModeloCadModule() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">{subsystem.name}</span>
                       <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                        {count > 0
+                        {!modelInfo
+                          ? (viewerError ? 'prévia indisponível' : 'aguardando análise')
+                          : count > 0
                           ? `${count} peça${count > 1 ? 's' : ''}`
                           : subsystem.slug === 'gestao'
                             ? 'sem peça física (declarado)'

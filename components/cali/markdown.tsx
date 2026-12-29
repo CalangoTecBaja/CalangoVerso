@@ -24,10 +24,10 @@ function inline(
     const token = match[0];
     const key = `${keyPrefix}-${i++}`;
     if (token.startsWith('**')) {
-      parts.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+      parts.push(<strong key={key}>{inline(token.slice(2, -2), key, citations)}</strong>);
     } else if ((token.startsWith('*') && token.endsWith('*'))
       || (token.startsWith('_') && token.endsWith('_'))) {
-      parts.push(<em key={key}>{token.slice(1, -1)}</em>);
+      parts.push(<em key={key}>{inline(token.slice(1, -1), key, citations)}</em>);
     } else if (token.startsWith('`')) {
       parts.push(
         <code key={key} className="rounded bg-neutral-200 px-1 py-0.5 text-[0.85em] dark:bg-carbon-800">

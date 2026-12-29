@@ -135,7 +135,7 @@ export function TaskFormModal({ request, actions, onClose }: {
       title={editing ? 'Editar tarefa' : `Nova tarefa: ${TASK_STATUS_LABELS[request.initialStatus]}`}>
       <div className="space-y-3">
         <Field label="Título *">
-          <input className={inputCls} value={form.title}
+          <input className={inputCls} value={form.title} required aria-required="true"
             onChange={(e) => setForm({ ...form, title: e.target.value })} />
         </Field>
         <Field label="Descrição">

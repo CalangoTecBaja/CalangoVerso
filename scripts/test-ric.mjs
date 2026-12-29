@@ -586,6 +586,18 @@ check('Como funciona no topo, recolhível lembrado, e lista além dos cards', ()
   assert.equal(ideias.split('<HandHeart').length - 1, 1);
 });
 
+check('RIC compacto: guia aberto na primeira visita e lotes preservam o recorte inteiro', () => {
+  assert.ok(ideias.includes('const [flowOpen, setFlowOpen] = useState(true)'));
+  assert.ok(ideias.includes('const [visibleCount, setVisibleCount] = useState(12)'));
+  assert.ok(ideias.includes('const visibleRows = rows.slice(0, visibleCount)'));
+  assert.equal(ideias.split('visibleRows.map((idea)').length - 1, 2);
+  assert.ok(ideias.includes('setVisibleCount(12);'));
+  assert.ok(ideias.includes('[statusChip, subsystemFilter, changeTypeFilter, impactFilter, query, order]'));
+  assert.ok(ideias.includes('count={`${rows.length}'));
+  assert.ok(ideias.includes('setVisibleCount((count) => count + 12)'));
+  assert.ok(ideias.includes('aria-live="polite"'));
+});
+
 check('L1 a L3: lista em grade de zonas fixas e card harmonizado', () => {
   const css = readFileSync(join(root, 'app/globals.css'), 'utf8');
   // L1: zonas fixas do arranjo A, estado separado da classificação,

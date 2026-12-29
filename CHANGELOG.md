@@ -4,6 +4,26 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Consolidação do pacote de auditoria, ondas 2 e 3)
+
+- Paginação mantém contagens coerentes e distingue leitura
+  incompleta de coleção vazia; mapa de dependências limpa
+  filtros, seleção e foco ao restaurar a estrutura.
+- Markdown da Cali preserva ênfases aninhadas; painel inicial
+  atualiza datas ao longo da sessão; formulários de projeto
+  exigem título.
+- Visualizador CAD distingue falha de carregamento de ausência
+  de modelo; regulamento não substitui a edição oficial por
+  documento não aprovado, renova URL temporária e trata falhas
+  de download.
+- RIC renderiza ideias em lotes de 12 nos dois modos e mantém
+  busca e contagens sobre o recorte inteiro. O guia Como
+  funciona segue aberto na primeira visita, com preferência
+  salva prevalecendo.
+- A onda de credenciais do pacote não entrou: a senha padrão
+  inicial definida pela equipe e a troca obrigatória no
+  primeiro acesso seguem como estão.
+
 ## 2026-12-28 (Aprovação de cadastro, erro diagnosticável)
 
 - Investigação do erro ao autorizar conta nova: o fluxo de

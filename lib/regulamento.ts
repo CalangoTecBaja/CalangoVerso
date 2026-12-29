@@ -35,8 +35,8 @@ export function findRegulationDocument(
     d.doc_type === 'Regulamento'
     || d.title.includes('Regulamento Administrativo e Técnico'));
   const approved = candidates.filter((d) => d.status === 'Aprovado');
-  const pool = approved.length > 0 ? approved : candidates;
-  return [...pool].sort((a, b) =>
+  // Rascunhos e documentos em revisão nunca são a versão oficial.
+  return [...approved].sort((a, b) =>
     String(b.created_at).localeCompare(String(a.created_at)))[0];
 }
 

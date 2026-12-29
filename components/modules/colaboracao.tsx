@@ -86,6 +86,7 @@ export function IdeiasModule() {
   } = useHub();
   const names = useNames();
   const [flowOpen, setFlowOpen] = useState(true);
+  const [visibleCount, setVisibleCount] = useState(12);
   const [view, setView] = useState<'cards' | 'lista'>('cards');
   const [planilhaOpen, setPlanilhaOpen] = useState(false);
   const [moreFilters, setMoreFilters] = useState(false);
@@ -218,6 +219,13 @@ export function IdeiasModule() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [data.ideas, data.idea_votes, statusChip, pautaIds, subsystemFilter,
     changeTypeFilter, impactFilter, query, order, now]);
+  // O total e os filtros consideram todas as ideias carregadas.
+  // Renderizamos apenas o primeiro lote para reduzir a altura e o custo da tela.
+  const visibleRows = rows.slice(0, visibleCount);
+  useEffect(() => {
+    setVisibleCount(12);
+  }, [statusChip, subsystemFilter, changeTypeFilter, impactFilter, query, order]);
+
 
   const openForm = (idea: Idea | 'new') => {
     setForm(idea === 'new'
@@ -764,7 +772,7 @@ export function IdeiasModule() {
           />
         ) : view === 'lista' ? (
           <div className={`ric-lista ${cardCls} divide-y divide-neutral-100 px-3.5 dark:divide-carbon-800${
-            rows.some((idea) => canModerate || canEditIdea(idea))
+            visibleRows.some((idea) => canModerate || canEditIdea(idea))
               ? '' : ' ric-lista-sem-menu'}`}>
             {/* Cabeçalho fino de colunas, só na grade completa (L1). */}
             <div aria-hidden
@@ -775,7 +783,7 @@ export function IdeiasModule() {
               <span className="ric-zona-acoes">Ações</span>
               <span className="ric-zona-menu" />
             </div>
-            {rows.map((idea) => {
+            {visibleRows.map((idea) => {
               const votes = votesOf(idea.id);
               const mine = currentUser
                 ? votes.some((v) => v.user_id === currentUser.id)
@@ -835,7 +843,7 @@ export function IdeiasModule() {
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {rows.map((idea) => {
+            {visibleRows.map((idea) => {
               const votes = votesOf(idea.id);
               const mine = currentUser
                 ? votes.some((v) => v.user_id === currentUser.id)
@@ -909,6 +917,19 @@ export function IdeiasModule() {
                 </article>
               );
             })}
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-neutral-600 dark:text-neutral-400" aria-live="polite">
+              Exibindo {visibleRows.length} de {rows.length} ideias do recorte
+            </p>
+            {visibleRows.length < rows.length && (
+              <button type="button" className={btnGhost}
+                onClick={() => setVisibleCount((count) => count + 12)}>
+                Mostrar mais ideias
+              </button>
+            )}
           </div>
         )}
       </SectionBlock>

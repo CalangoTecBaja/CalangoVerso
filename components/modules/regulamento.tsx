@@ -51,20 +51,24 @@ export function RegulamentoModule() {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) { setSignedError(true); return; }
     const bucket = supabase.storage.from('documentos');
-    void Promise.all([
-      bucket.createSignedUrl(source.storagePath, SIGNED_URL_TTL_SECONDS),
-      bucket.createSignedUrl(source.storagePath, SIGNED_URL_TTL_SECONDS, {
+    const path = source.storagePath;
+    const renew = () => void Promise.all([
+      bucket.createSignedUrl(path, SIGNED_URL_TTL_SECONDS),
+      bucket.createSignedUrl(path, SIGNED_URL_TTL_SECONDS, {
         download: regulationFileName(source.version),
       }),
     ]).then(([read, download]) => {
       if (!alive) return;
       if (read.error || !read.data?.signedUrl) { setSignedError(true); return; }
+      setSignedError(false);
       setSigned({
         read: read.data.signedUrl,
         download: download.data?.signedUrl ?? read.data.signedUrl,
       });
     }).catch(() => { if (alive) setSignedError(true); });
-    return () => { alive = false; };
+    renew();
+    const timer = window.setInterval(renew, (SIGNED_URL_TTL_SECONDS - 60) * 1000);
+    return () => { alive = false; window.clearInterval(timer); };
   }, [source.storagePath, source.version, mode]);
 
   const openUpload = () => {
