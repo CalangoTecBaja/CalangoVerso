@@ -1166,17 +1166,24 @@ function draftSections(
     const spending = dashboard.subsystem_spending.slice(0, 7)
       .map((row) => `${row.subsystem_name} ${fmtMoney(row.total)}`)
       .join('; ');
-    const fundraising = (dashboard.subsystem_fundraising ?? []).slice(0, 7)
-      .map((row) => `${row.subsystem_name} ${fmtMoney(row.total)}`)
-      .join('; ');
+    const without = dashboard
+      .subsystem_spending_without_subsystem_total > 0
+      ? `; sem subsistema, fora do ranking, `
+        + fmtMoney(dashboard
+          .subsystem_spending_without_subsystem_total)
+        + ` de ${fmtMoney(dashboard.subsystem_spending_total)} `
+        + 'de despesas no ano'
+      : '';
     return `- Saldo em caixa ${fmtMoney(dashboard.balance)}; `
       + `meta de arrecadação do mês ${dashboard.goal.amount === null
         ? 'sem definição' : fmtMoney(dashboard.goal.amount)} `
       + `(arrecadado ${fmtMoney(dashboard.goal.captured)}); `
       + `despesas da semana ${fmtMoney(dashboard.week_expenses.total)}; `
       + `contas a pagar ${fmtMoney(dashboard.payables.total)}`
-      + (spending ? `\n- Gastos por subsistema em ${dashboard.year}: ${spending}` : '')
-      + (fundraising ? `\n- Arrecadação por subsistema em ${dashboard.year}: ${fundraising}` : '')
+      + (spending || without
+        ? `\n- Gastos por subsistema em ${dashboard.year}: `
+          + `${spending || 'nenhum com subsistema'}${without}`
+        : '')
       + (actor.has('finance.view')
         ? capNote(data.financial_transactions.length, 'lançamentos financeiros')
         : '\n- Lançamentos individuais restritos: só agregados acima.');

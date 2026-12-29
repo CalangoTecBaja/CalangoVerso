@@ -4,6 +4,18 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Financeiro: gastos por subsistema)
+
+- Despesa sem subsistema sai do ranking de gastos por
+  subsistema e aparece só como parcela declarada do total do
+  ano, que continua batendo. Percentuais sobre o total com
+  subsistema, base declarada na tela e no CalangoGPT.
+- Bloco de arrecadação por subsistema removido da tela, do
+  CalangoGPT e do resumo gerado: arrecadação é da equipe,
+  segue na meta do mês, nos totais e nos lançamentos.
+- Sem migration: a leitura do agregado separa a parcela e
+  ignora o recorte antigo da RPC. Cerca financeira intacta.
+
 ## 2026-12-28 (Pacote 03: fluxos e consistência)
 - Indicadores do Início abrem os filtros correspondentes em Minhas atividades e Projetos; filtro pessoal preservado na URL.
 - Projetos distingue abertas de concluídas e adota a definição compartilhada de bloqueio (dependência ou status manual), inclusive no detalhe.

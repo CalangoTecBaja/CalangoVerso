@@ -158,45 +158,44 @@ export function computeFinanceDashboard(input: {
     .sort();
   const nextDueAt = futureDues[0] ?? null;
 
-  // Agregado por subsistema e ano, acumulado mês a mês: despesa
-  // (gastos) e arrecadação (0053) com a mesma regra de data.
-  const nameOf = (id: string) => (id
-    ? input.subsystems.find((s) => s.id === id)?.name ?? 'Subsistema removido'
-    : 'Sem subsistema');
-  const bySubsystemOfType = (
-    type: FinancialTransactionType,
-  ): { rows: SubsystemSpending[]; total: number } => {
-    const bySubsystem = new Map<string, number[]>();
-    for (const tx of realized) {
-      if (tx.type !== type) continue;
-      const date = transactionDate(tx);
-      if (!date || Number(date.slice(0, 4)) !== year) continue;
-      const key = tx.subsystem_id ?? '';
-      const months = bySubsystem.get(key) ?? Array(12).fill(0);
-      months[Number(date.slice(5, 7)) - 1] += tx.amount;
-      bySubsystem.set(key, months);
+  // Gastos por subsistema no ano, acumulado mês a mês. Despesa
+  // sem subsistema não entra no ranking, mas continua no total
+  // do ano como parcela declarada. Arrecadação é da equipe e não
+  // se reparte por subsistema.
+  const bySubsystem = new Map<string, number[]>();
+  let withoutSubsystemTotal = 0;
+  for (const tx of realized) {
+    if (tx.type !== 'despesa') continue;
+    const date = transactionDate(tx);
+    if (!date || Number(date.slice(0, 4)) !== year) continue;
+    if (!tx.subsystem_id) {
+      withoutSubsystemTotal += tx.amount;
+      continue;
     }
-    const total = [...bySubsystem.values()]
-      .flat().reduce((sum, value) => sum + value, 0);
-    const rows: SubsystemSpending[] = [...bySubsystem.entries()]
-      .map(([id, months]) => {
-        let running = 0;
-        const cumulative = months.map((value) => (running += value));
-        const rowTotal = cumulative[11];
-        return {
-          subsystem_id: id || null,
-          subsystem_name: nameOf(id),
-          total: rowTotal,
-          share: total > 0 ? rowTotal / total : 0,
-          cumulative_by_month: cumulative,
-        };
-      })
-      .sort((a, b) => b.total - a.total
-        || a.subsystem_name.localeCompare(b.subsystem_name, 'pt-BR'));
-    return { rows, total };
-  };
-  const spending = bySubsystemOfType('despesa');
-  const fundraising = bySubsystemOfType('arrecadacao');
+    const months = bySubsystem.get(tx.subsystem_id)
+      ?? Array(12).fill(0);
+    months[Number(date.slice(5, 7)) - 1] += tx.amount;
+    bySubsystem.set(tx.subsystem_id, months);
+  }
+  const withSubsystemTotal = [...bySubsystem.values()]
+    .flat().reduce((sum, value) => sum + value, 0);
+  const spendingRows: SubsystemSpending[] = [...bySubsystem.entries()]
+    .map(([id, months]) => {
+      let running = 0;
+      const cumulative = months.map((value) => (running += value));
+      const rowTotal = cumulative[11];
+      return {
+        subsystem_id: id,
+        subsystem_name: input.subsystems.find((s) => s.id === id)?.name
+          ?? 'Subsistema removido',
+        total: rowTotal,
+        share: withSubsystemTotal > 0
+          ? rowTotal / withSubsystemTotal : 0,
+        cumulative_by_month: cumulative,
+      };
+    })
+    .sort((a, b) => b.total - a.total
+      || a.subsystem_name.localeCompare(b.subsystem_name, 'pt-BR'));
 
   return {
     full_access: input.fullAccess,
@@ -225,10 +224,10 @@ export function computeFinanceDashboard(input: {
       no_due_total: noDue.reduce((sum, t) => sum + t.amount, 0),
       no_due_count: noDue.length,
     },
-    subsystem_spending: spending.rows,
-    subsystem_spending_total: spending.total,
-    subsystem_fundraising: fundraising.rows,
-    subsystem_fundraising_total: fundraising.total,
+    subsystem_spending: spendingRows,
+    subsystem_spending_total: withSubsystemTotal
+      + withoutSubsystemTotal,
+    subsystem_spending_without_subsystem_total: withoutSubsystemTotal,
     // Mesmos campos da RPC desde a 0049: anos e totais do detalhe
     // saem do agregado, para nenhuma tela somar subconjunto.
     years: [...new Set(input.transactions
@@ -336,8 +335,8 @@ export function normalizeFinanceDashboard(
   const payables = (row.payables ?? {}) as Record<string, unknown>;
   const spending = Array.isArray(row.subsystem_spending)
     ? row.subsystem_spending : [];
-  const subsystemRows = (value: unknown): SubsystemSpending[] =>
-    (Array.isArray(value) ? value : []).map((item) => {
+  const parsedSpending: SubsystemSpending[] =
+    spending.map((item) => {
       const entry = item as Record<string, unknown>;
       const rawCumulative = Array.isArray(entry.cumulative_by_month)
         ? entry.cumulative_by_month.map(num) : [];
@@ -364,6 +363,31 @@ export function normalizeFinanceDashboard(
         cumulative_by_month: cumulative,
       };
     });
+  // Despesa sem subsistema sai do ranking e vira parcela declarada
+  // do total do ano. A RPC atual ainda manda a linha sem
+  // subsistema; uma RPC futura pode mandar só a parcela. Nos dois
+  // casos o total do ano continua batendo e o share é recalculado
+  // sobre o total com subsistema.
+  const spendingRows = parsedSpending
+    .filter((entry) => entry.subsystem_id !== null);
+  const withSubsystemTotal = spendingRows
+    .reduce((sum, entry) => sum + entry.total, 0);
+  for (const entry of spendingRows) {
+    entry.share = withSubsystemTotal > 0
+      ? entry.total / withSubsystemTotal : 0;
+  }
+  const declaredTotal = num(row.subsystem_spending_total);
+  const declaredWithout = row
+    .subsystem_spending_without_subsystem_total;
+  const nullRowTotal = parsedSpending
+    .filter((entry) => entry.subsystem_id === null)
+    .reduce((sum, entry) => sum + entry.total, 0);
+  const withoutSubsystemTotal = declaredWithout === undefined
+    || declaredWithout === null
+    ? (nullRowTotal > 0
+      ? nullRowTotal
+      : Math.max(declaredTotal - withSubsystemTotal, 0))
+    : num(declaredWithout);
   return {
     full_access: Boolean(row.full_access),
     year: num(row.year) || year,
@@ -398,12 +422,11 @@ export function normalizeFinanceDashboard(
         || payables.no_due_count === null
         ? null : num(payables.no_due_count),
     },
-    subsystem_spending: subsystemRows(spending),
-    subsystem_spending_total: num(row.subsystem_spending_total),
-    // 0053: RPC anterior não traz arrecadação por subsistema e o
-    // tipo ainda não podia existir no banco, então vazio é fato.
-    subsystem_fundraising: subsystemRows(row.subsystem_fundraising),
-    subsystem_fundraising_total: num(row.subsystem_fundraising_total),
+    subsystem_spending: spendingRows,
+    subsystem_spending_total: declaredTotal > 0
+      ? declaredTotal
+      : withSubsystemTotal + withoutSubsystemTotal,
+    subsystem_spending_without_subsystem_total: withoutSubsystemTotal,
     // 0049: ausente em RPC antiga fica ausente, para a tela declarar
     // a falta em vez de somar a coleção em memória.
     years: Array.isArray(row.years)

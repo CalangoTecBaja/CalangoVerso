@@ -81,11 +81,10 @@ const normalized = fin.normalizeFinanceDashboard({
   }],
   subsystem_spending_total: 343,
 }, 2026);
-ok(normalized.subsystem_spending[0].cumulative_by_month.length === 12,
-  'acumulado volta a ter 12 posições');
-ok(normalized.subsystem_spending[0].cumulative_by_month[11] === 343
-  && normalized.subsystem_spending[0].total === 343,
-'total e acumulado até dezembro são o mesmo número');
+ok(normalized.subsystem_spending.length === 0
+  && normalized.subsystem_spending_without_subsystem_total === 343
+  && normalized.subsystem_spending_total === 343,
+'sem subsistema fora do ranking, parcela declarada no total');
 ok(normalized.payables.no_due_count === 2
   && normalized.payables.no_due_total === 500,
 'contas sem vencimento separadas no agregado');
@@ -112,9 +111,10 @@ const computed = fin.computeFinanceDashboard({
 ok(computed.payables.no_due_count === 1
   && computed.payables.no_due_total === 200,
 'cálculo local separa prevista sem vencimento');
-ok(computed.subsystem_spending[0].total === 343
-  && computed.subsystem_spending[0].cumulative_by_month[11] === 343,
-'cálculo local fecha total e acumulado');
+ok(computed.subsystem_spending.length === 0
+  && computed.subsystem_spending_without_subsystem_total === 343
+  && computed.subsystem_spending_total === 343,
+'cálculo local separa a parcela sem subsistema do ranking');
 const migration = read(
   'supabase/migrations/0070_financeiro_acumulado_contas_sem_vencimento.sql');
 ok((migration.match(/select distinct subsystem_id/g) ?? []).length === 2,

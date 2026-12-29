@@ -224,6 +224,68 @@ check('gastos por subsistema acumulam no ano', () => {
   assert.equal(dashboard.subsystem_spending[0].total, 1000);
 });
 
+check('sem subsistema fora do ranking, total do ano intacto', () => {
+  const printed = fin.computeFinanceDashboard({
+    transactions: [
+      tx('s1', 'despesa', 343.03, 'realizado', {
+        paid_at: '2026-12-10', subsystem_id: null,
+      }),
+      tx('s2', 'despesa', 38.40, 'realizado', {
+        paid_at: '2026-12-11', subsystem_id: 'sub-estrutura',
+      }),
+      tx('s3', 'arrecadacao', 500, 'realizado', {
+        paid_at: '2026-12-12', subsystem_id: 'sub-estrutura',
+      }),
+    ],
+    subsystems: [{ id: 'sub-estrutura', name: 'Estrutura' }],
+    goals: [], fullAccess: false,
+    year: 2026, now: new Date(2026, 11, 23),
+  });
+  assert.deepEqual(
+    printed.subsystem_spending.map((row) => row.subsystem_name),
+    ['Estrutura']);
+  // Percentual sobre o recorte com subsistema, base declarada.
+  assert.equal(printed.subsystem_spending[0].share, 1);
+  assert.ok(Math.abs(printed.subsystem_spending_total - 381.43) < 0.001);
+  assert.equal(
+    printed.subsystem_spending_without_subsystem_total, 343.03);
+  // Arrecadação é da equipe: nenhum agregado por subsistema.
+  assert.ok(!('subsystem_fundraising' in printed));
+  assert.ok(!('subsystem_fundraising_total' in printed));
+  // RPC atual ainda manda a linha sem subsistema e a arrecadação
+  // por subsistema: a leitura separa uma e ignora a outra.
+  const fromRpc = fin.normalizeFinanceDashboard({
+    year: 2026, balance: 0, goal: {}, week_expenses: {},
+    payables: {},
+    subsystem_spending: [
+      {
+        subsystem_id: null, subsystem_name: 'Sem subsistema',
+        total: 343.03, share: 0.9,
+        cumulative_by_month: Array(12).fill(343.03),
+      },
+      {
+        subsystem_id: 'sub-estrutura', subsystem_name: 'Estrutura',
+        total: 38.40, share: 0.1,
+        cumulative_by_month: Array(12).fill(38.40),
+      },
+    ],
+    subsystem_spending_total: 381.43,
+    subsystem_fundraising: [{
+      subsystem_id: 'sub-estrutura', subsystem_name: 'Estrutura',
+      total: 500, share: 1, cumulative_by_month: Array(12).fill(500),
+    }],
+    subsystem_fundraising_total: 500,
+  }, 2026);
+  assert.deepEqual(
+    fromRpc.subsystem_spending.map((row) => row.subsystem_name),
+    ['Estrutura']);
+  assert.equal(fromRpc.subsystem_spending[0].share, 1);
+  assert.equal(fromRpc.subsystem_spending_total, 381.43);
+  assert.equal(
+    fromRpc.subsystem_spending_without_subsystem_total, 343.03);
+  assert.ok(!('subsystem_fundraising' in fromRpc));
+});
+
 check('agregado não carrega descrição, categoria nem credor', () => {
   const serialized = JSON.stringify(dashboard);
   assert.ok(!serialized.includes('Segredo'));
@@ -250,7 +312,7 @@ check('CalangoGPT sem acesso completo só lê agregado', () => {
   assert.deepEqual(result.cards[0].lines, []);
 });
 
-check('arrecadação: saldo, meta, totais e subsistema no ano', () => {
+check('arrecadação: saldo, meta e totais, sem recorte por subsistema', () => {
   const withFundraising = fin.computeFinanceDashboard({
     transactions: [
       ...transactions,
@@ -287,13 +349,9 @@ check('arrecadação: saldo, meta, totais e subsistema no ano', () => {
       + withFundraising.totals.arrecadacoes_realizadas
       - withFundraising.totals.despesas_realizadas,
     withFundraising.balance);
-  // Agregado por subsistema e ano, acumulado mês a mês.
-  const powertrain = withFundraising.subsystem_fundraising
-    .find((row) => row.subsystem_id === 'sub-powertrain');
-  assert.equal(powertrain.total, 1550);
-  assert.equal(powertrain.cumulative_by_month[2], 300);
-  assert.equal(powertrain.cumulative_by_month[11], 1550);
-  assert.equal(withFundraising.subsystem_fundraising_total, 1550);
+  // Arrecadação não se reparte por subsistema, mesmo com vínculo
+  // gravado no lançamento.
+  assert.ok(!('subsystem_fundraising' in withFundraising));
   // Outro ano não mistura: 2027 só tem a prevista, realizada zero.
   const otherYear = fin.computeFinanceDashboard({
     transactions: [
@@ -304,8 +362,7 @@ check('arrecadação: saldo, meta, totais e subsistema no ano', () => {
     subsystems, goals: [], fullAccess: false,
     year: 2027, now: new Date(2027, 0, 10),
   });
-  assert.deepEqual(otherYear.subsystem_fundraising, []);
-  assert.equal(otherYear.subsystem_fundraising_total, 0);
+  assert.ok(!('subsystem_fundraising' in otherYear));
   // Rótulo, entrada e distinção declarada.
   assert.equal(fin.financialTransactionTypeLabel('arrecadacao'),
     'Arrecadação');
@@ -316,12 +373,13 @@ check('arrecadação: saldo, meta, totais e subsistema no ano', () => {
   const normalized = fin.normalizeFinanceDashboard(
     JSON.parse(JSON.stringify(withFundraising)), 2026);
   assert.equal(normalized.totals.arrecadacoes_realizadas, 1550);
-  assert.equal(normalized.subsystem_fundraising_total, 1550);
+  assert.ok(!('subsystem_fundraising' in normalized));
   const old = fin.normalizeFinanceDashboard(
     { balance: 10, year: 2026, totals: { receitas_realizadas: 10 } },
     2026);
   assert.equal(old.totals.arrecadacoes_realizadas, 0);
-  assert.deepEqual(old.subsystem_fundraising, []);
+  assert.ok(!('subsystem_fundraising' in old));
+  assert.equal(old.subsystem_spending_without_subsystem_total, 0);
 });
 
 check('arrecadação na tela, filtro, exportação e CalangoGPT', () => {
@@ -329,7 +387,13 @@ check('arrecadação na tela, filtro, exportação e CalangoGPT', () => {
   assert.match(recursos, /FINANCIAL_TRANSACTION_TYPES/);
   assert.match(recursos, /Filtrar lançamentos por tipo/);
   assert.match(recursos, /Meta de arrecadação do mês/);
-  assert.match(recursos, /Arrecadação por subsistema em/);
+  assert.doesNotMatch(recursos, /Arrecadação por subsistema em/);
+  assert.match(recursos, /sem subsistema, fora do/);
+  assert.match(recursos, /% com subsistema/);
+  assert.doesNotMatch(read('lib/cali-ferramentas.ts'),
+    /Arrecadação por subsistema/);
+  assert.doesNotMatch(read('lib/cali-escrita.ts'),
+    /Arrecadação por subsistema/);
   assert.match(recursos, /ARRECADACAO_DISTINCTION/);
   const sistema = read('components/modules/sistema.tsx');
   assert.match(sistema, /tipo_rotulo/);

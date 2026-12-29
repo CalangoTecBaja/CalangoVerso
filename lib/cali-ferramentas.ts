@@ -743,13 +743,15 @@ function toolFinanceiro(
     .map((row) => `- ${row.subsystem_name}: ${fmtMoney(row.total)} `
       + `acumulado em ${dashboard.year}`)
     .join('\n');
-  const fundraising = (dashboard.subsystem_fundraising ?? [])
-    .filter((row) => !cut.subIds || (row.subsystem_id
-      && cut.subIds.includes(row.subsystem_id)))
-    .slice(0, 7)
-    .map((row) => `- ${row.subsystem_name}: ${fmtMoney(row.total)} `
-      + `acumulado em ${dashboard.year}`)
-    .join('\n');
+  // Sem recorte de subsistema, a parcela sem subsistema é
+  // declarada fora do ranking para o total do ano bater.
+  const withoutLine = !cut.subIds
+    && dashboard.subsystem_spending_without_subsystem_total > 0
+    ? `- Sem subsistema, fora do ranking: `
+      + `${fmtMoney(dashboard.subsystem_spending_without_subsystem_total)} `
+      + `de ${fmtMoney(dashboard.subsystem_spending_total)} `
+      + `de despesas em ${dashboard.year}`
+    : '';
   const aggregate = `### Financeiro${year ? ` em ${year}` : ''}\n\n`
     + (year && dashboard.year !== year
       ? `Agregado de ${year} indisponível neste ambiente; o resumo abaixo é de ${dashboard.year}, sem trocar o ano em silêncio. `
@@ -760,13 +762,14 @@ function toolFinanceiro(
     + `**${fmtMoney(dashboard.payables.total)}** `
     + `(${dashboard.payables.count} em aberto, `
     + `${fmtMoney(dashboard.payables.overdue_total)} vencidas).`
-    + (spending ? `\n\nGastos por subsistema:\n${spending}` : '')
-    + (fundraising
-      ? `\n\nArrecadação por subsistema:\n${fundraising}` : '')
+    + (spending || withoutLine
+      ? `\n\nGastos por subsistema:\n`
+        + [spending, withoutLine].filter(Boolean).join('\n')
+      : '')
     + (cut.subIds
-      ? '\n\nSaldo, meta e contas a pagar são da equipe inteira; o '
-        + 'recorte de subsistema filtra gastos, arrecadação por '
-        + 'subsistema e, com acesso completo, os lançamentos.'
+      ? '\n\nSaldo, meta, arrecadação e contas a pagar são da '
+        + 'equipe inteira; o recorte de subsistema filtra os '
+        + 'gastos e, com acesso completo, os lançamentos.'
       : '');
   if (!full) {
     // Sem acesso completo: só agregado, sem linha, descrição,

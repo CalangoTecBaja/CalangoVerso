@@ -744,13 +744,16 @@ export interface FinanceDashboard {
     no_due_total: number | null;
     no_due_count: number | null;
   };
+  /** Gastos realizados por subsistema no ano, só linhas com
+   *  subsistema: despesa sem subsistema não é gasto de subsistema
+   *  nenhum e fica fora do ranking. O share de cada linha é sobre
+   *  o total com subsistema, base declarada na tela. */
   subsystem_spending: SubsystemSpending[];
+  /** Total de despesas realizadas do ano, com e sem subsistema:
+   *  a parcela sem subsistema não some do total. */
   subsystem_spending_total: number;
-  /** Arrecadação realizada por subsistema no ano (0053), mesmo
-   *  formato acumulado dos gastos. Ausente em RPC anterior à 0053,
-   *  quando arrecadação ainda não podia existir no banco. */
-  subsystem_fundraising?: SubsystemSpending[];
-  subsystem_fundraising_total?: number;
+  /** Parcela do total do ano sem subsistema, fora do ranking. */
+  subsystem_spending_without_subsystem_total: number;
   /** Anos com lançamento, do agregado (0049): o seletor de ano do
    *  Financeiro não depende de enxergar lançamento individual.
    *  Ausente em resposta antiga da RPC, antes da 0049. */

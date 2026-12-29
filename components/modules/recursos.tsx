@@ -1163,19 +1163,25 @@ export function ComprasModule() {
   );
 }
 
-/** Agregado por subsistema no ano (gastos e arrecadação, 0053):
- *  mesmo desenho, só muda o tipo somado no servidor ou no demo. */
-function SubsystemYearBlock({ title, subtitle, rows, total, year,
-  emptyTitle, action }: {
-  title: string; subtitle: string;
+/** Gastos por subsistema no ano. Despesa sem subsistema fica fora
+ *  do ranking e aparece só como parcela declarada do total do
+ *  ano. Percentuais sobre o total com subsistema. */
+function SpendingBySubsystemBlock({ rows, total, withoutTotal, year,
+  action }: {
   rows: FinanceDashboard['subsystem_spending']; total: number;
-  year: number; emptyTitle: string;
+  withoutTotal: number; year: number;
   action?: ReactNode;
 }) {
+  const withTotal = rows.reduce((sum, row) => sum + row.total, 0);
   return (
-    <SectionBlock title={title} subtitle={subtitle} action={action}>
+    <SectionBlock
+      title={`Gastos por subsistema em ${year}`}
+      subtitle="Despesas realizadas com subsistema, acumuladas no ano. Percentuais sobre esse recorte."
+      action={action}>
       {rows.length === 0 ? (
-        <CompactEmpty title={emptyTitle} />
+        <CompactEmpty title={total > 0
+          ? 'Nenhuma despesa com subsistema neste ano'
+          : 'Nenhuma despesa realizada neste ano'} />
       ) : (
         <ul className="space-y-3">
           {rows.map((row) => (
@@ -1183,7 +1189,7 @@ function SubsystemYearBlock({ title, subtitle, rows, total, year,
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                 <span className="font-semibold">{row.subsystem_name}</span>
                 <span>
-                  {fmtMoney(row.total)} · {Math.round(row.share * 100)}% do ano
+                  {fmtMoney(row.total)} · {Math.round(row.share * 100)}% com subsistema
                 </span>
               </div>
               <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
@@ -1201,6 +1207,16 @@ function SubsystemYearBlock({ title, subtitle, rows, total, year,
       )}
       <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
         Total do ano: {fmtMoney(total)}
+        {withoutTotal > 0 && (
+          <>
+            , sendo {fmtMoney(withoutTotal)} sem subsistema, fora do
+            ranking acima
+            {withTotal > 0
+              ? `, e ${fmtMoney(withTotal)} com subsistema`
+              : ''}
+          </>
+        )}
+        .
       </p>
     </SectionBlock>
   );
@@ -1505,13 +1521,12 @@ export function FinanceiroModule() {
               )}
             </SectionBlock>
           </div>
-          <SubsystemYearBlock
-            title={`Gastos por subsistema em ${year}`}
-            subtitle="Despesas realizadas acumuladas no ano, por subsistema."
+          <SpendingBySubsystemBlock
             rows={dashboard.subsystem_spending}
             total={dashboard.subsystem_spending_total}
+            withoutTotal={
+              dashboard.subsystem_spending_without_subsystem_total}
             year={year}
-            emptyTitle="Nenhuma despesa realizada neste ano"
             action={(
               <Field label="Ano">
                 <select className={inputCls} value={year}
@@ -1522,13 +1537,6 @@ export function FinanceiroModule() {
                 </select>
               </Field>
             )} />
-          <SubsystemYearBlock
-            title={`Arrecadação por subsistema em ${year}`}
-            subtitle="Arrecadações realizadas acumuladas no ano, por subsistema."
-            rows={dashboard.subsystem_fundraising ?? []}
-            total={dashboard.subsystem_fundraising_total ?? 0}
-            year={year}
-            emptyTitle="Nenhuma arrecadação realizada neste ano" />
         </>
       )}
       {!fullAccess && (
