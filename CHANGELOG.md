@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (RIC: benefício legível e rodapé estático)
+
+- Benefício esperado em grade de uma linha no modal largo e
+  duas no celular, com ícone e nome por benefício. O
+  significado curto de cada um aparece na linha do título ao
+  passar, focar ou tocar, sem parágrafo. As vagas do teto de
+  dois ficam ao lado do título, o selecionado é amarelo com
+  visto e tentar marcar o terceiro explica o teto no gesto,
+  sem botão desabilitado mudo. Valores e teto intactos.
+- Cancelar e Salvar do formulário de ideia deixam de ser
+  fixos: o rodapé grudado flutuava acima da base do modal e
+  cobria os campos de baixo. Agora fica estático no fim do
+  formulário, como nos outros modais. Sem migration.
+
 ## 2026-12-29 (Ícones dos subsistemas: família nova e usos novos)
 
 - Família nova dos sete ícones, sem moldura e nas cores atuais,

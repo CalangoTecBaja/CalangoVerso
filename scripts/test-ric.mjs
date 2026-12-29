@@ -799,27 +799,35 @@ check('F1: pergunta guia uma vez só, benefício sem parágrafo, rodapé só na 
   assert.ok(ideias.includes('placeholder={selectedType'));
   assert.ok(ideias.includes('selectedType.guide'));
   assert.equal(ideias.split('?.guide').length - 1, 0);
-  // Benefício: legenda com contador e opcional, sem o parágrafo
-  // antigo; a frase de qualidade mora no título do chip Qualidade.
-  assert.ok(ideias.includes(
-    'Benefício esperado (opcional), até {RIC_BENEFIT_MAX}'));
+  // Benefício: título com opcional e vagas do teto, sem o
+  // parágrafo antigo. Significado curto de cada um mora em
+  // RIC_BENEFIT_HINTS e aparece um de cada vez na linha do título.
+  assert.ok(ideias.includes('Benefício esperado'));
   assert.ok(!ideias.includes('RIC_BENEFIT_HELP'));
   assert.ok(!ideias.includes('Sem marcação a ideia não some'));
-  assert.equal(ric.RIC_BENEFIT_QUALITY_HELP,
-    'Qualidade inclui segurança e confiabilidade.');
-  assert.ok(ideias.includes("benefit.key === 'qualidade'"));
-  assert.ok(ideias.includes('RIC_BENEFIT_QUALITY_HELP'));
-  assert.ok(ideias.includes('inclui segurança e confiabilidade'));
-  // Teto de dois continua no título do chip desabilitado.
-  assert.ok(ideias.includes(
-    'Teto de ${RIC_BENEFIT_MAX} benefícios: desmarque um para trocar.'));
+  assert.equal(ric.RIC_BENEFIT_HINTS.qualidade,
+    'Segurança e confiabilidade');
+  assert.deepEqual(Object.keys(ric.RIC_BENEFIT_HINTS).sort(),
+    [...ric.RIC_BENEFITS].sort());
+  assert.ok(paineis.includes('hint: RIC_BENEFIT_HINTS[key]'));
+  // Grade de uma linha no modal largo, ícone por benefício e
+  // selecionado amarelo com visto.
+  assert.ok(ideias.includes('grid grid-cols-3 gap-1.5 sm:grid-cols-6'));
+  assert.ok(ideias.includes('RIC_BENEFIT_ICONS'));
+  assert.ok(ideias.includes('border-calango-dark bg-calango text-black'));
+  // Teto explicado no gesto: terceiro botão clicável com
+  // aria-disabled, nunca disabled mudo, e aviso na linha do título.
+  assert.ok(ideias.includes('aria-disabled={full || undefined}'));
+  assert.ok(!ideias.includes('disabled={full}'));
+  assert.ok(ideias.includes('setBenefitCapNotice(true)'));
+  assert.ok(ideias.includes('desmarque um para trocar'));
   // Rodapé de autor só na criação; o texto de edição saiu.
   assert.ok(ideias.includes("{editing === 'new' && ("));
   assert.ok(ideias.includes('A ideia nasce numerada e em espera'));
   assert.ok(!ideias.includes('Autor, cargo e status não mudam por aqui'));
   // Benefício continua visível fora da faixa de opcionais: a legenda
   // aparece antes da faixa no formulário.
-  assert.ok(ideias.indexOf('Benefício esperado (opcional)')
+  assert.ok(ideias.indexOf('Benefício esperado')
     < ideias.indexOf('Detalhes opcionais: subsistema, custo e links'));
 });
 
@@ -847,7 +855,7 @@ check('F2: tipo compacto de uma linha em modal largo, definição só do selecio
   assert.ok(!formulario.includes('type.pillCls'));
 });
 
-check('F3: opcionais agrupados com abertura automática e ações fixas', () => {
+check('F3: opcionais agrupados com abertura automática e ações estáticas', () => {
   assert.ok(ideias.includes(
     'Detalhes opcionais: subsistema, custo e links'));
   assert.ok(ideias.includes('aria-expanded={detailsOpen}'));
@@ -867,8 +875,11 @@ check('F3: opcionais agrupados com abertura automática e ações fixas', () => 
     assert.ok(faixa.includes(rotulo), rotulo);
   }
   assert.ok(!ideias.includes('label="Subsistema (opcional)"'));
-  // Cancelar e Salvar fixos no rodapé do modal durante a rolagem.
-  assert.ok(ideias.includes('sticky bottom-5 z-10 -mx-5 -mb-5'));
+  // Cancelar e Salvar estáticos no fim do formulário: o sticky
+  // flutuava acima da base do painel e cobria os campos de baixo.
+  assert.ok(!ideias.includes('sticky bottom'));
+  assert.ok(ideias.includes(
+    'flex justify-end gap-2 border-t border-neutral-200 pt-3'));
   assert.ok(ideias.includes(
     "similarIdeas.length > 0 ? 'Salvar mesmo assim' : 'Salvar'"));
   // Regras intactas: tipo obrigatório único, descrição obrigatória,

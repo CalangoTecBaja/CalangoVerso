@@ -1,9 +1,9 @@
 'use client';
 
 import {
-  BellRing, Check, ChevronDown, Download, ExternalLink, HandHeart,
-  LayoutGrid, List, MoreVertical, Pencil, Plus, RotateCcw, ThumbsUp,
-  Trash2, Upload,
+  BellRing, Check, ChevronDown, Clock3, Download, ExternalLink, Gauge,
+  GraduationCap, HandHeart, LayoutGrid, List, Megaphone, MoreVertical,
+  Pencil, Plus, RotateCcw, ShieldCheck, ThumbsUp, Trash2, Upload, Wallet,
 } from 'lucide-react';
 import { Fragment, useEffect, useId, useMemo, useState } from 'react';
 import {
@@ -18,7 +18,7 @@ import {
 import { canHierarquia as can, singleRoleOf } from '@/lib/hierarquia';
 import {
   canAdoptRicIdea, canTransitionRic, effectiveRicStatus, ricAging,
-  ricChecklist, RIC_BENEFIT_QUALITY_HELP, RIC_BUTTONS,
+  ricChecklist, RIC_BUTTONS,
   RIC_CHANGE_TYPE_HELP, RIC_CHANGE_TYPE_SHORT_LABELS, RIC_FLOW_STEPS,
   RIC_ROLE_LABELS, RIC_STATUS_LABELS, ricTitleLooksGeneric,
   ricWaitingDays, splitRicIdeas,
@@ -83,6 +83,17 @@ const RIC_PILL_TONE: Record<IdeaStatus, 'neutral' | 'yellow' | 'green' | 'red'> 
   rejeitada: 'neutral',
 };
 
+/** Ícone de cada benefício: o significado se lê no desenho e na
+ *  linha do título, sem parágrafo permanente no formulário. */
+const RIC_BENEFIT_ICONS: Record<string, typeof Gauge> = {
+  performance: Gauge,
+  custo: Wallet,
+  qualidade: ShieldCheck,
+  tempo: Clock3,
+  formacao: GraduationCap,
+  visibilidade: Megaphone,
+};
+
 export function IdeiasModule() {
   const {
     data, mode, currentUser, gestaoNucleos, addRecord, updateRecord,
@@ -123,7 +134,13 @@ export function IdeiasModule() {
   // por padrão e aberta sozinha quando subsistema, custo ou links já
   // vêm preenchidos, para nada preenchido ficar escondido.
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // Benefício em foco ou último tocado: o significado curto dele
+  // mora na linha do título. O aviso de teto nasce do gesto de
+  // tentar marcar o terceiro, não de botão desabilitado mudo.
+  const [benefitFocus, setBenefitFocus] = useState<string | null>(null);
+  const [benefitCapNotice, setBenefitCapNotice] = useState(false);
   const typeHelpId = useId();
+  const benefitHelpId = useId();
   const detailsId = useId();
   const canModerate = can(currentUser, 'knowledge.manage');
   // Responsável do RIC por função: liderança do núcleo Qualidade,
@@ -296,25 +313,33 @@ export function IdeiasModule() {
     // do perfil: valor preenchido nunca nasce escondido.
     setDetailsOpen(Boolean(nextForm.subsystem_id
       || nextForm.estimated_cost.trim() || nextForm.cost_links.trim()));
+    setBenefitFocus(null);
+    setBenefitCapNotice(false);
     setEditing(idea);
   };
 
-  // Benefício esperado com teto de 2 (T2): marcar o terceiro não
-  // entra, o contador no formulário diz o porquê.
+  // Benefício esperado com teto de 2 (T2): o botão do terceiro
+  // continua clicável para o gesto explicar o teto na linha do
+  // título, em vez de botão desabilitado sem dizer nada.
   const toggleBenefit = (benefit: string) => {
-    setForm((current) => {
-      if (current.impact_categories.includes(benefit)) {
-        return {
-          ...current,
-          impact_categories: current.impact_categories
-            .filter((i) => i !== benefit),
-        };
-      }
-      if (current.impact_categories.length >= RIC_BENEFIT_MAX) return current;
-      return {
-        ...current,
-        impact_categories: [...current.impact_categories, benefit],
-      };
+    setBenefitFocus(benefit);
+    if (form.impact_categories.includes(benefit)) {
+      setBenefitCapNotice(false);
+      setForm({
+        ...form,
+        impact_categories: form.impact_categories
+          .filter((i) => i !== benefit),
+      });
+      return;
+    }
+    if (form.impact_categories.length >= RIC_BENEFIT_MAX) {
+      setBenefitCapNotice(true);
+      return;
+    }
+    setBenefitCapNotice(false);
+    setForm({
+      ...form,
+      impact_categories: [...form.impact_categories, benefit],
     });
   };
 
@@ -434,6 +459,16 @@ export function IdeiasModule() {
   const genericTitle = ricTitleLooksGeneric(form.title);
   const detailsFilled = Boolean(form.subsystem_id
     || form.estimated_cost.trim() || form.cost_links.trim());
+  // Linha do benefício: aviso de teto quando o gesto esbarra nele,
+  // significado do benefício em foco ou tocado, senão o convite
+  // curto com o teto. Uma linha só, na altura do título.
+  const focusedBenefit = RIC_BENEFIT_OPTIONS
+    .find((benefit) => benefit.key === benefitFocus);
+  const benefitHelp = benefitCapNotice
+    ? `Já são ${RIC_BENEFIT_MAX}: desmarque um para trocar.`
+    : focusedBenefit
+      ? `${focusedBenefit.label}: ${focusedBenefit.hint.toLowerCase()}.`
+      : `Escolha até ${RIC_BENEFIT_MAX}, o que a ideia melhora primeiro.`;
 
   // Como funciona aberto ou recolhido e Cards ou Lista ficam
   // lembrados neste navegador; sem armazenamento, vale a sessão.
@@ -1094,7 +1129,7 @@ export function IdeiasModule() {
 
       {/* Formulário enxuto (F1 a F3): modal largo, obrigatório no
           topo, benefício visível, opcionais recolhidos e ações
-          fixas no rodapé. Nenhuma regra mudou. */}
+          estáticas no fim. Nenhuma regra mudou. */}
       <Modal open={editing !== null} onClose={() => setEditing(null)} wide
         title={editing === 'new'
           ? 'Nova ideia no RIC'
@@ -1187,44 +1222,86 @@ export function IdeiasModule() {
                 : 'Escolha o tipo acima e responda à pergunta dele aqui.'}
               onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
-          {/* Benefício visível sempre (F1): chips com contador na
-              legenda, sem parágrafo. A frase de qualidade vive no
-              título do chip Qualidade. */}
-          <fieldset>
-            <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-              Benefício esperado (opcional), até {RIC_BENEFIT_MAX} ({form.impact_categories.length}/{RIC_BENEFIT_MAX})
+          {/* Benefício em grade de uma linha no modal largo e duas
+              no celular: ícone e nome, significado curto na linha
+              do título ao passar, focar ou tocar, vagas do teto ao
+              lado e aviso de teto nascido do gesto de marcar o
+              terceiro. Selecionado é amarelo com visto, diferente
+              do tipo, que é escolha única. */}
+          <fieldset aria-describedby={benefitHelpId}>
+            <legend className="mb-1 flex w-full items-center gap-2 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              <span className="shrink-0">
+                Benefício esperado{' '}
+                <span className="font-semibold normal-case tracking-normal">
+                  (opcional)
+                </span>
+              </span>
+              <span id={benefitHelpId} aria-live="polite"
+                className={`hidden min-w-0 flex-1 truncate text-right text-xs normal-case tracking-normal sm:block ${
+                  benefitCapNotice
+                    ? 'font-bold text-amber-700 dark:text-amber-400'
+                    : 'font-semibold text-neutral-600 dark:text-neutral-400'
+                }`}>
+                {benefitHelp}
+              </span>
+              <span aria-hidden className="ml-auto flex shrink-0 items-center gap-1 sm:ml-0">
+                {Array.from({ length: RIC_BENEFIT_MAX }, (_, slot) => (
+                  <span key={slot}
+                    className={`h-2 w-2 rounded-full border ${
+                      slot < form.impact_categories.length
+                        ? 'border-calango-dark bg-calango'
+                        : 'border-neutral-400 dark:border-carbon-500'
+                    }`} />
+                ))}
+                <span className="ml-0.5 text-xs font-bold normal-case tracking-normal">
+                  {form.impact_categories.length}/{RIC_BENEFIT_MAX}
+                </span>
+              </span>
+              <span className="sr-only">
+                {form.impact_categories.length} de {RIC_BENEFIT_MAX} escolhidos
+              </span>
             </legend>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
               {RIC_BENEFIT_OPTIONS.map((benefit) => {
                 const selected = form.impact_categories.includes(benefit.key);
                 const full = !selected
                   && form.impact_categories.length >= RIC_BENEFIT_MAX;
-                const quality = benefit.key === 'qualidade';
+                const Icon = RIC_BENEFIT_ICONS[benefit.key];
                 return (
                   <button key={benefit.key} type="button" aria-pressed={selected}
-                    disabled={full}
-                    title={[
-                      quality ? RIC_BENEFIT_QUALITY_HELP : null,
-                      full
-                        ? `Teto de ${RIC_BENEFIT_MAX} benefícios: desmarque um para trocar.`
-                        : null,
-                    ].filter(Boolean).join(' ') || undefined}
+                    aria-disabled={full || undefined}
+                    title={`${benefit.label}: ${benefit.hint.toLowerCase()}.`}
+                    onMouseEnter={() => setBenefitFocus(benefit.key)}
+                    onFocus={() => setBenefitFocus(benefit.key)}
                     onClick={() => toggleBenefit(benefit.key)}
-                    className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-calango/50 ${
+                    className={`relative flex min-h-10 items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[13px] font-bold leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 sm:text-sm ${
                       selected
-                        ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
-                        : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
+                        ? 'border-calango-dark bg-calango text-black'
+                        : full
+                          ? 'border-neutral-200 text-neutral-600 hover:border-amber-500 dark:border-carbon-800 dark:text-neutral-400'
+                          : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
                     }`}>
-                    {benefit.label}
-                    {quality && (
-                      <span className="sr-only">
-                        , inclui segurança e confiabilidade
-                      </span>
+                    <Icon size={15} aria-hidden className="shrink-0" />
+                    <span className="min-w-0 break-words">{benefit.label}</span>
+                    {selected && (
+                      <Check size={13} aria-hidden
+                        className="absolute right-1 top-1 shrink-0" />
                     )}
+                    <span className="sr-only">: {benefit.hint}</span>
                   </button>
                 );
               })}
             </div>
+            {(benefitCapNotice || benefitFocus) && (
+              <p aria-live="polite"
+                className={`mt-1 text-xs sm:hidden ${
+                  benefitCapNotice
+                    ? 'font-bold text-amber-700 dark:text-amber-400'
+                    : 'font-semibold text-neutral-600 dark:text-neutral-400'
+                }`}>
+                {benefitHelp}
+              </p>
+            )}
           </fieldset>
           {/* Opcionais agrupados numa faixa só (F3): a faixa declara
               o opcional uma vez e abre sozinha quando algo já vem
@@ -1278,11 +1355,12 @@ export function IdeiasModule() {
               Autor e cargo vêm do seu perfil ({currentUser?.display_name ?? currentUser?.full_name ?? ''}, {RIC_ROLE_LABELS[ricRoleOf(currentUser)]}). A ideia nasce numerada e em espera; materiais entram nos detalhes.
             </p>
           )}
-          {/* Ações fixas no rodapé do modal (F3): grudadas embaixo
-              durante a rolagem, com o fundo do painel para o
-              conteúdo não passar por trás dos botões. As margens
-              negativas cancelam o respiro do painel. */}
-          <div className="sticky bottom-5 z-10 -mx-5 -mb-5 flex justify-end gap-2 border-t border-neutral-200 bg-white px-5 pb-5 pt-3 dark:border-carbon-800 dark:bg-carbon-850 sm:rounded-b-2xl">
+          {/* Ações estáticas no fim do formulário: o sticky da F3
+              flutuava acima da base do painel e cobria os campos
+              de baixo durante a rolagem. Sem sticky, o rodapé só
+              aparece depois do último campo, como nos outros
+              modais. */}
+          <div className="flex justify-end gap-2 border-t border-neutral-200 pt-3 dark:border-carbon-800">
             <button type="button" className={btnGhost}
               onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>

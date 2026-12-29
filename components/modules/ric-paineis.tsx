@@ -10,7 +10,7 @@ import { civilDateTimeToIso, fmtDate, fmtDateTime, fmtMoney } from '@/lib/format
 import {
   effectiveRicStatus, parseRicImport, ricChecklist, ricChecklistReady,
   ricImportAction, ricRelatedIdeas, ricSuggestedOwner,
-  RIC_BENEFIT_LABELS, RIC_BENEFIT_MAX, RIC_BENEFITS,
+  RIC_BENEFIT_HINTS, RIC_BENEFIT_LABELS, RIC_BENEFIT_MAX, RIC_BENEFITS,
   RIC_CHANGE_TYPE_EXAMPLES, RIC_CHANGE_TYPE_LABELS,
   RIC_CHANGE_TYPE_SHORT_LABELS, RIC_CHANGE_TYPES,
   RIC_DESCRIPTION_PROMPTS, RIC_ROLE_LABELS, RIC_STATUS_LABELS,
@@ -131,7 +131,7 @@ export function ricTypeLabel(value?: string | null): string {
 }
 
 export const RIC_BENEFIT_OPTIONS = RIC_BENEFITS.map((key) => ({
-  key, label: RIC_BENEFIT_LABELS[key],
+  key, label: RIC_BENEFIT_LABELS[key], hint: RIC_BENEFIT_HINTS[key],
 }));
 
 export { RIC_BENEFIT_MAX };

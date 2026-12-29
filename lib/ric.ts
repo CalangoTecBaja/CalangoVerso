@@ -124,13 +124,19 @@ export const RIC_BENEFIT_LABELS: Record<RicBenefit, string> = {
 
 export const RIC_BENEFITS = Object.keys(RIC_BENEFIT_LABELS) as RicBenefit[];
 
+/** Significado curto de cada benefício, para o formulário mostrar
+ *  um de cada vez na linha do título, sem parágrafo permanente. */
+export const RIC_BENEFIT_HINTS: Record<RicBenefit, string> = {
+  performance: 'Carro mais rápido na prova',
+  custo: 'Menos gasto para a equipe',
+  qualidade: 'Segurança e confiabilidade',
+  tempo: 'Equipe ganha horas de trabalho',
+  formacao: 'Gente aprende fazendo',
+  visibilidade: 'Equipe aparece para fora',
+};
+
 /** Teto de marcações do benefício: obriga a dizer o principal. */
 export const RIC_BENEFIT_MAX = 2;
-
-/** Frase de qualidade do benefício: vive no título do chip
- *  Qualidade do formulário enxuto (F1), sem parágrafo permanente. */
-export const RIC_BENEFIT_QUALITY_HELP =
-  'Qualidade inclui segurança e confiabilidade.';
 
 /**
  * Título que parece genérico (F1 do formulário enxuto): o aviso
