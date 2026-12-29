@@ -7,7 +7,9 @@
 //
 // Visual de barra de progresso enxuta: trilho vertical com nós,
 // trecho entre marcos em gradiente das cores dos contextos,
-// marco atual no topo em evidência e o primeiro embaixo.
+// marco atual no topo em evidência e o primeiro embaixo. Ao lado
+// do mês vai a marca do contexto: ícone do subsistema, logotipo
+// da equipe na Capitania ou traço de reserva sem vínculo.
 // Cadastro pela própria pessoa; Capitania e Vice corrigem, com
 // auditoria no servidor. Cargo é selecionável da hierarquia e
 // Piloto é função separada combinável ao cargo (0059): marco
@@ -17,6 +19,7 @@
 // não tem núcleo.
 
 import { Check, Flag, Pencil, Plus, Trash2 } from 'lucide-react';
+import Image from 'next/image';
 import { useEffect, useMemo, useState } from 'react';
 import { civilToday } from '@/lib/format';
 import { useHub } from '@/lib/store';
@@ -24,7 +27,8 @@ import {
   TRAJECTORY_MONTHS, TRAJECTORY_ROLE_OPTIONS, applyTrajectoryArea,
   canEditTrajectory, isGestaoSubsystem, isLegacyPilotOnly,
   sortTrajectory, trajectoryAreaOf, trajectoryContextLabel,
-  trajectoryDateLabel, trajectoryEntryColor, trajectoryIsPilot,
+  trajectoryDateLabel, trajectoryEntryColor, trajectoryHeaderMark,
+  trajectoryIsPilot,
   trajectoryNeedsNucleo, trajectoryShowsPilotBadge,
   validateTrajectoryForm, type TrajectoryArea, type TrajectoryInput,
 } from '@/lib/trajetoria';
@@ -34,7 +38,7 @@ import {
   Modal,
 } from '../ui';
 import { CompactEmpty, Pill } from './shared';
-import { SubsystemIcon } from '../subsystem-icon';
+import { SubsystemIcon, subsystemIconSlug } from '../subsystem-icon';
 
 interface Draft extends TrajectoryInput {
   id?: string;
@@ -216,6 +220,10 @@ export function MemberTrajectory({ member }: { member: Member }) {
               : color;
             const context = trajectoryContextLabel(
               entry, data.subsystems, gestaoNucleos);
+            const headerMark = trajectoryHeaderMark(
+              entry, data.subsystems);
+            const headerIconSlug = headerMark.kind === 'subsystem'
+              ? subsystemIconSlug(headerMark.slug) : null;
             const last = index === entries.length - 1;
             return (
               <li key={entry.id}
@@ -249,9 +257,20 @@ export function MemberTrajectory({ member }: { member: Member }) {
                       ? 'bg-calango/10 ring-1 ring-calango/35'
                       : ''}`}>
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-600 dark:text-neutral-400">
-                      <span aria-hidden
-                        className="h-1.5 w-6 rounded-full"
-                        style={{ backgroundColor: color }} />
+                      {headerMark.kind === 'logo' ? (
+                        <Image src="/logo-calangotec-baja.png" alt=""
+                          aria-hidden width={24} height={24}
+                          className="h-6 w-6 shrink-0 object-contain" />
+                      ) : headerMark.kind === 'subsystem'
+                        && headerIconSlug ? (
+                          <SubsystemIcon slug={headerIconSlug} size={20}
+                            color={headerMark.color}
+                            className="shrink-0" />
+                        ) : (
+                          <span aria-hidden
+                            className="h-1.5 w-6 shrink-0 rounded-full"
+                            style={{ backgroundColor: color }} />
+                        )}
                       {trajectoryDateLabel(entry.month, entry.year)}
                       {entry.is_current && (
                         <Pill tone="yellow">Marco atual</Pill>
@@ -265,18 +284,8 @@ export function MemberTrajectory({ member }: { member: Member }) {
                     <p className="mt-1 break-words text-base font-bold leading-snug">
                       {entry.role_label}
                     </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 break-words text-sm text-neutral-600 dark:text-neutral-400">
-                      {(entry.subsystem_id || entry.nucleo_id) && (
-                        <SubsystemIcon
-                          slug={entry.nucleo_id
-                            ? 'gestao'
-                            : data.subsystems.find(
-                              (sub) => sub.id === entry.subsystem_id)?.slug}
-                          size={15}
-                          color={color}
-                        />
-                      )}
-                      <span>{context}</span>
+                    <p className="mt-0.5 break-words text-sm text-neutral-600 dark:text-neutral-400">
+                      {context}
                       {entry.description ? ` · ${entry.description}` : ''}
                     </p>
                   </div>

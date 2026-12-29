@@ -64,10 +64,54 @@ check('exemplo de Marcelo: rótulo, ordem e contexto', () => {
   assert.equal(traj.trajectoryEntryColor(entries[0], subsystems, nucleos),
     '#FFCC00', 'cor do núcleo de Planejamento');
   assert.equal(traj.trajectoryContextLabel(entries[0], subsystems, nucleos),
-    'Planejamento Estratégico e Gestão de Projetos');
+    'Gestão · Planejamento Estratégico e Gestão de Projetos',
+  'Gestão antes do núcleo');
   assert.equal(traj.trajectoryContextLabel(
     { subsystem_id: null, nucleo_id: null }, subsystems, nucleos),
   'Equipe inteira');
+});
+
+check('marca ao lado do mês por cargo e vínculo', () => {
+  const subsystems = [
+    { id: 'sub-freios', name: 'Freios', slug: 'freios', color: '#EC4899', sort_order: 1, is_active: true },
+    { id: 'sub-gestao', name: 'Gestão', slug: 'gestao', color: '#FFCC00', sort_order: 6, is_active: true },
+  ];
+  assert.deepEqual(traj.trajectoryHeaderMark(
+    { role_label: 'Capitania', subsystem_id: null, nucleo_id: null },
+    subsystems), { kind: 'logo' }, 'Capitania usa o logotipo da equipe');
+  assert.deepEqual(traj.trajectoryHeaderMark(
+    { role_label: ' capitania ', subsystem_id: 'sub-freios', nucleo_id: null },
+    subsystems), { kind: 'logo' },
+  'logotipo vence ícone mesmo com vínculo antigo');
+  assert.deepEqual(traj.trajectoryHeaderMark(
+    { role_label: 'Membro', subsystem_id: 'sub-freios', nucleo_id: null },
+    subsystems),
+  { kind: 'subsystem', slug: 'freios', color: '#EC4899' },
+  'ícone na cor do subsistema');
+  assert.deepEqual(traj.trajectoryHeaderMark(
+    { role_label: 'Líder', subsystem_id: null, nucleo_id: 'nuc-rh' },
+    subsystems),
+  { kind: 'subsystem', slug: 'gestao', color: '#FFCC00' },
+  'núcleo usa ícone e cor de Gestão');
+  assert.deepEqual(traj.trajectoryHeaderMark(
+    { role_label: 'Gerente', subsystem_id: 'sub-gestao', nucleo_id: null },
+    subsystems),
+  { kind: 'subsystem', slug: 'gestao', color: '#FFCC00' });
+  for (const role_label of ['Vice-capitania', 'Orientador', 'Membro']) {
+    assert.deepEqual(traj.trajectoryHeaderMark(
+      { role_label, subsystem_id: null, nucleo_id: null }, subsystems),
+    { kind: 'dash' }, `${role_label} sem subsistema mantém o traço`);
+  }
+  assert.deepEqual(traj.trajectoryHeaderMark(
+    { role_label: 'Orientador', subsystem_id: 'sub-freios', nucleo_id: null },
+    subsystems),
+  { kind: 'subsystem', slug: 'freios', color: '#EC4899' },
+  'vínculo cadastrado manda no ícone fora da Capitania');
+  const ui = texto('components/modules/membro-trajetoria.tsx');
+  assert.match(ui, /logo-calangotec-baja\.png/);
+  assert.match(ui, /trajectoryHeaderMark/);
+  assert.equal((ui.match(/<SubsystemIcon/g) ?? []).length, 1,
+    'ícone só ao lado do mês, fora da linha do contexto');
 });
 
 check('validação igual à do banco', () => {

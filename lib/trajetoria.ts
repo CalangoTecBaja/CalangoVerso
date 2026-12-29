@@ -187,21 +187,71 @@ export function trajectoryEntryColor(
   return TRAJECTORY_TEAM_COLOR;
 }
 
-/** Nome do contexto do marco: subsistema, núcleo ou equipe. */
+/** Nome do contexto do marco: subsistema, Gestão antes do núcleo
+ *  ou equipe inteira. */
 export function trajectoryContextLabel(
   entry: Pick<MemberTrajectoryEntry, 'subsystem_id' | 'nucleo_id'>,
   subsystems: readonly Subsystem[],
   nucleos: readonly GestaoNucleo[],
 ): string {
   if (entry.nucleo_id) {
-    return nucleos.find((n) => n.id === entry.nucleo_id)?.name
-      ?? 'Núcleo de Gestão';
+    const nucleo = nucleos.find((n) => n.id === entry.nucleo_id);
+    return nucleo ? `Gestão · ${nucleo.name}` : 'Gestão';
   }
   if (entry.subsystem_id) {
     return subsystems.find((s) => s.id === entry.subsystem_id)?.name
       ?? 'Subsistema';
   }
   return 'Equipe inteira';
+}
+
+export type TrajectoryHeaderMark =
+  | { kind: 'logo' }
+  | { kind: 'subsystem'; slug: string; color: string }
+  | { kind: 'dash' };
+
+function normalizedTrajectoryRole(roleLabel: string): string {
+  return roleLabel
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** Marca ao lado do mês: logotipo da equipe na Capitania, ícone
+ *  do subsistema na cor dele quando há vínculo e traço de reserva
+ *  para Vice-capitania, Orientador e marco sem subsistema. Núcleo
+ *  usa o ícone e a cor de Gestão, sem cor própria do núcleo. */
+export function trajectoryHeaderMark(
+  entry: Pick<
+    MemberTrajectoryEntry, 'role_label' | 'subsystem_id' | 'nucleo_id'
+  >,
+  subsystems: readonly Subsystem[],
+): TrajectoryHeaderMark {
+  if (normalizedTrajectoryRole(entry.role_label) === 'capitania') {
+    return { kind: 'logo' };
+  }
+  if (entry.nucleo_id) {
+    const gestao = subsystems.find(isGestaoSubsystem);
+    return {
+      kind: 'subsystem',
+      slug: gestao?.slug ?? 'gestao',
+      color: subsystemColor(
+        gestao ?? { slug: 'gestao', color: TRAJECTORY_TEAM_COLOR }),
+    };
+  }
+  if (entry.subsystem_id) {
+    const subsystem = subsystems.find(
+      (s) => s.id === entry.subsystem_id);
+    if (subsystem) {
+      return {
+        kind: 'subsystem',
+        slug: subsystem.slug,
+        color: subsystemColor(subsystem),
+      };
+    }
+  }
+  return { kind: 'dash' };
 }
 
 /** Cargos selecionáveis no marco, na ordem da hierarquia.
