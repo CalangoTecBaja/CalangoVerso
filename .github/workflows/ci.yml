@@ -75,6 +75,8 @@ jobs:
         run: npm run test:regulamento
       - name: Testes — Conta criada por administrador
         run: npm run test:conta-criada
+      - name: Testes — Auditoria ao vivo 2026-12-28
+        run: npm run test:auditoria-2026-12-28
       - name: Testes — Dashboard
         run: npm run test:dashboard
       - name: Testes — Projetos
@@ -311,3 +313,5 @@ jobs:
         run: npm run test:pg-regulamento
       - name: "Testes — Postgres: conta criada por administrador (0069)"
         run: npm run test:pg-conta-criada
+      - name: "Testes — Postgres: auditoria financeiro (0070)"
+        run: npm run test:pg-auditoria-0070
