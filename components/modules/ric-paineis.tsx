@@ -79,6 +79,17 @@ const RIC_TYPE_PILL_CLS: Record<RicChangeType, string> = {
   comunidade: 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300',
 };
 
+/** Ponto de cor sólido do botão compacto de tipo (F2): a pill usa
+ *  fundo tingido, que num ponto pequeno quase some. */
+const RIC_TYPE_DOT_CLS: Record<RicChangeType, string> = {
+  carro: 'bg-sky-500',
+  oficina: 'bg-orange-500',
+  processo_gestao: 'bg-violet-500',
+  conhecimento: 'bg-emerald-500',
+  pessoas_regras: 'bg-rose-500',
+  comunidade: 'bg-fuchsia-500',
+};
+
 const RIC_TYPE_CONCRETE_EXAMPLE: Record<RicChangeType, string> = {
   carro: 'Ex.: olhal do tanque.',
   oficina: 'Ex.: chanfradora de tubos.',
@@ -95,6 +106,7 @@ export interface RicTypeMeta {
   example: string;
   guide: string;
   pillCls: string;
+  dotCls: string;
 }
 
 export const RIC_TYPE_OPTIONS: RicTypeMeta[] = RIC_CHANGE_TYPES.map((key) => ({
@@ -104,6 +116,7 @@ export const RIC_TYPE_OPTIONS: RicTypeMeta[] = RIC_CHANGE_TYPES.map((key) => ({
   example: `${RIC_CHANGE_TYPE_EXAMPLES[key]}. ${RIC_TYPE_CONCRETE_EXAMPLE[key]}`,
   guide: RIC_DESCRIPTION_PROMPTS[key],
   pillCls: RIC_TYPE_PILL_CLS[key],
+  dotCls: RIC_TYPE_DOT_CLS[key],
 }));
 
 export function ricTypeMeta(value?: string | null): RicTypeMeta | undefined {

@@ -127,8 +127,35 @@ export const RIC_BENEFITS = Object.keys(RIC_BENEFIT_LABELS) as RicBenefit[];
 /** Teto de marcações do benefício: obriga a dizer o principal. */
 export const RIC_BENEFIT_MAX = 2;
 
-export const RIC_BENEFIT_HELP =
-  'Benefício esperado, até 2: por que vale fazer. Qualidade inclui segurança e confiabilidade.';
+/** Frase de qualidade do benefício: vive no título do chip
+ *  Qualidade do formulário enxuto (F1), sem parágrafo permanente. */
+export const RIC_BENEFIT_QUALITY_HELP =
+  'Qualidade inclui segurança e confiabilidade.';
+
+/**
+ * Título que parece genérico (F1 do formulário enxuto): o aviso
+ * contra ideia genérica só aparece nesses casos, em vez de ocupar
+ * espaço permanente. Título vazio não avisa, porque o placeholder
+ * já ensina e a obrigatoriedade cobra na hora de salvar. Aviso não
+ * bloqueia nada: é só um empurrão para nomear a entrega concreta.
+ * Parece genérico quando é curto demais (até duas palavras) ou
+ * quando começa com verbo vago e continua curto (até quatro
+ * palavras), como "melhorar capacitação". Verbo vago com entrega
+ * nomeada depois não avisa.
+ */
+export function ricTitleLooksGeneric(title: string): boolean {
+  const words = title
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    .split(' ').filter(Boolean);
+  if (words.length === 0) return false;
+  if (words.length <= 2) return true;
+  const vagueStarts = new Set([
+    'melhorar', 'melhoria', 'aprimorar', 'otimizar', 'aperfeicoar',
+    'organizar', 'organizacao', 'arrumar', 'ajeitar',
+  ]);
+  return words.length <= 4 && vagueStarts.has(words[0]);
+}
 
 /** Nomes antigos do eixo, mantidos para quem ainda lê a coluna
  *  impact_categories com o vocabulário da 0058. */

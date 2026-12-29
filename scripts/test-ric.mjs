@@ -770,4 +770,113 @@ check('L1 a L3: lista em grade de zonas fixas e card harmonizado', () => {
   assert.equal(ideias.split('impacts.slice(0, 2)').length - 1, 1);
 });
 
+// --- F1 a F3: formulário de ideia enxuto -----------------------------------
+// Revisão do formulário: cortes de texto, tipo compacto em modal
+// largo, opcionais agrupados e ações fixas, sem mudar regra nenhuma.
+
+check('F1: aviso de ideia genérica só quando o título parece vago', () => {
+  // Vazio não avisa: o placeholder ensina.
+  assert.equal(ric.ricTitleLooksGeneric(''), false);
+  assert.equal(ric.ricTitleLooksGeneric('   '), false);
+  // Curto demais ou verbo vago sem entrega nomeada avisa.
+  assert.equal(ric.ricTitleLooksGeneric('Melhorar capacitação'), true);
+  assert.equal(ric.ricTitleLooksGeneric('Melhorar a capacitação'), true);
+  assert.equal(ric.ricTitleLooksGeneric('Organizar oficina'), true);
+  assert.equal(ric.ricTitleLooksGeneric('Nova bancada'), true);
+  // Entrega concreta nomeada não avisa, mesmo começando com criação.
+  assert.equal(ric.ricTitleLooksGeneric(
+    'Criação de documento de capacitação padronizado por subsistema'), false);
+  assert.equal(ric.ricTitleLooksGeneric('Chanfradora de tubos'), false);
+  assert.equal(ric.ricTitleLooksGeneric(
+    'Melhorar capacitação com documento padronizado por subsistema'), false);
+  // O aviso no formulário é condicional, não permanente.
+  assert.ok(ideias.includes('{genericTitle && ('));
+  assert.ok(ideias.includes('Evite ideia genérica.'));
+});
+
+check('F1: pergunta guia uma vez só, benefício sem parágrafo, rodapé só na criação', () => {
+  // Pergunta guia só no placeholder da descrição.
+  assert.ok(ideias.includes('placeholder={selectedType'));
+  assert.ok(ideias.includes('selectedType.guide'));
+  assert.equal(ideias.split('?.guide').length - 1, 0);
+  // Benefício: legenda com contador e opcional, sem o parágrafo
+  // antigo; a frase de qualidade mora no título do chip Qualidade.
+  assert.ok(ideias.includes(
+    'Benefício esperado (opcional), até {RIC_BENEFIT_MAX}'));
+  assert.ok(!ideias.includes('RIC_BENEFIT_HELP'));
+  assert.ok(!ideias.includes('Sem marcação a ideia não some'));
+  assert.equal(ric.RIC_BENEFIT_QUALITY_HELP,
+    'Qualidade inclui segurança e confiabilidade.');
+  assert.ok(ideias.includes("benefit.key === 'qualidade'"));
+  assert.ok(ideias.includes('RIC_BENEFIT_QUALITY_HELP'));
+  assert.ok(ideias.includes('inclui segurança e confiabilidade'));
+  // Teto de dois continua no título do chip desabilitado.
+  assert.ok(ideias.includes(
+    'Teto de ${RIC_BENEFIT_MAX} benefícios: desmarque um para trocar.'));
+  // Rodapé de autor só na criação; o texto de edição saiu.
+  assert.ok(ideias.includes("{editing === 'new' && ("));
+  assert.ok(ideias.includes('A ideia nasce numerada e em espera'));
+  assert.ok(!ideias.includes('Autor, cargo e status não mudam por aqui'));
+  // Benefício continua visível fora da faixa de opcionais: a legenda
+  // aparece antes da faixa no formulário.
+  assert.ok(ideias.indexOf('Benefício esperado (opcional)')
+    < ideias.indexOf('Detalhes opcionais: subsistema, custo e links'));
+});
+
+check('F2: tipo compacto de uma linha em modal largo, definição só do selecionado', () => {
+  assert.ok(ideias.includes(
+    '<Modal open={editing !== null} onClose={() => setEditing(null)} wide'));
+  assert.ok(ideias.includes('grid grid-cols-2 gap-1.5 sm:grid-cols-3'));
+  // Botão de uma linha: ponto de cor sólido, nome, alvo de 40px,
+  // aria-pressed e definição no título para quem passa o mouse.
+  assert.ok(ideias.includes('type.dotCls'));
+  assert.ok(ideias.includes('title={type.example}'));
+  assert.ok(ideias.includes('flex min-h-10 items-center gap-1.5'));
+  assert.ok(paineis.includes('RIC_TYPE_DOT_CLS'));
+  // Definição e exemplo só do selecionado; sem seleção, a regra de
+  // desempate curta. A linha descreve o grupo para leitor de tela.
+  assert.ok(ideias.includes('aria-describedby={typeHelpId}'));
+  assert.ok(ideias.includes('{selectedType.example}'));
+  assert.ok(ideias.includes(': RIC_CHANGE_TYPE_HELP}'));
+  assert.equal(ric.RIC_CHANGE_TYPE_HELP,
+    'Na dúvida, escolha pelo que fica pronto quando a ideia termina, não pelo meio de fazer.');
+  // O cartão antigo com exemplo dentro de cada botão saiu do
+  // formulário (a grade de filtros da aba continua como estava).
+  const formulario = ideias.slice(ideias.indexOf('Nova ideia no RIC'));
+  assert.ok(!formulario.includes('lg:grid-cols-3'));
+  assert.ok(!formulario.includes('type.pillCls'));
+});
+
+check('F3: opcionais agrupados com abertura automática e ações fixas', () => {
+  assert.ok(ideias.includes(
+    'Detalhes opcionais: subsistema, custo e links'));
+  assert.ok(ideias.includes('aria-expanded={detailsOpen}'));
+  assert.ok(ideias.includes('aria-controls={detailsId}'));
+  // Abre sozinha quando algo já vem preenchido ao abrir o formulário.
+  assert.ok(ideias.includes('setDetailsOpen(Boolean(nextForm.subsystem_id'));
+  assert.ok(ideias.includes('nextForm.estimated_cost.trim()'));
+  assert.ok(ideias.includes('nextForm.cost_links.trim()'));
+  // Recolhida na mão com valor dentro, o selo avisa que há preenchido.
+  assert.ok(ideias.includes('!detailsOpen && detailsFilled'));
+  // Subsistema, custo e links dentro da faixa, sem repetir opcional
+  // em cada rótulo.
+  const faixa = ideias.slice(
+    ideias.indexOf('Detalhes opcionais: subsistema, custo e links'));
+  for (const rotulo of ['label="Subsistema"', 'label="Custo estimado (R$)"',
+    'label="Links do que precisa comprar"']) {
+    assert.ok(faixa.includes(rotulo), rotulo);
+  }
+  assert.ok(!ideias.includes('label="Subsistema (opcional)"'));
+  // Cancelar e Salvar fixos no rodapé do modal durante a rolagem.
+  assert.ok(ideias.includes('sticky bottom-5 z-10 -mx-5 -mb-5'));
+  assert.ok(ideias.includes(
+    "similarIdeas.length > 0 ? 'Salvar mesmo assim' : 'Salvar'"));
+  // Regras intactas: tipo obrigatório único, descrição obrigatória,
+  // benefício com teto e aviso de ideia parecida continuam.
+  assert.ok(ideias.includes('Escolha o tipo da ideia'));
+  assert.ok(ideias.includes('Descreva a ideia respondendo à pergunta'));
+  assert.ok(ideias.includes('Já existe ideia parecida ativa.'));
+  assert.equal(ric.RIC_BENEFIT_MAX, 2);
+});
+
 console.log(`\n${passed} verificações do RIC passaram.`);

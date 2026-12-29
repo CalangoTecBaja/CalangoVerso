@@ -4,6 +4,22 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (RIC F1 a F3: formulário de ideia enxuto)
+
+- Formulário de ideia em modal largo, na ordem do obrigatório ao
+  opcional: nome com aviso de ideia genérica só quando o título
+  parece vago, tipo em seis botões compactos de uma linha com
+  ponto de cor e definição só do selecionado, descrição com a
+  pergunta guia só no placeholder e benefício visível em chips
+  com contador, sem parágrafo. A frase de qualidade mora no
+  título do chip Qualidade.
+- Subsistema, custo e links agrupados na faixa recolhida
+  Detalhes opcionais, que abre sozinha quando algo já vem
+  preenchido. Rodapé de autor só na criação e Cancelar e Salvar
+  fixos no rodapé do modal. Sem migration e sem mudar regra:
+  tipo obrigatório único, descrição obrigatória, benefício
+  opcional com teto de dois e aviso de ideia parecida intactos.
+
 ## 2026-12-29 (RIC T1 a T4: tipos, benefício e triagem)
 
 - Taxonomia nova pelo que a ideia entrega: Carro, Oficina,

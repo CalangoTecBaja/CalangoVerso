@@ -5,7 +5,7 @@ import {
   LayoutGrid, List, MoreVertical, Pencil, Plus, RotateCcw, ThumbsUp,
   Trash2, Upload,
 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useState } from 'react';
 import {
   civilDateOf, civilDateTimeToIso, civilTimeOf, fmtDate, fmtDateTime,
   fmtMoney,
@@ -18,9 +18,10 @@ import {
 import { canHierarquia as can, singleRoleOf } from '@/lib/hierarquia';
 import {
   canAdoptRicIdea, canTransitionRic, effectiveRicStatus, ricAging,
-  ricChecklist, RIC_BENEFIT_HELP, RIC_BUTTONS, RIC_CHANGE_TYPE_HELP,
-  RIC_CHANGE_TYPE_SHORT_LABELS, RIC_FLOW_STEPS, RIC_ROLE_LABELS,
-  RIC_STATUS_LABELS, ricWaitingDays, splitRicIdeas,
+  ricChecklist, RIC_BENEFIT_QUALITY_HELP, RIC_BUTTONS,
+  RIC_CHANGE_TYPE_HELP, RIC_CHANGE_TYPE_SHORT_LABELS, RIC_FLOW_STEPS,
+  RIC_ROLE_LABELS, RIC_STATUS_LABELS, ricTitleLooksGeneric,
+  ricWaitingDays, splitRicIdeas,
 } from '@/lib/ric';
 import { downloadBlob } from '@/lib/download';
 import {
@@ -118,6 +119,12 @@ export function IdeiasModule() {
     impact_categories: [] as string[],
     estimated_cost: '', cost_links: '',
   });
+  // Faixa de detalhes opcionais do formulário enxuto (F3): recolhida
+  // por padrão e aberta sozinha quando subsistema, custo ou links já
+  // vêm preenchidos, para nada preenchido ficar escondido.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const typeHelpId = useId();
+  const detailsId = useId();
   const canModerate = can(currentUser, 'knowledge.manage');
   // Responsável do RIC por função: liderança do núcleo Qualidade,
   // Processos e Gestão do Conhecimento. Sem liderança, Capitania e
@@ -261,12 +268,12 @@ export function IdeiasModule() {
 
 
   const openForm = (idea: Idea | 'new') => {
-    setForm(idea === 'new'
+    const nextForm = idea === 'new'
       ? {
           title: '', description: '',
           subsystem_id: currentUser?.primary_subsystem_id
             ?? currentUser?.subsystem_ids[0] ?? '',
-          change_type: '', impact_categories: [],
+          change_type: '' as '' | RicTypeKey, impact_categories: [] as string[],
           estimated_cost: '', cost_links: '',
         }
       : {
@@ -274,7 +281,7 @@ export function IdeiasModule() {
           subsystem_id: idea.subsystem_id ?? '',
           // Tipo antigo não entra no formulário novo: a pessoa
           // reclassifica escolhendo um dos seis para salvar.
-          change_type: ricTypeMeta(idea.change_type)?.key ?? '',
+          change_type: ricTypeMeta(idea.change_type)?.key ?? '' as '' | RicTypeKey,
           impact_categories: (idea.impact_categories ?? [])
             .filter((benefit) => RIC_BENEFIT_OPTIONS
               .some((option) => option.key === benefit))
@@ -282,7 +289,13 @@ export function IdeiasModule() {
           estimated_cost: idea.estimated_cost != null
             ? String(idea.estimated_cost) : '',
           cost_links: idea.cost_links ?? '',
-        });
+        };
+    setForm(nextForm);
+    // Detalhes opcionais abrem sozinhos quando algo já vem
+    // preenchido (F3), inclusive o subsistema que a criação herda
+    // do perfil: valor preenchido nunca nasce escondido.
+    setDetailsOpen(Boolean(nextForm.subsystem_id
+      || nextForm.estimated_cost.trim() || nextForm.cost_links.trim()));
     setEditing(idea);
   };
 
@@ -414,6 +427,13 @@ export function IdeiasModule() {
   const detailIdea = detail
     ? data.ideas.find((i) => i.id === detail.id) ?? detail
     : null;
+  // Formulário enxuto (F1 a F3): tipo selecionado para a linha de
+  // definição, aviso de título genérico só quando o título parece
+  // vago e selo de preenchido na faixa de detalhes recolhida.
+  const selectedType = ricTypeMeta(form.change_type);
+  const genericTitle = ricTitleLooksGeneric(form.title);
+  const detailsFilled = Boolean(form.subsystem_id
+    || form.estimated_cost.trim() || form.cost_links.trim());
 
   // Como funciona aberto ou recolhido e Cards ou Lista ficam
   // lembrados neste navegador; sem armazenamento, vale a sessão.
@@ -1072,7 +1092,10 @@ export function IdeiasModule() {
         )}
       </SectionBlock>
 
-      <Modal open={editing !== null} onClose={() => setEditing(null)}
+      {/* Formulário enxuto (F1 a F3): modal largo, obrigatório no
+          topo, benefício visível, opcionais recolhidos e ações
+          fixas no rodapé. Nenhuma regra mudou. */}
+      <Modal open={editing !== null} onClose={() => setEditing(null)} wide
         title={editing === 'new'
           ? 'Nova ideia no RIC'
           : `Editar ideia Nº do RIC ${(editing as Idea)?.ric_number ?? 'não informado'}`}>
@@ -1082,10 +1105,12 @@ export function IdeiasModule() {
               placeholder="Ex.: Criação de documento de capacitação padronizado por subsistema"
               onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </Field>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            Evite ideia genérica. Em vez de melhorar capacitação, nomeie a
-            entrega concreta que a equipe vai executar.
-          </p>
+          {genericTitle && (
+            <p className="-mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+              Evite ideia genérica. Em vez de melhorar capacitação, nomeie a
+              entrega concreta que a equipe vai executar.
+            </p>
+          )}
           {similarIdeas.length > 0 && (
             <div role="status"
               className="rounded-lg border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">
@@ -1107,13 +1132,10 @@ export function IdeiasModule() {
               </p>
             </div>
           )}
-          <fieldset>
+          <fieldset aria-describedby={typeHelpId}>
             <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
               Tipo da ideia, o que ela entrega *
             </legend>
-            <p className="mb-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              {RIC_CHANGE_TYPE_HELP}
-            </p>
             {editing !== 'new' && editing
               && !ricTypeMeta((editing as Idea).change_type)
               && (editing as Idea).change_type && (
@@ -1123,103 +1145,144 @@ export function IdeiasModule() {
                 dos seis tipos novos para salvar.
               </p>
             )}
-            <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+            {/* Tipo compacto (F2): uma linha por botão, ponto de cor
+                e nome, três colunas no modal largo e duas no
+                celular. A definição mora na linha abaixo, só a do
+                selecionado, e no título de cada botão. */}
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {RIC_TYPE_OPTIONS.map((type) => {
                 const selected = form.change_type === type.key;
                 return (
                   <button key={type.key} type="button" aria-pressed={selected}
+                    title={type.example}
                     onClick={() => setForm({ ...form, change_type: type.key })}
-                    className={`min-h-10 rounded-lg border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
+                    className={`flex min-h-10 items-center gap-1.5 rounded-lg border px-3 py-2 text-left text-sm font-bold leading-snug transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
                       selected
                         ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
                         : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
                     }`}>
-                    <span className="flex items-center gap-1.5 text-sm font-bold">
-                      <span aria-hidden
-                        className={`h-2 w-2 shrink-0 rounded-full ${type.pillCls}`} />
-                      {type.label}
-                    </span>
-                    <span className={`mt-0.5 block text-xs leading-snug ${
-                      selected ? 'opacity-80' : 'text-neutral-600 dark:text-neutral-400'}`}>
-                      {type.example}
-                    </span>
+                    <span aria-hidden
+                      className={`h-2 w-2 shrink-0 rounded-full ${type.dotCls}`} />
+                    {type.label}
                   </button>
                 );
               })}
             </div>
+            <p id={typeHelpId}
+              className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              {selectedType ? (
+                <>
+                  <strong className="text-neutral-800 dark:text-neutral-200">
+                    {selectedType.label}:
+                  </strong>{' '}
+                  {selectedType.example}
+                </>
+              ) : RIC_CHANGE_TYPE_HELP}
+            </p>
           </fieldset>
           <Field label="Descrição *">
             <textarea rows={4} className={inputCls} value={form.description}
-              placeholder={form.change_type
-                ? ricTypeMeta(form.change_type)?.guide
+              placeholder={selectedType
+                ? selectedType.guide
                 : 'Escolha o tipo acima e responda à pergunta dele aqui.'}
               onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
-          {form.change_type && (
-            <p className="-mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-              {ricTypeMeta(form.change_type)?.guide}
-            </p>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Subsistema (opcional)">
-              <select className={inputCls} value={form.subsystem_id}
-                onChange={(e) => setForm({ ...form, subsystem_id: e.target.value })}>
-                <option value="">Geral</option>
-                {data.subsystems.map((sub) => (
-                  <option key={sub.id} value={sub.id}>{sub.name}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Custo estimado (R$, opcional)">
-              <input inputMode="decimal" className={inputCls}
-                value={form.estimated_cost}
-                onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })} />
-            </Field>
-            <div className="sm:col-span-2">
-              <Field label="Links do que precisa comprar (opcional)">
-                <textarea rows={2} className={inputCls} value={form.cost_links}
-                  placeholder="Um link por linha"
-                  onChange={(e) => setForm({ ...form, cost_links: e.target.value })} />
-              </Field>
-            </div>
-          </div>
+          {/* Benefício visível sempre (F1): chips com contador na
+              legenda, sem parágrafo. A frase de qualidade vive no
+              título do chip Qualidade. */}
           <fieldset>
             <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-              Benefício esperado, até {RIC_BENEFIT_MAX} ({form.impact_categories.length}/{RIC_BENEFIT_MAX})
+              Benefício esperado (opcional), até {RIC_BENEFIT_MAX} ({form.impact_categories.length}/{RIC_BENEFIT_MAX})
             </legend>
-            <p className="mb-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              {RIC_BENEFIT_HELP} Sem marcação a ideia não some de
-              filtro nenhum, só não entra no recorte de benefício.
-            </p>
             <div className="flex flex-wrap gap-1.5">
               {RIC_BENEFIT_OPTIONS.map((benefit) => {
                 const selected = form.impact_categories.includes(benefit.key);
                 const full = !selected
                   && form.impact_categories.length >= RIC_BENEFIT_MAX;
+                const quality = benefit.key === 'qualidade';
                 return (
                   <button key={benefit.key} type="button" aria-pressed={selected}
                     disabled={full}
-                    title={full
-                      ? `Teto de ${RIC_BENEFIT_MAX} benefícios: desmarque um para trocar.`
-                      : undefined}
+                    title={[
+                      quality ? RIC_BENEFIT_QUALITY_HELP : null,
+                      full
+                        ? `Teto de ${RIC_BENEFIT_MAX} benefícios: desmarque um para trocar.`
+                        : null,
+                    ].filter(Boolean).join(' ') || undefined}
                     onClick={() => toggleBenefit(benefit.key)}
-                    className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                    className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 disabled:cursor-not-allowed disabled:opacity-40 dark:focus-visible:ring-calango/50 ${
                       selected
                         ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
                         : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
                     }`}>
                     {benefit.label}
+                    {quality && (
+                      <span className="sr-only">
+                        , inclui segurança e confiabilidade
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
           </fieldset>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            {editing === 'new'
-              ? `Autor e cargo vêm do seu perfil (${currentUser?.display_name ?? currentUser?.full_name ?? ''}, ${RIC_ROLE_LABELS[ricRoleOf(currentUser)]}). A ideia nasce numerada e em espera; materiais entram nos detalhes.`
-              : 'Autor, cargo e status não mudam por aqui: status anda pelo fluxo, pela adoção e pela decisão registrada.'}
-          </p>
-          <div className="flex justify-end gap-2 pt-1">
+          {/* Opcionais agrupados numa faixa só (F3): a faixa declara
+              o opcional uma vez e abre sozinha quando algo já vem
+              preenchido. Recolher na mão com valor dentro deixa o
+              selo de preenchido à vista. */}
+          <div className="rounded-lg border border-neutral-200 dark:border-carbon-800">
+            <button type="button" aria-expanded={detailsOpen}
+              aria-controls={detailsId}
+              onClick={() => setDetailsOpen((open) => !open)}
+              className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold text-neutral-700 transition hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:text-neutral-300 dark:hover:text-white dark:focus-visible:ring-calango/50">
+              <span>
+                Detalhes opcionais: subsistema, custo e links
+                {!detailsOpen && detailsFilled && (
+                  <span className="ml-2 rounded-full border border-neutral-300 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-neutral-600 dark:border-carbon-600 dark:text-neutral-300">
+                    preenchido
+                  </span>
+                )}
+              </span>
+              <ChevronDown size={16} aria-hidden
+                className={`shrink-0 transition ${detailsOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {detailsOpen && (
+              <div id={detailsId}
+                className="grid gap-3 border-t border-neutral-200 px-3 py-3 dark:border-carbon-800 sm:grid-cols-2">
+                <Field label="Subsistema">
+                  <select className={inputCls} value={form.subsystem_id}
+                    onChange={(e) => setForm({ ...form, subsystem_id: e.target.value })}>
+                    <option value="">Geral</option>
+                    {data.subsystems.map((sub) => (
+                      <option key={sub.id} value={sub.id}>{sub.name}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Custo estimado (R$)">
+                  <input inputMode="decimal" className={inputCls}
+                    value={form.estimated_cost}
+                    onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })} />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Links do que precisa comprar">
+                    <textarea rows={2} className={inputCls} value={form.cost_links}
+                      placeholder="Um link por linha"
+                      onChange={(e) => setForm({ ...form, cost_links: e.target.value })} />
+                  </Field>
+                </div>
+              </div>
+            )}
+          </div>
+          {editing === 'new' && (
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              Autor e cargo vêm do seu perfil ({currentUser?.display_name ?? currentUser?.full_name ?? ''}, {RIC_ROLE_LABELS[ricRoleOf(currentUser)]}). A ideia nasce numerada e em espera; materiais entram nos detalhes.
+            </p>
+          )}
+          {/* Ações fixas no rodapé do modal (F3): grudadas embaixo
+              durante a rolagem, com o fundo do painel para o
+              conteúdo não passar por trás dos botões. As margens
+              negativas cancelam o respiro do painel. */}
+          <div className="sticky bottom-5 z-10 -mx-5 -mb-5 flex justify-end gap-2 border-t border-neutral-200 bg-white px-5 pb-5 pt-3 dark:border-carbon-800 dark:bg-carbon-850 sm:rounded-b-2xl">
             <button type="button" className={btnGhost}
               onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>
