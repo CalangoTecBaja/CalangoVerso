@@ -165,6 +165,8 @@ jobs:
         run: npm run test:lembretes
       - name: Testes — NAAB, apoio e acolhimento ao bajeiro
         run: npm run test:naab
+      - name: Testes — Documentos e assinaturas
+        run: npm run test:assinaturas
       - name: Testes — Trajetória na equipe
         run: npm run test:trajetoria
       - name: Testes — Retorno à aba sem refresh
@@ -301,6 +303,8 @@ jobs:
         run: npm run test:pg-lembretes
       - name: "Testes — Postgres: NAAB (0055)"
         run: npm run test:pg-naab
+      - name: "Testes — Postgres: documentos e assinaturas (0073)"
+        run: npm run test:pg-assinaturas
       - name: "Testes — Postgres: trajetória na equipe (0056 e 0059)"
         run: npm run test:pg-trajetoria
       - name: "Testes — Postgres: Platina e tipos de patrocínio (0057)"
