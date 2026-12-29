@@ -4,6 +4,13 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Documentos e assinaturas D1 a D5)
+- Hub novo Documentos e assinaturas no Dia a dia, depois de Regulamento: Para assinar, Meus documentos, Coletas e Modelos. Navegação passa a 16 hubs e 39 abas. Modelo versionado, coleta com versão e público congelados, participação com respostas, rascunho privado, recusa e dispensa com motivo.
+- Assinatura desenhada em canvas guardada como traços e vetorial no PDF, ou digitada em fonte itálica declarada, sempre com aceite explícito. Modelo de maior peso pode exigir senha conferida por reautenticação. Declaração de limite visível no hub, no ato e no PDF: assinatura eletrônica interna, sem certificado ICP-Brasil.
+- Público por pessoas, subsistema, núcleo, cargo, temporada de ingresso, participantes de competição e equipe toda só do comando. Lembrete com trava de um por dia, prorrogação, anulação com nova participação, encerramento, cancelamento com motivo, CSV de estados com log, documento externo assinado e coleta a partir de PDF externo. Verificação por código e revisão de retenção registradas.
+- PDF final gerado no servidor sem dependência nova, bucket privado assinaturas e download por URL assinada curta. Permissões novas signatures.create, signatures.manage_all e signatures.export, total de 66; selo técnico sem nenhuma. CalangoGPT e busca global fora do conteúdo. Indicador no Início só com contagem de pendências vencendo. E-mail de aviso fora até aprovação de remetente e custo.
+- Migration 0073 pendente de Marcelo rodar antes do deploy. Sem ela, a tela declara a falta e nada é fingido.
+
 ## 2026-12-29 (Administração: enxuta e reorganizada)
 - Ordem por tarefa: decidir cadastros e solicitações no topo, selo e núcleos lado a lado, temporadas, cerca e matriz de cargos recolhida. Indicadores só do que pede ação.
 - Porta duplicada cortada: Núcleos de Gestão só na Administração, fora de Equipe, Membros. Convidar membro e Ambiente, status e logs viraram linha de ligação. Aviso da hierarquia uma vez só.

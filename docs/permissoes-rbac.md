@@ -55,9 +55,14 @@ solicitação, o núcleo fica guardado e só é gravado na aprovação).
 Remover ou desmarcar o último núcleo principal de quem precisa dele
 é recusado; sair de Gestão ou virar cargo isento libera.
 
-São 63 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros
-na 0012, +9 do CalangoGPT (`ai.*`) na 0013 e `members.approve` na
-0033. `npm run audit:permissions` confere a matriz e **falha** se ela
+São 66 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros
+na 0012, +9 do CalangoGPT (`ai.*`) na 0013, `members.approve` na
+0033 e as três de assinaturas (`signatures.create`,
+`signatures.manage_all`, `signatures.export`) na 0073. Criar modelo e
+coleta é de Capitania, Vice-capitania, Gerente e Líder; acompanhar
+todas e exportar estados, só do comando. O selo técnico não recebe
+nenhuma das três, e assinar a própria participação não é permissão
+de cargo. `npm run audit:permissions` confere a matriz e **falha** se ela
 divergir do inventário versionado `supabase/baseline/PERMISSOES.md`
 ou quebrar regra estrutural (permissão fora do tipo, duplicada,
 morta ou sem cargo fora do selo). Mudança aprovada na matriz
@@ -68,24 +73,24 @@ enxugar para ~30 permissões está documentada mas **não aplicada**.
 Resumo por cargo (detalhe exato em `lib/permissions.ts` e em
 `supabase/baseline/PERMISSOES.md`):
 
-- **Capitania** (61): tudo, exceto `admin.access`/`settings.manage`
+- **Capitania** (64): tudo, exceto `admin.access`/`settings.manage`
   (selo). Guardiã designada dos dados sensíveis; só ela concede
   Capitania, Vice-capitania e Orientador, exporta dado sensível, edita
   saúde/emergência de terceiros e aprova memória institucional.
-- **Vice-capitania** (56): Capitania no dia a dia, menos exportar
+- **Vice-capitania** (59): Capitania no dia a dia, menos exportar
   sensível, editar saúde/emergência de terceiros e gerenciar
   modelo/limites do CalangoGPT (só leitura de uso). Concede até
   Gerente.
-- **Gerente** (47): autoridade do próprio subsistema (cerca na H3).
+- **Gerente** (48): autoridade do próprio subsistema (cerca na H3).
   Sem `members.approve`/`members.manage` e sem financeiro global
   (`finance.view`/`finance.manage`); mantém `purchases.approve` do
   fluxo e documentos/contato do time dele. Concede Líder do próprio
   subsistema.
-- **Líder** (37): move tarefa e estoque, pede compra, sem aprovar
+- **Líder** (38): move tarefa e estoque, pede compra, sem aprovar
   compra/dinheiro/cargo e sem financeiro.
 - **Membro** (22): visualização base + tarefas, movimentar estoque,
   pedir compra, conhecimento.
-- **Orientador** (27): consulta e orientação — saúde/emergência e
+- **Orientador** (26): consulta e orientação — saúde/emergência e
   lista de pilotos em consulta, publica comunicado/calendário,
   relatórios e financeiro em leitura, sem escrita operacional.
 - **Trainee** (12): leitura do andamento, base de conhecimento e RIC.

@@ -127,6 +127,26 @@ export const CALI_TAB_COVERAGE: Record<string, CaliTabCoverage> = {
     dica: 'propria', especialidade: 'competicao',
     nota: 'Metadados, versão e tópicos para todo membro aprovado; regra do PDF só por extração conferida, sem extração a falta é declarada.',
   },
+  'documentos-assinaturas/para-assinar': {
+    leitura: 'fora', escrita: 'fora', citacao: 'fora',
+    sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
+    nota: 'Documentos e assinaturas fora por desenho: nenhuma ferramenta lê documento, resposta de campo pessoal ou assinatura, e nenhuma dica nasce da pendência. Assinar segue na aba, com aceite explícito da própria pessoa.',
+  },
+  'documentos-assinaturas/meus-documentos': {
+    leitura: 'fora', escrita: 'fora', citacao: 'fora',
+    sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
+    nota: 'Arquivo pessoal assinado fora do assistente: PDF, recusa, dispensa e código de verificação não entram em ferramenta, contexto, memória ou provedor.',
+  },
+  'documentos-assinaturas/coletas': {
+    leitura: 'fora', escrita: 'fora', citacao: 'fora',
+    sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
+    nota: 'Progresso de coleta com nomes é do responsável e do comando, na aba. O assistente não lê faltantes, respostas nem exporta estados.',
+  },
+  'documentos-assinaturas/modelos': {
+    leitura: 'fora', escrita: 'fora', citacao: 'fora',
+    sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
+    nota: 'Modelo e versão de documento fora do assistente: texto e campos são revisados por pessoa antes de ativar e abrir coleta.',
+  },
   'prototipos/prototipos': {
     leitura: ['prototipos', 'temporadas', 'competicoes'],
     escrita: 'fora',

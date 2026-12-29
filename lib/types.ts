@@ -69,7 +69,12 @@ export type Permission =
   // (finance.view, drivers.view etc.). Ver lib/permissions.ts e lib/cali.ts.
   | 'ai.use' | 'ai.use_internal_tools' | 'ai.use_external_search'
   | 'ai.execute_actions' | 'ai.manage_knowledge' | 'ai.approve_memories'
-  | 'ai.manage_models' | 'ai.view_usage' | 'ai.manage_settings';
+  | 'ai.manage_models' | 'ai.view_usage' | 'ai.manage_settings'
+  // Documentos e assinaturas (migration 0073): criar modelo e coleta,
+  // acompanhar qualquer coleta (comando) e exportar estados com log.
+  // Assinar a própria participação não é permissão de cargo. O selo
+  // técnico não recebe nenhuma das três.
+  | 'signatures.create' | 'signatures.manage_all' | 'signatures.export';
 
 export interface Member {
   id: string;

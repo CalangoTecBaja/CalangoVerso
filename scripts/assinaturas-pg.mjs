@@ -1,0 +1,561 @@
+// Prova da 0073 em Postgres descartavel (PGlite WASM): documentos
+// e assinaturas, ondas D1 a D5. Modelo versionado, coleta
+// individual e coletiva, assinatura desenhada e digitada
+// idempotente, recusa, dispensa, anulacao com nova participacao,
+// lembrete com trava de um por dia, encerramento manual e
+// automatico, cancelamento, documento externo, verificacao por
+// codigo, exportacao auditada e retencao sem apagar prova.
+// Leitura cruzada entre signatarios e negada, selo tecnico sem
+// cargo de comando nao le nada, gerente fora do subsistema nao
+// cria coleta e o bucket assinaturas nasce privado.
+// Requer @electric-sql/pglite fora das dependencias do projeto:
+// npm install --no-save @electric-sql/pglite
+// Rode com: node scripts/assinaturas-pg.mjs
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+const db = await PGlite.create({ extensions: { pgcrypto } });
+await db.exec(`
+create role anon; create role authenticated; create role service_role;
+create schema auth; create schema storage;
+create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb not null default '{}');
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+create function auth.role() returns text language sql stable as $$ select coalesce(nullif(current_setting('test.role', true), ''), 'authenticated') $$;
+create table storage.buckets (id text primary key, name text, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, metadata jsonb);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+grant usage on schema auth, storage to anon, authenticated, service_role;
+grant select, insert, update, delete on storage.objects to authenticated;
+grant select on storage.buckets to authenticated;`);
+
+const baselineFull = readFileSync(
+  `${root}/supabase/baseline/0000_baseline.sql`, 'utf8');
+const marker = '-- 0073_documentos_assinaturas.sql (anexada a baseline)';
+const baseline = baselineFull.slice(0, baselineFull.indexOf(marker))
+  .replace('create extension if not exists vector;', '-- vector ausente')
+  .replace('embedding vector(1536)', 'embedding text');
+await db.exec(baseline);
+console.log('baseline ate 0072 aplicada');
+
+const U = {
+  capitania: ['11111111-1111-4111-8111-111111111111', 'capitania'],
+  gerente: ['22222222-2222-4222-8222-222222222222', 'gerente'],
+  lider: ['33333333-3333-4333-8333-333333333333', 'lider_subsistema'],
+  membro: ['44444444-4444-4444-8444-444444444444', 'membro'],
+  outro: ['55555555-5555-4555-8555-555555555555', 'membro'],
+  trainee: ['66666666-4666-4666-8666-666666666666', 'trainee'],
+  selo: ['77777777-7777-4777-8777-777777777777', 'membro'],
+};
+for (const [key, [id, role]] of Object.entries(U)) {
+  await db.exec(`
+    insert into auth.users (id, email) values ('${id}', '${key}@teste.local');
+    insert into public.profiles (id, full_name, email, status)
+      values ('${id}', '${key}', '${key}@teste.local', 'ativo')
+      on conflict (id) do update set status = 'ativo';
+    insert into public.user_roles (user_id, role_id)
+      select '${id}', id from public.roles where slug = '${role}';
+  `);
+}
+await db.exec(
+  `insert into public.system_admins (user_id) values ('${U.selo[0]}')`);
+// Gerente, lider, membro e trainee em Freios; outro e selo em
+// Powertrain, para a cerca de escopo ter um fora de verdade.
+for (const key of ['gerente', 'lider', 'membro', 'trainee']) {
+  await db.exec(`
+    insert into public.subsystem_members (user_id, subsystem_id)
+    select '${U[key][0]}', id from public.subsystems
+    where slug = 'freios';`);
+}
+for (const key of ['outro', 'selo']) {
+  await db.exec(`
+    insert into public.subsystem_members (user_id, subsystem_id)
+    select '${U[key][0]}', id from public.subsystems
+    where slug = 'powertrain';`);
+}
+
+const migration = readFileSync(
+  `${root}/supabase/migrations/0073_documentos_assinaturas.sql`,
+  'utf8');
+await db.exec(migration);
+await db.exec(migration);
+console.log('0073 aplicada duas vezes');
+
+async function asUser(id, sql) {
+  await db.exec(
+    `set role authenticated; select set_config('test.uid', '${id}', false);`);
+  try {
+    return await db.query(sql);
+  } finally {
+    await db.exec('reset role;');
+  }
+}
+async function failsAs(id, sql, pattern) {
+  await assert.rejects(() => asUser(id, sql), pattern);
+}
+const one = async (id, sql) => (await asUser(id, sql)).rows[0];
+const scalar = async (sql) => (await db.query(sql)).rows[0];
+
+// Matriz de permissoes: comando com as tres, gerente e lider so
+// criar, membro, trainee e selo com nenhuma.
+const matrix = (await db.query(`
+  select r.slug as role, p.slug as permission
+  from public.role_permissions rp
+  join public.roles r on r.id = rp.role_id
+  join public.permissions p on p.id = rp.permission_id
+  where p.slug like 'signatures.%'
+  order by r.slug, p.slug`)).rows;
+assert.deepEqual(matrix, [
+  { role: 'capitania', permission: 'signatures.create' },
+  { role: 'capitania', permission: 'signatures.export' },
+  { role: 'capitania', permission: 'signatures.manage_all' },
+  { role: 'gerente', permission: 'signatures.create' },
+  { role: 'lider_subsistema', permission: 'signatures.create' },
+  { role: 'vice-capitania', permission: 'signatures.create' },
+  { role: 'vice-capitania', permission: 'signatures.export' },
+  { role: 'vice-capitania', permission: 'signatures.manage_all' },
+]);
+const bucket = await scalar(
+  `select public from storage.buckets where id = 'assinaturas'`);
+assert.equal(bucket.public, false, 'bucket assinaturas privado');
+console.log('permissoes por cargo e bucket privado conferidos');
+
+const FIELDS = `'[{"id":"nome","label":"Nome completo",`
+  + `"required":true,"visible_to_responsible":true},`
+  + `{"id":"segredo","label":"Observacao privada",`
+  + `"required":false,"visible_to_responsible":false}]'::jsonb`;
+const ACCEPT = `'Li o documento e concordo em assinar `
+  + `eletronicamente nesta plataforma.'`;
+
+// Modelo nasce rascunho, coleta de rascunho e recusada, versao
+// nova congela hash proprio e ativacao libera a coleta.
+const templateId = (await one(U.gerente[0], `
+  select public.signature_create_template(
+    'Termo de responsabilidade', 'termo', 'ambos', 'pessoal',
+    'Eu, {{nome}}, assumo o compromisso.', ${FIELDS},
+    'Leia com calma.', 7, 365) as id`)).id;
+assert.ok(templateId);
+await failsAs(U.gerente[0], `
+  select public.signature_create_campaign(
+    '${templateId}', null, 'individual',
+    array['${U.membro[0]}']::uuid[], now() + interval '7 days',
+    'todos', null, false, null, null, null, null)`,
+/modelo ativo/);
+const version2 = (await one(U.gerente[0], `
+  select public.signature_new_template_version(
+    '${templateId}', 'Eu, {{nome}}, assumo o compromisso v2.',
+    ${FIELDS}) as id`)).id;
+assert.ok(version2);
+await asUser(U.gerente[0], `
+  select public.signature_set_template_status(
+    '${templateId}', 'ativo')`);
+const hashes = (await db.query(`
+  select version, content_hash from public.signature_template_versions
+  where template_id = '${templateId}' order by version`)).rows;
+assert.equal(hashes.length, 2);
+assert.match(hashes[0].content_hash, /^[0-9a-f]{64}$/);
+assert.notEqual(hashes[0].content_hash, hashes[1].content_hash);
+console.log('modelo rascunho, versao nova com hash e ativacao');
+
+// Cerca de escopo: gerente e lider nao coletam fora de Freios;
+// membro e selo nao criam modelo nem coleta.
+for (const key of ['gerente', 'lider']) {
+  await failsAs(U[key][0], `
+    select public.signature_create_campaign(
+      '${templateId}', null, 'individual',
+      array['${U.outro[0]}']::uuid[], now() + interval '7 days',
+      'manual', null, false, null, null, null, null)`,
+  /fora do seu subsistema/);
+}
+for (const key of ['membro', 'trainee', 'selo']) {
+  await failsAs(U[key][0], `
+    select public.signature_create_template(
+      'X', 'termo', 'ambos', 'interno', 'texto', '[]'::jsonb,
+      null, null, null)`, /sem permissao/);
+}
+console.log('cerca de escopo e criacao negada sem permissao');
+
+// Coleta individual do gerente para membro e trainee, regra
+// todos, com notificacao para os dois.
+const campaignId = (await one(U.gerente[0], `
+  select public.signature_create_campaign(
+    '${templateId}', null, 'individual',
+    array['${U.membro[0]}', '${U.trainee[0]}']::uuid[],
+    now() + interval '7 days', 'todos', null, false, null, null,
+    null, null) as id`)).id;
+const parts = (await db.query(`
+  select id, member_id from public.signature_participants
+  where campaign_id = '${campaignId}'`)).rows;
+const partOf = (key) => parts.find(
+  (p) => p.member_id === U[key][0]).id;
+const notices = await scalar(`
+  select count(*)::int as total from public.notifications
+  where title = 'Documento para assinar'`);
+assert.equal(notices.total, 2);
+const frozen = await scalar(`
+  select body_text, verification_code from public.signature_campaigns
+  where id = '${campaignId}'`);
+assert.match(frozen.body_text, /compromisso v2/);
+assert.match(frozen.verification_code, /^CAL-[0-9A-F]{8}$/);
+console.log('coleta individual aberta com versao congelada e avisos');
+
+// Leitura cruzada negada: signatario ve so a propria linha,
+// outro membro e selo nao veem coleta nem participacao, lider
+// ve modelo mas nao a coleta alheia.
+const visibleParts = async (key) => (await asUser(U[key][0],
+  `select member_id from public.signature_participants
+   where campaign_id = '${campaignId}'`)).rows
+  .map((r) => r.member_id);
+assert.deepEqual(await visibleParts('membro'), [U.membro[0]]);
+assert.deepEqual(await visibleParts('trainee'), [U.trainee[0]]);
+assert.deepEqual(await visibleParts('outro'), []);
+assert.deepEqual(await visibleParts('selo'), []);
+assert.deepEqual(await visibleParts('lider'), []);
+assert.equal((await visibleParts('gerente')).length, 2);
+assert.equal((await visibleParts('capitania')).length, 2);
+for (const key of ['outro', 'selo', 'lider']) {
+  const rows = (await asUser(U[key][0],
+    `select id from public.signature_campaigns
+     where id = '${campaignId}'`)).rows;
+  assert.deepEqual(rows, [], `${key} nao le a coleta`);
+}
+const seloTemplates = (await asUser(U.selo[0],
+  'select id from public.signature_templates')).rows;
+assert.deepEqual(seloTemplates, [], 'selo nao le modelos');
+await failsAs(U.capitania[0], `
+  insert into public.signature_campaigns
+    (title, mode, verification_code)
+  values ('Direto', 'individual', 'CAL-DIRETO01')`,
+/permission denied/i);
+await failsAs(U.gerente[0], `
+  update public.signature_participants set status = 'assinado'
+  where id = '${partOf('membro')}'`, /permission denied/i);
+console.log('leitura cruzada, selo sem leitura e escrita direta negada');
+
+// Abrir, rascunho privado, campo obrigatorio e assinatura
+// desenhada idempotente.
+await asUser(U.membro[0],
+  `select public.signature_participant_open('${partOf('membro')}')`);
+await asUser(U.membro[0], `
+  select public.signature_participant_draft(
+    '${partOf('membro')}', '{"nome":"Membro Teste"}'::jsonb)`);
+let status = await scalar(`
+  select status from public.signature_participants
+  where id = '${partOf('membro')}'`);
+assert.equal(status.status, 'preenchendo');
+await failsAs(U.trainee[0], `
+  select public.signature_participant_draft(
+    '${partOf('membro')}', '{"nome":"Invasor"}'::jsonb)`,
+/nao encontrada/);
+await failsAs(U.membro[0], `
+  select public.signature_participant_sign(
+    '${partOf('membro')}', '{"segredo":"x"}'::jsonb, 'desenhada',
+    '[[1,2],[3,4]]'::jsonb, null, ${ACCEPT})`,
+/campo obrigatorio/);
+const signSql = `
+  select public.signature_participant_sign(
+    '${partOf('membro')}',
+    '{"nome":"Membro Teste","segredo":"so meu"}'::jsonb,
+    'desenhada', '[[1,2],[3,4]]'::jsonb, null, ${ACCEPT}) as id`;
+const signatureId = (await one(U.membro[0], signSql)).id;
+const againId = (await one(U.membro[0], signSql)).id;
+assert.equal(againId, signatureId, 'assinar de novo e idempotente');
+const sigCount = await scalar(`
+  select count(*)::int as total from public.signature_signatures
+  where participant_id = '${partOf('membro')}'`);
+assert.equal(sigCount.total, 1);
+console.log('abertura, rascunho, obrigatorio e assinatura idempotente');
+
+// Respostas: dono ve tudo, responsavel ve sem campo privado e
+// com log de leitura, co-signatario, outro e selo nao leem.
+const own = (await one(U.membro[0], `
+  select public.signature_get_responses('${partOf('membro')}')
+    as r`)).r;
+assert.equal(own.segredo, 'so meu');
+const seen = (await one(U.gerente[0], `
+  select public.signature_get_responses('${partOf('membro')}')
+    as r`)).r;
+assert.equal(seen.nome, 'Membro Teste');
+assert.equal(seen.segredo, undefined,
+  'campo visible_to_responsible=false nao vai ao responsavel');
+const readLog = await scalar(`
+  select count(*)::int as total from public.signature_events
+  where campaign_id = '${campaignId}'
+    and event_type = 'leitura_respostas'`);
+assert.equal(readLog.total, 1, 'leitura de terceiro registrada');
+for (const key of ['trainee', 'outro', 'selo', 'lider']) {
+  await failsAs(U[key][0], `
+    select public.signature_get_responses('${partOf('membro')}')`,
+  /sem permissao/);
+  const direct = (await asUser(U[key][0],
+    'select responses from public.signature_participant_responses'))
+    .rows;
+  assert.deepEqual(direct, [], `${key} nao le respostas direto`);
+}
+console.log('respostas so do dono e do responsavel auditado');
+
+// Trainee recusa e a regra todos fecha a coleta sozinha.
+await asUser(U.trainee[0], `
+  select public.signature_participant_refuse(
+    '${partOf('trainee')}', 'Nao concordo com o termo.')`);
+status = await scalar(`
+  select status from public.signature_campaigns
+  where id = '${campaignId}'`);
+assert.equal(status.status, 'encerrada',
+  'todos resolvidos encerra a coleta');
+console.log('recusa registrada e encerramento automatico por todos');
+
+// Coleta coletiva do comando para a equipe toda, minimo 1:
+// lembrete com trava, assinatura digitada fecha e expira o resto.
+const collectiveId = (await one(U.capitania[0], `
+  select public.signature_create_campaign(
+    '${templateId}', 'Ciencia coletiva', 'coletivo',
+    array['${U.membro[0]}', '${U.outro[0]}']::uuid[],
+    now() + interval '3 days', 'minimo', 1, false, null, null,
+    null, null) as id`)).id;
+const reminded = (await one(U.capitania[0],
+  `select public.signature_campaign_remind('${collectiveId}')
+     as total`)).total;
+assert.equal(reminded, 2);
+await failsAs(U.capitania[0],
+  `select public.signature_campaign_remind('${collectiveId}')`,
+  /um por dia/);
+const collectiveParts = (await db.query(`
+  select id, member_id from public.signature_participants
+  where campaign_id = '${collectiveId}'`)).rows;
+const collectiveMembro = collectiveParts.find(
+  (p) => p.member_id === U.membro[0]).id;
+await asUser(U.membro[0], `
+  select public.signature_participant_sign(
+    '${collectiveMembro}', '{"nome":"Membro Teste"}'::jsonb,
+    'digitada', null, 'Membro Teste', ${ACCEPT})`);
+const collectiveState = (await db.query(`
+  select c.status as campaign_status, sp.status, sp.member_id
+  from public.signature_campaigns c
+  join public.signature_participants sp
+    on sp.campaign_id = c.id
+  where c.id = '${collectiveId}'`)).rows;
+assert.equal(collectiveState[0].campaign_status, 'encerrada',
+  'minimo atingido encerra a coleta');
+assert.equal(collectiveState.find(
+  (r) => r.member_id === U.outro[0]).status, 'expirado');
+console.log('coletiva com lembrete travado e minimo encerrando');
+
+// Verificacao por codigo: resumo sem conteudo para membro ativo,
+// codigo errado nao devolve nada.
+const code = (await scalar(`
+  select verification_code from public.signature_campaigns
+  where id = '${collectiveId}'`)).verification_code;
+const verified = (await asUser(U.outro[0],
+  `select * from public.signature_verify('${code.toLowerCase()}')`))
+  .rows;
+assert.equal(verified.length, 1);
+assert.equal(verified[0].title, 'Ciencia coletiva');
+assert.equal(verified[0].body_text, undefined,
+  'verificacao nao mostra conteudo');
+assert.deepEqual((await asUser(U.outro[0],
+  `select * from public.signature_verify('CAL-00000000')`)).rows,
+[]);
+console.log('verificacao por codigo sem conteudo');
+
+// Gestao da coleta: dispensar, anular e reassinar, prorrogar,
+// adicionar pessoa e encerrar manual.
+const managedId = (await one(U.gerente[0], `
+  select public.signature_create_campaign(
+    '${templateId}', null, 'individual',
+    array['${U.membro[0]}', '${U.trainee[0]}']::uuid[],
+    now() + interval '7 days', 'manual', null, false, null, null,
+    null, null) as id`)).id;
+const managedParts = (await db.query(`
+  select id, member_id from public.signature_participants
+  where campaign_id = '${managedId}'`)).rows;
+const managedOf = (key) => managedParts.find(
+  (p) => p.member_id === U[key][0]).id;
+await failsAs(U.lider[0], `
+  select public.signature_campaign_dispense(
+    '${managedOf('trainee')}', 'motivo')`, /sem permissao/);
+await asUser(U.gerente[0], `
+  select public.signature_campaign_dispense(
+    '${managedOf('trainee')}', 'Trainee em ferias no periodo.')`);
+await asUser(U.membro[0], `
+  select public.signature_participant_sign(
+    '${managedOf('membro')}', '{"nome":"Errado"}'::jsonb,
+    'digitada', null, 'Errado', ${ACCEPT})`);
+const newPartId = (await one(U.gerente[0], `
+  select public.signature_campaign_annul(
+    '${managedOf('membro')}', 'Nome preenchido errado.') as id`)).id;
+assert.ok(newPartId && newPartId !== managedOf('membro'));
+const annulled = await scalar(`
+  select status from public.signature_participants
+  where id = '${managedOf('membro')}'`);
+assert.equal(annulled.status, 'anulado');
+const keptSignature = await scalar(`
+  select count(*)::int as total from public.signature_signatures
+  where participant_id = '${managedOf('membro')}'`);
+assert.equal(keptSignature.total, 1,
+  'assinatura anulada continua no historico');
+await asUser(U.membro[0], `
+  select public.signature_participant_sign(
+    '${newPartId}', '{"nome":"Membro Teste"}'::jsonb,
+    'digitada', null, 'Membro Teste', ${ACCEPT})`);
+await asUser(U.gerente[0], `
+  select public.signature_campaign_extend(
+    '${managedId}', now() + interval '14 days')`);
+const addedId = (await one(U.gerente[0], `
+  select public.signature_campaign_add_participant(
+    '${managedId}', '${U.lider[0]}',
+    'Entrou no subsistema depois da abertura.') as id`)).id;
+await asUser(U.gerente[0],
+  `select public.signature_campaign_close('${managedId}')`);
+await failsAs(U.lider[0], `
+  select public.signature_participant_sign(
+    '${addedId}', '{"nome":"Lider"}'::jsonb, 'digitada', null,
+    'Lider', ${ACCEPT})`, /nao esta aberta/);
+console.log('dispensa, anulacao com reassinar, prorrogar e fechar');
+
+// Cancelamento com motivo preserva quem ja assinou.
+const cancelId = (await one(U.gerente[0], `
+  select public.signature_create_campaign(
+    '${templateId}', null, 'coletivo',
+    array['${U.membro[0]}']::uuid[], now() + interval '7 days',
+    'manual', null, false, null, null, null, null) as id`)).id;
+await failsAs(U.gerente[0],
+  `select public.signature_campaign_cancel('${cancelId}', '')`,
+  /motivo/);
+await asUser(U.gerente[0], `
+  select public.signature_campaign_cancel(
+    '${cancelId}', 'Texto com erro grave, coleta nova a caminho.')`);
+const cancelled = await scalar(`
+  select c.status as campaign_status, sp.status
+  from public.signature_campaigns c
+  join public.signature_participants sp on sp.campaign_id = c.id
+  where c.id = '${cancelId}'`);
+assert.equal(cancelled.campaign_status, 'cancelada');
+assert.equal(cancelled.status, 'cancelado');
+console.log('cancelamento com motivo registrado');
+
+// Documento externo: coleta sem modelo para leitura e assinatura
+// interna, e registro de assinado fora com a mesma cerca.
+const externalId = (await one(U.capitania[0], `
+  select public.signature_create_campaign(
+    null, 'Autorizacao externa', 'individual',
+    array['${U.outro[0]}']::uuid[], now() + interval '5 days',
+    'manual', null, true, null, null,
+    '${U.capitania[0]}/autorizacao.pdf', 'abc123') as id`)).id;
+const externalPart = (await scalar(`
+  select id from public.signature_participants
+  where campaign_id = '${externalId}'`)).id;
+await asUser(U.outro[0], `
+  select public.signature_participant_sign(
+    '${externalPart}', '{}'::jsonb, 'digitada', null, 'Outro',
+    ${ACCEPT})`);
+await failsAs(U.gerente[0], `
+  select public.signature_register_external_signed(
+    'Contrato externo', 'contrato',
+    array['${U.outro[0]}']::uuid[],
+    '${U.gerente[0]}/contrato.pdf', 'def456', null)`,
+/fora do seu subsistema/);
+const registeredId = (await one(U.gerente[0], `
+  select public.signature_register_external_signed(
+    'Contrato externo', 'contrato',
+    array['${U.membro[0]}']::uuid[],
+    '${U.gerente[0]}/contrato.pdf', 'def456',
+    'Assinado no servico indicado pela instituicao.') as id`)).id;
+const registered = await scalar(`
+  select c.status, c.mode, sp.status as participant_status,
+         f.kind
+  from public.signature_campaigns c
+  join public.signature_participants sp on sp.campaign_id = c.id
+  join public.signature_files f on f.campaign_id = c.id
+  where c.id = '${registeredId}'`);
+assert.deepEqual(registered, {
+  status: 'encerrada', mode: 'coletivo',
+  participant_status: 'assinado', kind: 'externo_assinado',
+});
+console.log('externo para assinar e assinado fora registrados');
+
+// Arquivos, exportacao e retencao: export so com permissao e
+// registrado, arquivo comum legivel pelo participante, selo
+// fora, tratativa de retencao sem apagar prova.
+await failsAs(U.gerente[0], `
+  select public.signature_log_export('${collectiveId}', 'pacote')`,
+/sem permissao/);
+await asUser(U.capitania[0], `
+  select public.signature_log_export(
+    '${collectiveId}', 'Pacote com PDF coletivo e planilha.')`);
+const exportLog = await scalar(`
+  select count(*)::int as total from public.signature_events
+  where campaign_id = '${collectiveId}'
+    and event_type = 'exportacao'`);
+assert.equal(exportLog.total, 1);
+const pdfPath = `${U.capitania[0]}/coletivo-${collectiveId}.pdf`;
+await asUser(U.capitania[0], `
+  select public.signature_register_file(
+    '${collectiveId}', null, 'pdf_coletivo', '${pdfPath}',
+    'feed42')`);
+await db.exec(`
+  insert into storage.objects (bucket_id, name)
+  values ('assinaturas', '${pdfPath}')`);
+for (const key of ['membro', 'outro', 'capitania']) {
+  const files = (await asUser(U[key][0],
+    `select storage_path from public.signature_files
+     where campaign_id = '${collectiveId}'`)).rows;
+  assert.equal(files.length, 1, `${key} le o PDF coletivo`);
+  const objects = (await asUser(U[key][0],
+    `select name from storage.objects
+     where bucket_id = 'assinaturas' and name = '${pdfPath}'`)).rows;
+  assert.equal(objects.length, 1, `${key} le o objeto do PDF`);
+}
+for (const key of ['selo', 'lider']) {
+  const files = (await asUser(U[key][0],
+    `select storage_path from public.signature_files
+     where campaign_id = '${collectiveId}'`)).rows;
+  assert.deepEqual(files, [], `${key} nao le arquivo da coleta`);
+  const objects = (await asUser(U[key][0],
+    `select name from storage.objects
+     where bucket_id = 'assinaturas' and name = '${pdfPath}'`)).rows;
+  assert.deepEqual(objects, [], `${key} nao le o objeto`);
+}
+// Upload externo so no prefixo da propria conta, delete nenhum.
+await asUser(U.gerente[0], `
+  insert into storage.objects (bucket_id, name)
+  values ('assinaturas', '${U.gerente[0]}/upload.pdf')`);
+await failsAs(U.gerente[0], `
+  insert into storage.objects (bucket_id, name)
+  values ('assinaturas', '${U.membro[0]}/invasao.pdf')`,
+/row-level security/i);
+const deleted = (await asUser(U.gerente[0], `
+  delete from storage.objects
+  where bucket_id = 'assinaturas'
+    and name = '${U.gerente[0]}/upload.pdf'
+  returning name`)).rows;
+assert.deepEqual(deleted, [], 'delete de prova nao existe');
+await failsAs(U.outro[0], `
+  select public.signature_retention_review(
+    '${collectiveId}', 'nota')`, /sem permissao/);
+await asUser(U.capitania[0], `
+  select public.signature_retention_review(
+    '${collectiveId}',
+    'Revisao anual feita, guarda mantida pela temporada.')`);
+const retentionLog = await scalar(`
+  select count(*)::int as total from public.signature_events
+  where campaign_id = '${collectiveId}'
+    and event_type = 'retencao_revisada'`);
+assert.equal(retentionLog.total, 1);
+console.log('arquivos, exportacao auditada e retencao conferidos');
+
+// Modelo arquivado nao abre coleta nova.
+await asUser(U.gerente[0], `
+  select public.signature_set_template_status(
+    '${templateId}', 'arquivado')`);
+await failsAs(U.gerente[0], `
+  select public.signature_create_campaign(
+    '${templateId}', null, 'individual',
+    array['${U.membro[0]}']::uuid[], now() + interval '7 days',
+    'manual', null, false, null, null, null, null)`,
+/modelo ativo/);
+console.log('modelo arquivado fora de coleta nova');
+console.log('0073 provada em Postgres descartavel.');

@@ -1349,6 +1349,12 @@ const SCREEN_TIPS: Record<string, TipBuilder[]> = {
   'administracao/status': [tipPendingRegistrations, tipAiMemories],
   'regulamento/regulamento': [tipRegulation, tipCompetition],
   'naab/naab': PERSONAL_TIPS,
+  // Documentos e assinaturas fora por desenho (0073): só dicas
+  // pessoais genéricas, nenhuma dica nasce de documento ou pendência.
+  'documentos-assinaturas/para-assinar': PERSONAL_TIPS,
+  'documentos-assinaturas/meus-documentos': PERSONAL_TIPS,
+  'documentos-assinaturas/coletas': PERSONAL_TIPS,
+  'documentos-assinaturas/modelos': PERSONAL_TIPS,
 };
 
 /**

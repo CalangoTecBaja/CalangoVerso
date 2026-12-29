@@ -698,7 +698,7 @@ export function caliModuleKey(hint: string | null | undefined): string | null {
   // herdar a do hub vizinho. Base indexada vem antes: ela tem
   // sugestão própria pelo módulo de documentação.
   if (/(base indexada)/.test(h)) return 'documentacao';
-  if (/(piloto|seletivo|candidato|\bnaab\b|configurac|calangogpt)/.test(h)) {
+  if (/(piloto|seletivo|candidato|\bnaab\b|configurac|calangogpt|assinatura|para assinar|meus documentos|coletas|modelos)/.test(h)) {
     return null;
   }
   const rules: [string, RegExp][] = [

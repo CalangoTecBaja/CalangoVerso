@@ -24,7 +24,12 @@ import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { resolveLegacyHref } from '@/lib/nav';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { subsystemColor } from '@/lib/schedule';
+import {
+  ASSINATURAS_DEMO_KEY, dueSoonCount, normalizeCampaign,
+  normalizeParticipant, type AssinaturasState,
+} from '@/lib/assinaturas';
 import { useHub } from '@/lib/store';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Permission } from '@/lib/types';
 import { DensityControl } from '../preferences';
 import { btnGhost, btnPrimary, cardCls, chipCls, inputCls } from '../ui';
@@ -114,6 +119,72 @@ function IndicatorCard({ indicator }: { indicator: Indicator }) {
           {indicator.hint}
         </span>
       )}
+    </Link>
+  );
+}
+
+
+// Indicador de assinaturas vencendo (0073, D5): só a contagem das
+// pendências próprias vencendo em até 3 dias ou atrasadas, ligando
+// para a aba Para assinar. Sem lista duplicada e sem conteúdo de
+// documento no Início. Leitura por demanda, fora do store global;
+// sem a migration, o indicador simplesmente não aparece.
+function AssinaturasDueChip() {
+  const { mode, currentUser } = useHub();
+  const userId = currentUser?.id ?? null;
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setCount(null);
+    if (!userId) return;
+    const compute = (state: AssinaturasState) => {
+      const campaigns = new Map(state.campaigns.map((c) => [c.id, c]));
+      const rows = state.participants
+        .filter((p) => p.member_id === userId && campaigns.has(p.campaign_id))
+        .map((participant) => ({
+          participant, campaign: campaigns.get(participant.campaign_id)!,
+        }));
+      if (alive) setCount(dueSoonCount(rows, 3));
+    };
+    if (mode === 'demo') {
+      try {
+        const raw = window.localStorage.getItem(ASSINATURAS_DEMO_KEY);
+        if (raw) compute(JSON.parse(raw) as AssinaturasState);
+      } catch { /* sem indicador no demo vazio */ }
+      return () => { alive = false; };
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    void (async () => {
+      const participants = await supabase.from('signature_participants')
+        .select('*').eq('member_id', userId).limit(200);
+      if (!alive || participants.error || !participants.data?.length) return;
+      const ids = [...new Set(participants.data.map(
+        (row) => String((row as Record<string, unknown>).campaign_id)))];
+      const campaigns = await supabase.from('signature_campaigns')
+        .select('*').in('id', ids).limit(200);
+      if (!alive || campaigns.error) return;
+      compute({
+        templates: [], versions: [],
+        campaigns: (campaigns.data ?? []).map(
+          (row) => normalizeCampaign(row as Record<string, unknown>)),
+        participants: participants.data.map(
+          (row) => normalizeParticipant(row as Record<string, unknown>)),
+        responses: [], signatures: [], files: [], events: [],
+      });
+    })();
+    return () => { alive = false; };
+  }, [mode, userId]);
+  if (!count) return null;
+  return (
+    <Link
+      href="/documentos-e-assinaturas?aba=para-assinar"
+      className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-amber-500/70 bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-900 transition hover:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+    >
+      <strong>{count}</strong>
+      {count === 1
+        ? 'assinatura vencendo ou atrasada'
+        : 'assinaturas vencendo ou atrasadas'}
     </Link>
   );
 }
@@ -716,6 +787,9 @@ export function DashboardModule() {
               ))}
             </div>
           )}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <AssinaturasDueChip />
+          </div>
           {greeting.shortcuts.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {greeting.shortcuts.map((shortcut) => (

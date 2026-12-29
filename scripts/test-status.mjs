@@ -38,13 +38,13 @@ const { SCHEMA_MIGRATION, PENDING_DECISIONS, hubStatusSummary, partialTabs } = s
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
 
-check('parcial só no hub CalangoGPT, 30 completas de 35 (Regulamento entrou completo)', () => {
+check('parcial só no hub CalangoGPT, 34 completas de 39 (Assinaturas entrou completo)', () => {
   const partial = partialTabs();
   assert.equal(partial.length, 5);
   assert.ok(partial.every(({ hub }) => hub.slug === 'cali'));
   const total = HUBS.flatMap((h) => h.tabs).length;
-  assert.equal(total, 35);
-  assert.equal(total - partial.length, 30);
+  assert.equal(total, 39);
+  assert.equal(total - partial.length, 34);
 });
 
 check('descrição de aba parcial declara o limite', () => {
@@ -55,9 +55,9 @@ check('descrição de aba parcial declara o limite', () => {
 
 check('resumo por hub soma o total real', () => {
   const summaries = hubStatusSummary();
-  assert.equal(summaries.length, 15);
-  assert.equal(summaries.reduce((s, x) => s + x.total, 0), 35);
-  assert.equal(summaries.reduce((s, x) => s + x.completo, 0), 30);
+  assert.equal(summaries.length, 16);
+  assert.equal(summaries.reduce((s, x) => s + x.total, 0), 39);
+  assert.equal(summaries.reduce((s, x) => s + x.completo, 0), 34);
   const cali = summaries.find((s) => s.hub.slug === 'cali');
   assert.deepEqual(
     { total: cali.total, completo: cali.completo, parcial: cali.parcial },
@@ -79,7 +79,7 @@ check('roteiro de instalação não reaplica migrations e diferencia cargo de se
   const deploy = readFileSync(join(root, 'docs/deploy.md'), 'utf8');
   const migrations = readFileSync(join(root, 'docs/migrations.md'), 'utf8');
   assert.ok(deploy.includes('Não aplique ambas'));
-  assert.ok(deploy.includes('0001–0072'));
+  assert.ok(deploy.includes('0001–0073'));
   assert.ok(deploy.includes('um único vínculo de cargo'));
   assert.ok(deploy.includes('selo em `system_admins`'));
   assert.ok(!deploy.includes("r.slug in ('administrador', 'capitania')"));

@@ -107,7 +107,9 @@
     "test:conta-criada": "node scripts/test-conta-criada.mjs",
     "test:pg-conta-criada": "node scripts/conta-criada-pg.mjs",
     "test:auditoria-2026-12-28": "node scripts/test-auditoria-2026-12-28.mjs",
-    "test:pg-auditoria-0070": "node scripts/auditoria-0070-pg.mjs"
+    "test:pg-auditoria-0070": "node scripts/auditoria-0070-pg.mjs",
+    "test:assinaturas": "node scripts/test-assinaturas.mjs",
+    "test:pg-assinaturas": "node scripts/assinaturas-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

@@ -86,6 +86,7 @@ const nextConfig = {
   // não estão aqui: a base abre a aba padrão ou a primeira permitida.
   async redirects() {
     return [
+      { source: '/documentos-assinaturas', destination: '/documentos-e-assinaturas?aba=para-assinar', permanent: false },
       { source: '/dashboard', destination: '/inicio?aba=dashboard', permanent: false },
       { source: '/minhas-atividades', destination: '/inicio?aba=minhas-atividades', permanent: false },
       { source: '/calendario', destination: '/inicio?aba=calendario', permanent: false },

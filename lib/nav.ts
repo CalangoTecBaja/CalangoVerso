@@ -6,9 +6,9 @@ export type ModuleStatus = 'completo' | 'parcial' | 'planejado';
 // Fonte única da navegação (R1 — reorganização visível, 2026-12-23).
 //
 // Antes (Onda A + CalangoGPT): 15 hubs / 33 abas, na ordem do spec original.
-// Agora: 15 hubs / 35 abas, ordenados por frequência de uso, em 3 grupos:
+// Agora: 16 hubs / 39 abas, ordenados por frequência de uso, em 3 grupos:
 //   Dia a dia: Início, Projetos, CalangoGPT, Repositório de Ideias (RIC),
-//              Regulamento
+//              Regulamento, Documentos e assinaturas (0073)
 //   Carro:     Protótipos, Subsistemas, Engenharia, Oficina e estoque
 //   Gestão:    Financeiro, Patrocínios, Equipe, NAAB, Competições,
 //              Administração. NAAB (0055) é hub próprio na barra
@@ -130,6 +130,25 @@ export const HUBS: Hub[] = [
     slug: 'regulamento', href: '/regulamento', label: 'Regulamento', icon: 'Scale', group: 'Dia a dia', defaultTab: 'regulamento',
     tabs: [
       { slug: 'regulamento', label: 'Regulamento', icon: 'Scale', status: 'completo', permission: 'dashboard.view', description: 'Regulamento da competição: leitura online e download do PDF oficial.' },
+    ],
+  },
+  {
+    // Documentos e assinaturas (0073): hub próprio no Dia a dia,
+    // depois de Regulamento. Todo membro ativo abre Para assinar e
+    // Meus documentos (dashboard.view, trainee e orientador
+    // incluídos, porque qualquer pessoa pode ser chamada a
+    // assinar). Coletas e Modelos são de quem cria coleta
+    // (signatures.create: comando, gerente e líder no escopo) ou
+    // acompanha todas (signatures.manage_all: comando). O selo
+    // técnico não recebe nenhuma permissão de assinatura.
+    slug: 'documentos-assinaturas', href: '/documentos-e-assinaturas',
+    label: 'Documentos e assinaturas', shortLabel: 'Assinaturas',
+    icon: 'FileSignature', group: 'Dia a dia', defaultTab: 'para-assinar',
+    tabs: [
+      { slug: 'para-assinar', label: 'Para assinar', icon: 'FileSignature', status: 'completo', permission: 'dashboard.view', description: 'Documentos esperando a sua assinatura, por prazo.', headerRule: 'Assinatura eletrônica interna: comprova quem assinou, quando e qual versão, sem certificado ICP-Brasil.' },
+      { slug: 'meus-documentos', label: 'Meus documentos', icon: 'FileText', status: 'completo', permission: 'dashboard.view', description: 'Assinados, recusas e dispensas seus, com PDF e verificação por código.' },
+      { slug: 'coletas', label: 'Coletas', icon: 'ClipboardList', status: 'completo', permission: ['signatures.create', 'signatures.manage_all'], description: 'Progresso, faltantes, lembrete, prazo e encerramento das coletas que você conduz.' },
+      { slug: 'modelos', label: 'Modelos', icon: 'FileCog', status: 'completo', permission: 'signatures.create', description: 'Modelos reutilizáveis com campos e versões congeladas por coleta.' },
     ],
   },
   {
@@ -272,6 +291,9 @@ export interface LegacyRedirect {
 }
 
 export const LEGACY_REDIRECTS: LegacyRedirect[] = [
+  // Notificação da migration 0073 aponta para a forma curta; a rota
+  // canônica do hub é /documentos-e-assinaturas.
+  { source: '/documentos-assinaturas', destination: '/documentos-e-assinaturas?aba=para-assinar' },
   { source: '/dashboard', destination: '/inicio?aba=dashboard' },
   { source: '/minhas-atividades', destination: '/inicio?aba=minhas-atividades' },
   { source: '/calendario', destination: '/inicio?aba=calendario' },

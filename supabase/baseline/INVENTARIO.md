@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 71 (0001_core.sql … 0072_ric_classificacao_completa.sql)
+Migrations: 72 (0001_core.sql … 0073_documentos_assinaturas.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 113 | 113 | idêntico |
-| policies | 299 | 299 | idêntico |
-| funcoes | 245 | 245 | idêntico |
+| tabelas | 121 | 121 | idêntico |
+| policies | 302 | 302 | idêntico |
+| funcoes | 278 | 278 | idêntico |
 | triggers | 154 | 154 | idêntico |
-| indices | 149 | 149 | idêntico |
-| rls | 116 | 116 | idêntico |
+| indices | 157 | 157 | idêntico |
+| rls | 122 | 122 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

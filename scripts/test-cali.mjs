@@ -64,9 +64,9 @@ const gerente = actorFor('m-gerente');
 const geral = [{ kind: 'geral', label: 'Geral' }];
 
 // --- Permissões ai.* -------------------------------------------------------
-check('61 permissões em cargos (63 no total; admin.access e settings.manage são do selo)', () => {
+check('64 permissões em cargos (66 no total; admin.access e settings.manage são do selo)', () => {
   const all = new Set(Object.values(perms.ROLE_PERMISSIONS).flat());
-  assert.equal(all.size, 61);
+  assert.equal(all.size, 64);
   for (const p of ['ai.use', 'ai.use_internal_tools', 'ai.use_external_search',
     'ai.execute_actions', 'ai.manage_knowledge', 'ai.approve_memories',
     'ai.manage_models', 'ai.view_usage', 'ai.manage_settings']) {
