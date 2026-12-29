@@ -42,6 +42,8 @@ await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 const perms = await loadTs('lib/permissions.ts', 'permissions.mjs');
 const hier = await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
 const dash = await loadTs('lib/dashboard.ts', 'dashboard.mjs');
+const proj = await loadTs('lib/projects.ts', 'projects.mjs');
+const nav = await loadTs('lib/nav.ts', 'nav.mjs');
 const demo = await loadTs('lib/demo-data.ts', 'demo-data.mjs');
 
 let passed = 0;
@@ -271,6 +273,58 @@ check('indicadores pessoais × institucionais, sem repetir métrica', () => {
   const ids = [...groups.personal, ...groups.institutional].map((i) => i.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok([...groups.personal, ...groups.institutional].every((i) => i.href.startsWith('/')));
+});
+
+// Porta do indicador até a leitura do destino: o href gerado, depois da
+// normalização que o cartão aplica, tem de ser lido pelo parser da tela
+// de destino com o filtro prometido. Trava a regressão vista no publicado
+// em que Atrasadas e Bloqueadas abriam Minhas atividades em Abertas.
+check('indicador até o destino: filtro sobrevive à normalização e é lido', () => {
+  const data = emptyData({
+    members: [member()],
+    tasks: [
+      task({ id: 'a', status: 'em_andamento', due_at: iso(3) }),
+      task({ id: 'b', status: 'em_revisao', due_at: iso(-1) }),
+      task({ id: 'c', status: 'a_fazer', due_at: iso(20), depends_on_ids: ['a'] }),
+    ],
+  });
+  const groups = dash.indicators(inputFor(data, member()));
+  const personal = Object.fromEntries(groups.personal.map((i) => [i.id, i]));
+  for (const [id, filtro] of Object.entries({
+    minhas: 'abertas', andamento: 'andamento', atrasadas: 'atraso',
+    bloqueadas: 'bloqueadas', prazos: 'semana',
+  })) {
+    const url = new URL(nav.resolveLegacyHref(personal[id].href), 'https://example.test');
+    assert.equal(url.pathname, '/inicio', id);
+    assert.equal(url.searchParams.get('aba'), 'minhas-atividades', id);
+    assert.equal(proj.parseMyTaskFilter(url.searchParams.get('filtro')), filtro, id);
+  }
+  const institutional = Object.fromEntries(groups.institutional.map((i) => [i.id, i]));
+  const abertas = proj.parseTaskFilters(new URL(
+    nav.resolveLegacyHref(institutional['equipe-abertas'].href), 'https://example.test',
+  ).searchParams);
+  assert.equal(abertas.status, 'abertas');
+  assert.equal(abertas.view, 'lista');
+  const atrasadas = proj.parseTaskFilters(new URL(
+    nav.resolveLegacyHref(institutional['equipe-atrasadas'].href), 'https://example.test',
+  ).searchParams);
+  assert.equal(atrasadas.onlyOverdue, true);
+  assert.equal(atrasadas.view, 'lista');
+  const bloqueadas = proj.parseTaskFilters(new URL(
+    nav.resolveLegacyHref(institutional['equipe-bloqueadas'].href), 'https://example.test',
+  ).searchParams);
+  assert.equal(bloqueadas.onlyBlocked, true);
+  assert.equal(bloqueadas.view, 'lista');
+  // Chips de pendência da saudação usam a mesma porta.
+  const pending = Object.fromEntries(
+    dash.greetingContext(inputFor(data, member())).pending.map((p) => [p.id, p]),
+  );
+  for (const [id, filtro] of Object.entries({
+    'tarefas-atrasadas': 'atraso', 'tarefas-bloqueadas': 'bloqueadas',
+  })) {
+    const url = new URL(nav.resolveLegacyHref(pending[id].href), 'https://example.test');
+    assert.equal(proj.parseMyTaskFilter(url.searchParams.get('filtro')), filtro, id);
+  }
 });
 
 // --- Bloco C: próximo marco/competição --------------------------------------
