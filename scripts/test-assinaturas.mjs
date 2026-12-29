@@ -1,9 +1,12 @@
-// Documentos e assinaturas (0073), frente de interface: validação
-// de campos e respostas, público por recorte, progresso e trava de
-// lembrete, PDF gerado com assinatura desenhada e digitada e a
-// declaração de limite, navegação 16 hubs/39 abas, permissões por
-// cargo (comando as três, gerente e líder só create, selo nada),
-// CalangoGPT fora por desenho e busca sem documento.
+// Documentos e assinaturas (0073 e 0074), frente de interface:
+// validação de campos e respostas, público por recorte, progresso
+// e trava de lembrete, PDF gerado com assinatura desenhada e
+// digitada e a declaração de limite, navegação 16 hubs/39 abas,
+// permissões por cargo (comando as três, gerente e líder só
+// create, selo nada), CalangoGPT fora por desenho e busca sem
+// documento. Ondas A1 a A4: superfície enxuta, seis modelos de
+// partida em rascunho, retenção padrão por categoria, busca sem
+// acento, pessoas faltantes primeiro e verificação curta.
 // Uso: npm run test:assinaturas
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -280,12 +283,134 @@ check('CalangoGPT fora por desenho e busca sem documento', () => {
     'signature_campaign_close', 'signature_campaign_cancel',
     'signature_get_responses', 'signature_log_export',
     'signature_verify', 'signature_retention_review',
+    'signature_set_template_options',
+    'signature_close_expired_campaigns', 'signature_list_signers',
   ]) {
     assert.ok(modulo.includes(rpc), `RPC ${rpc} chamada na interface`);
   }
   const rota = texto('app/api/assinaturas/pdf/route.ts');
   assert.ok(rota.includes('signature_register_file'));
   assert.ok(rota.includes('SUPABASE_SERVICE_ROLE_KEY'));
+});
+
+check('A4: retenção padrão por categoria gravada e legível', () => {
+  assert.equal(assinaturas.retentionDefaultDays('Termo'), 1825);
+  assert.equal(assinaturas.retentionDefaultDays('Ciência'), 1825);
+  assert.equal(assinaturas.retentionDefaultDays('ciencia'), 1825);
+  assert.equal(assinaturas.retentionDefaultDays('Presença'), 730);
+  assert.equal(assinaturas.retentionDefaultDays('Autorização'), 1825);
+  assert.equal(assinaturas.retentionDefaultDays('Ata'), 3650);
+  assert.equal(assinaturas.retentionDefaultDays('Outro'), 1095);
+  assert.equal(assinaturas.retentionDefaultDays('desconhecida'), 1095);
+  assert.equal(assinaturas.retentionLabel(730), 'guarda de 2 anos');
+  assert.equal(assinaturas.retentionLabel(1825), 'guarda de 5 anos');
+  const migracao = texto(
+    'supabase/migrations/0074_assinaturas_melhorias.sql');
+  for (const dias of ['1825', '730', '3650', '1095']) {
+    assert.ok(migracao.includes(dias), `0074 grava ${dias}`);
+  }
+});
+
+check('A2: seis modelos de partida em rascunho, signatários desligados', () => {
+  const starters = assinaturas.STARTER_TEMPLATES;
+  assert.equal(starters.length, 6);
+  assert.deepEqual(starters.map((t) => t.title), [
+    'Ciência do Regulamento da competição',
+    'Termo de uso da oficina e EPI',
+    'Lista de presença de reunião',
+    'Autorização de uso de imagem',
+    'Termo de viagem para competição',
+    'Entrega e devolução de ferramenta ou peça',
+  ]);
+  assert.ok(starters.every((t) => t.show_signers === false),
+    'mostrar signatários desligado por padrão nos seis');
+  assert.ok(starters.every((t) => t.instruction.includes('revis')),
+    'instrução declara revisar antes de ativar');
+  assert.ok(starters.every((t) => t.fields.length >= 3));
+  for (const starter of starters) {
+    assert.equal(assinaturas.validateTemplateInput({
+      title: starter.title, category: starter.category,
+      mode: starter.mode, privacy_class: starter.privacy_class,
+      body: starter.body, fields: starter.fields,
+      require_password: false,
+      refuse_reason_required: starter.refuse_reason_required,
+      show_signers: starter.show_signers,
+      instruction: starter.instruction,
+      default_deadline_days: starter.default_deadline_days,
+    }), null, starter.title);
+    assert.ok(!starter.body.includes('—'), 'sem travessão');
+  }
+  const migracao = texto(
+    'supabase/migrations/0074_assinaturas_melhorias.sql');
+  for (const starter of starters) {
+    assert.ok(migracao.includes(starter.title),
+      `0074 semeia ${starter.title}`);
+  }
+  assert.ok(migracao.includes("'rascunho'"), 'partida em rascunho');
+  const seed = assinaturas.assinaturasDemoSeed(['a', 'b', 'c']);
+  const demoStarters = seed.templates.filter((t) => t.is_starter);
+  assert.equal(demoStarters.length, 6);
+  assert.ok(demoStarters.every((t) => t.status === 'rascunho'));
+});
+
+check('A1: busca sem acento, concluídos e faltantes primeiro', () => {
+  assert.ok(assinaturas.matchesSearch(
+    'Ciência do Regulamento', 'ciencia'));
+  assert.ok(assinaturas.matchesSearch('Autorização', 'AUTORIZACAO'));
+  assert.ok(!assinaturas.matchesSearch('Presença', 'viagem'));
+  assert.equal(assinaturas.isConcluded(
+    participant('x', 'assinado')), true);
+  assert.equal(assinaturas.isConcluded(
+    participant('x', 'aguardando')), false);
+  const ordenadas = assinaturas.sortParticipantsForProgress([
+    { ...participant('b', 'assinado'), member_id: 'b' },
+    { ...participant('a', 'aguardando'), member_id: 'a' },
+    { ...participant('c', 'recusado'), member_id: 'c' },
+  ], (id) => id.toUpperCase());
+  assert.deepEqual(ordenadas.map((row) => row.member_id),
+    ['a', 'b', 'c'], 'faltantes, assinados, demais');
+  assert.equal(assinaturas.progressPercent(
+    { total: 4, assinados: 1 }), 25);
+  assert.equal(assinaturas.progressPercent(
+    { total: 0, assinados: 0 }), 0);
+});
+
+check('A1 a A4 na tela: enxuta, dois passos, resumo e verificação curta', () => {
+  const modulo = texto('components/modules/assinaturas.tsx');
+  assert.ok(!modulo.includes('IndicatorStrip'),
+    'Para assinar sem indicadores redundantes');
+  assert.ok(!modulo.includes('DECLARACAO_LIMITE'),
+    'declaração completa fora da superfície repetida');
+  assert.ok(modulo.includes('DECLARACAO_CURTA'),
+    'declaração curta no ato de assinar');
+  assert.ok(modulo.includes('Passo {campaignStep} de 2'),
+    'nova coleta em dois passos');
+  assert.ok(modulo.includes('Conferência antes de abrir'));
+  assert.ok(modulo.includes('audienceNames.join'),
+    'conferência nominal do público');
+  assert.ok(!modulo.includes('slice(0, 60)'),
+    'público nomeado sem corte escondido');
+  assert.ok(modulo.includes('Prévia de quem assina'));
+  assert.ok(modulo.includes('Mostrar signatários na lista coletiva'));
+  assert.ok(modulo.includes('Exigir motivo de recusa'));
+  assert.ok(modulo.includes('Desfazer último traço'));
+  assert.ok(modulo.includes('Rascunho salvo automaticamente'));
+  assert.ok(modulo.includes('Resumo antes de assinar'));
+  assert.ok(modulo.includes('Não vou assinar este documento'),
+    'recusa discreta no fim');
+  assert.ok(!modulo.includes('max-h-64 overflow-y-auto'),
+    'leitura cheia sem rolagem dupla');
+  assert.ok(modulo.includes('Repetir coleta'));
+  assert.ok(modulo.includes('Duplicar como rascunho'));
+  assert.ok(modulo.includes('Verificar código'));
+  assert.ok(modulo.includes("get('verificar')"),
+    'caminho curto ?verificar= do PDF');
+  assert.ok(modulo.includes('E-mail de'),
+    'e-mail desligado declarado na conferência');
+  const pdf = texto('lib/assinaturas-pdf.ts');
+  assert.ok(pdf.includes('?verificar='),
+    'código no PDF aponta para a verificação');
+  assert.ok(pdf.includes('Verificar código'));
 });
 
 console.log(`test-assinaturas: ${passed} verificações ok`);

@@ -1,4 +1,7 @@
-// Documentos e assinaturas (migration 0073): lógica pura do hub.
+// Documentos e assinaturas (migrations 0073 e 0074): lógica pura
+// do hub. A 0074 traz os interruptores do modelo, os seis modelos
+// de partida em rascunho, a retenção padrão por categoria e o
+// fechamento automático da regra por prazo.
 //
 // Modelo, coleta e participação são três coisas separadas. O modelo
 // é reutilizável e versionado; a coleta congela texto, campos,
@@ -26,6 +29,12 @@ export const DECLARACAO_LIMITE =
 
 export const ACEITE_TEXTO =
   'Li o documento e concordo em assinar eletronicamente nesta plataforma.';
+
+/** Declaração curta do ato de assinar. A completa fica uma vez na
+ *  aba Para assinar e inteira no PDF. */
+export const DECLARACAO_CURTA =
+  'Assinatura eletrônica interna do Calangoverso: comprova quem '
+  + 'assinou, quando e qual versão, sem certificado ICP-Brasil.';
 
 export type SignatureMode = 'individual' | 'coletivo';
 export type SignatureTemplateMode = SignatureMode | 'ambos';
@@ -77,6 +86,8 @@ export interface SignatureTemplate {
   default_deadline_days?: number | null;
   retention_category?: string | null;
   retention_days?: number | null;
+  /** Modelo de partida semeado pela 0074: revisar antes de ativar. */
+  is_starter?: boolean;
   created_by?: string | null;
   created_at: string;
   updated_at?: string;
@@ -118,6 +129,10 @@ export interface SignatureCampaign {
   source_kind: 'modelo' | 'pdf_externo';
   external_file_path?: string | null;
   audience_description?: string | null;
+  /** Instrução curta congelada do modelo, exibida ao assinar. */
+  instruction?: string | null;
+  /** Guarda declarada da coleta, herdada da retenção do modelo. */
+  retention_until?: string | null;
   cancel_reason?: string | null;
   closed_at?: string | null;
   last_reminded_at?: string | null;
@@ -212,6 +227,54 @@ export const emptyAssinaturasState = (): AssinaturasState => ({
 export const CATEGORIAS = [
   'Termo', 'Autorização', 'Ciência', 'Presença', 'Ata', 'Declaração', 'Outro',
 ] as const;
+
+/**
+ * Retenção padrão por categoria, em dias, gravada no modelo e
+ * herdada pela coleta como data de guarda. É o padrão aprovado
+ * para a primeira coleta real: o modelo pode ajustar o número,
+ * mas nenhum modelo nasce sem regra de guarda. A mesma tabela
+ * vive na migration 0074 (signature_retention_default_days).
+ */
+export const RETENCAO_PADRAO_DIAS: Record<string, number> = {
+  Termo: 1825,
+  Autorização: 1825,
+  Ciência: 1825,
+  Presença: 730,
+  Ata: 3650,
+  Declaração: 1825,
+  Outro: 1095,
+};
+
+export function retentionDefaultDays(category: string): number {
+  const wanted = normalizeSearchText(category);
+  for (const [name, days] of Object.entries(RETENCAO_PADRAO_DIAS)) {
+    if (normalizeSearchText(name) === wanted) return days;
+  }
+  return RETENCAO_PADRAO_DIAS.Outro;
+}
+
+/** Retenção em linguagem curta: 730 dias vira 2 anos. */
+export function retentionLabel(days?: number | null): string {
+  if (!days || days <= 0) return 'sem retenção declarada';
+  if (days % 365 === 0) {
+    const years = days / 365;
+    return years === 1 ? 'guarda de 1 ano' : `guarda de ${years} anos`;
+  }
+  if (days % 30 === 0) return `guarda de ${days / 30} meses`;
+  return `guarda de ${days} dias`;
+}
+
+/** Busca insensível a acento e caixa, como no resto do sistema. */
+export function normalizeSearchText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().trim();
+}
+
+export function matchesSearch(haystack: string, query: string): boolean {
+  const wanted = normalizeSearchText(query);
+  if (!wanted) return true;
+  return normalizeSearchText(haystack).includes(wanted);
+}
 
 export const MODE_LABEL: Record<SignatureMode, string> = {
   individual: 'Individual', coletivo: 'Lista coletiva',
@@ -351,6 +414,39 @@ export function campaignProgress(
     expirados: count('expirado'),
     cancelados: count('cancelado'),
   };
+}
+
+/** Percentual assinado para a barra fina de progresso. */
+export function progressPercent(progress: CampaignProgress): number {
+  if (progress.total === 0) return 0;
+  return Math.round((progress.assinados / progress.total) * 100);
+}
+
+/**
+ * Pessoas da coleta na ordem de trabalho de quem conduz: faltantes
+ * primeiro, depois assinados e os demais estados, nome como
+ * desempate. Quem conduz procura quem falta, não quem já assinou.
+ */
+export function sortParticipantsForProgress(
+  participants: SignatureParticipant[],
+  nameOf: (memberId: string) => string,
+): SignatureParticipant[] {
+  const rank = (status: SignatureParticipantStatus) =>
+    isPending({ status } as SignatureParticipant) ? 0
+      : status === 'assinado' ? 1 : 2;
+  return [...participants].sort((a, b) =>
+    rank(a.status) - rank(b.status)
+    || nameOf(a.member_id).localeCompare(nameOf(b.member_id), 'pt-BR'));
+}
+
+/** Estados que ficam em Meus documentos: concluídos e recusas. */
+export const CONCLUDED_STATUSES: SignatureParticipantStatus[] = [
+  'assinado', 'recusado', 'dispensado', 'anulado', 'expirado',
+  'cancelado',
+];
+
+export function isConcluded(participant: SignatureParticipant): boolean {
+  return CONCLUDED_STATUSES.includes(participant.status);
 }
 
 /** Regra de conclusão atingida, para a tela sugerir o encerramento. */
@@ -716,6 +812,7 @@ export function normalizeTemplate(row: Row): SignatureTemplate {
     retention_category: str(row, 'retention_category') ?? null,
     retention_days: typeof row.retention_days === 'number'
       ? row.retention_days : null,
+    is_starter: bool(row, 'is_starter'),
     created_by: str(row, 'created_by') ?? null,
     created_at: str(row, 'created_at') ?? new Date(0).toISOString(),
     updated_at: str(row, 'updated_at'),
@@ -767,6 +864,8 @@ export function normalizeCampaign(row: Row): SignatureCampaign {
       ? 'pdf_externo' : 'modelo',
     external_file_path: str(row, 'external_file_path') ?? null,
     audience_description: str(row, 'audience_description') ?? null,
+    instruction: str(row, 'instruction') ?? null,
+    retention_until: str(row, 'retention_until') ?? null,
     cancel_reason: str(row, 'cancel_reason') ?? null,
     closed_at: str(row, 'closed_at') ?? null,
     last_reminded_at: str(row, 'last_reminded_at') ?? null,
@@ -846,22 +945,197 @@ export function normalizeFile(row: Row): SignatureFile {
   };
 }
 
-/** Migration 0073 ausente: declarado, nunca fingido como lista vazia. */
+/** Migration 0073 ou 0074 ausente: declarado, nunca fingido. */
 export function isMissingAssinaturas(error: {
   code?: string; message?: string;
 }): boolean {
   const message = error.message ?? '';
   return error.code === '42P01' || error.code === 'PGRST202'
-    || error.code === 'PGRST205'
-    || /signature_(templates|template_versions|campaigns|participants|participant_responses|signatures|files|events|create_|new_|set_|register_|participant_|campaign_|get_|log_|verify|retention_)/i
+    || error.code === 'PGRST205' || error.code === '42703'
+    || /signature_(templates|template_versions|campaigns|participants|participant_responses|signatures|files|events|create_|new_|set_|register_|participant_|campaign_|get_|log_|verify|retention_|close_|list_)/i
       .test(message)
-    || /relation .*signature.* does not exist/i.test(message);
+    || /relation .*signature.* does not exist/i.test(message)
+    || /column .*signature.* does not exist/i.test(message);
 }
 
-export const MISSING_0073 =
+export const MISSING_ASSINATURAS =
   'Documentos e assinaturas indisponível neste ambiente: falta '
-  + 'aplicar a migration 0073 (assinaturas) no Supabase. Nada foi '
-  + 'gravado nem fingido.';
+  + 'aplicar as migrations 0073 e 0074 (assinaturas) no Supabase, '
+  + 'nesta ordem, antes do deploy deste código. Nada foi gravado '
+  + 'nem fingido.';
+
+/** Nome antigo mantido para quem já importava. */
+export const MISSING_0073 = MISSING_ASSINATURAS;
+
+// ---------------------------------------------------------------------------
+// Seis modelos de partida (0074): nascem em rascunho, marcados como
+// ponto de partida, e nenhum abre coleta sem revisão e ativação do
+// comando. A migration semeia os mesmos títulos no banco; aqui eles
+// alimentam o demo e a conferência dos testes. Mostrar signatários
+// nasce desligado nos seis, como aprovado: ligar é escolha do
+// modelo, feita no interruptor antes de ativar.
+// ---------------------------------------------------------------------------
+
+export interface StarterTemplate {
+  title: string;
+  category: string;
+  mode: SignatureTemplateMode;
+  privacy_class: SignaturePrivacyClass;
+  instruction: string;
+  default_deadline_days: number;
+  refuse_reason_required: boolean;
+  show_signers: boolean;
+  body: string;
+  fields: SignatureField[];
+}
+
+const starterField = (
+  key: string, label: string, type: SignatureFieldType,
+  extra: Partial<SignatureField> = {},
+): SignatureField => ({
+  key, label, type, required: true, personal: false,
+  visible_to_responsible: true, ...extra,
+});
+const nomeField = () => starterField('nome_completo', 'Nome completo',
+  'texto_curto', { source: 'nome', personal: true });
+const cienciaField = (label: string) => starterField('ciencia', label, 'aceite');
+
+const REVISAR = 'Modelo de partida: revise o texto, os campos e os '
+  + 'trechos entre colchetes com o comando antes de ativar.';
+
+export const STARTER_TEMPLATES: StarterTemplate[] = [
+  {
+    title: 'Ciência do Regulamento da competição',
+    category: 'Ciência', mode: 'coletivo', privacy_class: 'interno',
+    instruction: `${REVISAR} Leia o Regulamento vigente na aba `
+      + 'Regulamento antes de assinar a ciência.',
+    default_deadline_days: 14,
+    refuse_reason_required: false, show_signers: false,
+    body: 'Declaro que li o Regulamento da competição vigente para '
+      + 'a temporada [ano da temporada], na versão indicada pelo '
+      + 'comando da equipe, e que conheço as regras que valem para '
+      + 'o meu subsistema e para a equipe toda.\n\n'
+      + 'Comprometo-me a cumprir o Regulamento nas atividades da '
+      + 'equipe e a procurar o comando quando tiver dúvida sobre '
+      + 'uma regra, em vez de decidir sozinho em prova ou em '
+      + 'inspeção.',
+    fields: [
+      nomeField(),
+      starterField('subsistema', 'Subsistema', 'texto_curto',
+        { source: 'subsistema' }),
+      cienciaField('Li o Regulamento vigente e declaro ciência das regras'),
+    ],
+  },
+  {
+    title: 'Termo de uso da oficina e EPI',
+    category: 'Termo', mode: 'individual', privacy_class: 'pessoal',
+    instruction: `${REVISAR} Confira a lista de EPI exigido por `
+      + 'atividade antes de ativar.',
+    default_deadline_days: 7,
+    refuse_reason_required: true, show_signers: false,
+    body: 'Declaro que conheço as regras de uso da oficina da '
+      + 'equipe e que só uso máquina, ferramenta e equipamento '
+      + 'para os quais fui orientado.\n\n'
+      + 'Comprometo-me a usar o equipamento de proteção individual '
+      + 'exigido para cada atividade [listar o EPI por atividade], '
+      + 'a manter a bancada organizada, a registrar a retirada de '
+      + 'ferramentas e peças e a comunicar ao responsável qualquer '
+      + 'dano, defeito ou risco que eu perceber.',
+    fields: [
+      nomeField(),
+      starterField('curso', 'Curso', 'texto_curto',
+        { required: false, source: 'curso' }),
+      cienciaField('Declaro ciência das regras da oficina e do uso de EPI'),
+    ],
+  },
+  {
+    title: 'Lista de presença de reunião',
+    category: 'Presença', mode: 'coletivo', privacy_class: 'interno',
+    instruction: `${REVISAR} Ajuste o título da coleta com a data `
+      + 'e a pauta da reunião ao abrir.',
+    default_deadline_days: 3,
+    refuse_reason_required: false, show_signers: false,
+    body: 'Registro a minha presença na reunião da equipe '
+      + 'realizada em [data da reunião], com a pauta indicada no '
+      + 'título desta coleta.\n\n'
+      + 'As decisões e os encaminhamentos ficam registrados na ata '
+      + 'ou no canal oficial da equipe.',
+    fields: [
+      nomeField(),
+      starterField('subsistema', 'Subsistema ou núcleo', 'texto_curto',
+        { source: 'subsistema' }),
+      cienciaField('Confirmo a minha presença nesta reunião'),
+    ],
+  },
+  {
+    title: 'Autorização de uso de imagem',
+    category: 'Autorização', mode: 'individual',
+    privacy_class: 'pessoal',
+    instruction: `${REVISAR} Confirme com o comando os canais e o `
+      + 'prazo de uso antes de ativar.',
+    default_deadline_days: 14,
+    refuse_reason_required: false, show_signers: false,
+    body: 'Autorizo a equipe CalangoTec a usar a minha imagem, '
+      + 'captada em atividades da equipe, nos canais oficiais da '
+      + 'equipe [listar os canais] e em material de divulgação do '
+      + 'projeto, sem finalidade comercial.\n\n'
+      + 'Esta autorização vale para a temporada [ano da temporada] '
+      + 'e pode ser revogada por escrito ao comando, com efeito '
+      + 'para usos futuros.',
+    fields: [
+      nomeField(),
+      starterField('autoriza', 'Autorizo o uso da minha imagem nos termos acima',
+        'sim_nao'),
+      cienciaField('Li os termos e registro a minha decisão acima'),
+    ],
+  },
+  {
+    title: 'Termo de viagem para competição',
+    category: 'Termo', mode: 'individual', privacy_class: 'pessoal',
+    instruction: `${REVISAR} Preencha competição, cidade e datas `
+      + 'antes de ativar e confira o contato de emergência na ficha.',
+    default_deadline_days: 10,
+    refuse_reason_required: true, show_signers: false,
+    body: 'Declaro ciência da viagem da equipe para a competição '
+      + '[nome da competição], em [cidade], de [data de ida] a '
+      + '[data de volta], e das regras de conduta, horários e '
+      + 'responsabilidades definidos pelo comando para o período.\n\n'
+      + 'Comprometo-me a portar documento de identificação, a '
+      + 'seguir as orientações do responsável pela delegação e a '
+      + 'comunicar qualquer problema de saúde ou imprevisto assim '
+      + 'que ele acontecer. Meu contato de emergência é o que '
+      + 'está na minha ficha da equipe.',
+    fields: [
+      nomeField(),
+      starterField('telefone_viagem', 'Telefone para contato na viagem',
+        'texto_curto', { personal: true }),
+      cienciaField('Declaro ciência das regras da viagem e da delegação'),
+    ],
+  },
+  {
+    title: 'Entrega e devolução de ferramenta ou peça',
+    category: 'Declaração', mode: 'individual',
+    privacy_class: 'interno',
+    instruction: `${REVISAR} Use uma coleta por entrega, com o item `
+      + 'nomeado no título.',
+    default_deadline_days: 7,
+    refuse_reason_required: false, show_signers: false,
+    body: 'Registro a entrega ou a devolução do item indicado '
+      + 'abaixo, no estado descrito neste documento, entre mim e a '
+      + 'equipe.\n\n'
+      + 'Quem recebe fica responsável pela guarda e pelo uso '
+      + 'correto do item até a devolução registrada.',
+    fields: [
+      nomeField(),
+      starterField('item', 'Ferramenta ou peça', 'texto_curto'),
+      starterField('movimento', 'Entrega ou devolução', 'escolha',
+        { options: ['Recebi da equipe', 'Devolvi para a equipe'] }),
+      starterField('estado_item', 'Estado do item', 'texto_longo',
+        { required: false }),
+      cienciaField('Confirmo o registro acima'),
+    ],
+  },
+];
 
 // ---------------------------------------------------------------------------
 // Seed sintético do demo, marcado como demonstração. Fluxos funcionam
@@ -900,7 +1174,9 @@ export function assinaturasDemoSeed(
     category: 'Ciência', mode: 'ambos', privacy_class: 'pessoal',
     status: 'ativo', require_password: false, refuse_reason_required: false,
     show_signers: false, instruction: 'Leia o texto e confirme os campos.',
-    default_deadline_days: 7, created_by: responsible,
+    default_deadline_days: 7,
+    retention_days: retentionDefaultDays('Ciência'),
+    created_by: responsible,
     created_at: iso(-10), updated_at: iso(-10),
   };
   const version: SignatureTemplateVersion = {
@@ -919,6 +1195,8 @@ export function assinaturasDemoSeed(
     body_snapshot: body, fields_snapshot: fields,
     content_hash: 'demo-hash-coleta', verification_code: 'DEMO0001',
     source_kind: 'modelo', audience_description: 'Demonstração sintética',
+    instruction: 'Leia o texto e confirme os campos.',
+    retention_until: iso(1825),
     created_by: responsible, created_at: iso(-3), updated_at: iso(-3),
   };
   const participants: SignatureParticipant[] = others.map((memberId, index) => ({
@@ -931,9 +1209,32 @@ export function assinaturasDemoSeed(
     created_at: iso(-3), updated_at: iso(-3),
   }));
   const signed = participants.find((p) => p.status === 'assinado');
+  const starters: SignatureTemplate[] = STARTER_TEMPLATES.map(
+    (starter, index) => ({
+      id: `demo-partida-${index + 1}`,
+      title: starter.title, category: starter.category,
+      mode: starter.mode, privacy_class: starter.privacy_class,
+      status: 'rascunho' as const, require_password: false,
+      refuse_reason_required: starter.refuse_reason_required,
+      show_signers: starter.show_signers,
+      instruction: starter.instruction,
+      default_deadline_days: starter.default_deadline_days,
+      retention_days: retentionDefaultDays(starter.category),
+      is_starter: true, created_by: responsible,
+      created_at: iso(-9), updated_at: iso(-9),
+    }));
+  const starterVersions: SignatureTemplateVersion[] =
+    STARTER_TEMPLATES.map((starter, index) => ({
+      id: `demo-partida-${index + 1}-v1`,
+      template_id: `demo-partida-${index + 1}`,
+      version_number: 1, body: starter.body, fields: starter.fields,
+      instruction: starter.instruction,
+      content_hash: `demo-hash-partida-${index + 1}`,
+      created_by: responsible, created_at: iso(-9),
+    }));
   return {
-    templates: [template],
-    versions: [version],
+    templates: [template, ...starters],
+    versions: [version, ...starterVersions],
     campaigns: [campaign],
     participants,
     responses: signed ? [{

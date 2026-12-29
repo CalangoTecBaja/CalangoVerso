@@ -1,6 +1,6 @@
 'use client';
 
-// Documentos e assinaturas (0073), ondas D1 a D5.
+// Documentos e assinaturas (0073 e 0074), ondas D1 a D5 e A1 a A4.
 //
 // Hub próprio no Dia a dia: Para assinar, Meus documentos, Coletas
 // e Modelos. Estado local por conta, fora das coleções globais, da
@@ -12,28 +12,37 @@
 //
 // A assinatura é eletrônica interna, com aceite explícito, versão
 // congelada e trilha de eventos. Não é assinatura qualificada com
-// certificado ICP-Brasil, e a tela declara isso no hub e no ato.
+// certificado ICP-Brasil: a declaração completa fica uma vez na
+// aba Para assinar, curta no ato de assinar e inteira no PDF.
+// Coleta com regra por prazo fecha sozinha: a tela chama a
+// varredura do servidor ao abrir o hub e o pg_cron, quando
+// disponível no Supabase, chama a mesma função. Aviso é só
+// notificação interna; e-mail está desenhado e desligado.
 
 import {
-  CalendarClock, ClipboardList, Download, FileSignature, FileText,
-  Plus, Search, ShieldCheck, Upload,
+  ChevronDown, ChevronUp, ClipboardList, Download, FileSignature,
+  FileText, GripVertical, MoreVertical, Plus, Search, ShieldCheck,
+  Undo2, Upload,
 } from 'lucide-react';
-import Link from 'next/link';
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
   ACEITE_TEXTO, ASSINATURAS_BUCKET, ASSINATURAS_DEMO_KEY, CATEGORIAS,
   CAMPAIGN_STATUS_LABEL, COMPLETION_RULE_LABEL, DEADLINE_LABEL,
-  DECLARACAO_LIMITE, FIELD_SOURCE_LABEL, FIELD_TYPE_LABEL, MISSING_0073,
-  MODE_LABEL, PARTICIPANT_STATUS_LABEL, PRIVACY_LABEL,
-  TEMPLATE_STATUS_LABEL, answerText, assinaturasDemoSeed, campaignProgress,
-  canRemind, completionReached, deadlineState, emptyAssinaturasState,
-  isMissingAssinaturas, isPending, normalizeCampaign, normalizeFile,
-  normalizeParticipant, normalizeResponse, normalizeSignature,
-  normalizeTemplate, normalizeVerification, normalizeVersion,
-  participantDeadline, resolveAudience, shortHash, slugifyFieldKey,
-  sortPending, suggestedAnswers, validateAnswers, validateTemplateInput,
+  DECLARACAO_CURTA, FIELD_SOURCE_LABEL, FIELD_TYPE_LABEL,
+  MISSING_ASSINATURAS, MODE_LABEL, PARTICIPANT_STATUS_LABEL,
+  PRIVACY_LABEL, TEMPLATE_STATUS_LABEL, answerText,
+  assinaturasDemoSeed, campaignProgress, canRemind,
+  completionReached, deadlineState, emptyAssinaturasState,
+  isConcluded, isMissingAssinaturas, isPending, matchesSearch,
+  normalizeCampaign, normalizeFile, normalizeParticipant,
+  normalizeResponse, normalizeSignature, normalizeTemplate,
+  normalizeVerification, normalizeVersion, participantDeadline,
+  progressPercent, resolveAudience, retentionDefaultDays,
+  retentionLabel, shortHash, slugifyFieldKey,
+  sortParticipantsForProgress, sortPending, suggestedAnswers,
+  validateAnswers, validateTemplateInput,
   type AssinaturasState, type AudienceKind, type SignatureAnswers,
   type SignatureCampaign, type SignatureCompletionRule, type SignatureField,
   type SignatureFieldSource, type SignatureFieldType, type SignatureMethod,
@@ -56,7 +65,7 @@ import {
   btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal,
   PageHeader, warnCls,
 } from '../ui';
-import { CompactEmpty, IndicatorStrip, Pill, SectionBlock } from './shared';
+import { CompactEmpty, Pill } from './shared';
 
 export type AssinaturasTab =
   | 'para-assinar' | 'meus-documentos' | 'coletas' | 'modelos';
@@ -157,6 +166,11 @@ function SignaturePad({ strokes, onChange }: {
       />
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" className={btnGhost}
+          onClick={() => onChange(strokes.slice(0, -1))}
+          disabled={!strokes.length}>
+          <Undo2 size={15} aria-hidden /> Desfazer último traço
+        </button>
+        <button type="button" className={btnGhost}
           onClick={() => onChange([])} disabled={!strokes.length}>
           Limpar desenho
         </button>
@@ -166,6 +180,46 @@ function SignaturePad({ strokes, onChange }: {
         </span>
       </div>
     </div>
+  );
+}
+
+/** Menu de três pontos: uma ação primária fora, o resto aqui. */
+function ActionMenu({ label, open, onToggle, items }: {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  items: {
+    label: string;
+    onClick: () => void;
+    disabled?: boolean;
+  }[];
+}) {
+  if (!items.length) return null;
+  return (
+    <span className="relative inline-block">
+      <button type="button" className={btnGhost} aria-label={label}
+        aria-haspopup="menu" aria-expanded={open} onClick={onToggle}>
+        <MoreVertical size={16} aria-hidden />
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-hidden tabIndex={-1}
+            className="fixed inset-0 z-10 cursor-default"
+            onClick={onToggle} />
+          <span role="menu"
+            className="absolute right-0 z-20 mt-1 grid w-60 gap-0.5 rounded-lg border border-neutral-200 bg-white p-1 shadow-lg dark:border-carbon-700 dark:bg-carbon-850">
+            {items.map((item) => (
+              <button key={item.label} type="button" role="menuitem"
+                disabled={item.disabled}
+                className="min-h-10 rounded-md px-3 text-left text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-carbon-700"
+                onClick={() => { onToggle(); item.onClick(); }}>
+                {item.label}
+              </button>
+            ))}
+          </span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -249,12 +303,15 @@ interface TemplateForm {
   privacy_class: SignaturePrivacyClass; body: string;
   fields: SignatureField[]; instruction: string;
   default_deadline_days: string; retention_days: string;
+  show_signers: boolean; refuse_reason_required: boolean;
 }
 
 const emptyTemplateForm = (): TemplateForm => ({
   title: '', category: 'Termo', mode: 'ambos', privacy_class: 'interno',
   body: '', fields: [], instruction: '',
-  default_deadline_days: '7', retention_days: '',
+  default_deadline_days: '7',
+  retention_days: String(retentionDefaultDays('Termo')),
+  show_signers: false, refuse_reason_required: false,
 });
 
 interface CampaignForm {
@@ -266,6 +323,8 @@ interface CampaignForm {
   require_password: boolean; audience_kind: AudienceKind;
   audience_ref: string; named_ids: string[]; external_file_path: string;
   external_file_name: string;
+  /** Coleta encerrada que está sendo repetida, quando houver. */
+  repeat_of_title?: string;
 }
 
 type ActionKind =
@@ -296,14 +355,31 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   const [password, setPassword] = useState('');
   const [refuseReason, setRefuseReason] = useState('');
   const [showRefuse, setShowRefuse] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
+  const [draftSaveError, setDraftSaveError] = useState(false);
+  const answersDirtyRef = useRef(false);
+  const [signersList, setSignersList] = useState<{
+    member_id: string; status: string; signed_at: string | null;
+  }[] | null>(null);
 
   const [myQuery, setMyQuery] = useState('');
-  const [myStatus, setMyStatus] = useState('');
+  const [myFilter, setMyFilter] = useState<
+    'todos' | 'assinados' | 'recusados_dispensados'>('todos');
+  const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyCode, setVerifyCode] = useState('');
   const [verifyResult, setVerifyResult] = useState<VerificationResult | null>(null);
 
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
+  const [campaignFilter, setCampaignFilter] = useState<
+    'abertas' | 'encerradas' | 'todas'>('abertas');
+  const [peopleQuery, setPeopleQuery] = useState('');
+  const [peopleFilter, setPeopleFilter] = useState<
+    'faltantes' | 'assinados' | 'todos'>('faltantes');
+  const [menuCampaignId, setMenuCampaignId] = useState<string | null>(null);
+  const [menuTemplateId, setMenuTemplateId] = useState<string | null>(null);
   const [campaignForm, setCampaignForm] = useState<CampaignForm | null>(null);
+  const [campaignStep, setCampaignStep] = useState<1 | 2>(1);
+  const [showAdjustments, setShowAdjustments] = useState(false);
   const [audienceQuery, setAudienceQuery] = useState('');
   const [action, setAction] = useState<{
     kind: ActionKind; campaignId: string; participantId?: string;
@@ -321,6 +397,13 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
 
   const [templateForm, setTemplateForm] = useState<TemplateForm | null>(null);
   const [versionOfId, setVersionOfId] = useState<string | null>(null);
+  const [templateQuery, setTemplateQuery] = useState('');
+  const [templateStatus, setTemplateStatusFilter] = useState<
+    'todos' | 'rascunho' | 'ativo' | 'arquivado'>('todos');
+  const [expandedVersionsId, setExpandedVersionsId] =
+    useState<string | null>(null);
+  const [dragFieldIndex, setDragFieldIndex] = useState<number | null>(null);
+  const sweptForRef = useRef<string | null>(null);
 
   const membersById = useMemo(
     () => new Map(data.members.map((m) => [m.id, m])), [data.members]);
@@ -372,7 +455,33 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     setLoading(true);
     setLoadError(null);
     if (mode === 'demo') {
-      setState(loadDemo());
+      // Espelho demo do fechamento por prazo: coleta vencida com
+      // regra prazo fecha ao abrir o hub, com evento na trilha.
+      const demo = loadDemo();
+      const now = Date.now();
+      let changed = false;
+      for (const campaign of demo.campaigns) {
+        if (campaign.status === 'aberta'
+          && campaign.completion_rule === 'prazo'
+          && new Date(campaign.deadline_at).getTime() <= now) {
+          campaign.status = 'encerrada';
+          campaign.closed_at = new Date().toISOString();
+          demo.participants.forEach((p) => {
+            if (p.campaign_id === campaign.id && isPending(p)) {
+              p.status = 'expirado';
+            }
+          });
+          demo.events.unshift({
+            id: uid('evento'), campaign_id: campaign.id,
+            actor_id: null, event_type: 'encerrada_prazo',
+            detail: 'Fechamento automático por prazo no demo.',
+            created_at: new Date().toISOString(),
+          });
+          changed = true;
+        }
+      }
+      if (changed) saveDemo(demo);
+      setState(demo);
       setLoading(false);
       return;
     }
@@ -381,6 +490,17 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       setLoadError('Conexão com o banco indisponível nesta tela.');
       setLoading(false);
       return;
+    }
+    // Fechamento por prazo: uma varredura por conta e abertura do
+    // hub. Falta da 0074 é declarada sem esconder o que já existe.
+    let sweepWarning: string | null = null;
+    if (sweptForRef.current !== userId) {
+      sweptForRef.current = userId;
+      const sweep = await supabase.rpc(
+        'signature_close_expired_campaigns');
+      if (sweep.error && isMissingAssinaturas(sweep.error)) {
+        sweepWarning = MISSING_ASSINATURAS;
+      }
     }
     const [templates, versions, campaigns, participants, responses,
       signatures, files] = await Promise.all([
@@ -403,7 +523,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       ?? files.error;
     if (firstError) {
       setLoadError(isMissingAssinaturas(firstError)
-        ? MISSING_0073
+        ? MISSING_ASSINATURAS
         : `Erro ao carregar documentos e assinaturas: ${firstError.message}`);
       setState(emptyAssinaturasState());
       setLoading(false);
@@ -421,8 +541,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       files: rows(files).map(normalizeFile),
       events: [],
     });
+    if (sweepWarning) setLoadError(sweepWarning);
     setLoading(false);
-  }, [mode, userId, loadDemo]);
+  }, [mode, userId, loadDemo, saveDemo]);
 
   useEffect(() => {
     if (ownerRef.current !== userId) {
@@ -432,6 +553,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       setSelectedCampaignId(null);
       setVerifyResult(null);
       setResponsesView(null);
+      sweptForRef.current = null;
     }
     void load();
   }, [userId, load]);
@@ -447,7 +569,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     const { data: result, error } = await supabase.rpc(name, args);
     setBusy(false);
     if (error) {
-      toast(isMissingAssinaturas(error) ? MISSING_0073 : error.message, 'erro');
+      toast(isMissingAssinaturas(error) ? MISSING_ASSINATURAS : error.message, 'erro');
       return { ok: false };
     }
     if (success) toast(success);
@@ -518,7 +640,35 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     setPassword('');
     setRefuseReason('');
     setShowRefuse(false);
+    answersDirtyRef.current = false;
+    setDraftSaveError(false);
+    setDraftSavedAt(draft?.updated_at
+      ? new Date(draft.updated_at) : null);
+    setSignersList(null);
     setSigningId(participantId);
+    if (row.campaign.mode === 'coletivo' && row.campaign.show_signers) {
+      if (mode === 'demo') {
+        setSignersList(participantsOf(row.campaign.id)
+          .filter((p) => p.status !== 'anulado')
+          .map((p) => ({
+            member_id: p.member_id, status: p.status,
+            signed_at: p.signed_at ?? null,
+          })));
+      } else {
+        const supabase = getSupabaseBrowserClient();
+        if (supabase) {
+          const { data: signers, error } = await supabase.rpc(
+            'signature_list_signers',
+            { p_campaign_id: row.campaign.id });
+          if (!error && Array.isArray(signers)) {
+            setSignersList(signers as {
+              member_id: string; status: string;
+              signed_at: string | null;
+            }[]);
+          }
+        }
+      }
+    }
     if (row.participant.status === 'aguardando') {
       if (mode === 'demo') {
         demoMutate((draftState) => {
@@ -537,41 +687,73 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     }
   };
 
-  const saveDraft = async () => {
-    if (!signingRow) return;
+  // Rascunho automático: preencher salva sozinho, sem botão e sem
+  // fechar o ato. Falha de rede é declarada na tela, nunca fingida
+  // como salvo. O rascunho continua privado de quem preenche.
+  const persistDraft = useCallback(async (
+    participantId: string, snapshot: SignatureAnswers,
+  ): Promise<boolean> => {
     if (mode === 'demo') {
-      const ok = demoMutate((draft) => {
-        const participant = draft.participants
-          .find((p) => p.id === signingRow.participant.id);
-        if (!participant || !isPending(participant)) {
-          return 'Participação não está mais aberta para preenchimento.';
-        }
-        participant.status = 'preenchendo';
-        participant.draft_updated_at = new Date().toISOString();
-        const existing = draft.responses.find(
-          (r) => r.participant_id === participant.id && r.is_draft);
-        if (existing) {
-          existing.answers = answers;
-          existing.updated_at = new Date().toISOString();
-        } else {
-          draft.responses.push({
-            id: uid('resposta'), participant_id: participant.id,
-            campaign_id: participant.campaign_id, member_id: userId,
-            answers, is_draft: true,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          });
-        }
-        return null;
-      }, 'Rascunho salvo. Só você vê o preenchimento parcial.');
-      if (ok) setSigningId(null);
-      return;
+      const draft = JSON.parse(
+        JSON.stringify(loadDemo())) as AssinaturasState;
+      const participant = draft.participants
+        .find((row) => row.id === participantId);
+      if (!participant || !isPending(participant)) return false;
+      participant.status = 'preenchendo';
+      participant.draft_updated_at = new Date().toISOString();
+      const existing = draft.responses.find(
+        (r) => r.participant_id === participant.id && r.is_draft);
+      if (existing) {
+        existing.answers = snapshot;
+        existing.updated_at = new Date().toISOString();
+      } else {
+        draft.responses.push({
+          id: uid('resposta'), participant_id: participant.id,
+          campaign_id: participant.campaign_id, member_id: userId,
+          answers: snapshot, is_draft: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+      }
+      saveDemo(draft);
+      setState(draft);
+      return true;
     }
-    const result = await rpc('signature_participant_draft', {
-      p_participant_id: signingRow.participant.id, p_responses: answers,
-    }, 'Rascunho salvo. Só você vê o preenchimento parcial.');
-    if (result.ok) setSigningId(null);
-  };
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return false;
+    const { error } = await supabase.rpc(
+      'signature_participant_draft', {
+        p_participant_id: participantId, p_responses: snapshot,
+      });
+    return !error;
+  }, [mode, loadDemo, saveDemo, userId]);
+
+  useEffect(() => {
+    if (!signingId || !answersDirtyRef.current) return;
+    const snapshot = answers;
+    const timer = window.setTimeout(() => {
+      void persistDraft(signingId, snapshot).then((ok) => {
+        if (ok) {
+          setDraftSavedAt(new Date());
+          setDraftSaveError(false);
+        } else {
+          setDraftSaveError(true);
+        }
+      });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [answers, signingId, persistDraft]);
+
+  // Caminho curto da verificação: o PDF aponta para
+  // ?verificar=CODIGO e a tela abre a verificação já preenchida.
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search)
+      .get('verificar');
+    if (code) {
+      setVerifyCode(code.toUpperCase());
+      setVerifyOpen(true);
+    }
+  }, []);
 
   const sign = async () => {
     if (!signingRow || !userId) return;
@@ -657,6 +839,11 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   const refuse = async () => {
     if (!signingRow) return;
     const { campaign, participant } = signingRow;
+    if (campaign.refuse_reason_required
+      && refuseReason.trim().length < 3) {
+      toast('Este modelo exige o motivo da recusa.', 'erro');
+      return;
+    }
     if (mode === 'demo') {
       const ok = demoMutate((draft) => {
         const row = draft.participants.find((p) => p.id === participant.id);
@@ -782,7 +969,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     const { error } = await supabase.storage.from(ASSINATURAS_BUCKET)
       .upload(path, file, { contentType: file.type || 'application/pdf' });
     if (error) {
-      toast(isMissingAssinaturas(error) ? MISSING_0073
+      toast(isMissingAssinaturas(error) ? MISSING_ASSINATURAS
         : `Falha no envio do arquivo: ${error.message}`, 'erro');
       return null;
     }
@@ -816,7 +1003,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       'signature_verify', { p_code: code });
     setBusy(false);
     if (error) {
-      toast(isMissingAssinaturas(error) ? MISSING_0073 : error.message, 'erro');
+      toast(isMissingAssinaturas(error) ? MISSING_ASSINATURAS : error.message, 'erro');
       return;
     }
     setVerifyResult(normalizeVerification(result));
@@ -837,11 +1024,14 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     setTemplateForm({
       title: template.title, category: template.category,
       mode: template.mode, privacy_class: template.privacy_class,
-      body: latest?.body ?? '', fields: latest?.fields ?? [],
+      body: latest?.body ?? '',
+      fields: (latest?.fields ?? []).map((f) => ({ ...f })),
       instruction: template.instruction ?? '',
       default_deadline_days: String(template.default_deadline_days ?? 7),
-      retention_days: template.retention_days
-        ? String(template.retention_days) : '',
+      retention_days: String(template.retention_days
+        ?? retentionDefaultDays(template.category)),
+      show_signers: template.show_signers,
+      refuse_reason_required: template.refuse_reason_required,
     });
   };
 
@@ -855,13 +1045,21 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
         ? (field.options ?? []).map((o) => o.trim()).filter(Boolean)
         : undefined,
     }));
+    const retentionDays = templateForm.retention_days
+      ? Number(templateForm.retention_days)
+      : retentionDefaultDays(templateForm.category);
+    if (!Number.isInteger(retentionDays) || retentionDays <= 0) {
+      toast('Retenção deve ser um número de dias maior que zero. '
+        + 'Sem ajuste, vale o padrão da categoria.', 'erro');
+      return;
+    }
     const input = {
       title: templateForm.title, category: templateForm.category,
       mode: templateForm.mode, privacy_class: templateForm.privacy_class,
       body: templateForm.body, fields,
       require_password: false,
-      refuse_reason_required: false,
-      show_signers: false,
+      refuse_reason_required: templateForm.refuse_reason_required,
+      show_signers: templateForm.show_signers,
       instruction: templateForm.instruction,
       default_deadline_days: templateForm.default_deadline_days
         ? Number(templateForm.default_deadline_days) : null,
@@ -883,6 +1081,13 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             content_hash: `demo-hash-v${nextNumber}`,
             created_by: userId, created_at: new Date().toISOString(),
           });
+          template.show_signers = input.show_signers;
+          template.refuse_reason_required =
+            input.refuse_reason_required;
+          template.instruction = input.instruction || null;
+          template.default_deadline_days =
+            input.default_deadline_days;
+          template.retention_days = retentionDays;
           template.updated_at = new Date().toISOString();
           return null;
         }
@@ -892,10 +1097,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           category: input.category, mode: input.mode,
           privacy_class: input.privacy_class, status: 'rascunho',
           require_password: false,
-          refuse_reason_required: false,
-          show_signers: false,
-          retention_days: templateForm.retention_days
-            ? Number(templateForm.retention_days) : null,
+          refuse_reason_required: input.refuse_reason_required,
+          show_signers: input.show_signers,
+          retention_days: retentionDays,
           instruction: input.instruction || null,
           default_deadline_days: input.default_deadline_days,
           created_by: userId, created_at: new Date().toISOString(),
@@ -918,17 +1122,87 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       ? await rpc('signature_new_template_version', {
         p_template_id: versionOfId, p_body_text: input.body,
         p_fields: fields,
-      }, 'Nova versão criada. Coletas abertas não mudam.')
+      })
       : await rpc('signature_create_template', {
         p_title: input.title.trim(), p_category: input.category,
         p_allowed_mode: input.mode, p_privacy_class: input.privacy_class,
         p_body_text: input.body, p_fields: fields,
         p_instruction: input.instruction || null,
         p_default_deadline_days: input.default_deadline_days,
-        p_retention_days: templateForm.retention_days
-          ? Number(templateForm.retention_days) : null,
-      }, 'Modelo criado como rascunho. Ative depois de revisar.');
-    if (result.ok) { setTemplateForm(null); setVersionOfId(null); }
+        p_retention_days: retentionDays,
+      });
+    if (!result.ok) return;
+    const templateId = versionOfId
+      ?? (typeof result.data === 'string' ? result.data : null);
+    if (templateId) {
+      const options = await rpc('signature_set_template_options', {
+        p_template_id: templateId,
+        p_show_signers: input.show_signers,
+        p_refuse_reason_required: input.refuse_reason_required,
+        p_instruction: input.instruction || null,
+        p_default_deadline_days: input.default_deadline_days,
+        p_retention_days: retentionDays,
+      }, versionOfId
+        ? 'Nova versão criada. Coletas abertas não mudam.'
+        : 'Modelo criado como rascunho. Ative depois de revisar.');
+      if (!options.ok) return;
+    }
+    setTemplateForm(null);
+    setVersionOfId(null);
+  };
+
+  /** Duplicar nasce rascunho novo, com a versão atual copiada. */
+  const duplicateTemplate = async (template: SignatureTemplate) => {
+    const latest = state.versions
+      .filter((v) => v.template_id === template.id)
+      .sort((a, b) => b.version_number - a.version_number)[0];
+    if (!latest) {
+      toast('Modelo sem versão para duplicar.', 'erro');
+      return;
+    }
+    const title = `${template.title} (cópia)`;
+    const retentionDays = template.retention_days
+      ?? retentionDefaultDays(template.category);
+    if (mode === 'demo') {
+      demoMutate((draft) => {
+        const templateId = uid('modelo');
+        draft.templates.unshift({
+          ...template, id: templateId, title, status: 'rascunho',
+          is_starter: false, retention_days: retentionDays,
+          created_by: userId,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        draft.versions.unshift({
+          id: uid('versao'), template_id: templateId,
+          version_number: 1, body: latest.body,
+          fields: latest.fields.map((f) => ({ ...f })),
+          instruction: template.instruction ?? null,
+          content_hash: 'demo-hash-copia', created_by: userId,
+          created_at: new Date().toISOString(),
+        });
+        return null;
+      }, 'Modelo duplicado como rascunho. Revise antes de ativar.');
+      return;
+    }
+    const created = await rpc('signature_create_template', {
+      p_title: title, p_category: template.category,
+      p_allowed_mode: template.mode,
+      p_privacy_class: template.privacy_class,
+      p_body_text: latest.body, p_fields: latest.fields,
+      p_instruction: template.instruction ?? null,
+      p_default_deadline_days: template.default_deadline_days ?? null,
+      p_retention_days: retentionDays,
+    });
+    if (!created.ok || typeof created.data !== 'string') return;
+    await rpc('signature_set_template_options', {
+      p_template_id: created.data,
+      p_show_signers: template.show_signers,
+      p_refuse_reason_required: template.refuse_reason_required,
+      p_instruction: template.instruction ?? null,
+      p_default_deadline_days: template.default_deadline_days ?? null,
+      p_retention_days: retentionDays,
+    }, 'Modelo duplicado como rascunho. Revise antes de ativar.');
   };
 
   const setTemplateStatus = async (
@@ -964,6 +1238,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     const template = state.templates.find((t) => t.id === templateId);
     const deadline = new Date(Date.now()
       + (template?.default_deadline_days ?? 7) * 24 * 60 * 60 * 1000);
+    setCampaignStep(1);
+    setShowAdjustments(false);
     setCampaignForm({
       source: 'modelo', template_id: templateId ?? '',
       title: template?.title ?? '', category: template?.category ?? 'Termo',
@@ -975,6 +1251,48 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       require_password: false,
       audience_kind: 'pessoas', audience_ref: '', named_ids: [],
       external_file_path: '', external_file_name: '',
+    });
+    setAudienceQuery('');
+  };
+
+  /** Repetir coleta encerrada: mesmo modelo na versão atual,
+   *  público anterior pré-selecionado para ajustar e prazo novo. */
+  const openRepeatCampaign = (campaign: SignatureCampaign) => {
+    if (!campaign.template_id) {
+      toast('Coleta sem modelo não se repete. Abra uma nova a '
+        + 'partir de um modelo ativo.', 'erro');
+      return;
+    }
+    const template = state.templates
+      .find((t) => t.id === campaign.template_id);
+    if (!template || template.status !== 'ativo') {
+      toast('O modelo desta coleta não está ativo. Ative o modelo '
+        + 'antes de repetir.', 'erro');
+      return;
+    }
+    const deadline = new Date(Date.now()
+      + (template.default_deadline_days ?? 7) * 24 * 60 * 60 * 1000);
+    const previousIds = [...new Set(participantsOf(campaign.id)
+      .filter((row) => row.status !== 'anulado')
+      .map((row) => row.member_id))]
+      .filter((id) => activeMembers.some((m) => m.id === id));
+    setCampaignStep(1);
+    setShowAdjustments(false);
+    setCampaignForm({
+      source: 'modelo', template_id: template.id,
+      title: campaign.title, category: template.category,
+      mode: campaign.mode, privacy_class: template.privacy_class,
+      body: '', deadline: deadlineInputValue(deadline.toISOString()),
+      completion_rule: campaign.completion_rule,
+      minimum_signatures: campaign.minimum_signatures
+        ? String(campaign.minimum_signatures) : '',
+      responsible_id: userId ?? '',
+      substitute_id: campaign.substitute_id ?? '',
+      require_password: campaign.require_password,
+      audience_kind: 'pessoas', audience_ref: '',
+      named_ids: previousIds,
+      external_file_path: '', external_file_name: '',
+      repeat_of_title: campaign.title,
     });
     setAudienceQuery('');
   };
@@ -1005,6 +1323,12 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     const participantIds = campaignAudienceIds(form);
     if (!form.title.trim()) { toast('Dê um título à coleta.', 'erro'); return; }
     if (!form.deadline) { toast('Informe o prazo.', 'erro'); return; }
+    if (form.completion_rule === 'prazo'
+      && deadlineFromInput(form.deadline) <= new Date().toISOString()) {
+      toast('Regra por prazo precisa de prazo futuro para fechar '
+        + 'sozinha.', 'erro');
+      return;
+    }
     if (!participantIds.length) {
       toast('O público escolhido não tem nenhuma pessoa ativa.', 'erro');
       return;
@@ -1065,8 +1389,15 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           minimum_signatures: form.completion_rule === 'minimo'
             ? Number(form.minimum_signatures) : null,
           require_password: form.require_password,
-          refuse_reason_required: false,
-          show_signers: false,
+          refuse_reason_required:
+            template?.refuse_reason_required ?? false,
+          show_signers: Boolean(template?.show_signers)
+            && form.mode === 'coletivo',
+          instruction: template?.instruction ?? null,
+          retention_until: new Date(Date.now()
+            + (template?.retention_days
+              ?? retentionDefaultDays(form.category))
+              * 24 * 60 * 60 * 1000).toISOString(),
           body_snapshot: bodySnapshot, fields_snapshot: fieldsSnapshot,
           content_hash: `demo-hash-${campaignId}`,
           verification_code: campaignId.slice(-8).toUpperCase(),
@@ -1189,7 +1520,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
         'signature_get_responses', { p_participant_id: participant.id });
       if (error) {
         setBusy(false);
-        toast(isMissingAssinaturas(error) ? MISSING_0073 : error.message,
+        toast(isMissingAssinaturas(error) ? MISSING_ASSINATURAS : error.message,
           'erro');
         return;
       }
@@ -1407,20 +1738,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   // ---- telas ---------------------------------------------------------------
 
   const header = tabHeader('documentos-assinaturas', tab);
-  const overdue = pendingRows.filter((row) => deadlineState(
-    participantDeadline(row.participant, row.campaign),
-    row.campaign.status) === 'atrasado').length;
-  const dueToday = pendingRows.filter((row) => deadlineState(
-    participantDeadline(row.participant, row.campaign),
-    row.campaign.status) === 'vence_hoje').length;
 
   const renderParaAssinar = () => (
     <>
-      <IndicatorStrip label="Suas pendências de assinatura" items={[
-        { label: 'Para assinar', value: pendingRows.length, hint: pendingRows.length ? 'ordenadas por prazo' : 'nenhuma pendência' },
-        { label: 'Atrasadas', value: overdue, tone: overdue ? 'red' : 'neutral' },
-        { label: 'Vencem hoje', value: dueToday, tone: dueToday ? 'yellow' : 'neutral' },
-      ]} />
       {pendingRows.length === 0 ? (
         <CompactEmpty title="Nada esperando sua assinatura"
           hint="Quando uma coleta chamar você, o documento aparece aqui por prazo." />
@@ -1440,19 +1760,25 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       {MODE_LABEL[campaign.mode]} · responsável{' '}
                       {memberName(campaign.responsible_id)} · prazo{' '}
                       {fmtDateTime(participantDeadline(participant, campaign))}
+                      {campaign.require_password
+                        ? ' · confirma senha ao assinar' : ''}
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <Pill tone={STATUS_TONE[participant.status]}>
-                        {PARTICIPANT_STATUS_LABEL[participant.status]}
-                      </Pill>
-                      <Pill tone={stateOfDeadline === 'atrasado' ? 'red'
-                        : stateOfDeadline === 'vence_hoje' ? 'yellow' : 'neutral'}>
-                        {DEADLINE_LABEL[stateOfDeadline]}
-                      </Pill>
-                      {campaign.require_password && (
-                        <Pill tone="neutral">Confirma senha ao assinar</Pill>
-                      )}
-                    </div>
+                    {(stateOfDeadline === 'atrasado'
+                      || stateOfDeadline === 'vence_hoje'
+                      || participant.status === 'preenchendo') && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {(stateOfDeadline === 'atrasado'
+                          || stateOfDeadline === 'vence_hoje') && (
+                          <Pill tone={stateOfDeadline === 'atrasado'
+                            ? 'red' : 'yellow'}>
+                            {DEADLINE_LABEL[stateOfDeadline]}
+                          </Pill>
+                        )}
+                        {participant.status === 'preenchendo' && (
+                          <Pill tone="yellow">Em preenchimento</Pill>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <button type="button" className={btnPrimary}
                     onClick={() => void openSigning(participant.id)}>
@@ -1469,17 +1795,25 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     </>
   );
 
-  const myFiltered = myRows.filter(({ participant, campaign }) => {
-    if (myStatus && participant.status !== myStatus) return false;
-    if (!myQuery.trim()) return true;
-    const haystack = `${campaign.title} ${campaign.category} `
-      + `${new Date(campaign.created_at).getFullYear()}`;
-    return haystack.toLowerCase().includes(myQuery.trim().toLowerCase());
+  const myConcluded = myRows.filter(
+    (row) => isConcluded(row.participant));
+  const myFiltered = myConcluded.filter(({ participant, campaign }) => {
+    if (myFilter === 'assinados' && participant.status !== 'assinado') {
+      return false;
+    }
+    if (myFilter === 'recusados_dispensados'
+      && !['recusado', 'dispensado'].includes(participant.status)) {
+      return false;
+    }
+    return matchesSearch(
+      `${campaign.title} ${campaign.category} `
+      + `${new Date(campaign.created_at).getFullYear()}`,
+      myQuery);
   }).sort((a, b) => b.campaign.created_at.localeCompare(a.campaign.created_at));
 
   const renderMeusDocumentos = () => (
     <>
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 basis-56">
           <span className="sr-only">Buscar nos meus documentos</span>
           <Search size={16} aria-hidden
@@ -1489,20 +1823,25 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             aria-label="Buscar nos meus documentos"
             onChange={(e) => setMyQuery(e.target.value)} />
         </label>
-        <label>
-          <span className="sr-only">Filtrar por estado</span>
-          <select className={inputCls} value={myStatus}
-            onChange={(e) => setMyStatus(e.target.value)}>
-            <option value="">Todos os estados</option>
-            {Object.entries(PARTICIPANT_STATUS_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </label>
+        <div className="flex flex-wrap gap-1.5" role="group"
+          aria-label="Recorte dos meus documentos">
+          {([
+            ['todos', 'Todos'],
+            ['assinados', 'Assinados'],
+            ['recusados_dispensados', 'Recusados e dispensados'],
+          ] as const).map(([value, label]) => (
+            <button key={value} type="button"
+              className={chipCls(myFilter === value)}
+              aria-pressed={myFilter === value}
+              onClick={() => setMyFilter(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       {myFiltered.length === 0 ? (
-        <CompactEmpty title="Nenhum documento neste recorte"
-          hint="Assinados, recusas e dispensas seus ficam guardados aqui." />
+        <CompactEmpty title="Nenhum documento concluído neste recorte"
+          hint="Assinados, recusas e dispensas seus ficam guardados aqui. Pendências ficam em Para assinar." />
       ) : (
         <div className="grid gap-3">
           {myFiltered.map(({ participant, campaign }) => (
@@ -1514,20 +1853,16 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   </h2>
                   <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                     {MODE_LABEL[campaign.mode]} · coleta{' '}
-                    {CAMPAIGN_STATUS_LABEL[campaign.status].toLowerCase()} ·
-                    prazo {fmtDateTime(participantDeadline(participant, campaign))}
+                    {CAMPAIGN_STATUS_LABEL[campaign.status].toLowerCase()}
                     {participant.signed_at
                       ? ` · assinado em ${fmtDateTime(participant.signed_at)}` : ''}
+                    {campaign.verification_code
+                      ? ` · código ${campaign.verification_code}` : ''}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <Pill tone={STATUS_TONE[participant.status]}>
                       {PARTICIPANT_STATUS_LABEL[participant.status]}
                     </Pill>
-                    {campaign.verification_code && (
-                      <Pill tone="neutral">
-                        Código {campaign.verification_code}
-                      </Pill>
-                    )}
                   </div>
                   {participant.refusal_reason && (
                     <p className="mt-2 text-sm">Motivo da recusa: {participant.refusal_reason}</p>
@@ -1537,12 +1872,6 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {isPending(participant) && campaign.status === 'aberta' && (
-                    <button type="button" className={btnPrimary}
-                      onClick={() => void openSigning(participant.id)}>
-                      Preencher e assinar
-                    </button>
-                  )}
                   {(participant.status === 'assinado'
                     || campaign.mode === 'coletivo') && (
                     <button type="button" className={btnGhost} disabled={busy}
@@ -1562,58 +1891,27 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           ))}
         </div>
       )}
-      <SectionBlock title="Verificar por código" className="mt-6">
-        <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-          Quem tem o código do PDF confere título, coleta, versão e
-          estado. A verificação não mostra conteúdo restrito.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <label className="min-w-0 flex-1 basis-52">
-            <span className="sr-only">Código de verificação</span>
-            <input className={inputCls} value={verifyCode}
-              placeholder="Código de verificação"
-              onChange={(e) => setVerifyCode(e.target.value.toUpperCase())} />
-          </label>
-          <button type="button" className={btnPrimary} disabled={busy}
-            onClick={() => void verify()}>
-            <ShieldCheck size={16} aria-hidden /> Verificar
-          </button>
-        </div>
-        {verifyResult && (
-          <div className="mt-3 text-sm" role="status">
-            {verifyResult.found ? (
-              <>
-                <p className="font-bold">{verifyResult.title}</p>
-                <p className="mt-1 text-neutral-600 dark:text-neutral-400">
-                  {verifyResult.mode ? `${MODE_LABEL[verifyResult.mode]} · ` : ''}
-                  {verifyResult.campaign_status
-                    ? `coleta ${CAMPAIGN_STATUS_LABEL[verifyResult.campaign_status].toLowerCase()} · ` : ''}
-                  {verifyResult.version_number
-                    ? `versão ${verifyResult.version_number} do modelo · ` : ''}
-                  {verifyResult.signed_count !== undefined
-                    ? `${verifyResult.signed_count} de ${verifyResult.total_count} assinados · ` : ''}
-                  resumo {shortHash(verifyResult.content_hash)}
-                  {verifyResult.hash_matches === true
-                    ? ' · resumo confere' : ''}
-                  {verifyResult.hash_matches === false
-                    ? ' · resumo não confere, procure o responsável' : ''}
-                </p>
-              </>
-            ) : (
-              <p>Código não encontrado. Confira o código impresso no PDF.</p>
-            )}
-          </div>
-        )}
-      </SectionBlock>
     </>
   );
 
   const selectedCampaign = selectedCampaignId
     ? campaignById.get(selectedCampaignId) ?? null : null;
+  const campaignCounts = {
+    abertas: managedCampaigns.filter((c) => c.status === 'aberta').length,
+    encerradas: managedCampaigns.filter((c) => c.status !== 'aberta').length,
+    todas: managedCampaigns.length,
+  };
+  const visibleCampaigns = managedCampaigns
+    .filter((campaign) => campaignFilter === 'todas'
+      || (campaignFilter === 'abertas'
+        ? campaign.status === 'aberta' : campaign.status !== 'aberta'))
+    .sort((a, b) => (a.status === 'aberta' ? 0 : 1)
+      - (b.status === 'aberta' ? 0 : 1)
+      || b.created_at.localeCompare(a.created_at));
 
   const renderColetas = () => (
     <>
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <button type="button" className={btnPrimary}
           onClick={() => openNewCampaign()}>
           <Plus size={16} aria-hidden /> Nova coleta
@@ -1625,15 +1923,116 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           })}>
           <Upload size={16} aria-hidden /> Registrar externo assinado
         </button>
+        <div className="flex flex-wrap gap-1.5" role="group"
+          aria-label="Filtro de coletas">
+          {([
+            ['abertas', `Abertas (${campaignCounts.abertas})`],
+            ['encerradas', `Encerradas (${campaignCounts.encerradas})`],
+            ['todas', `Todas (${campaignCounts.todas})`],
+          ] as const).map(([value, label]) => (
+            <button key={value} type="button"
+              className={chipCls(campaignFilter === value)}
+              aria-pressed={campaignFilter === value}
+              onClick={() => setCampaignFilter(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
-      {managedCampaigns.length === 0 ? (
-        <CompactEmpty title="Nenhuma coleta sob sua condução"
-          hint="Abra uma coleta a partir de um modelo ativo ou de um PDF externo." />
+      {visibleCampaigns.length === 0 ? (
+        <CompactEmpty
+          title={campaignFilter === 'abertas'
+            ? 'Nenhuma coleta aberta sob sua condução'
+            : 'Nenhuma coleta neste recorte'}
+          hint="Abra uma coleta a partir de um modelo ativo ou de um PDF externo. Encerradas ficam no filtro ao lado, com repetir coleta no menu." />
       ) : (
         <div className="grid gap-3">
-          {managedCampaigns.map((campaign) => {
+          {visibleCampaigns.map((campaign) => {
             const progress = campaignProgress(participantsOf(campaign.id));
             const reached = completionReached(campaign, progress);
+            const percent = progressPercent(progress);
+            const primary = campaign.status !== 'aberta'
+              ? {
+                label: 'Baixar PDF',
+                onClick: () => void downloadPdf(campaign),
+              }
+              : reached || progress.pendentes === 0
+                ? {
+                  label: 'Encerrar coleta',
+                  onClick: () => setAction(
+                    { kind: 'encerrar', campaignId: campaign.id }),
+                }
+                : {
+                  label: `Lembrar faltantes (${progress.pendentes})`,
+                  onClick: () => void remind(campaign),
+                };
+            const menuItems = [
+              ...(campaign.status === 'aberta' ? [
+                ...(progress.pendentes > 0 && primary.label.startsWith('Encerrar')
+                  ? [{
+                    label: `Lembrar faltantes (${progress.pendentes})`,
+                    onClick: () => void remind(campaign),
+                  }] : []),
+                {
+                  label: 'Prorrogar prazo',
+                  onClick: () => {
+                    setAction({ kind: 'prorrogar', campaignId: campaign.id });
+                    setActionValue(deadlineInputValue(campaign.deadline_at));
+                  },
+                },
+                {
+                  label: 'Adicionar pessoa',
+                  onClick: () => setAction(
+                    { kind: 'adicionar', campaignId: campaign.id }),
+                },
+                ...(primary.label.startsWith('Lembrar') ? [{
+                  label: 'Encerrar coleta',
+                  onClick: () => setAction(
+                    { kind: 'encerrar', campaignId: campaign.id }),
+                }] : []),
+                {
+                  label: 'Cancelar com motivo',
+                  onClick: () => setAction(
+                    { kind: 'cancelar', campaignId: campaign.id }),
+                },
+                {
+                  label: 'Baixar PDF parcial',
+                  onClick: () => void downloadPdf(campaign),
+                },
+              ] : [
+                ...(campaign.template_id ? [{
+                  label: 'Repetir coleta',
+                  onClick: () => openRepeatCampaign(campaign),
+                }] : []),
+              ]),
+              {
+                label: 'Ver respostas permitidas',
+                onClick: () => void viewResponses(campaign),
+              },
+              ...(canExport ? [{
+                label: 'Exportar CSV de estados',
+                onClick: () => void exportStates(campaign),
+              }] : []),
+              ...(campaign.external_file_path ? [{
+                label: 'PDF externo base',
+                onClick: () => void downloadExternalBase(campaign),
+              }] : []),
+              {
+                label: 'Revisar retenção',
+                onClick: () => setAction(
+                  { kind: 'retencao', campaignId: campaign.id }),
+              },
+            ];
+            const people = sortParticipantsForProgress(
+              participantsOf(campaign.id), memberName)
+              .filter((participant) => {
+                if (peopleFilter === 'faltantes'
+                  && !isPending(participant)) return false;
+                if (peopleFilter === 'assinados'
+                  && participant.status !== 'assinado') return false;
+                return matchesSearch(
+                  memberName(participant.member_id), peopleQuery);
+              });
             return (
               <article key={campaign.id} className={`${cardCls} p-4`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1647,7 +2046,17 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       dispensas {progress.dispensados} · prazo{' '}
                       {fmtDateTime(campaign.deadline_at)} · responsável{' '}
                       {memberName(campaign.responsible_id)}
+                      {campaign.retention_until
+                        ? ` · guarda até ${fmtDateTime(campaign.retention_until)}`
+                        : ''}
                     </p>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-700"
+                      role="progressbar" aria-valuenow={percent}
+                      aria-valuemin={0} aria-valuemax={100}
+                      aria-label={`Progresso: ${percent}% assinado`}>
+                      <div className="h-full rounded-full bg-yellow-400"
+                        style={{ width: `${percent}%` }} />
+                    </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <Pill tone={STATUS_TONE[campaign.status]}>
                         {CAMPAIGN_STATUS_LABEL[campaign.status]}
@@ -1661,102 +2070,92 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       )}
                     </div>
                   </div>
-                  <button type="button" className={btnGhost}
-                    aria-expanded={selectedCampaignId === campaign.id}
-                    onClick={() => setSelectedCampaignId(
-                      selectedCampaignId === campaign.id ? null : campaign.id)}>
-                    <ClipboardList size={16} aria-hidden />
-                    {selectedCampaignId === campaign.id ? 'Fechar' : 'Acompanhar'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className={btnPrimary}
+                      disabled={busy} onClick={primary.onClick}>
+                      {primary.label}
+                    </button>
+                    <button type="button" className={btnGhost}
+                      aria-expanded={selectedCampaignId === campaign.id}
+                      onClick={() => {
+                        setSelectedCampaignId(
+                          selectedCampaignId === campaign.id
+                            ? null : campaign.id);
+                        setPeopleQuery('');
+                        setPeopleFilter('faltantes');
+                      }}>
+                      <ClipboardList size={16} aria-hidden />
+                      {selectedCampaignId === campaign.id ? 'Fechar' : 'Pessoas'}
+                    </button>
+                    <ActionMenu
+                      label={`Mais ações da coleta ${campaign.title}`}
+                      open={menuCampaignId === campaign.id}
+                      onToggle={() => setMenuCampaignId(
+                        menuCampaignId === campaign.id ? null : campaign.id)}
+                      items={menuItems} />
+                  </div>
                 </div>
                 {selectedCampaign?.id === campaign.id && (
                   <div className="mt-4 border-t border-neutral-200 pt-4 dark:border-carbon-700">
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      {campaign.status === 'aberta' && (
-                        <>
-                          <button type="button" className={btnGhost}
-                            disabled={busy}
-                            onClick={() => void remind(campaign)}>
-                            Lembrar faltantes
+                    <div className="mb-3 flex flex-wrap items-center gap-2">
+                      <label className="relative min-w-0 flex-1 basis-52">
+                        <span className="sr-only">Buscar pessoa na coleta</span>
+                        <Search size={16} aria-hidden
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
+                        <input className={`${inputCls} pl-9`}
+                          value={peopleQuery}
+                          placeholder="Buscar pessoa"
+                          aria-label="Buscar pessoa na coleta"
+                          onChange={(e) => setPeopleQuery(e.target.value)} />
+                      </label>
+                      <div className="flex flex-wrap gap-1.5" role="group"
+                        aria-label="Filtro de pessoas da coleta">
+                        {([
+                          ['faltantes', 'Faltantes'],
+                          ['assinados', 'Assinados'],
+                          ['todos', 'Todos'],
+                        ] as const).map(([value, label]) => (
+                          <button key={value} type="button"
+                            className={chipCls(peopleFilter === value)}
+                            aria-pressed={peopleFilter === value}
+                            onClick={() => setPeopleFilter(value)}>
+                            {label}
                           </button>
-                          <button type="button" className={btnGhost}
-                            onClick={() => {
-                              setAction({ kind: 'prorrogar', campaignId: campaign.id });
-                              setActionValue(deadlineInputValue(campaign.deadline_at));
-                            }}>
-                            <CalendarClock size={16} aria-hidden /> Prorrogar
-                          </button>
-                          <button type="button" className={btnGhost}
-                            onClick={() => setAction(
-                              { kind: 'adicionar', campaignId: campaign.id })}>
-                            <Plus size={16} aria-hidden /> Adicionar pessoa
-                          </button>
-                          <button type="button" className={btnGhost}
-                            onClick={() => setAction(
-                              { kind: 'encerrar', campaignId: campaign.id })}>
-                            Encerrar
-                          </button>
-                          <button type="button" className={btnGhost}
-                            onClick={() => setAction(
-                              { kind: 'cancelar', campaignId: campaign.id })}>
-                            Cancelar com motivo
-                          </button>
-                        </>
-                      )}
-                      <button type="button" className={btnGhost} disabled={busy}
-                        onClick={() => void downloadPdf(campaign)}>
-                        <Download size={16} aria-hidden /> Baixar PDF
-                      </button>
-                      <button type="button" className={btnGhost}
-                        onClick={() => void viewResponses(campaign)}>
-                        Ver respostas permitidas
-                      </button>
-                      {canExport && (
-                        <button type="button" className={btnGhost}
-                          disabled={busy}
-                          onClick={() => void exportStates(campaign)}>
-                          Exportar CSV de estados
-                        </button>
-                      )}
-                      {campaign.external_file_path && (
-                        <button type="button" className={btnGhost}
-                          onClick={() => void downloadExternalBase(campaign)}>
-                          <FileText size={16} aria-hidden /> PDF externo base
-                        </button>
-                      )}
-                      <button type="button" className={btnGhost}
-                        onClick={() => setAction(
-                          { kind: 'retencao', campaignId: campaign.id })}>
-                        Revisar retenção
-                      </button>
+                        ))}
+                      </div>
                     </div>
                     <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-                      Progresso por pessoa mostra só estado e horários.
-                      Resposta de campo pessoal não aparece nesta lista.
+                      Progresso por pessoa mostra só estado e horários,
+                      faltantes primeiro. Resposta de campo pessoal não
+                      aparece nesta lista.
                     </p>
-                    <ul className="grid gap-2">
-                      {participantsOf(campaign.id).map((participant) => (
-                        <li key={participant.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
-                          <div className="min-w-0">
-                            <span className="font-semibold">
-                              {memberName(participant.member_id)}
-                            </span>
-                            <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                              {participant.signed_at
-                                ? `assinado em ${fmtDateTime(participant.signed_at)}`
-                                : participant.opened_at
-                                  ? `abriu em ${fmtDateTime(participant.opened_at)}`
-                                  : 'ainda não abriu'}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Pill tone={STATUS_TONE[participant.status]}>
-                              {PARTICIPANT_STATUS_LABEL[participant.status]}
-                            </Pill>
-                            {campaign.status === 'aberta'
-                              && isPending(participant) && (
-                              <>
+                    {people.length === 0 ? (
+                      <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                        Nenhuma pessoa neste recorte.
+                      </p>
+                    ) : (
+                      <ul className="grid gap-2">
+                        {people.map((participant) => (
+                          <li key={participant.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+                            <div className="min-w-0">
+                              <span className="font-semibold">
+                                {memberName(participant.member_id)}
+                              </span>
+                              <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                                {participant.signed_at
+                                  ? `assinado em ${fmtDateTime(participant.signed_at)}`
+                                  : participant.opened_at
+                                    ? `abriu em ${fmtDateTime(participant.opened_at)}`
+                                    : 'ainda não abriu'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Pill tone={STATUS_TONE[participant.status]}>
+                                {PARTICIPANT_STATUS_LABEL[participant.status]}
+                              </Pill>
+                              {campaign.status === 'aberta'
+                                && isPending(participant) && (
                                 <button type="button" className={btnGhost}
                                   onClick={() => setAction({
                                     kind: 'dispensar',
@@ -1765,23 +2164,23 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                                   })}>
                                   Dispensar
                                 </button>
-                              </>
-                            )}
-                            {campaign.status === 'aberta'
-                              && participant.status === 'assinado' && (
-                              <button type="button" className={btnGhost}
-                                onClick={() => setAction({
-                                  kind: 'anular',
-                                  campaignId: campaign.id,
-                                  participantId: participant.id,
-                                })}>
-                                Anular participação
-                              </button>
-                            )}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+                              )}
+                              {campaign.status === 'aberta'
+                                && participant.status === 'assinado' && (
+                                <button type="button" className={btnGhost}
+                                  onClick={() => setAction({
+                                    kind: 'anular',
+                                    campaignId: campaign.id,
+                                    participantId: participant.id,
+                                  })}>
+                                  Anular participação
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 )}
               </article>
@@ -1792,22 +2191,56 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     </>
   );
 
+  const visibleTemplates = state.templates.filter((template) => {
+    if (templateStatus !== 'todos'
+      && template.status !== templateStatus) return false;
+    return matchesSearch(
+      `${template.title} ${template.category}`, templateQuery);
+  });
+
   const renderModelos = () => (
     <>
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <button type="button" className={btnPrimary} onClick={openNewTemplate}>
           <Plus size={16} aria-hidden /> Novo modelo
         </button>
+        <label className="relative min-w-0 flex-1 basis-52">
+          <span className="sr-only">Buscar modelo</span>
+          <Search size={16} aria-hidden
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
+          <input className={`${inputCls} pl-9`} value={templateQuery}
+            placeholder="Buscar por título ou categoria"
+            aria-label="Buscar modelo"
+            onChange={(e) => setTemplateQuery(e.target.value)} />
+        </label>
+        <div className="flex flex-wrap gap-1.5" role="group"
+          aria-label="Filtro de modelos por estado">
+          {([
+            ['todos', 'Todos'],
+            ['rascunho', 'Rascunhos'],
+            ['ativo', 'Ativos'],
+            ['arquivado', 'Arquivados'],
+          ] as const).map(([value, label]) => (
+            <button key={value} type="button"
+              className={chipCls(templateStatus === value)}
+              aria-pressed={templateStatus === value}
+              onClick={() => setTemplateStatusFilter(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
-      {state.templates.length === 0 ? (
-        <CompactEmpty title="Nenhum modelo ainda"
-          hint="Modelo nasce como rascunho, com texto e campos, e só abre coleta depois de ativo." />
+      {visibleTemplates.length === 0 ? (
+        <CompactEmpty title="Nenhum modelo neste recorte"
+          hint="Modelo nasce como rascunho, com texto e campos, e só abre coleta depois de ativo. Os modelos de partida ficam em Rascunhos, para revisar." />
       ) : (
         <div className="grid gap-3">
-          {state.templates.map((template) => {
+          {visibleTemplates.map((template) => {
             const versions = state.versions
               .filter((v) => v.template_id === template.id)
               .sort((a, b) => b.version_number - a.version_number);
+            const current = versions[0];
+            const older = versions.slice(1);
             return (
               <article key={template.id} className={`${cardCls} p-4`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1819,45 +2252,96 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       {template.category} ·{' '}
                       {template.mode === 'ambos' ? 'individual ou coletivo'
                         : MODE_LABEL[template.mode]} ·{' '}
-                      {PRIVACY_LABEL[template.privacy_class]}
-                      {template.retention_days
-                        ? ` · retenção de ${template.retention_days} dias` : ''}
+                      {PRIVACY_LABEL[template.privacy_class]} ·{' '}
+                      {retentionLabel(template.retention_days
+                        ?? retentionDefaultDays(template.category))}
+                      {template.default_deadline_days
+                        ? ` · prazo padrão de ${template.default_deadline_days} dias`
+                        : ''}
+                      {current
+                        ? ` · versão atual v${current.version_number}, ${current.fields.length} campos, ${fmtDateTime(current.created_at)}`
+                        : ' · sem versão'}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <Pill tone={STATUS_TONE[template.status]}>
                         {TEMPLATE_STATUS_LABEL[template.status]}
                       </Pill>
-                      {versions.map((version) => (
-                        <Pill key={version.id} tone="neutral">
-                          v{version.version_number} · {version.fields.length} campos ·{' '}
-                          {fmtDateTime(version.created_at)}
+                      {template.is_starter
+                        && template.status === 'rascunho' && (
+                        <Pill tone="yellow">
+                          Ponto de partida, revisar antes de ativar
                         </Pill>
-                      ))}
+                      )}
+                      {template.show_signers && (
+                        <Pill tone="neutral">Mostra signatários</Pill>
+                      )}
+                      {template.refuse_reason_required && (
+                        <Pill tone="neutral">Recusa exige motivo</Pill>
+                      )}
                     </div>
+                    {older.length > 0 && (
+                      <div className="mt-2">
+                        <button type="button" className={btnGhost}
+                          aria-expanded={expandedVersionsId === template.id}
+                          onClick={() => setExpandedVersionsId(
+                            expandedVersionsId === template.id
+                              ? null : template.id)}>
+                          {expandedVersionsId === template.id
+                            ? 'Esconder versões anteriores'
+                            : `Versões anteriores (${older.length})`}
+                        </button>
+                        {expandedVersionsId === template.id && (
+                          <ul className="mt-2 grid gap-1 text-sm text-neutral-600 dark:text-neutral-400">
+                            {older.map((version) => (
+                              <li key={version.id}>
+                                v{version.version_number} ·{' '}
+                                {version.fields.length} campos ·{' '}
+                                {fmtDateTime(version.created_at)}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {template.status === 'ativo' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {template.status === 'ativo' ? (
                       <button type="button" className={btnPrimary}
                         onClick={() => openNewCampaign(template.id)}>
                         Nova coleta
                       </button>
-                    )}
-                    {template.status !== 'ativo' && (
-                      <button type="button" className={btnGhost} disabled={busy}
+                    ) : (
+                      <button type="button" className={btnPrimary}
+                        disabled={busy}
                         onClick={() => void setTemplateStatus(template, 'ativo')}>
                         Ativar
                       </button>
                     )}
-                    <button type="button" className={btnGhost}
-                      onClick={() => openNewVersion(template)}>
-                      Nova versão
-                    </button>
-                    {template.status !== 'arquivado' && (
-                      <button type="button" className={btnGhost} disabled={busy}
-                        onClick={() => void setTemplateStatus(template, 'arquivado')}>
-                        Arquivar
-                      </button>
-                    )}
+                    <ActionMenu
+                      label={`Mais ações do modelo ${template.title}`}
+                      open={menuTemplateId === template.id}
+                      onToggle={() => setMenuTemplateId(
+                        menuTemplateId === template.id ? null : template.id)}
+                      items={[
+                        {
+                          label: 'Nova versão',
+                          onClick: () => openNewVersion(template),
+                        },
+                        {
+                          label: 'Duplicar como rascunho',
+                          onClick: () => void duplicateTemplate(template),
+                        },
+                        ...(template.status === 'ativo' ? [{
+                          label: 'Voltar para rascunho',
+                          onClick: () => void setTemplateStatus(
+                            template, 'rascunho'),
+                        }] : []),
+                        ...(template.status !== 'arquivado' ? [{
+                          label: 'Arquivar',
+                          onClick: () => void setTemplateStatus(
+                            template, 'arquivado'),
+                        }] : []),
+                      ]} />
                   </div>
                 </div>
               </article>
@@ -1912,12 +2396,17 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   return (
     <div>
       <PageHeader {...header} />
-      <div className={`${warnCls} mb-4`} role="note">
-        {DECLARACAO_LIMITE}
-        {mode === 'demo' && (
-          <> Modo demonstração: dados sintéticos marcados, guardados
-          só neste navegador.</>
-        )}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        {mode === 'demo' ? (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Modo demonstração: dados sintéticos marcados, guardados
+            só neste navegador.
+          </p>
+        ) : <span />}
+        <button type="button" className={btnGhost}
+          onClick={() => { setVerifyResult(null); setVerifyOpen(true); }}>
+          <ShieldCheck size={16} aria-hidden /> Verificar código
+        </button>
       </div>
       {loadError && (
         <div className={`${warnCls} mb-4`} role="alert">{loadError}</div>
@@ -1931,7 +2420,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           : tab === 'coletas' ? renderColetas()
             : renderModelos()}
 
-      {/* Assinar */}
+      {/* Assinar: leitura cheia, sem rolagem dentro de rolagem */}
       <Modal open={Boolean(signingRow)} wide
         title={signingRow?.campaign.title ?? 'Documento'}
         onClose={() => setSigningId(null)}>
@@ -1943,10 +2432,16 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
               {fmtDateTime(participantDeadline(
                 signingRow.participant, signingRow.campaign))}
               {signingRow.campaign.mode === 'coletivo'
+                && !signingRow.campaign.show_signers
                 ? ' · você vê o texto comum e a sua linha; a lista completa é do responsável'
                 : ''}
             </p>
-            <div className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border border-neutral-200 p-3 text-sm leading-relaxed dark:border-carbon-700">
+            {signingRow.campaign.instruction && (
+              <p className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm dark:border-yellow-700 dark:bg-carbon-700">
+                {signingRow.campaign.instruction}
+              </p>
+            )}
+            <div className="whitespace-pre-wrap rounded-lg border border-neutral-200 p-3 text-sm leading-relaxed dark:border-carbon-700">
               {signingRow.campaign.body_snapshot
                 || 'Documento externo em PDF. Leia o arquivo anexado '
                   + 'e assine a ciência nesta plataforma.'}
@@ -1957,18 +2452,55 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                 <FileText size={16} aria-hidden /> Abrir PDF externo anexado
               </button>
             )}
+            {signersList && (
+              <div>
+                <h3 className="mb-2 font-semibold">
+                  Quem já assinou ({signersList.filter(
+                    (row) => row.status === 'assinado').length} de{' '}
+                  {signersList.length})
+                </h3>
+                <ul className="grid gap-1 text-sm">
+                  {signersList.map((row) => (
+                    <li key={row.member_id}
+                      className="flex flex-wrap items-center justify-between gap-2">
+                      <span>{memberName(row.member_id)}</span>
+                      <Pill tone={STATUS_TONE[row.status]}>
+                        {PARTICIPANT_STATUS_LABEL[
+                          row.status as keyof typeof PARTICIPANT_STATUS_LABEL]
+                          ?? row.status}
+                      </Pill>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  A lista mostra só nome e estado, porque o modelo
+                  ligou mostrar signatários. Respostas não aparecem.
+                </p>
+              </div>
+            )}
             {signingRow.campaign.fields_snapshot.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-2">
                 {signingRow.campaign.fields_snapshot.map((field) => (
                   <div key={field.key}
                     className={field.type === 'texto_longo' ? 'sm:col-span-2' : ''}>
                     <AnswerField field={field} value={answers[field.key]}
-                      onChange={(value) => setAnswers(
-                        (current) => ({ ...current, [field.key]: value }))} />
+                      onChange={(value) => {
+                        answersDirtyRef.current = true;
+                        setAnswers(
+                          (current) => ({ ...current, [field.key]: value }));
+                      }} />
                   </div>
                 ))}
               </div>
             )}
+            <p className="text-xs text-neutral-600 dark:text-neutral-400"
+              role="status">
+              {draftSaveError
+                ? 'Não foi possível salvar o rascunho agora. Confira a conexão antes de fechar.'
+                : draftSavedAt
+                  ? `Rascunho salvo automaticamente às ${draftSavedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Só você vê o preenchimento parcial e pode fechar e voltar.`
+                  : 'O preenchimento salva sozinho como rascunho privado. Você pode fechar e voltar.'}
+            </p>
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
                 Forma de assinar
@@ -1993,8 +2525,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   <input className={inputCls} value={typedName}
                     onChange={(e) => setTypedName(e.target.value)} />
                   <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                    No PDF ela aparece em fonte itálica, declarada como
-                    assinatura digitada.
+                    Pré-preenchido da sua ficha. No PDF ela aparece em
+                    fonte itálica, declarada como assinatura digitada.
                   </span>
                 </Field>
               )}
@@ -2011,6 +2543,31 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                 </span>
               </Field>
             )}
+            <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
+              <h3 className="mb-1 font-semibold">
+                Resumo antes de assinar
+              </h3>
+              <ul className="grid gap-0.5 text-neutral-700 dark:text-neutral-300">
+                <li>Quem assina: {method === 'digitada'
+                  ? (typedName.trim() || currentUser?.full_name)
+                  : currentUser?.full_name}</li>
+                <li>Documento: {signingRow.campaign.title}</li>
+                <li>
+                  Versão:{' '}
+                  {state.versions.find(
+                    (v) => v.id === signingRow.campaign.template_version_id)
+                    ? `v${state.versions.find(
+                      (v) => v.id === signingRow.campaign.template_version_id)?.version_number} do modelo`
+                    : 'texto congelado na abertura da coleta'}
+                  {' '}· resumo {shortHash(signingRow.campaign.content_hash)}
+                </li>
+                <li>Prazo: {fmtDateTime(participantDeadline(
+                  signingRow.participant, signingRow.campaign))}</li>
+                <li>Forma: {method === 'desenhada'
+                  ? 'assinatura desenhada neste ato'
+                  : 'assinatura digitada, declarada no PDF'}</li>
+              </ul>
+            </div>
             <label className="flex min-h-10 items-start gap-2 text-sm font-semibold">
               <input type="checkbox" className="mt-1 h-4 w-4 shrink-0"
                 checked={acceptance}
@@ -2018,489 +2575,791 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
               <span>{ACEITE_TEXTO}</span>
             </label>
             <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              {DECLARACAO_LIMITE}
+              {DECLARACAO_CURTA}
             </p>
-            {showRefuse && (
-              <Field label="Motivo da recusa (opcional, fica registrado)">
-                <textarea className={inputCls} rows={2} value={refuseReason}
-                  onChange={(e) => setRefuseReason(e.target.value)} />
-              </Field>
-            )}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={btnPrimary} disabled={busy}
                 onClick={() => void sign()}>
                 <FileSignature size={16} aria-hidden /> Assinar
               </button>
-              <button type="button" className={btnGhost} disabled={busy}
-                onClick={() => void saveDraft()}>
-                Salvar rascunho
+              <button type="button" className={btnGhost}
+                onClick={() => setSigningId(null)}>
+                Fechar e voltar depois
               </button>
+            </div>
+            <div className="border-t border-neutral-200 pt-3 dark:border-carbon-700">
               {!showRefuse ? (
-                <button type="button" className={btnGhost}
+                <button type="button"
+                  className="text-sm font-semibold text-neutral-600 underline dark:text-neutral-400"
                   onClick={() => setShowRefuse(true)}>
-                  Recusar
+                  Não vou assinar este documento
                 </button>
               ) : (
-                <button type="button" className={btnGhost} disabled={busy}
-                  onClick={() => void refuse()}>
-                  Confirmar recusa
-                </button>
+                <div className="grid gap-2">
+                  <Field label={signingRow.campaign.refuse_reason_required
+                    ? 'Motivo da recusa (obrigatório neste modelo, fica registrado)'
+                    : 'Motivo da recusa (opcional, fica registrado)'}>
+                    <textarea className={inputCls} rows={2}
+                      value={refuseReason}
+                      onChange={(e) => setRefuseReason(e.target.value)} />
+                  </Field>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={btnGhost} disabled={busy}
+                      onClick={() => void refuse()}>
+                      Confirmar recusa
+                    </button>
+                    <button type="button" className={btnGhost}
+                      onClick={() => setShowRefuse(false)}>
+                      Voltar
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           </div>
         )}
       </Modal>
 
-      {/* Nova coleta */}
-      <Modal open={Boolean(campaignForm)} wide title="Nova coleta"
+      {/* Nova coleta em dois passos: documento, depois público */}
+      <Modal open={Boolean(campaignForm)} wide
+        title={campaignForm?.repeat_of_title
+          ? 'Repetir coleta' : 'Nova coleta'}
         onClose={() => setCampaignForm(null)}>
-        {campaignForm && (
+        {campaignForm && (() => {
+          const template = state.templates
+            .find((t) => t.id === campaignForm.template_id);
+          const audienceIds = campaignAudienceIds(campaignForm);
+          const audienceNames = audienceIds
+            .map((id) => memberName(id))
+            .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+          const stepOneError = campaignForm.source === 'modelo'
+            && !campaignForm.template_id
+            ? 'Escolha um modelo ativo para continuar.'
+            : campaignForm.source === 'pdf_externo'
+              && !campaignForm.external_file_path
+              ? 'Envie o PDF externo para continuar.'
+              : !campaignForm.title.trim()
+                ? 'Dê um título à coleta para continuar.'
+                : !campaignForm.deadline
+                  ? 'Informe o prazo para continuar.'
+                  : campaignForm.completion_rule === 'prazo'
+                    && deadlineFromInput(campaignForm.deadline)
+                      <= new Date().toISOString()
+                    ? 'Regra por prazo precisa de prazo futuro.'
+                    : null;
+          return (
           <div className="grid gap-3">
-            <div className="flex flex-wrap gap-2" role="group"
-              aria-label="Origem da coleta">
-              <button type="button"
-                className={chipCls(campaignForm.source === 'modelo')}
-                aria-pressed={campaignForm.source === 'modelo'}
-                onClick={() => setCampaignForm(
-                  { ...campaignForm, source: 'modelo' })}>
-                A partir de modelo
-              </button>
-              <button type="button"
-                className={chipCls(campaignForm.source === 'pdf_externo')}
-                aria-pressed={campaignForm.source === 'pdf_externo'}
-                onClick={() => setCampaignForm(
-                  { ...campaignForm, source: 'pdf_externo' })}>
-                PDF externo para leitura e assinatura interna
-              </button>
-            </div>
-            {campaignForm.source === 'modelo' ? (
-              <Field label="Modelo ativo">
-                <select className={inputCls} value={campaignForm.template_id}
-                  onChange={(e) => {
-                    const template = state.templates
-                      .find((t) => t.id === e.target.value);
-                    setCampaignForm({
-                      ...campaignForm, template_id: e.target.value,
-                      title: template?.title ?? campaignForm.title,
-                      category: template?.category ?? campaignForm.category,
-                      privacy_class: template?.privacy_class
-                        ?? campaignForm.privacy_class,
-                      mode: template && template.mode !== 'ambos'
-                        ? template.mode : campaignForm.mode,
-                    });
-                  }}>
-                  <option value="">Escolha o modelo</option>
-                  {state.templates.filter((t) => t.status === 'ativo')
-                    .map((template) => (
-                      <option key={template.id} value={template.id}>
-                        {template.title}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-            ) : (
-              <>
-                <Field label="PDF externo (bucket privado assinaturas)">
-                  <input className={inputCls} type="file"
-                    accept="application/pdf"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      void uploadExternal(file).then((path) => {
-                        if (path) {
-                          setCampaignForm((form) => form ? {
-                            ...form, external_file_path: path,
-                            external_file_name: file.name,
-                            title: form.title || file.name.replace(/\.pdf$/i, ''),
-                          } : form);
-                          toast('PDF externo enviado para o bucket privado.');
-                        }
-                      });
-                    }} />
-                </Field>
-                {campaignForm.external_file_name && (
-                  <p className="text-sm">Arquivo: {campaignForm.external_file_name}</p>
-                )}
-                <Field label="Texto de ciência exibido na tela">
-                  <textarea className={inputCls} rows={3}
-                    value={campaignForm.body}
-                    placeholder="Leia o PDF anexado e assine a ciência nesta plataforma."
-                    onChange={(e) => setCampaignForm(
-                      { ...campaignForm, body: e.target.value })} />
-                </Field>
-              </>
-            )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Título da coleta">
-                <input className={inputCls} value={campaignForm.title}
-                  onChange={(e) => setCampaignForm(
-                    { ...campaignForm, title: e.target.value })} />
-              </Field>
-              <Field label="Categoria">
-                <select className={inputCls} value={campaignForm.category}
-                  onChange={(e) => setCampaignForm(
-                    { ...campaignForm, category: e.target.value })}>
-                  {CATEGORIAS.map((category) => (
-                    <option key={category} value={category}>{category}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Modo">
-                <select className={inputCls} value={campaignForm.mode}
-                  onChange={(e) => setCampaignForm({
-                    ...campaignForm, mode: e.target.value as SignatureMode,
-                  })}>
-                  <option value="individual">Individual, uma via por pessoa</option>
-                  <option value="coletivo">Lista coletiva, um documento comum</option>
-                </select>
-              </Field>
-              <Field label="Classe de privacidade">
-                <select className={inputCls} value={campaignForm.privacy_class}
-                  onChange={(e) => setCampaignForm({
-                    ...campaignForm,
-                    privacy_class: e.target.value as SignaturePrivacyClass,
-                  })}>
-                  {Object.entries(PRIVACY_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Prazo (data e hora da Bahia)">
-                <input className={inputCls} type="datetime-local"
-                  value={campaignForm.deadline}
-                  onChange={(e) => setCampaignForm(
-                    { ...campaignForm, deadline: e.target.value })} />
-              </Field>
-              <Field label="Regra de conclusão">
-                <select className={inputCls}
-                  value={campaignForm.completion_rule}
-                  onChange={(e) => setCampaignForm({
-                    ...campaignForm,
-                    completion_rule: e.target.value as SignatureCompletionRule,
-                  })}>
-                  {Object.entries(COMPLETION_RULE_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </Field>
-              {campaignForm.completion_rule === 'minimo' && (
-                <Field label="Número mínimo de assinaturas">
-                  <input className={inputCls} type="number" min={1}
-                    value={campaignForm.minimum_signatures}
-                    onChange={(e) => setCampaignForm({
-                      ...campaignForm, minimum_signatures: e.target.value,
-                    })} />
-                </Field>
-              )}
-              <Field label="Responsável">
-                <select className={inputCls} value={campaignForm.responsible_id}
-                  onChange={(e) => setCampaignForm(
-                    { ...campaignForm, responsible_id: e.target.value })}>
-                  {activeMembers.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {memberDisplay(member)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Substituto (opcional)">
-                <select className={inputCls} value={campaignForm.substitute_id}
-                  onChange={(e) => setCampaignForm(
-                    { ...campaignForm, substitute_id: e.target.value })}>
-                  <option value="">Sem substituto</option>
-                  {activeMembers.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {memberDisplay(member)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-            <label className="flex min-h-10 items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-1 h-4 w-4 shrink-0"
-                checked={campaignForm.require_password}
-                onChange={(e) => setCampaignForm(
-                  { ...campaignForm, require_password: e.target.checked })} />
-              <span>Exigir confirmação de senha ao assinar (documento de maior peso)</span>
-            </label>
-            <Field label="Público da coleta">
-              <select className={inputCls} value={campaignForm.audience_kind}
-                onChange={(e) => setCampaignForm({
-                  ...campaignForm,
-                  audience_kind: e.target.value as AudienceKind,
-                  audience_ref: '',
-                })}>
-                <option value="pessoas">Pessoas nomeadas</option>
-                <option value="subsistema">Subsistema</option>
-                <option value="nucleo">Núcleo de Gestão</option>
-                <option value="cargo">Cargo</option>
-                <option value="temporada_ingresso">Temporada de ingresso</option>
-                <option value="competicao">Participantes de competição</option>
-                {isCommand && (
-                  <option value="equipe_toda">Equipe toda ativa (só comando)</option>
-                )}
-              </select>
-            </Field>
-            {campaignForm.audience_kind !== 'pessoas'
-              && campaignForm.audience_kind !== 'equipe_toda' && (
-              <Field label="Recorte do público">
-                <select className={inputCls} value={campaignForm.audience_ref}
-                  onChange={(e) => setCampaignForm(
-                    { ...campaignForm, audience_ref: e.target.value })}>
-                  <option value="">Escolha</option>
-                  {audienceRefOptions(campaignForm).map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-            {campaignForm.audience_kind === 'competicao'
-              && data.competition_participants.length === 0 && (
+            <p className="text-sm font-semibold" role="status">
+              Passo {campaignStep} de 2: {campaignStep === 1
+                ? 'documento' : 'público e conferência'}
+            </p>
+            {campaignForm.repeat_of_title && (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Nenhum participante de competição cadastrado no sistema:
-                este recorte abre vazio até haver participantes registrados.
+                Repetindo “{campaignForm.repeat_of_title}” com o mesmo
+                modelo na versão atual. O público anterior vem
+                pré-selecionado no passo 2 para você ajustar, e o
+                prazo é novo.
               </p>
             )}
-            {campaignForm.audience_kind === 'pessoas' && (
-              <div>
-                <Field label="Buscar pessoa">
-                  <input className={inputCls} value={audienceQuery}
-                    placeholder="Nome da pessoa"
-                    aria-label="Buscar pessoa do público"
-                    onChange={(e) => setAudienceQuery(e.target.value)} />
-                </Field>
-                <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto">
-                  {activeMembers
-                    .filter((member) => !audienceQuery.trim()
-                      || memberDisplay(member).toLowerCase()
-                        .includes(audienceQuery.trim().toLowerCase()))
-                    .slice(0, 60)
-                    .map((member) => (
-                      <label key={member.id}
-                        className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm dark:border-carbon-700">
-                        <input type="checkbox" className="h-4 w-4"
-                          checked={campaignForm.named_ids.includes(member.id)}
-                          onChange={(e) => setCampaignForm({
-                            ...campaignForm,
-                            named_ids: e.target.checked
-                              ? [...campaignForm.named_ids, member.id]
-                              : campaignForm.named_ids
-                                .filter((id) => id !== member.id),
-                          })} />
-                        <span>{memberDisplay(member)}</span>
-                      </label>
-                    ))}
+            {campaignStep === 1 && (
+              <>
+                <div className="flex flex-wrap gap-2" role="group"
+                  aria-label="Origem da coleta">
+                  <button type="button"
+                    className={chipCls(campaignForm.source === 'modelo')}
+                    aria-pressed={campaignForm.source === 'modelo'}
+                    onClick={() => setCampaignForm(
+                      { ...campaignForm, source: 'modelo' })}>
+                    A partir de modelo
+                  </button>
+                  <button type="button"
+                    className={chipCls(campaignForm.source === 'pdf_externo')}
+                    aria-pressed={campaignForm.source === 'pdf_externo'}
+                    onClick={() => setCampaignForm(
+                      { ...campaignForm, source: 'pdf_externo' })}>
+                    PDF externo para leitura e assinatura interna
+                  </button>
                 </div>
-              </div>
+                {campaignForm.source === 'modelo' ? (
+                  <>
+                    <Field label="Modelo ativo">
+                      <select className={inputCls}
+                        value={campaignForm.template_id}
+                        onChange={(e) => {
+                          const chosen = state.templates
+                            .find((t) => t.id === e.target.value);
+                          const deadline = new Date(Date.now()
+                            + (chosen?.default_deadline_days ?? 7)
+                              * 24 * 60 * 60 * 1000);
+                          setCampaignForm({
+                            ...campaignForm, template_id: e.target.value,
+                            title: chosen?.title ?? campaignForm.title,
+                            category: chosen?.category
+                              ?? campaignForm.category,
+                            privacy_class: chosen?.privacy_class
+                              ?? campaignForm.privacy_class,
+                            mode: chosen && chosen.mode !== 'ambos'
+                              ? chosen.mode : campaignForm.mode,
+                            deadline: deadlineInputValue(
+                              deadline.toISOString()),
+                          });
+                        }}>
+                        <option value="">Escolha o modelo</option>
+                        {state.templates.filter((t) => t.status === 'ativo')
+                          .map((option) => (
+                            <option key={option.id} value={option.id}>
+                              {option.title}
+                            </option>
+                          ))}
+                      </select>
+                    </Field>
+                    {state.templates.every((t) => t.status !== 'ativo') && (
+                      <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                        Nenhum modelo ativo ainda. Revise um modelo de
+                        partida em Modelos, ative e volte aqui.
+                      </p>
+                    )}
+                    {template && (
+                      <p className="rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
+                        Herdado do modelo: {template.category} ·{' '}
+                        {MODE_LABEL[campaignForm.mode]} ·{' '}
+                        {PRIVACY_LABEL[template.privacy_class]} ·{' '}
+                        {retentionLabel(template.retention_days
+                          ?? retentionDefaultDays(template.category))}
+                        {template.default_deadline_days
+                          ? ` · prazo padrão de ${template.default_deadline_days} dias, já aplicado abaixo`
+                          : ''}
+                        {template.show_signers
+                          ? ' · mostra signatários' : ''}
+                        {template.refuse_reason_required
+                          ? ' · recusa exige motivo' : ''}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Field label="PDF externo (bucket privado assinaturas)">
+                      <input className={inputCls} type="file"
+                        accept="application/pdf"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          void uploadExternal(file).then((path) => {
+                            if (path) {
+                              setCampaignForm((form) => form ? {
+                                ...form, external_file_path: path,
+                                external_file_name: file.name,
+                                title: form.title
+                                  || file.name.replace(/\.pdf$/i, ''),
+                              } : form);
+                              toast('PDF externo enviado para o bucket privado.');
+                            }
+                          });
+                        }} />
+                    </Field>
+                    {campaignForm.external_file_name && (
+                      <p className="text-sm">Arquivo: {campaignForm.external_file_name}</p>
+                    )}
+                    <Field label="Texto de ciência exibido na tela">
+                      <textarea className={inputCls} rows={3}
+                        value={campaignForm.body}
+                        placeholder="Leia o PDF anexado e assine a ciência nesta plataforma."
+                        onChange={(e) => setCampaignForm(
+                          { ...campaignForm, body: e.target.value })} />
+                    </Field>
+                  </>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Prazo (data e hora da Bahia)">
+                    <input className={inputCls} type="datetime-local"
+                      value={campaignForm.deadline}
+                      onChange={(e) => setCampaignForm(
+                        { ...campaignForm, deadline: e.target.value })} />
+                  </Field>
+                  <Field label="Regra de conclusão">
+                    <select className={inputCls}
+                      value={campaignForm.completion_rule}
+                      onChange={(e) => setCampaignForm({
+                        ...campaignForm,
+                        completion_rule: e.target.value as SignatureCompletionRule,
+                      })}>
+                      {Object.entries(COMPLETION_RULE_LABEL).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  {campaignForm.completion_rule === 'minimo' && (
+                    <Field label="Número mínimo de assinaturas">
+                      <input className={inputCls} type="number" min={1}
+                        value={campaignForm.minimum_signatures}
+                        onChange={(e) => setCampaignForm({
+                          ...campaignForm, minimum_signatures: e.target.value,
+                        })} />
+                    </Field>
+                  )}
+                  {campaignForm.completion_rule === 'prazo' && (
+                    <p className="text-sm text-neutral-600 dark:text-neutral-400 sm:col-span-2">
+                      No prazo, a coleta fecha sozinha, quem faltava
+                      fica como expirado e o fechamento entra na
+                      trilha. Assinatura depois do prazo é recusada.
+                    </p>
+                  )}
+                </div>
+                <button type="button" className={btnGhost}
+                  aria-expanded={showAdjustments}
+                  onClick={() => setShowAdjustments(!showAdjustments)}>
+                  {showAdjustments ? 'Esconder ajustes' : 'Ajustes da coleta'}
+                </button>
+                {showAdjustments && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Título da coleta">
+                      <input className={inputCls} value={campaignForm.title}
+                        onChange={(e) => setCampaignForm(
+                          { ...campaignForm, title: e.target.value })} />
+                    </Field>
+                    <Field label="Categoria">
+                      <select className={inputCls} value={campaignForm.category}
+                        disabled={campaignForm.source === 'modelo'}
+                        onChange={(e) => setCampaignForm(
+                          { ...campaignForm, category: e.target.value })}>
+                        {CATEGORIAS.map((category) => (
+                          <option key={category} value={category}>{category}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Modo">
+                      <select className={inputCls} value={campaignForm.mode}
+                        disabled={Boolean(template
+                          && template.mode !== 'ambos')}
+                        onChange={(e) => setCampaignForm({
+                          ...campaignForm, mode: e.target.value as SignatureMode,
+                        })}>
+                        <option value="individual">Individual, uma via por pessoa</option>
+                        <option value="coletivo">Lista coletiva, um documento comum</option>
+                      </select>
+                    </Field>
+                    <Field label="Classe de privacidade">
+                      <select className={inputCls}
+                        value={campaignForm.privacy_class}
+                        disabled={campaignForm.source === 'modelo'}
+                        onChange={(e) => setCampaignForm({
+                          ...campaignForm,
+                          privacy_class: e.target.value as SignaturePrivacyClass,
+                        })}>
+                        {Object.entries(PRIVACY_LABEL).map(([value, label]) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Responsável">
+                      <select className={inputCls}
+                        value={campaignForm.responsible_id}
+                        onChange={(e) => setCampaignForm(
+                          { ...campaignForm, responsible_id: e.target.value })}>
+                        {activeMembers.map((member) => (
+                          <option key={member.id} value={member.id}>
+                            {memberDisplay(member)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Substituto (opcional)">
+                      <select className={inputCls}
+                        value={campaignForm.substitute_id}
+                        onChange={(e) => setCampaignForm(
+                          { ...campaignForm, substitute_id: e.target.value })}>
+                        <option value="">Sem substituto</option>
+                        {activeMembers.map((member) => (
+                          <option key={member.id} value={member.id}>
+                            {memberDisplay(member)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <label className="flex min-h-10 items-start gap-2 text-sm sm:col-span-2">
+                      <input type="checkbox" className="mt-1 h-4 w-4 shrink-0"
+                        checked={campaignForm.require_password}
+                        onChange={(e) => setCampaignForm(
+                          { ...campaignForm, require_password: e.target.checked })} />
+                      <span>Exigir confirmação de senha ao assinar (documento de maior peso)</span>
+                    </label>
+                    {campaignForm.source === 'modelo' && (
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400 sm:col-span-2">
+                        Categoria e privacidade vêm do modelo e ficam
+                        congeladas na coleta. Para mudar, edite o
+                        modelo e crie uma versão nova.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {stepOneError && (
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    {stepOneError}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btnPrimary}
+                    disabled={Boolean(stepOneError)}
+                    onClick={() => setCampaignStep(2)}>
+                    Continuar para o público
+                  </button>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setCampaignForm(null)}>
+                    Cancelar
+                  </button>
+                </div>
+              </>
             )}
-            <p className="text-sm" role="status">
-              Público conferido: {campaignAudienceIds(campaignForm).length}{' '}
-              pessoa(s). Ao abrir, vira lista nominal congelada; quem
-              entrar na equipe depois não entra sozinho.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={btnPrimary} disabled={busy}
-                onClick={() => void createCampaign()}>
-                Abrir coleta
-              </button>
-              <button type="button" className={btnGhost}
-                onClick={() => setCampaignForm(null)}>
-                Cancelar
-              </button>
-            </div>
+            {campaignStep === 2 && (
+              <>
+                <Field label="Público da coleta">
+                  <select className={inputCls} value={campaignForm.audience_kind}
+                    onChange={(e) => setCampaignForm({
+                      ...campaignForm,
+                      audience_kind: e.target.value as AudienceKind,
+                      audience_ref: '',
+                    })}>
+                    <option value="pessoas">Pessoas nomeadas</option>
+                    <option value="subsistema">Subsistema</option>
+                    <option value="nucleo">Núcleo de Gestão</option>
+                    <option value="cargo">Cargo</option>
+                    <option value="temporada_ingresso">Temporada de ingresso</option>
+                    <option value="competicao">Participantes de competição</option>
+                    {isCommand && (
+                      <option value="equipe_toda">Equipe toda ativa (só comando)</option>
+                    )}
+                  </select>
+                </Field>
+                {campaignForm.audience_kind !== 'pessoas'
+                  && campaignForm.audience_kind !== 'equipe_toda' && (
+                  <Field label="Recorte do público">
+                    <select className={inputCls} value={campaignForm.audience_ref}
+                      onChange={(e) => setCampaignForm(
+                        { ...campaignForm, audience_ref: e.target.value })}>
+                      <option value="">Escolha</option>
+                      {audienceRefOptions(campaignForm).map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                {campaignForm.audience_kind === 'competicao'
+                  && data.competition_participants.length === 0 && (
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    Nenhum participante de competição cadastrado no sistema:
+                    este recorte abre vazio até haver participantes registrados.
+                  </p>
+                )}
+                {campaignForm.audience_kind === 'pessoas' && (
+                  <div>
+                    <Field label="Buscar pessoa">
+                      <input className={inputCls} value={audienceQuery}
+                        placeholder="Nome da pessoa"
+                        aria-label="Buscar pessoa do público"
+                        onChange={(e) => setAudienceQuery(e.target.value)} />
+                    </Field>
+                    <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto">
+                      {activeMembers
+                        .filter((member) => matchesSearch(
+                          memberDisplay(member), audienceQuery))
+                        .map((member) => (
+                          <label key={member.id}
+                            className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm dark:border-carbon-700">
+                            <input type="checkbox" className="h-4 w-4"
+                              checked={campaignForm.named_ids.includes(member.id)}
+                              onChange={(e) => setCampaignForm({
+                                ...campaignForm,
+                                named_ids: e.target.checked
+                                  ? [...campaignForm.named_ids, member.id]
+                                  : campaignForm.named_ids
+                                    .filter((id) => id !== member.id),
+                              })} />
+                            <span>{memberDisplay(member)}</span>
+                          </label>
+                        ))}
+                    </div>
+                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                      {activeMembers.filter((member) => matchesSearch(
+                        memberDisplay(member), audienceQuery)).length}{' '}
+                      pessoa(s) ativa(s) neste recorte de busca, sem corte.
+                    </p>
+                  </div>
+                )}
+                <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
+                  <h3 className="mb-1 font-semibold">
+                    Conferência antes de abrir
+                  </h3>
+                  <p>
+                    {campaignForm.title} · {MODE_LABEL[campaignForm.mode]} ·
+                    prazo {campaignForm.deadline
+                      ? fmtDateTime(deadlineFromInput(campaignForm.deadline))
+                      : 'sem prazo'} ·{' '}
+                    {COMPLETION_RULE_LABEL[campaignForm.completion_rule]}
+                    {campaignForm.completion_rule === 'minimo'
+                      ? ` (${campaignForm.minimum_signatures || '?'} assinaturas)`
+                      : ''}
+                  </p>
+                  <p className="mt-1">
+                    Público: {audienceDescription(campaignForm)},{' '}
+                    {audienceNames.length} pessoa(s). Ao abrir, vira
+                    lista nominal congelada; quem entrar na equipe
+                    depois não entra sozinho.
+                  </p>
+                  {audienceNames.length > 0 ? (
+                    <p className="mt-2 max-h-32 overflow-y-auto leading-relaxed">
+                      {audienceNames.join(', ')}
+                    </p>
+                  ) : (
+                    <p className="mt-2 font-semibold">
+                      Ninguém neste público ainda. Ajuste o recorte
+                      acima antes de abrir.
+                    </p>
+                  )}
+                  <p className="mt-2 text-neutral-600 dark:text-neutral-400">
+                    Aviso interno para o público ao abrir. E-mail de
+                    aviso não está ligado: quem não abre o sistema
+                    não recebe aviso fora dele.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btnPrimary}
+                    disabled={busy || audienceNames.length === 0}
+                    onClick={() => void createCampaign()}>
+                    Abrir coleta para {audienceNames.length} pessoa(s)
+                  </button>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setCampaignStep(1)}>
+                    Voltar ao documento
+                  </button>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setCampaignForm(null)}>
+                    Cancelar
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-        )}
+          );
+        })()}
       </Modal>
 
-      {/* Modelo e nova versão */}
+      {/* Modelo e nova versão, com prévia de quem assina */}
       <Modal open={Boolean(templateForm)} wide
         title={versionOfId ? 'Nova versão do modelo' : 'Novo modelo'}
         onClose={() => { setTemplateForm(null); setVersionOfId(null); }}>
         {templateForm && (
-          <div className="grid gap-3">
-            {versionOfId && (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Editar cria versão nova. Coleta aberta e documento
-                assinado continuam na versão congelada.
-              </p>
-            )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Título curto">
-                <input className={inputCls} value={templateForm.title}
-                  disabled={Boolean(versionOfId)}
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+            <div className="grid content-start gap-3">
+              {versionOfId && (
+                <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                  Editar cria versão nova. Coleta aberta e documento
+                  assinado continuam na versão congelada.
+                </p>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Título curto">
+                  <input className={inputCls} value={templateForm.title}
+                    disabled={Boolean(versionOfId)}
+                    onChange={(e) => setTemplateForm(
+                      { ...templateForm, title: e.target.value })} />
+                </Field>
+                <Field label="Categoria">
+                  <select className={inputCls} value={templateForm.category}
+                    disabled={Boolean(versionOfId)}
+                    onChange={(e) => setTemplateForm({
+                      ...templateForm, category: e.target.value,
+                      retention_days: String(
+                        retentionDefaultDays(e.target.value)),
+                    })}>
+                    {CATEGORIAS.map((category) => (
+                      <option key={category} value={category}>{category}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Modo permitido">
+                  <select className={inputCls} value={templateForm.mode}
+                    disabled={Boolean(versionOfId)}
+                    onChange={(e) => setTemplateForm({
+                      ...templateForm,
+                      mode: e.target.value as SignatureTemplateMode,
+                    })}>
+                    <option value="ambos">Individual ou coletivo</option>
+                    <option value="individual">Só individual</option>
+                    <option value="coletivo">Só lista coletiva</option>
+                  </select>
+                </Field>
+                <Field label="Classe de privacidade">
+                  <select className={inputCls}
+                    value={templateForm.privacy_class}
+                    disabled={Boolean(versionOfId)}
+                    onChange={(e) => setTemplateForm({
+                      ...templateForm,
+                      privacy_class: e.target.value as SignaturePrivacyClass,
+                    })}>
+                    {Object.entries(PRIVACY_LABEL).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Prazo padrão sugerido (dias)">
+                  <input className={inputCls} type="number" min={1} max={365}
+                    value={templateForm.default_deadline_days}
+                    onChange={(e) => setTemplateForm({
+                      ...templateForm,
+                      default_deadline_days: e.target.value,
+                    })} />
+                </Field>
+                <Field label="Instrução curta para quem assina">
+                  <input className={inputCls} value={templateForm.instruction}
+                    placeholder="Aparece no topo do ato de assinar"
+                    onChange={(e) => setTemplateForm(
+                      { ...templateForm, instruction: e.target.value })} />
+                </Field>
+              </div>
+              <Field label="Texto principal do documento">
+                <textarea className={inputCls} rows={6} value={templateForm.body}
                   onChange={(e) => setTemplateForm(
-                    { ...templateForm, title: e.target.value })} />
+                    { ...templateForm, body: e.target.value })} />
               </Field>
-              <Field label="Categoria">
-                <select className={inputCls} value={templateForm.category}
-                  disabled={Boolean(versionOfId)}
+              <div className="grid gap-2">
+                <label className="flex min-h-10 items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1 h-4 w-4 shrink-0"
+                    checked={templateForm.show_signers}
+                    onChange={(e) => setTemplateForm(
+                      { ...templateForm, show_signers: e.target.checked })} />
+                  <span>
+                    Mostrar signatários na lista coletiva
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                      Desligado por padrão. Ligado, quem assina em
+                      lista coletiva vê nome e estado de quem já
+                      assinou, nunca respostas. Faz sentido em lista
+                      de presença.
+                    </span>
+                  </span>
+                </label>
+                <label className="flex min-h-10 items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1 h-4 w-4 shrink-0"
+                    checked={templateForm.refuse_reason_required}
+                    onChange={(e) => setTemplateForm({
+                      ...templateForm,
+                      refuse_reason_required: e.target.checked,
+                    })} />
+                  <span>
+                    Exigir motivo de recusa
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                      Ligado, a recusa só registra com motivo
+                      escrito, imposto também no servidor.
+                    </span>
+                  </span>
+                </label>
+              </div>
+              <Field label="Retenção do documento (dias)">
+                <input className={inputCls} type="number" min={1}
+                  value={templateForm.retention_days}
                   onChange={(e) => setTemplateForm(
-                    { ...templateForm, category: e.target.value })}>
-                  {CATEGORIAS.map((category) => (
-                    <option key={category} value={category}>{category}</option>
+                    { ...templateForm, retention_days: e.target.value })} />
+                <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
+                  Padrão da categoria {templateForm.category}:{' '}
+                  {retentionDefaultDays(templateForm.category)} dias (
+                  {retentionLabel(
+                    retentionDefaultDays(templateForm.category))}).
+                  A coleta herda como data de guarda. Ajuste só com
+                  decisão registrada.
+                </span>
+              </Field>
+              <div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-title text-lg leading-tight">Campos preenchíveis</h3>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setTemplateForm({
+                      ...templateForm,
+                      fields: [...templateForm.fields, {
+                        key: '', label: '', type: 'texto_curto',
+                        required: true, personal: false,
+                        visible_to_responsible: true,
+                      }],
+                    })}>
+                    <Plus size={15} aria-hidden /> Adicionar campo
+                  </button>
+                </div>
+                <div className="grid gap-2">
+                  {templateForm.fields.map((field, index) => (
+                    <div key={index} draggable
+                      onDragStart={() => setDragFieldIndex(index)}
+                      onDragEnd={() => setDragFieldIndex(null)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (dragFieldIndex === null
+                          || dragFieldIndex === index) return;
+                        const fields = [...templateForm.fields];
+                        const [moved] = fields.splice(dragFieldIndex, 1);
+                        fields.splice(index, 0, moved);
+                        setTemplateForm({ ...templateForm, fields });
+                        setDragFieldIndex(null);
+                      }}
+                      className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                      <div className="flex items-center gap-2">
+                        <span className="cursor-grab text-neutral-600 dark:text-neutral-400"
+                          aria-hidden title="Arraste para ordenar">
+                          <GripVertical size={16} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                          {field.label || 'Campo sem rótulo'} ·{' '}
+                          {FIELD_TYPE_LABEL[field.type]}
+                          {field.required ? ' · obrigatório' : ''}
+                        </span>
+                        <button type="button" className={btnGhost}
+                          aria-label={`Subir campo ${field.label || index + 1}`}
+                          disabled={index === 0}
+                          onClick={() => {
+                            const fields = [...templateForm.fields];
+                            [fields[index - 1], fields[index]] =
+                              [fields[index], fields[index - 1]];
+                            setTemplateForm({ ...templateForm, fields });
+                          }}>
+                          <ChevronUp size={15} aria-hidden />
+                        </button>
+                        <button type="button" className={btnGhost}
+                          aria-label={`Descer campo ${field.label || index + 1}`}
+                          disabled={index === templateForm.fields.length - 1}
+                          onClick={() => {
+                            const fields = [...templateForm.fields];
+                            [fields[index + 1], fields[index]] =
+                              [fields[index], fields[index + 1]];
+                            setTemplateForm({ ...templateForm, fields });
+                          }}>
+                          <ChevronDown size={15} aria-hidden />
+                        </button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Field label="Rótulo do campo">
+                          <input className={inputCls} value={field.label}
+                            onChange={(e) => updateTemplateField(index, {
+                              label: e.target.value,
+                              key: slugifyFieldKey(e.target.value,
+                                templateForm.fields
+                                  .filter((_, i) => i !== index)
+                                  .map((f) => f.key).filter(Boolean)),
+                            })} />
+                        </Field>
+                        <Field label="Tipo">
+                          <select className={inputCls} value={field.type}
+                            onChange={(e) => updateTemplateField(index, {
+                              type: e.target.value as SignatureFieldType,
+                            })}>
+                            {Object.entries(FIELD_TYPE_LABEL).map(
+                              ([value, label]) => (
+                                <option key={value} value={value}>{label}</option>
+                              ))}
+                          </select>
+                        </Field>
+                        {field.type === 'escolha' && (
+                          <Field label="Opções, uma por linha">
+                            <textarea className={inputCls} rows={3}
+                              value={(field.options ?? []).join('\n')}
+                              onChange={(e) => updateTemplateField(index, {
+                                options: e.target.value.split('\n'),
+                              })} />
+                          </Field>
+                        )}
+                        <Field label="Sugestão da ficha">
+                          <select className={inputCls} value={field.source ?? ''}
+                            onChange={(e) => updateTemplateField(index, {
+                              source: (e.target.value || null) as
+                                SignatureFieldSource | null,
+                            })}>
+                            <option value="">Digitado pela pessoa</option>
+                            {Object.entries(FIELD_SOURCE_LABEL).map(
+                              ([value, label]) => (
+                                <option key={value} value={value}>{label}</option>
+                              ))}
+                          </select>
+                        </Field>
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1">
+                        <label className="flex min-h-10 items-center gap-2 text-sm">
+                          <input type="checkbox" className="h-4 w-4"
+                            checked={field.required}
+                            onChange={(e) => updateTemplateField(index,
+                              { required: e.target.checked })} />
+                          Obrigatório
+                        </label>
+                        <label className="flex min-h-10 items-center gap-2 text-sm">
+                          <input type="checkbox" className="h-4 w-4"
+                            checked={Boolean(field.personal)}
+                            onChange={(e) => updateTemplateField(index,
+                              { personal: e.target.checked })} />
+                          Dado pessoal
+                        </label>
+                        <label className="flex min-h-10 items-center gap-2 text-sm">
+                          <input type="checkbox" className="h-4 w-4"
+                            checked={field.visible_to_responsible !== false}
+                            onChange={(e) => updateTemplateField(index, {
+                              visible_to_responsible: e.target.checked,
+                            })} />
+                          Responsável pode ver a resposta
+                        </label>
+                        <button type="button" className={btnGhost}
+                          onClick={() => setTemplateForm({
+                            ...templateForm,
+                            fields: templateForm.fields
+                              .filter((_, i) => i !== index),
+                          })}>
+                          Remover campo
+                        </button>
+                      </div>
+                    </div>
                   ))}
-                </select>
-              </Field>
-              <Field label="Modo permitido">
-                <select className={inputCls} value={templateForm.mode}
-                  disabled={Boolean(versionOfId)}
-                  onChange={(e) => setTemplateForm({
-                    ...templateForm,
-                    mode: e.target.value as SignatureTemplateMode,
-                  })}>
-                  <option value="ambos">Individual ou coletivo</option>
-                  <option value="individual">Só individual</option>
-                  <option value="coletivo">Só lista coletiva</option>
-                </select>
-              </Field>
-              <Field label="Classe de privacidade">
-                <select className={inputCls} value={templateForm.privacy_class}
-                  disabled={Boolean(versionOfId)}
-                  onChange={(e) => setTemplateForm({
-                    ...templateForm,
-                    privacy_class: e.target.value as SignaturePrivacyClass,
-                  })}>
-                  {Object.entries(PRIVACY_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Prazo padrão sugerido (dias)">
-                <input className={inputCls} type="number" min={1} max={365}
-                  value={templateForm.default_deadline_days}
-                  onChange={(e) => setTemplateForm({
-                    ...templateForm,
-                    default_deadline_days: e.target.value,
-                  })} />
-              </Field>
-              <Field label="Instrução curta para quem assina">
-                <input className={inputCls} value={templateForm.instruction}
-                  onChange={(e) => setTemplateForm(
-                    { ...templateForm, instruction: e.target.value })} />
-              </Field>
-            </div>
-            <Field label="Texto principal do documento">
-              <textarea className={inputCls} rows={6} value={templateForm.body}
-                onChange={(e) => setTemplateForm(
-                  { ...templateForm, body: e.target.value })} />
-            </Field>
-            <Field label="Retenção do documento (dias, opcional)">
-              <input className={inputCls} type="number" min={1}
-                value={templateForm.retention_days}
-                placeholder="Definir por categoria antes da primeira coleta real"
-                onChange={(e) => setTemplateForm(
-                  { ...templateForm, retention_days: e.target.value })} />
-            </Field>
-            <div>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-title text-lg leading-tight">Campos preenchíveis</h3>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={btnPrimary} disabled={busy}
+                  onClick={() => void saveTemplate()}>
+                  {versionOfId ? 'Salvar nova versão' : 'Salvar rascunho'}
+                </button>
                 <button type="button" className={btnGhost}
-                  onClick={() => setTemplateForm({
-                    ...templateForm,
-                    fields: [...templateForm.fields, {
-                      key: '', label: '', type: 'texto_curto',
-                      required: true, personal: false,
-                      visible_to_responsible: true,
-                    }],
-                  })}>
-                  <Plus size={15} aria-hidden /> Adicionar campo
+                  onClick={() => { setTemplateForm(null); setVersionOfId(null); }}>
+                  Cancelar
                 </button>
               </div>
-              <div className="grid gap-3">
+            </div>
+            <aside className="content-start lg:sticky lg:top-0"
+              aria-label="Prévia de como quem assina vê">
+              <h3 className="mb-2 font-title text-lg leading-tight">
+                Prévia de quem assina
+              </h3>
+              <div className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                <p className="font-semibold">
+                  {templateForm.title || 'Título do documento'}
+                </p>
+                {templateForm.instruction && (
+                  <p className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm dark:border-yellow-700 dark:bg-carbon-700">
+                    {templateForm.instruction}
+                  </p>
+                )}
+                <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                  {templateForm.body
+                    || 'O texto do documento aparece aqui, em leitura cheia.'}
+                </p>
                 {templateForm.fields.map((field, index) => (
-                  <div key={index}
-                    className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:grid-cols-2">
-                    <Field label="Rótulo do campo">
-                      <input className={inputCls} value={field.label}
-                        onChange={(e) => updateTemplateField(index, {
-                          label: e.target.value,
-                          key: slugifyFieldKey(e.target.value,
-                            templateForm.fields
-                              .filter((_, i) => i !== index)
-                              .map((f) => f.key).filter(Boolean)),
-                        })} />
-                    </Field>
-                    <Field label="Tipo">
-                      <select className={inputCls} value={field.type}
-                        onChange={(e) => updateTemplateField(index, {
-                          type: e.target.value as SignatureFieldType,
-                        })}>
-                        {Object.entries(FIELD_TYPE_LABEL).map(
-                          ([value, label]) => (
-                            <option key={value} value={value}>{label}</option>
-                          ))}
-                      </select>
-                    </Field>
-                    {field.type === 'escolha' && (
-                      <Field label="Opções, uma por linha">
-                        <textarea className={inputCls} rows={3}
-                          value={(field.options ?? []).join('\n')}
-                          onChange={(e) => updateTemplateField(index, {
-                            options: e.target.value.split('\n'),
-                          })} />
-                      </Field>
-                    )}
-                    <Field label="Sugestão da ficha">
-                      <select className={inputCls} value={field.source ?? ''}
-                        onChange={(e) => updateTemplateField(index, {
-                          source: (e.target.value || null) as
-                            SignatureFieldSource | null,
-                        })}>
-                        <option value="">Digitado pela pessoa</option>
-                        {Object.entries(FIELD_SOURCE_LABEL).map(
-                          ([value, label]) => (
-                            <option key={value} value={value}>{label}</option>
-                          ))}
-                      </select>
-                    </Field>
-                    <div className="grid gap-1">
-                      <label className="flex min-h-10 items-center gap-2 text-sm">
-                        <input type="checkbox" className="h-4 w-4"
-                          checked={field.required}
-                          onChange={(e) => updateTemplateField(index,
-                            { required: e.target.checked })} />
-                        Obrigatório
-                      </label>
-                      <label className="flex min-h-10 items-center gap-2 text-sm">
-                        <input type="checkbox" className="h-4 w-4"
-                          checked={Boolean(field.personal)}
-                          onChange={(e) => updateTemplateField(index,
-                            { personal: e.target.checked })} />
-                        Dado pessoal
-                      </label>
-                      <label className="flex min-h-10 items-center gap-2 text-sm">
-                        <input type="checkbox" className="h-4 w-4"
-                          checked={field.visible_to_responsible !== false}
-                          onChange={(e) => updateTemplateField(index, {
-                            visible_to_responsible: e.target.checked,
-                          })} />
-                        Responsável pode ver a resposta
-                      </label>
-                    </div>
-                    <button type="button" className={btnGhost}
-                      onClick={() => setTemplateForm({
-                        ...templateForm,
-                        fields: templateForm.fields
-                          .filter((_, i) => i !== index),
-                      })}>
-                      Remover campo
-                    </button>
+                  <div key={index} className="pointer-events-none opacity-80">
+                    <AnswerField field={{
+                      ...field,
+                      label: field.label || 'Campo sem rótulo',
+                    }} value={undefined} onChange={() => undefined} />
                   </div>
                 ))}
+                <div className="grid h-20 place-items-center rounded-lg border border-dashed border-neutral-300 text-sm text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+                  Área da assinatura desenhada ou digitada
+                </div>
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                  {DECLARACAO_CURTA}
+                </p>
               </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={btnPrimary} disabled={busy}
-                onClick={() => void saveTemplate()}>
-                {versionOfId ? 'Salvar nova versão' : 'Salvar rascunho'}
-              </button>
-              <button type="button" className={btnGhost}
-                onClick={() => { setTemplateForm(null); setVersionOfId(null); }}>
-                Cancelar
-              </button>
-            </div>
+            </aside>
           </div>
         )}
       </Modal>
@@ -2647,6 +3506,58 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
         )}
       </Modal>
 
+      {/* Verificação por código, alcançável de qualquer aba */}
+      <Modal open={verifyOpen} title="Verificar por código"
+        onClose={() => setVerifyOpen(false)}>
+        <div className="grid gap-3">
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Quem tem o código impresso no PDF confere título, coleta,
+            versão, prazo e contagem de assinaturas. A verificação
+            não mostra o conteúdo do documento nem respostas.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <label className="min-w-0 flex-1 basis-52">
+              <span className="sr-only">Código de verificação</span>
+              <input className={inputCls} value={verifyCode}
+                placeholder="Código de verificação"
+                aria-label="Código de verificação"
+                onChange={(e) => setVerifyCode(e.target.value.toUpperCase())} />
+            </label>
+            <button type="button" className={btnPrimary} disabled={busy}
+              onClick={() => void verify()}>
+              <ShieldCheck size={16} aria-hidden /> Verificar
+            </button>
+          </div>
+          {verifyResult && (
+            <div className="text-sm" role="status">
+              {verifyResult.found ? (
+                <>
+                  <p className="font-bold">{verifyResult.title}</p>
+                  <p className="mt-1 text-neutral-600 dark:text-neutral-400">
+                    {verifyResult.mode ? `${MODE_LABEL[verifyResult.mode]} · ` : ''}
+                    {verifyResult.campaign_status
+                      ? `coleta ${CAMPAIGN_STATUS_LABEL[verifyResult.campaign_status].toLowerCase()} · ` : ''}
+                    {verifyResult.version_number
+                      ? `versão ${verifyResult.version_number} do modelo · ` : ''}
+                    {verifyResult.deadline_at
+                      ? `prazo ${fmtDateTime(verifyResult.deadline_at)} · ` : ''}
+                    {verifyResult.signed_count !== undefined
+                      ? `${verifyResult.signed_count} de ${verifyResult.total_count} assinados · ` : ''}
+                    resumo {shortHash(verifyResult.content_hash)}
+                    {verifyResult.hash_matches === true
+                      ? ' · resumo confere' : ''}
+                    {verifyResult.hash_matches === false
+                      ? ' · resumo não confere, procure o responsável' : ''}
+                  </p>
+                </>
+              ) : (
+                <p>Código não encontrado. Confira o código impresso no PDF.</p>
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
+
       {/* Respostas permitidas */}
       <Modal open={Boolean(responsesView)} wide
         title={responsesView
@@ -2682,15 +3593,6 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
         )}
       </Modal>
 
-      {tab === 'para-assinar' && pendingRows.length > 0 && (
-        <p className="mt-4 text-sm text-neutral-600 dark:text-neutral-400">
-          Documentos concluídos saem desta lista e ficam em{' '}
-          <Link className="font-bold underline"
-            href="/documentos-e-assinaturas?aba=meus-documentos">
-            Meus documentos
-          </Link>.
-        </p>
-      )}
     </div>
   );
 }

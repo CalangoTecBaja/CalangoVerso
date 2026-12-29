@@ -558,4 +558,202 @@ await failsAs(U.gerente[0], `
     'manual', null, false, null, null, null, null)`,
 /modelo ativo/);
 console.log('modelo arquivado fora de coleta nova');
-console.log('0073 provada em Postgres descartavel.');
+
+// 0074 (A1 a A4): interruptores, retencao padrao, seis modelos de
+// partida em rascunho, fechamento por prazo com trilha, lista de
+// signatarios so com interruptor e verificacao ampliada. Aplicada
+// duas vezes: idempotente, sem duplicar partida.
+const migration0074 = readFileSync(
+  `${root}/supabase/migrations/0074_assinaturas_melhorias.sql`,
+  'utf8');
+await db.exec(migration0074);
+await db.exec(migration0074);
+console.log('0074 aplicada duas vezes');
+
+const starters = (await db.query(`
+  select title, category, allowed_mode, privacy_class, status,
+         show_signers, refuse_reason_required, retention_days
+  from public.signature_templates
+  where is_starter order by title`)).rows;
+assert.equal(starters.length, 6, 'seis modelos de partida');
+assert.ok(starters.every((s) => s.status === 'rascunho'),
+  'partida nasce rascunho, nenhum ativo');
+assert.ok(starters.every((s) => s.show_signers === false),
+  'mostrar signatarios desligado por padrao nos seis');
+assert.ok(starters.every((s) => s.retention_days > 0),
+  'retencao padrao gravada nos seis');
+const starterVersions = await scalar(`
+  select count(*)::int as total
+  from public.signature_template_versions v
+  join public.signature_templates t on t.id = v.template_id
+  where t.is_starter`);
+assert.equal(starterVersions.total, 6, 'uma versao por partida');
+const presenca = starters.find((s) => s.category === 'Presença');
+assert.equal(presenca.retention_days, 730, 'presenca guarda 2 anos');
+const ciencia = starters.find((s) => s.category === 'Ciência');
+assert.equal(ciencia.retention_days, 1825, 'ciencia guarda 5 anos');
+// Modelo antigo sem retencao ganhou o padrao da categoria e a
+// coleta antiga ganhou data de guarda.
+const oldTemplate = await scalar(`
+  select retention_days from public.signature_templates
+  where id = '${templateId}'`);
+assert.equal(oldTemplate.retention_days, 365,
+  'retencao declarada antes nao e sobrescrita');
+const oldCampaign = await scalar(`
+  select retention_until is not null as tem_guarda
+  from public.signature_campaigns where id = '${campaignId}'`);
+assert.equal(oldCampaign.tem_guarda, true,
+  'coleta antiga ganhou retention_until');
+console.log('partida em rascunho e retencao padrao gravada');
+
+// Interruptores: modelo novo, opcoes gravadas, coleta congela
+// show_signers, motivo de recusa e instrucao.
+const optTemplateId = (await one(U.capitania[0], `
+  select public.signature_create_template(
+    'Presenca com lista aberta', 'Presença', 'coletivo', 'interno',
+    'Registro presenca.', ${FIELDS}, null, 3, null) as id`)).id;
+const optRetention = await scalar(`
+  select retention_days from public.signature_templates
+  where id = '${optTemplateId}'`);
+assert.equal(optRetention.retention_days, 730,
+  'modelo novo sem retencao ganha padrao da categoria');
+await asUser(U.capitania[0], `
+  select public.signature_set_template_options(
+    '${optTemplateId}', true, true,
+    'Assine ao chegar.', 2, null)`);
+await asUser(U.capitania[0], `
+  select public.signature_set_template_status(
+    '${optTemplateId}', 'ativo')`);
+const optCampaignId = (await one(U.capitania[0], `
+  select public.signature_create_campaign(
+    '${optTemplateId}', null, 'coletivo',
+    array['${U.membro[0]}', '${U.trainee[0]}']::uuid[],
+    now() + interval '2 days', 'manual', null, false, null, null,
+    null, null) as id`)).id;
+const optCampaign = await scalar(`
+  select show_signers, refuse_reason_required, instruction,
+         retention_until > now() + interval '700 days' as guarda
+  from public.signature_campaigns where id = '${optCampaignId}'`);
+assert.deepEqual(optCampaign, {
+  show_signers: true, refuse_reason_required: true,
+  instruction: 'Assine ao chegar.', guarda: true,
+});
+const optParts = (await db.query(`
+  select id, member_id from public.signature_participants
+  where campaign_id = '${optCampaignId}'`)).rows;
+const optOf = (key) => optParts.find(
+  (p) => p.member_id === U[key][0]).id;
+// Lista de signatarios aberta para participante, fechada para
+// quem esta fora e para o selo, sem motivo nem resposta.
+const signersSeen = (await asUser(U.membro[0], `
+  select member_id, status, signed_at
+  from public.signature_list_signers('${optCampaignId}')`)).rows;
+assert.equal(signersSeen.length, 2);
+assert.equal(signersSeen[0].refusal_reason, undefined);
+for (const key of ['outro', 'selo']) {
+  await failsAs(U[key][0], `
+    select * from public.signature_list_signers(
+      '${optCampaignId}')`, /nao esta aberta/);
+}
+// Recusa sem motivo e recusada quando o modelo exige.
+await failsAs(U.trainee[0], `
+  select public.signature_participant_refuse(
+    '${optOf('trainee')}', null)`, /exige o motivo/);
+await asUser(U.trainee[0], `
+  select public.signature_participant_refuse(
+    '${optOf('trainee')}', 'Nao pude comparecer.')`);
+console.log('interruptores congelados, lista aberta e motivo exigido');
+
+// Coleta coletiva sem interruptor: lista fechada para signatario.
+const closedListId = (await one(U.capitania[0], `
+  select public.signature_create_campaign(
+    '${optTemplateId}', 'Lista fechada', 'coletivo',
+    array['${U.membro[0]}']::uuid[],
+    now() + interval '2 days', 'manual', null, false, null, null,
+    null, null) as id`)).id;
+await db.exec(`
+  update public.signature_campaigns set show_signers = false
+  where id = '${closedListId}'`);
+await failsAs(U.membro[0], `
+  select * from public.signature_list_signers('${closedListId}')`,
+/nao esta aberta/);
+console.log('lista de signatarios fechada sem interruptor');
+
+// Regra por prazo: prazo passado nao abre, assinatura depois do
+// prazo e recusada e a varredura fecha com trilha sem ator.
+await failsAs(U.capitania[0], `
+  select public.signature_create_campaign(
+    '${optTemplateId}', 'Prazo passado', 'coletivo',
+    array['${U.membro[0]}']::uuid[],
+    now() - interval '1 hour', 'prazo', null, false, null, null,
+    null, null)`, /prazo futuro/);
+const prazoId = (await one(U.capitania[0], `
+  select public.signature_create_campaign(
+    '${optTemplateId}', 'Ciencia com prazo', 'coletivo',
+    array['${U.membro[0]}', '${U.trainee[0]}']::uuid[],
+    now() + interval '1 day', 'prazo', null, false, null, null,
+    null, null) as id`)).id;
+const prazoParts = (await db.query(`
+  select id, member_id from public.signature_participants
+  where campaign_id = '${prazoId}'`)).rows;
+const prazoOf = (key) => prazoParts.find(
+  (p) => p.member_id === U[key][0]).id;
+await asUser(U.membro[0], `
+  select public.signature_participant_sign(
+    '${prazoOf('membro')}', '{"nome":"Membro Teste"}'::jsonb,
+    'digitada', null, 'Membro Teste', ${ACCEPT})`);
+await db.exec(`
+  update public.signature_campaigns
+     set deadline_at = now() - interval '1 minute'
+   where id = '${prazoId}'`);
+await failsAs(U.trainee[0], `
+  select public.signature_participant_sign(
+    '${prazoOf('trainee')}', '{"nome":"Trainee"}'::jsonb,
+    'digitada', null, 'Trainee', ${ACCEPT})`, /prazo .* venceu/);
+await failsAs(U.trainee[0], `
+  select public.signature_participant_draft(
+    '${prazoOf('trainee')}', '{"nome":"Trainee"}'::jsonb)`,
+/prazo .* venceu/);
+const closedCount = (await one(U.membro[0], `
+  select public.signature_close_expired_campaigns() as total`))
+  .total;
+assert.equal(closedCount, 1, 'varredura fecha a coleta vencida');
+const prazoState = (await db.query(`
+  select c.status as campaign_status, c.closed_at is not null
+           as fechada, sp.status, sp.member_id
+  from public.signature_campaigns c
+  join public.signature_participants sp on sp.campaign_id = c.id
+  where c.id = '${prazoId}'`)).rows;
+assert.equal(prazoState[0].campaign_status, 'encerrada');
+assert.equal(prazoState[0].fechada, true);
+assert.equal(prazoState.find(
+  (r) => r.member_id === U.trainee[0]).status, 'expirado');
+assert.equal(prazoState.find(
+  (r) => r.member_id === U.membro[0]).status, 'assinado');
+const prazoEvent = await scalar(`
+  select actor_id, detail from public.signature_events
+  where campaign_id = '${prazoId}'
+    and event_type = 'encerrada_prazo'`);
+assert.equal(prazoEvent.actor_id, null,
+  'trilha do fechamento automatico sem ator humano');
+assert.match(prazoEvent.detail, /1 assinatura/);
+const secondSweep = (await one(U.membro[0], `
+  select public.signature_close_expired_campaigns() as total`))
+  .total;
+assert.equal(secondSweep, 0, 'varredura repetida nao fecha de novo');
+console.log('fechamento por prazo com trilha e tardio recusado');
+
+// Verificacao ampliada: versao, prazo e contagem, sem conteudo.
+const prazoCode = (await scalar(`
+  select verification_code from public.signature_campaigns
+  where id = '${prazoId}'`)).verification_code;
+const verifiedPrazo = (await asUser(U.outro[0],
+  `select * from public.signature_verify('${prazoCode}')`)).rows;
+assert.equal(verifiedPrazo.length, 1);
+assert.equal(verifiedPrazo[0].signed_count, 1);
+assert.equal(verifiedPrazo[0].total_count, 2);
+assert.equal(verifiedPrazo[0].version_number, 1);
+assert.ok(verifiedPrazo[0].deadline_at);
+assert.equal(verifiedPrazo[0].body_text, undefined);
+console.log('verificacao com versao, prazo e contagem sem conteudo');
+console.log('0073 e 0074 provadas em Postgres descartavel.');

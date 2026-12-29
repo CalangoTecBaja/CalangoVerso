@@ -4,6 +4,13 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Documentos e assinaturas A1 a A4)
+- Superfície enxuta: declaração de limite uma vez em Para assinar, curta no ato e completa no PDF; Para assinar sem indicadores e com um selo só quando atrasado, vence hoje ou em preenchimento; Meus documentos só com concluídos e recusas, busca sem acento e três recortes; Coletas com uma ação primária, resto no menu de três pontos, barra de progresso, busca e filtro de pessoas com faltantes primeiro e filtro de abertas e encerradas; Modelos com busca, filtro por estado, versão atual em uma linha, histórico recolhido e duplicar como rascunho.
+- Criar sem fricção: seis modelos de partida em rascunho para revisar (ciência do Regulamento, oficina e EPI, presença, imagem, viagem e entrega de ferramenta), nova coleta em dois passos herdando do modelo com conferência nominal do público, novo modelo com prévia de quem assina, campos compactos reordenáveis e interruptores visíveis de mostrar signatários (desligado por padrão) e exigir motivo de recusa. Repetir coleta encerrada com público e prazo novos.
+- Assinar com confiança: leitura cheia sem rolagem dupla, instrução do modelo no topo, resumo final antes do botão, nome pré-preenchido, desfazer último traço, rascunho automático declarado e recusa discreta com motivo conforme o modelo.
+- Ciclo fechado: fechamento automático por prazo com trilha e assinatura tardia recusada no servidor, retenção padrão por categoria gravada no modelo e herdada pela coleta, verificação curta com código e caminho direto no PDF e botão em qualquer aba. E-mail de aviso segue só interno, com desenho pronto declarado. Documentação corrigida: 0073 aplicada.
+- Migration 0074 aditiva e idempotente, provada em Postgres descartável aplicada duas vezes, para Marcelo rodar antes do deploy. Sem push nem deploy nesta entrega.
+
 ## 2026-12-29 (Competições: protótipo ao lado da etapa)
 - Foto e nome do protótipo saem do cabeçalho do ano e ficam ao lado da competição em que ele participou, em tamanho consistente. Pendências do carro aparecem uma vez, na primeira etapa visível dele, e carro do ano sem competição ligada continua no fim do ano com ficha e menu.
 - Ano discreto com contagem de etapas, linhas com respiro e realce ao passar o mouse, uma ação neutra por etapa. Sem migration nem perda de informação.

@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 72 arquivos: 0001–0073, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0071, rodadas por Marcelo.
+Editor do Supabase. São 73 arquivos: 0001–0074, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0073, rodadas por Marcelo; a 0074 é a próxima, antes do deploy do código que depende dela.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -91,7 +91,9 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 | 0070 | `0070_financeiro_acumulado_contas_sem_vencimento.sql` | Auditoria ao vivo de 2026-12-28: acumulado por subsistema volta a ter 12 posições com a última igual ao total, em gastos e arrecadação, e contas previstas sem vencimento separadas no agregado para a tela declarar. Sem permissão nova. Aplicada em produção |
 | 0071 | `0071_ric_taxonomia_tipos_beneficio.sql` | Taxonomia nova do RIC (T1 da revisão de tipos): tipo pelo que a ideia entrega em seis valores (carro, oficina, processo_gestao, conhecimento, pessoas_regras e comunidade), benefício esperado opcional com teto de 2 na coluna de impacto (performance, custo, qualidade, tempo, formacao e visibilidade; marketing vira visibilidade, organizacional vira tempo e manufatura sai), as 53 ideias da planilha reclassificadas pelo número oficial com evento `classificacao` no histórico dizendo tipo antigo e novo, benefício nascendo vazio nas 53 e conversão declarada do impacto antigo que existir, ideia fora das 53 no vocabulário antigo convertida de forma genérica e declarada, `related_idea_ids` com a RLS existente de `ideas` e limpeza ao excluir, gatilho traduzindo vocabulário antigo e importação aceitando os dois vocabulários. Nenhum status muda: ideias sobre o próprio RIC (nº 1, 16, 29 e 42) não são marcadas implementadas pela migration. Sem permissão nova. Aplicada em produção |
 | 0072 | `0072_ric_classificacao_completa.sql` | Classificação completa do RIC aprovada por Marcelo: preenche benefício esperado e subsistema das 53 ideias pelo número oficial, tipo mantido e nenhum status muda. Benefício só entra onde está vazio e subsistema só onde está nulo, sem sobrescrever preenchimento humano posterior, com evento `classificacao` declarando o preenchido e o preservado. Idempotente. Pendente de aplicação por Marcelo |
-| 0073 | `0073_documentos_assinaturas.sql` | Documentos e assinaturas (ondas D1 a D5): hub próprio com Para assinar, Meus documentos, Coletas e Modelos; tabelas `signature_templates`, `signature_template_versions`, `signature_campaigns`, `signature_participants`, `signature_participant_responses`, `signature_signatures`, `signature_files` e `signature_events`; bucket privado `assinaturas`; permissões `signatures.create` (comando, gerente e líder), `signatures.manage_all` e `signatures.export` (só comando), selo sem nenhuma; RPCs `signature_*` de modelo, coleta, participação, lembrete, exportação, verificação e retenção; PDF final gerado no servidor. Assinatura eletrônica interna, sem certificado ICP-Brasil. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
+| 0073 | `0073_documentos_assinaturas.sql` | Documentos e assinaturas (ondas D1 a D5): hub próprio com Para assinar, Meus documentos, Coletas e Modelos; tabelas `signature_templates`, `signature_template_versions`, `signature_campaigns`, `signature_participants`, `signature_participant_responses`, `signature_signatures`, `signature_files` e `signature_events`; bucket privado `assinaturas`; permissões `signatures.create` (comando, gerente e líder), `signatures.manage_all` e `signatures.export` (só comando), selo sem nenhuma; RPCs `signature_*` de modelo, coleta, participação, lembrete, exportação, verificação e retenção; PDF final gerado no servidor. Assinatura eletrônica interna, sem certificado ICP-Brasil. Aplicada em produção por Marcelo |
+
+| 0074 | `0074_assinaturas_melhorias.sql` | Melhorias de documentos e assinaturas (ondas A1 a A4): interruptores do modelo `show_signers` (desligado por padrão) e `refuse_reason_required` no modelo e congelados na coleta, instrução congelada na coleta, retenção padrão por categoria gravada com preenchimento do vazio (Termo, Autorização, Ciência e Declaração 1825 dias, Presença 730, Ata 3650, Outro 1095), fechamento automático da regra por prazo com evento `encerrada_prazo` na trilha e agendamento no pg_cron quando disponível, assinatura tardia recusada no servidor, lista de signatários só com interruptor ligado (`signature_list_signers`, sem respostas nem motivos), verificação por código com versão, prazo e contagem, e seis modelos de partida em rascunho marcados `is_starter`. E-mail de aviso segue desligado, com desenho declarado. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -99,8 +101,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 72 migrations
-versionadas até 0073. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 73 migrations
+versionadas até 0074. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 
@@ -117,7 +119,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0073)**, não o estado real
+a última migration **versionada no código (0074)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.

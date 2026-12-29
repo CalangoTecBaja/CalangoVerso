@@ -309,7 +309,16 @@ export function buildSignaturePdf(input: SignaturePdfInput): Uint8Array {
 
   pdf.rule();
   pdf.text('Verificação e prova do ato', 11, 'bold', 2);
-  pdf.text(`Código de verificação: ${verification}`, 10);
+  pdf.text(`Código de verificação: ${verification}`, 10, 'bold');
+  pdf.text(
+    'Para conferir este documento, abra Documentos e assinaturas '
+    + 'no Calangoverso, toque em Verificar código e informe o '
+    + 'código acima. Caminho direto: '
+    + `calango-verso.vercel.app/documentos-e-assinaturas?verificar=${verification}`,
+    9.5);
+  pdf.text(
+    'A verificação mostra título, coleta, versão, estado e resumo, '
+    + 'sem mostrar o conteúdo do documento.', 9.5);
   pdf.text(`Resumo do conteúdo assinado (início): ${shortHash(campaign.content_hash)}`, 10);
   pdf.text(`Gerado em ${fmtDateTime(generatedAt.toISOString())} (America/Bahia).`, 10);
   pdf.text(DECLARACAO_LIMITE, 9.5);
