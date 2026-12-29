@@ -11,7 +11,7 @@ import ts from 'typescript';
 const MODULOS = [
   'download', 'format', 'seasons', 'lembretes', 'types', 'permissions',
   'hierarquia', 'schedule', 'trajetoria', 'ric', 'xlsx', 'cronogramas',
-  'projects',
+  'projects', 'text', 'crud-form', 'collection-load', 'store-tabelas', 'escopo',
   'ric-exportacao',
   'graph-base', 'graph-montagem', 'graph-espera', 'graph-analise',
   'graph-layout', 'graph-entrada', 'graph-portas',
@@ -42,6 +42,9 @@ export function prepararModulosPuros(root, tmp) {
 // de fonte lê o conjunto (arquivo principal + partes), com a mesma
 // asserção de antes; só o endereço mudou.
 const PARTES = {
+  'components/modules/shared.tsx': [
+    'components/modules/shared.tsx', 'lib/crud-form.ts',
+  ],
   'components/modules/membros.tsx': [
     'components/modules/membros.tsx',
     'components/modules/membros-paineis.tsx',

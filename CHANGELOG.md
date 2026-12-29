@@ -4,6 +4,12 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Pacote 05: manutenção)
+- Formulário genérico centraliza inicialização e serialização em funções puras, preservando validação, moeda pt-BR, zero, datas civis, defaults de criação e null contra undefined.
+- Paginação reaproveita uma consulta para coleções, vínculos e diretório, preservando colunas explícitas, contagem, ordem, teto, parcial, erro, vazio e fallback do diretório só com erro, sem ampliar dado pessoal.
+- Normalização de texto centraliza acento e caixa em projetos, busca e CalangoGPT, sem mudar ranking nem contexto. Referência morta sem leitura removida, proteções por usuário, sessão e geração mantidas.
+- Sem migrations, visual novo, função nova ou alteração de dados.
+
 ## 2026-12-29 (Pacote 04: desempenho)
 - Índice único de bloqueios por conjunto de tarefas: indicadores, progresso, Projetos, Minhas atividades e pendências da casca reutilizam a definição existente, sem recalcular dependências para cada linha.
 - Busca global deixa de percorrer registros com o painel fechado; normaliza a consulta uma vez, indexa vínculos/nome e agrupa resultados sem copiar arrays repetidamente. Pontuação e permissões preservadas.

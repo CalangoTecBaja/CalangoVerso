@@ -2,6 +2,7 @@
 // redação de sensível, injeção, ator, diretório seguro, especialidades
 // e contexto de tela. Sensível de membro nunca entra aqui.
 
+import { foldText } from './text';
 import { displayName } from './members';
 import { seasonLabel } from './seasons';
 import { memberPermissions, singleRoleSlug } from './permissions';
@@ -28,7 +29,7 @@ export const CALI_LIMITS = {
 // ---------------------------------------------------------------------------
 
 export function normalizeText(value: string): string {
-  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return foldText(value);
 }
 
 const SENSITIVE_PATTERNS: { label: string; re: RegExp }[] = [

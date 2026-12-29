@@ -382,7 +382,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const loadedLazyRef = useRef<Set<Collection>>(
     new Set(mode === 'demo' ? LAZY_COLLECTIONS : []));
   const lazyInFlightRef = useRef(new Map<Collection, Promise<boolean>>());
-  const lazyOwnerRef = useRef<string | null>(null);
   const [collectionLoadState, setCollectionLoadState] = useState<
     Readonly<Partial<Record<Collection, CollectionLoadState>>>
   >(() => (mode === 'demo'
@@ -419,7 +418,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const clearLazyLoaded = useCallback(() => {
     loadedLazyRef.current = new Set();
     lazyInFlightRef.current.clear();
-    lazyOwnerRef.current = null;
     setLoadedCollections([]);
     // Sinal de leitura é da sessão de quem leu: troca de conta ou saída
     // apaga, para o próximo login não herdar "carregada" de outro.
@@ -570,7 +568,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (!loadGuardRef.current.claimOwner(token, uidAuth)) return;
       setCurrentUserId(uidAuth);
       userRef.current = uidAuth;
-      lazyOwnerRef.current = uidAuth;
       // Recarga completa relê também as preguiçosas JÁ carregadas,
       // nunca apaga coleção que a tela está mostrando. Na carga
       // inicial o conjunto é vazio e só entra o essencial.

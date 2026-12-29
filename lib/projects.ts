@@ -1,3 +1,4 @@
+import { foldText } from './text';
 import { blockedTaskIds, isTaskOverdue, wouldCreateCycle } from './schedule';
 import {
   TASK_STATUS_LABELS,
@@ -24,11 +25,7 @@ const PRIORITY_WEIGHT: Record<Task['priority'], number> = {
 
 /** Minúsculas sem acento, para busca tolerante ("soldagem" acha "Soldagem"). */
 export function normalizeText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
+  return foldText(value).trim();
 }
 
 // ---------------------------------------------------------------------------

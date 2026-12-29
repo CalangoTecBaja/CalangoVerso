@@ -367,4 +367,95 @@ check('busca fechada não percorre registros e agrupamento não copia arrays', (
   assert.match(source, /has\('members.view_directory'\)/);
 });
 
+// Pacote 05: contratos dos utilitários extraídos sem mudança de comportamento.
+const crud = await loadTs('lib/crud-form.ts', 'crud-form.mjs');
+const text = await loadTs('lib/text.ts', 'text.mjs');
+const caliBase = await import(pathToFileURL(join(tmp, 'cali-base.mjs')).href);
+const format = await import(pathToFileURL(join(tmp, 'format.mjs')).href);
+const storeCarga = await loadTs('lib/store-carga.ts', 'store-carga.mjs');
+const { DIRECTORY_COLUMNS } = await import(pathToFileURL(join(tmp, 'store-tabelas.mjs')).href);
+const fields = [
+  { key: 'name', label: 'Nome', required: true },
+  { key: 'quantity', label: 'Quantidade', type: 'number' },
+  { key: 'cost', label: 'Valor', type: 'moeda' },
+  { key: 'date', label: 'Data', type: 'date' },
+  { key: 'link', label: 'Vínculo', type: 'select' },
+  { key: 'season', label: 'Temporada', type: 'season' },
+  { key: 'status', label: 'Situação', type: 'botoes' },
+  { key: 'notes', label: 'Notas', type: 'textarea' },
+];
+check('CRUD inicializa zero, moeda, data civil e campos ausentes; edição ignora defaults', () => {
+  const defaults = { name: 'Peça', quantity: 0, cost: 1234.5, date: '2026-12-29', link: null };
+  assert.deepEqual(crud.initializeCrudForm(fields, 'new', defaults), {
+    name: 'Peça', quantity: '0', cost: '1.234,50', date: '2026-12-29',
+    link: '', season: '', status: '', notes: '',
+  });
+  assert.equal(crud.initializeCrudForm(fields, { id: 'x', name: 'Outra' }, defaults).cost, '');
+});
+check('CRUD preserva defaults extras só na criação, números e limpeza explícita', () => {
+  const form = { name: ' Peça ', quantity: '0', cost: '1.234,50', date: '2026-12-29', notes: ' ', status: 'ativo' };
+  const defaults = { owner: 'a', name: 'Antigo' };
+  const expected = { name: 'Peça', quantity: 0, cost: 1234.5,
+    date: format.civilDateTimeToIso('2026-12-29', '12:00'), link: null, season: null, status: 'ativo', notes: undefined };
+  assert.deepEqual(crud.buildCrudPayload(fields, form, 'new', defaults), { ok: true, payload: { owner: 'a', ...expected } });
+  assert.deepEqual(crud.buildCrudPayload(fields, form, { id: 'x' }, defaults), { ok: true, payload: expected });
+  assert.deepEqual(defaults, { owner: 'a', name: 'Antigo' });
+  assert.equal(form.name, ' Peça ');
+  assert.deepEqual(crud.buildCrudPayload(fields, { name: 'X' }, 'new'), { ok: true, payload: {
+    name: 'X', quantity: undefined, cost: undefined, date: null, link: null, season: null, status: null, notes: undefined,
+  } });
+});
+check('CRUD devolve a primeira mensagem original, sem converter entrada inválida em zero', () => {
+  assert.deepEqual(crud.buildCrudPayload(fields, { name: ' ', quantity: 'a' }, 'new'), { ok: false, error: 'Preencha: Nome' });
+  assert.deepEqual(crud.buildCrudPayload(fields, { name: 'X', quantity: 'Infinity' }, 'new'), { ok: false, error: 'Informe um número válido: Quantidade' });
+  assert.deepEqual(crud.buildCrudPayload(fields, { name: 'X', cost: 'abc' }, 'new'), { ok: false, error: 'Informe um valor válido: Valor' });
+});
+check('normalização mantém diferença histórica de espaços entre projetos, IA e busca', () => {
+  const value = '  Suspensão ÇÃ  ';
+  assert.equal(text.foldText(value), '  suspensao ca  ');
+  assert.equal(projects.normalizeText(value), 'suspensao ca');
+  assert.equal(caliBase.normalizeText(value), '  suspensao ca  ');
+  assert.deepEqual(search.prepareSearchQuery(value), { q: 'suspensao ca', tokens: ['suspensao', 'ca'] });
+});
+
+function mockSupabase(respond) {
+  const calls = [];
+  return { calls, from(table) {
+    const call = { table, order: [] }; calls.push(call);
+    const query = {
+      select(columns, options) { Object.assign(call, { columns, options }); return query; },
+      order(column, options) { call.order.push([column, options]); return query; },
+      async range(from, to) { Object.assign(call, { from, to }); return respond(call); },
+    };
+    return query;
+  } };
+}
+const okPage = { data: [{ id: '1' }], count: 1, error: null };
+const asc = (...columns) => columns.map(column => [column, { ascending: true }]);
+{
+  const db = mockSupabase(() => okPage);
+  const result = await storeCarga.fetchCollectionPaged(db, 'tasks');
+  assert.deepEqual(result.rows, okPage.data);
+  assert.deepEqual(db.calls, [{ table: 'tasks', columns: '*', options: { count: 'exact' }, order: asc('created_at', 'id'), from: 0, to: 499 }]);
+  check('consulta genérica mantém range, ordem e count exato', () => {});
+}
+{
+  const db = mockSupabase(() => okPage);
+  await storeCarga.fetchLinksPaged(db, 'task_links', 'task_id, id', ['task_id', 'id']);
+  assert.deepEqual(db.calls[0], { table: 'task_links', columns: 'task_id, id', options: { count: 'exact' }, order: asc('task_id', 'id'), from: 0, to: 499 });
+  check('vínculos preservam seleção explícita e ordem própria', () => {});
+}
+{
+  const db = mockSupabase(call => call.table === 'member_directory' ? { data: null, count: null, error: { message: 'view ausente' } } : okPage);
+  const result = await storeCarga.fetchDirectoryPaged(db);
+  assert.deepEqual(result.rows, okPage.data);
+  assert.deepEqual(db.calls.map(c => c.table), ['member_directory', 'profiles']);
+  assert.ok(db.calls.every(c => c.columns === DIRECTORY_COLUMNS && !c.columns.includes('login_email')));
+  assert.ok(db.calls.every(c => JSON.stringify(c.order) === JSON.stringify(asc('full_name', 'id'))));
+  const success = mockSupabase(() => okPage);
+  await storeCarga.fetchDirectoryPaged(success);
+  assert.deepEqual(success.calls.map(c => c.table), ['member_directory']);
+  check('diretório mantém colunas seguras, ordem e fallback apenas no erro', () => {});
+}
+
 console.log(`test-performance: ${passed} verificações OK`);

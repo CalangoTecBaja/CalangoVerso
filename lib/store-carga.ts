@@ -69,12 +69,12 @@ export async function fetchCollectionPaged(
   supabase: SupabaseBrowserClient,
   table: string,
   columns = '*',
+  order: readonly string[] = stableOrderColumns(table),
 ): Promise<{
   rows: Record<string, unknown>[];
   info: CollectionLoadInfo;
   error: { message: string } | null;
 }> {
-  const order = stableOrderColumns(table);
   const result = await fetchPagedRows<Record<string, unknown>>(
     async (from, to) => {
       let query = supabase.from(table)
@@ -99,21 +99,7 @@ export async function fetchLinksPaged(
   supabase: SupabaseBrowserClient,
   table: string, columns: string, order: string[],
 ): Promise<PagedRows> {
-  const result = await fetchPagedRows<Record<string, unknown>>(
-    async (from, to) => {
-      let query = supabase.from(table)
-        .select(columns, { count: 'exact' });
-      for (const column of order) {
-        query = query.order(column, { ascending: true });
-      }
-      const { data: rows, error, count } = await query.range(from, to);
-      return {
-        rows: (rows ?? null) as Record<string, unknown>[] | null,
-        count: count ?? null, error,
-      };
-    },
-  );
-  return { rows: result.rows, info: result.info, error: result.error };
+  return fetchCollectionPaged(supabase, table, columns, order);
 }
 
 /** Diretório institucional sem e-mail de login (view da 0048), com
@@ -122,22 +108,9 @@ export async function fetchDirectoryPaged(
   supabase: SupabaseBrowserClient,
 ): Promise<PagedRows> {
   const fetchDirectory = (table: string) =>
-    fetchPagedRows<Record<string, unknown>>(async (from, to) => {
-      const { data: rows, error, count } = await supabase.from(table)
-        .select(DIRECTORY_COLUMNS, { count: 'exact' })
-        .order('full_name', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to);
-      return {
-        rows: (rows ?? null) as Record<string, unknown>[] | null,
-        count: count ?? null, error,
-      };
-    });
+    fetchCollectionPaged(supabase, table, DIRECTORY_COLUMNS, ['full_name', 'id']);
   const directory = await fetchDirectory('member_directory');
-  const result = directory.error
-    ? await fetchDirectory('profiles')
-    : directory;
-  return { rows: result.rows, info: result.info, error: result.error };
+  return directory.error ? fetchDirectory('profiles') : directory;
 }
 
 export interface HierarchyBundle {
