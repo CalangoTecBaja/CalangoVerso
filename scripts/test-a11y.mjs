@@ -445,13 +445,37 @@ check('C3: IndicatorStrip tem teto de 4, prioriza ativo/clicável e abre o exced
   assert.doesNotMatch(shared, /xl:grid-cols-6/); // faixa de 5/6 não volta
 });
 
-check('C3: celular compacto (2 colunas, valor menor, hint 1 linha, padding menor)', () => {
+check('C3: celular compacto (2 colunas, valor menor, hint integral, padding menor)', () => {
   const shared = read('components/modules/shared.tsx');
   assert.match(shared, /'grid-cols-2 lg:grid-cols-4'/);
   assert.match(shared, /text-2xl font-bold leading-none sm:text-3xl/);
-  assert.match(shared, /line-clamp-1 .*sm:line-clamp-2/);
+  assert.match(shared, /mt-1 block break-words text-xs leading-snug/);
+  assert.doesNotMatch(shared, /mt-1 line-clamp-1 block break-words/);
   const css = read('app/globals.css');
   assert.match(css, /@media \(max-width: 639px\) \{\s*\.density-indicator \{ --density-indicator-pad-y: 0\.5rem; \}/);
+});
+
+check('Refinamento visual: tabelas, filtros e popovers se adaptam à largura', () => {
+  const css = read('app/globals.css');
+  const shared = read('components/modules/shared.tsx');
+  const projects = read('components/modules/projetos.tsx');
+  const shell = read('components/shell.tsx');
+  const search = read('components/global-search.tsx');
+  assert.match(css, /\.table-cards-mobile \.crud-primary-col \{ min-width: 13rem;/);
+  assert.match(css, /\.table-cards-mobile \.crud-meta-col \{ min-width: 5\.5rem;/);
+  assert.match(css, /\.table-cards-mobile \.crud-primary-col \{ overflow-wrap: anywhere;/);
+  assert.match(shared, /index === 0 \? 'crud-primary-col' : 'crud-meta-col'/);
+  assert.match(shared, /variant === 'tabela' \? 'lg:flex-nowrap'/);
+  assert.match(shared, /<th scope="col" className="density-cell px-3 text-right font-bold">Ações/);
+  assert.match(projects, /grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6/);
+  assert.match(projects, /aria-label="Filtros rápidos de tarefas"/);
+  for (const filter of ['Subsistema', 'Responsável', 'Prioridade', 'Projeto', 'Status', 'Ordenar por']) {
+    assert.ok(projects.includes(filter));
+  }
+  assert.match(shell, /order-4 flex w-full min-w-0 items-center gap-2 xl:order-none xl:w-auto/);
+  assert.match(shell, /ref=\{notificationsRef\} className="sm:relative"/);
+  assert.match(shell, /ref=\{profileRef\} className="sm:relative"/);
+  assert.match(search, /max-\[479px\]:min-w-\[8rem\]/);
 });
 
 check('C3: rótulo da faixa só vira texto visível com número ou regra', () => {

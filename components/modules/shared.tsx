@@ -109,8 +109,8 @@ function labelCarriesRule(label?: string): boolean {
  *   (auditoria de 2026-12-28): ele abre por botão nomeado com os
  *   números que faltam, e quem chama continua devendo enxugar.
  * - Celular compacto: grade de 2 colunas (no máximo 2 linhas), valor
- *   text-2xl, padding menor (globals.css) e hint em 1 linha; o texto
- *   completo do hint segue no nome acessível e no desktop.
+ *   text-2xl, padding menor (globals.css) e hint integral, também
+ *   quando a largura é pequena.
  * - Zero neutro: valor 0 nunca é verde. Verde é conquista ou fila
  *   limpa com valor maior que zero, ou zero cujo hint declara a fila
  *   limpa. Contagem zerada comum fica neutra, sem anunciar vazio.
@@ -171,7 +171,7 @@ export function IndicatorStrip({ items, label }: {
                 {item.value}
               </span>
               {item.hint && (
-                <span className="mt-1 line-clamp-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400 sm:line-clamp-2">
+                <span className="mt-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
                   {item.hint}
                 </span>
               )}
@@ -206,11 +206,13 @@ export function IndicatorStrip({ items, label }: {
           type="button"
           aria-expanded={showAll}
           onClick={() => setShowAll((value) => !value)}
-          className="density-target mt-1.5 inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-bold text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-300"
+          className="density-target mt-2 inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-lg border border-neutral-200 px-3 text-left text-xs font-semibold text-neutral-700 hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:text-neutral-300 dark:hover:border-calango"
         >
+          <span aria-hidden className="text-sm leading-none">{showAll ? '−' : '+'}</span>
           {showAll
             ? 'Mostrar menos números'
-            : `Ver mais ${overflow} ${overflow === 1 ? 'número' : 'números'}: ${hidden.map((item) => item.label).join(', ')}`}
+            : `Ver mais ${overflow} ${overflow === 1 ? 'número' : 'números'}`}
+          {!showAll && <span className="sr-only">: {hidden.map((item) => item.label).join(', ')}</span>}
         </button>
       )}
     </section>
@@ -298,7 +300,7 @@ export function FilterBar({
       {count !== undefined && (
         <span className="text-sm text-neutral-600 dark:text-neutral-400" aria-live="polite">{count}</span>
       )}
-      {action && <div className="ml-auto flex flex-wrap items-center gap-2">{action}</div>}
+      {action && <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -483,10 +485,10 @@ export function SimpleCrud({
   const rowActions = (row: Rec, variant: 'tabela' | 'cartao' = 'tabela') => {
     const locked = rowLocked?.(row) ?? null;
     return (
-    <div className="flex flex-wrap items-center justify-end gap-1.5">
+    <div className={`flex flex-wrap items-center justify-end gap-1.5 ${variant === 'tabela' ? 'lg:flex-nowrap' : ''}`}>
       {detailActions && (
         <button type="button"
-          className="density-target inline-flex min-h-10 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+          className="density-target inline-flex min-h-10 shrink-0 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
           onClick={() => setDetail(row)}>
           Detalhes
         </button>
@@ -517,19 +519,19 @@ export function SimpleCrud({
       <table className={`table-cards-mobile w-full min-w-[480px] text-left text-sm ${discreet ? 'text-neutral-600 dark:text-neutral-400' : ''}`}>
         <thead>
           <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
-            {columns.map((c) => <th key={c.key} scope="col" className="density-cell min-w-28 break-words px-4 font-bold leading-snug">{c.label}</th>)}
-            <th className="density-cell px-4 text-right font-bold">Ações</th>
+            {columns.map((c, index) => <th key={c.key} scope="col" className={`density-cell break-words px-3 font-bold leading-snug ${index === 0 ? 'crud-primary-col' : 'crud-meta-col'}`}>{c.label}</th>)}
+            <th scope="col" className="density-cell px-3 text-right font-bold">Ações</th>
           </tr>
         </thead>
         <tbody>
           {list.map((row) => (
             <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
-              {columns.map((c) => (
-                <td key={c.key} data-label={c.label} className="density-cell min-w-28 break-words px-4 align-top leading-snug">
+              {columns.map((c, index) => (
+                <td key={c.key} data-label={c.label} className={`density-cell break-words px-3 align-top leading-snug ${index === 0 ? 'crud-primary-col' : 'crud-meta-col'}`}>
                   {c.render ? c.render(row) : String(row[c.key] ?? 'Não informado')}
                 </td>
               ))}
-              <td data-label="" className="density-cell px-4">{rowActions(row)}</td>
+              <td data-label="" className="density-cell px-3 align-middle">{rowActions(row)}</td>
             </tr>
           ))}
         </tbody>

@@ -100,17 +100,17 @@ function IndicatorCard({ indicator }: { indicator: Indicator }) {
   return (
     <Link
       href={resolveLegacyHref(indicator.href)}
-      className="density-indicator block rounded-lg border border-neutral-200 px-3 transition hover:border-calango-dark dark:border-carbon-700 dark:hover:border-calango"
+      className="density-indicator block min-w-0 rounded-lg border border-neutral-200 px-3 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:hover:border-calango dark:focus-visible:ring-calango/50"
       aria-label={`${indicator.label}: ${indicator.value}${indicator.hint ? `. ${indicator.hint}` : ''}`}
     >
-      <span className="block text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+      <span className="block break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
         {indicator.label}
       </span>
-      <span className={`mt-0.5 block font-display text-3xl font-bold leading-none ${toneCls}`}>
+      <span className={`mt-0.5 block break-words font-display text-2xl font-bold leading-none tabular-nums sm:text-3xl ${toneCls}`}>
         {indicator.value}
       </span>
       {indicator.hint && (
-        <span className="mt-1 line-clamp-2 block text-xs text-neutral-600 dark:text-neutral-400">
+        <span className="mt-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
           {indicator.hint}
         </span>
       )}

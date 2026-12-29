@@ -142,8 +142,8 @@ function SeasonPrototypeSelector({
     return null;
   }
   return (
-    <div className="order-4 flex w-full items-center gap-2 md:order-none md:w-auto">
-      <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
+    <div className="order-4 flex w-full min-w-0 items-center gap-2 xl:order-none xl:w-auto">
+      <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 xl:flex-none">
         <span className="hidden shrink-0 xl:inline">Vendo</span>
         <SeasonYearSelect
           seasons={seasons}
@@ -154,11 +154,11 @@ function SeasonPrototypeSelector({
           title={selectedSeason
             ? `Recorte de visualização: ${selectedSeason.year}. Restringe os protótipos e o que filtra por eles.`
             : 'Recorte de visualização: todos os anos'}
-          className={`${selectCls} md:w-32`}
+          className={`${selectCls} xl:w-36`}
           includeArchived
         />
       </label>
-      <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 md:flex-none">
+      <label className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 xl:flex-none">
         <span className="hidden shrink-0 xl:inline">Protótipo</span>
         <select
           aria-label="Selecionar protótipo"
@@ -169,7 +169,7 @@ function SeasonPrototypeSelector({
               : 'Protótipo: todos'}
           value={selectedPrototypeId ?? ''}
           onChange={(e) => setSelectedPrototypeId(e.target.value || null)}
-          className={`${selectCls} md:w-40`}
+          className={`${selectCls} xl:w-44`}
         >
           <option value="">
             {selectedSeason ? 'Todos do ano' : 'Todos os protótipos'}
@@ -703,7 +703,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 {dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
               </button>
 
-              <div ref={notificationsRef} className="relative">
+              <div ref={notificationsRef} className="sm:relative">
                 <button
                   type="button"
                   aria-label={`Notificações${unread ? ` (${unread} não lidas)` : ''}`}
@@ -720,7 +720,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   )}
                 </button>
                 {showNotifications && (
-                  <div className="absolute right-0 top-full z-40 mt-1 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
+                  <div className="absolute right-3 top-full z-40 mt-1 w-80 max-w-[calc(100vw-1.5rem)] sm:right-0 sm:max-w-[90vw] overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
                     <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 dark:border-carbon-700">
                       <p className="text-sm font-bold">Notificações</p>
                       {unread > 0 && (
@@ -768,7 +768,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                 )}
               </div>
 
-              <div ref={profileRef} className="relative">
+              <div ref={profileRef} className="sm:relative">
                 <button
                   type="button"
                   onClick={() => { setShowProfile((s) => !s); setShowNotifications(false); }}
@@ -785,7 +785,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   </span>
                 </button>
                 {showProfile && (
-                  <div className="absolute right-0 top-full z-40 mt-1 w-72 max-w-[90vw] overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
+                  <div className="absolute right-3 top-full z-40 mt-1 w-72 max-w-[calc(100vw-1.5rem)] sm:right-0 sm:max-w-[90vw] overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
                     <div className="border-b border-neutral-200 px-3 py-2.5 dark:border-carbon-700">
                       <p className="break-words text-sm font-bold leading-snug">
                         {currentUser.full_name}
@@ -815,11 +815,15 @@ export default function Shell({ children }: { children: ReactNode }) {
                   </div>
                 )}
               </div>
+              {/* Assistente no cabeçalho: não encobre ações, tabelas ou cartões. */}
+              <Suspense fallback={null}>
+                <AssistenteLauncher />
+              </Suspense>
             </div>
           </div>
         </header>
 
-        <main id="conteudo" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl px-3 pb-32 pt-5 sm:px-5 lg:pb-5">
+        <main id="conteudo" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl px-3 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 sm:px-5 lg:pb-5">
           {loadError && (
             <div className="mb-4 break-words rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-800 dark:bg-red-950 dark:text-red-100" role="alert">
               Falha ao carregar dados: {loadError}
@@ -891,12 +895,6 @@ export default function Shell({ children }: { children: ReactNode }) {
           </footer>
         </main>
       </div>
-
-      {/* Assistente: um launcher só, Dicas e Perguntar. Suspense: o
-          painel lê ?aba= para saber a tela atual. */}
-      <Suspense fallback={null}>
-        <AssistenteLauncher />
-      </Suspense>
 
       {/* Barra mobile: hubs principais + acesso aos demais (drawer) */}
       <nav

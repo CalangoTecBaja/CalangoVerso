@@ -370,11 +370,10 @@ check('launcher único: um botão, dois modos, a11y e toque', () => {
     'companheiro antigo removido');
   assert.ok(!existsSync(join(root, 'components/cali/cali-widget.tsx')),
     'widget antigo removido');
-  assert.match(panel, /right-2 z-40/, 'launcher único à direita, z-40, compacto no móvel');
-  assert.match(panel, /lg:right-3/, 'launcher volta ao afastamento no desktop');
-  assert.doesNotMatch(panel, /left-3 z-30/, 'sem segundo launcher');
-  assert.match(panel, /bottom-\[calc\(4\.75rem\+env\(safe-area-inset-bottom\)\)\]/,
-    'acima da barra mobile com safe-area');
+  assert.match(panel, /relative z-40 shrink-0 print:hidden/, 'launcher integrado ao cabeçalho');
+  assert.match(panel, /absolute right-0 top-full mt-2/, 'painel abre sob o botão');
+  assert.doesNotMatch(panel, /fixed bottom-/,
+    'botão fechado não cobre o conteúdo');
   assert.match(panel, /\/mascote-calangotec\.png/, 'mascote oficial');
   assert.match(panel, /aria-expanded=\{open\}/);
   assert.match(panel, /aria-controls="assistente-painel"/);
@@ -388,12 +387,12 @@ check('launcher único: um botão, dois modos, a11y e toque', () => {
   assert.match(panel, /closeRef\.current\?\.focus\(\)/, 'foco entra no painel');
   assert.match(panel, /toggleRef\.current\?\.focus\(\)/, 'foco volta ao botão');
   assert.match(panel, /h-11 w-11/, 'alvo de toque de 44px no móvel');
-  assert.match(panel, /lg:h-14 lg:w-14/, 'alvo de 56px no desktop');
+  assert.doesNotMatch(panel, /lg:h-14 lg:w-14/, 'mesmo alvo de 44px no desktop');
   assert.match(panel, /motion-reduce:transition-none/);
   assert.match(panel, /motion-reduce:hover:scale-100/);
   assert.match(panel, /w-\[min\(calc\(100vw-1\.5rem\),380px\)\]/,
     'painel cabe no celular');
-  assert.match(panel, /max-h-\[min\(600px,calc\(100dvh-10rem/,
+  assert.match(panel, /max-h-\[min\(600px,calc\(100dvh-14rem/,
     'altura limitada pela área segura');
   assert.match(panel, /overflow-y-auto/);
   assert.match(panel, /print:hidden/, 'fora da impressão');
@@ -416,7 +415,8 @@ check('launcher único: um botão, dois modos, a11y e toque', () => {
 check('montagem dinâmica no shell e seção em Configurações', () => {
   const shell = readFileSync(join(root, 'components/shell.tsx'), 'utf8');
   assert.match(shell, /dynamic\(\s*\(\) => import\('\.\/assistente-launcher'\)/);
-  assert.match(shell, /<AssistenteLauncher \/>/, 'um launcher só montado');
+  assert.equal(shell.split('<AssistenteLauncher />').length - 1, 1, 'um launcher só montado');
+  assert.ok(shell.indexOf('<AssistenteLauncher />') < shell.indexOf('</header>'), 'launcher no cabeçalho');
   assert.doesNotMatch(shell, /CaliWidget|MascoteCompanheiro/,
     'launchers antigos fora do shell');
   const sistema = readFileSync(

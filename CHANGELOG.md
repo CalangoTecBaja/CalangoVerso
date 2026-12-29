@@ -4,6 +4,14 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Refinamento visual: casca, tabelas e projetos)
+
+- Assistente passa ao cabeçalho, com mascote e mesmas funções, sem sobrepor ações quando fechado; menus do perfil e notificações ancoram na largura do cabeçalho no celular.
+- Projetos: grade de filtros com rótulos alinhados, visões com alvos consistentes e filtros rápidos separados, preservando valores, URL e ações de criação no Kanban.
+- Tabelas genéricas: mais largura para a identificação do registro, metadados compactos e ações em linha no desktop; preservados rótulos dos cartões móveis e rolagem quando necessária.
+- Indicadores: hints completos, foco visível e texto adaptável; excedente com controle compacto e nomes acessíveis. Cronograma no Início sem contagem textual incorreta.
+- Sem novo módulo, alteração de permissões, migration ou mudança de dados.
+
 ## 2026-12-28 (Defeitos da auditoria ao vivo)
 
 - Cadastros pendentes com fonte única: Início, Membros,

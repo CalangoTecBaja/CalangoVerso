@@ -330,7 +330,7 @@ export function ProjetosModule() {
     setFilters((prev) => ({ ...prev, [key]: value }));
 
   const filterSelectCls =
-    'min-h-10 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
+    'density-target min-h-10 w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-carbon-700 dark:bg-carbon-850';
 
   const viewProps = {
     tasks: filtered,
@@ -431,7 +431,7 @@ export function ProjetosModule() {
       )}
 
       {/* Barra de ferramentas agrupada: busca + contagem à esquerda, visão e
-          ações à direita; filtros combináveis logo abaixo (valem nas 4
+          ações à direita; filtros combináveis logo abaixo (valem nas seis
           visões e continuam na URL). */}
       <FilterBar
         query={filters.q}
@@ -441,7 +441,7 @@ export function ProjetosModule() {
         count={`${filtered.length} de ${scopedTasks.length}`}
         action={(
           <>
-            <div className="flex flex-wrap overflow-hidden rounded-lg border border-neutral-300 dark:border-carbon-700" role="group" aria-label="Visão">
+            <div className="grid w-full grid-cols-2 gap-1 rounded-lg border border-neutral-300 p-1 sm:grid-cols-3 xl:w-auto xl:grid-cols-6 dark:border-carbon-700" role="group" aria-label="Visão">
               {([
                 ['macro', 'Macro do carro', Car],
                 ['semana', 'Semana', CalendarRange],
@@ -452,8 +452,8 @@ export function ProjetosModule() {
               ] as [TaskViewMode, string, typeof LayoutGrid][]).map(([key, label, Icon]) => (
                 <button key={key} type="button" onClick={() => setFilter('view', key)}
                   aria-pressed={filters.view === key}
-                  className={`flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-semibold ${filters.view === key ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black' : ''}`}>
-                  <Icon size={15} /> {label}
+                  className={`density-target flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-center text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 ${filters.view === key ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-black' : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}>
+                  <Icon size={15} aria-hidden className="shrink-0" /> <span className="min-w-0 break-words">{label}</span>
                 </button>
               ))}
             </div>
@@ -470,9 +470,9 @@ export function ProjetosModule() {
           </button>
         )}
       </FilterBar>
-      <div className="mb-4">
-        <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Filtros de tarefas">
-          <label className="flex items-center gap-1.5">
+      <div className="mb-4 rounded-xl border border-neutral-200 p-3 dark:border-carbon-800">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" role="group" aria-label="Filtros de tarefas">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
             Subsistema
             <select aria-label="Filtrar por subsistema" className={filterSelectCls}
               value={filters.subsystemId}
@@ -481,7 +481,7 @@ export function ProjetosModule() {
               {data.subsystems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
-          <label className="flex items-center gap-1.5">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
             Responsável
             <select aria-label="Filtrar por responsável" className={filterSelectCls}
               value={filters.assigneeId}
@@ -492,7 +492,7 @@ export function ProjetosModule() {
               ))}
             </select>
           </label>
-          <label className="flex items-center gap-1.5">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
             Prioridade
             <select aria-label="Filtrar por prioridade" className={filterSelectCls}
               value={filters.priority}
@@ -503,7 +503,7 @@ export function ProjetosModule() {
               ))}
             </select>
           </label>
-          <label className="flex items-center gap-1.5">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
             Projeto
             <select aria-label="Filtrar por projeto" className={filterSelectCls}
               value={filters.projectId}
@@ -512,7 +512,7 @@ export function ProjetosModule() {
               {data.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          <label className="flex items-center gap-1.5">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
             Status
             <select aria-label="Filtrar por status" className={filterSelectCls}
               value={filters.status}
@@ -523,7 +523,7 @@ export function ProjetosModule() {
               ))}
             </select>
           </label>
-          <label className="flex items-center gap-1.5">
+          <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
             Ordenar por
             <select aria-label="Ordenação das tarefas" className={filterSelectCls}
               value={filters.sort}
@@ -532,6 +532,8 @@ export function ProjetosModule() {
               <option value="prioridade">Prioridade</option>
             </select>
           </label>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filtros rápidos de tarefas">
           {([
             ['onlyOverdue', 'Só atrasadas'],
             ['onlyBlocked', 'Só bloqueadas'],
@@ -681,9 +683,7 @@ export function ProjetosModule() {
                       {columnTasks.length === 0 && (
                         <CompactEmpty
                           title="Nenhuma tarefa aqui"
-                          hint={actions.canManageTasks
-                            ? 'Crie a primeira tarefa desta coluna em Nova, logo abaixo.'
-                            : 'Nenhuma tarefa neste estado no recorte atual.'}
+                          hint={actions.canManageTasks ? 'Crie a primeira tarefa desta coluna em Nova.' : undefined}
                         />
                       )}
                     </div>

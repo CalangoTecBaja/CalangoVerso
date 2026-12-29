@@ -367,7 +367,7 @@ export function GlobalSearch() {
   let runningIndex = -1;
 
   return (
-    <div ref={rootRef} className="relative min-w-0 flex-1 sm:max-w-sm">
+    <div ref={rootRef} className="relative min-w-0 flex-1 max-[479px]:min-w-[8rem] sm:max-w-sm">
       <Search
         size={16}
         aria-hidden
@@ -387,7 +387,7 @@ export function GlobalSearch() {
         aria-activedescendant={open && flat[activeIndex]
           ? `busca-global-opcao-${activeIndex}` : undefined}
         autoComplete="off"
-        className="min-h-10 w-full rounded-lg border border-neutral-300 bg-white py-2 pl-9 pr-14 text-sm outline-none focus:border-yellow-700 focus:ring-2 focus:ring-yellow-600/40 dark:border-carbon-700 dark:bg-carbon-850 dark:focus:border-calango dark:focus:ring-calango/40"
+        className="min-h-10 w-full rounded-lg border border-neutral-300 bg-white py-2 pl-9 pr-3 text-sm outline-none sm:pr-14 focus:border-yellow-700 focus:ring-2 focus:ring-yellow-600/40 dark:border-carbon-700 dark:bg-carbon-850 dark:focus:border-calango dark:focus:ring-calango/40"
       />
       <kbd
         aria-hidden

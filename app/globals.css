@@ -719,6 +719,18 @@ html.density-confortavel {
    contêiner de rolagem, então sticky continua funcionando. */
 html, body { overflow-x: clip; }
 
+/* Tabelas operacionais: priorizar o nome do registro, sem empilhar
+   Detalhes/Editar/Excluir no desktop. Em tela estreita a tabela continua
+   rolável e o modo cartão abaixo preserva o mesmo DOM. */
+@media (min-width: 640px) {
+  .table-cards-mobile .crud-primary-col { min-width: 13rem; }
+  .table-cards-mobile .crud-meta-col { min-width: 5.5rem; }
+}
+.table-cards-mobile .crud-primary-col { overflow-wrap: anywhere; }
+.table-cards-mobile .crud-meta-col { overflow-wrap: anywhere; }
+.table-cards-mobile tbody tr:hover { background-color: rgb(115 115 115 / 0.045); }
+html.dark .table-cards-mobile tbody tr:hover { background-color: rgb(255 255 255 / 0.035); }
+
 /* OR6: tabela genérica vira cartão no celular (mesmo DOM, sem duplicar
    ações para leitor de tela). O rótulo de cada célula vem de
    data-label; o cabeçalho some visualmente, mas continua no DOM.

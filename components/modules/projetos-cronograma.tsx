@@ -194,7 +194,7 @@ export function MacroCronograma() {
             {
               label: 'Frentes atrasadas',
               value: summary.lateFronts,
-              hint: `de ${summary.fronts.length} frentes`,
+              hint: `de ${summary.fronts.length} ${summary.fronts.length === 1 ? 'frente' : 'frentes'}`,
               tone: summary.lateFronts ? 'red' : 'green',
             },
             {
@@ -718,7 +718,7 @@ export function BlocoCarro({ prototype }: { prototype: Prototype | null }) {
   return (
     <SectionBlock
       title={`O carro: ${prototype.name}`}
-      subtitle="Cronograma macro em três números, sem filtro."
+      subtitle="Cronograma do protótipo atual, sem filtros."
       className="mb-5"
       action={(
         <Link href="/projetos?visao=macro"

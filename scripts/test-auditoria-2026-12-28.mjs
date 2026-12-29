@@ -165,10 +165,15 @@ ok(read('components/hub-view.tsx').includes('TabPending'),
 
 // 6. Launcher compacto no móvel.
 const launcher = read('components/assistente-launcher.tsx');
-ok(launcher.includes('h-11 w-11') && launcher.includes('lg:h-14 lg:w-14')
-  && launcher.includes('hidden rounded-full'),
-'launcher menor e sem rótulo no móvel');
-ok(shell.includes('pb-32'), 'conteúdo tem respiro para launcher e barra móvel');
+ok(launcher.includes('h-11 w-11')
+  && launcher.includes('relative z-40 shrink-0 print:hidden')
+  && launcher.includes('absolute right-0 top-full mt-2')
+  && !launcher.includes('fixed bottom-'),
+'launcher compacto no cabeçalho, sem sobrepor ações quando fechado');
+ok(shell.split('<AssistenteLauncher />').length === 2
+  && shell.indexOf('<AssistenteLauncher />') < shell.indexOf('</header>'),
+'launcher único dentro do cabeçalho');
+ok(shell.includes('pb-[calc(6rem+env(safe-area-inset-bottom))]'), 'conteúdo tem respiro para barra móvel');
 
 // 7. Documentos sem revisão.
 const docs = await loadTs('lib/documentos.ts', 'documentos.mjs');

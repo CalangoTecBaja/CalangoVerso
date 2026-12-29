@@ -552,7 +552,7 @@ export function AssistenteLauncher() {
   return (
     <div
       ref={rootRef}
-      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-2 z-40 flex flex-col items-end gap-2 print:hidden lg:bottom-4 lg:right-3"
+      className="relative z-40 shrink-0 print:hidden"
     >
       {open && (
         <section
@@ -573,7 +573,7 @@ export function AssistenteLauncher() {
               closeAndRefocus();
             }
           }}
-          className="density-card max-h-[min(600px,calc(100dvh-10rem-env(safe-area-inset-bottom)))] w-[min(calc(100vw-1.5rem),380px)] overflow-y-auto rounded-2xl border border-calango/50 bg-white shadow-2xl dark:bg-carbon-850"
+          className="density-card absolute right-0 top-full mt-2 max-h-[min(600px,calc(100dvh-14rem-env(safe-area-inset-bottom)))] w-[min(calc(100vw-1.5rem),380px)] overflow-y-auto sm:max-h-[min(600px,calc(100dvh-9rem-env(safe-area-inset-bottom)))] rounded-2xl border border-calango/50 bg-white shadow-2xl dark:bg-carbon-850"
         >
           <div className="flex items-start gap-3">
             <CaliMascot
@@ -953,7 +953,8 @@ export function AssistenteLauncher() {
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls="assistente-painel"
-        className="relative flex flex-col items-center gap-0.5"
+        title="Assistente: Dicas e CalangoGPT"
+        className="relative flex items-center gap-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-calango"
         onClick={() => {
           setOpen((value) => !value);
           if (!open) {
@@ -962,14 +963,14 @@ export function AssistenteLauncher() {
           }
         }}
       >
-        <span className="relative grid h-11 w-11 place-items-center rounded-full border-2 border-calango/70 bg-carbon-900 shadow-xl transition hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100 lg:h-14 lg:w-14">
+        <span className="relative grid h-11 w-11 place-items-center rounded-lg border border-calango/70 bg-carbon-900 transition hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100">
           <Image
             src="/mascote-calangotec.png"
             alt=""
             width={96}
             height={178}
             sizes="24px"
-            className="h-8 w-auto object-contain lg:h-11"
+            className="h-8 w-auto object-contain"
           />
           {badge > 0 && (
             <span
@@ -982,7 +983,7 @@ export function AssistenteLauncher() {
         </span>
         <span
           aria-hidden
-          className="hidden rounded-full bg-carbon-900 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wide text-calango shadow lg:block"
+          className="hidden text-xs font-semibold text-neutral-800 dark:text-neutral-100 2xl:block"
         >
           Assistente
         </span>
