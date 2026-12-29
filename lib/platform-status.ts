@@ -1,12 +1,9 @@
 import { HUBS, type Hub } from './nav';
 
-// Fonte única do estado declarado na aba Administração › Status.
-// Atualizar SCHEMA_MIGRATION a cada migration aplicada em produção:
-// código e banco precisam andar juntos, e a aba declara até onde o
-// esquema foi. Nada aqui é segredo nem estado inventado: o que o
-// navegador não verifica entra como pendência conhecida, declarada.
-
-export const SCHEMA_MIGRATION = '0064';
+// Última migration VERSIONADA no repositório, não medição do banco.
+// A aplicação em cada ambiente precisa ser conferida por responsável
+// autorizado. A suíte test:status compara com a pasta migrations.
+export const SCHEMA_MIGRATION = '0071';
 
 export interface HubStatusSummary {
   hub: Hub;

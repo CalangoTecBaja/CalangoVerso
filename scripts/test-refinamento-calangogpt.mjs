@@ -27,12 +27,12 @@ const launcher = read('components/assistente-launcher.tsx');
 const shared = read('components/cali/cali-shared.tsx');
 const store = read('lib/store.tsx');
 
-check('migration 0050 na baseline e esquema declarado segue 0048', () => {
+check('migration 0050 na baseline e versão do esquema no código', () => {
   assert.ok(baseline.includes(
     '-- 0050_orcamento_calangogpt_reserva_atomica.sql (anexada a baseline)'));
   assert.ok(baseline.includes(migration.trim().slice(0, 200)));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0064'/);
+    /SCHEMA_MIGRATION = '0071'/);
 });
 
 check('reserva atômica com trava e sem leitura para papéis da API', () => {

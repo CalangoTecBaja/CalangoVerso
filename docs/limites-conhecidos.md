@@ -13,9 +13,9 @@ Honesto e curto: o que limita hoje, sem prometer o que não existe.
   o controle); limites de backup/restauração do plano vigente.
 - **CI**: a integração de publicação não empurra
   `.github/workflows/` — `ci.yml` é atualizado manualmente pela web.
-  A CI completa da OR5 (todas as suítes, guarda de cobertura, job de
-  Postgres descartável) só vale no GitHub depois dessa colagem; até
-  lá, o workflow antigo segue sem as suítes que faltavam.
+  O workflow versionado inclui todas as suítes, guarda de cobertura e
+  job de Postgres descartável; confirme a execução e o resultado no
+  GitHub Actions para cada commit, sem presumir sucesso.
 - **PWA/cache**: service worker não cacheia dado autenticado, mas cache
   antigo já serviu bundle velho; em caso de tela contradizendo o banco,
   limpe os dados do site e use `calango-verso.vercel.app`.

@@ -214,6 +214,20 @@ await checkAsync('erro em página aborta como erro, sem subconjunto', async () =
   assert.equal(result.error.message, 'rede');
 });
 
+await checkAsync('rejeição de rede na primeira ou segunda página vira erro declarado', async () => {
+  for (const failPage of [1, 2]) {
+    let calls = 0;
+    const result = await load.fetchPagedRows(async (from, to) => {
+      if (++calls === failPage) throw new Error('detalhe interno que não deve ser exposto');
+      return { rows: Array.from({ length: to - from + 1 }, (_, i) => ({ id: from + i })), count: 900, error: null };
+    });
+    assert.equal(calls, failPage);
+    assert.deepEqual(result.rows, []);
+    assert.deepEqual(result.info, { state: 'erro', loaded: 0, total: failPage === 1 ? null : 900 });
+    assert.deepEqual(result.error, { message: 'Não foi possível concluir a leitura da coleção.' });
+  }
+});
+
 check('resumo separa parcial de erro e ignora carregada', () => {
   const summary = load.summarizeCollectionLoad({
     tasks: { state: 'parcial', loaded: 5000, total: 6000 },
@@ -449,7 +463,7 @@ check('interface declara parcial, erro e perfil sem falso aguardando', () => {
   assert.ok(!membros.includes('exporta os membros ativos'));
 });
 
-check('migration 0049 aditiva, baseline anexada, esquema segue 0048', () => {
+check('migration 0049 aditiva, baseline anexada, versão do esquema no código', () => {
   const sql = read('supabase/migrations/0049_verdade_dos_numeros.sql');
   assert.match(sql, /create or replace function public\.finance_dashboard/);
   assert.match(sql, /'years'/);
@@ -461,7 +475,7 @@ check('migration 0049 aditiva, baseline anexada, esquema segue 0048', () => {
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0064';/);
+    /export const SCHEMA_MIGRATION = '0071';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

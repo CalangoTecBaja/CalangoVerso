@@ -4,6 +4,13 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Pacote 06: consolidação)
+- Data inválida no formulário genérico declara erro em vez de gravar nulo silencioso; datas e horas civis impossíveis são recusadas sem mudar as válidas.
+- Falha de transporte na paginação vira erro explícito, nunca lista parcial como completa nem falha como vazio.
+- Tela de status declara a última migration versionada no código, sem prometer versão medida no banco.
+- Instalação corrigida: banco vazio usa baseline ou migrations, nunca os dois; roteiro antigo de dois cargos do primeiro administrador removido, com cargo único e selo separados.
+- Sem migration nova, função nova ou alteração de dados.
+
 ## 2026-12-29 (Pacote 05: manutenção)
 - Formulário genérico centraliza inicialização e serialização em funções puras, preservando validação, moeda pt-BR, zero, datas civis, defaults de criação e null contra undefined.
 - Paginação reaproveita uma consulta para coleções, vínculos e diretório, preservando colunas explícitas, contagem, ordem, teto, parcial, erro, vazio e fallback do diretório só com erro, sem ampliar dado pessoal.

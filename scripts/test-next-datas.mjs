@@ -108,6 +108,18 @@ check('timestamp noturno é lido no dia civil da Bahia', () => {
   assert.equal(fmt.fmtDateTime('2026-12-26'), '26/12/2026');
 });
 
+check('data e hora civil recusam datas e horas impossíveis de forma consistente', () => {
+  for (const value of ['2026-02-30', '2026-02-30T10:00', '2026-12-29T24:00',
+    '2026-12-29T10:60', '2026-12-29T10:20:60', '2026-12-29T24:00:00Z']) {
+    assert.equal(fmt.civilDateOf(value), null, value);
+    assert.equal(fmt.civilTimeOf(value), null, value);
+    assert.equal(fmt.fmtDateTime(value), 'não informada', value);
+  }
+  assert.equal(fmt.civilTimeOf('2028-02-29T23:59:59'), '23:59');
+  assert.equal(fmt.civilDateOf('2028-02-29T23:59:59'), '2028-02-29');
+  assert.equal(fmt.civilTimeOf('2026-12-29T12:00:00-03:00'), '12:00');
+});
+
 check('editar tarefa ou lembrete não empurra o vencimento um dia', () => {
   // Ida e volta do formulário: dia civil + hora de parede da Bahia
   // viram instante, e o instante volta para o mesmo dia e hora.

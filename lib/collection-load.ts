@@ -64,7 +64,18 @@ export async function fetchPagedRows<Row>(
     // Uma linha além do teto prova que há mais sem carregar tudo:
     // a última página pede no máximo até maxRows (inclusive a sonda).
     const to = Math.min(from + pageSize - 1, maxRows);
-    const page = await fetchPage(from, to);
+    let page: PageResult<Row>;
+    try {
+      page = await fetchPage(from, to);
+    } catch {
+      // Rejeição de rede também é erro de leitura; jamais apresentar
+      // páginas anteriores como uma coleção completa ou vazar a exceção.
+      return {
+        rows: [],
+        info: { state: 'erro', loaded: 0, total },
+        error: { message: 'Não foi possível concluir a leitura da coleção.' },
+      };
+    }
     if (page.error) {
       return {
         rows: [],

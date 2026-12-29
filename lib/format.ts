@@ -26,6 +26,14 @@ function isRealCivilDate(year: number, month: number, day: number): boolean {
     && probe.getUTCDate() === day;
 }
 
+/** Datas/timestamps no formato civil conhecido não podem normalizar
+ *  silenciosamente horas ou dias impossíveis. */
+function isValidCivilMatch(match: RegExpExecArray): boolean {
+  const [, y, m, d, hh, mm, ss] = match;
+  return isRealCivilDate(Number(y), Number(m), Number(d))
+    && (hh === undefined || (Number(hh) < 24 && Number(mm) < 60 && Number(ss ?? 0) < 60));
+}
+
 interface CivilParts {
   year: number;
   month: number;
@@ -85,7 +93,7 @@ export function civilDateOf(value?: string | null): string | null {
     return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
   }
   const [, y, m, d, hh, , , zone] = match;
-  if (!isRealCivilDate(Number(y), Number(m), Number(d))) return null;
+  if (!isValidCivilMatch(match)) return null;
   if (hh === undefined || zone === undefined) return `${y}-${m}-${d}`;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
@@ -97,6 +105,7 @@ export function civilDateOf(value?: string | null): string | null {
 export function civilTimeOf(value?: string | null): string | null {
   if (!value) return null;
   const match = DATE_PREFIX.exec(value.trim());
+  if (match && !isValidCivilMatch(match)) return null;
   if (match && match[4] !== undefined && match[7] === undefined) {
     return `${match[4]}:${match[5]}`;
   }

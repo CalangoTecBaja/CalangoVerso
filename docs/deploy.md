@@ -24,39 +24,37 @@ Secret, sem prefixo `NEXT_PUBLIC_`.
 
 ## Subir um ambiente do zero
 
-1. **Supabase**: crie o projeto (região São Paulo recomendada; região não
-   muda depois). No SQL Editor, aplique `supabase/baseline/0000_baseline.sql`
-   (consolida até a migration 0040) e depois as migrations
-   0041–0050 na ordem, **ou** as migrations 0001–0050 na ordem, sem
-   a 0022 (esquema declarado atual: 0050; ver
-   [migrations.md](migrations.md)), depois `verificacao.sql`.
+1. **Supabase**: crie um projeto vazio de homologação (região São Paulo
+   recomendada). Escolha **uma** das opções: aplique
+   `supabase/baseline/0000_baseline.sql` uma única vez (já contém as
+   migrations 0001–0071, sem 0022), **ou** aplique as 70 migrations
+   individuais em ordem. Não aplique ambas nem repita as migrations
+   incorporadas na baseline. Execute as checagens de leitura de
+   `supabase/baseline/verificacao.sql` e revise o resultado; consulte
+   [migrations.md](migrations.md). Em banco existente, aplique somente
+   migrations comprovadamente pendentes.
 2. **Authentication → URL Configuration**: Site URL = URL do app;
    Redirect URLs com `/auth/callback` e `/recuperar-senha` do ambiente.
 3. **Vercel**: importe o repositório (framework Next.js detectado, build
    `npm run build`), cadastre as variáveis acima para Production (e
    Preview, se houver Supabase de homologação separado) e faça o deploy.
 4. Volte ao Supabase e ajuste Site URL/Redirect URLs para a URL final.
-5. **Primeiro administrador**: cadastre-se pelo app (entra na fila de
-   aprovação) e promova uma única vez por SQL — cria o perfil a partir da
-   fila e concede Administrador + Capitania:
-
-   ```sql
-   insert into public.profiles (id, full_name, email, status)
-   select id, full_name, email, 'ativo'
-   from public.pending_registrations
-   where email = 'seu-email@exemplo.com'
-   on conflict (id) do update set status = 'ativo';
-
-   insert into public.user_roles (user_id, role_id)
-   select p.id, r.id
-   from public.profiles p, public.roles r
-   where p.email = 'seu-email@exemplo.com'
-     and r.slug in ('administrador', 'capitania')
-   on conflict do nothing;
-
-   delete from public.pending_registrations
-   where email = 'seu-email@exemplo.com';
-   ```
+5. **Primeira Capitania e selo técnico de Administrador**: o cadastro
+   público entra na fila. Desde 0033, Administrador é um selo em
+   `system_admins`, não cargo; desde 0038, cada pessoa tem um único
+   cargo. O antigo SQL que concedia dois cargos não é mais válido.
+   Em ambiente novo e vazio, um responsável autorizado deve conferir
+   o UUID do cadastro pendente na conta de autenticação e criar,
+   em uma única transação administrativa, o perfil ativo a partir
+   da fila, um único vínculo de cargo `capitania` em `user_roles` e
+   o selo em `system_admins`. Remover a fila somente após as três
+   inserções bem-sucedidas. Conferir RLS, login e acesso em
+   homologação antes de usar em produção. Para os demais membros,
+   seguir o fluxo de aprovação e concessão de selo do próprio app
+   ([permissoes-rbac.md](permissoes-rbac.md)). Não reutilizar esse
+   procedimento em banco com equipe existente nem desativar triggers
+   ou RLS. O procedimento administrativo deve ser validado em banco
+   descartável conforme o esquema efetivamente aplicado.
 
 6. Homologue com contas sintéticas ([homologacao.md](homologacao.md))
    antes de abrir para a equipe; apague contas/dados sintéticos ao final.

@@ -71,7 +71,13 @@ export function buildCrudPayload(
     }
     // Select/data vazios viram null EXPLÍCITO: é o que limpa vínculo
     // (ex.: projeto do documento) no update; undefined não limparia.
-    else if (f.type === 'date') payload[f.key] = raw === '' ? null : civilDateTimeToIso(raw, '12:00');
+    else if (f.type === 'date') {
+      const parsed = raw === '' ? null : civilDateTimeToIso(raw, '12:00');
+      if (raw !== '' && parsed === null) {
+        return { ok: false, error: `Informe uma data válida: ${f.label}` };
+      }
+      payload[f.key] = parsed;
+    }
     else if (f.type === 'select' || f.type === 'season' || f.type === 'botoes') payload[f.key] = raw === '' ? null : raw;
     else payload[f.key] = raw === '' ? undefined : raw;
   }

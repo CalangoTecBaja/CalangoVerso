@@ -258,12 +258,12 @@ check('0048: revoga select direto e mantém escrita com auditoria', () => {
   assert.ok(!/drop column/i.test(sql));
 });
 
-check('0048: baseline anexada e esquema declarado em 0048', () => {
+check('0048: baseline anexada e versão do esquema no código', () => {
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes(
     '0048_leitura_sensivel_auditada.sql (anexada a baseline)'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("SCHEMA_MIGRATION = '0064'"));
+    .includes("SCHEMA_MIGRATION = '0071'"));
   assert.ok(read('docs/migrations.md').includes('0048'));
 });
 

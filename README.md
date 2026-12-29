@@ -20,7 +20,7 @@ Tudo em [`docs/`](docs/README.md):
 - [Arquitetura](docs/arquitetura.md) — stack, estrutura, demo × produção
 - [Permissões/RBAC](docs/permissoes-rbac.md) — 7 cargos, 63 permissões,
   categorias sensíveis, perfil só após aprovação
-- [Migrations](docs/migrations.md) — 0001–0056 (sem 0022), baseline, ordem
+- [Migrations](docs/migrations.md) — 0001–0071 (sem 0022), baseline, ordem
 - [Deploy](docs/deploy.md) — Vercel/Supabase, variáveis, PWA/cache
 - [Homologação](docs/homologacao.md) — roteiro smoke
 - [Operação/LGPD](docs/operacao-lgpd.md) — solicitações, retenção a definir
@@ -41,10 +41,10 @@ escuro padrão.
 
 ## Como rodar
 
-Pré-requisito: Node ≥ 18.17.
+Pré-requisito declarado no package.json: Node ≥ 18.17. Para reproduzir a CI, use Node 24.
 
 ```bash
-npm install
+npm ci
 npm run dev        # http://localhost:3000
 npm run typecheck  # tsc --noEmit
 npm run lint       # next lint
@@ -61,15 +61,15 @@ Supabase Auth/Postgres/RLS reais. Setup completo em
 
 ## Estado honesto
 
-No ar e homologado ao vivo em 24/12/2026: login/aprovação, negações por
-cargo, estoque nunca negativo, tarefa bloqueada, RIC, CAD real otimizado
-no navegador, CalangoGPT local, mobile. Operação Refinamento OR1 a OR4
-no ar com esquema 0050 (leitura sensível auditada, verdade dos números
-e orçamento do CalangoGPT com reserva atômica); OR5 (CI completa), OR6
-(visual e redundância, Oficina e Ferramentas fundidas) e OR7
-(fatiamento e consolidação) aguardam publicação e homologação ao vivo.
-Pendências e decisões (SMTP próprio, base legal/retenção LGPD,
-subsistemas 5×7, importar 62 tarefas, chave do CalangoGPT, tema claro,
-trava da cerca H3, piloto) estão em
-[docs/RELATORIO-FINAL.md](docs/RELATORIO-FINAL.md) — nada aqui promete o
-que não existe.
+O histórico de homologação está em [docs/homologacao.md](docs/homologacao.md).
+O repositório contém migrations até 0071 (70 arquivos); isso não
+comprova que estejam aplicadas em todos os ambientes. Consulte
+[docs/migrations.md](docs/migrations.md) e confirme o estado do banco
+com um responsável antes de atualizar produção.
+
+O histórico das entregas consta no [CHANGELOG.md](CHANGELOG.md). Testes
+automatizados e resultado de deploy não substituem a homologação
+de permissões, dados sensíveis e navegação autenticada. Pendências
+de configuração e decisões da equipe estão em
+[docs/limites-conhecidos.md](docs/limites-conhecidos.md) e
+[docs/RELATORIO-FINAL.md](docs/RELATORIO-FINAL.md) (histórico).

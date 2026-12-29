@@ -3,7 +3,7 @@
 // decisões pendentes declaradas. Sem navegador e sem Supabase.
 // Uso: npm run test:status
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -66,9 +66,25 @@ check('resumo por hub soma o total real', () => {
 });
 
 check('esquema declarado é a última migration do repositório', () => {
-  assert.equal(SCHEMA_MIGRATION, '0064');
+  const migrations = readdirSync(join(root, 'supabase/migrations'))
+    .filter(file => /^\d{4}_.+\.sql$/.test(file)).sort();
+  assert.ok(migrations.length > 0);
+  assert.equal(SCHEMA_MIGRATION, migrations.at(-1).slice(0, 4));
+  const source = readFileSync(join(root, 'components/modules/sistema.tsx'), 'utf8');
+  assert.ok(source.includes('Versão do código; banco não verificado'));
+  assert.ok(!source.includes('Última migration aplicada'));
 });
 
+check('roteiro de instalação não reaplica migrations e diferencia cargo de selo', () => {
+  const deploy = readFileSync(join(root, 'docs/deploy.md'), 'utf8');
+  const migrations = readFileSync(join(root, 'docs/migrations.md'), 'utf8');
+  assert.ok(deploy.includes('Não aplique ambas'));
+  assert.ok(deploy.includes('0001–0071'));
+  assert.ok(deploy.includes('um único vínculo de cargo'));
+  assert.ok(deploy.includes('selo em `system_admins`'));
+  assert.ok(!deploy.includes("r.slug in ('administrador', 'capitania')"));
+  assert.ok(migrations.includes('não o estado real'));
+});
 check('decisões pendentes listadas como decisão, não defeito', () => {
   const titles = PENDING_DECISIONS.map((d) => d.title).join(' ');
   for (const expected of ['LGPD', 'Subsistemas', '62 tarefas', 'Permissões', 'Piloto']) {

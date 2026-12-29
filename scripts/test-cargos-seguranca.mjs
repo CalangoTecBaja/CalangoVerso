@@ -280,14 +280,13 @@ check('migration: estrutura sem delete pela API', () => {
   assert.match(mig, /revoke update, delete on public\.seasons from authenticated, anon/);
 });
 
-check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a aplicada', () => {
+check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a versão do código', () => {
   assert.match(baseline, /0029_cargos_ultimo_gestor\.sql/);
   assert.match(baseline, /assign_member_roles_subsystems/);
   assert.match(baseline, /profiles_last_governance_guard/);
-  // A constante declara a última migration APLICADA em produção:
-  // só muda depois de rodar o SQL, nunca junto do código.
-  assert.match(status, /a cada migration aplicada em produção/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0064';/);
+  // A constante declara a versão do código, sem prometer aplicação em produção.
+  assert.match(status, /Última migration VERSIONADA no repositório, não medição do banco/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0071';/);
 });
 
 check('cliente: assignRoles e temporada só pela RPC, sem fallback', () => {

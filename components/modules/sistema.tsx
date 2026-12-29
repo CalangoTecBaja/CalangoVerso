@@ -1158,9 +1158,9 @@ export function StatusPlataformaModule() {
         : 'Demonstração isolada [DEMO], sem login real nem dado compartilhado.',
     },
     {
-      name: 'Esquema do banco',
-      state: `Migrations até ${SCHEMA_MIGRATION}`,
-      detail: 'Código e banco andam juntos. Migration nova entra nesta constante ao ser aplicada.',
+      name: 'Esquema versionado',
+      state: `Código até ${SCHEMA_MIGRATION}`,
+      detail: 'Última migration no repositório. A aplicação no banco deste ambiente não é verificada por esta tela.',
     },
     {
       name: 'E-mail: SMTP próprio',
@@ -1222,7 +1222,7 @@ export function StatusPlataformaModule() {
           },
           {
             label: 'Esquema', value: `até ${SCHEMA_MIGRATION}`,
-            hint: 'Última migration aplicada',
+            hint: 'Versão do código; banco não verificado',
           },
           {
             label: 'Abas completas', value: `${completeTabs} de ${totalTabs}`,

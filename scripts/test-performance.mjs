@@ -410,6 +410,19 @@ check('CRUD devolve a primeira mensagem original, sem converter entrada inválid
   assert.deepEqual(crud.buildCrudPayload(fields, { name: 'X', quantity: 'Infinity' }, 'new'), { ok: false, error: 'Informe um número válido: Quantidade' });
   assert.deepEqual(crud.buildCrudPayload(fields, { name: 'X', cost: 'abc' }, 'new'), { ok: false, error: 'Informe um valor válido: Valor' });
 });
+check('data inválida não limpa vencimento opcional nem passa por obrigatório', () => {
+  for (const required of [false, true]) {
+    const dateFields = [{ key: 'date', label: 'Vencimento', type: 'date', required }];
+    for (const date of ['2026-02-30', '2026-13-01', '29/12/2026']) {
+      assert.deepEqual(crud.buildCrudPayload(dateFields, { date }, { id: 'x' }),
+        { ok: false, error: 'Informe uma data válida: Vencimento' });
+    }
+    assert.deepEqual(crud.buildCrudPayload(dateFields, { date: '' }, { id: 'x' }),
+      required ? { ok: false, error: 'Preencha: Vencimento' } : { ok: true, payload: { date: null } });
+    assert.deepEqual(crud.buildCrudPayload(dateFields, { date: '2028-02-29' }, 'new'),
+      { ok: true, payload: { date: format.civilDateTimeToIso('2028-02-29', '12:00') } });
+  }
+});
 check('normalização mantém diferença histórica de espaços entre projetos, IA e busca', () => {
   const value = '  Suspensão ÇÃ  ';
   assert.equal(text.foldText(value), '  suspensao ca  ');
