@@ -1186,8 +1186,11 @@ function SpendingBySubsystemBlock({ rows, total, withoutTotal, year,
         <ul className="space-y-3">
           {rows.map((row) => (
             <li key={row.subsystem_id ?? 'sem-subsistema'}>
-              <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                <span className="font-semibold">{row.subsystem_name}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <SubsystemDot subsystemId={row.subsystem_id} />
+                  {row.subsystem_name}
+                </span>
                 <span>
                   {fmtMoney(row.total)} · {Math.round(row.share * 100)}% com subsistema
                 </span>

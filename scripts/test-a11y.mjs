@@ -588,6 +588,19 @@ check('ícones dos sete subsistemas: grade única, cor e rótulo acessível', ()
   assert.match(icon, /aria-label=\{label\}/);
   const shared = read('components/modules/shared.tsx');
   assert.match(shared, /<SubsystemIcon/);
+  // Família nova: detalhado só a partir de 32px, compacto corrigido
+  // nos três fracos e Suspensão vertical, sem mola inclinada.
+  assert.match(icon, /DETAILED_MIN_SIZE = 32/);
+  assert.doesNotMatch(icon, /rotate\(2[89]/);
+  // Usos novos: página do subsistema com detalhado de 40px ao lado
+  // do nome, busca global com 16px e Financeiro na linha do gasto.
+  assert.match(read('components/modules/engenharia.tsx'),
+    /<SubsystemIcon slug=\{s\.slug\} size=\{40\}/);
+  const busca = read('components/global-search.tsx');
+  assert.match(busca, /<SubsystemIcon[\s\S]{0,120}size=\{16\}/);
+  assert.match(busca, /subsystemId/);
+  assert.match(read('components/modules/recursos.tsx'),
+    /<SubsystemDot subsystemId=\{row\.subsystem_id\} \/>/);
 });
 
 console.log(`\n${passed} verificações de acessibilidade/integração passaram.`);

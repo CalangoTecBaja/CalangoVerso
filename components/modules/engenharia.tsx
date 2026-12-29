@@ -622,12 +622,15 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
     <div>
       {/* Detalhe de registro: título é o nome do registro (exceção
           declarada do título igual à aba). */}
-      <PageHeader title={s.name}
+      <PageHeader
+        title={(
+          <span className="inline-flex items-center gap-2.5">
+            <SubsystemIcon slug={s.slug} size={40} color={subsystemColor(s)} />
+            {s.name}
+          </span>
+        )}
         actions={(
-          <>
-            <SubsystemChip subsystemId={s.id} />
-            <Link href="/subsistemas" className={btnGhost}>Todos os subsistemas</Link>
-          </>
+          <Link href="/subsistemas" className={btnGhost}>Todos os subsistemas</Link>
         )} />
       <IndicatorStrip
         label={`Indicadores de ${s.name}`}

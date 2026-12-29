@@ -28,6 +28,8 @@ import {
 import { effectiveRicStatus, RIC_STATUS_LABELS } from '@/lib/ric';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
+import { subsystemColor } from '@/lib/schedule';
+import { SubsystemIcon } from './subsystem-icon';
 import { useMascotePrefs } from './mascote-prefs';
 
 interface SearchHit {
@@ -37,6 +39,9 @@ interface SearchHit {
   subtitle?: string;
   href: string;
   score: number;
+  /** Subsistema do resultado: ícone de 16px antes do nome, com o
+   *  nome do subsistema no título ou no subtítulo. */
+  subsystemId?: string | null;
   /** Ação do assistente (onda C): ato explícito de quem escolhe na
    *  lista. Texto digitado só vira pergunta por esta escolha. */
   action?: 'perguntar' | 'dicas';
@@ -112,9 +117,15 @@ export function GlobalSearch() {
     const push = (
       category: string, id: string, label: string,
       href: string, subtitle?: string, extra = '',
+      subsystemId?: string | null,
     ) => {
       const score = scoreHit(q, label, `${subtitle ?? ''} ${extra}`);
-      if (score !== null) hits.push({ id: `${category}:${id}`, category, label, subtitle, href, score });
+      if (score !== null) {
+        hits.push({
+          id: `${category}:${id}`, category, label, subtitle, href, score,
+          subsystemId,
+        });
+      }
     };
 
     // Assistente (onda C + G1): porta adicional pelo Ctrl+K. Dicas só
@@ -186,12 +197,13 @@ export function GlobalSearch() {
           push('Projetos', p.id, p.name, `/projetos/${p.id}`,
             [subsystemName(p.subsystem_id), proto?.name,
               proto ? seasonName(proto.season_id) : undefined, p.status]
-              .filter(Boolean).join(' · '));
+              .filter(Boolean).join(' · '), '', p.subsystem_id);
         }
         for (const t of data.tasks) {
           push('Atividades', t.id, t.title, `/projetos?tarefa=${encodeURIComponent(t.id)}`,
             [TASK_STATUS_LABELS[t.status], projectName(t.project_id),
-              subsystemName(t.subsystem_id)].filter(Boolean).join(' · '));
+              subsystemName(t.subsystem_id)].filter(Boolean).join(' · '),
+            '', t.subsystem_id);
         }
       }
       if (has('prototypes.view')) {
@@ -204,7 +216,7 @@ export function GlobalSearch() {
       if (has('subsystems.view')) {
         for (const s of data.subsystems) {
           push('Subsistemas', s.id, s.name, `/subsistemas/${s.id}`,
-            s.is_active ? undefined : 'Inativo', s.description ?? '');
+            s.is_active ? undefined : 'Inativo', s.description ?? '', s.id);
         }
       }
       if (has('inventory.view')) {
@@ -221,7 +233,8 @@ export function GlobalSearch() {
           push('Documentos', doc.id, doc.title,
             `/engenharia?aba=documentacao&foco=${encodeURIComponent(doc.id)}`,
             [doc.doc_type, doc.version, prototypeName(doc.prototype_id),
-              subsystemName(doc.subsystem_id)].filter(Boolean).join(' · '));
+              subsystemName(doc.subsystem_id)].filter(Boolean).join(' · '),
+            '', doc.subsystem_id);
         }
       }
       if (has('knowledge.view')) {
@@ -256,7 +269,7 @@ export function GlobalSearch() {
             `/ideias?foco=${encodeURIComponent(idea.id)}`,
             [RIC_STATUS_LABELS[effectiveRicStatus(idea)],
               subsystemName(idea.subsystem_id)].filter(Boolean).join(' · '),
-            idea.title);
+            idea.title, idea.subsystem_id);
         }
       }
       if (has('competitions.view')) {
@@ -271,7 +284,7 @@ export function GlobalSearch() {
           push('Eventos', ev.id, ev.title,
             `/inicio?aba=calendario&foco=${encodeURIComponent(ev.id)}`,
             [ev.category, ev.location, subsystemName(ev.subsystem_id)]
-              .filter(Boolean).join(' · '));
+              .filter(Boolean).join(' · '), '', ev.subsystem_id);
         }
       }
     }
@@ -441,14 +454,29 @@ export function GlobalSearch() {
                               : 'hover:bg-neutral-100 dark:hover:bg-carbon-800'
                           }`}
                         >
-                          <span className="line-clamp-2 break-words text-sm font-semibold leading-snug">
-                            {hit.label}
-                          </span>
-                          {hit.subtitle && (
-                            <span className="line-clamp-2 break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
-                              {hit.subtitle}
+                          <span className="flex items-start gap-2">
+                            {hit.subsystemId && (() => {
+                              const sub = data.subsystems
+                                .find((s) => s.id === hit.subsystemId);
+                              return sub ? (
+                                <span className="mt-0.5 shrink-0">
+                                  <SubsystemIcon
+                                    slug={sub.slug} size={16}
+                                    color={subsystemColor(sub)} />
+                                </span>
+                              ) : null;
+                            })()}
+                            <span className="min-w-0">
+                              <span className="line-clamp-2 break-words text-sm font-semibold leading-snug">
+                                {hit.label}
+                              </span>
+                              {hit.subtitle && (
+                                <span className="line-clamp-2 break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
+                                  {hit.subtitle}
+                                </span>
+                              )}
                             </span>
-                          )}
+                          </span>
                         </button>
                       </li>
                     );

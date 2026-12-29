@@ -4,6 +4,20 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Ícones dos subsistemas: família nova e usos novos)
+
+- Família nova dos sete ícones, sem moldura e nas cores atuais,
+  com o desenho detalhado só a partir de 32px. Compactos
+  corrigidos onde a prévia perdia no pequeno: Powertrain com
+  bloco alto, duas aletas e polia encostada; Suspensão com
+  pneu e amortecedor vertical de mola larga nos dois tamanhos;
+  Estrutura com gaiola alta, travessa e diagonais em V.
+- Usos novos, sempre com o nome ao lado: página do subsistema
+  com o detalhado de 40px no cabeçalho, busca global com ícone
+  de 16px no resultado que tem subsistema e linha de gasto por
+  subsistema do Financeiro com a marca antes do nome. Sem
+  migration.
+
 ## 2026-12-29 (RIC F1 a F3: formulário de ideia enxuto)
 
 - Formulário de ideia em modal largo, na ordem do obrigatório ao
