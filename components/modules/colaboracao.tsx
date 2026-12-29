@@ -5,7 +5,7 @@ import {
   LayoutGrid, List, MoreVertical, Pencil, Plus, RotateCcw, ThumbsUp,
   Trash2, Upload,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   civilDateOf, civilDateTimeToIso, civilTimeOf, fmtDate, fmtDateTime,
   fmtMoney,
@@ -18,9 +18,8 @@ import {
 import { canHierarquia as can, singleRoleOf } from '@/lib/hierarquia';
 import {
   canAdoptRicIdea, canTransitionRic, effectiveRicStatus, ricAging,
-  ricChecklist, RIC_BUTTONS, RIC_CHANGE_TYPE_LABELS,
-  RIC_CHANGE_TYPE_SHORT_LABELS, RIC_CHANGE_TYPES,
-  RIC_FLOW_STEPS, RIC_IMPACT_LABELS, RIC_IMPACTS, RIC_ROLE_LABELS,
+  ricChecklist, RIC_BENEFIT_HELP, RIC_BUTTONS, RIC_CHANGE_TYPE_HELP,
+  RIC_CHANGE_TYPE_SHORT_LABELS, RIC_FLOW_STEPS, RIC_ROLE_LABELS,
   RIC_STATUS_LABELS, ricWaitingDays, splitRicIdeas,
 } from '@/lib/ric';
 import { downloadBlob } from '@/lib/download';
@@ -30,11 +29,15 @@ import {
 import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
 import type {
-  Idea, IdeaStatus, Member, Reminder, RicChangeType, RicImpact, RicRole,
+  Idea, IdeaStatus, Member, Reminder, RicRole,
 } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal, PageHeader } from '../ui';
-import { RicIdeaDetail, RicImportModal } from './ric-paineis';
+import {
+  RicIdeaDetail, RicImportModal, RicTypePill, RIC_BENEFIT_MAX,
+  RIC_BENEFIT_OPTIONS, RIC_TYPE_OPTIONS, ricBenefitLabel, ricTypeLabel,
+  ricTypeMeta, type RicTypeKey,
+} from './ric-paineis';
 import {
   CompactEmpty, FilterBar, IndicatorStrip, Pill, SectionBlock, SubsystemChip, useNames,
 } from './shared';
@@ -97,7 +100,9 @@ export function IdeiasModule() {
   const [statusChip, setStatusChip] = useState<
     'ativas' | 'aviso' | 'pauta' | IdeaStatus>('ativas');
   const [order, setOrder] = useState<
-    'recentes' | 'apoiadas' | 'velha' | 'numero'>('recentes');
+    'recentes' | 'apoiadas' | 'velha' | 'numero' | 'tipo'>('recentes');
+  // Fila de classificação da moderação (T3): sem tipo ou sem benefício.
+  const [classificationQueue, setClassificationQueue] = useState(false);
   const [query, setQuery] = useState('');
   const [subsystemFilter, setSubsystemFilter] = useState('');
   const [changeTypeFilter, setChangeTypeFilter] = useState('');
@@ -109,8 +114,8 @@ export function IdeiasModule() {
   const [confirmDelete, setConfirmDelete] = useState<Idea | null>(null);
   const [form, setForm] = useState({
     title: '', description: '', subsystem_id: '',
-    change_type: '' as '' | RicChangeType,
-    impact_categories: [] as RicImpact[],
+    change_type: '' as '' | RicTypeKey,
+    impact_categories: [] as string[],
     estimated_cost: '', cost_links: '',
   });
   const canModerate = can(currentUser, 'knowledge.manage');
@@ -175,7 +180,9 @@ export function IdeiasModule() {
 
   const pautaIds = useMemo(
     () => new Set(pauta.map((row) => row.idea.id)), [pauta]);
-  const rows = useMemo(() => data.ideas
+  // Recorte sem o filtro de tipo: é a base das contagens dos chips
+  // de tipo (T3), para cada chip dizer quantas ideias ele mostra.
+  const baseRows = useMemo(() => data.ideas
     .filter((idea) => {
       if (statusChip === 'ativas') {
         return effectiveRicStatus(idea, now) !== 'implementada';
@@ -184,18 +191,45 @@ export function IdeiasModule() {
       if (statusChip === 'pauta') return pautaIds.has(idea.id);
       return effectiveRicStatus(idea, now) === statusChip;
     })
+    .filter((idea) => !classificationQueue
+      || !ricTypeMeta(idea.change_type)
+      || (idea.impact_categories ?? []).length === 0)
     .filter((idea) => !subsystemFilter || idea.subsystem_id === subsystemFilter)
-    .filter((idea) => !changeTypeFilter || idea.change_type === changeTypeFilter)
     .filter((idea) => !impactFilter
-      || (idea.impact_categories ?? []).includes(impactFilter as RicImpact))
+      || (idea.impact_categories ?? []).includes(impactFilter as never))
     .filter((idea) => {
       const q = query.trim().toLowerCase();
       if (!q) return true;
       return `${idea.ric_number ?? ''} ${idea.title} ${idea.description ?? ''} `
         .concat(`${idea.author_name ?? ''} ${idea.adopter_name ?? ''}`)
         .toLowerCase().includes(q);
-    })
+    }),
+  [data.ideas, statusChip, pautaIds, classificationQueue, subsystemFilter,
+    impactFilter, query, now]);
+  const typeCount = (key: string) => baseRows.filter((idea) =>
+    key === 'sem_tipo'
+      ? !ricTypeMeta(idea.change_type)
+      : idea.change_type === key).length;
+  const classificationCount = active.filter((idea) =>
+    !ricTypeMeta(idea.change_type)
+    || (idea.impact_categories ?? []).length === 0).length;
+  const rows = useMemo(() => baseRows
+    .filter((idea) => !changeTypeFilter
+      || (changeTypeFilter === 'sem_tipo'
+        ? !ricTypeMeta(idea.change_type)
+        : idea.change_type === changeTypeFilter))
     .sort((a, b) => {
+      if (order === 'tipo') {
+        // Agrupar por tipo (T3): blocos na ordem da taxonomia, sem
+        // tipo por último, recentes dentro de cada bloco.
+        const rank = (idea: Idea) => {
+          const index = RIC_TYPE_OPTIONS.findIndex(
+            (type) => type.key === idea.change_type);
+          return index === -1 ? RIC_TYPE_OPTIONS.length : index;
+        };
+        return rank(a) - rank(b)
+          || (b.ric_number ?? 0) - (a.ric_number ?? 0);
+      }
       if (order === 'numero') {
         return (a.ric_number ?? 0) - (b.ric_number ?? 0);
       }
@@ -217,8 +251,7 @@ export function IdeiasModule() {
     }),
   // votesOf lê data.idea_votes, que entra pela dependência abaixo.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [data.ideas, data.idea_votes, statusChip, pautaIds, subsystemFilter,
-    changeTypeFilter, impactFilter, query, order, now]);
+  [baseRows, data.idea_votes, changeTypeFilter, order, now]);
   // O total e os filtros consideram todas as ideias carregadas.
   // Renderizamos apenas o primeiro lote para reduzir a altura e o custo da tela.
   const visibleRows = rows.slice(0, visibleCount);
@@ -239,8 +272,13 @@ export function IdeiasModule() {
       : {
           title: idea.title, description: idea.description ?? '',
           subsystem_id: idea.subsystem_id ?? '',
-          change_type: idea.change_type ?? '',
-          impact_categories: idea.impact_categories ?? [],
+          // Tipo antigo não entra no formulário novo: a pessoa
+          // reclassifica escolhendo um dos seis para salvar.
+          change_type: ricTypeMeta(idea.change_type)?.key ?? '',
+          impact_categories: (idea.impact_categories ?? [])
+            .filter((benefit) => RIC_BENEFIT_OPTIONS
+              .some((option) => option.key === benefit))
+            .slice(0, RIC_BENEFIT_MAX),
           estimated_cost: idea.estimated_cost != null
             ? String(idea.estimated_cost) : '',
           cost_links: idea.cost_links ?? '',
@@ -248,19 +286,62 @@ export function IdeiasModule() {
     setEditing(idea);
   };
 
-  const toggleImpact = (impact: RicImpact) => {
-    setForm((current) => ({
-      ...current,
-      impact_categories: current.impact_categories.includes(impact)
-        ? current.impact_categories.filter((i) => i !== impact)
-        : [...current.impact_categories, impact],
-    }));
+  // Benefício esperado com teto de 2 (T2): marcar o terceiro não
+  // entra, o contador no formulário diz o porquê.
+  const toggleBenefit = (benefit: string) => {
+    setForm((current) => {
+      if (current.impact_categories.includes(benefit)) {
+        return {
+          ...current,
+          impact_categories: current.impact_categories
+            .filter((i) => i !== benefit),
+        };
+      }
+      if (current.impact_categories.length >= RIC_BENEFIT_MAX) return current;
+      return {
+        ...current,
+        impact_categories: [...current.impact_categories, benefit],
+      };
+    });
   };
+
+  // Ideias parecidas pelo título (T2): palavras significativas em
+  // comum com ideias ativas, para apoiar a existente em vez de
+  // duplicar. Aviso não bloqueia: salvar mesmo assim continua aberto.
+  const similarIdeas = useMemo(() => {
+    if (!editing) return [];
+    const stop = new Set(['para', 'com', 'sem', 'uma', 'uns', 'das', 'dos',
+      'que', 'por', 'pelo', 'pela', 'como', 'mais', 'novo', 'nova',
+      'criar', 'criacao', 'implementar', 'melhorar', 'sistema']);
+    const tokens = (value: string) => new Set(value
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ')
+      .filter((word) => word.length > 2 && !stop.has(word)));
+    const mine = tokens(form.title);
+    if (mine.size < 2) return [];
+    const selfId = editing === 'new' ? null : editing.id;
+    return active
+      .filter((idea) => idea.id !== selfId
+        && effectiveRicStatus(idea, now) !== 'rejeitada')
+      .map((idea) => {
+        const theirs = tokens(idea.title);
+        const shared = [...mine].filter((word) => theirs.has(word)).length;
+        return { idea, shared, ratio: shared / Math.min(mine.size, theirs.size || 1) };
+      })
+      .filter((row) => row.shared >= 2 && row.ratio >= 0.5)
+      .sort((a, b) => b.ratio - a.ratio || b.shared - a.shared)
+      .slice(0, 3)
+      .map((row) => row.idea);
+  }, [editing, form.title, active, now]);
 
   const submit = async () => {
     if (!form.title.trim()) { toast('Informe o título da ideia.', 'erro'); return; }
     if (!form.change_type) {
-      toast('Declare o tipo da alteração da ideia.', 'erro');
+      toast('Escolha o tipo da ideia: o que ela entrega quando termina.', 'erro');
+      return;
+    }
+    if (!form.description.trim()) {
+      toast('Descreva a ideia respondendo à pergunta do tipo escolhido.', 'erro');
       return;
     }
     const cost = form.estimated_cost.trim()
@@ -272,10 +353,11 @@ export function IdeiasModule() {
     }
     const payload = {
       title: form.title.trim(),
-      description: form.description.trim() || undefined,
+      description: form.description.trim(),
       subsystem_id: form.subsystem_id || undefined,
       change_type: form.change_type,
-      impact_categories: form.impact_categories,
+      impact_categories: form.impact_categories
+        .slice(0, RIC_BENEFIT_MAX) as Idea['impact_categories'],
       estimated_cost: cost,
       cost_links: form.cost_links.trim() || null,
     };
@@ -497,6 +579,30 @@ export function IdeiasModule() {
     );
   };
 
+  // Cabeçalho do bloco quando a ordenação agrupa por tipo (T3):
+  // aparece na troca de tipo dentro do lote visível, com a contagem
+  // do recorte inteiro daquele tipo.
+  const groupHeader = (idea: Idea, index: number, cls: string) => {
+    if (order !== 'tipo') return null;
+    const key = ricTypeMeta(idea.change_type)?.key ?? 'sem_tipo';
+    const previous = visibleRows[index - 1];
+    const previousKey = previous
+      ? ricTypeMeta(previous.change_type)?.key ?? 'sem_tipo' : null;
+    if (key === previousKey) return null;
+    const count = rows.filter((row) =>
+      (ricTypeMeta(row.change_type)?.key ?? 'sem_tipo') === key).length;
+    return (
+      <h3 className={cls}>
+        {idea.change_type
+          ? RIC_CHANGE_TYPE_SHORT_LABELS[idea.change_type]
+          : 'Sem tipo'}
+        <span className="font-semibold text-neutral-600 dark:text-neutral-400">
+          {' '}({count} {count === 1 ? 'ideia' : 'ideias'})
+        </span>
+      </h3>
+    );
+  };
+
   return (
     <div>
       <PageHeader
@@ -678,6 +784,52 @@ export function IdeiasModule() {
             </button>
           )}
         </div>
+        {/* Tipo visível com contagem do recorte (T3), fora do Mais
+            filtros: clicar num tipo mostra a fila de quem tria ele.
+            Sem tipo aparece enquanto houver ideia sem classificação. */}
+        <div className="mb-3 flex flex-wrap gap-1.5" role="group"
+          aria-label="Filtrar ideias por tipo">
+          <button type="button" aria-pressed={!changeTypeFilter}
+            onClick={() => setChangeTypeFilter('')}
+            className={`${chipCls(!changeTypeFilter)} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
+            Todos os tipos ({baseRows.length})
+          </button>
+          {RIC_TYPE_OPTIONS.map((type) => (
+            <button key={type.key} type="button"
+              aria-pressed={changeTypeFilter === type.key}
+              title={type.example}
+              onClick={() => setChangeTypeFilter(
+                changeTypeFilter === type.key ? '' : type.key)}
+              className={`${chipCls(changeTypeFilter === type.key)} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
+              <span aria-hidden
+                className={`h-2 w-2 shrink-0 rounded-full ${type.pillCls}`} />
+              {type.short} ({typeCount(type.key)})
+            </button>
+          ))}
+          {typeCount('sem_tipo') > 0 && (
+            <button type="button"
+              aria-pressed={changeTypeFilter === 'sem_tipo'}
+              title="Ideias ainda sem tipo declarado, aguardando classificação"
+              onClick={() => setChangeTypeFilter(
+                changeTypeFilter === 'sem_tipo' ? '' : 'sem_tipo')}
+              className={`${chipCls(changeTypeFilter === 'sem_tipo')} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
+              Sem tipo ({typeCount('sem_tipo')})
+            </button>
+          )}
+          {canModerate && classificationCount > 0 && (
+            <button type="button" aria-pressed={classificationQueue}
+              title="Recorte da moderação: ideias ativas sem tipo ou sem benefício declarado"
+              onClick={() => {
+                setClassificationQueue((v) => !v);
+                setStatusChip('ativas');
+                setChangeTypeFilter('');
+                setVisibleCount(12);
+              }}
+              className={`${chipCls(classificationQueue)} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
+              Fila de classificação ({classificationCount})
+            </button>
+          )}
+        </div>
         {pauta.length > 0 && (
           <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
             Próxima apresentação:{' '}
@@ -711,36 +863,25 @@ export function IdeiasModule() {
             <option value="apoiadas">Mais apoiadas</option>
             <option value="velha">Perto de virar Velha</option>
             <option value="numero">Número do RIC</option>
+            <option value="tipo">Agrupar por tipo</option>
           </select>
           <button type="button" aria-expanded={moreFilters}
             onClick={() => setMoreFilters((v) => !v)}
-            className={`${chipCls(moreFilters || Boolean(changeTypeFilter || impactFilter))} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
+            className={`${chipCls(moreFilters || Boolean(impactFilter))} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50`}>
             Mais filtros
-            {(changeTypeFilter || impactFilter)
-              ? ` (${[changeTypeFilter, impactFilter].filter(Boolean).length})`
-              : ''}
+            {impactFilter ? ' (1)' : ''}
             <ChevronDown size={15} aria-hidden
               className={`transition-transform ${moreFilters ? 'rotate-180' : ''}`} />
           </button>
           {moreFilters && (
-            <>
-              <select aria-label="Filtrar por tipo da alteração" value={changeTypeFilter}
-                onChange={(e) => setChangeTypeFilter(e.target.value)}
-                className="min-h-10 rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm text-neutral-900 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100">
-                <option value="">Todos os tipos</option>
-                {RIC_CHANGE_TYPES.map((type) => (
-                  <option key={type} value={type}>{RIC_CHANGE_TYPE_LABELS[type]}</option>
-                ))}
-              </select>
-              <select aria-label="Filtrar por categoria de impacto" value={impactFilter}
-                onChange={(e) => setImpactFilter(e.target.value)}
-                className="min-h-10 rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm text-neutral-900 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100">
-                <option value="">Todos os impactos</option>
-                {RIC_IMPACTS.map((impact) => (
-                  <option key={impact} value={impact}>{RIC_IMPACT_LABELS[impact]}</option>
-                ))}
-              </select>
-            </>
+            <select aria-label="Filtrar por benefício esperado" value={impactFilter}
+              onChange={(e) => setImpactFilter(e.target.value)}
+              className="min-h-10 rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm text-neutral-900 dark:border-carbon-700 dark:bg-carbon-850 dark:text-neutral-100">
+              <option value="">Todos os benefícios</option>
+              {RIC_BENEFIT_OPTIONS.map((benefit) => (
+                <option key={benefit.key} value={benefit.key}>{benefit.label}</option>
+              ))}
+            </select>
           )}
           <div className="flex flex-wrap gap-1.5" role="group"
             aria-label="Visualização das propostas do RIC">
@@ -760,11 +901,12 @@ export function IdeiasModule() {
               ? 'Nenhuma ideia implementada ainda'
               : 'Nenhuma ideia encontrada neste recorte'}
             action={(query || statusChip !== 'ativas' || subsystemFilter
-              || changeTypeFilter || impactFilter) ? (
+              || changeTypeFilter || impactFilter || classificationQueue) ? (
               <button type="button" className={btnGhost}
                 onClick={() => {
                   setQuery(''); setStatusChip('ativas'); setSubsystemFilter('');
                   setChangeTypeFilter(''); setImpactFilter('');
+                  setClassificationQueue(false);
                 }}>
                 Limpar filtros
               </button>
@@ -794,6 +936,9 @@ export function IdeiasModule() {
               const checklist = ricChecklist(idea, data.idea_attachments);
               const checklistDone = checklist.filter((item) => item.done).length;
               return (
+                <Fragment key={idea.id}>
+                {groupHeader(idea, visibleRows.indexOf(idea),
+                  'border-b border-neutral-100 pb-1 pt-4 text-sm font-bold uppercase tracking-wide first:pt-2 dark:border-carbon-800')}
                 <article key={idea.id} className="ric-lista-linha py-3">
                   <span className="ric-zona-numero">
                     <span className="flex w-full items-center justify-center rounded-md bg-neutral-900 px-1 py-0.5 text-xs font-bold tabular-nums text-white dark:bg-neutral-100 dark:text-black">
@@ -812,13 +957,7 @@ export function IdeiasModule() {
                   </div>
                   <span className="ric-zona-classificacao flex flex-wrap items-start gap-1.5">
                     <SubsystemChip subsystemId={idea.subsystem_id} />
-                    {idea.change_type && (
-                      <span title={RIC_CHANGE_TYPE_LABELS[idea.change_type]}>
-                        <Pill tone="neutral">
-                          {RIC_CHANGE_TYPE_SHORT_LABELS[idea.change_type]}
-                        </Pill>
-                      </span>
-                    )}
+                    <RicTypePill value={idea.change_type} />
                   </span>
                   <span className="ric-zona-estado flex flex-col items-start gap-1">
                     <Pill tone={RIC_PILL_TONE[status]}>{RIC_STATUS_LABELS[status]}</Pill>
@@ -838,6 +977,7 @@ export function IdeiasModule() {
                     {ideaMenu(idea, status)}
                   </span>
                 </article>
+                </Fragment>
               );
             })}
           </div>
@@ -855,6 +995,9 @@ export function IdeiasModule() {
               const checklistDone = checklist.filter((item) => item.done).length;
               const impacts = idea.impact_categories ?? [];
               return (
+                <Fragment key={idea.id}>
+                {groupHeader(idea, visibleRows.indexOf(idea),
+                  'col-span-full pt-2 text-sm font-bold uppercase tracking-wide first:pt-0')}
                 <article key={idea.id}
                   className={`${cardCls} flex min-w-0 flex-col p-3.5`}>
                   <div className="flex items-start gap-2">
@@ -880,21 +1023,15 @@ export function IdeiasModule() {
                   )}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <SubsystemChip subsystemId={idea.subsystem_id} />
-                    {idea.change_type && (
-                      <span title={RIC_CHANGE_TYPE_LABELS[idea.change_type]}>
-                        <Pill tone="neutral">
-                          {RIC_CHANGE_TYPE_SHORT_LABELS[idea.change_type]}
-                        </Pill>
-                      </span>
-                    )}
+                    <RicTypePill value={idea.change_type} />
                     {impacts.slice(0, 2).map((impact) => (
                       <Pill key={impact} tone="neutral">
-                        {RIC_IMPACT_LABELS[impact]}
+                        {ricBenefitLabel(impact)}
                       </Pill>
                     ))}
                     {impacts.length > 2 && (
                       <span title={impacts.slice(2)
-                        .map((impact) => RIC_IMPACT_LABELS[impact]).join(', ')}>
+                        .map((impact) => ricBenefitLabel(impact)).join(', ')}>
                         <Pill tone="neutral">+{impacts.length - 2}</Pill>
                       </span>
                     )}
@@ -915,6 +1052,7 @@ export function IdeiasModule() {
                     {ideaActions(idea, votes, mine)}
                   </div>
                 </article>
+                </Fragment>
               );
             })}
           </div>
@@ -948,30 +1086,87 @@ export function IdeiasModule() {
             Evite ideia genérica. Em vez de melhorar capacitação, nomeie a
             entrega concreta que a equipe vai executar.
           </p>
-          <Field label="Descrição breve">
+          {similarIdeas.length > 0 && (
+            <div role="status"
+              className="rounded-lg border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">
+              <p className="font-bold text-amber-800 dark:text-amber-300">
+                Já existe ideia parecida ativa. Vale apoiar a existente?
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {similarIdeas.map((idea) => (
+                  <li key={idea.id}>
+                    <button type="button" onClick={() => setDetail(idea)}
+                      className="min-h-10 break-words text-left font-semibold text-neutral-800 underline decoration-amber-600 decoration-2 underline-offset-2 hover:text-neutral-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 dark:text-neutral-100 dark:hover:text-white">
+                      RIC nº {idea.ric_number ?? 's/n'}: {idea.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                Se a sua é outra entrega, salve mesmo assim pelo botão abaixo.
+              </p>
+            </div>
+          )}
+          <fieldset>
+            <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+              Tipo da ideia, o que ela entrega *
+            </legend>
+            <p className="mb-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              {RIC_CHANGE_TYPE_HELP}
+            </p>
+            {editing !== 'new' && editing
+              && !ricTypeMeta((editing as Idea).change_type)
+              && (editing as Idea).change_type && (
+              <p className="mb-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                Esta ideia tinha o tipo antigo{' '}
+                {ricTypeLabel((editing as Idea).change_type)}. Escolha um
+                dos seis tipos novos para salvar.
+              </p>
+            )}
+            <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              {RIC_TYPE_OPTIONS.map((type) => {
+                const selected = form.change_type === type.key;
+                return (
+                  <button key={type.key} type="button" aria-pressed={selected}
+                    onClick={() => setForm({ ...form, change_type: type.key })}
+                    className={`min-h-10 rounded-lg border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:focus-visible:ring-calango/50 ${
+                      selected
+                        ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
+                        : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
+                    }`}>
+                    <span className="flex items-center gap-1.5 text-sm font-bold">
+                      <span aria-hidden
+                        className={`h-2 w-2 shrink-0 rounded-full ${type.pillCls}`} />
+                      {type.label}
+                    </span>
+                    <span className={`mt-0.5 block text-xs leading-snug ${
+                      selected ? 'opacity-80' : 'text-neutral-600 dark:text-neutral-400'}`}>
+                      {type.example}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <Field label="Descrição *">
             <textarea rows={4} className={inputCls} value={form.description}
+              placeholder={form.change_type
+                ? ricTypeMeta(form.change_type)?.guide
+                : 'Escolha o tipo acima e responda à pergunta dele aqui.'}
               onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
+          {form.change_type && (
+            <p className="-mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+              {ricTypeMeta(form.change_type)?.guide}
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Tipo da alteração *">
-              <select className={inputCls} value={form.change_type}
-                onChange={(e) => setForm({
-                  ...form, change_type: e.target.value as '' | RicChangeType,
-                })}>
-                <option value="">Escolha o tipo</option>
-                {RIC_CHANGE_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {RIC_CHANGE_TYPE_LABELS[type]}
-                  </option>
-                ))}
-              </select>
-            </Field>
             <Field label="Subsistema (opcional)">
               <select className={inputCls} value={form.subsystem_id}
                 onChange={(e) => setForm({ ...form, subsystem_id: e.target.value })}>
                 <option value="">Geral</option>
-                {data.subsystems.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
+                {data.subsystems.map((sub) => (
+                  <option key={sub.id} value={sub.id}>{sub.name}</option>
                 ))}
               </select>
             </Field>
@@ -980,28 +1175,40 @@ export function IdeiasModule() {
                 value={form.estimated_cost}
                 onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })} />
             </Field>
-            <Field label="Links do que precisa comprar (opcional)">
-              <input className={inputCls} value={form.cost_links}
-                placeholder="Um link por linha"
-                onChange={(e) => setForm({ ...form, cost_links: e.target.value })} />
-            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Links do que precisa comprar (opcional)">
+                <textarea rows={2} className={inputCls} value={form.cost_links}
+                  placeholder="Um link por linha"
+                  onChange={(e) => setForm({ ...form, cost_links: e.target.value })} />
+              </Field>
+            </div>
           </div>
           <fieldset>
             <legend className="mb-1.5 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-              Categorias de impacto
+              Benefício esperado, até {RIC_BENEFIT_MAX} ({form.impact_categories.length}/{RIC_BENEFIT_MAX})
             </legend>
+            <p className="mb-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              {RIC_BENEFIT_HELP} Sem marcação a ideia não some de
+              filtro nenhum, só não entra no recorte de benefício.
+            </p>
             <div className="flex flex-wrap gap-1.5">
-              {RIC_IMPACTS.map((impact) => {
-                const selected = form.impact_categories.includes(impact);
+              {RIC_BENEFIT_OPTIONS.map((benefit) => {
+                const selected = form.impact_categories.includes(benefit.key);
+                const full = !selected
+                  && form.impact_categories.length >= RIC_BENEFIT_MAX;
                 return (
-                  <button key={impact} type="button" aria-pressed={selected}
-                    onClick={() => toggleImpact(impact)}
-                    className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition ${
+                  <button key={benefit.key} type="button" aria-pressed={selected}
+                    disabled={full}
+                    title={full
+                      ? `Teto de ${RIC_BENEFIT_MAX} benefícios: desmarque um para trocar.`
+                      : undefined}
+                    onClick={() => toggleBenefit(benefit.key)}
+                    className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                       selected
                         ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-black'
                         : 'border-neutral-300 text-neutral-700 hover:border-calango-dark dark:border-carbon-700 dark:text-neutral-300'
                     }`}>
-                    {RIC_IMPACT_LABELS[impact]}
+                    {benefit.label}
                   </button>
                 );
               })}
@@ -1016,7 +1223,7 @@ export function IdeiasModule() {
             <button type="button" className={btnGhost}
               onClick={() => setEditing(null)}>Cancelar</button>
             <button type="button" className={btnPrimary} onClick={submit}>
-              Salvar
+              {similarIdeas.length > 0 ? 'Salvar mesmo assim' : 'Salvar'}
             </button>
           </div>
         </div>
@@ -1051,6 +1258,7 @@ export function IdeiasModule() {
           canModerate={canModerate}
           canDecide={canDecide}
           onClose={() => setDetail(null)}
+          onOpenIdea={(idea) => setDetail(idea)}
         />
       )}
       {importOpen && <RicImportModal onClose={() => setImportOpen(false)} />}

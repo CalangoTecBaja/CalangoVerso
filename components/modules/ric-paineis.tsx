@@ -9,14 +9,17 @@ import { parseCsv } from '@/lib/csv';
 import { civilDateTimeToIso, fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import {
   effectiveRicStatus, parseRicImport, ricChecklist, ricChecklistReady,
-  ricImportAction, RIC_CHANGE_TYPE_LABELS, RIC_CHANGE_TYPE_SHORT_LABELS,
-  RIC_IMPACT_LABELS, RIC_ROLE_LABELS, RIC_STATUS_LABELS,
+  ricImportAction, ricRelatedIdeas, ricSuggestedOwner,
+  RIC_BENEFIT_LABELS, RIC_BENEFIT_MAX, RIC_BENEFITS,
+  RIC_CHANGE_TYPE_EXAMPLES, RIC_CHANGE_TYPE_LABELS,
+  RIC_CHANGE_TYPE_SHORT_LABELS, RIC_CHANGE_TYPES,
+  RIC_DESCRIPTION_PROMPTS, RIC_ROLE_LABELS, RIC_STATUS_LABELS,
   type RicImportRow,
 } from '@/lib/ric';
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type {
-  Idea, IdeaAttachment, IdeaAttachmentKind,
+  Idea, IdeaAttachment, IdeaAttachmentKind, RicBenefit, RicChangeType,
 } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, ConfirmModal, Field, inputCls, Modal } from '../ui';
 import {
@@ -54,19 +57,109 @@ const EVENT_LABELS: Record<string, string> = {
   importada: 'Importação',
   reativada: 'Reativação',
   projeto: 'Projeto de execução',
+  classificacao: 'Classificação',
 };
+
+
+// ---------------------------------------------------------------------------
+// Taxonomia nova do RIC (revisão de tipos, T2 a T4): rótulos, exemplos,
+// perguntas guia e benefícios vêm de lib/ric.ts (T1). Aqui ficam só as
+// cores das pills e o exemplo concreto curto de cada botão do
+// formulário, que são desenho da tela.
+// ---------------------------------------------------------------------------
+
+export type RicTypeKey = RicChangeType;
+
+const RIC_TYPE_PILL_CLS: Record<RicChangeType, string> = {
+  carro: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  oficina: 'bg-orange-500/15 text-orange-700 dark:text-orange-300',
+  processo_gestao: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  conhecimento: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  pessoas_regras: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+  comunidade: 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300',
+};
+
+const RIC_TYPE_CONCRETE_EXAMPLE: Record<RicChangeType, string> = {
+  carro: 'Ex.: olhal do tanque.',
+  oficina: 'Ex.: chanfradora de tubos.',
+  processo_gestao: 'Ex.: cronograma geral.',
+  conhecimento: 'Ex.: manual de introdução.',
+  pessoas_regras: 'Ex.: regra de inatividade.',
+  comunidade: 'Ex.: Baja nas Escolas.',
+};
+
+export interface RicTypeMeta {
+  key: RicChangeType;
+  label: string;
+  short: string;
+  example: string;
+  guide: string;
+  pillCls: string;
+}
+
+export const RIC_TYPE_OPTIONS: RicTypeMeta[] = RIC_CHANGE_TYPES.map((key) => ({
+  key,
+  label: RIC_CHANGE_TYPE_LABELS[key],
+  short: RIC_CHANGE_TYPE_SHORT_LABELS[key],
+  example: `${RIC_CHANGE_TYPE_EXAMPLES[key]}. ${RIC_TYPE_CONCRETE_EXAMPLE[key]}`,
+  guide: RIC_DESCRIPTION_PROMPTS[key],
+  pillCls: RIC_TYPE_PILL_CLS[key],
+}));
+
+export function ricTypeMeta(value?: string | null): RicTypeMeta | undefined {
+  return RIC_TYPE_OPTIONS.find((type) => type.key === value);
+}
+
+/** Rótulo do tipo; valor antigo fora da taxonomia aparece como está,
+ *  para não sumir da tela antes da migração conferir. */
+export function ricTypeLabel(value?: string | null): string {
+  if (!value) return 'Sem tipo';
+  return ricTypeMeta(value)?.label ?? value;
+}
+
+export const RIC_BENEFIT_OPTIONS = RIC_BENEFITS.map((key) => ({
+  key, label: RIC_BENEFIT_LABELS[key],
+}));
+
+export { RIC_BENEFIT_MAX };
+
+export function ricBenefitLabel(value: string): string {
+  return RIC_BENEFIT_LABELS[value as RicBenefit] ?? value;
+}
+
+/** Pill do tipo com cor própria e nome curto; sem tipo também aparece,
+ *  para a fila de classificação ser visível no card e na lista. */
+export function RicTypePill({ value }: { value?: string | null }) {
+  const meta = ricTypeMeta(value);
+  if (!meta) {
+    return (
+      <span title={value ? ricTypeLabel(value) : 'Ideia ainda sem tipo declarado'}
+        className="inline-flex max-w-full items-center break-words rounded-full border border-dashed border-neutral-400 px-2 py-0.5 text-left text-[11px] font-bold leading-snug text-neutral-600 dark:border-carbon-600 dark:text-neutral-300">
+        {value ?? 'Sem tipo'}
+      </span>
+    );
+  }
+  return (
+    <span title={meta.example}
+      className={`inline-flex max-w-full items-center break-words rounded-full px-2 py-0.5 text-left text-[11px] font-bold leading-snug ${meta.pillCls}`}>
+      {meta.short}
+    </span>
+  );
+}
 
 const safeFileName = (name: string) => name
   .normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[^a-zA-Z0-9._-]+/g, '-').slice(-80) || 'arquivo';
 
 export function RicIdeaDetail({
-  idea, canModerate, canDecide, onClose,
+  idea, canModerate, canDecide, onClose, onOpenIdea,
 }: {
   idea: Idea;
   canModerate: boolean;
   canDecide: boolean;
   onClose: () => void;
+  /** Abre outra ideia no detalhe (relacionadas e parecidas). */
+  onOpenIdea?: (idea: Idea) => void;
 }) {
   const {
     data, mode, currentUser, updateRecord, addRecord, removeRecord,
@@ -82,7 +175,26 @@ export function RicIdeaDetail({
       .filter((e) => e.idea_id === idea.id)
       .sort((a, b) => b.created_at.localeCompare(a.created_at)),
     [data.idea_events, idea.id]);
+  // Checklist por tipo (T4): os itens do tipo vêm de lib/ric.ts e
+  // entram na mesma contagem de prontidão.
   const checklist = ricChecklist(idea, attachments);
+  const suggestedOwner = ricSuggestedOwner(
+    idea, data.subsystems.find((sub) => sub.id === idea.subsystem_id)?.name);
+  // Relacionadas (T4): vínculo gravado em related_idea_ids de um lado
+  // só, leitura dos dois lados. O tipo do vínculo, irmã ou
+  // conflitante, fica registrado no histórico da ideia, porque a
+  // coluna guarda só os ids.
+  const relatedKindOf = (targetId: string): 'irma' | 'conflitante' | null => {
+    const marker = events.find((event) =>
+      event.detail.includes(`(${targetId})`)
+      && event.detail.startsWith('Vínculo de ideias'));
+    if (!marker || marker.detail.startsWith('Vínculo de ideias removido')) {
+      return null;
+    }
+    return marker.detail.includes('conflitante') ? 'conflitante' : 'irma';
+  };
+  const relatedIdeas = ricRelatedIdeas(idea, data.ideas)
+    .map((target) => ({ target, kind: relatedKindOf(target.id) }));
   const canEdit = canModerate
     || idea.author_id === currentUser?.id
     || idea.adopter_id === currentUser?.id;
@@ -116,6 +228,10 @@ export function RicIdeaDetail({
   const [confirmProject, setConfirmProject] = useState(false);
   const [confirmPurchase, setConfirmPurchase] = useState(false);
   const [confirmImplemented, setConfirmImplemented] = useState(false);
+  const [confirmSystemImplemented, setConfirmSystemImplemented] = useState(false);
+  const [systemImplementedDetail, setSystemImplementedDetail] = useState('');
+  const [relatedTarget, setRelatedTarget] = useState('');
+  const [relatedKind, setRelatedKind] = useState<'irma' | 'conflitante'>('irma');
 
   const saveTemplate = async () => {
     const cost = form.estimated_cost.trim()
@@ -257,6 +373,65 @@ export function RicIdeaDetail({
     }
   };
 
+  // Destino das ideias sobre o próprio RIC (T4): quem modera marca
+  // Implementada pelo sistema, com o evento explicando no histórico,
+  // pelo fluxo existente (status pela moderação, explicação como
+  // feedback registrado). Nada é apagado: a história fica inteira.
+  const markImplementedBySystem = async () => {
+    const detail = systemImplementedDetail.trim()
+      || 'Implementada pelo sistema: o Calangoverso já faz o que esta ideia pedia.';
+    if (!(await updateRecord('ideas', idea.id, { status: 'implementada' }))) {
+      return false;
+    }
+    const explained = await addRicFeedback(idea.id, detail);
+    toast(explained
+      ? 'Ideia marcada como Implementada pelo sistema, com a explicação no histórico.'
+      : 'Status atualizado, mas a explicação não entrou no histórico. Registre um feedback contando o destino.',
+    explained ? undefined : 'erro');
+    setSystemImplementedDetail('');
+    return true;
+  };
+
+  // Relacionadas manuais (T4): vincular grava o id nesta ideia e o
+  // tipo do vínculo no histórico; desvincular tira dos dois lados,
+  // para o vínculo não voltar pela leitura do outro lado.
+  const linkRelated = async () => {
+    const target = data.ideas.find((other) => other.id === relatedTarget);
+    if (!target) { toast('Escolha a ideia para vincular.', 'erro'); return; }
+    const ids = [...new Set([...(idea.related_idea_ids ?? []), target.id])];
+    if (!(await updateRecord('ideas', idea.id, { related_idea_ids: ids }))) {
+      return;
+    }
+    const recorded = await addRicFeedback(idea.id,
+      `Vínculo de ideias: ${relatedKind === 'irma' ? 'irmã' : 'conflitante'} `
+      + `da ideia Nº ${target.ric_number ?? 's/n'}: ${target.title} (${target.id}).`);
+    toast(recorded
+      ? 'Ideia relacionada vinculada.'
+      : 'Vínculo gravado, mas o tipo dele não entrou no histórico.',
+    recorded ? undefined : 'erro');
+    setRelatedTarget('');
+  };
+
+  const unlinkRelated = async (target: Idea) => {
+    const mine = (idea.related_idea_ids ?? []).filter((id) => id !== target.id);
+    if (!(await updateRecord('ideas', idea.id, { related_idea_ids: mine }))) {
+      return;
+    }
+    if ((target.related_idea_ids ?? []).includes(idea.id)) {
+      const theirs = (target.related_idea_ids ?? [])
+        .filter((id) => id !== idea.id);
+      if (!(await updateRecord('ideas', target.id,
+        { related_idea_ids: theirs }))) {
+        toast('Vínculo tirado só desta ideia: a outra ainda aponta para cá.', 'erro');
+        return;
+      }
+    }
+    await addRicFeedback(idea.id,
+      `Vínculo de ideias removido: ideia Nº ${target.ric_number ?? 's/n'}: `
+      + `${target.title} (${target.id}).`);
+    toast('Vínculo removido.');
+  };
+
   const checklistDone = checklist.filter((item) => item.done).length;
   const checklistMissing = checklist.filter((item) => !item.done);
   const templateFields = [
@@ -305,15 +480,9 @@ export function RicIdeaDetail({
             <Pill tone="neutral">
               {RIC_STATUS_LABELS[effectiveRicStatus(idea)]}
             </Pill>
-            {idea.change_type && (
-              <span title={RIC_CHANGE_TYPE_LABELS[idea.change_type]}>
-                <Pill tone="neutral">
-                  {RIC_CHANGE_TYPE_SHORT_LABELS[idea.change_type]}
-                </Pill>
-              </span>
-            )}
+            <RicTypePill value={idea.change_type} />
             {(idea.impact_categories ?? []).map((impact) => (
-              <Pill key={impact} tone="neutral">{RIC_IMPACT_LABELS[impact]}</Pill>
+              <Pill key={impact} tone="neutral">{ricBenefitLabel(impact)}</Pill>
             ))}
           </div>
           <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -328,6 +497,26 @@ export function RicIdeaDetail({
           </p>
           {idea.description && (
             <p className="mt-2 break-words text-sm leading-relaxed">{idea.description}</p>
+          )}
+          {canDecide && (
+            <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              Responsável sugerido para a triagem:{' '}
+              <strong>{suggestedOwner.label}</strong>. {suggestedOwner.detail}
+              {' '}É só sugestão pelo tipo da ideia, nada é atribuído sozinho.
+            </p>
+          )}
+          {canModerate && !finalStatus && (
+            <div className="mt-3">
+              <button type="button" className={btnGhost}
+                onClick={() => setConfirmSystemImplemented(true)}>
+                <Check size={15} aria-hidden /> Implementada pelo sistema
+              </button>
+              <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Para ideia sobre o próprio RIC que o Calangoverso já
+                resolve: fecha como Implementada com a explicação no
+                histórico, sem apagar nada.
+              </p>
+            </div>
           )}
         </div>
 
@@ -538,6 +727,74 @@ export function RicIdeaDetail({
                 </button>
               </div>
             </>
+          )}
+        </section>
+
+        <section aria-label="Ideias relacionadas">
+          <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+            Relacionadas
+          </h3>
+          {relatedIdeas.length === 0 ? (
+            <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+              Nenhuma ideia irmã ou conflitante vinculada ainda.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-1.5">
+              {relatedIdeas.map(({ kind, target }) => (
+                <li key={target.id}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
+                  <Pill tone={kind === 'conflitante' ? 'red'
+                    : kind === 'irma' ? 'green' : 'neutral'}>
+                    {kind === 'conflitante' ? 'Conflitante'
+                      : kind === 'irma' ? 'Irmã' : 'Relacionada'}
+                  </Pill>
+                  <button type="button" disabled={!onOpenIdea}
+                    onClick={() => onOpenIdea?.(target)}
+                    className="min-h-10 min-w-0 flex-1 break-words text-left font-semibold transition hover:text-yellow-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 disabled:cursor-default dark:hover:text-calango dark:focus-visible:ring-calango/50">
+                    Nº {target.ric_number ?? 's/n'}: {target.title}
+                  </button>
+                  <RicTypePill value={target.change_type} />
+                  {canEdit && (
+                    <button type="button" className={btnGhost}
+                      aria-label={`Desvincular ${target.title}`}
+                      onClick={() => void unlinkRelated(target)}>
+                      Desvincular
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {canEdit && (
+            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+              <Field label="Vincular outra ideia">
+                <select className={inputCls} value={relatedTarget}
+                  onChange={(e) => setRelatedTarget(e.target.value)}>
+                  <option value="">Escolha a ideia</option>
+                  {data.ideas
+                    .filter((other) => other.id !== idea.id
+                      && !relatedIdeas.some((row) => row.target.id === other.id))
+                    .sort((a, b) => (a.ric_number ?? 0) - (b.ric_number ?? 0))
+                    .map((other) => (
+                      <option key={other.id} value={other.id}>
+                        Nº {other.ric_number ?? 's/n'}: {other.title}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field label="Vínculo">
+                <select className={inputCls} value={relatedKind}
+                  onChange={(e) => setRelatedKind(
+                    e.target.value as 'irma' | 'conflitante')}>
+                  <option value="irma">Irmã, se complementam</option>
+                  <option value="conflitante">Conflitante, decidir uma direção</option>
+                </select>
+              </Field>
+              <button type="button" className={btnGhost}
+                onClick={() => void linkRelated()}>
+                Vincular
+              </button>
+            </div>
           )}
         </section>
 
@@ -772,6 +1029,29 @@ export function RicIdeaDetail({
           }
           return ok;
         }}
+      />
+      <ConfirmModal
+        open={confirmSystemImplemented}
+        danger={false}
+        title="Marcar Implementada pelo sistema?"
+        body={(
+          <span className="block space-y-3">
+            <span className="block">
+              Fecha a ideia como Implementada porque o Calangoverso já
+              faz o que ela pedia. A explicação abaixo entra no
+              histórico como evento, e nada da história é apagado.
+            </span>
+            <Field label="Explicação que fica no histórico">
+              <textarea rows={3} className={inputCls}
+                value={systemImplementedDetail}
+                placeholder="Ex.: o RIC já organiza as ideias por categorias no Calangoverso."
+                onChange={(e) => setSystemImplementedDetail(e.target.value)} />
+            </Field>
+          </span>
+        )}
+        confirmLabel="Marcar Implementada pelo sistema"
+        onClose={() => setConfirmSystemImplemented(false)}
+        onConfirm={markImplementedBySystem}
       />
       <ConfirmModal
         open={confirmImplemented}

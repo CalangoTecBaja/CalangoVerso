@@ -4,6 +4,25 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (RIC T1 a T4: tipos, benefício e triagem)
+
+- Taxonomia nova pelo que a ideia entrega: Carro, Oficina,
+  Processo e gestão, Conhecimento, Pessoas e regras e
+  Comunidade. Impacto vira Benefício esperado, opcional e
+  com teto de 2. Migration 0071 reclassifica as 53 ideias
+  importadas com o tipo antigo no histórico, converte
+  benefício antigo e cria relacionadas entre ideias.
+- Formulário com tipo em botões com exemplo, descrição
+  obrigatória guiada pelo tipo, aviso de ideia parecida,
+  links de compra em área de texto e contador de benefício.
+- Lista com chips de tipo e contagem, agrupar por tipo,
+  pill colorida e fila de classificação da moderação.
+- Detalhe com checklist por tipo, responsável sugerido,
+  relacionadas irmãs ou conflitantes e destino para ideia
+  sobre o próprio RIC já atendida pelo sistema.
+- Exportação escreve o vocabulário novo e importação aceita
+  o antigo e o novo. CalangoGPT lê os rótulos novos.
+
 ## 2026-12-28 (Financeiro: gastos por subsistema)
 
 - Despesa sem subsistema sai do ranking de gastos por

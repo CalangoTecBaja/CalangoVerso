@@ -8,11 +8,24 @@ redigitar e sem formulário Google embutido.
 
 ## Processo dentro do sistema
 
-- **Submissão**: título específico, descrição, tipo da alteração (as
-  quatro opções do formulário antigo), categorias de impacto do
-  template em escolha múltipla, custo estimado com links e
-  subsistema. A ideia nasce numerada e em espera, e o responsável do
-  RIC é avisado.
+- **Submissão**: título específico, descrição obrigatória guiada pelo
+  tipo, tipo pelo que a ideia entrega (Carro, Oficina, Processo e
+  gestão, Conhecimento, Pessoas e regras ou Comunidade, desde a
+  migration 0071), benefício esperado opcional com teto de 2
+  (Performance, Custo, Qualidade, Tempo, Formação e Visibilidade),
+  custo estimado com links e subsistema. A ideia nasce numerada e em
+  espera, e o responsável do RIC é avisado. Na dúvida do tipo, vale
+  o que fica pronto quando a ideia termina, não o meio de fazer.
+- **Classificação das 53**: as ideias da planilha 2026.2 foram
+  reclassificadas na taxonomia nova pela 0071, com evento no
+  histórico dizendo o tipo antigo e o novo. Benefício nasceu vazio:
+  quem adotar declara, e o checklist cobra na adoção. Ideia
+  relacionada é vínculo manual entre ideias irmãs ou conflitantes,
+  gravado de um lado e lido dos dois. Responsável sugerido por tipo
+  é declarado, sem atribuir sozinho: Carro sugere a liderança do
+  subsistema, Oficina quem cuida da oficina, Processo e gestão e
+  Conhecimento a liderança de Qualidade, Pessoas e regras a de
+  Recursos Humanos e Comunidade a de Marketing.
 - **Responsável do RIC por função**: liderança atual do núcleo
   Qualidade, Processos e Gestão do Conhecimento. Sem liderança
   definida, Capitania e Vice-capitania recebem os avisos. A regra
@@ -24,7 +37,11 @@ redigitar e sem formulário Google embutido.
 - **Template e checklist**: objetivo, mapeamento da ação em passos,
   próximos passos, assistência necessária, custo e data de
   implementação são campos da ideia. O checklist dos avaliadores é
-  conferência automática antes da reunião.
+  conferência automática antes da reunião, com itens específicos por
+  tipo (Carro cobra peso e item do regulamento citados, Oficina
+  segurança de uso e onde fica guardado, Pessoas e regras quem
+  aprova e o estatuto, Comunidade custo por ação e uso de imagem) e
+  o benefício esperado cobrado na adoção.
 - **Pauta e decisão**: reservar apresentação cria evento no
   Calendário ligado à ideia e a pauta aparece na aba. A decisão da
   reunião é registrada na ideia (aprovada para Execução, rejeitada
@@ -42,7 +59,8 @@ redigitar e sem formulário Google embutido.
   sistema, atualizado e no mesmo molde da planilha antiga: abas
   RIC, Implementadas, Rejeitadas, Ideias submetidas e Requisição de
   Desenvolvimento, com os cabeçalhos exatos, status e cargos no
-  vocabulário da planilha e envelhecimento pela fórmula do molde
+  vocabulário da planilha, tipo no rótulo novo da taxonomia e
+  envelhecimento pela fórmula do molde
   (hoje menos a data de criação). Ideia implementada ou rejeitada
   sai da aba RIC para a aba dela; submetidas traz uma linha por
   ideia e requisição, uma por adoção registrada. O arquivo é

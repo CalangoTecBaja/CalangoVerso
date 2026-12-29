@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 69 arquivos: 0001–0070, **sem 0022** (número
+Editor do Supabase. São 70 arquivos: 0001–0071, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0069; a 0070 está preparada e pendente de Marcelo rodar, antes do código subir.
+produção até a 0070; a 0071 está preparada e pendente de Marcelo rodar, antes do código subir.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -89,6 +89,7 @@ produção até a 0069; a 0070 está preparada e pendente de Marcelo rodar, ante
 | 0069 | `0069_conta_criada_administrador.sql` | Conta criada por administrador: selo cria conta pelo servidor com dados parciais, perfil nasce aprovado pelo administrador como Trainee, sem selo, ficha incompleta declarada e troca da senha padrão inicial obrigatória no primeiro acesso, sem permissão nenhuma até trocar. Auditoria de quem criou, sem senha. Sem permissão nova. Aplicada em produção |
 
 | 0070 | `0070_financeiro_acumulado_contas_sem_vencimento.sql` | Auditoria ao vivo de 2026-12-28: acumulado por subsistema volta a ter 12 posições com a última igual ao total, em gastos e arrecadação, e contas previstas sem vencimento separadas no agregado para a tela declarar. Sem permissão nova. **Pendente de aplicação** |
+| 0071 | `0071_ric_taxonomia_tipos_beneficio.sql` | Taxonomia nova do RIC (T1 da revisão de tipos): tipo pelo que a ideia entrega em seis valores (carro, oficina, processo_gestao, conhecimento, pessoas_regras e comunidade), benefício esperado opcional com teto de 2 na coluna de impacto (performance, custo, qualidade, tempo, formacao e visibilidade; marketing vira visibilidade, organizacional vira tempo e manufatura sai), as 53 ideias da planilha reclassificadas pelo número oficial com evento `classificacao` no histórico dizendo tipo antigo e novo, benefício nascendo vazio nas 53 e conversão declarada do impacto antigo que existir, ideia fora das 53 no vocabulário antigo convertida de forma genérica e declarada, `related_idea_ids` com a RLS existente de `ideas` e limpeza ao excluir, gatilho traduzindo vocabulário antigo e importação aceitando os dois vocabulários. Nenhum status muda: ideias sobre o próprio RIC (nº 1, 16, 29 e 42) não são marcadas implementadas pela migration. Sem permissão nova. **Pendente de aplicação** |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.

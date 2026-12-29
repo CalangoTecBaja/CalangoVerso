@@ -494,15 +494,26 @@ export type IdeaStatus =
 /** Cargos dos formulários do RIC (autor e adotante). */
 export type RicRole = 'trainee' | 'membro' | 'lider' | 'gerente' | 'capitao';
 
-/** Tipo da alteração (0058, R1): as quatro opções do formulário antigo. */
+/** Tipo da ideia (0071, T1 da revisão de tipos): o que a ideia entrega,
+ *  escolha única. Substitui os quatro tipos do formulário antigo
+ *  (design_projeto, processo, ferramenta_dispositivo e
+ *  politica_estatuto), que a importação e o banco ainda traduzem. */
 export type RicChangeType =
-  | 'design_projeto' | 'processo' | 'ferramenta_dispositivo'
-  | 'politica_estatuto';
+  | 'carro' | 'oficina' | 'processo_gestao' | 'conhecimento'
+  | 'pessoas_regras' | 'comunidade';
 
-/** Categorias de impacto do template (0058, R1): escolha múltipla. */
-export type RicImpact =
-  | 'custo' | 'performance' | 'marketing' | 'qualidade' | 'manufatura'
-  | 'organizacional';
+/** Benefício esperado (0071): por que vale fazer, opcional e com teto
+ *  de 2 marcações. Ocupa a coluna impact_categories da 0058, cujo eixo
+ *  antigo (marketing, manufatura e organizacional) foi convertido na
+ *  migration: marketing virou visibilidade, organizacional virou tempo
+ *  e manufatura saiu, porque virou o tipo Oficina. Qualidade inclui
+ *  segurança e confiabilidade. */
+export type RicBenefit =
+  | 'performance' | 'custo' | 'qualidade' | 'tempo' | 'formacao'
+  | 'visibilidade';
+
+/** Nome antigo do eixo, mantido para quem ainda lê impact_categories. */
+export type RicImpact = RicBenefit;
 
 /** Repositório de Ideias (RIC): hub em /ideias (lib/ric.ts). Desde a
  *  0058 o Calangoverso é a fonte única: autor e adotante vinculados ao
@@ -519,7 +530,12 @@ export interface Idea {
    *  histórico da planilha importada, nunca redigitado na submissão. */
   author_name?: string; author_role?: RicRole;
   change_type?: RicChangeType | null;
-  impact_categories?: RicImpact[];
+  /** Benefício esperado, no máximo 2 (coluna da 0058, eixo da 0071). */
+  impact_categories?: RicBenefit[];
+  /** Ideias relacionadas, vínculo manual (0071): ids de outras ideias
+   *  do RIC, sem repetir e sem a própria ideia. O vínculo gravado é de
+   *  um lado só; a leitura junta os dois lados (ricRelatedIdeas). */
+  related_idea_ids?: string[];
   /** Custo estimado em reais e links do que precisa comprar (ideia 29). */
   estimated_cost?: number | null;
   cost_links?: string | null;
@@ -554,7 +570,8 @@ export interface IdeaVote {
 
 export type IdeaEventType =
   | 'submetida' | 'adotada' | 'status' | 'decisao' | 'feedback'
-  | 'apresentacao' | 'importada' | 'reativada' | 'projeto';
+  | 'apresentacao' | 'importada' | 'reativada' | 'projeto'
+  | 'classificacao';
 
 /** Histórico da ideia (0058): decisão e feedbacks da reunião vivem aqui,
  *  não em planilha de ata. Escrita só por RPC ou gatilho. */

@@ -1,14 +1,14 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 69 (0001_core.sql … 0070_financeiro_acumulado_contas_sem_vencimento.sql)
+Migrations: 70 (0001_core.sql … 0071_ric_taxonomia_tipos_beneficio.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
 | tabelas | 113 | 113 | idêntico |
 | policies | 299 | 299 | idêntico |
-| funcoes | 242 | 242 | idêntico |
-| triggers | 152 | 152 | idêntico |
-| indices | 148 | 148 | idêntico |
+| funcoes | 245 | 245 | idêntico |
+| triggers | 154 | 154 | idêntico |
+| indices | 149 | 149 | idêntico |
 | rls | 116 | 116 | idêntico |
 | tipos | 0 | 0 | idêntico |
 

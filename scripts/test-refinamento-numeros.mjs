@@ -98,6 +98,7 @@ export const effectiveRicStatus = (i) => i.status;
 export const ricAging = () => 'ok';
 export const RIC_CHANGE_TYPE_LABELS = {};
 export const RIC_IMPACT_LABELS = {};
+export const RIC_BENEFIT_LABELS = {};
 export const RIC_STATUS_LABELS = {};
 export const macroSummary = () => ({
   fronts: [], milestones: [], nextMilestone: null,

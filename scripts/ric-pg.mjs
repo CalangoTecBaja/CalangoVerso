@@ -234,3 +234,280 @@ const nextNumber = await asUser(U.membro[0], `
 assert.ok(nextNumber.rows[0].ric_number > 42);
 console.log('importação idempotente pelo número e pela chave sem número');
 console.log('0058 provada em Postgres descartável.');
+
+// ---------------------------------------------------------------------------
+// 0071: taxonomia nova do RIC (T1). Segunda base descartável, com a
+// baseline inteira até a 0070, as 53 ideias no estado da planilha
+// importada (35 sem tipo, 18 com o tipo antigo, impacto vazio) e
+// ideias extras no vocabulário antigo. A 0071 roda duas vezes: a
+// segunda não pode duplicar evento nem mudar classificação.
+// ---------------------------------------------------------------------------
+const db2 = await PGlite.create({ extensions: { pgcrypto } });
+await db2.exec(`
+create role anon; create role authenticated; create role service_role;
+create schema auth; create schema storage;
+create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb not null default '{}');
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+create function auth.role() returns text language sql stable as $$ select coalesce(nullif(current_setting('test.role', true), ''), 'authenticated') $$;
+create table storage.buckets (id text primary key, name text, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, metadata jsonb);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+grant usage on schema auth, storage to anon, authenticated, service_role;
+grant select, insert, update, delete on storage.objects to authenticated;
+grant select on storage.buckets to authenticated;`);
+const marker0071 = '-- 0071_ric_taxonomia_tipos_beneficio.sql (anexada a baseline)';
+const baseline0070 = baselineFull.slice(0, baselineFull.indexOf(marker0071))
+  .replace('create extension if not exists vector;', '-- vector ausente')
+  .replace('embedding vector(1536)', 'embedding text');
+await db2.exec(baseline0070);
+console.log('baseline até 0070 aplicada (prova da 0071)');
+
+for (const [key, [id, role]] of Object.entries(U)) {
+  await db2.exec(`
+    insert into auth.users (id, email) values ('${id}', '${key}@teste.local');
+    insert into public.profiles (id, full_name, email, status)
+      values ('${id}', '${key} teste', '${key}@teste.local', 'ativo')
+      on conflict (id) do update set status = 'ativo';
+    insert into public.user_roles (user_id, role_id)
+      select '${id}', id from public.roles where slug = '${role}';
+  `);
+}
+
+// As 53 no estado importado: tipo antigo declarado ou sem tipo,
+// benefício vazio, todas em espera. Impacto antigo só em três ideias
+// de teste e nas extras, para provar a conversão declarada.
+await db2.exec(`
+  insert into public.ideas (ric_number, title, author_id, change_type, status)
+  select n, 'Ideia ' || n || ' teste', '${U.membro[0]}', old_type, 'em_espera'
+  from (values
+    (1, null),
+    (2, null),
+    (3, null),
+    (4, null),
+    (5, null),
+    (6, null),
+    (7, null),
+    (8, null),
+    (9, null),
+    (10, null),
+    (11, null),
+    (12, null),
+    (13, null),
+    (14, null),
+    (15, null),
+    (16, null),
+    (17, null),
+    (18, null),
+    (19, null),
+    (20, null),
+    (21, null),
+    (22, null),
+    (23, null),
+    (24, null),
+    (25, null),
+    (26, null),
+    (27, null),
+    (28, null),
+    (29, null),
+    (30, null),
+    (31, null),
+    (32, null),
+    (33, null),
+    (34, null),
+    (35, null),
+    (36, 'ferramenta_dispositivo'),
+    (37, 'processo'),
+    (38, 'politica_estatuto'),
+    (39, 'ferramenta_dispositivo'),
+    (40, 'design_projeto'),
+    (41, 'ferramenta_dispositivo'),
+    (42, 'ferramenta_dispositivo'),
+    (43, 'ferramenta_dispositivo'),
+    (44, 'ferramenta_dispositivo'),
+    (45, 'processo'),
+    (46, 'processo'),
+    (47, 'ferramenta_dispositivo'),
+    (48, 'design_projeto'),
+    (49, 'design_projeto'),
+    (50, 'politica_estatuto'),
+    (51, 'design_projeto'),
+    (52, 'ferramenta_dispositivo'),
+    (53, 'processo')
+  ) as seed (n, old_type);
+  update public.ideas set impact_categories = array['marketing', 'manufatura']
+   where ric_number = 3;
+  update public.ideas
+     set impact_categories = array['organizacional', 'manufatura', 'custo', 'performance']
+   where ric_number = 4;
+  update public.ideas set impact_categories = array['qualidade']
+   where ric_number = 5;
+  insert into public.ideas
+    (ric_number, title, author_id, change_type, impact_categories, status)
+  values
+    (54, 'Extra ferramenta teste', '${U.membro[0]}',
+     'ferramenta_dispositivo', array['marketing'], 'em_espera'),
+    (55, 'Extra processo teste', '${U.membro[0]}',
+     'processo', '{}', 'em_espera');
+`);
+await db2.exec(
+  "select setval('public.ideas_ric_number_seq', 100, false)");
+
+const migration0071 = readFileSync(
+  `${root}/supabase/migrations/0071_ric_taxonomia_tipos_beneficio.sql`, 'utf8');
+await db2.exec(migration0071);
+const eventsAfterFirst = await db2.query(
+  `select count(*)::int as total from public.idea_events
+    where event_type = 'classificacao'`);
+await db2.exec(migration0071);
+const eventsAfterSecond = await db2.query(
+  `select count(*)::int as total from public.idea_events
+    where event_type = 'classificacao'`);
+assert.equal(eventsAfterSecond.rows[0].total, eventsAfterFirst.rows[0].total);
+// 53 reclassificadas + 2 extras genéricas + 3 conversões de benefício
+// (nº 3, nº 4 e a extra 54). Nº 5 já estava em qualidade: sem evento.
+assert.equal(eventsAfterFirst.rows[0].total, 58);
+console.log('0071 aplicada duas vezes sem duplicar evento de classificação');
+
+const distribution = await db2.query(
+  `select change_type, count(*)::int as total from public.ideas
+    where ric_number between 1 and 53
+    group by change_type order by change_type`);
+assert.deepEqual(
+  Object.fromEntries(distribution.rows.map((r) => [r.change_type, r.total])),
+  {
+    carro: 11, comunidade: 2, conhecimento: 7, oficina: 15,
+    pessoas_regras: 6, processo_gestao: 12,
+  });
+const spot = await db2.query(
+  `select ric_number, change_type, status, impact_categories
+     from public.ideas where ric_number in (1, 16, 29, 36, 42, 43, 46, 53)
+     order by ric_number`);
+assert.deepEqual(spot.rows.map((r) => [r.ric_number, r.change_type]), [
+  [1, 'processo_gestao'], [16, 'processo_gestao'], [29, 'processo_gestao'],
+  [36, 'oficina'], [42, 'processo_gestao'], [43, 'conhecimento'],
+  [46, 'oficina'], [53, 'comunidade'],
+]);
+// Ideias sobre o próprio RIC não viram implementadas pela migration.
+assert.ok(spot.rows.every((r) => r.status === 'em_espera'));
+// Benefício nasce vazio nas 53, salvo o impacto antigo convertido.
+assert.ok(spot.rows.every((r) => r.impact_categories.length === 0));
+console.log('53 reclassificadas pelo apêndice, status intacto, benefício vazio');
+
+const benefits = await db2.query(
+  `select ric_number, change_type, impact_categories from public.ideas
+    where ric_number in (3, 4, 5, 54, 55) order by ric_number`);
+assert.deepEqual(benefits.rows.map((r) => r.impact_categories), [
+  ['visibilidade'], ['custo', 'performance'], ['qualidade'],
+  ['visibilidade'], [],
+]);
+assert.deepEqual(benefits.rows.map((r) => r.change_type), [
+  'oficina', 'carro', 'processo_gestao', 'oficina', 'processo_gestao',
+]);
+const benefitEvent = await db2.query(
+  `select e.detail from public.idea_events e
+     join public.ideas i on i.id = e.idea_id
+    where i.ric_number = 4 and e.event_type = 'classificacao'
+      and e.detail like 'Benefício%'`);
+assert.match(benefitEvent.rows[0].detail, /impacto antigo \[.*organizacional.*\] virou \[performance, custo\]/);
+assert.match(benefitEvent.rows[0].detail, /teto é de 2/);
+const typeEvent = await db2.query(
+  `select e.detail from public.idea_events e
+     join public.ideas i on i.id = e.idea_id
+    where i.ric_number = 42 and e.event_type = 'classificacao'`);
+assert.match(typeEvent.rows[0].detail,
+  /de Ferramenta\/dispositivo \(ferramenta_dispositivo\) para Processo e gestão \(processo_gestao\)/);
+console.log('benefício convertido com declaração e teto de 2 aplicado');
+
+async function asUser2(id, sql) {
+  await db2.exec(
+    `set role authenticated; select set_config('test.uid', '${id}', false);`);
+  try {
+    return await db2.query(sql);
+  } finally {
+    await db2.exec('reset role;');
+  }
+}
+
+// Constraint nova: tipo fora dos seis e benefício acima do teto ou
+// fora dos seis não gravam. Vocabulário antigo é traduzido pelo
+// gatilho, para tela antiga não quebrar entre o SQL e o deploy.
+await assert.rejects(
+  asUser2(U.membro[0], `
+    insert into public.ideas (title, author_id, change_type)
+    values ('Tipo inválido', '${U.membro[0]}', 'outro')`),
+  /ideas_change_type_check/);
+await assert.rejects(
+  asUser2(U.membro[0], `
+    insert into public.ideas (title, author_id, impact_categories)
+    values ('Benefício demais', '${U.membro[0]}',
+            array['custo', 'tempo', 'qualidade'])`),
+  /no máximo 2/);
+await assert.rejects(
+  asUser2(U.membro[0], `
+    insert into public.ideas (title, author_id, impact_categories)
+    values ('Benefício inválido', '${U.membro[0]}', array['outro'])`),
+  /ideas_impact_check/);
+const legacy = await asUser2(U.membro[0], `
+  insert into public.ideas
+    (title, author_id, change_type, impact_categories, status)
+  values ('Tela antiga teste', '${U.membro[0]}',
+          'ferramenta_dispositivo', array['marketing', 'manufatura'],
+          'em_espera')
+  returning change_type, impact_categories`);
+assert.equal(legacy.rows[0].change_type, 'oficina');
+assert.deepEqual(legacy.rows[0].impact_categories, ['visibilidade']);
+console.log('constraints novas e tradução do vocabulário antigo no gatilho');
+
+// Relacionadas: vínculo válido, autor edita, terceiro não, própria
+// ideia e id inexistente recusados, exclusão limpa o vínculo.
+const pair = await db2.query(
+  `select id, ric_number from public.ideas
+    where ric_number in (36, 46) order by ric_number`);
+const [idea36, idea46] = pair.rows.map((r) => r.id);
+const linked = await asUser2(U.membro[0], `
+  update public.ideas set related_idea_ids = array['${idea46}']::uuid[]
+   where id = '${idea36}' returning related_idea_ids`);
+assert.deepEqual(linked.rows[0].related_idea_ids, [idea46]);
+const foreign = await asUser2(U.trainee[0], `
+  update public.ideas set related_idea_ids = '{}'
+   where id = '${idea36}' returning id`);
+assert.equal(foreign.rows.length, 0);
+await assert.rejects(
+  asUser2(U.membro[0], `
+    update public.ideas set related_idea_ids = array['${idea36}']::uuid[]
+     where id = '${idea36}'`),
+  /relacionada a ela mesma/);
+await assert.rejects(
+  asUser2(U.membro[0], `
+    update public.ideas
+       set related_idea_ids = array['99999999-9999-4999-8999-999999999999']::uuid[]
+     where id = '${idea36}'`),
+  /relacionada não encontrada/);
+await db2.exec(`delete from public.ideas where id = '${idea46}'`);
+const cleaned = await db2.query(
+  `select related_idea_ids from public.ideas where id = '${idea36}'`);
+assert.deepEqual(cleaned.rows[0].related_idea_ids, []);
+console.log('relacionadas com RLS de ideas, validação e limpeza na exclusão');
+
+// Importação pelo RPC aceita vocabulário antigo e novo, com teto.
+const importRows = JSON.stringify([{
+  ric_number: 60, title: 'Importada antiga teste', status: 'em_espera',
+  change_type: 'ferramenta_dispositivo',
+  impact_categories: ['marketing', 'manufatura', 'custo'],
+}, {
+  ric_number: 61, title: 'Importada nova teste', status: 'em_espera',
+  change_type: 'comunidade', impact_categories: ['visibilidade'],
+}]);
+await asUser2(U.capitania[0],
+  `select public.import_ric_ideas('${importRows}'::jsonb)`);
+const imported0071 = await db2.query(
+  `select ric_number, change_type, impact_categories from public.ideas
+    where ric_number in (60, 61) order by ric_number`);
+assert.deepEqual(imported0071.rows.map(
+  (r) => [r.change_type, r.impact_categories]), [
+  ['oficina', ['custo', 'visibilidade']],
+  ['comunidade', ['visibilidade']],
+]);
+console.log('importação aceita vocabulário antigo e novo no banco');
+console.log('0071 provada em Postgres descartável.');

@@ -17,7 +17,7 @@ import { displayName } from './members';
 import { contributionStatusLabel, planOfSponsor, sponsorStatus, sponsorStatusLabel, sponsorTypeLabel, sponsorTypes, sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipSummary } from './patrocinios';
 import { derivedProjectStatus, projectProgress } from './projects';
 import { baselineExpected, baselineStatus, BASELINE_READING_LABELS, macroSummary, purchaseRisk, scheduleConfig, subsystemWipLimit, weekSummary } from './cronogramas';
-import { effectiveRicStatus, ricAging, ricChecklist, RIC_CHANGE_TYPE_LABELS, RIC_IMPACT_LABELS, RIC_ROLE_LABELS, RIC_STATUS_LABELS } from './ric';
+import { effectiveRicStatus, ricAging, ricChecklist, RIC_CHANGE_TYPE_LABELS, RIC_BENEFIT_LABELS, RIC_ROLE_LABELS, RIC_STATUS_LABELS } from './ric';
 import { bestByEvent, bestOverall, displayEventName, groupEntryResults } from './provas-competicao';
 import { dependencyState, isTaskOverdue } from './schedule';
 import { TASK_STATUS_LABELS, type AiCard, type AiCitation, type AiKnowledgeChunk, type AiSpecialty, type HubData, type Permission, type Task } from './types';
@@ -1631,7 +1631,11 @@ function toolIdeias(
     if (terms.length && !matchesTerms(
       `${idea.title} ${idea.description ?? ''} ${idea.author_name ?? ''} `
       + `${idea.adopter_name ?? ''} ${subsystemName(data, idea.subsystem_id) ?? ''} `
-      + `${RIC_STATUS_LABELS[effectiveRicStatus(idea)]}`, terms)) return false;
+      + `${RIC_STATUS_LABELS[effectiveRicStatus(idea)]} `
+      + `${idea.change_type ? RIC_CHANGE_TYPE_LABELS[idea.change_type] : ''} `
+      + `${(idea.impact_categories ?? [])
+        .map((benefit) => RIC_BENEFIT_LABELS[benefit]).join(' ')}`,
+      terms)) return false;
     return true;
   });
   const byStatus = new Map<string, number>();
@@ -1645,10 +1649,12 @@ function toolIdeias(
     || /(autor|adotante|decisao|feedback|historico|material|voto|pauta|checklist|template|descricao)/.test(q));
   const describe = (idea: HubData['ideas'][number]) => {
     const parts = [RIC_STATUS_LABELS[effectiveRicStatus(idea)]];
-    if (idea.change_type) parts.push(RIC_CHANGE_TYPE_LABELS[idea.change_type]);
+    if (idea.change_type) {
+      parts.push(`tipo ${RIC_CHANGE_TYPE_LABELS[idea.change_type]}`);
+    }
     if ((idea.impact_categories ?? []).length) {
-      parts.push(idea.impact_categories!
-        .map((impact) => RIC_IMPACT_LABELS[impact]).join(', '));
+      parts.push(`benefício esperado ${idea.impact_categories!
+        .map((benefit) => RIC_BENEFIT_LABELS[benefit]).join(', ')}`);
     }
     if (idea.estimated_cost != null) {
       parts.push(`custo estimado ${fmtMoney(idea.estimated_cost)}`);

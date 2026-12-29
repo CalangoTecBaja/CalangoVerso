@@ -2,7 +2,8 @@
 //
 // Desde a 0058 (R1+R2 da revisão de automação) o Calangoverso é a fonte
 // única do processo: submissão e adoção internas com autor e adotante
-// vinculados ao membro, categorias em dois eixos, custo estimado,
+// vinculados ao membro, categorias em dois eixos (tipo pelo que a ideia entrega e
+// benefício esperado com teto de 2, desde a 0071), custo estimado,
 // importação conferida da planilha, campos do template, checklist dos
 // avaliadores, pauta no Calendário, decisão e feedbacks na ideia e
 // materiais anexados no bucket privado. Do arquivo antigo restou um
@@ -12,7 +13,8 @@
 // mesmo molde (lib/ric-exportacao.ts).
 
 import type {
-  Idea, IdeaAttachment, IdeaStatus, RicChangeType, RicImpact, RicRole,
+  Idea, IdeaAttachment, IdeaStatus, RicBenefit, RicChangeType, RicImpact,
+  RicRole,
 } from './types';
 
 export const RIC_URLS = {
@@ -32,7 +34,7 @@ export const RIC_BUTTONS = [
 export const RIC_FLOW_STEPS = [
   {
     title: 'Submeta ou adote',
-    body: 'Submeta aqui: autor, cargo e subsistema vêm do seu perfil e a ideia nasce numerada, em espera. Declare o tipo da alteração, as categorias de impacto e o custo estimado, se houver. Para adotar, use Adotar ideia na lista: o status muda na hora para Desenvolvimento.',
+    body: 'Submeta aqui: autor, cargo e subsistema vêm do seu perfil e a ideia nasce numerada, em espera. Descreva a ideia, declare o tipo pelo que ela entrega, o benefício esperado (até 2) e o custo estimado, se houver. Para adotar, use Adotar ideia na lista: o status muda na hora para Desenvolvimento.',
   },
   {
     title: 'Acompanhe a espera',
@@ -65,35 +67,285 @@ export const RIC_STATUS_LABELS: Record<IdeaStatus, string> = {
   rejeitada: 'Rejeitada',
 };
 
+/** Tipo da ideia (0071): o que a ideia entrega, escolha única. O
+ *  rótulo é curto de propósito: cabe no seletor, no botão e na pill. */
 export const RIC_CHANGE_TYPE_LABELS: Record<RicChangeType, string> = {
-  design_projeto: 'Alteração/criação de design/projeto',
-  processo: 'Alteração/criação de processo',
-  ferramenta_dispositivo: 'Alteração/criação de ferramenta/dispositivo',
-  politica_estatuto: 'Alteração/criação de política/estatuto',
+  carro: 'Carro',
+  oficina: 'Oficina',
+  processo_gestao: 'Processo e gestão',
+  conhecimento: 'Conhecimento',
+  pessoas_regras: 'Pessoas e regras',
+  comunidade: 'Comunidade',
 };
 
 export const RIC_CHANGE_TYPES = Object.keys(
   RIC_CHANGE_TYPE_LABELS) as RicChangeType[];
 
-/** Rótulo curto do tipo para pill de card e detalhe (V2): o rótulo
- *  completo continua no formulário, no filtro e no title da pill. */
+/** Rótulo curto para pill de card e detalhe: hoje é o mesmo do tipo,
+ *  porque os seis nomes já são curtos. */
 export const RIC_CHANGE_TYPE_SHORT_LABELS: Record<RicChangeType, string> = {
-  design_projeto: 'Design/projeto',
-  processo: 'Processo',
-  ferramenta_dispositivo: 'Ferramenta/dispositivo',
-  politica_estatuto: 'Política/estatuto',
+  ...RIC_CHANGE_TYPE_LABELS,
 };
 
-export const RIC_IMPACT_LABELS: Record<RicImpact, string> = {
-  custo: 'Custo',
+/** O que entra em cada tipo, para o formulário ensinar o critério. */
+export const RIC_CHANGE_TYPE_EXAMPLES: Record<RicChangeType, string> = {
+  carro: 'Peça, sistema ou material do veículo',
+  oficina: 'Ferramenta, gabarito, bancada, compra e organização física',
+  processo_gestao: 'Rotina, reunião, fluxo, cronograma, compras e o próprio RIC',
+  conhecimento: 'Manual, treinamento, registro, dado e ferramenta de estudo',
+  pessoas_regras: 'Seleção, avaliação, estatuto, auxílio e estrutura da equipe',
+  comunidade: 'Torcida, escolas, divulgação e ação social',
+};
+
+/** Regra de desempate do tipo, em uma linha de ajuda no formulário. */
+export const RIC_CHANGE_TYPE_HELP =
+  'Na dúvida, escolha pelo que fica pronto quando a ideia termina, não pelo meio de fazer.';
+
+/** Pergunta que guia a descrição obrigatória, por tipo. */
+export const RIC_DESCRIPTION_PROMPTS: Record<RicChangeType, string> = {
+  carro: 'O que muda no carro e em qual prova ajuda?',
+  oficina: 'O que fica pronto e onde fica guardado?',
+  processo_gestao: 'Qual rotina muda e quem passa a fazer o quê?',
+  conhecimento: 'O que fica registrado e quem usa para aprender?',
+  pessoas_regras: 'Qual regra muda e quem aprova?',
+  comunidade: 'Quem é alcançado e o que acontece na ação?',
+};
+
+/** Benefício esperado (0071): por que vale fazer, opcional, até 2.
+ *  Qualidade inclui segurança e confiabilidade. */
+export const RIC_BENEFIT_LABELS: Record<RicBenefit, string> = {
   performance: 'Performance',
-  marketing: 'Marketing',
+  custo: 'Custo',
   qualidade: 'Qualidade',
-  manufatura: 'Manufatura',
-  organizacional: 'Organizacional',
+  tempo: 'Tempo',
+  formacao: 'Formação',
+  visibilidade: 'Visibilidade',
 };
 
-export const RIC_IMPACTS = Object.keys(RIC_IMPACT_LABELS) as RicImpact[];
+export const RIC_BENEFITS = Object.keys(RIC_BENEFIT_LABELS) as RicBenefit[];
+
+/** Teto de marcações do benefício: obriga a dizer o principal. */
+export const RIC_BENEFIT_MAX = 2;
+
+export const RIC_BENEFIT_HELP =
+  'Benefício esperado, até 2: por que vale fazer. Qualidade inclui segurança e confiabilidade.';
+
+/** Nomes antigos do eixo, mantidos para quem ainda lê a coluna
+ *  impact_categories com o vocabulário da 0058. */
+export const RIC_IMPACT_LABELS: Record<RicImpact, string> = RIC_BENEFIT_LABELS;
+
+export const RIC_IMPACTS = RIC_BENEFITS;
+
+/** Tradução do vocabulário antigo para a taxonomia da 0071. Tipo
+ *  antigo não tinha correspondência exata (ferramenta e processo eram
+ *  baldes residuais): a conversão genérica abaixo é só para ideia fora
+ *  das 53 reclassificadas pelo apêndice, e a triagem confere. */
+export const RIC_LEGACY_CHANGE_TYPE_MAP: Record<string, RicChangeType> = {
+  design_projeto: 'carro',
+  processo: 'processo_gestao',
+  ferramenta_dispositivo: 'oficina',
+  politica_estatuto: 'pessoas_regras',
+};
+
+export function mapLegacyRicChangeType(
+  value?: string | null,
+): RicChangeType | null {
+  if (!value) return null;
+  if (value in RIC_CHANGE_TYPE_LABELS) return value as RicChangeType;
+  return RIC_LEGACY_CHANGE_TYPE_MAP[value] ?? null;
+}
+
+/** Benefício antigo convertido: marketing vira visibilidade,
+ *  organizacional vira tempo e manufatura sai do eixo (virou o tipo
+ *  Oficina), por isso devolve null para ela. */
+export const RIC_LEGACY_BENEFIT_MAP: Record<string, RicBenefit | null> = {
+  performance: 'performance',
+  custo: 'custo',
+  qualidade: 'qualidade',
+  marketing: 'visibilidade',
+  organizacional: 'tempo',
+  manufatura: null,
+};
+
+export function mapLegacyRicBenefit(
+  value?: string | null,
+): RicBenefit | null {
+  if (!value) return null;
+  if (value in RIC_BENEFIT_LABELS) return value as RicBenefit;
+  return RIC_LEGACY_BENEFIT_MAP[value] ?? null;
+}
+
+/** Normaliza benefícios de qualquer vocabulário: traduz, tira
+ *  repetido e corta no teto de 2, na ordem em que foram declarados. */
+export function normalizeRicBenefits(
+  values: readonly (string | null | undefined)[],
+): RicBenefit[] {
+  const out: RicBenefit[] = [];
+  for (const value of values) {
+    const benefit = mapLegacyRicBenefit(value);
+    if (benefit && !out.includes(benefit)) out.push(benefit);
+    if (out.length >= RIC_BENEFIT_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * Reclassificação das 53 ideias da planilha 2026.2 na taxonomia da
+ * 0071, conferida pelo título e pela descrição (apêndice da revisão
+ * de tipos). `old` é o tipo declarado na submissão original, quando
+ * existia; ele continua no histórico da ideia depois da migration.
+ * A importação usa esta tabela para planilha antiga não desfazer a
+ * classificação conferida ao reimportar pelo número oficial.
+ */
+export const RIC_CLASSIFICATION_53: Record<
+  number, { old: string | null; next: RicChangeType }
+> = {
+  1: { old: null, next: 'processo_gestao' },
+  2: { old: null, next: 'pessoas_regras' },
+  3: { old: null, next: 'oficina' },
+  4: { old: null, next: 'carro' },
+  5: { old: null, next: 'processo_gestao' },
+  6: { old: null, next: 'processo_gestao' },
+  7: { old: null, next: 'processo_gestao' },
+  8: { old: null, next: 'pessoas_regras' },
+  9: { old: null, next: 'pessoas_regras' },
+  10: { old: null, next: 'carro' },
+  11: { old: null, next: 'oficina' },
+  12: { old: null, next: 'conhecimento' },
+  13: { old: null, next: 'conhecimento' },
+  14: { old: null, next: 'oficina' },
+  15: { old: null, next: 'conhecimento' },
+  16: { old: null, next: 'processo_gestao' },
+  17: { old: null, next: 'carro' },
+  18: { old: null, next: 'carro' },
+  19: { old: null, next: 'processo_gestao' },
+  20: { old: null, next: 'processo_gestao' },
+  21: { old: null, next: 'pessoas_regras' },
+  22: { old: null, next: 'conhecimento' },
+  23: { old: null, next: 'processo_gestao' },
+  24: { old: null, next: 'oficina' },
+  25: { old: null, next: 'carro' },
+  26: { old: null, next: 'conhecimento' },
+  27: { old: null, next: 'oficina' },
+  28: { old: null, next: 'oficina' },
+  29: { old: null, next: 'processo_gestao' },
+  30: { old: null, next: 'carro' },
+  31: { old: null, next: 'oficina' },
+  32: { old: null, next: 'conhecimento' },
+  33: { old: null, next: 'oficina' },
+  34: { old: null, next: 'oficina' },
+  35: { old: null, next: 'carro' },
+  36: { old: 'ferramenta_dispositivo', next: 'oficina' },
+  37: { old: 'processo', next: 'comunidade' },
+  38: { old: 'politica_estatuto', next: 'pessoas_regras' },
+  39: { old: 'ferramenta_dispositivo', next: 'oficina' },
+  40: { old: 'design_projeto', next: 'carro' },
+  41: { old: 'ferramenta_dispositivo', next: 'oficina' },
+  42: { old: 'ferramenta_dispositivo', next: 'processo_gestao' },
+  43: { old: 'ferramenta_dispositivo', next: 'conhecimento' },
+  44: { old: 'ferramenta_dispositivo', next: 'processo_gestao' },
+  45: { old: 'processo', next: 'processo_gestao' },
+  46: { old: 'processo', next: 'oficina' },
+  47: { old: 'ferramenta_dispositivo', next: 'oficina' },
+  48: { old: 'design_projeto', next: 'carro' },
+  49: { old: 'design_projeto', next: 'carro' },
+  50: { old: 'politica_estatuto', next: 'pessoas_regras' },
+  51: { old: 'design_projeto', next: 'carro' },
+  52: { old: 'ferramenta_dispositivo', next: 'oficina' },
+  53: { old: 'processo', next: 'comunidade' },
+};
+
+/** Ideias relacionadas dos dois lados do vínculo: as que esta ideia
+ *  aponta e as que apontam para ela, sem repetir e sem ela mesma. */
+export function ricRelatedIdeas<T extends Pick<Idea, 'id' | 'related_idea_ids'>>(
+  idea: T,
+  ideas: readonly T[],
+): T[] {
+  const ids = new Set(idea.related_idea_ids ?? []);
+  return ideas.filter((other) => other.id !== idea.id
+    && (ids.has(other.id)
+      || (other.related_idea_ids ?? []).includes(idea.id)));
+}
+
+export interface RicSuggestedOwner {
+  kind: 'subsistema' | 'nucleo' | 'oficina';
+  /** Quem tria, em texto pronto para mostrar. */
+  label: string;
+  /** Slug do núcleo de Gestão, quando o dono sugerido é um núcleo. */
+  nucleoSlug?: string;
+  /** Subsistema da ideia, quando o dono sugerido é a liderança dele. */
+  subsystemId?: string | null;
+  detail: string;
+}
+
+const QUALIDADE = {
+  kind: 'nucleo' as const,
+  label: 'Liderança de Qualidade, Processos e Gestão do Conhecimento',
+  nucleoSlug: 'qualidade-processos-gestao-conhecimento',
+};
+
+/**
+ * Responsável sugerido por tipo, declarado e sem atribuir sozinho:
+ * quem modera e o CalangoGPT mostram a sugestão, a adoção continua
+ * sendo de quem adota. Carro sugere a liderança do subsistema
+ * escolhido, Oficina quem cuida da oficina, Processo e gestão e
+ * Conhecimento a liderança de Qualidade, Pessoas e regras a de
+ * Recursos Humanos e Comunidade a de Marketing. Sem tipo, a triagem
+ * é do responsável do RIC, que também é Qualidade.
+ */
+export function ricSuggestedOwner(
+  idea: Pick<Idea, 'change_type' | 'subsystem_id'>,
+  subsystemName?: string | null,
+): RicSuggestedOwner {
+  switch (idea.change_type) {
+    case 'carro':
+      return {
+        kind: 'subsistema',
+        label: subsystemName
+          ? `Liderança de ${subsystemName}`
+          : 'Liderança do subsistema escolhido',
+        subsystemId: idea.subsystem_id ?? null,
+        detail: idea.subsystem_id
+          ? 'Peça ou sistema do veículo: tria a liderança do subsistema da ideia.'
+          : 'Peça ou sistema do veículo: falta declarar o subsistema para a liderança dele triar.',
+      };
+    case 'oficina':
+      return {
+        kind: 'oficina',
+        label: 'Quem cuida da oficina',
+        detail: 'Ferramenta, bancada ou organização física: tria quem cuida da oficina e da manufatura.',
+      };
+    case 'processo_gestao':
+      return {
+        ...QUALIDADE,
+        detail: 'Rotina, fluxo ou cronograma: tria a liderança de Qualidade, que também responde pelo RIC.',
+      };
+    case 'conhecimento':
+      return {
+        ...QUALIDADE,
+        detail: 'Manual, treinamento ou registro: tria a liderança de Qualidade, que cuida da gestão do conhecimento.',
+      };
+    case 'pessoas_regras':
+      return {
+        kind: 'nucleo',
+        label: 'Liderança de Recursos Humanos',
+        nucleoSlug: 'recursos-humanos',
+        detail: 'Seleção, avaliação ou estatuto: tria a liderança de Recursos Humanos.',
+      };
+    case 'comunidade':
+      return {
+        kind: 'nucleo',
+        label: 'Liderança de Marketing, Comunicação e Eventos',
+        nucleoSlug: 'marketing-comunicacao-eventos',
+        detail: 'Torcida, escolas ou divulgação: tria a liderança de Marketing, Comunicação e Eventos.',
+      };
+    default:
+      return {
+        ...QUALIDADE,
+        detail: 'Sem tipo declarado: tria o responsável do RIC, a liderança de Qualidade.',
+      };
+  }
+}
 
 /** Transições guardadas do processo (0058): o banco repete a regra.
  *  Velha gravada e rejeitada podem ser reativadas para Em espera. */
@@ -252,23 +504,88 @@ export interface RicChecklistItem {
   key: string; label: string; done: boolean;
 }
 
+/** Itens específicos do checklist por tipo: o que a reunião pergunta
+ *  de cada entrega. A conferência é automática sobre o texto do
+ *  template (objetivo, passos, próximos passos, assistência e
+ *  descrição): item pronto é assunto citado, não assunto aprovado. */
+const RIC_CHECKLIST_BY_TYPE: Record<
+  RicChangeType, { key: string; label: string; pattern: RegExp }[]
+> = {
+  carro: [
+    { key: 'carro-peso', label: 'Peso citado no template',
+      pattern: /peso|massa|\bkg\b|grama/ },
+    { key: 'carro-regulamento', label: 'Item do regulamento citado no template',
+      pattern: /regulamento|regra|item/ },
+  ],
+  oficina: [
+    { key: 'oficina-seguranca', label: 'Segurança de uso citada no template',
+      pattern: /seguranca|epi|risco|protecao/ },
+    { key: 'oficina-guardado', label: 'Onde fica guardado citado no template',
+      pattern: /guardad|armazen|prateleira|caixa|bancada|local/ },
+  ],
+  processo_gestao: [
+    { key: 'processo-responsavel', label: 'Responsável pela rotina citado no template',
+      pattern: /responsavel|lideranca|quem faz|dono/ },
+    { key: 'processo-rotina', label: 'Rotina ou fluxo citado no template',
+      pattern: /rotina|fluxo|reuniao|cronograma|processo|prazo/ },
+  ],
+  conhecimento: [
+    { key: 'conhecimento-formato', label: 'Formato do registro citado no template',
+      pattern: /manual|registro|documento|treinamento|guia|video|planilha/ },
+    { key: 'conhecimento-publico', label: 'Quem usa para aprender citado no template',
+      pattern: /novo membro|trainee|equipe|quem|publico|aprend/ },
+  ],
+  pessoas_regras: [
+    { key: 'pessoas-aprova', label: 'Quem aprova citado no template',
+      pattern: /aprova|capitania|assembleia|vota|lideranca/ },
+    { key: 'pessoas-estatuto', label: 'Estatuto ou regimento citado no template',
+      pattern: /estatuto|regimento|regra/ },
+  ],
+  comunidade: [
+    { key: 'comunidade-custo', label: 'Custo por ação citado no template',
+      pattern: /custo|orcamento|valor|preco|patrocin/ },
+    { key: 'comunidade-imagem', label: 'Uso de imagem citado no template',
+      pattern: /imagem|foto|autoriza|divulga|midia|rede social/ },
+  ],
+};
+
+const normalizeRicText = (value?: string | null) => (value ?? '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 /** Checklist dos avaliadores (ideia nº 16): conferência automática do
- *  que a apresentação precisa, a partir dos campos do template. */
+ *  que a apresentação precisa, a partir dos campos do template. O
+ *  benefício esperado é cobrado aqui, na adoção, não na submissão:
+ *  ideia em espera sem benefício não some de filtro nenhum, mas não
+ *  está pronta para apresentar. Os itens do tipo entram depois dos
+ *  itens comuns, na ordem em que a reunião pergunta. */
 export function ricChecklist(
   idea: Idea,
   attachments: Pick<IdeaAttachment, 'idea_id' | 'kind'>[],
 ): RicChecklistItem[] {
   const mine = attachments.filter((a) => a.idea_id === idea.id);
   const filled = (value?: string | null) => Boolean(value?.trim());
+  const templateText = normalizeRicText([
+    idea.description, idea.objective, idea.action_steps,
+    idea.next_steps, idea.assistance_needed,
+  ].filter(Boolean).join(' '));
+  const typeItems = idea.change_type
+    ? RIC_CHECKLIST_BY_TYPE[idea.change_type].map((item) => ({
+      key: item.key,
+      label: item.label,
+      done: item.pattern.test(templateText),
+    }))
+    : [];
   return [
-    { key: 'categoria', label: 'Tipo da alteração declarado', done: Boolean(idea.change_type) },
-    { key: 'impacto', label: 'Categoria de impacto declarada', done: (idea.impact_categories ?? []).length > 0 },
+    { key: 'tipo', label: 'Tipo da ideia declarado', done: Boolean(idea.change_type) },
+    { key: 'descricao', label: 'Descrição preenchida', done: filled(idea.description) },
+    { key: 'beneficio', label: 'Benefício esperado declarado (até 2)', done: (idea.impact_categories ?? []).length > 0 },
     { key: 'objetivo', label: 'Objetivo preenchido', done: filled(idea.objective) },
     { key: 'passos', label: 'Mapeamento da ação em passos', done: filled(idea.action_steps) },
     { key: 'proximos', label: 'Próximos passos preenchidos', done: filled(idea.next_steps) },
     { key: 'assistencia', label: 'Assistência necessária declarada', done: filled(idea.assistance_needed) },
     { key: 'custo', label: 'Custo estimado declarado', done: idea.estimated_cost !== null && idea.estimated_cost !== undefined },
     { key: 'prazo', label: 'Data de implementação pretendida', done: filled(idea.implementation_date) },
+    ...typeItems,
     { key: 'material', label: 'Material anexado', done: mine.length > 0 },
     { key: 'apresentacao', label: 'Apresentação reservada', done: Boolean(idea.presentation_event_id) },
   ];
@@ -298,7 +615,7 @@ export interface RicImportRow {
   status: IdeaStatus;
   adopter_name: string | null;
   change_type: RicChangeType | null;
-  impact_categories: RicImpact[];
+  impact_categories: RicBenefit[];
   estimated_cost: number | null;
   error: string | null;
 }
@@ -338,9 +655,10 @@ const HEADER_ALIASES: Record<string, string[]> = {
   author_role: ['cargo', 'seu cargo'],
   status: ['status', 'estagio', 'situacao'],
   adopter_name: ['desenvolvedor', 'adotante', 'responsavel'],
-  change_type: ['categoria', 'tipo', 'sua ideia se encaixa em qual alternativa',
-    'tipo da alteracao'],
-  impact_categories: ['impacto', 'categorias de impacto', 'categorias'],
+  change_type: ['categoria', 'tipo', 'tipo da ideia',
+    'sua ideia se encaixa em qual alternativa', 'tipo da alteracao'],
+  impact_categories: ['beneficio', 'beneficios', 'beneficio esperado',
+    'impacto', 'categorias de impacto', 'categorias'],
   estimated_cost: ['custo', 'custo estimado', 'investimento'],
 };
 
@@ -364,22 +682,85 @@ function parseImportRole(value: string): RicRole | null {
   return null;
 }
 
-function parseImportChangeType(value: string): RicChangeType | null {
+/** Tipo declarado na planilha, no vocabulário novo ou no antigo
+ *  (inclusive "politica" sem acento, como o formulário escrevia).
+ *  Devolve o código novo e se a declaração veio do vocabulário
+ *  antigo, para a tabela das 53 não ser desfeita numa reimportação. */
+function parseImportChangeTypeDeclared(
+  value: string,
+): { next: RicChangeType | null; legacy: string | null } {
   const v = normalizeHeader(value);
-  if (!v) return null;
-  if (v.includes('design') || v.includes('projeto')) return 'design_projeto';
-  if (v.includes('processo')) return 'processo';
-  if (v.includes('ferramenta') || v.includes('dispositivo')) {
-    return 'ferramenta_dispositivo';
+  if (!v) return { next: null, legacy: null };
+  // Vocabulário novo primeiro: "processo e gestao" contém "processo",
+  // que sozinho é o tipo antigo.
+  if (v.includes('processo e gestao') || v.includes('processo gestao')) {
+    return { next: 'processo_gestao', legacy: null };
   }
-  if (v.includes('politica') || v.includes('estatuto')) return 'politica_estatuto';
-  return null;
+  if (v.includes('pessoas e regras') || v.includes('pessoas regras')) {
+    return { next: 'pessoas_regras', legacy: null };
+  }
+  if (v.includes('comunidade')) return { next: 'comunidade', legacy: null };
+  if (v.includes('conhecimento')) return { next: 'conhecimento', legacy: null };
+  if (v.includes('oficina')) return { next: 'oficina', legacy: null };
+  if (/(^| )carro( |$)/.test(v)) return { next: 'carro', legacy: null };
+  if (v.includes('design') || v.includes('projeto')) {
+    return { next: 'carro', legacy: 'design_projeto' };
+  }
+  if (v.includes('politica') || v.includes('estatuto')) {
+    return { next: 'pessoas_regras', legacy: 'politica_estatuto' };
+  }
+  if (v.includes('ferramenta') || v.includes('dispositivo')) {
+    return { next: 'oficina', legacy: 'ferramenta_dispositivo' };
+  }
+  if (v.includes('processo')) {
+    return { next: 'processo_gestao', legacy: 'processo' };
+  }
+  return { next: null, legacy: null };
 }
 
-function parseImportImpacts(value: string): RicImpact[] {
-  const v = normalizeHeader(value);
-  return RIC_IMPACTS.filter((impact) =>
-    v.includes(normalizeHeader(RIC_IMPACT_LABELS[impact])));
+function parseImportChangeType(
+  value: string,
+  ricNumber: number | null,
+): RicChangeType | null {
+  const declared = parseImportChangeTypeDeclared(value);
+  const classified = ricNumber !== null
+    ? RIC_CLASSIFICATION_53[ricNumber] : undefined;
+  if (classified) {
+    // Planilha antiga das 53: sem tipo declarado, ou com o tipo antigo
+    // que o apêndice conferiu, vale a classificação conferida. Tipo
+    // novo declarado na planilha é decisão de quem editou e fica.
+    if (!declared.next) return classified.next;
+    if (declared.legacy && declared.legacy === classified.old) {
+      return classified.next;
+    }
+  }
+  return declared.next;
+}
+
+/** Benefício declarado na planilha, no vocabulário novo ou no antigo
+ *  (marketing, organizacional e manufatura incluídos), na ordem em
+ *  que a célula declara e cortado no teto de 2. */
+function parseImportImpacts(value: string): RicBenefit[] {
+  const tokens = normalizeHeader(value).split(' ').filter(Boolean);
+  const byToken: Record<string, RicBenefit | null> = {
+    performance: 'performance',
+    custo: 'custo',
+    qualidade: 'qualidade',
+    seguranca: 'qualidade',
+    tempo: 'tempo',
+    formacao: 'formacao',
+    visibilidade: 'visibilidade',
+    marketing: 'visibilidade',
+    organizacional: 'tempo',
+    manufatura: null,
+  };
+  const out: RicBenefit[] = [];
+  for (const token of tokens) {
+    const benefit = byToken[token];
+    if (benefit && !out.includes(benefit)) out.push(benefit);
+    if (out.length >= RIC_BENEFIT_MAX) break;
+  }
+  return out;
 }
 
 function parseImportDate(value: string): string | null {
@@ -437,7 +818,7 @@ export function parseRicImport(rows: string[][]): RicImportRow[] {
         author_role: parseImportRole(cell(row, 'author_role')),
         status: parseImportStatus(cell(row, 'status')),
         adopter_name: cell(row, 'adopter_name') || null,
-        change_type: parseImportChangeType(cell(row, 'change_type')),
+        change_type: parseImportChangeType(cell(row, 'change_type'), ricNumber),
         impact_categories: parseImportImpacts(cell(row, 'impact_categories')),
         estimated_cost: parseImportCost(cell(row, 'estimated_cost')),
         error,

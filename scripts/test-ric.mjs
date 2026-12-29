@@ -52,13 +52,15 @@ check('botão único do arquivo histórico, com o rótulo exato', () => {
   assert.equal(ric.RIC_SEASON_LABEL, undefined);
   assert.equal(ric.RIC_FLOW_STEPS.length, 5);
   assert.deepEqual(ric.RIC_CHANGE_TYPES, [
-    'design_projeto', 'processo', 'ferramenta_dispositivo',
-    'politica_estatuto',
+    'carro', 'oficina', 'processo_gestao', 'conhecimento',
+    'pessoas_regras', 'comunidade',
   ]);
-  assert.deepEqual(ric.RIC_IMPACTS, [
-    'custo', 'performance', 'marketing', 'qualidade', 'manufatura',
-    'organizacional',
+  assert.deepEqual(ric.RIC_BENEFITS, [
+    'performance', 'custo', 'qualidade', 'tempo', 'formacao',
+    'visibilidade',
   ]);
+  assert.equal(ric.RIC_BENEFIT_MAX, 2);
+  assert.deepEqual(ric.RIC_IMPACTS, ric.RIC_BENEFITS);
 });
 const inventoryPath = join(root, '..', 'calango-hub-brief', 'REPOSITORIO-IDEIAS-RIC.md');
 if (existsSync(inventoryPath)) {
@@ -154,9 +156,12 @@ check('seed [DEMO]: cada status do RIC, Velha derivada e Nº sequencial', () => 
   for (const idea of data.ideas) {
     assert.match(idea.title, /\[DEMO\]/);
     assert.ok(idea.author_name && idea.author_role, `autor nome/cargo: ${idea.title}`);
-    assert.ok(idea.change_type, `tipo da alteração: ${idea.title}`);
-    assert.ok((idea.impact_categories ?? []).length > 0,
-      `impacto: ${idea.title}`);
+    assert.ok(ric.RIC_CHANGE_TYPES.includes(idea.change_type),
+      `tipo da ideia: ${idea.title}`);
+    assert.ok((idea.impact_categories ?? []).length > 0
+      && idea.impact_categories.length <= ric.RIC_BENEFIT_MAX
+      && idea.impact_categories.every((b) => ric.RIC_BENEFITS.includes(b)),
+      `benefício esperado até 2: ${idea.title}`);
   }
   assert.ok(data.idea_events.length > 0);
   assert.ok(data.idea_attachments.length > 0);
@@ -187,18 +192,87 @@ check('transições guardadas do fluxo', () => {
 });
 check('checklist dos avaliadores a partir do template', () => {
   const idea = {
-    id: 'i1', title: 'Teste', status: 'desenvolvimento',
-    change_type: 'processo', impact_categories: ['qualidade'],
-    objective: 'Objetivo', action_steps: 'Passo 1', next_steps: 'Seguir',
-    assistance_needed: 'Nenhuma', estimated_cost: 0,
+    id: 'i1', title: 'Teste', description: 'Descrição da ideia',
+    status: 'desenvolvimento',
+    change_type: 'processo_gestao', impact_categories: ['qualidade'],
+    objective: 'Objetivo da rotina', action_steps: 'Responsável define o fluxo',
+    next_steps: 'Seguir', assistance_needed: 'Nenhuma', estimated_cost: 0,
     implementation_date: '2027-01-10', presentation_event_id: 'e1',
     created_at: now.toISOString(),
   };
   const items = ric.ricChecklist(idea, [{ idea_id: 'i1', kind: 'apresentacao' }]);
   assert.equal(ric.ricChecklistReady(items), true);
+  // Benefício cobrado na adoção e descrição obrigatória no checklist.
+  const semBeneficio = ric.ricChecklist(
+    { ...idea, impact_categories: [] }, []);
+  assert.equal(semBeneficio.find((i) => i.key === 'beneficio').done, false);
+  const semDescricao = ric.ricChecklist({ ...idea, description: ' ' }, []);
+  assert.equal(semDescricao.find((i) => i.key === 'descricao').done, false);
   const missing = ric.ricChecklist({ ...idea, objective: '' }, []);
   assert.equal(missing.find((i) => i.key === 'objetivo').done, false);
   assert.equal(missing.find((i) => i.key === 'material').done, false);
+});
+check('checklist específico por tipo cobra o que a reunião pergunta', () => {
+  const base = {
+    id: 'i1', title: 'Teste', description: 'Descrição',
+    status: 'desenvolvimento', impact_categories: ['qualidade'],
+    objective: 'Objetivo', action_steps: 'Passo', next_steps: 'Seguir',
+    assistance_needed: 'Nenhuma', estimated_cost: 10,
+    implementation_date: '2027-01-10', presentation_event_id: 'e1',
+    created_at: now.toISOString(),
+  };
+  const keysOf = (change_type, extra = {}) => ric.ricChecklist(
+    { ...base, change_type, ...extra }, [])
+    .filter((i) => i.key.includes('-')).map((i) => [i.key, i.done]);
+  assert.deepEqual(keysOf('carro'), [
+    ['carro-peso', false], ['carro-regulamento', false]]);
+  assert.deepEqual(keysOf('carro', {
+    action_steps: 'Pesar: peso de 2 kg, item do regulamento conferido',
+  }), [['carro-peso', true], ['carro-regulamento', true]]);
+  assert.deepEqual(keysOf('oficina', {
+    objective: 'Segurança de uso com EPI, guardado na prateleira',
+  }), [['oficina-seguranca', true], ['oficina-guardado', true]]);
+  assert.deepEqual(keysOf('pessoas_regras', {
+    objective: 'Capitania aprova e entra no estatuto',
+  }), [['pessoas-aprova', true], ['pessoas-estatuto', true]]);
+  assert.deepEqual(keysOf('comunidade', {
+    objective: 'Custo por ação e autorização de uso de imagem',
+  }), [['comunidade-custo', true], ['comunidade-imagem', true]]);
+  assert.deepEqual(keysOf('conhecimento').map(([k]) => k),
+    ['conhecimento-formato', 'conhecimento-publico']);
+  assert.deepEqual(keysOf('processo_gestao').map(([k]) => k),
+    ['processo-responsavel', 'processo-rotina']);
+  // Sem tipo, nenhum item específico inventado.
+  assert.deepEqual(keysOf(null), []);
+});
+check('responsável sugerido por tipo, sem atribuir sozinho', () => {
+  assert.equal(ric.ricSuggestedOwner(
+    { change_type: 'carro', subsystem_id: 'sub-freios' }, 'Freios').label,
+    'Liderança de Freios');
+  assert.match(ric.ricSuggestedOwner({ change_type: 'carro' }).detail,
+    /falta declarar o subsistema/);
+  assert.equal(ric.ricSuggestedOwner({ change_type: 'oficina' }).label,
+    'Quem cuida da oficina');
+  for (const tipo of ['processo_gestao', 'conhecimento', null]) {
+    assert.equal(ric.ricSuggestedOwner({ change_type: tipo }).nucleoSlug,
+      'qualidade-processos-gestao-conhecimento', String(tipo));
+  }
+  assert.equal(ric.ricSuggestedOwner(
+    { change_type: 'pessoas_regras' }).nucleoSlug, 'recursos-humanos');
+  assert.equal(ric.ricSuggestedOwner(
+    { change_type: 'comunidade' }).nucleoSlug,
+    'marketing-comunicacao-eventos');
+});
+check('relacionadas lidas dos dois lados do vínculo', () => {
+  const ideas = [
+    { id: 'a', related_idea_ids: ['b'] },
+    { id: 'b', related_idea_ids: [] },
+    { id: 'c', related_idea_ids: ['a'] },
+    { id: 'd', related_idea_ids: [] },
+  ];
+  assert.deepEqual(ric.ricRelatedIdeas(ideas[0], ideas).map((i) => i.id),
+    ['b', 'c']);
+  assert.deepEqual(ric.ricRelatedIdeas(ideas[3], ideas), []);
 });
 check('importação da planilha com prévia e número preservado', () => {
   const rows = ric.parseRicImport([
@@ -206,20 +280,24 @@ check('importação da planilha com prévia e número preservado', () => {
       'Cargo', 'Status', 'Desenvolvedor', 'Categoria', 'Impacto', 'Custo'],
     ['42', 'Organizar RIC por categorias', 'Texto', '01/10/2026',
       'Autora Teste', 'Líder', 'Desenvolvimento', 'Dev Teste',
-      'Alteração/criação de processo', 'Qualidade, Organizacional',
-      'R$ 1.250,50'],
+      'Alteração/criação de ferramenta/dispositivo',
+      'Qualidade, Organizacional, Marketing', 'R$ 1.250,50'],
     ['', 'Ideia sem número', '', '26/12/2026', 'Autor Teste', 'Membro',
       'em espera', '', 'Alteração/criação de design/projeto', '', ''],
     ['7', '', '', '', '', '', '', '', '', '', ''],
   ]);
   assert.equal(rows[0].ric_number, 42);
-  assert.equal(rows[0].change_type, 'processo');
-  assert.deepEqual(rows[0].impact_categories, ['qualidade', 'organizacional']);
+  // Nº 42 na planilha antiga era Ferramenta: vale a classificação
+  // conferida do apêndice, não a conversão genérica para Oficina.
+  assert.equal(rows[0].change_type, 'processo_gestao');
+  // Benefício antigo convertido e cortado no teto de 2, na ordem
+  // declarada: qualidade, organizacional vira tempo, marketing cai.
+  assert.deepEqual(rows[0].impact_categories, ['qualidade', 'tempo']);
   assert.equal(rows[0].estimated_cost, 1250.5);
   assert.equal(rows[0].author_role, 'lider');
   assert.equal(rows[0].status, 'desenvolvimento');
   assert.equal(rows[1].ric_number, null);
-  assert.equal(rows[1].change_type, 'design_projeto');
+  assert.equal(rows[1].change_type, 'carro');
   assert.ok(rows[1].import_key.startsWith('ric-sem-numero:'));
   assert.equal(rows[0].import_key, null);
   assert.ok(rows[2].error);
@@ -230,6 +308,60 @@ check('importação da planilha com prévia e número preservado', () => {
   assert.equal(
     ric.ricImportAction(rows[1], new Set(), new Set([rows[1].import_key])),
     'atualizar');
+});
+
+// --- T1: taxonomia, apêndice das 53 e vocabulário antigo -------------------
+check('apêndice das 53: distribuição e tabela igual à migration 0071', () => {
+  const entries = Object.entries(ric.RIC_CLASSIFICATION_53);
+  assert.equal(entries.length, 53);
+  const counts = {};
+  for (const [, { next }] of entries) counts[next] = (counts[next] ?? 0) + 1;
+  assert.deepEqual(counts, {
+    processo_gestao: 12, pessoas_regras: 6, oficina: 15, carro: 11,
+    conhecimento: 7, comunidade: 2,
+  });
+  // A migration aplica a mesma tabela pelo número oficial.
+  const migration = readFileSync(join(
+    root, 'supabase/migrations/0071_ric_taxonomia_tipos_beneficio.sql'),
+    'utf8');
+  const inSql = [...migration.matchAll(/\((\d+), '([a-z_]+)'\)/g)]
+    .map((m) => [Number(m[1]), m[2]]);
+  assert.deepEqual(inSql,
+    entries.map(([n, { next }]) => [Number(n), next]));
+  // Ideias sobre o próprio RIC classificadas, sem status tocado aqui.
+  for (const n of [1, 16, 29, 42]) {
+    assert.equal(ric.RIC_CLASSIFICATION_53[n].next, 'processo_gestao');
+  }
+  assert.ok(!migration.includes("status = 'implementada'"),
+    'migration não marca implementada automaticamente');
+});
+check('importação aceita vocabulário antigo e novo, com politica sem acento', () => {
+  const header = ['Nº', 'Título', 'Categoria', 'Benefício esperado'];
+  const rows = ric.parseRicImport([header,
+    ['60', 'A', 'Alteração/criação de politica/estatuto', 'Marketing'],
+    ['61', 'B', 'Alteração/criação de design/projeto', 'Manufatura, Custo'],
+    ['62', 'C', 'Comunidade', 'Visibilidade, Formação, Tempo'],
+    ['63', 'D', 'Processo e gestão', 'Segurança'],
+    ['64', 'E', 'Conhecimento', ''],
+    ['65', 'F', 'Carro', 'Performance'],
+    ['37', 'Torcida organizada', 'Alteração/criação de processo', ''],
+    ['42', 'Organizar o RIC', 'Processo e gestão', ''],
+    ['43', 'Manual', '', ''],
+  ]);
+  assert.deepEqual(rows.map((r) => r.change_type), [
+    'pessoas_regras', 'carro', 'comunidade', 'processo_gestao',
+    'conhecimento', 'carro', 'comunidade', 'processo_gestao',
+    'conhecimento',
+  ]);
+  assert.deepEqual(rows.map((r) => r.impact_categories), [
+    ['visibilidade'], ['custo'], ['visibilidade', 'formacao'], ['qualidade'],
+    [], ['performance'], [], [], [],
+  ]);
+  // Tradução genérica do vocabulário antigo, fora das 53.
+  assert.equal(ric.mapLegacyRicChangeType('ferramenta_dispositivo'), 'oficina');
+  assert.equal(ric.mapLegacyRicBenefit('manufatura'), null);
+  assert.deepEqual(ric.normalizeRicBenefits(
+    ['marketing', 'organizacional', 'custo']), ['visibilidade', 'tempo']);
 });
 
 // --- Exportação da planilha no molde antigo --------------------------------
@@ -299,14 +431,14 @@ const exportIdeas = [
     author_name: 'Danilo Macedo', author_role: 'gerente',
     adopter_name: 'Danilo Macedo', adopter_role: 'gerente',
     adopted_at: '2026-09-02T15:00:00Z',
-    change_type: 'processo', created_at: '2026-09-01T15:00:00Z',
+    change_type: 'processo_gestao', created_at: '2026-09-01T15:00:00Z',
   },
   {
     id: 'i2', ric_number: 2, title: '=HYPERLINK("https://exemplo.invalid")',
     description: '@somar tudo', status: 'em_espera',
     waiting_since: '2026-11-01T15:00:00Z',
     author_name: 'Autora Teste', author_role: 'lider',
-    change_type: 'politica_estatuto', created_at: '2026-11-01T15:00:00Z',
+    change_type: 'pessoas_regras', created_at: '2026-11-01T15:00:00Z',
   },
   {
     id: 'i3', ric_number: 3, title: 'Dobradora para olhais',
@@ -314,7 +446,7 @@ const exportIdeas = [
     author_name: 'Juliana Lisboa', author_role: 'gerente',
     adopter_name: 'Maria Teste', adopter_role: 'lider',
     adopted_at: '2026-12-20T15:00:00Z',
-    change_type: 'ferramenta_dispositivo',
+    change_type: 'oficina',
     created_at: '2026-12-10T15:00:00Z',
   },
   {
@@ -323,20 +455,20 @@ const exportIdeas = [
     author_name: 'Milena Reis', author_role: 'membro',
     adopter_name: 'Milena Reis', adopter_role: 'gerente',
     adopted_at: '2026-11-15T15:00:00Z',
-    change_type: 'design_projeto', created_at: '2026-10-01T15:00:00Z',
+    change_type: 'pessoas_regras', created_at: '2026-10-01T15:00:00Z',
   },
   {
     id: 'i5', ric_number: 5, title: 'Ideia da madrugada',
     description: 'Criada às 23h30 na Bahia', status: 'em_espera',
     waiting_since: '2026-12-26T02:30:00Z',
     author_name: 'Autor Teste', author_role: 'capitao',
-    change_type: 'processo', created_at: '2026-12-26T02:30:00Z',
+    change_type: 'processo_gestao', created_at: '2026-12-26T02:30:00Z',
   },
   {
     id: 'i6', ric_number: 6, title: 'Rejeitada sem evento',
     description: '', status: 'rejeitada',
     author_name: 'Autor Teste', author_role: 'trainee',
-    change_type: 'processo', created_at: '2026-12-01T15:00:00Z',
+    change_type: 'processo_gestao', created_at: '2026-12-01T15:00:00Z',
   },
 ];
 const exportEvents = [
@@ -453,7 +585,7 @@ check('exportação: submetidas e requisição no molde dos formulários', () =>
   assert.equal(submittedCells.get('B7').text, 'Ideia da madrugada');
   assert.equal(submittedCells.get('E7').text, 'Capitão/Vice Capitão');
   assert.equal(submittedCells.get('F4').text,
-    'Alteração/criação de politica/estatuto'); // opção original, sem acento
+    'Pessoas e regras'); // rótulo novo da taxonomia na exportação
   const stamp = submittedCells.get('A7').number;
   assert.equal(Math.floor(stamp), serialOf('2026-12-25'));
   assert.ok(Math.abs((stamp % 1) - 23.5 / 24) < 0.001, 'carimbo 23h30 Bahia');
@@ -505,10 +637,12 @@ const paineis = readFileSync(
 
 check('V1: quatro indicadores, chips únicos e menu Planilha', () => {
   assert.deepEqual(ric.RIC_CHANGE_TYPE_SHORT_LABELS, {
-    design_projeto: 'Design/projeto',
-    processo: 'Processo',
-    ferramenta_dispositivo: 'Ferramenta/dispositivo',
-    politica_estatuto: 'Política/estatuto',
+    carro: 'Carro',
+    oficina: 'Oficina',
+    processo_gestao: 'Processo e gestão',
+    conhecimento: 'Conhecimento',
+    pessoas_regras: 'Pessoas e regras',
+    comunidade: 'Comunidade',
   });
   for (const label of ['Todas as ativas', 'Implementadas (',
     'Rejeitadas (', 'Perto de virar Velha (', 'Na pauta (']) {
@@ -571,7 +705,7 @@ check('Como funciona no topo, recolhível lembrado, e lista além dos cards', ()
   assert.ok(ideias.includes('aria-expanded={flowOpen}'));
   // Passos coerentes com o processo atual.
   const bodies = ric.RIC_FLOW_STEPS.map((step) => step.body).join(' ');
-  for (const trecho of ['tipo da alteração', 'categorias de impacto',
+  for (const trecho of ['tipo pelo que ela entrega', 'benefício esperado (até 2)',
     'custo estimado', '25 dias', '30', 'checklist dos avaliadores',
     'materiais da ideia', 'Calendário', 'menu Planilha',
     'arquivo histórico']) {

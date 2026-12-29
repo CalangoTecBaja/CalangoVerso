@@ -21,7 +21,8 @@
 //   ideia e Rejeitadas fica em branco. Nenhuma data é inventada.
 // - Ideias submetidas: uma linha por ideia, no molde das respostas
 //   do formulário antigo, com carimbo da criação, autor, cargo e
-//   tipo da alteração nas opções originais do formulário.
+//   tipo da ideia no rótulo novo da taxonomia da 0071. A importação
+//   aceita o rótulo novo e as opções antigas do formulário.
 // - Requisição de Desenvolvimento: uma linha por adoção registrada,
 //   com carimbo da adoção, adotante, cargo e Nº do RIC, no molde do
 //   formulário antigo de adoção.
@@ -32,8 +33,8 @@
 // (antifórmula em lib/xlsx.ts), nunca executável.
 
 import { CIVIL_TIME_ZONE, civilDateOf, civilToday } from './format';
-import { effectiveRicStatus } from './ric';
-import type { Idea, IdeaEvent, RicChangeType, RicRole } from './types';
+import { effectiveRicStatus, RIC_CHANGE_TYPE_LABELS } from './ric';
+import type { Idea, IdeaEvent, RicRole } from './types';
 import { buildXlsx, type XlsxCell, type XlsxRow, type XlsxSheet } from './xlsx';
 
 /** Cabeçalhos exatos do molde, inclusive os espaços do arquivo. */
@@ -77,13 +78,9 @@ export const RIC_SHEET_ROLE: Record<RicRole, string> = {
   capitao: 'Capitão/Vice Capitão',
 };
 
-/** Tipo da alteração nas opções originais do formulário antigo. */
-export const RIC_SHEET_CHANGE_TYPE: Record<RicChangeType, string> = {
-  design_projeto: 'Alteração/criação de design/projeto',
-  processo: 'Alteração/criação de processo',
-  ferramenta_dispositivo: 'Alteração/criação de ferramenta/dispositivo',
-  politica_estatuto: 'Alteração/criação de politica/estatuto',
-};
+/** Tipo da ideia na coluna de categoria das submetidas: rótulo novo
+ *  da taxonomia da 0071, o mesmo do formulário e da pill. */
+export const RIC_SHEET_CHANGE_TYPE = RIC_CHANGE_TYPE_LABELS;
 
 export interface RicExportOptions {
   now?: Date;
