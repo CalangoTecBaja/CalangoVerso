@@ -739,6 +739,10 @@ export interface FinanceDashboard {
     /** Vencimento futuro mais próximo, agregado do dia. Sem credor. */
     next_due_at: string | null;
     next_due_total: number;
+    /** Previstas sem vencimento cadastrado (0070). Null quando a RPC
+     *  antiga não separa: a tela declara a falta, nunca estima. */
+    no_due_total: number | null;
+    no_due_count: number | null;
   };
   subsystem_spending: SubsystemSpending[];
   subsystem_spending_total: number;
@@ -1002,6 +1006,8 @@ export interface EngDocument {
   /** Projeto ligado (migration 0009): alimenta a página do projeto. */
   project_id?: string | null;
   version: string; status: string; notes?: string; created_at: string;
+  /** Última atualização registrada; base da idade de revisão. */
+  updated_at?: string | null;
   /** Link externo oficial ou de acervo (migration 0042). */
   external_url?: string | null;
   /** Arquivo no bucket privado documentos (0003; prefixo manuais na 0043). */

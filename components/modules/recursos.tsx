@@ -659,6 +659,11 @@ export function OficinaFerramentasModule() {
         emptyTitle={statusFilter
           ? 'Nenhuma ferramenta neste recorte'
           : 'Nenhuma ferramenta cadastrada'}
+        emptyHint={statusFilter
+          ? 'Limpe o filtro de situação para ver o ferramental inteiro.'
+          : can(currentUser, 'tools.manage')
+            ? 'Cadastre a primeira em Nova ferramenta, com categoria e localização.'
+            : 'Quem gerencia a oficina cadastra o ferramental aqui.'}
         columns={[
           { key: 'name', label: 'Ferramenta', render: (r) => <span className="font-semibold">{String(r.name)}</span> },
           { key: 'category', label: 'Categoria' },
@@ -1448,7 +1453,7 @@ export function FinanceiroModule() {
               )}
             </SectionBlock>
             <SectionBlock title="Contas a pagar"
-              subtitle="Dívidas agregadas, sem credor nem lançamento individual.">
+              subtitle="Despesas previstas em aberto, agregadas, sem credor nem lançamento individual.">
               <dl className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <dt className="text-neutral-600 dark:text-neutral-400">Total em aberto</dt>
@@ -1478,6 +1483,26 @@ export function FinanceiroModule() {
                   )}
                 </div>
               </dl>
+              {dashboard.payables.no_due_count !== null
+                && dashboard.payables.no_due_count > 0 && (
+                <p className="mt-3 break-words text-sm text-neutral-600 dark:text-neutral-400">
+                  Destas, {fmtMoney(dashboard.payables.no_due_total ?? 0)} em{' '}
+                  {dashboard.payables.no_due_count}{' '}
+                  {dashboard.payables.no_due_count === 1
+                    ? 'conta prevista sem vencimento cadastrado'
+                    : 'contas previstas sem vencimento cadastrado'}:
+                  entram no total em aberto e não aparecem como vencidas
+                  nem nos próximos 30 dias.
+                </p>
+              )}
+              {dashboard.payables.no_due_count === null
+                && dashboard.payables.count > 0 && (
+                <p className="mt-3 break-words text-sm text-neutral-600 dark:text-neutral-400">
+                  O total em aberto inclui contas previstas sem
+                  vencimento cadastrado, que não aparecem como vencidas
+                  nem nos próximos 30 dias.
+                </p>
+              )}
             </SectionBlock>
           </div>
           <SubsystemYearBlock

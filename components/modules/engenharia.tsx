@@ -24,6 +24,7 @@ import { useScreenEntityReference } from '../contexto-entidade';
 import { sortPrototypes } from '@/lib/prototypes';
 import { macroSummary } from '@/lib/cronogramas';
 import { fmtDate } from '@/lib/format';
+import { documentAge, documentsNeedingReview } from '@/lib/documentos';
 import { currentSeasonResolution } from '@/lib/seasons';
 import { SeasonYearSelect } from '../season-year-select';
 import { filterPrototypes } from '@/lib/historia';
@@ -662,9 +663,12 @@ export function EngenhariaModule() {
   const names = useNames();
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const byStatus = (status: string) => data.documents.filter((d) => d.status === status).length;
-  const rows = statusFilter
-    ? data.documents.filter((d) => d.status === statusFilter)
-    : data.documents;
+  const needingReview = documentsNeedingReview(data.documents);
+  const rows = statusFilter === 'revisao-vencida'
+    ? needingReview
+    : statusFilter
+      ? data.documents.filter((d) => d.status === statusFilter)
+      : data.documents;
   const statusTone = (status: string): 'neutral' | 'yellow' | 'green' | 'red' =>
     status === 'Aprovado' ? 'green' : status === 'Em revisão' ? 'yellow' : 'neutral';
 
@@ -699,6 +703,18 @@ export function EngenhariaModule() {
             onClick: () => setStatusFilter('Obsoleto'),
           },
           {
+            label: 'Sem revisão há mais de 1 ano',
+            value: needingReview.length,
+            hint: needingReview.length
+              ? 'documento vigente sem atualização registrada'
+              : undefined,
+            tone: needingReview.length ? 'red' : 'neutral',
+            active: statusFilter === 'revisao-vencida',
+            onClick: () => setStatusFilter(
+              statusFilter === 'revisao-vencida'
+                ? null : 'revisao-vencida'),
+          },
+          {
             label: 'Sem subsistema',
             value: data.documents.filter((d) => !d.subsystem_id).length,
           },
@@ -706,7 +722,9 @@ export function EngenhariaModule() {
       />
       <SectionBlock
         title="Documentos técnicos"
-        subtitle={statusFilter ? `${rows.length} de ${data.documents.length}` : undefined}
+        subtitle={statusFilter === 'revisao-vencida'
+          ? `${rows.length} de ${data.documents.length} sem revisão há mais de 1 ano`
+          : statusFilter ? `${rows.length} de ${data.documents.length}` : undefined}
       >
         <SimpleCrud
           collection="documents"
@@ -714,7 +732,9 @@ export function EngenhariaModule() {
           searchKeys={['title', 'doc_type', 'status']}
           canManage={can(currentUser, 'engineering.manage')}
           newLabel="Novo documento" newInHeader
-          emptyTitle={statusFilter ? `Nenhum documento em “${statusFilter}”` : 'Nenhum documento registrado'}
+          emptyTitle={statusFilter === 'revisao-vencida'
+          ? 'Nenhum documento vigente sem revisão há mais de 1 ano'
+          : statusFilter ? `Nenhum documento em “${statusFilter}”` : 'Nenhum documento registrado'}
                     columns={[
             {
               key: 'title', label: 'Documento',
@@ -737,6 +757,25 @@ export function EngenhariaModule() {
             { key: 'project_id', label: 'Projeto', render: (r) => names.project(r.project_id as string) },
             { key: 'version', label: 'Versão', render: (r) => <Pill tone="yellow">{String(r.version)}</Pill> },
             { key: 'status', label: 'Status', render: (r) => <Pill tone={statusTone(String(r.status))}>{String(r.status)}</Pill> },
+            {
+              key: 'updated_at', label: 'Revisão',
+              render: (r) => {
+                const age = documentAge({
+                  status: String(r.status),
+                  created_at: r.created_at as string | undefined,
+                  updated_at: r.updated_at as string | undefined,
+                });
+                if (!age) return 'não se aplica';
+                if (age.level === 'recente') {
+                  return <span className="text-neutral-600 dark:text-neutral-400">{age.label}</span>;
+                }
+                return (
+                  <Pill tone={age.level === 'vencida' ? 'red' : 'yellow'}>
+                    {age.label}
+                  </Pill>
+                );
+              },
+            },
           ]}
           detailActions={(r) => <ViewInMapLink type="documento" id={r.id} />}
           fields={[

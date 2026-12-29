@@ -105,9 +105,9 @@ function labelCarriesRule(label?: string): boolean {
  * - Teto de 4 cartões. Se quem chama passar mais, o corte prioriza
  *   item ativo, depois clicável (href/onClick, fila com destino),
  *   por último contagem estática; a ordem de exibição continua a de
- *   quem chama. O excedente é declarado em texto discreto ("+N
- *   indicadores nesta aba"), sem inventar destino para ele: quem
- *   chama deve enxugar a lista até caber no teto.
+ *   quem chama. O excedente não vira texto interno vazado na tela
+ *   (auditoria de 2026-12-28): ele abre por botão nomeado com os
+ *   números que faltam, e quem chama continua devendo enxugar.
  * - Celular compacto: grade de 2 colunas (no máximo 2 linhas), valor
  *   text-2xl, padding menor (globals.css) e hint em 1 linha; o texto
  *   completo do hint segue no nome acessível e no desktop.
@@ -119,6 +119,7 @@ export function IndicatorStrip({ items, label }: {
   items: IndicatorItem[]; label?: string;
 }) {
   const labelId = useId();
+  const [showAll, setShowAll] = useState(false);
   if (!items.length) return null;
   const toneCls = {
     neutral: 'text-neutral-900 dark:text-neutral-50',
@@ -128,13 +129,14 @@ export function IndicatorStrip({ items, label }: {
   } as const;
   const rank = (item: IndicatorItem) =>
     item.active ? 0 : item.href || item.onClick ? 1 : 2;
-  const visible = items
+  const ranked = items
     .map((item, index) => ({ item, index }))
-    .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
-    .slice(0, MAX_INDICATORS)
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index);
+  const visible = (showAll ? ranked : ranked.slice(0, MAX_INDICATORS))
     .sort((a, b) => a.index - b.index)
     .map(({ item }) => item);
-  const overflow = items.length - visible.length;
+  const hidden = ranked.slice(MAX_INDICATORS).map(({ item }) => item);
+  const overflow = showAll ? 0 : hidden.length;
   const cols = visible.length <= 2
     ? 'grid-cols-2'
     : visible.length === 3
@@ -199,10 +201,17 @@ export function IndicatorStrip({ items, label }: {
           return <div key={item.label} className={cls}>{inner}</div>;
         })}
       </div>
-      {overflow > 0 && (
-        <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-          +{overflow} {overflow === 1 ? 'indicador' : 'indicadores'} nesta aba
-        </p>
+      {hidden.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((value) => !value)}
+          className="density-target mt-1.5 inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-bold text-neutral-600 underline-offset-2 hover:underline dark:text-neutral-300"
+        >
+          {showAll
+            ? 'Mostrar menos números'
+            : `Ver mais ${overflow} ${overflow === 1 ? 'número' : 'números'}: ${hidden.map((item) => item.label).join(', ')}`}
+        </button>
       )}
     </section>
   );
@@ -489,10 +498,10 @@ export function SimpleCrud({
         </span>
       ) : canManage && (
         <>
-          <button type="button" aria-label={`Editar ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 dark:border-carbon-700" onClick={() => openForm(row)}>
+          <button type="button" aria-label={`Editar ${recordDisplayName(row, columns[0]?.key) ?? 'registro'}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 dark:border-carbon-700" onClick={() => openForm(row)}>
             <Pencil size={15} />
           </button>
-          <button type="button" aria-label={`Excluir ${String(row[columns[0]?.key] ?? 'registro')}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
+          <button type="button" aria-label={`Excluir ${recordDisplayName(row, columns[0]?.key) ?? 'registro'}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 text-red-600 dark:border-carbon-700 dark:text-red-400" onClick={() => setConfirmDelete(row)}>
             <Trash2 size={15} />
           </button>
         </>

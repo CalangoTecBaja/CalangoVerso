@@ -679,7 +679,12 @@ export function ProjetosModule() {
                         <TaskCard key={task.id} task={task} actions={actions} />
                       ))}
                       {columnTasks.length === 0 && (
-                        <CompactEmpty title="Nenhuma tarefa aqui" />
+                        <CompactEmpty
+                          title="Nenhuma tarefa aqui"
+                          hint={actions.canManageTasks
+                            ? 'Crie a primeira tarefa desta coluna em Nova, logo abaixo.'
+                            : 'Nenhuma tarefa neste estado no recorte atual.'}
+                        />
                       )}
                     </div>
                     {actions.canManageTasks && (

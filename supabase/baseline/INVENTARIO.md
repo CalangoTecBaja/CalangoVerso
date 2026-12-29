@@ -1,12 +1,12 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 68 (0001_core.sql … 0069_conta_criada_administrador.sql)
+Migrations: 69 (0001_core.sql … 0070_financeiro_acumulado_contas_sem_vencimento.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
 | tabelas | 113 | 113 | idêntico |
 | policies | 299 | 299 | idêntico |
-| funcoes | 241 | 241 | idêntico |
+| funcoes | 242 | 242 | idêntico |
 | triggers | 152 | 152 | idêntico |
 | indices | 148 | 148 | idêntico |
 | rls | 116 | 116 | idêntico |

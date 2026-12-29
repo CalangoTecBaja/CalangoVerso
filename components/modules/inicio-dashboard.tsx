@@ -19,6 +19,7 @@ import {
   type DashboardWidgetId, type Indicator,
 } from '@/lib/dashboard';
 import { readPref, writePref } from '@/lib/preferences';
+import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { resolveLegacyHref } from '@/lib/nav';
 import { canHierarquia as can } from '@/lib/hierarquia';
@@ -177,9 +178,11 @@ export function DashboardModule() {
     user: currentUser,
     has: (p: Permission) => can(currentUser, p),
     now,
-    pendingRegistrationsCount: mode === 'supabase'
-      ? pendingRegistrations.length
-      : data.members.filter((m) => m.status === 'pendente').length,
+    // Fonte única (lib/cadastros-pendentes.ts): mesma contagem da
+    // Administração e de Membros, só cadastro sem perfil na fila.
+    pendingRegistrationsCount: pendingRegistrationsCount({
+      mode, currentUser, pendingRegistrations, members: data.members,
+    }),
   } : null;
 
   const derived = useMemo(() => {

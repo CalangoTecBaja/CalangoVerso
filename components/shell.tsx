@@ -14,10 +14,10 @@
 
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  Bell, ChevronDown, LayoutGrid, LogOut, Menu, Moon,
+  Bell, ChevronDown, LayoutGrid, LoaderCircle, LogOut, Menu, Moon,
   Package, PanelLeftClose, PanelLeftOpen, Settings, Sun, X,
 } from 'lucide-react';
 import {
@@ -190,6 +190,20 @@ function SeasonPrototypeSelector({
         </button>
       )}
     </div>
+  );
+}
+
+/** Retorno visual imediato do clique de navegação (auditoria de
+ *  2026-12-28): enquanto a rota nova não entra, o item clicado
+ *  mostra giro e anuncia o carregamento, em vez de parecer morto. */
+function NavPending() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span role="status" className="inline-flex shrink-0 items-center">
+      <LoaderCircle size={15} aria-hidden className="animate-spin" />
+      <span className="sr-only">Carregando</span>
+    </span>
   );
 }
 
@@ -403,7 +417,10 @@ export default function Shell({ children }: { children: ReactNode }) {
       <div className="group relative flex items-center gap-0.5">
         <Link
           href={hubEntryHref(hub, has) ?? hub.href}
-          onClick={() => setMobileOpen(false)}
+          // Drawer só fecha quando a rota muda (efeito do pathname):
+          // fechar no clique desmontava o link antes da navegação e
+          // o primeiro toque só fechava a folha. Mesmo hub fecha já.
+          onClick={() => { if (active) setMobileOpen(false); }}
           aria-current={active ? 'page' : undefined}
           aria-label={ariaLabel}
           onMouseEnter={compact ? showTooltip(ariaLabel) : undefined}
@@ -422,11 +439,11 @@ export default function Shell({ children }: { children: ReactNode }) {
           {!compact && (
             <span className="min-w-0 flex-1 break-words leading-tight">{hub.label}</span>
           )}
+          <NavPending />
         </Link>
         {badge && !compact && (badge.href ? (
           <Link
             href={badge.href}
-            onClick={() => setMobileOpen(false)}
             aria-label={`${badge.label}. Abrir o recorte`}
             title={badge.label}
             className={`grid min-h-10 min-w-10 shrink-0 place-items-center rounded-full px-1.5 text-[11px] font-bold leading-none ${
@@ -480,7 +497,6 @@ export default function Shell({ children }: { children: ReactNode }) {
     <div className="flex h-full min-h-0 flex-col">
       <Link
         href="/inicio?aba=dashboard"
-        onClick={() => setMobileOpen(false)}
         aria-label="Calangoverso: Toda equipe tem uma história. A nossa tem um verso."
         className={`flex min-h-10 items-center gap-3 px-4 py-4 ${compact ? 'justify-center px-2' : ''}`}
       >
@@ -803,7 +819,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main id="conteudo" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl px-3 pb-24 pt-5 sm:px-5 lg:pb-5">
+        <main id="conteudo" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl px-3 pb-32 pt-5 sm:px-5 lg:pb-5">
           {loadError && (
             <div className="mb-4 break-words rounded-xl border border-red-500/50 bg-red-50 px-4 py-3 text-sm leading-relaxed text-red-800 dark:bg-red-950 dark:text-red-100" role="alert">
               Falha ao carregar dados: {loadError}
@@ -913,6 +929,7 @@ export default function Shell({ children }: { children: ReactNode }) {
                   <span className="line-clamp-2 w-full break-words text-center">
                     {hub.shortLabel ?? hub.label}
                   </span>
+                  <NavPending />
                 </Link>
               </li>
             );

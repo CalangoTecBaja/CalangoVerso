@@ -370,9 +370,10 @@ check('launcher único: um botão, dois modos, a11y e toque', () => {
     'companheiro antigo removido');
   assert.ok(!existsSync(join(root, 'components/cali/cali-widget.tsx')),
     'widget antigo removido');
-  assert.match(panel, /right-3 z-40/, 'launcher único à direita, z-40');
+  assert.match(panel, /right-2 z-40/, 'launcher único à direita, z-40, compacto no móvel');
+  assert.match(panel, /lg:right-3/, 'launcher volta ao afastamento no desktop');
   assert.doesNotMatch(panel, /left-3 z-30/, 'sem segundo launcher');
-  assert.match(panel, /bottom-\[calc\(5rem\+env\(safe-area-inset-bottom\)\)\]/,
+  assert.match(panel, /bottom-\[calc\(4\.75rem\+env\(safe-area-inset-bottom\)\)\]/,
     'acima da barra mobile com safe-area');
   assert.match(panel, /\/mascote-calangotec\.png/, 'mascote oficial');
   assert.match(panel, /aria-expanded=\{open\}/);
@@ -386,7 +387,8 @@ check('launcher único: um botão, dois modos, a11y e toque', () => {
     'Esc de modal aberto não fecha o assistente');
   assert.match(panel, /closeRef\.current\?\.focus\(\)/, 'foco entra no painel');
   assert.match(panel, /toggleRef\.current\?\.focus\(\)/, 'foco volta ao botão');
-  assert.match(panel, /h-14 w-14/, 'alvo de toque de 56px');
+  assert.match(panel, /h-11 w-11/, 'alvo de toque de 44px no móvel');
+  assert.match(panel, /lg:h-14 lg:w-14/, 'alvo de 56px no desktop');
   assert.match(panel, /motion-reduce:transition-none/);
   assert.match(panel, /motion-reduce:hover:scale-100/);
   assert.match(panel, /w-\[min\(calc\(100vw-1\.5rem\),380px\)\]/,

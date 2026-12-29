@@ -151,6 +151,7 @@ export function computeFinanceDashboard(input: {
     const due = datePart(t.due_at);
     return due !== null && due >= today && due <= in30Iso;
   });
+  const noDue = payables.filter((t) => datePart(t.due_at) === null);
   const futureDues = payables
     .map((t) => datePart(t.due_at))
     .filter((due): due is string => due !== null && due >= today)
@@ -221,6 +222,8 @@ export function computeFinanceDashboard(input: {
         ? payables.filter((t) => datePart(t.due_at) === nextDueAt)
           .reduce((sum, t) => sum + t.amount, 0)
         : 0,
+      no_due_total: noDue.reduce((sum, t) => sum + t.amount, 0),
+      no_due_count: noDue.length,
     },
     subsystem_spending: spending.rows,
     subsystem_spending_total: spending.total,
@@ -336,15 +339,29 @@ export function normalizeFinanceDashboard(
   const subsystemRows = (value: unknown): SubsystemSpending[] =>
     (Array.isArray(value) ? value : []).map((item) => {
       const entry = item as Record<string, unknown>;
-      const cumulative = Array.isArray(entry.cumulative_by_month)
+      const rawCumulative = Array.isArray(entry.cumulative_by_month)
         ? entry.cumulative_by_month.map(num) : [];
+      // RPC anterior a 0070 duplicava o acumulado: uma cópia dos 12
+      // meses por mês com lançamento, ordenadas por mês. Recupera o
+      // valor de cada mês pegando a última cópia de cada grupo, para
+      // total e acumulado até dezembro nunca divergirem na tela
+      // enquanto a migration não roda.
+      const step = rawCumulative.length > 12
+        && rawCumulative.length % 12 === 0
+        ? rawCumulative.length / 12 : 1;
+      const cumulative = step > 1
+        ? Array.from({ length: 12 },
+          (_, month) => rawCumulative[(month + 1) * step - 1] ?? 0)
+        : rawCumulative.slice(0, 12);
       while (cumulative.length < 12) cumulative.push(cumulative.at(-1) ?? 0);
       return {
         subsystem_id: entry.subsystem_id ? String(entry.subsystem_id) : null,
         subsystem_name: String(entry.subsystem_name ?? 'Sem subsistema'),
-        total: num(entry.total),
+        // Total é o fim do acumulado: os dois números da linha são
+        // o mesmo fato e não podem contar histórias diferentes.
+        total: cumulative[11],
         share: num(entry.share),
-        cumulative_by_month: cumulative.slice(0, 12),
+        cumulative_by_month: cumulative,
       };
     });
   return {
@@ -374,6 +391,12 @@ export function normalizeFinanceDashboard(
       next_due_at: payables.next_due_at
         ? String(payables.next_due_at).slice(0, 10) : null,
       next_due_total: num(payables.next_due_total),
+      no_due_total: payables.no_due_total === undefined
+        || payables.no_due_total === null
+        ? null : num(payables.no_due_total),
+      no_due_count: payables.no_due_count === undefined
+        || payables.no_due_count === null
+        ? null : num(payables.no_due_count),
     },
     subsystem_spending: subsystemRows(spending),
     subsystem_spending_total: num(row.subsystem_spending_total),

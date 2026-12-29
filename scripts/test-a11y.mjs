@@ -432,14 +432,16 @@ check('dashboard: totais de compras excluem rejeitadas; formatação pt-BR', () 
 // Verificação estática do padrão; altura real no celular e leitor de
 // tela continuam fora do alcance deste teste (limite declarado acima).
 
-check('C3: IndicatorStrip tem teto de 4, prioriza ativo/clicável e declara o excedente', () => {
+check('C3: IndicatorStrip tem teto de 4, prioriza ativo/clicável e abre o excedente por botão nomeado', () => {
   const shared = read('components/modules/shared.tsx');
   assert.match(shared, /const MAX_INDICATORS = 4;/);
-  assert.match(shared, /\.slice\(0, MAX_INDICATORS\)/);
+  assert.match(shared, /ranked\.slice\(0, MAX_INDICATORS\)/);
   // Prioridade do corte: ativo, depois href/onClick, por último estático.
   assert.match(shared, /item\.active \? 0 : item\.href \|\| item\.onClick \? 1 : 2/);
-  // Excedente declarado em texto, sem destino inventado.
-  assert.match(shared, /'indicadores'\} nesta aba/);
+  // Excedente abre por botão nomeado com os números que faltam;
+  // texto interno de indicador não vaza na tela (auditoria 2026-12-28).
+  assert.match(shared, /Ver mais \$\{overflow\}/);
+  assert.doesNotMatch(shared, /nesta aba/);
   assert.doesNotMatch(shared, /xl:grid-cols-6/); // faixa de 5/6 não volta
 });
 

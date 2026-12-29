@@ -1,7 +1,7 @@
 'use client';
 
-import { ChevronDown, Package } from 'lucide-react';
-import Link from 'next/link';
+import { ChevronDown, LoaderCircle, Package } from 'lucide-react';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
@@ -154,6 +154,18 @@ export function HubView({
         </div>
       )}
     </div>
+  );
+}
+
+/** Giro imediato no clique da aba (auditoria de 2026-12-28). */
+function TabPending() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span role="status" className="inline-flex shrink-0 items-center">
+      <LoaderCircle size={14} aria-hidden className="animate-spin" />
+      <span className="sr-only">Carregando</span>
+    </span>
   );
 }
 
@@ -381,6 +393,7 @@ function TabBar({
                 >
                   <Icon size={16} className="shrink-0" aria-hidden />
                   <span className="min-w-0 truncate">{tab.label}</span>
+                  <TabPending />
                   {tab.description && (
                     <span id={`${hub.slug}-aba-${tab.slug}-descricao`} className="sr-only">
                       {tab.description}
@@ -438,7 +451,6 @@ function TabBar({
                           aria-label={tab.label}
                           aria-describedby={tab.description
                             ? `${hub.slug}-aba-${tab.slug}-menu-descricao` : undefined}
-                          onClick={() => setMenuOpen(false)}
                           className="flex min-h-10 items-start gap-2.5 rounded-lg px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-carbon-800"
                         >
                           <Icon size={16} className="mt-0.5 shrink-0" aria-hidden />

@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-28 (Defeitos da auditoria ao vivo)
+
+- Cadastros pendentes com fonte única: Início, Membros,
+  Administração e dicas contam só cadastro sem perfil
+  aguardando aprovação, e a Administração relê a fila ao abrir.
+- Financeiro: acumulado por subsistema corrigido na RPC
+  (migration 0070) e recuperado na leitura enquanto ela não
+  roda; contas previstas sem vencimento declaradas com número.
+- Linha do tempo separa carro do ano de participação ligada;
+  colocações por prova não cadastradas declaradas como tal.
+- Excedente da faixa de números abre por botão nomeado, sem
+  texto interno na tela; botão de registro nunca é anunciado
+  pelo nome do arquivo da foto.
+- Navegação com retorno imediato: troca de hub anuncia
+  carregamento, item clicado mostra giro e o drawer móvel só
+  fecha quando a rota muda.
+- Launcher do assistente menor e sem rótulo no móvel, com
+  respiro no fim do conteúdo.
+- Documento vigente sem revisão há mais de um ano ganha
+  destaque vermelho, indicador e filtro em Engenharia.
+- Oficina vazia e coluna vazia do Kanban declaram o próximo
+  passo. Migration 0070 pendente de Marcelo rodar.
+
 ## 2026-12-28 (Consolidação do pacote de auditoria, ondas 2 e 3)
 
 - Paginação mantém contagens coerentes e distingue leitura

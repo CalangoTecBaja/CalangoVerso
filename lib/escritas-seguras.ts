@@ -280,15 +280,29 @@ const NAME_FIELDS = [
   'title', 'name', 'full_name', 'label', 'description', 'content',
 ];
 
+const INTERNAL_VALUE = /^(data:|https?:\/\/|\/|.*\.(webp|png|jpe?g|gif|svg|pdf)$)/i;
+const UUID_VALUE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Valor interno (caminho de arquivo, UUID, URL, data URL) nunca é
+ *  nome de registro: a auditoria de 2026-12-28 viu botão de foto de
+ *  protótipo anunciado pelo nome do arquivo da capa. */
+function isHumanName(value: string): boolean {
+  return !INTERNAL_VALUE.test(value) && !UUID_VALUE.test(value)
+    && !value.includes('/');
+}
+
 export function recordDisplayName(
   row: Record<string, unknown> | null | undefined,
   preferredKey?: string,
 ): string | null {
   if (!row) return null;
-  const keys = preferredKey ? [preferredKey, ...NAME_FIELDS] : NAME_FIELDS;
+  // Nome conhecido primeiro; a coluna preferida só entra se for
+  // texto humano, nunca caminho de foto ou id interno.
+  const keys = [...NAME_FIELDS, ...(preferredKey ? [preferredKey] : [])];
   for (const key of keys) {
     const value = row[key];
-    if (typeof value === 'string' && value.trim()) {
+    if (typeof value === 'string' && value.trim()
+      && isHumanName(value.trim())) {
       const trimmed = value.trim();
       return trimmed.length > 90 ? `${trimmed.slice(0, 87)}...` : trimmed;
     }

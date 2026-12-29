@@ -2,9 +2,9 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 68 arquivos: 0001–0069, **sem 0022** (número
+Editor do Supabase. São 69 arquivos: 0001–0070, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em
-produção até a 0068; a 0069 está preparada e pendente de Marcelo rodar, antes do código subir.
+produção até a 0069; a 0070 está preparada e pendente de Marcelo rodar, antes do código subir.
 
 | # | Arquivo | Propósito |
 |---|---|---|
@@ -86,7 +86,9 @@ produção até a 0068; a 0069 está preparada e pendente de Marcelo rodar, ante
 | 0067 | `0067_calangogpt_auditoria_memoria.sql` | G5: memória com motivo de rejeição e desarquivar ou reabrir com motivo voltando a pendente, eventos de auditoria de prévia, memória, indexação, extração, configuração e conversa excluída, sem conteúdo sensível no detalhe. Sem permissão nova. Aplicada em produção |
 | 0068 | `0068_regulamento_hospedado.sql` | Regulamento hospedado no site: PDF no bucket privado documentos, prefixo regulamento/, leitura do documento e do arquivo para todo membro aprovado com trainee incluído, escrita só de quem gerencia a documentação nos prefixos conhecidos. Link do Google nunca incorporado. Sem permissão nova. Aplicada em produção |
 
-| 0069 | `0069_conta_criada_administrador.sql` | Conta criada por administrador: selo cria conta pelo servidor com dados parciais, perfil nasce aprovado pelo administrador como Trainee, sem selo, ficha incompleta declarada e troca da senha padrão inicial obrigatória no primeiro acesso, sem permissão nenhuma até trocar. Auditoria de quem criou, sem senha. Sem permissão nova. **Pendente de aplicação** |
+| 0069 | `0069_conta_criada_administrador.sql` | Conta criada por administrador: selo cria conta pelo servidor com dados parciais, perfil nasce aprovado pelo administrador como Trainee, sem selo, ficha incompleta declarada e troca da senha padrão inicial obrigatória no primeiro acesso, sem permissão nenhuma até trocar. Auditoria de quem criou, sem senha. Sem permissão nova. Aplicada em produção |
+
+| 0070 | `0070_financeiro_acumulado_contas_sem_vencimento.sql` | Auditoria ao vivo de 2026-12-28: acumulado por subsistema volta a ter 12 posições com a última igual ao total, em gastos e arrecadação, e contas previstas sem vencimento separadas no agregado para a tela declarar. Sem permissão nova. **Pendente de aplicação** |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.

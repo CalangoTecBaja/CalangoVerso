@@ -345,7 +345,11 @@ export function CompetitionEntrySummary({
             && competitionTiming(competition) === 'passada');
         const facts = [
           positionLabel(entry) ? `geral ${positionLabel(entry)}` : null,
-          pastOrDisputed && filled < 7 ? `provas ${filled} de 7` : null,
+          pastOrDisputed && filled < 7
+            ? (filled === 0
+              ? 'colocações por prova não cadastradas (0 de 7)'
+              : `colocações por prova ${filled} de 7 cadastradas`)
+            : null,
           ...entryFacts(entry),
           awards ? `${awards} ${awards === 1 ? 'prêmio' : 'prêmios'}` : null,
         ].filter(Boolean);

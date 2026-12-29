@@ -47,6 +47,7 @@ import {
 } from '@/lib/mascote-prefs';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
 import type { AiCard, AiCitation, AiSpecialty } from '@/lib/types';
 import {
   CaliCards, CaliCitations, CaliMascot, CaliModeBadge, useCaliStatus,
@@ -207,9 +208,9 @@ export function AssistenteLauncher() {
       has: (permission) => can(currentUser, permission),
       pathname: pathname ?? '/',
       aba,
-      pendingRegistrationsCount: mode === 'supabase'
-        ? pendingRegistrations.length
-        : data.members.filter((m) => m.status === 'pendente').length,
+      pendingRegistrationsCount: pendingRegistrationsCount({
+        mode, currentUser, pendingRegistrations, members: data.members,
+      }),
       loadedCollections,
       loading,
       loadError: Boolean(loadError),
@@ -551,7 +552,7 @@ export function AssistenteLauncher() {
   return (
     <div
       ref={rootRef}
-      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-3 z-40 flex flex-col items-end gap-2 print:hidden lg:bottom-4"
+      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-2 z-40 flex flex-col items-end gap-2 print:hidden lg:bottom-4 lg:right-3"
     >
       {open && (
         <section
@@ -961,14 +962,14 @@ export function AssistenteLauncher() {
           }
         }}
       >
-        <span className="relative grid h-14 w-14 place-items-center rounded-full border-2 border-calango/70 bg-carbon-900 shadow-xl transition hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100">
+        <span className="relative grid h-11 w-11 place-items-center rounded-full border-2 border-calango/70 bg-carbon-900 shadow-xl transition hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100 lg:h-14 lg:w-14">
           <Image
             src="/mascote-calangotec.png"
             alt=""
             width={96}
             height={178}
             sizes="24px"
-            className="h-11 w-auto object-contain"
+            className="h-8 w-auto object-contain lg:h-11"
           />
           {badge > 0 && (
             <span
@@ -981,7 +982,7 @@ export function AssistenteLauncher() {
         </span>
         <span
           aria-hidden
-          className="rounded-full bg-carbon-900 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wide text-calango shadow"
+          className="hidden rounded-full bg-carbon-900 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wide text-calango shadow lg:block"
         >
           Assistente
         </span>

@@ -593,7 +593,18 @@ export function AdministracaoModule() {
     data, currentUser, mode, addRecord, toast,
     pendingRegistrations, approveRegistration, rejectRegistration,
     gestaoNucleos, systemAdminIds, scopeFence, roleChangeRequests,
+    refreshCollections,
   } = useHub();
+  // A fila é relida ao abrir a Administração: contagem do Início e
+  // daqui leem a mesma fonte (lib/cadastros-pendentes.ts), e abrir
+  // esta aba nunca mostra fila velha de antes de uma aprovação.
+  useEffect(() => {
+    if (mode === 'supabase') {
+      void refreshCollections(['pending_registrations']);
+    }
+    // Só na abertura da aba; refreshCollections é estável no store.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
   const approvalRoles = grantableRoles(
     currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
   const [approval, setApproval] = useState<Record<string, { role: RoleSlug; subsystemId: string; nucleoId: string }>>({});
@@ -717,7 +728,7 @@ export function AdministracaoModule() {
           id="cadastros-pendentes"
           title={`Cadastros pendentes (${pending.length})`}
           subtitle={mode === 'supabase'
-            ? 'Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
+            ? 'Conta só cadastro sem perfil aguardando aprovação, a mesma contagem do Início. Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
             : 'Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido.'}
           className={pending.length ? 'border-calango/60' : ''}
         >

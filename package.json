@@ -105,7 +105,9 @@
     "test:pg-calangogpt-g5": "node scripts/calangogpt-g5-pg.mjs",
     "test:pg-regulamento": "node scripts/regulamento-pg.mjs",
     "test:conta-criada": "node scripts/test-conta-criada.mjs",
-    "test:pg-conta-criada": "node scripts/conta-criada-pg.mjs"
+    "test:pg-conta-criada": "node scripts/conta-criada-pg.mjs",
+    "test:auditoria-2026-12-28": "node scripts/test-auditoria-2026-12-28.mjs",
+    "test:pg-auditoria-0070": "node scripts/auditoria-0070-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

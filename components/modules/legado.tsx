@@ -130,7 +130,7 @@ export function LegacyOverview() {
 
       <SectionBlock
         title="Linha do tempo da equipe"
-        subtitle="Só anos com registro. Ano ausente é lacuna de cadastro."
+        subtitle="Só anos com registro. Carro do ano é a temporada do protótipo; participação ligada é o vínculo cadastrado com a etapa."
       >
         {timeline.length === 0 ? (
           <CompactEmpty title="Nenhum ano de legado cadastrado ainda" />
@@ -150,7 +150,7 @@ export function LegacyOverview() {
                           <PrototypeCoverThumb prototype={prototype} />
                           <span className="min-w-0">
                             <strong className="block text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                              Carro
+                              Carro do ano
                             </strong>
                             <Link href={prototypeHref(prototype.id)}
                               className={linkCls}>
@@ -164,6 +164,10 @@ export function LegacyOverview() {
                   {row.competitions.map((competition) => {
                     const entry = row.entries.find(
                       (item) => item.competition_id === competition.id);
+                    const entryPrototype = entry
+                      ? data.prototypes.find(
+                        (item) => item.id === entry.prototype_id)
+                      : null;
                     const awardTitles = entry
                       ? awardsForEntry(data, entry.id).map((a) => a.title)
                       : [];
@@ -173,6 +177,9 @@ export function LegacyOverview() {
                           className={linkCls}>
                           {competition.name}
                         </Link>
+                        {entryPrototype
+                          ? ` · participação de ${entryPrototype.name}`
+                          : ' · sem participação ligada'}
                         {entry && positionLabel(entry)
                           ? ` · geral ${positionLabel(entry)}` : ''}
                         {awardTitles.length

@@ -16,6 +16,7 @@ import { fmtDate } from '@/lib/format';
 import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgNode } from '@/lib/members';
 import { canHierarquia as can, canManageNucleos, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
 import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice, TYPE_SCALE, useFocusTrap } from '../ui';
 import { HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel } from './hierarquia-panels';
@@ -144,9 +145,9 @@ export function MembrosModule() {
   const stats = useMemo(
     () => memberStats(data.members, data.subsystems), [data]);
   // Modo real: pendentes são cadastros sem perfil (fila da Administração).
-  const pendentesCount = !canApprove
-    ? 0
-    : mode === 'supabase' ? pendingRegistrations.length : stats.pendentes;
+  const pendentesCount = pendingRegistrationsCount({
+    mode, currentUser, pendingRegistrations, members: data.members,
+  });
   const canSeeCompleteness = (m: Member) => canManage || currentUser?.id === m.id;
   const filtered = useMemo(() => filterMembers(data.members, filters, {
     subsystems: data.subsystems,
