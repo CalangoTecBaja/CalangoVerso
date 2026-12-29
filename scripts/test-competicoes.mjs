@@ -96,4 +96,19 @@ check('tela usa o bloco único Histórico da equipe', () => {
   assert.doesNotMatch(historico, /Competições passadas/);
 });
 
+check('histórico enxuto sem parede de ações amarelas', () => {
+  const historico = readFileSync(
+    join(root, 'components/modules/historico-equipe.tsx'), 'utf8');
+  assert.doesNotMatch(historico, /chipBtnCls/);
+  assert.doesNotMatch(historico, /border-yellow|text-yellow|dark:text-calango/);
+  assert.match(historico, /items\[0\] && queueButton\(items\[0\], 'primary'\)/);
+  assert.match(historico, /items\.slice\(1\)\.map\(\(item\) => queueButton\(item, 'menu'\)\)/);
+  assert.match(historico, /Outras pendências/);
+  assert.match(historico, /Pendências do carro/);
+  assert.match(historico, /lg:grid-cols-\[5rem_minmax\(0,1fr\)\]/);
+  assert.match(historico, /md:grid-cols-2 2xl:grid-cols-3/);
+  assert.equal((historico.match(/\{sourceLink\(competition\)\}/g) ?? []).length, 1);
+  assert.match(historico, />\s*Fonte oficial\s*</);
+});
+
 console.log(`\n${passed} verificações de competições passaram.`);

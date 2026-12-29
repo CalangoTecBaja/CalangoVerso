@@ -4,6 +4,10 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Competições: histórico enxuto)
+- Histórico da equipe sem parede de chips amarelos: uma ação neutra por etapa, demais pendências no menu de três pontos e pendências do carro no menu do cabeçalho do ano.
+- Ano em grade fixa, carros alinhados em colunas mesmo quando são vários, fonte curta como Fonte oficial uma vez por etapa e hierarquia neutra entre ano, carro e competição. Sem migration nem perda de porta ou informação.
+
 ## 2026-12-29 (Trajetória: marca ao lado do mês)
 - Ícone do subsistema sai da linha do contexto e ocupa o lugar do traço ao lado do mês, na cor do subsistema. Gestão aparece antes do núcleo. Capitania usa o logotipo da equipe; Vice-capitania, Orientador e marco sem subsistema mantêm o traço de reserva.
 

@@ -5,6 +5,9 @@
 // mais recente ao mais antigo, carro do ano uma vez no cabeçalho,
 // pendência como estado da linha e ações no menu. Conquistas e
 // Evolução continuam fora, leitura agregada.
+// Enxugamento (2026-12-29): uma ação neutra por linha no máximo, o
+// restante das pendências no menu, fonte curta e ano em grade fixa.
+// Amarelo fica para marca e ação primária da aba, nunca para fila.
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -37,10 +40,12 @@ import {
 import { CompactEmpty, SectionBlock, ViewInMapLink } from './shared';
 import { ScopeNotice } from './escopo';
 
-const linkCls = 'font-bold text-yellow-800 hover:underline dark:text-calango';
+const linkCls = 'font-semibold text-neutral-700 underline decoration-neutral-400 underline-offset-2 hover:text-neutral-950 hover:decoration-neutral-700 dark:text-neutral-300 dark:decoration-neutral-600 dark:hover:text-white';
 const selectCls = 'min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850';
-const actionBtnCls = 'density-target inline-flex min-h-10 shrink-0 items-center rounded-lg border border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white';
-const chipBtnCls = 'inline-flex min-h-8 shrink-0 items-center rounded-full border border-yellow-600/60 px-2 py-0.5 text-xs font-bold text-yellow-800 hover:border-calango-dark dark:border-calango/50 dark:text-calango';
+const actionBtnCls = 'density-target inline-flex min-h-10 shrink-0 items-center rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-700 hover:border-neutral-500 hover:text-neutral-950 dark:border-carbon-700 dark:text-neutral-200 dark:hover:border-neutral-500 dark:hover:text-white';
+const menuItemCls = 'flex min-h-10 w-full items-center justify-start rounded-md px-2.5 py-1.5 text-left text-sm font-medium text-neutral-700 hover:bg-neutral-100 hover:text-neutral-950 disabled:cursor-not-allowed disabled:opacity-50 dark:text-neutral-200 dark:hover:bg-carbon-800 dark:hover:text-white';
+const menuLabelCls = 'px-2.5 pb-1 pt-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400';
+const menuSummaryCls = 'density-target grid min-h-10 min-w-10 cursor-pointer list-none place-items-center rounded-lg border border-neutral-300 text-neutral-600 hover:border-neutral-500 hover:text-neutral-950 dark:border-carbon-700 dark:text-neutral-300 dark:hover:border-neutral-500 dark:hover:text-white [&::-webkit-details-marker]:hidden';
 
 const FIELDS: CrudField[] = [
   { key: 'name', label: 'Nome', required: true },
@@ -283,12 +288,15 @@ export function HistoricoEquipe({
     if (item.competitionId) onOpenPanel(item.competitionId);
   };
 
-  const queueButton = (item: LegacyQueueItem, primary: boolean) => {
+  const queueButton = (
+    item: LegacyQueueItem, variant: 'primary' | 'menu',
+  ) => {
     const label = linkingId === item.id ? 'Ligando' : item.action;
+    const className = variant === 'primary' ? actionBtnCls : menuItemCls;
     if (item.prototypeId && !item.competitionId) {
       return (
         <Link key={item.id} href={item.href} title={item.detail}
-          className={primary ? actionBtnCls : chipBtnCls}>
+          className={className}>
           {label}
         </Link>
       );
@@ -296,12 +304,25 @@ export function HistoricoEquipe({
     return (
       <button key={item.id} type="button" title={item.detail}
         disabled={linkingId === item.id}
-        className={primary ? actionBtnCls : chipBtnCls}
+        className={className}
         onClick={() => void runQueueItem(item)}>
         {label}
       </button>
     );
   };
+
+  const sourceLink = (competition: Competition) => (
+    competition.source_url ? (
+      <>
+        {' · '}
+        <a href={competition.source_url} target="_blank" rel="noreferrer"
+          title={competition.source_label || 'Fonte oficial'}
+          className={linkCls}>
+          Fonte oficial
+        </a>
+      </>
+    ) : null
+  );
 
   const competitionLine = (competition: Competition, withYear: boolean) => {
     const timing = competitionTiming(competition);
@@ -322,31 +343,24 @@ export function HistoricoEquipe({
       countdown !== null && countdown > 0 ? `em ${countdown}d` : null,
       countdown === 0 ? 'é hoje' : null,
     ].filter(Boolean).join(' · ');
+    const pendingCount = items.length;
     return (
       <li key={competition.id}
-        className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-neutral-100 py-2.5 last:border-0 dark:border-carbon-800">
-        <div className="min-w-0 flex-1 basis-64">
+        className="grid gap-x-4 gap-y-2 border-b border-neutral-100 py-3 last:border-0 dark:border-carbon-800 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+        <div className="min-w-0">
           <button type="button" title={competition.name}
             aria-label={`Participação e resultado de ${competition.name}`}
-            className="break-words text-left font-semibold text-neutral-900 hover:text-yellow-800 hover:underline dark:text-neutral-50 dark:hover:text-calango"
+            className="break-words text-left text-base font-semibold leading-snug text-neutral-900 hover:underline dark:text-neutral-50"
             onClick={() => onOpenPanel(competition.id)}>
             {competitionShortTitle(competition.name)}
           </button>
-          <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-0.5 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
             {support}
+            {sourceLink(competition)}
           </p>
           {entries.length === 0 ? (
-            <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+            <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
               Sem carro ligado
-              {competition.source_url ? (
-                <>
-                  {' · '}
-                  <a href={competition.source_url} target="_blank"
-                    rel="noreferrer" className={linkCls}>
-                    {competition.source_label || 'fonte'}
-                  </a>
-                </>
-              ) : null}
             </p>
           ) : entries.map((entry) => {
             const prototype = data.prototypes.find(
@@ -365,49 +379,51 @@ export function HistoricoEquipe({
             ].filter(Boolean);
             return (
               <p key={entry.id}
-                className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-                <strong className="text-neutral-800 dark:text-neutral-200">
+                className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                <strong className="font-semibold text-neutral-800 dark:text-neutral-200">
                   {prototype?.name ?? 'Protótipo não encontrado'}
                 </strong>
                 {facts.length ? ` · ${facts.join(' · ')}` : ''}
-                {competition.source_url ? (
-                  <>
-                    {' · '}
-                    <a href={competition.source_url} target="_blank"
-                      rel="noreferrer" className={linkCls}>
-                      {competition.source_label || 'fonte'}
-                    </a>
-                  </>
-                ) : null}
               </p>
             );
           })}
+          {pendingCount > 1 && (
+            <p className="mt-1 text-xs font-medium text-neutral-600 dark:text-neutral-400">
+              +{pendingCount - 1} {pendingCount - 1 === 1 ? 'pendência' : 'pendências'} no menu
+            </p>
+          )}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-          {items[0] && queueButton(items[0], true)}
-          {items.slice(1).map((item) => queueButton(item, false))}
+        <div className="flex shrink-0 items-center gap-1.5 sm:justify-end">
+          {items[0] && queueButton(items[0], 'primary')}
           <details className="relative">
             <summary
               aria-label={`Mais ações de ${competition.name}`}
-              className="density-target grid min-h-10 min-w-10 cursor-pointer list-none place-items-center rounded-lg border border-neutral-300 text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white">
+              className={menuSummaryCls}>
               <MoreVertical size={16} aria-hidden />
             </summary>
-            <div className="absolute right-0 z-20 mt-1 flex w-52 flex-col gap-1 rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-carbon-700 dark:bg-carbon-850">
-              <button type="button" className={`${btnGhost} justify-start`}
+            <div className="absolute right-0 z-20 mt-1 flex w-60 flex-col rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-carbon-700 dark:bg-carbon-850">
+              {items.length > 1 && (
+                <>
+                  <p className={menuLabelCls}>Outras pendências</p>
+                  {items.slice(1).map((item) => queueButton(item, 'menu'))}
+                  <div className="my-1 border-t border-neutral-100 dark:border-carbon-800" />
+                </>
+              )}
+              <button type="button" className={menuItemCls}
                 onClick={() => setDetail(competition)}>
                 Detalhes
               </button>
-              <span className="px-1">
+              <span className="px-2.5 py-1">
                 <ViewInMapLink type="competicao" id={competition.id} />
               </span>
               {canManage && (
                 <>
-                  <button type="button" className={`${btnGhost} justify-start`}
+                  <button type="button" className={menuItemCls}
                     onClick={() => openForm(competition)}>
                     Editar etapa
                   </button>
                   <button type="button"
-                    className={`${btnGhost} justify-start text-red-600 dark:text-red-400`}
+                    className={`${menuItemCls} text-red-600 dark:text-red-400`}
                     onClick={() => setConfirmDelete(competition)}>
                     Excluir
                   </button>
@@ -423,21 +439,43 @@ export function HistoricoEquipe({
   const carHeader = (prototype: Prototype) => {
     const items = canManage ? itemsForPrototype(prototype.id) : [];
     return (
-      <span key={prototype.id}
-        className="inline-flex min-w-0 flex-wrap items-center gap-2">
-        <span className="[&_span]:!w-16 sm:[&_span]:!w-20">
+      <div key={prototype.id}
+        className="grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3">
+        <span className="block [&_span]:!h-10 [&_span]:!w-[4.5rem] [&_img]:!h-10 [&_img]:!w-[4.5rem]">
           <PrototypeCoverThumb prototype={prototype} />
         </span>
         <span className="min-w-0">
-          <span className="block text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+          <span className="block text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
             Carro do ano
           </span>
-          <Link href={prototypeHref(prototype.id)} className={linkCls}>
+          <Link href={prototypeHref(prototype.id)}
+            className="block truncate font-semibold text-neutral-900 hover:underline dark:text-neutral-50">
             {prototype.name}
           </Link>
+          {items.length > 0 && (
+            <span className="block text-xs font-medium text-neutral-600 dark:text-neutral-400">
+              {items.length} {items.length === 1 ? 'pendência' : 'pendências'} no menu
+            </span>
+          )}
         </span>
-        {items.map((item) => queueButton(item, false))}
-      </span>
+        {items.length > 0 && (
+          <details className="relative">
+            <summary
+              aria-label={`Pendências de ${prototype.name}`}
+              className={menuSummaryCls}>
+              <MoreVertical size={16} aria-hidden />
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-carbon-700 dark:bg-carbon-850">
+              <p className={menuLabelCls}>Pendências do carro</p>
+              {items.map((item) => queueButton(item, 'menu'))}
+              <div className="my-1 border-t border-neutral-100 dark:border-carbon-800" />
+              <Link href={prototypeHref(prototype.id)} className={menuItemCls}>
+                Abrir ficha do carro
+              </Link>
+            </div>
+          </details>
+        )}
+      </div>
     );
   };
 
@@ -487,44 +525,55 @@ export function HistoricoEquipe({
             : undefined}
         />
       ) : (
-        <div className="space-y-5">
+        <div>
           {upcoming.length > 0 && (
-            <section aria-label="Próximas competições">
-              <h3 className="font-display text-lg font-bold leading-tight">
+            <section aria-label="Próximas competições"
+              className="border-t border-neutral-200 py-4 first:border-t-0 first:pt-1 dark:border-carbon-800">
+              <h3 className="font-display text-lg font-bold leading-tight text-neutral-900 dark:text-neutral-50">
                 Próximas competições ({upcoming.length})
               </h3>
-              <ul>
+              <ul className="mt-1">
                 {upcoming.map((competition) =>
                   competitionLine(competition, true))}
               </ul>
             </section>
           )}
           {yearGroups.map((group) => (
-            <section key={group.year} aria-label={`Ano ${group.year}`}>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span className="font-display text-2xl font-bold leading-none text-yellow-800 dark:text-calango">
+            <section key={group.year} aria-label={`Ano ${group.year}`}
+              className="border-t border-neutral-200 py-4 first:border-t-0 first:pt-1 dark:border-carbon-800">
+              <div className="grid gap-x-5 gap-y-3 lg:grid-cols-[5rem_minmax(0,1fr)]">
+                <h3 className="font-display text-2xl font-bold leading-none text-neutral-900 dark:text-neutral-50">
                   {group.year}
-                </span>
-                {group.cars.map(carHeader)}
+                </h3>
+                {group.cars.length > 0 ? (
+                  <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2 2xl:grid-cols-3">
+                    {group.cars.map(carHeader)}
+                  </div>
+                ) : (
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    Carro do ano não cadastrado neste recorte.
+                  </p>
+                )}
               </div>
               {group.rows.length > 0 ? (
-                <ul className="mt-1">
+                <ul className="mt-2 lg:ml-[6.25rem]">
                   {group.rows.map((competition) =>
                     competitionLine(competition, false))}
                 </ul>
               ) : (
-                <p className="mt-1 break-words text-sm text-neutral-600 dark:text-neutral-400">
+                <p className="mt-2 break-words text-sm text-neutral-600 dark:text-neutral-400 lg:ml-[6.25rem]">
                   Temporada cadastrada sem competição ligada neste ano.
                 </p>
               )}
             </section>
           ))}
           {undated.length > 0 && (
-            <section aria-label="Sem ano definido">
-              <h3 className="font-display text-lg font-bold leading-tight">
+            <section aria-label="Sem ano definido"
+              className="border-t border-neutral-200 py-4 dark:border-carbon-800">
+              <h3 className="font-display text-lg font-bold leading-tight text-neutral-900 dark:text-neutral-50">
                 Sem ano definido ({undated.length})
               </h3>
-              <ul>
+              <ul className="mt-1">
                 {undated.map((competition) =>
                   competitionLine(competition, true))}
               </ul>
