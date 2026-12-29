@@ -4,6 +4,12 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Pacote 04: desempenho)
+- Índice único de bloqueios por conjunto de tarefas: indicadores, progresso, Projetos, Minhas atividades e pendências da casca reutilizam a definição existente, sem recalcular dependências para cada linha.
+- Busca global deixa de percorrer registros com o painel fechado; normaliza a consulta uma vez, indexa vínculos/nome e agrupa resultados sem copiar arrays repetidamente. Pontuação e permissões preservadas.
+- Retorno à aba e ao ficar online compartilham revalidação silenciosa da mesma conta; solicitação preguiçosa vencida não remove o controle de uma nova. Falha inesperada de leitura é declarada.
+- Sem migrations, novos módulos de negócio, mudanças de permissões ou alteração de dados.
+
 ## 2026-12-29 (Financeiro L1 a L3: lançamentos enxutos)
 
 - L1: tabela de lançamentos fundida em quatro colunas mais

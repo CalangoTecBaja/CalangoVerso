@@ -85,6 +85,7 @@ export interface DependencyState {
  *  libera os dependentes porque a dependência passa a estar concluída. */
 export function dependencyState(task: Task, allTasks: Task[]): DependencyState {
   const ids = task.depends_on_ids ?? [];
+  if (ids.length === 0) return { blocked: false, pending: [], missingIds: [], total: 0 };
   const byId = new Map(allTasks.map((t) => [t.id, t]));
   const pending: Task[] = [];
   const missingIds: string[] = [];
@@ -177,19 +178,22 @@ export interface SubsystemProgress {
 export function subsystemProgress(
   subsystems: Subsystem[], tasks: Task[], now = Date.now(),
 ): SubsystemProgress[] {
+  const blockedIds = blockedTaskIds(tasks);
+  const counts = new Map<string, { total: number; done: number; overdue: number; blocked: number }>();
+  for (const task of tasks) {
+    if (!task.subsystem_id) continue;
+    const row = counts.get(task.subsystem_id) ?? { total: 0, done: 0, overdue: 0, blocked: 0 };
+    row.total += 1;
+    if (task.status === 'concluido') row.done += 1;
+    if (isTaskOverdue(task, now)) row.overdue += 1;
+    if (blockedIds.has(task.id)) row.blocked += 1;
+    counts.set(task.subsystem_id, row);
+  }
   return [...subsystems]
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((subsystem) => {
-      const own = tasks.filter((t) => t.subsystem_id === subsystem.id);
-      const done = own.filter((t) => t.status === 'concluido').length;
-      return {
-        subsystem,
-        total: own.length,
-        done,
-        overdue: own.filter((t) => isTaskOverdue(t, now)).length,
-        blocked: own.filter((t) => isTaskBlocked(t, tasks)).length,
-        ratio: own.length ? done / own.length : 0,
-      };
+      const row = counts.get(subsystem.id) ?? { total: 0, done: 0, overdue: 0, blocked: 0 };
+      return { subsystem, ...row, ratio: row.total ? row.done / row.total : 0 };
     });
 }
 

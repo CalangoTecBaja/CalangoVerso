@@ -6,7 +6,7 @@ import {
 } from './seasons';
 import { dashboardStorageKey } from './preferences';
 import {
-  isTaskBlocked, isTaskOverdue, subsystemProgress, taskBlockReason,
+  blockedTaskIds, isTaskBlocked, isTaskOverdue, subsystemProgress, taskBlockReason,
 } from './schedule';
 import type {
   HubData, Member, Permission, Prototype, RoleSlug, Season, Task,
@@ -689,9 +689,11 @@ export function greetingContext(input: DashboardInput): GreetingContext {
 
   const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
   const pending: GreetingPending[] = [];
+  let blockedIds: ReadonlySet<string> = new Set();
   if (has('projects.view')) {
+    blockedIds = blockedTaskIds(data.tasks);
     const overdue = mine.filter((t) => isTaskOverdue(t, now)).length;
-    const blocked = mine.filter((t) => isTaskBlocked(t, data.tasks)).length;
+    const blocked = mine.filter((t) => blockedIds.has(t.id)).length;
     if (overdue) {
       pending.push({
         id: 'tarefas-atrasadas',
@@ -804,7 +806,7 @@ export function greetingContext(input: DashboardInput): GreetingContext {
   if (mySubsystem && has('subsystems.view') && has('projects.view')) {
     const attention = data.tasks.filter((t) => t.subsystem_id === mySubsystem.id
       && isOpen(t)
-      && (isTaskOverdue(t, now) || isTaskBlocked(t, data.tasks))).length;
+      && (isTaskOverdue(t, now) || blockedIds.has(t.id))).length;
     if (attention > 0) {
       shortcuts.push({
         label: mySubsystem.name,
@@ -873,10 +875,11 @@ export function indicators(input: DashboardInput): IndicatorGroups {
 
   if (has('projects.view')) {
     const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
+    const blockedIds = blockedTaskIds(data.tasks);
     const inProgress = mine.filter((t) => t.status === 'em_andamento');
     const inReview = mine.filter((t) => t.status === 'em_revisao').length;
     const overdue = mine.filter((t) => isTaskOverdue(t, now));
-    const blocked = mine.filter((t) => isTaskBlocked(t, data.tasks));
+    const blocked = mine.filter((t) => blockedIds.has(t.id));
     const upcoming = mine
       .filter((t) => {
         const due = time(t.due_at);
@@ -914,7 +917,7 @@ export function indicators(input: DashboardInput): IndicatorGroups {
 
     const open = data.tasks.filter(isOpen);
     const teamOverdue = open.filter((t) => isTaskOverdue(t, now)).length;
-    const teamBlocked = open.filter((t) => isTaskBlocked(t, data.tasks)).length;
+    const teamBlocked = open.filter((t) => blockedIds.has(t.id)).length;
     const done = data.tasks.filter((t) => t.status === 'concluido').length;
     institutional.push(
       {
@@ -1177,8 +1180,9 @@ export function radar(input: DashboardInput): Radar {
   }
 
   if (has('projects.view')) {
+    const blockedIds = blockedTaskIds(data.tasks);
     const blocked = data.tasks
-      .filter((t) => isTaskBlocked(t, data.tasks))
+      .filter((t) => blockedIds.has(t.id))
       .filter((t) => !scopedToMine || (t.subsystem_id && mySubsystemIds.has(t.subsystem_id)))
       .sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
         || (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'));

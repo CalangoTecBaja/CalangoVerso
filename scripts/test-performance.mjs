@@ -43,8 +43,8 @@ async function loadTs(relPath, outName) {
 
 await loadTs('lib/types.ts', 'types.mjs');
 await loadTs('lib/format.ts', 'format.mjs');
-await loadTs('lib/schedule.ts', 'schedule.mjs');
-await loadTs('lib/projects.ts', 'projects.mjs');
+const schedule = await loadTs('lib/schedule.ts', 'schedule.mjs');
+const projects = await loadTs('lib/projects.ts', 'projects.mjs');
 await loadTs('lib/birthdays.ts', 'birthdays.mjs');
 await loadTs('lib/permissions.ts', 'permissions.mjs');
 await loadTs('lib/hierarquia.ts', 'hierarquia.mjs');
@@ -58,6 +58,7 @@ const cali = await loadTs('lib/cali.ts', 'cali.mjs');
 const guard = await loadTs('lib/cali-guard.ts', 'cali-guard.mjs');
 const lazy = await loadTs('lib/lazy-collections.ts', 'lazy-collections.mjs');
 const pwa = await loadTs('lib/pwa.ts', 'pwa.mjs');
+const search = await loadTs('lib/global-search-score.ts', 'global-search-score.mjs');
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed += 1; console.log(`ok - ${name}`); };
@@ -301,6 +302,69 @@ check('SW versionado por deploy, aviso sem recarregar sozinho', () => {
   assert.ok(read('app/layout.tsx').includes('<PwaUpdate />'));
   const manifest = JSON.parse(read('public/manifest.webmanifest'));
   assert.equal(manifest.start_url, '/inicio?aba=dashboard');
+});
+
+// --- Pacote 04: equivalência dos pontos de custo em listas -----------------
+check('bloqueios em lote equivalem à definição individual (status, ausentes, dependências e concluídas)', () => {
+  const tasks = Array.from({ length: 900 }, (_, i) => ({
+    id: `t${i}`,
+    title: `Tarefa ${i}`,
+    status: i % 5 === 0 ? 'concluido' : i % 7 === 0 ? 'bloqueado' : 'a_fazer',
+    subsystem_id: i % 2 ? 'a' : 'b',
+    project_id: i % 2 ? 'p1' : 'p2',
+    priority: 'media', assignee_ids: [], is_milestone: false,
+    due_at: '2026-12-20',
+    depends_on_ids: i === 0 ? [] : i % 11 === 0 ? ['ausente'] : [`t${i - 1}`],
+  }));
+  const expected = tasks.filter((t) => schedule.isTaskBlocked(t, tasks));
+  assert.deepEqual([...schedule.blockedTaskIds(tasks)], expected.map((t) => t.id));
+  const blocked = projects.filterTasks(tasks, { ...projects.EMPTY_TASK_FILTERS, onlyBlocked: true }, { projects: [] });
+  assert.deepEqual(blocked.map((t) => t.id), expected.map((t) => t.id));
+  const subsystems = [{ id: 'a', sort_order: 2 }, { id: 'b', sort_order: 1 }, { id: 'empty', sort_order: 3 }];
+  const now = Date.UTC(2026, 11, 29, 15);
+  const reference = [...subsystems].sort((a,b) => a.sort_order - b.sort_order)
+    .map((subsystem) => {
+      const own = tasks.filter((t) => t.subsystem_id === subsystem.id);
+      const done = own.filter((t) => t.status === 'concluido').length;
+      return { subsystem, total: own.length, done,
+        overdue: own.filter((t) => schedule.isTaskOverdue(t, now)).length,
+        blocked: own.filter((t) => schedule.isTaskBlocked(t, tasks)).length,
+        ratio: own.length ? done / own.length : 0 };
+    });
+  assert.deepEqual(schedule.subsystemProgress(subsystems, tasks, now), reference);
+  const cached = schedule.blockedTaskIds(tasks);
+  assert.deepEqual(projects.projectProgress('p1', tasks, now, cached), projects.projectProgress('p1', tasks, now));
+  assert.equal(projects.projectProgress('p1', tasks, now, cached).blocked, expected.filter((t) => t.project_id === 'p1').length);
+});
+
+check('consulta preparada preserva todas as pontuações, acentos, tokens e subtítulos', () => {
+  const legacy = (query, label, extra = '') => {
+    const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const q = norm(query.trim());
+    if (!q) return null;
+    const tokens = q.split(/\s+/);
+    const hayLabel = norm(label);
+    const hayAll = `${hayLabel} ${norm(extra)}`;
+    if (!tokens.every((t) => hayAll.includes(t))) return null;
+    if (hayLabel.startsWith(q)) return 0;
+    if (hayLabel.split(/[\s›·\u2014-]+/).some((word) => word.startsWith(tokens[0]))) return 1;
+    if (hayLabel.includes(q)) return 2;
+    return 3;
+  };
+  const labels = ['Regulamento Técnico', 'Pré-teste — Freios', 'Módulos › Engenharia', 'Revisão da suspensão', 'Soldagem'];
+  for (const q of ['tecnico', ' TECNICO ', 'freios', 'teste freios', 'Engenharia', 'solda', 'de freios', 'xyz', ' ', 'co', '\u0301']) {
+    const prepared = search.prepareSearchQuery(q);
+    for (const label of labels) assert.equal(search.scoreSearchHit(prepared, label, 'Projeto de freios'), legacy(q, label, 'Projeto de freios'));
+  }
+  assert.equal(search.scoreSearchHit(search.prepareSearchQuery('tecnico'), 'Regulamento Técnico'), 1);
+});
+check('busca fechada não percorre registros e agrupamento não copia arrays', () => {
+  const source = read('components/global-search.tsx');
+  assert.match(source, /if \(!open\) return \[\];/);
+  assert.match(source, /prepareSearchQuery\(q\)/);
+  assert.match(source, /if \(category\) category\.push\(hit\)/);
+  assert.match(source, /\[open, query, data, currentUser/);
+  assert.match(source, /has\('members.view_directory'\)/);
 });
 
 console.log(`test-performance: ${passed} verificações OK`);

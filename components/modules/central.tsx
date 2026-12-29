@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Cake, Flag, Pin, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { birthdayOccurrencesInYear } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime, fmtMonthYear } from '@/lib/format';
 import {
-  calendarItems, canCompleteTask, isTaskBlocked, isTaskOverdue,
+  blockedTaskIds, calendarItems, canCompleteTask, isTaskOverdue,
   readableTextOn,
   type CalendarItem, type CalendarItemKind,
 } from '@/lib/schedule';
@@ -639,6 +639,7 @@ export function MinhasAtividadesModule() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const filter = parseMyTaskFilter(searchParams.get('filtro'));
+  const blockedIds = useMemo(() => blockedTaskIds(data.tasks), [data.tasks]);
   const setFilter = (next: MyTaskFilter) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set('aba', 'minhas-atividades');
@@ -652,7 +653,7 @@ export function MinhasAtividadesModule() {
     .sort((a, b) => (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'));
   const open = myTasks.filter((t) => t.status !== 'concluido');
   const overdueMine = open.filter((t) => isTaskOverdue(t));
-  const blockedMine = open.filter((t) => isTaskBlocked(t, data.tasks));
+  const blockedMine = open.filter((t) => blockedIds.has(t.id));
   const now = Date.now();
   const dueSoon = open.filter((t) => {
     if (!t.due_at) return false;
@@ -787,7 +788,7 @@ export function MinhasAtividadesModule() {
                   </p>
                 </div>
                 {isTaskOverdue(t) && <Pill tone="red">Em atraso</Pill>}
-                {isTaskBlocked(t, data.tasks) && <Pill tone="red">Bloqueada</Pill>}
+                {blockedIds.has(t.id) && <Pill tone="red">Bloqueada</Pill>}
                 <label className="text-xs text-neutral-600 dark:text-neutral-400">
                   Status{' '}
                   <select

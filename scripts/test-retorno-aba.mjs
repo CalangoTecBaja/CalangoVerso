@@ -85,4 +85,40 @@ check('tela de carregamento só sem sessão carregada ou troca de conta', () => 
   assert.doesNotMatch(store, /location\.reload/);
 });
 
+// Dois eventos quase simultâneos da mesma conta compartilham uma carga.
+const gate = new sr.ReturnRefreshGate();
+let calls = 0;
+let finishOld;
+const first = gate.run('eu', () => { calls++; return new Promise((resolve) => { finishOld = resolve; }); });
+const duplicate = gate.run('eu', async () => { calls++; });
+assert.equal(first, duplicate);
+await Promise.resolve();
+assert.equal(calls, 1);
+gate.clear();
+let finishNew;
+const next = gate.run('outra', () => { calls++; return new Promise((resolve) => { finishNew = resolve; }); });
+await Promise.resolve();
+assert.equal(calls, 2);
+finishOld();
+await first;
+assert.equal(gate.run('outra', async () => { calls++; }), next);
+finishNew();
+await next;
+await gate.run('outra', async () => { calls++; });
+assert.equal(calls, 3);
+gate.clear();
+const canceled = gate.run('outra', async () => { calls++; });
+gate.clear();
+await canceled;
+assert.equal(calls, 3);
+passed++;
+console.log('ok - retorno deduplicado, troca de conta não herda promessa e permite tentar de novo');
+
+check('store usa gate só na revalidação de retorno e libera registro preguiçoso pela identidade', () => {
+  const store = texto('lib/store.tsx');
+  assert.match(store, /returnRefreshGateRef\.current\.run\(owner, \(\) => loadSupabase\(\{ silent: true \}\)\)/);
+  assert.match(store, /returnRefreshGateRef\.current\.clear\(\)/);
+  assert.match(store, /lazyInFlightRef\.current\.get\(collection\) === job/);
+});
+
 console.log(`\n${passed} verificações de retorno à aba aprovadas.`);

@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtMoney } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { adjacentTaskStatus, canEditTask, derivedProjectStatus, EMPTY_TASK_FILTERS, filterTasks, hasActiveTaskFilters, nextProjectDeadline, parseTaskFilters, PRIORITY_LABELS, projectDocuments, projectProgress, projectPurchases, projectTasks, serializeTaskFilters, sortTasks, TASK_COLUMNS, type TaskFilters, type TaskViewMode } from '@/lib/projects';
-import { colorForSubsystemId, isTaskBlocked, isTaskOverdue, nextDeadline } from '@/lib/schedule';
+import { blockedTaskIds, colorForSubsystemId, isTaskOverdue, nextDeadline } from '@/lib/schedule';
 import { taskDeleteBlocker, taskDeleteSummary } from '@/lib/integracao-operacional';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS, type Project, type Task, type TaskStatus } from '@/lib/types';
@@ -226,6 +226,7 @@ function TaskCard({ task, actions }: { task: Task; actions: TaskActions }) {
 export function ProjetosModule() {
   const hub = useHub();
   const { data, currentUser, selectedPrototypeId, setSelectedPrototypeId } = hub;
+  const blockedIds = useMemo(() => blockedTaskIds(data.tasks), [data.tasks]);
   const names = useNames();
   const router = useRouter();
   const pathname = usePathname();
@@ -298,7 +299,7 @@ export function ProjetosModule() {
       .includes(derivedProjectStatus(p, data.tasks).status));
   const openTasks = scopedTasks.filter((t) => t.status !== 'concluido');
   const overdueTasks = scopedTasks.filter((t) => isTaskOverdue(t));
-  const blockedTasks = scopedTasks.filter((t) => isTaskBlocked(t, data.tasks));
+  const blockedTasks = scopedTasks.filter((t) => blockedIds.has(t.id));
   const doneLast30d = scopedTasks.filter((t) => {
     if (t.status !== 'concluido' || !t.completed_at) return false;
     const at = new Date(t.completed_at).getTime();
@@ -574,7 +575,7 @@ export function ProjetosModule() {
         ) : (
         <div className="flex gap-2 overflow-x-auto pb-1">
           {visibleProjects.map((p) => {
-            const progress = projectProgress(p.id, data.tasks);
+            const progress = projectProgress(p.id, data.tasks, undefined, blockedIds);
             const weighted = weightedProgress(p.id, data.tasks);
             const derived = derivedProjectStatus(p, data.tasks);
             const deadline = nextProjectDeadline(p, data.tasks);
@@ -751,6 +752,7 @@ export function ProjetoDetalheModule({ id, voltar }: {
 }) {
   const hub = useHub();
   const { data, currentUser } = hub;
+  const blockedIds = useMemo(() => blockedTaskIds(data.tasks), [data.tasks]);
   const names = useNames();
   const router = useRouter();
   const actions = useTaskActions();
@@ -792,12 +794,12 @@ export function ProjetoDetalheModule({ id, voltar }: {
     : taskScope === 'atrasadas'
       ? tasks.filter((t) => isTaskOverdue(t))
       : taskScope === 'bloqueadas'
-        ? tasks.filter((t) => isTaskBlocked(t, data.tasks))
+        ? tasks.filter((t) => blockedIds.has(t.id))
         : tasks;
   const visibleTasks = taskQuery.trim()
     ? filterTasks(scopedProjectTasks, { ...EMPTY_TASK_FILTERS, q: taskQuery }, { projects: data.projects })
     : scopedProjectTasks;
-  const progress = projectProgress(project.id, data.tasks);
+  const progress = projectProgress(project.id, data.tasks, undefined, blockedIds);
   const derived = derivedProjectStatus(project, data.tasks);
   const deadline = nextProjectDeadline(project, data.tasks);
   const milestones = tasks.filter((t) => t.is_milestone);

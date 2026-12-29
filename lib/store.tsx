@@ -22,7 +22,7 @@ import { isMissingDeleteRpc, MISSING_0025_MESSAGE } from './inventory-delete';
 import { canTransitionPurchase, isMissing0030Rpc, MISSING_0030_MESSAGE, newIdempotencyKey, type PurchaseStatus } from './integracao-operacional';
 import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { LoadGuard } from './load-guard';
-import { authEventAction, shouldRevalidateOnReturn } from './session-refresh';
+import { authEventAction, ReturnRefreshGate, shouldRevalidateOnReturn } from './session-refresh';
 import { exactlyOneAffected } from './escritas-seguras';
 import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, roleLabel, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
@@ -438,6 +438,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   // desmontando rolagem, modal e formulário (lib/session-refresh).
   const loadedOwnerRef = useRef<string | null>(null);
   const lastLoadedAtRef = useRef<number | null>(null);
+  const returnRefreshGateRef = useRef(new ReturnRefreshGate());
   /** Limpeza síncrona de tudo que é da sessão anterior: dado sensível
    *  próprio, diretório, fila de aprovação, hierarquia, cerca e
    *  solicitações saem da memória antes de qualquer leitura nova. */
@@ -445,6 +446,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     sessionGuardRef.current.invalidate();
     loadedOwnerRef.current = null;
     lastLoadedAtRef.current = null;
+    returnRefreshGateRef.current.clear();
     dataRef.current = EMPTY;
     setData(EMPTY);
     setPendingRegistrations([]);
@@ -788,10 +790,22 @@ export function HubProvider({ children }: { children: ReactNode }) {
             markCollectionState(
               { [collection]: info.state }, { [collection]: info });
             return true;
-          } finally {
+          } catch (err) {
+            if (!sessionStale()) {
+              setLoadError(`Erro ao carregar ${collection}: ${err instanceof Error ? err.message : 'Falha de leitura'}`);
+              markCollectionState({ [collection]: 'erro' }, {
+                [collection]: { state: 'erro', loaded: 0, total: null },
+              });
+            }
+            return false;
+          }
+        })().finally(() => {
+          // Uma promessa da conta anterior não pode desalojar a
+          // leitura da conta atual (evita refetch e aplicação duplicada).
+          if (lazyInFlightRef.current.get(collection) === job) {
             lazyInFlightRef.current.delete(collection);
           }
-        })();
+        });
         lazyInFlightRef.current.set(collection, job);
         return job;
       });
@@ -1114,13 +1128,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
       // em silêncio, sem tela de carregamento. Troca rápida de aba
       // não busca nada.
       const revalidateIfStale = () => {
-        if (shouldRevalidateOnReturn({
+        const owner = loadedOwnerRef.current;
+        if (owner && shouldRevalidateOnReturn({
           now: Date.now(),
           lastLoadedAt: lastLoadedAtRef.current,
           hasLoadedSession: loadedOwnerRef.current !== null
             && loadedOwnerRef.current === userRef.current,
         })) {
-          void loadSupabase({ silent: true });
+          void returnRefreshGateRef.current.run(owner, () => loadSupabase({ silent: true }));
         }
       };
       const onVisibility = () => {

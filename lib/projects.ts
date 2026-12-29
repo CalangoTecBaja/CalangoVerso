@@ -1,4 +1,4 @@
-import { isTaskBlocked, isTaskOverdue, wouldCreateCycle } from './schedule';
+import { blockedTaskIds, isTaskOverdue, wouldCreateCycle } from './schedule';
 import {
   TASK_STATUS_LABELS,
   type EngDocument, type Member, type Project, type PurchaseRequest,
@@ -135,6 +135,7 @@ export function filterTasks(
   const now = ctx.now ?? Date.now();
   const q = normalizeText(filters.q);
   const projectById = new Map(ctx.projects.map((p) => [p.id, p]));
+  const blocked = filters.onlyBlocked ? blockedTaskIds(tasks) : null;
   return tasks.filter((task) => {
     if (ctx.selectedPrototypeId) {
       const project = task.project_id ? projectById.get(task.project_id) : undefined;
@@ -152,7 +153,7 @@ export function filterTasks(
       if (task.status === 'concluido') return false;
     } else if (filters.status && task.status !== filters.status) return false;
     if (filters.onlyOverdue && !isTaskOverdue(task, now)) return false;
-    if (filters.onlyBlocked && !isTaskBlocked(task, tasks)) return false;
+    if (blocked && !blocked.has(task.id)) return false;
     if (filters.onlyUnassigned && task.assignee_ids.length > 0) return false;
     return true;
   });
@@ -366,6 +367,7 @@ export function projectTasks(projectId: string, tasks: Task[]): Task[] {
 
 export function projectProgress(
   projectId: string, tasks: Task[], now: number = Date.now(),
+  blockedIds: ReadonlySet<string> = blockedTaskIds(tasks),
 ): ProjectProgress {
   const own = projectTasks(projectId, tasks);
   const done = own.filter((t) => t.status === 'concluido').length;
@@ -374,7 +376,7 @@ export function projectProgress(
     done,
     open: own.length - done,
     overdue: own.filter((t) => isTaskOverdue(t, now)).length,
-    blocked: own.filter((t) => isTaskBlocked(t, tasks)).length,
+    blocked: own.filter((t) => blockedIds.has(t.id)).length,
     ratio: own.length ? done / own.length : 0,
   };
 }

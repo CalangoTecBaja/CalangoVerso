@@ -21,6 +21,7 @@ import {
   ABRIR_ASSISTENTE_EVENT, PERGUNTA_DICA_STORAGE_KEY,
   type AbrirAssistenteDetail,
 } from '@/lib/mascote-prefs';
+import { prepareSearchQuery, scoreSearchHit } from '@/lib/global-search-score';
 import { hubEntryHref, searchableTabs, visibleHubs } from '@/lib/nav';
 import {
   canHierarquia as can, memberRoleSummary, nucleosOfMember,
@@ -45,24 +46,6 @@ interface SearchHit {
   /** Ação do assistente (onda C): ato explícito de quem escolhe na
    *  lista. Texto digitado só vira pergunta por esta escolha. */
   action?: 'perguntar' | 'dicas';
-}
-
-function normalize(text: string): string {
-  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-}
-
-/** 0 = começa com, 1 = palavra começa com, 2 = contém, 3 = só no subtítulo. */
-function scoreHit(query: string, label: string, extra = ''): number | null {
-  const q = normalize(query.trim());
-  if (!q) return null;
-  const tokens = q.split(/\s+/);
-  const hayLabel = normalize(label);
-  const hayAll = `${hayLabel} ${normalize(extra)}`;
-  if (!tokens.every((t) => hayAll.includes(t))) return null;
-  if (hayLabel.startsWith(q)) return 0;
-  if (hayLabel.split(/[\s›·\u2014-]+/).some((word) => word.startsWith(tokens[0]))) return 1;
-  if (hayLabel.includes(q)) return 2;
-  return 3;
 }
 
 const CATEGORY_ORDER = [
@@ -112,14 +95,17 @@ export function GlobalSearch() {
   }, []);
 
   const groups = useMemo(() => {
+    // A busca é da casca: não percorre registros quando o painel está fechado.
+    if (!open) return [];
     const q = query.trim();
+    const prepared = prepareSearchQuery(q);
     const hits: SearchHit[] = [];
     const push = (
       category: string, id: string, label: string,
       href: string, subtitle?: string, extra = '',
       subsystemId?: string | null,
     ) => {
-      const score = scoreHit(q, label, `${subtitle ?? ''} ${extra}`);
+      const score = scoreSearchHit(prepared, label, `${subtitle ?? ''} ${extra}`);
       if (score !== null) {
         hits.push({
           id: `${category}:${id}`, category, label, subtitle, href, score,
@@ -182,18 +168,18 @@ export function GlobalSearch() {
           href, tab.description);
       }
 
-      const subsystemName = (id?: string | null) =>
-        data.subsystems.find((s) => s.id === id)?.name;
-      const prototypeName = (id?: string | null) =>
-        data.prototypes.find((p) => p.id === id)?.name;
-      const seasonName = (id?: string | null) =>
-        data.seasons.find((s) => s.id === id)?.name;
-      const projectName = (id?: string | null) =>
-        data.projects.find((p) => p.id === id)?.name;
+      const subsystems = new Map(data.subsystems.map((s) => [s.id, s]));
+      const prototypes = new Map(data.prototypes.map((p) => [p.id, p]));
+      const seasons = new Map(data.seasons.map((s) => [s.id, s]));
+      const projects = new Map(data.projects.map((p) => [p.id, p]));
+      const subsystemName = (id?: string | null) => id ? subsystems.get(id)?.name : undefined;
+      const prototypeName = (id?: string | null) => id ? prototypes.get(id)?.name : undefined;
+      const seasonName = (id?: string | null) => id ? seasons.get(id)?.name : undefined;
+      const projectName = (id?: string | null) => id ? projects.get(id)?.name : undefined;
 
       if (has('projects.view')) {
         for (const p of data.projects) {
-          const proto = data.prototypes.find((x) => x.id === p.prototype_id);
+          const proto = p.prototype_id ? prototypes.get(p.prototype_id) : undefined;
           push('Projetos', p.id, p.name, `/projetos/${p.id}`,
             [subsystemName(p.subsystem_id), proto?.name,
               proto ? seasonName(proto.season_id) : undefined, p.status]
@@ -246,6 +232,12 @@ export function GlobalSearch() {
         }
       }
       if (has('members.view_directory')) {
+        const linksByMember = new Map<string, typeof nucleoMembers[number][]>();
+        for (const link of nucleoMembers) {
+          const existing = linksByMember.get(link.user_id);
+          if (existing) existing.push(link);
+          else linksByMember.set(link.user_id, [link]);
+        }
         for (const m of data.members) {
           // Diretório apenas: nome de exibição, cargos e subsistemas.
           // E-mail/CPF/RG/saúde/emergência nunca entram na busca.
@@ -253,7 +245,7 @@ export function GlobalSearch() {
           const subtitle = [
             memberRoleSummary(m),
             m.subsystem_ids.map((id) => subsystemName(id)).filter(Boolean).join(', '),
-            nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)
+            nucleosOfMember(m.id, gestaoNucleos, linksByMember.get(m.id) ?? [])
               .map((row) => row.nucleo.name).join(', '),
             m.status !== 'ativo' ? m.status : undefined,
           ].filter(Boolean).join(' · ');
@@ -291,7 +283,9 @@ export function GlobalSearch() {
 
     const byCategory = new Map<string, SearchHit[]>();
     for (const hit of hits) {
-      byCategory.set(hit.category, [...(byCategory.get(hit.category) ?? []), hit]);
+      const category = byCategory.get(hit.category);
+      if (category) category.push(hit);
+      else byCategory.set(hit.category, [hit]);
     }
     return CATEGORY_ORDER
       .filter((category) => byCategory.has(category))
@@ -302,7 +296,7 @@ export function GlobalSearch() {
           .slice(0, category === 'Módulos' && !q ? 12 : 5),
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, data, currentUser, gestaoNucleos, nucleoMembers, assistenteLoaded, assistentePrefs, inCali]);
+  }, [open, query, data, currentUser, gestaoNucleos, nucleoMembers, assistenteLoaded, assistentePrefs, inCali]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
 

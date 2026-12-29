@@ -59,3 +59,23 @@ export function shouldRevalidateOnReturn(input: {
   }
   return input.now - input.lastLoadedAt >= SESSION_STALE_MS;
 }
+
+/** Duas notificações (online/visibilitychange) podem chegar antes de a
+ *  primeira recarga concluir. Reutiliza a promessa para a mesma conta.
+ *  Limpeza/troca de conta não permite que resposta antiga libere a nova. */
+export class ReturnRefreshGate {
+  private pending: { owner: string; job: Promise<void> } | null = null;
+
+  run(owner: string, refresh: () => Promise<void>): Promise<void> {
+    if (this.pending?.owner === owner) return this.pending.job;
+    const job: Promise<void> = Promise.resolve().then(() => {
+      if (this.pending?.job === job) return refresh();
+    }).finally(() => {
+      if (this.pending?.job === job) this.pending = null;
+    });
+    this.pending = { owner, job };
+    return job;
+  }
+
+  clear(): void { this.pending = null; }
+}

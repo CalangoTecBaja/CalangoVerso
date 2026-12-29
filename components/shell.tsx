@@ -34,7 +34,7 @@ import type { Prototype, Season } from '@/lib/types';
 import { SeasonYearSelect } from './season-year-select';
 import { notificationsForUser } from '@/lib/notifications';
 import { canHierarquia as can } from '@/lib/hierarquia';
-import { isTaskOverdue, isTaskBlocked } from '@/lib/schedule';
+import { blockedTaskIds, isTaskOverdue } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import { memberRoleSummary } from '@/lib/hierarquia';
 import {
@@ -324,10 +324,11 @@ export default function Shell({ children }: { children: ReactNode }) {
         action: 'notificacoes',
       });
     }
+    const blockedIds = blockedTaskIds(data.tasks);
     const myPending = data.tasks.filter((t) =>
       t.assignee_ids.includes(currentUser.id)
       && t.status !== 'concluido'
-      && (isTaskOverdue(t) || isTaskBlocked(t, data.tasks))).length;
+      && (isTaskOverdue(t) || blockedIds.has(t.id))).length;
     if (myPending > 0) {
       map.set('projetos', {
         count: myPending,

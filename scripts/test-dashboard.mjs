@@ -782,7 +782,9 @@ check('C1 definição única importada por dashboard, mascote e Minhas atividade
   assert.ok(!dashboardSrc.includes('function isTaskBlocked'), 'dashboard sem conta própria');
   assert.match(mascoteSrc, /blockedTaskIds, isTaskOverdue[\s\S]*?from '\.\/schedule'/);
   assert.ok(!mascoteSrc.includes("status === 'bloqueado'"), 'mascote sem conta própria');
-  assert.match(centralSrc, /isTaskBlocked, isTaskOverdue[\s\S]*?from '@\/lib\/schedule'/);
+  assert.match(centralSrc, /blockedTaskIds[\s\S]*?from '@\/lib\/schedule'/);
+  assert.match(centralSrc, /blockedIds\.has\(t\.id\)/);
+  assert.match(dashboardSrc, /blockedTaskIds\(data\.tasks\)/);
   assert.ok(!centralSrc.includes('dependencyState'),
     'Minhas atividades sem definição só por dependência');
 });
