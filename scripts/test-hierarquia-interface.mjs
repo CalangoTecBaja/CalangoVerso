@@ -186,4 +186,19 @@ check('degradação honesta e RPCs auditadas no store', () => {
   assert.ok(!paineis.includes('—'), 'sem travessão nos painéis');
 });
 
+check('administração enxuta: sem porta duplicada nem bloco apontador', () => {
+  const sistema = readFileSync(
+    join(root, 'components/modules/sistema.tsx'), 'utf8');
+  const membros = readFileSync(
+    join(root, 'components/modules/membros.tsx'), 'utf8');
+  assert.ok(!membros.includes('<NucleosGestaoPanel'),
+    'núcleos só na Administração');
+  assert.ok(sistema.includes('<NucleosGestaoPanel'));
+  assert.ok(!sistema.includes('title="Convidar membro"'));
+  assert.ok(!sistema.includes('title="Ambiente, status e logs"'));
+  assert.ok(!sistema.includes("label: 'Membros ativos'"));
+  assert.ok(sistema.includes('Ver a matriz completa'));
+  assert.ok(!sistema.includes('—'), 'sem travessão na Administração');
+});
+
 console.log(`\n${passed} verificações da interface da hierarquia passaram.`);

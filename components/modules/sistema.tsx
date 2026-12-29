@@ -4,7 +4,6 @@ import { Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DensityControl, useTheme } from '@/components/preferences';
 import { LoadingNotice } from '@/components/brand-loading';
-import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { TemporadasAdminPanel } from './temporadas-admin';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { HUBS, tabHref } from '@/lib/nav';
@@ -221,10 +220,8 @@ function AssistentePrefsControls({ userId }: { userId: string }) {
 
   return (
     <div className="space-y-3">
-      <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-        Um botão só com dois modos: Dicas dos registros que você pode
-        abrir e Perguntar, com o CalangoGPT. Ocultar o assistente não
-        desliga a função: a conversa completa continua no hub
+      <p className="break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        Ocultar não desliga: a conversa completa continua no hub
         CalangoGPT.
       </p>
       <div>
@@ -345,7 +342,7 @@ export function ConfiguracoesModule() {
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <SectionBlock
           title="Perfil"
-          subtitle="Cargo: administrador edita direto, autoridade direta concede na hora e o resto solicita na ficha aguardando um administrador. Selo e função separados do cargo."
+          subtitle="Nome e curso da sua ficha. Cargo, selo e função aparecem abaixo."
         >
           <div className="space-y-3">
             <Field label="Nome completo">
@@ -359,8 +356,7 @@ export function ConfiguracoesModule() {
                 onChange={(e) => setCourse(e.target.value)} />
             </Field>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">
-              Curso é obrigatório na ficha. Para trocar pelo valor da
-              lista oficial, use Meu cadastro no seu perfil.
+              Para o valor da lista oficial, use Meu cadastro no perfil.
             </p>
             <div className="flex flex-wrap gap-1.5">
               <MemberIdentityPills member={currentUser} />
@@ -559,10 +555,10 @@ function RoleChangeRequestsPanel() {
         </ul>
       )}
       {decided.length > 0 && (
-        <div className="mt-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-            Decisões recentes
-          </h3>
+        <details className="mt-4">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+            Decisões recentes ({decided.length})
+          </summary>
           <ul className="mt-2 space-y-1.5 text-sm">
             {decided.map((request) => (
               <li key={request.id} className="break-words leading-relaxed">
@@ -582,7 +578,7 @@ function RoleChangeRequestsPanel() {
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
     </SectionBlock>
   );
@@ -640,9 +636,6 @@ export function AdministracaoModule() {
       : data.members.filter((m) => m.status === 'pendente')
           .map((m) => ({ id: m.id, full_name: m.full_name, email: m.email, created_at: '' }));
 
-  const activeMembers = data.members.filter((m) => m.status === 'ativo').length;
-  const seasonResolution = currentSeasonResolution(data.seasons);
-  const currentSeason = seasonResolution.season;
   const scrollToBlock = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -695,12 +688,6 @@ export function AdministracaoModule() {
               ? 'yellow' as const : 'green' as const,
             onClick: () => scrollToBlock('solicitacoes-cargo'),
           }] : []),
-          {
-            label: 'Membros ativos', value: activeMembers,
-            hint: `${data.members.length} ${data.members.length === 1 ? 'membro cadastrado' : 'membros cadastrados'} no total`,
-            href: can(currentUser, 'members.view_directory')
-              ? '/equipe?aba=membros' : undefined,
-          },
           ...(isCommandUser ? [{
             label: 'Avisos de cerca',
             value: scopeFence.available ? scopeFence.warnings.length : 'sem cerca',
@@ -712,13 +699,6 @@ export function AdministracaoModule() {
             tone: scopeFence.available && scopeFence.warnings.length
               ? 'yellow' as const : 'neutral' as const,
             onClick: () => scrollToBlock('cerca-escopo'),
-          }] : []),
-          ...((isCommandUser || isSeloUser) ? [{
-            label: 'Temporadas', value: data.seasons.length,
-            hint: currentSeason
-              ? `Atual: ${seasonLabel(currentSeason)}`
-              : 'Sem temporada atual hoje',
-            onClick: () => scrollToBlock('temporadas'),
           }] : []),
         ]}
       />
@@ -732,6 +712,13 @@ export function AdministracaoModule() {
             : 'Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido.'}
           className={pending.length ? 'border-calango/60' : ''}
         >
+          <p className="mb-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Convidar é em <a href="/equipe?aba=membros" className="font-semibold text-yellow-800 hover:underline dark:text-calango">Equipe, Membros</a>,
+            só nome e e-mail. Quem aceita entra nesta fila.
+            {approvalRoles.length < Object.keys(ROLE_LABELS).length
+              ? ' Capitania, Vice-capitania e Orientador só a Capitania concede: cargos fora da sua hierarquia não aparecem.'
+              : ''}
+          </p>
           {pending.length === 0 ? (
             <CompactEmpty title="Ninguém aguardando aprovação" />
           ) : (
@@ -755,13 +742,6 @@ export function AdministracaoModule() {
                             <option key={slug} value={slug}>{ROLE_LABELS[slug]}</option>
                           ))}
                         </select>
-                        {approvalRoles.length < Object.keys(ROLE_LABELS).length && (
-                          <span className="mt-1 block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                            Capitania, Vice-capitania e Orientador só a
-                            Capitania concede. Cargos fora da sua
-                            hierarquia não aparecem.
-                          </span>
-                        )}
                       </Field>
                       <Field label="Subsistema">
                         <select className={inputCls} value={choice.subsystemId}
@@ -842,61 +822,31 @@ export function AdministracaoModule() {
         </div>
       )}
 
+      {/* Estrutura: selo e núcleos lado a lado. Convite e status
+          viraram linha de ligação: eram blocos inteiros apontando
+          para outra aba. */}
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
-        <div className="space-y-4">
-          {isCommandUser && (
-            <SectionBlock
-              title="Convidar membro"
-              subtitle="O convite fica num lugar só: Equipe › Membros."
-            >
-              <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Lá, o convite pede só nome e e-mail. Quem aceita entra na fila
-                de aprovação acima, e o perfil só nasce após a aprovação.
-              </p>
-              <a href="/equipe?aba=membros" className={`${btnPrimary} mt-3 inline-flex`}>
-                Abrir Equipe › Membros
-              </a>
-            </SectionBlock>
-          )}
-          <SystemAdminPanel />
-          {isSeloUser && (
-            <SectionBlock title="Ambiente, status e logs">
-              {mode === 'demo' ? (
-                <>
-                  <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Sem Supabase: demo [DEMO], sem login real.
-                  </p>
-                  <details className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                    <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
-                    <p className="mt-1 break-words leading-relaxed">
-                      Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY
-                      para login real e dados compartilhados (README).
-                    </p>
-                  </details>
-                </>
-              ) : (
-                <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  <strong>Supabase conectado.</strong> Permissões por RLS e server actions.
-                </p>
-              )}
-              <p className="mt-3 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Status da plataforma, esquema e serviços ficam na aba
-                Status. Logs de acesso a dado sensível ficam em Equipe ›
-                Membros, com categoria e finalidade, nunca o valor.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <a href="/administracao?aba=status" className={`${btnPrimary} inline-flex`}>
-                  Abrir Status
-                </a>
-              </div>
-            </SectionBlock>
-          )}
-        </div>
-        <div className="space-y-4">
-          <NucleosGestaoPanel />
-          {(isCommandUser || isSeloUser) && <TemporadasAdminPanel />}
-        </div>
+        <SystemAdminPanel />
+        <NucleosGestaoPanel />
       </div>
+
+      {(isCommandUser || isSeloUser) && (
+        <div className="mt-4">
+          <TemporadasAdminPanel />
+        </div>
+      )}
+
+      {isSeloUser && (
+        <p className="mt-4 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          {mode === 'demo'
+            ? 'Sem Supabase: demo [DEMO], sem login real. '
+            : 'Supabase conectado, permissões por RLS e server actions. '}
+          Ambiente, esquema e serviços na aba{' '}
+          <a href="/administracao?aba=status" className="font-semibold text-yellow-800 hover:underline dark:text-calango">Status</a>.
+          Logs de acesso a dado sensível em Equipe, Membros, com
+          categoria e finalidade, nunca o valor.
+        </p>
+      )}
 
       {isCommandUser && (
         <div className="mt-4">
@@ -910,15 +860,15 @@ export function AdministracaoModule() {
         subtitle="Sete cargos. Administrador é selo técnico e Piloto é função, somados ao cargo."
         className="mt-4"
       >
-        <details className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-          <summary className="cursor-pointer font-semibold">Detalhes técnicos</summary>
-          <p className="mt-1 break-words leading-relaxed">
-            Mesma matriz semeada no banco (roles, permissions e
-            role_permissions), aplicada por RLS. O selo deriva
-            admin.access de system_admins e a função Piloto libera a
-            própria ficha, sem entrar na matriz de cargos.
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">
+            Ver a matriz completa
+          </summary>
+          <p className="mb-3 mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Mesma matriz semeada no banco, aplicada por RLS. O selo
+            deriva admin.access de system_admins e a função Piloto
+            libera a própria ficha, sem entrar na matriz de cargos.
           </p>
-        </details>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-sm">
             <thead>
@@ -964,6 +914,7 @@ export function AdministracaoModule() {
             </tbody>
           </table>
         </div>
+        </details>
       </SectionBlock>
     </div>
   );
@@ -1245,6 +1196,10 @@ export function StatusPlataformaModule() {
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <div className="space-y-4">
           <StatusSection title="Funcionalidades por hub">
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold">
+                Ver hub a hub ({completeTabs} de {totalTabs} abas completas)
+              </summary>
             <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
               {summaries.map(({ hub, total, completo, parcial }) => (
                 <li key={hub.slug} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5">
@@ -1261,6 +1216,7 @@ export function StatusPlataformaModule() {
                 </li>
               ))}
             </ul>
+            </details>
           </StatusSection>
 
           <StatusSection

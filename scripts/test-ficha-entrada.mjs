@@ -88,9 +88,9 @@ const sistema = read('components/modules/sistema.tsx');
 check('Administração não tem convite próprio e aponta para Equipe › Membros', () => {
   assert.doesNotMatch(sistema, /inviteMember/);
   assert.doesNotMatch(sistema, /Enviar convite/);
-  assert.match(sistema, /O convite fica num lugar só: Equipe › Membros/);
+  assert.match(sistema, /Convidar é em/);
   assert.match(sistema, /href="\/equipe\?aba=membros"/);
-  assert.match(sistema, /Abrir Equipe › Membros/);
+  assert.doesNotMatch(sistema, /title="Convidar membro"/);
 });
 
 check('aprovação mantém cargo/subsistema e notifica sem dado sensível', () => {

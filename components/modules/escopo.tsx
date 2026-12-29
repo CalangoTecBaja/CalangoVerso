@@ -120,9 +120,8 @@ export function ScopeFencePanel() {
                 hint="Quando alguém escrever fora do escopo em modo aviso, o registro aparece aqui."
               />
             </div>
-          ) : (
-            <ul className="mt-3 space-y-2 text-sm">
-              {scopeFence.warnings.map((warning) => {
+          ) : (() => {
+              const renderWarning = (warning: (typeof scopeFence.warnings)[number]) => {
                 const place = nucleoName(warning.nucleoId)
                   ?? subsystemName(warning.subsystemId);
                 return (
@@ -152,9 +151,27 @@ export function ScopeFencePanel() {
                     </p>
                   </li>
                 );
-              })}
-            </ul>
-          )}
+              };
+              const recent = scopeFence.warnings.slice(0, 8);
+              const older = scopeFence.warnings.slice(8);
+              return (
+                <>
+                  <ul className="mt-3 space-y-2 text-sm">
+                    {recent.map(renderWarning)}
+                  </ul>
+                  {older.length > 0 && (
+                    <details className="mt-3">
+                      <summary className="cursor-pointer text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                        Avisos anteriores ({older.length})
+                      </summary>
+                      <ul className="mt-2 space-y-2 text-sm">
+                        {older.map(renderWarning)}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              );
+            })()}
         </>
       )}
 

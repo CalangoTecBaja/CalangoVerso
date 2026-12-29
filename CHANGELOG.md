@@ -4,6 +4,11 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Administração: enxuta e reorganizada)
+- Ordem por tarefa: decidir cadastros e solicitações no topo, selo e núcleos lado a lado, temporadas, cerca e matriz de cargos recolhida. Indicadores só do que pede ação.
+- Porta duplicada cortada: Núcleos de Gestão só na Administração, fora de Equipe, Membros. Convidar membro e Ambiente, status e logs viraram linha de ligação. Aviso da hierarquia uma vez só.
+- Decisões recentes de cargo, avisos antigos da cerca, fusão de temporada e funcionalidades por hub recolhidos com contagem. Sem migration nem perda de função ou permissão.
+
 ## 2026-12-29 (Competições: histórico enxuto)
 - Histórico da equipe sem parede de chips amarelos: uma ação neutra por etapa, demais pendências no menu de três pontos e pendências do carro no menu do cabeçalho do ano.
 - Ano em grade fixa, carros alinhados em colunas mesmo quando são vários, fonte curta como Fonte oficial uma vez por etapa e hierarquia neutra entre ano, carro e competição. Sem migration nem perda de porta ou informação.

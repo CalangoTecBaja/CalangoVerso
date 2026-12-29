@@ -14,12 +14,12 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fmtDate } from '@/lib/format';
 import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgNode } from '@/lib/members';
-import { canHierarquia as can, canManageNucleos, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
+import { canHierarquia as can, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
 import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice, TYPE_SCALE, useFocusTrap } from '../ui';
-import { HierarchyNoticeBanner, MemberIdentityPills, NucleosGestaoPanel } from './hierarquia-panels';
+import { HierarchyNoticeBanner, MemberIdentityPills } from './hierarquia-panels';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SubsystemChip } from './shared';
 import { SeasonYearSelect } from '../season-year-select';
 import {
@@ -784,11 +784,9 @@ export function MembrosModule() {
 
       {/* LGPD: fila de solicitações (gestão), auditoria de exportações
           (permissão de logs) e política declarada (toda a equipe). */}
-      {canManageNucleos(currentUser, data.subsystems) && (
-        <div className="mt-6">
-          <NucleosGestaoPanel />
-        </div>
-      )}
+      {/* Núcleos de Gestão moram só na Administração, onde o comando
+          aprova cadastro já escolhendo o núcleo. Aqui era porta
+          duplicada com os mesmos botões. */}
 
       <div className="mt-6 grid gap-4">
         {canManage && <DataRequestsPanel />}

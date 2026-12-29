@@ -72,7 +72,7 @@ export function HierarchyNoticeBanner() {
  */
 export function SystemAdminPanel() {
   const {
-    data, currentUser, systemAdminIds, setSystemAdmin, hierarchyNotice,
+    data, currentUser, systemAdminIds, setSystemAdmin,
   } = useHub();
   const [candidateId, setCandidateId] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -93,11 +93,7 @@ export function SystemAdminPanel() {
       title="Selo técnico de Administrador"
       subtitle="Manutenção do sistema: configuração, status e logs. Não dá comando da equipe nem dado sensível."
     >
-      {hierarchyNotice && (
-        <p role="alert" className="mb-3 break-words text-sm leading-relaxed text-red-700 dark:text-red-300">
-          {hierarchyNotice}
-        </p>
-      )}
+      {/* Aviso da hierarquia aparece uma vez, no banner da tela. */}
       {admins.length === 0 ? (
         <CompactEmpty
           title="Nenhum selo de Administrador conhecido neste ambiente"
@@ -236,7 +232,7 @@ export function PilotFunctionControl({ member }: { member: Member }) {
 export function NucleosGestaoPanel() {
   const {
     data, currentUser, gestaoNucleos, nucleoMembers,
-    setNucleoMembership, setNucleoLeader, hierarchyNotice,
+    setNucleoMembership, setNucleoLeader,
   } = useHub();
   const [nucleoId, setNucleoId] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -263,11 +259,7 @@ export function NucleosGestaoPanel() {
       title="Núcleos de Gestão"
       subtitle="Seis núcleos sob o Gerente de Gestão, cada um com sua liderança."
     >
-      {hierarchyNotice && (
-        <p role="alert" className="mb-3 break-words text-sm leading-relaxed text-red-700 dark:text-red-300">
-          {hierarchyNotice}
-        </p>
-      )}
+      {/* Aviso da hierarquia aparece uma vez, no banner da tela. */}
       {gestaoNucleos.length === 0 ? (
         <CompactEmpty
           title="Núcleos ainda não carregados neste ambiente"

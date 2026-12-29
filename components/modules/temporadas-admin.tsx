@@ -337,7 +337,11 @@ export function TemporadasAdminPanel() {
                       {season.archived_at ? 'Desarquivar' : 'Arquivar'}
                     </button>
                     {!season.archived_at && others.length > 0 && (
-                      <>
+                      <details className="w-full">
+                        <summary className="cursor-pointer text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                          Fundir com outra temporada
+                        </summary>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
                         <select
                           className={`${inputCls} min-w-52 flex-1`}
                           aria-label={`Fundir ${season.name} em outra temporada`}
@@ -367,7 +371,8 @@ export function TemporadasAdminPanel() {
                         >
                           Revisar fusão
                         </button>
-                      </>
+                        </div>
+                      </details>
                     )}
                   </div>
                 )}
