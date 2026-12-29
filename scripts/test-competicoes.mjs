@@ -83,14 +83,17 @@ check('próxima competição ignora em andamento e sem data', () => {
   assert.equal(comp.nextCompetition([list[4], list[5]], now), undefined);
 });
 
-check('tela usa as seções e a busca única do SimpleCrud', () => {
+check('tela usa o bloco único Histórico da equipe', () => {
   const equipe = readFileSync(join(root, 'components/modules/equipe.tsx'), 'utf8');
-  assert.match(equipe, /Próximas competições/);
-  assert.match(equipe, /Competições passadas/);
-  assert.match(equipe, /Sem data definida/);
-  assert.match(equipe, /Em andamento/);
-  const shared = readFileSync(join(root, 'components/modules/shared.tsx'), 'utf8');
-  assert.match(shared, /filteredGroups/);
+  assert.match(equipe, /HistoricoEquipe/);
+  const historico = readFileSync(
+    join(root, 'components/modules/historico-equipe.tsx'), 'utf8');
+  assert.match(historico, /Histórico da equipe/);
+  assert.match(historico, /Próximas competições/);
+  assert.match(historico, /Sem ano definido/);
+  assert.match(historico, /em andamento/);
+  assert.match(historico, /Com pendência/);
+  assert.doesNotMatch(historico, /Competições passadas/);
 });
 
 console.log(`\n${passed} verificações de competições passaram.`);

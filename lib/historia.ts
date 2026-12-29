@@ -99,9 +99,35 @@ export function filterCompetitions(
   });
 }
 
+/**
+ * Título curto da etapa para a linha do histórico: apresentação
+ * derivada do nome cadastrado, sem renomear nada no banco. O nome
+ * completo continua no detalhe e no título acessível. Padrão que
+ * não casa volta inteiro.
+ */
+export function competitionShortTitle(name: string): string {
+  let title = name.trim().replace(/\s+/g, ' ');
+  title = title.replace(
+    /^(\d+\s*[ªº°])\s+competi[cç][aã]o\s+/i, '$1 ');
+  title = title.replace(/\s*[-\u2013\u2014]\s*powered\s+by\s+.+$/i, '');
+  title = title.replace(/\s*[-\u2013\u2014]\s*ford\s+motor\s+company\s*$/i, '');
+  title = title.replace(
+    /\s*[-\u2013\u2014]\s*etapa\s+([A-Za-zÀ-ÖØ-öø-ÿ]+(?:\s+(?:de|do|da|dos|das)\s+[A-Za-zÀ-ÖØ-öø-ÿ]+)?)\s*$/i,
+    ', $1');
+  if (/^\d+\s*[ªº°]/.test(title)) {
+    title = title.replace(/\s+20\d{2}\s*$/, '');
+  }
+  return title || name;
+}
+
 export interface LegacyQueueItem {
   id: string;
   kind: 'carro' | 'etapa' | 'participacao' | 'premiacao';
+  /** Dono da pendência, para ela morar na linha certa do bloco único. */
+  competitionId?: string;
+  prototypeId?: string;
+  entryId?: string;
+  awardId?: string;
   title: string;
   detail: string;
   href: string;
@@ -147,7 +173,7 @@ export function legacyCompletenessQueue(
     if (!prototype.cover_photo_path) {
       push({
         id: `carro-capa-${prototype.id}`, kind: 'carro',
-        title: prototype.name, detail: 'Sem foto de capa.',
+        title: prototype.name, detail: 'Sem foto de capa.', prototypeId: prototype.id,
         href, action: 'Enviar capa', priority: 40,
       });
     }
@@ -161,21 +187,21 @@ export function legacyCompletenessQueue(
       push({
         id: `carro-ficha-${prototype.id}`, kind: 'carro',
         title: prototype.name,
-        detail: `Especificações faltando: ${missingSpecs.join(', ')}.`,
+        detail: `Especificações faltando: ${missingSpecs.join(', ')}.`, prototypeId: prototype.id,
         href, action: 'Completar ficha', priority: 50,
       });
     }
     if (!input.photos.some((photo) => photo.prototype_id === prototype.id)) {
       push({
         id: `carro-galeria-${prototype.id}`, kind: 'carro',
-        title: prototype.name, detail: 'Sem foto na galeria.',
+        title: prototype.name, detail: 'Sem foto na galeria.', prototypeId: prototype.id,
         href, action: 'Adicionar foto', priority: 60,
       });
     }
     if (!input.entries.some((entry) => entry.prototype_id === prototype.id)) {
       push({
         id: `carro-etapa-${prototype.id}`, kind: 'carro',
-        title: prototype.name, detail: 'Sem competição ligada.',
+        title: prototype.name, detail: 'Sem competição ligada.', prototypeId: prototype.id,
         href, action: 'Ligar competição', priority: 30,
       });
     }
@@ -189,7 +215,7 @@ export function legacyCompletenessQueue(
     if (!entries.length) {
       push({
         id: `etapa-carro-${competition.id}`, kind: 'etapa',
-        title: competition.name, detail: 'Sem carro ligado.',
+        title: competition.name, detail: 'Sem carro ligado.', competitionId: competition.id,
         href, action: 'Ligar carro',
         priority: timing === 'passada' ? 20 : 10,
       });
@@ -197,7 +223,7 @@ export function legacyCompletenessQueue(
     if (timing === 'sem-data') {
       push({
         id: `etapa-data-${competition.id}`, kind: 'etapa',
-        title: competition.name,
+        title: competition.name, competitionId: competition.id,
         detail: 'Sem data definida. Cadastre a data oficial.',
         href, action: 'Abrir etapa', priority: 28,
       });
@@ -211,7 +237,7 @@ export function legacyCompletenessQueue(
     if (divergentStatus) {
       push({
         id: `etapa-status-${competition.id}`, kind: 'etapa',
-        title: competition.name,
+        title: competition.name, competitionId: competition.id,
         detail: `Status "${competition.status}" diverge da data da etapa.`,
         href, action: 'Abrir etapa', priority: 32,
       });
@@ -222,7 +248,7 @@ export function legacyCompletenessQueue(
       if (source?.url) {
         push({
           id: `etapa-fonte-${competition.id}`, kind: 'etapa',
-          title: competition.name,
+          title: competition.name, competitionId: competition.id,
           detail: `Fonte oficial a ligar: ${source.label}.`
             + ' Aplicar só preenche fonte vazia.'
             + (source.pending ? ` ${source.pending}` : ''),
@@ -235,7 +261,7 @@ export function legacyCompletenessQueue(
       } else {
         push({
           id: `etapa-fonte-${competition.id}`, kind: 'etapa',
-          title: competition.name,
+          title: competition.name, competitionId: competition.id,
           detail: source?.pending
             ?? 'Sem fonte oficial do resultado.',
           href, action: 'Registrar fonte', priority: 35,
@@ -246,7 +272,7 @@ export function legacyCompletenessQueue(
       (participant) => participant.competition_id === competition.id)) {
       push({
         id: `etapa-pessoas-${competition.id}`, kind: 'etapa',
-        title: competition.name,
+        title: competition.name, competitionId: competition.id,
         detail: timing === 'passada'
           ? 'Sem participantes registrados.'
           : 'Equipe da etapa ainda não registrada.',
@@ -260,14 +286,14 @@ export function legacyCompletenessQueue(
       if (!checklist.length) {
         push({
           id: `etapa-box-${competition.id}`, kind: 'etapa',
-          title: competition.name, detail: 'Sem checklist de box.',
+          title: competition.name, detail: 'Sem checklist de box.', competitionId: competition.id,
           href, action: 'Aplicar checklist', priority: 15,
         });
       } else if (checklist.some((item) => !item.is_done)) {
         const done = checklist.filter((item) => item.is_done).length;
         push({
           id: `etapa-box-aberto-${competition.id}`, kind: 'etapa',
-          title: competition.name,
+          title: competition.name, competitionId: competition.id,
           detail: `Checklist de box em ${done} de ${checklist.length}.`,
           href, action: 'Continuar checklist', priority: 18,
         });
@@ -284,6 +310,7 @@ export function legacyCompletenessQueue(
         push({
           id: `participacao-geral-${entry.id}`, kind: 'participacao',
           title: label, detail: 'Colocação geral não cadastrada.',
+          competitionId: competition.id, entryId: entry.id,
           href, action: 'Preencher geral', priority: 5,
         });
       }
@@ -296,7 +323,7 @@ export function legacyCompletenessQueue(
         if (missing.length) {
           push({
             id: `participacao-provas-${entry.id}`, kind: 'participacao',
-            title: label,
+            title: label, competitionId: competition.id, entryId: entry.id,
             detail: `Colocação faltando em ${missing.join(', ')}.`,
             href, action: 'Preencher provas', priority: 12,
           });
@@ -306,7 +333,8 @@ export function legacyCompletenessQueue(
         (item) => item.entry_id === entry.id && !item.photo_path)) {
         push({
           id: `premiacao-foto-${award.id}`, kind: 'premiacao',
-          title: award.title,
+          title: award.title, competitionId: competition.id,
+          entryId: entry.id, awardId: award.id,
           detail: `Premiação de ${label} sem foto.`,
           href, action: 'Enviar foto', priority: 45,
         });

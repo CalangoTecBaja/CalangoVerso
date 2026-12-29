@@ -5,17 +5,17 @@
 // cadastro; escrita continua nas permissões existentes.
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { competitionTiming, groupCompetitions } from '@/lib/competitions';
 import { PROTOTYPE_PHOTO_BUCKET } from '@/lib/cover-photo';
 import { daysUntil, fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
   COMPETITION_PARTICIPANT_ROLES, comparePrototypes, competitionHref,
-  eventEvolution, legacyCompletenessQueue, liveResultProgress,
+  eventEvolution, liveResultProgress,
   prototypeHref, sponsorshipExport,
 } from '@/lib/historia';
-import { checklistProgress, sourcePatchIfEmpty } from '@/lib/legado';
+import { checklistProgress } from '@/lib/legado';
 import { catalogResultInputs, groupEntryResults } from '@/lib/provas-competicao';
 import { RESULT_STATUSES } from '@/lib/prototypes';
 import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
@@ -214,108 +214,6 @@ export function NextCompetitionHighlight({
           Abrir painel da etapa
         </button>
       </div>
-    </SectionBlock>
-  );
-}
-
-export function LegacyWorkQueue() {
-  const { data, currentUser, updateRecord, toast } = useHub();
-  const canManage = can(currentUser, 'competitions.manage');
-  const [linkingId, setLinkingId] = useState<string | null>(null);
-  const [kind, setKind] = useState('');
-  const [showAll, setShowAll] = useState(false);
-  const queue = useMemo(() => legacyCompletenessQueue({
-    prototypes: data.prototypes,
-    competitions: data.competitions,
-    entries: competitionEntries(data),
-    results: competitionResults(data),
-    awards: competitionAwards(data),
-    photos: data.prototype_photos ?? [],
-    participants: data.competition_participants ?? [],
-    checklists: data.competition_checklists ?? [],
-  }), [data]);
-  const filtered = kind ? queue.filter((item) => item.kind === kind) : queue;
-  const visible = showAll ? filtered : filtered.slice(0, 12);
-  return (
-    <SectionBlock
-      title="Completude do legado"
-      subtitle={queue.length
-        ? `${queue.length} ${queue.length === 1 ? 'pendência acionável' : 'pendências acionáveis'}, da mais urgente para a menos urgente.`
-        : 'Nenhuma pendência de completude no cadastro atual.'}
-      action={queue.length ? (
-        <select aria-label="Filtrar pendências do legado" className={selectCls}
-          value={kind} onChange={(event) => setKind(event.target.value)}>
-          <option value="">Todas as pendências</option>
-          <option value="participacao">Participações</option>
-          <option value="etapa">Etapas</option>
-          <option value="carro">Carros</option>
-          <option value="premiacao">Premiações</option>
-        </select>
-      ) : undefined}
-    >
-      {filtered.length === 0 ? (
-        <CompactEmpty title={queue.length
-          ? 'Nenhuma pendência neste recorte.'
-          : 'Legado completo nos critérios desta fila.'} />
-      ) : (
-        <>
-          <ol className="space-y-2 text-sm">
-            {visible.map((item) => (
-              <li key={item.id}
-                className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
-                <span className="min-w-0 flex-1 basis-64">
-                  <strong className="break-words">{item.title}</strong>
-                  <span className="block break-words text-neutral-600 dark:text-neutral-400">
-                    {item.detail}
-                  </span>
-                </span>
-                {item.sourceAction && canManage ? (
-                  <button
-                    type="button" className={btnGhost}
-                    disabled={linkingId === item.id}
-                    onClick={async () => {
-                      const competition = data.competitions.find(
-                        (c) => c.id === item.sourceAction?.competitionId);
-                      if (!competition || !item.sourceAction) return;
-                      const patch = sourcePatchIfEmpty(competition, {
-                        url: item.sourceAction.url,
-                        label: item.sourceAction.label,
-                      });
-                      if (!patch) {
-                        toast('Fonte já cadastrada. Nada foi sobrescrito.');
-                        return;
-                      }
-                      setLinkingId(item.id);
-                      const ok = await updateRecord(
-                        'competitions', competition.id, patch as never);
-                      setLinkingId(null);
-                      if (ok) {
-                        toast('Fonte oficial ligada sem alterar o cadastro manual.');
-                      }
-                    }}
-                  >
-                    {linkingId === item.id ? 'Ligando' : item.action}
-                  </button>
-                ) : (
-                  <Link href={item.href} className={btnGhost}>{item.action}</Link>
-                )}
-              </li>
-            ))}
-          </ol>
-          {filtered.length > visible.length && (
-            <button type="button" className={`${btnGhost} mt-3`}
-              onClick={() => setShowAll(true)}>
-              Mostrar todas as {filtered.length} pendências
-            </button>
-          )}
-          {showAll && filtered.length > 12 && (
-            <button type="button" className={`${btnGhost} mt-3`}
-              onClick={() => setShowAll(false)}>
-              Mostrar só as primeiras
-            </button>
-          )}
-        </>
-      )}
     </SectionBlock>
   );
 }

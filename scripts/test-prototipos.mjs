@@ -452,10 +452,10 @@ check('card do protótipo tem uma porta só para o legado', () => {
   assert.match(shared, /extraActions\?\.\(row, variant\)/);
   // Irmão de competição: cartão genérico recebe as ações uma vez
   // e não soma primária própria, então não duplica.
-  const equipe = readFileSync(
-    join(root, 'components/modules/equipe.tsx'), 'utf8');
+  const historico = readFileSync(
+    join(root, 'components/modules/historico-equipe.tsx'), 'utf8');
   assert.equal(
-    (equipe.match(/Participação e resultado/g) ?? []).length, 1);
+    (historico.match(/Participação e resultado/g) ?? []).length, 1);
 });
 
 console.log(`\n${passed} verificações de protótipos passaram.`);

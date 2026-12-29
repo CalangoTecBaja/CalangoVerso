@@ -4,6 +4,11 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Competições U1 a U3: bloco único)
+- Histórico da equipe por ano, do mais recente ao mais antigo, substitui tabela de passadas, Completude do legado e Linha do tempo: carro do ano com foto uma vez no cabeçalho, título curto derivado com nome completo no detalhe, período, local, participação, geral, provas, número do carro, premiações e fonte na mesma linha.
+- Pendência vira estado da linha: botão primário com a ação mais urgente e chips para o resto, chips Todas, Com pendência com contagem e Completas, recorte de pendência ordenado por prioridade com seletor de tipo. Título abre Participação e resultado; Detalhes, Editar etapa, mapa e Excluir no menu de três pontos. Próximas no topo do bloco e Sem ano definido no fim. Conquistas e Evolução continuam fora.
+- Sem migration nem perda de informação ou ação.
+
 ## 2026-12-29 (RIC: benefício sem quebra)
 - Benefício esperado em três colunas e duas linhas no modal largo, duas colunas no celular: nome inteiro sem partir no meio, visto no fluxo com vaga reservada sem cobrir a letra. Tipo do RIC e visões de Projetos quebram só entre palavras.
 

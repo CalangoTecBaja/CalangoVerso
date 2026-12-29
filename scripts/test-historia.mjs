@@ -238,6 +238,38 @@ check('migration 0045 participantes com RLS e baseline', () => {
   assert.match(status, /SCHEMA_MIGRATION = '0072'/);
 });
 
+check('título curto derivado dos nomes reais, sem renomear no banco', () => {
+  assert.equal(
+    historia.competitionShortTitle(
+      '19ª Competição Baja SAE BRASIL - Etapa Nordeste - Powered by Ford'),
+    '19ª Baja SAE BRASIL, Nordeste');
+  assert.equal(
+    historia.competitionShortTitle(
+      '12ª Competição Baja SAE BRASIL - Etapa Nordeste - Ford Motor Company'),
+    '12ª Baja SAE BRASIL, Nordeste');
+  assert.equal(
+    historia.competitionShortTitle('32ª Competição Baja SAE BRASIL'),
+    '32ª Baja SAE BRASIL');
+  assert.equal(
+    historia.competitionShortTitle(
+      '15ª competição Baja SAE BRASIL - Etapa Nordeste - Powered by Ford'),
+    '15ª Baja SAE BRASIL, Nordeste');
+  assert.equal(historia.competitionShortTitle('Baja Mauritsstad'),
+    'Baja Mauritsstad');
+});
+
+check('pendência carrega o dono para morar na linha certa', () => {
+  const queue = historia.legacyCompletenessQueue({
+    prototypes, competitions, entries, results: [], awards: [],
+    photos: [], participants: [], checklists: [],
+    now: new Date('2026-01-01T12:00:00Z'),
+  });
+  assert.ok(queue.length > 0);
+  for (const item of queue) {
+    assert.ok(item.competitionId || item.prototypeId, item.id);
+  }
+});
+
 check('interface R3 e R4 ligada nas duas abas e painéis', () => {
   const read = (rel) => lerFonteExpandida(root, rel);
   const engenharia = read('components/modules/engenharia.tsx');
@@ -254,7 +286,7 @@ check('interface R3 e R4 ligada nas duas abas e painéis', () => {
     'Filtrar carro', "searchParams.get('etapa')",
   ]) assert.ok(equipe.includes(text), text);
   for (const text of [
-    'Completude do legado', 'Comparar carros', 'Evolução por prova',
+    'Comparar carros', 'Evolução por prova',
     'Exportar para patrocínio', 'Participantes da etapa',
     'Resultado ao vivo',
     // Folha no papel timbrado compartilhado com o documento por
@@ -263,9 +295,10 @@ check('interface R3 e R4 ligada nas duas abas e painéis', () => {
   ]) assert.ok(historiaUi.includes(text), text);
   const folha = read('components/modules/documento-patrocinador.tsx');
   assert.ok(folha.includes('print-export sponsor-doc'));
-  assert.ok(legado.includes('PrototypeCoverThumb'));
-  assert.ok(legado.includes('competitionHref'));
-  assert.ok(legado.includes('prototypeHref'));
+  const historico = read('components/modules/historico-equipe.tsx');
+  assert.ok(historico.includes('PrototypeCoverThumb'));
+  assert.ok(historico.includes('prototypeHref'));
+  assert.ok(historico.includes('Histórico da equipe'));
   for (const text of [
     'carro-capa', 'carro-especificacoes', 'carro-galeria',
     'carro-competicoes', 'carro-evolucao',

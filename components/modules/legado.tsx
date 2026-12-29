@@ -15,7 +15,7 @@ import {
 import { fmtDate } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
-  checklistProgress, legacyAchievements, legacyTimeline,
+  checklistProgress, legacyAchievements,
   missingBoxChecklistItems, parseGuidedResults,
   POWERTRAIN_CHART_EVENTS,
 } from '@/lib/legado';
@@ -25,25 +25,13 @@ import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
 import {
   awardsForEntry, BestPositionsByGroupTables, competitionAwards,
   competitionEntries, competitionResults, DeleteButton,
-  entriesForPrototype, PhotoPicker, positionLabel,
-  PrototypeCoverThumb, resultsForEntry, StoredPhoto,
+  entriesForPrototype, PhotoPicker,
+  resultsForEntry, StoredPhoto,
 } from './participacoes';
 import { CompactEmpty, Pill, SectionBlock, useNames } from './shared';
-import {
-  competitionHref, prototypeHref,
-} from '@/lib/historia';
-import { EventEvolutionPanel, LegacyWorkQueue } from './historia';
+import { EventEvolutionPanel } from './historia';
 
 const linkCls = 'font-bold text-yellow-800 hover:underline dark:text-calango';
-
-function SourceLink({ url, label }: { url?: string | null; label?: string | null }) {
-  if (!url) return null;
-  return (
-    <a href={url} target="_blank" rel="noreferrer" className={linkCls}>
-      {label || 'Fonte oficial'}
-    </a>
-  );
-}
 
 /** Resumo do legado para a aba Protótipos: a casa única é Competições. */
 export function LegacySummaryLine() {
@@ -69,16 +57,17 @@ export function LegacySummaryLine() {
     <p className="mt-4 break-words text-sm text-neutral-600 dark:text-neutral-400">
       Legado da equipe: {facts.join(' · ')}.{' '}
       <Link href="/competicoes" className={linkCls}>
-        Conquistas e linha do tempo em Competições
+        Conquistas e histórico em Competições
       </Link>
     </p>
   );
 }
 
 /**
- * CE2, uma casa para o legado: pendências, conquistas por tipo com
- * resumo de uma linha, linha do tempo e evolução recolhida.
- * Comparar carros mora em Protótipos; exportar fica no cabeçalho.
+ * CE2, uma casa para o legado: conquistas por tipo com resumo de
+ * uma linha e evolução recolhida. Histórico e pendências moram no
+ * bloco único Histórico da equipe. Comparar carros mora em
+ * Protótipos; exportar fica no cabeçalho.
  */
 export function LegacyOverview() {
   const { data } = useHub();
@@ -87,13 +76,6 @@ export function LegacyOverview() {
   const results = competitionResults(data);
   const achievements = legacyAchievements({
     competitions: data.competitions, entries, results, awards,
-  });
-  const timeline = legacyTimeline({
-    seasons: data.seasons,
-    prototypes: data.prototypes,
-    competitions: data.competitions,
-    entries,
-    awards,
   });
   const summary = [
     achievements.disputed
@@ -109,7 +91,6 @@ export function LegacyOverview() {
 
   return (
     <div className="space-y-4">
-      <LegacyWorkQueue />
       <SectionBlock
         title="Conquistas por prova"
         subtitle="Melhor geral separada das sete provas, por tipo de competição."
@@ -128,77 +109,6 @@ export function LegacyOverview() {
         )}
       </SectionBlock>
 
-      <SectionBlock
-        title="Linha do tempo da equipe"
-        subtitle="Só anos com registro. Carro do ano é a temporada do protótipo; participação ligada é o vínculo cadastrado com a etapa."
-      >
-        {timeline.length === 0 ? (
-          <CompactEmpty title="Nenhum ano de legado cadastrado ainda" />
-        ) : (
-          <ol className="space-y-3">
-            {timeline.map((row) => (
-              <li key={row.year} className="grid gap-2 sm:grid-cols-[4.5rem_1fr]">
-                <span className="font-display text-2xl font-bold leading-none text-yellow-800 dark:text-calango">
-                  {row.year}
-                </span>
-                <div className="min-w-0 space-y-1 text-sm">
-                  {row.prototypes.length > 0 && (
-                    <div className="flex flex-wrap gap-3">
-                      {row.prototypes.map((prototype) => (
-                        <span key={prototype.id}
-                          className="inline-flex min-w-0 items-center gap-2">
-                          <PrototypeCoverThumb prototype={prototype} />
-                          <span className="min-w-0">
-                            <strong className="block text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                              Carro do ano
-                            </strong>
-                            <Link href={prototypeHref(prototype.id)}
-                              className={linkCls}>
-                              {prototype.name}
-                            </Link>
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {row.competitions.map((competition) => {
-                    const entry = row.entries.find(
-                      (item) => item.competition_id === competition.id);
-                    const entryPrototype = entry
-                      ? data.prototypes.find(
-                        (item) => item.id === entry.prototype_id)
-                      : null;
-                    const awardTitles = entry
-                      ? awardsForEntry(data, entry.id).map((a) => a.title)
-                      : [];
-                    return (
-                      <p key={competition.id} className="break-words">
-                        <Link href={competitionHref(competition.id)}
-                          className={linkCls}>
-                          {competition.name}
-                        </Link>
-                        {entryPrototype
-                          ? ` · participação de ${entryPrototype.name}`
-                          : ' · sem participação ligada'}
-                        {entry && positionLabel(entry)
-                          ? ` · geral ${positionLabel(entry)}` : ''}
-                        {awardTitles.length
-                          ? ` · ${awardTitles.join(' · ')}` : ''}
-                        {' '}<SourceLink url={competition.source_url} label="fonte" />
-                      </p>
-                    );
-                  })}
-                  {row.competitions.length === 0 && (
-                    <p className="text-neutral-600 dark:text-neutral-400">
-                      Temporada cadastrada sem competição ligada neste ano.
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </SectionBlock>
       <EventEvolutionPanel recolhido />
     </div>
   );

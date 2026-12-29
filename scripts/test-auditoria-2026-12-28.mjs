@@ -126,10 +126,9 @@ ok(read('components/modules/recursos.tsx')
 'tela declara as contas sem vencimento');
 
 // 3. Competições: vínculo declarado, provas declaradas.
-const legado = read('components/modules/legado.tsx');
-ok(legado.includes('Carro do ano') && legado.includes('sem participação ligada')
-  && legado.includes('participação de ${entryPrototype.name}'),
-'linha do tempo separa carro do ano de participação ligada');
+const historico = read('components/modules/historico-equipe.tsx');
+ok(historico.includes('Carro do ano') && historico.includes('Sem carro ligado'),
+'histórico separa carro do ano de participação ligada');
 ok(read('components/modules/participacoes.tsx')
   .includes('colocações por prova não cadastradas (0 de 7)'),
 'provas 0 de 7 declarado como não cadastrado');

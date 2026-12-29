@@ -289,8 +289,8 @@ check('MP2 portas enxutas: detalhe sim, linha não', () => {
   assert.equal(projetos.match(/ViewInMapLink type="projeto"/g).length, 1,
     'projeto só no detalhe');
   assert.match(projetos, /ViewInMapLink type=\{task\.is_milestone/);
-  const equipe = read('components/modules/equipe.tsx');
-  assert.match(equipe, /<ViewInMapLink type="competicao"/);
+  const historico = read('components/modules/historico-equipe.tsx');
+  assert.match(historico, /<ViewInMapLink type="competicao"/);
   const recursos = read('components/modules/recursos.tsx');
   assert.match(recursos, /ViewInMapLink type="compra"/);
   assert.match(recursos, /ViewInMapLink type="item_estoque"/);
