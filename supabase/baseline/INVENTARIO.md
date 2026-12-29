@@ -1,6 +1,6 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 70 (0001_core.sql … 0071_ric_taxonomia_tipos_beneficio.sql)
+Migrations: 71 (0001_core.sql … 0072_ric_classificacao_completa.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|

@@ -4,6 +4,9 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (RIC: classificação completa)
+- Migration 0072 preenche benefício esperado e subsistema das 53 ideias pela tabela aprovada, sem sobrescrever preenchimento humano e com evento no histórico. Tipo mantido.
+
 ## 2026-12-29 (Pacote 06: consolidação)
 - Data inválida no formulário genérico declara erro em vez de gravar nulo silencioso; datas e horas civis impossíveis são recusadas sem mudar as válidas.
 - Falha de transporte na paginação vira erro explícito, nunca lista parcial como completa nem falha como vazio.

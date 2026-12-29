@@ -2,7 +2,7 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 70 arquivos: 0001–0071, **sem 0022** (número
+Editor do Supabase. São 71 arquivos: 0001–0072, **sem 0022** (número
 pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0071, rodadas por Marcelo.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
@@ -90,6 +90,7 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 
 | 0070 | `0070_financeiro_acumulado_contas_sem_vencimento.sql` | Auditoria ao vivo de 2026-12-28: acumulado por subsistema volta a ter 12 posições com a última igual ao total, em gastos e arrecadação, e contas previstas sem vencimento separadas no agregado para a tela declarar. Sem permissão nova. Aplicada em produção |
 | 0071 | `0071_ric_taxonomia_tipos_beneficio.sql` | Taxonomia nova do RIC (T1 da revisão de tipos): tipo pelo que a ideia entrega em seis valores (carro, oficina, processo_gestao, conhecimento, pessoas_regras e comunidade), benefício esperado opcional com teto de 2 na coluna de impacto (performance, custo, qualidade, tempo, formacao e visibilidade; marketing vira visibilidade, organizacional vira tempo e manufatura sai), as 53 ideias da planilha reclassificadas pelo número oficial com evento `classificacao` no histórico dizendo tipo antigo e novo, benefício nascendo vazio nas 53 e conversão declarada do impacto antigo que existir, ideia fora das 53 no vocabulário antigo convertida de forma genérica e declarada, `related_idea_ids` com a RLS existente de `ideas` e limpeza ao excluir, gatilho traduzindo vocabulário antigo e importação aceitando os dois vocabulários. Nenhum status muda: ideias sobre o próprio RIC (nº 1, 16, 29 e 42) não são marcadas implementadas pela migration. Sem permissão nova. Aplicada em produção |
+| 0072 | `0072_ric_classificacao_completa.sql` | Classificação completa do RIC aprovada por Marcelo: preenche benefício esperado e subsistema das 53 ideias pelo número oficial, tipo mantido e nenhum status muda. Benefício só entra onde está vazio e subsistema só onde está nulo, sem sobrescrever preenchimento humano posterior, com evento `classificacao` declarando o preenchido e o preservado. Idempotente. Pendente de aplicação por Marcelo |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -97,8 +98,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 70 migrations
-versionadas até 0071. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 71 migrations
+versionadas até 0072. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 
@@ -115,7 +116,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0071)**, não o estado real
+a última migration **versionada no código (0072)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.

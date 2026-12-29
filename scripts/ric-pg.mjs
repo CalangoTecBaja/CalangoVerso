@@ -511,3 +511,57 @@ assert.deepEqual(imported0071.rows.map(
 ]);
 console.log('importação aceita vocabulário antigo e novo no banco');
 console.log('0071 provada em Postgres descartável.');
+// 0072: classificação completa. Preenchimento humano simulado antes:
+// benefício manual na nº 6 e subsistema manual na nº 3, que na tabela
+// é Geral. As nº 3, 4 e 5 já têm benefício da conversão da 0071.
+await db2.exec(`
+  update public.ideas set impact_categories = array['visibilidade']
+   where ric_number = 6;
+  update public.ideas
+     set subsystem_id = (select id from public.subsystems where slug = 'freios')
+   where ric_number = 3;`);
+const migration0072 = readFileSync(
+  `${root}/supabase/migrations/0072_ric_classificacao_completa.sql`, 'utf8');
+await db2.exec(migration0072);
+const events0072First = await db2.query(
+  `select count(*)::int as total from public.idea_events
+    where event_type = 'classificacao'
+      and detail like 'Classificação completa do RIC (0072)%'`);
+await db2.exec(migration0072);
+const events0072Second = await db2.query(
+  `select count(*)::int as total from public.idea_events
+    where event_type = 'classificacao'
+      and detail like 'Classificação completa do RIC (0072)%'`);
+// 51 eventos: a nº 3 já tinha benefício e subsistema, nada a
+// preencher, e a nº 46 foi excluída acima na prova de relacionadas.
+assert.equal(events0072First.rows[0].total, 51);
+assert.equal(events0072Second.rows[0].total, 51);
+const filled = await db2.query(
+  `select count(*)::int as total from public.ideas
+    where ric_number between 1 and 53
+      and cardinality(impact_categories) > 0`);
+assert.equal(filled.rows[0].total, 52);
+const preserved = await db2.query(
+  `select i.ric_number, i.impact_categories, s.slug
+     from public.ideas i
+     left join public.subsystems s on s.id = i.subsystem_id
+    where i.ric_number in (3, 6) order by i.ric_number`);
+assert.deepEqual(preserved.rows.map(
+  (r) => [r.ric_number, r.impact_categories, r.slug]), [
+  [3, ['visibilidade'], 'freios'],
+  [6, ['visibilidade'], 'gestao'],
+]);
+const subsystemDistribution = await db2.query(
+  `select coalesce(s.slug, 'geral') as slug, count(*)::int as total
+     from public.ideas i
+     left join public.subsystems s on s.id = i.subsystem_id
+    where i.ric_number between 1 and 53
+    group by coalesce(s.slug, 'geral')`);
+assert.deepEqual(
+  Object.fromEntries(subsystemDistribution.rows.map((r) => [r.slug, r.total])),
+  {
+    gestao: 20, geral: 13, 'suspensao-direcao': 8, powertrain: 4,
+    freios: 4, estrutura: 2, eletronica: 1,
+  });
+console.log('0072 aplicada duas vezes, benefício e subsistema preenchidos sem sobrescrever o manual');
+console.log('0072 provada em Postgres descartável.');
