@@ -482,4 +482,21 @@ check('rolagem direta, faixa horizontal sem prender o gesto e cabeçalho sem blu
   assert.ok(!shell.includes('transition-all'));
 });
 
+check('sincronização de URL de aba nunca apaga ?aba= (laço que puxava a rolagem)', () => {
+  // Irmãos auditados: quem escreve a própria query preserva a aba.
+  const projetos = readFileSync(join(root, 'components/modules/projetos.tsx'), 'utf8');
+  assert.ok(projetos.includes('projectTabQuery('),
+    'Projetos sincroniza pela query completa, com aba');
+  const membros = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  assert.ok(membros.includes("aba: 'membros'"));
+  const graph = readFileSync(join(root, 'lib/graph-entrada.ts'), 'utf8');
+  assert.ok(graph.includes("params.set('aba', 'mapa-dependencias')"));
+  for (const rel of ['components/modules/equipe.tsx',
+    'components/modules/engenharia.tsx', 'components/modules/central.tsx']) {
+    const src = readFileSync(join(root, rel), 'utf8');
+    assert.ok(src.includes('new URLSearchParams(searchParams.toString())'),
+      `${rel} parte da query atual e preserva a aba`);
+  }
+});
+
 console.log(`test-performance: ${passed} verificações OK`);

@@ -109,6 +109,34 @@ export function serializeTaskFilters(filters: TaskFilters): string {
   return params.toString();
 }
 
+const TASK_FILTER_PARAMS = [
+  'q', 'subsistema', 'responsavel', 'prioridade', 'projeto', 'status',
+  'atrasadas', 'bloqueadas', 'sem_responsavel', 'ordem', 'visao',
+  'arquivados', 'tarefa',
+];
+
+/**
+ * Query completa da aba Projetos: filtros e detalhe sem apagar a aba
+ * nem parâmetro alheio. Apagar ?aba= fazia a casca do hub recolocar a
+ * aba e esta tela apagar de novo, em laço de navegação que puxava a
+ * rolagem de volta. Partir da query atual também mantém a ordem já
+ * presente, então sincronizar de novo não gera outra navegação.
+ */
+export function projectTabQuery(
+  current: URLSearchParams,
+  filters: TaskFilters,
+  detailId: string | null,
+): string {
+  const params = new URLSearchParams(current.toString());
+  for (const key of TASK_FILTER_PARAMS) params.delete(key);
+  params.set('aba', 'projetos');
+  for (const [key, value] of new URLSearchParams(serializeTaskFilters(filters))) {
+    params.set(key, value);
+  }
+  if (detailId) params.set('tarefa', detailId);
+  return params.toString();
+}
+
 export function hasActiveTaskFilters(filters: TaskFilters): boolean {
   return Boolean(
     filters.q.trim() || filters.subsystemId || filters.assigneeId

@@ -134,6 +134,32 @@ check('filtros na URL: parse/serialize roundtrip e inválido cai no padrão', ()
   assert.equal(proj.hasActiveTaskFilters(F({ onlyBlocked: true })), true);
 });
 
+check('query da aba preserva aba e parâmetro alheio, sem laço de navegação', () => {
+  // Regressão da rolagem que voltava sozinha: sincronizar só filtros
+  // apagava ?aba=projetos, a casca do hub recolocava e os dois efeitos
+  // alternavam a URL sem parar. A query completa é ponto fixo.
+  const filters = F({ status: 'abertas', view: 'lista' });
+  let query = 'aba=projetos';
+  let replaces = 0;
+  for (let cycle = 0; cycle < 20; cycle += 1) {
+    const next = proj.projectTabQuery(new URLSearchParams(query), filters, null);
+    if (next !== query) { query = next; replaces += 1; }
+    const params = new URLSearchParams(query);
+    if (!params.get('aba')) { params.set('aba', 'projetos'); query = params.toString(); replaces += 1; }
+  }
+  assert.equal(replaces, 1);
+  assert.equal(query, 'aba=projetos&status=abertas&visao=lista');
+  // Sem filtro, a aba sozinha já é ponto fixo: zero navegação.
+  assert.equal(
+    proj.projectTabQuery(new URLSearchParams('aba=projetos'), F(), null),
+    'aba=projetos');
+  // Parâmetro alheio sobrevive e filtro velho sai.
+  assert.equal(
+    proj.projectTabQuery(
+      new URLSearchParams('origem=atalho&aba=projetos&q=velho'), F(), 't1'),
+    'origem=atalho&aba=projetos&tarefa=t1');
+});
+
 // --- Validação e conclusão auditável ---------------------------------------
 check('validação início ≤ prazo e marco exige data', () => {
   assert.equal(proj.validateTaskDates({ startsAt: '2026-12-20', dueAt: '2026-12-23' }), null);

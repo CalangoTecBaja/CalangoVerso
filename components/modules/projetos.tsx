@@ -12,7 +12,7 @@ import { CalendarDays, CalendarRange, Car, ChevronDown, ChevronLeft, ChevronRigh
 import { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtMoney } from '@/lib/format';
 import { canHierarquia as can } from '@/lib/hierarquia';
-import { adjacentTaskStatus, canEditTask, derivedProjectStatus, EMPTY_TASK_FILTERS, filterTasks, hasActiveTaskFilters, nextProjectDeadline, parseTaskFilters, PRIORITY_LABELS, projectDocuments, projectProgress, projectPurchases, projectTasks, serializeTaskFilters, sortTasks, TASK_COLUMNS, type TaskFilters, type TaskViewMode } from '@/lib/projects';
+import { adjacentTaskStatus, canEditTask, derivedProjectStatus, EMPTY_TASK_FILTERS, filterTasks, hasActiveTaskFilters, nextProjectDeadline, parseTaskFilters, PRIORITY_LABELS, projectDocuments, projectProgress, projectPurchases, projectTabQuery, projectTasks, serializeTaskFilters, sortTasks, TASK_COLUMNS, type TaskFilters, type TaskViewMode } from '@/lib/projects';
 import { blockedTaskIds, colorForSubsystemId, isTaskOverdue, nextDeadline } from '@/lib/schedule';
 import { taskDeleteBlocker, taskDeleteSummary } from '@/lib/integracao-operacional';
 import { useHub } from '@/lib/store';
@@ -255,12 +255,15 @@ export function ProjetosModule() {
 
   // Filtros + detalhe refletidos na query da URL (compartilhável, voltar do
   // projeto preserva). replace: não polui o histórico a cada tecla.
+  // A query sai de projectTabQuery, que preserva ?aba=projetos: montar
+  // só filtros aqui apagava a aba, a casca do hub recolocava e os dois
+  // efeitos navegavam em laço, puxando a rolagem de volta ao topo.
   useEffect(() => {
-    const params = new URLSearchParams(serializeTaskFilters(filters));
-    if (detailParam) params.set('tarefa', detailParam);
-    const query = params.toString();
+    const query = projectTabQuery(
+      new URLSearchParams(searchParams.toString()), filters, detailParam,
+    );
     if (query !== searchParams.toString()) {
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      router.replace(`${pathname}?${query}`, { scroll: false });
     }
   }, [filters, detailParam, pathname, router, searchParams]);
 

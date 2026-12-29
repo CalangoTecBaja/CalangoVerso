@@ -5,6 +5,7 @@ Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
 ## 2026-12-29 (Rolagem com mousepad)
+- Causa do retorno em Projetos: sincronizar os filtros apagava ?aba=projetos da URL, a casca do hub recolocava a aba e os dois efeitos navegavam em laço, puxando a rolagem de volta. A query da aba agora preserva a aba e parâmetro alheio, com trava de teste de ponto fixo e auditoria das telas irmãs que escrevem a própria URL.
 - Rolagem da página direta, sem suavização global somando atraso ao gesto contínuo do mousepad. Faixa horizontal, como kanban e cartões de projeto, rola só na horizontal e não prende mais o gesto de dois dedos nem vaza para a página no fim. Lista interna não arrasta a página ao chegar no fim.
 - Cabeçalho fixo com fundo sólido, sem desfoque repintando a cada quadro da rolagem, e transições da casca limitadas a largura e respiro. Sem migration.
 
