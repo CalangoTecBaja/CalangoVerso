@@ -37,7 +37,37 @@ export const financialTransactionTypeLabel = (
 export const isIncomeTransaction = (type: string): boolean =>
   type === 'receita' || type === 'arrecadacao';
 
-/** Distinção declarada na tela, em uma linha (0053). */
+/** Situações do lançamento, com rótulo legível para a tela (L1). */
+export const FINANCIAL_TRANSACTION_STATUSES: {
+  value: FinancialTransaction['status']; label: string;
+}[] = [
+  { value: 'previsto', label: 'Previsto' },
+  { value: 'realizado', label: 'Realizado' },
+  { value: 'cancelado', label: 'Cancelado' },
+];
+
+export const financialTransactionStatusLabel = (
+  status: string,
+): string => FINANCIAL_TRANSACTION_STATUSES
+  .find((option) => option.value === status)?.label ?? status;
+
+/**
+ * Categorias do lançamento manual (L3): Patrocínio e Arrecadação
+ * saem da lista porque patrocínio entra pela Gestão e arrecadação
+ * já é tipo próprio. Registro antigo com essas categorias continua
+ * legível na lista e editável sem trocar de categoria à força.
+ */
+export const FINANCIAL_MANUAL_CATEGORIES = [
+  'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação',
+  'Outros',
+] as const;
+
+export const FINANCIAL_LEGACY_CATEGORIES = [
+  'Patrocínio', 'Arrecadação',
+] as const;
+
+/** Distinção de vocabulário (0053): na tela ela vive nos chips de
+ *  tipo e na meta de arrecadação, sem repetir no subtítulo (L3). */
 export const ARRECADACAO_DISTINCTION =
   'Arrecadação é captação da equipe e alimenta a meta do mês; '
   + 'patrocínio entra pela Gestão e receita é outra entrada.';
@@ -90,6 +120,42 @@ export function transactionDate(
 ): string | null {
   return datePart(tx.paid_at) ?? datePart(tx.due_at)
     ?? datePart(tx.created_at);
+}
+
+/**
+ * Ordem declarada da lista de lançamentos (L2): previstos primeiro,
+ * pelo vencimento mais próximo (sem data por último entre eles),
+ * depois realizados do mais recente para o mais antigo e cancelados
+ * por último. Não altera a lista recebida.
+ */
+export function sortFinancialTransactions<
+  T extends Pick<FinancialTransaction,
+    'status' | 'due_at' | 'paid_at' | 'created_at' | 'description'>,
+>(rows: readonly T[]): T[] {
+  const group = (status: string) => (status === 'previsto' ? 0
+    : status === 'realizado' ? 1
+      : status === 'cancelado' ? 3 : 2);
+  return [...rows].sort((a, b) => {
+    const byGroup = group(a.status) - group(b.status);
+    if (byGroup !== 0) return byGroup;
+    if (a.status === 'previsto') {
+      const dueA = datePart(a.due_at);
+      const dueB = datePart(b.due_at);
+      if (dueA !== dueB) {
+        if (dueA === null) return 1;
+        if (dueB === null) return -1;
+        return dueA.localeCompare(dueB);
+      }
+    } else {
+      const dateA = transactionDate(a) ?? '';
+      const dateB = transactionDate(b) ?? '';
+      if (dateA !== dateB) return dateB.localeCompare(dateA);
+    }
+    const byCreated = String(b.created_at ?? '')
+      .localeCompare(String(a.created_at ?? ''));
+    if (byCreated !== 0) return byCreated;
+    return a.description.localeCompare(b.description, 'pt-BR');
+  });
 }
 
 function isoOf(date: Date): string {

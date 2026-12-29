@@ -466,7 +466,8 @@ check('Refinamento visual: tabelas, filtros e popovers se adaptam à largura', (
   assert.match(css, /\.table-cards-mobile \.crud-primary-col \{ overflow-wrap: anywhere;/);
   assert.match(shared, /index === 0 \? 'crud-primary-col' : 'crud-meta-col'/);
   assert.match(shared, /variant === 'tabela' \? 'lg:flex-nowrap'/);
-  assert.match(shared, /<th scope="col" className="density-cell px-3 text-right font-bold">Ações/);
+  assert.match(shared, /<th scope="col" className=\{`density-cell px-3 text-right font-bold/);
+  assert.match(shared, />Ações<\/th>/);
   assert.match(projects, /grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6/);
   assert.match(projects, /aria-label="Filtros rápidos de tarefas"/);
   for (const filter of ['Subsistema', 'Responsável', 'Prioridade', 'Projeto', 'Status', 'Ordenar por']) {

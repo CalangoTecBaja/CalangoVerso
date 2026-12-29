@@ -1,10 +1,11 @@
 'use client';
 
-import { Network, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Lock, Network, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   civilDateOf, civilDateTimeToIso, fmtDate, fmtDateTime,
+  fmtMoneyInput, parseMoneyInput,
 } from '@/lib/format';
 import { mapDoorAllowedFor, mapHref } from '@/lib/graph';
 import { normalizeText } from '@/lib/projects';
@@ -16,7 +17,7 @@ import { SubsystemIcon } from '../subsystem-icon';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import type { Collection, GraphEntityType } from '@/lib/types';
-import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, EmptyState, Field, inputCls, labelCls, Modal } from '../ui';
+import { btnGhost, btnPrimary, cardCls, chipCls, ConfirmDeleteModal, EmptyState, Field, inputCls, labelCls, Modal } from '../ui';
 import { ScopeNotice } from './escopo';
 import type { ScopeArea } from '@/lib/escopo';
 
@@ -311,16 +312,45 @@ export type Rec = Record<string, unknown> & { id: string };
 export interface CrudField {
   key: string;
   label: string;
-  type?: 'text' | 'number' | 'date' | 'textarea' | 'select' | 'season';
+  /** botoes: opções visíveis em botões (poucas opções, sem abrir
+   *  lista). moeda: prefixo R$, teclado decimal e vírgula aceita,
+   *  gravando número como sempre. */
+  type?: 'text' | 'number' | 'date' | 'textarea' | 'select' | 'season'
+    | 'botoes' | 'moeda';
   options?: { value: string; label: string }[];
   required?: boolean;
   step?: string;
+  /** Grade do formulário largo: metade divide a linha com o campo
+   *  vizinho no desktop; sem declarar, linha inteira como sempre. */
+  span?: 'metade' | 'inteira';
+  /** Rótulo da opção vazia do select (ex.: equipe toda). Sem
+   *  declarar, "Selecione…" como sempre. */
+  emptyLabel?: string;
+  /** Valor atual fora das opções continua selecionável ao editar
+   *  (categoria antiga), sem voltar a ser oferecido em registro novo. */
+  keepCurrentOption?: boolean;
 }
 
 export interface CrudColumn {
   key: string;
   label: string;
   render?: (row: Rec) => ReactNode;
+  /** Largura declarada da coluna (ex.: '9rem'). Declarar em alguma
+   *  coluna liga a grade fixa da tabela; sem declarar, o mínimo
+   *  genérico de sempre. */
+  width?: string;
+  align?: 'left' | 'right' | 'center';
+  /** Valor, data e pill nunca quebram no meio. */
+  nowrap?: boolean;
+  /** normal: quebra só entre palavras. Sem declarar, quebra em
+   *  qualquer ponto como sempre. */
+  wrap?: 'normal';
+  /** false tira o rótulo repetido do cartão do celular, quando a
+   *  célula já se explica (valor, pill de situação). */
+  mobileLabel?: boolean;
+  /** Área da grade do cartão do celular (globals.css), para a aba
+   *  que declara tableClassName próprio. */
+  mobileArea?: string;
 }
 
 /** Grupo de registros dentro do SimpleCrud (ex.: competições futuras e
@@ -361,6 +391,9 @@ export function SimpleCrud({
   collection, rows, columns, fields, canManage, newLabel, emptyTitle, emptyHint,
   searchKeys, defaults, extraActions, detailActions, groups, rowLocked, transformPayload,
   viewMode = 'tabela', renderCard, hideSearch = false, newInHeader = false,
+  toolbar, searchText, searchPlaceholder, searchLabel,
+  modalWide = false, scopeNoticeCompact = false,
+  tableClassName, actionsWidth,
 }: {
   collection: Collection;
   rows: Rec[];
@@ -401,6 +434,22 @@ export function SimpleCrud({
   /** C2: ação primária mora no cabeçalho da aba (CrudNewButton);
    *  aqui some o botão do FilterBar para não duplicar. */
   newInHeader?: boolean;
+  /** Chips/filtros da aba na mesma linha da busca e da contagem,
+   *  sem segunda linha de filtro acima da lista. */
+  toolbar?: ReactNode;
+  /** Texto extra da busca além das searchKeys (nome resolvido de
+   *  vínculo, rótulo de situação), sem acento e sem caixa. */
+  searchText?: (row: Rec) => string;
+  searchPlaceholder?: string;
+  searchLabel?: string;
+  /** Modal largo do formulário em duas colunas (campos com span). */
+  modalWide?: boolean;
+  /** Aviso de escopo em uma linha curta dentro do formulário. */
+  scopeNoticeCompact?: boolean;
+  /** Classe própria da tabela, para o cartão do celular da aba. */
+  tableClassName?: string;
+  /** Largura declarada da coluna de ações, na grade fixa. */
+  actionsWidth?: string;
 }) {
   const { addRecord, updateRecord, removeRecord, toast } = useHub();
   const [query, setQuery] = useState('');
@@ -412,18 +461,19 @@ export function SimpleCrud({
   const savingRef = useRef(false);
 
   const matches = (r: Rec, q: string) =>
-    !q || searchKeys.some((k) => normalizeText(String(r[k] ?? '')).includes(q));
+    !q || searchKeys.some((k) => normalizeText(String(r[k] ?? '')).includes(q))
+    || (searchText ? normalizeText(searchText(r)).includes(q) : false);
   const filtered = useMemo(() => {
     const q = normalizeText(query);
     return rows.filter((r) => matches(r, q));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, query, searchKeys]);
+  }, [rows, query, searchKeys, searchText]);
   const filteredGroups = useMemo(() => {
     if (!groups) return null;
     const q = normalizeText(query);
     return groups.map((g) => ({ ...g, rows: g.rows.filter((r) => matches(r, q)) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups, query, searchKeys]);
+  }, [groups, query, searchKeys, searchText]);
   const filteredTotal = filteredGroups
     ? filteredGroups.reduce((sum, g) => sum + g.rows.length, 0)
     : filtered.length;
@@ -441,7 +491,9 @@ export function SimpleCrud({
         ? ''
         : f.type === 'date'
           ? civilDateOf(String(v)) ?? ''
-          : String(v);
+          : f.type === 'moeda' && Number.isFinite(Number(v))
+            ? fmtMoneyInput(Number(v))
+            : String(v);
     }
     setForm(initial);
     setEditing(row);
@@ -474,11 +526,19 @@ export function SimpleCrud({
           toast(`Informe um número válido: ${f.label}`, 'erro'); return;
         }
         payload[f.key] = raw === '' ? undefined : Number(raw);
+      } else if (f.type === 'moeda') {
+        // Vírgula decimal e milhar com ponto viram o mesmo número
+        // gravado de sempre; texto inválido não vira zero.
+        const parsed = raw === '' ? null : parseMoneyInput(raw);
+        if (raw !== '' && parsed === null) {
+          toast(`Informe um valor válido: ${f.label}`, 'erro'); return;
+        }
+        payload[f.key] = parsed === null ? undefined : parsed;
       }
       // Select/data vazios viram null EXPLÍCITO: é o que limpa vínculo
       // (ex.: projeto do documento) no update; undefined não limparia.
       else if (f.type === 'date') payload[f.key] = raw === '' ? null : civilDateTimeToIso(raw, '12:00');
-      else if (f.type === 'select' || f.type === 'season') payload[f.key] = raw === '' ? null : raw;
+      else if (f.type === 'select' || f.type === 'season' || f.type === 'botoes') payload[f.key] = raw === '' ? null : raw;
       else payload[f.key] = raw === '' ? undefined : raw;
     }
     savingRef.current = true;
@@ -513,9 +573,16 @@ export function SimpleCrud({
       )}
       {extraActions?.(row, variant)}
       {locked ? (
-        <span className="max-w-56 text-right text-xs leading-snug text-neutral-600 dark:text-neutral-400">
-          {locked}
-        </span>
+        // Linha travada (L1): cadeado no lugar do motivo longo, que
+        // mora no detalhe e no nome acessível. Altura igual à das
+        // outras linhas, sem texto quebrando na coluna de ações.
+        <button type="button"
+          aria-label={`Registro travado. ${locked} Abrir detalhe.`}
+          title={locked}
+          className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 text-neutral-600 hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+          onClick={() => setDetail(row)}>
+          <Lock size={15} aria-hidden />
+        </button>
       ) : canManage && (
         <>
           <button type="button" aria-label={`Editar ${recordDisplayName(row, columns[0]?.key) ?? 'registro'}`} className="density-target grid min-w-10 place-items-center rounded-lg border border-neutral-300 px-2 dark:border-carbon-700" onClick={() => openForm(row)}>
@@ -530,32 +597,56 @@ export function SimpleCrud({
     );
   };
 
-  const renderTable = (list: Rec[], discreet = false) => (
+  const renderTable = (list: Rec[], discreet = false) => {
+    // L1: largura declarada em alguma coluna liga a grade fixa com
+    // as larguras de quem declarou; quem não declara nada continua
+    // no mínimo genérico de sempre.
+    const declared = columns.some((c) => c.width) || Boolean(actionsWidth);
+    const alignCls = (c: CrudColumn) => (c.align === 'right'
+      ? 'text-right' : c.align === 'center' ? 'text-center' : '');
+    const wrapCls = (c: CrudColumn) => (c.nowrap
+      ? 'crud-col-nowrap whitespace-nowrap'
+      : c.wrap === 'normal'
+        ? 'crud-col-wrap-normal'
+        : 'break-words');
+    return (
     <div className={`${cardCls} overflow-x-auto`}>
       {/* OR6: no celular a tabela genérica vira cartão (globals.css,
           .table-cards-mobile), sem rolagem de lado nem DOM duplicado. */}
-      <table className={`table-cards-mobile w-full min-w-[480px] text-left text-sm ${discreet ? 'text-neutral-600 dark:text-neutral-400' : ''}`}>
+      <table className={`table-cards-mobile w-full min-w-[480px] text-left text-sm ${declared ? 'table-fixed' : ''} ${tableClassName ?? ''} ${discreet ? 'text-neutral-600 dark:text-neutral-400' : ''}`}>
+        {declared && (
+          <colgroup>
+            {columns.map((c) => (
+              <col key={c.key} style={c.width ? { width: c.width } : undefined} />
+            ))}
+            <col style={actionsWidth ? { width: actionsWidth } : undefined} />
+          </colgroup>
+        )}
         <thead>
           <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-widest text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
-            {columns.map((c, index) => <th key={c.key} scope="col" className={`density-cell break-words px-3 font-bold leading-snug ${index === 0 ? 'crud-primary-col' : 'crud-meta-col'}`}>{c.label}</th>)}
-            <th scope="col" className="density-cell px-3 text-right font-bold">Ações</th>
+            {columns.map((c, index) => <th key={c.key} scope="col" className={`density-cell px-3 font-bold leading-snug ${wrapCls(c)} ${alignCls(c)} ${index === 0 ? 'crud-primary-col' : 'crud-meta-col'} ${declared ? 'crud-col-declared' : ''}`}>{c.label}</th>)}
+            <th scope="col" className={`density-cell px-3 text-right font-bold ${declared ? 'crud-col-declared' : ''}`}>Ações</th>
           </tr>
         </thead>
         <tbody>
           {list.map((row) => (
             <tr key={row.id} className="border-b border-neutral-100 last:border-0 dark:border-carbon-800">
               {columns.map((c, index) => (
-                <td key={c.key} data-label={c.label} className={`density-cell break-words px-3 align-top leading-snug ${index === 0 ? 'crud-primary-col' : 'crud-meta-col'}`}>
+                <td key={c.key}
+                  data-label={c.mobileLabel === false ? '' : c.label}
+                  data-mobile-area={c.mobileArea}
+                  className={`density-cell px-3 align-top leading-snug ${wrapCls(c)} ${alignCls(c)} ${index === 0 ? 'crud-primary-col' : 'crud-meta-col'} ${declared ? 'crud-col-declared' : ''}`}>
                   {c.render ? c.render(row) : String(row[c.key] ?? 'Não informado')}
                 </td>
               ))}
-              <td data-label="" className="density-cell px-3 align-middle">{rowActions(row)}</td>
+              <td data-label="" data-mobile-area="acoes" className={`density-cell px-3 align-middle ${declared ? 'crud-col-declared' : ''}`}>{rowActions(row)}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
-  );
+    );
+  };
 
   const renderCards = (list: Rec[]) => (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -591,6 +682,8 @@ export function SimpleCrud({
       <FilterBar
         query={hideSearch ? undefined : query}
         onQuery={hideSearch ? undefined : setQuery}
+        placeholder={searchPlaceholder}
+        searchLabel={searchLabel}
         count={searching
           ? `${filteredTotal} de ${total} ${total === 1 ? 'registro' : 'registros'}`
           : `${filteredTotal} ${filteredTotal === 1 ? 'registro' : 'registros'}`}
@@ -599,7 +692,9 @@ export function SimpleCrud({
             <Plus size={16} /> {newLabel}
           </button>
         ) : undefined}
-      />
+      >
+        {toolbar}
+      </FilterBar>
 
       {searching && filteredTotal === 0 ? (
         <CompactEmpty title="Nada encontrado para a busca"
@@ -631,29 +726,80 @@ export function SimpleCrud({
         open={editing !== null}
         onClose={closeForm}
         title={editing === 'new' ? newLabel : 'Editar registro'}
+        wide={modalWide}
       >
         <form onSubmit={(event) => { event.preventDefault(); void submit(); }} aria-busy={saving}>
-          <fieldset disabled={saving} className="min-w-0 space-y-3">
-          {fields.map((f) => f.type === 'season' ? (
-            <div key={f.key}>
-              <span className={labelCls}>{f.label}{f.required ? ' *' : ''}</span>
-              <SeasonSelect
-                value={form[f.key] ?? ''}
-                required={f.required}
-                onChange={(v) => setForm({ ...form, [f.key]: v })}
-              />
-            </div>
-          ) : (
-            <Field key={f.key} label={`${f.label}${f.required ? ' *' : ''}`}>
+          {/* L3: campo com span metade liga a grade de duas colunas
+              no desktop e uma no celular; sem span, pilha de sempre. */}
+          <fieldset disabled={saving} className={`min-w-0 ${fields.some((f) => f.span === 'metade') ? 'grid gap-3 sm:grid-cols-2' : 'space-y-3'}`}>
+          {fields.map((f) => {
+            const spanCls = f.span === 'metade' ? 'min-w-0' : 'min-w-0 sm:col-span-2';
+            if (f.type === 'season') {
+              return (
+                <div key={f.key} className={spanCls}>
+                  <span className={labelCls}>{f.label}{f.required ? ' *' : ''}</span>
+                  <SeasonSelect
+                    value={form[f.key] ?? ''}
+                    required={f.required}
+                    onChange={(v) => setForm({ ...form, [f.key]: v })}
+                  />
+                </div>
+              );
+            }
+            if (f.type === 'botoes') {
+              return (
+                <div key={f.key} className={spanCls} role="group"
+                  aria-label={`${f.label}${f.required ? ' (obrigatório)' : ''}`}>
+                  <span className={labelCls} aria-hidden>
+                    {f.label}{f.required ? ' *' : ''}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(f.options ?? []).map((o) => (
+                      <button key={o.value} type="button"
+                        className={`${chipCls(form[f.key] === o.value)} flex-1 whitespace-nowrap px-2`}
+                        aria-pressed={form[f.key] === o.value}
+                        onClick={() => setForm({ ...form, [f.key]: o.value })}>
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+            const original = editing !== 'new' && editing !== null
+              ? String(editing[f.key] ?? '') : '';
+            const options = f.keepCurrentOption && original
+              && !(f.options ?? []).some((o) => o.value === original)
+              ? [{ value: original, label: original }, ...(f.options ?? [])]
+              : (f.options ?? []);
+            return (
+            <div key={f.key} className={spanCls}>
+            <Field label={`${f.label}${f.required ? ' *' : ''}`}>
               {f.type === 'textarea' ? (
                 <textarea rows={4} className={inputCls} required={f.required} value={form[f.key] ?? ''}
                   onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
               ) : f.type === 'select' ? (
                 <select className={inputCls} required={f.required} value={form[f.key] ?? ''}
                   onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}>
-                  <option value="">Selecione…</option>
-                  {(f.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  <option value="">{f.emptyLabel ?? 'Selecione…'}</option>
+                  {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
+              ) : f.type === 'moeda' ? (
+                <span className="relative block">
+                  <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-neutral-600 dark:text-neutral-400">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="0,00"
+                    required={f.required}
+                    className={`${inputCls} pl-10 tabular-nums`}
+                    value={form[f.key] ?? ''}
+                    onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                  />
+                </span>
               ) : (
                 <input
                   type={f.type ?? 'text'}
@@ -665,7 +811,9 @@ export function SimpleCrud({
                 />
               )}
             </Field>
-          ))}
+            </div>
+            );
+          })}
           {(() => {
             const area: Partial<Record<Collection, ScopeArea>> = {
               documents: 'engenharia', validation_records: 'engenharia',
@@ -681,18 +829,21 @@ export function SimpleCrud({
             const subsystemId = form.subsystem_id
               || (typeof row?.subsystem_id === 'string' ? row.subsystem_id : '');
             return (
-              <ScopeNotice target={{
-                area: found,
-                action: editing === 'new' ? 'criar' : 'editar',
-                subsystemId: subsystemId || null,
-                nucleoId: typeof row?.nucleo_id === 'string' ? row.nucleo_id : null,
-                ownerId: typeof row?.member_id === 'string' ? row.member_id : null,
-                emergency: collection === 'nonconformities'
-                  && (form.severity === 'critica' || row?.severity === 'critica'),
-              }} />
+              <div className="min-w-0 sm:col-span-2">
+                <ScopeNotice compact={scopeNoticeCompact} target={{
+                  area: found,
+                  action: editing === 'new' ? 'criar' : 'editar',
+                  subsystemId: subsystemId || null,
+                  nucleoId: typeof row?.nucleo_id === 'string' ? row.nucleo_id : null,
+                  ownerId: typeof row?.member_id === 'string' ? row.member_id : null,
+                  emergency: collection === 'nonconformities'
+                    && (form.severity === 'critica' || row?.severity === 'critica'),
+                }} />
+              </div>
             );
           })()}
-          <div className="flex justify-end gap-2 pt-2">
+          {/* Rodapé estático no fim do formulário, como no RIC. */}
+          <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
             <button type="button" className={btnGhost} disabled={saving} onClick={closeForm}>Cancelar</button>
             <button type="submit" className={btnPrimary} disabled={saving || !canManage}>
               {saving ? 'Salvando…' : 'Salvar'}
@@ -711,6 +862,12 @@ export function SimpleCrud({
       >
         {detail && (
           <div className="space-y-3">
+            {rowLocked?.(detail) && (
+              <p className="flex items-start gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm leading-relaxed text-neutral-700 dark:border-carbon-700 dark:text-neutral-300">
+                <Lock size={15} aria-hidden className="mt-0.5 shrink-0" />
+                <span><strong>Registro travado.</strong> {rowLocked(detail)}</span>
+              </p>
+            )}
             <dl className="space-y-2 text-sm">
               {columns.map((c) => (
                 <div key={c.key} className="flex flex-wrap items-baseline gap-x-2">

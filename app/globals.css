@@ -728,6 +728,17 @@ html, body { overflow-x: clip; }
 }
 .table-cards-mobile .crud-primary-col { overflow-wrap: anywhere; }
 .table-cards-mobile .crud-meta-col { overflow-wrap: anywhere; }
+/* L1 (lançamentos): coluna com largura declarada manda na grade
+   fixa, sem o mínimo genérico empurrar a tabela para fora da tela.
+   Quebra declarada por coluna: palavra inteira ou nenhuma, nunca
+   no meio de valor, data, pill ou cabeçalho. */
+.table-cards-mobile .crud-col-declared { min-width: 0; }
+.table-cards-mobile .crud-col-wrap-normal {
+  overflow-wrap: normal; word-break: normal;
+}
+.table-cards-mobile .crud-col-nowrap {
+  overflow-wrap: normal; word-break: normal; white-space: nowrap;
+}
 .table-cards-mobile tbody tr:hover { background-color: rgb(115 115 115 / 0.045); }
 html.dark .table-cards-mobile tbody tr:hover { background-color: rgb(255 255 255 / 0.035); }
 
@@ -762,6 +773,48 @@ html.dark .table-cards-mobile tbody tr:hover { background-color: rgb(255 255 255
   }
   html.dark .table-cards-mobile td::before { color: #a3a3a3; }
   .table-cards-mobile td[data-label=""]::before { content: none; }
+}
+
+/* L1: cartão do celular dos lançamentos herdando as colunas
+   fundidas, no mesmo DOM da tabela. Nome e valor primeiro,
+   situação e vencimento em seguida, linha de apoio depois e
+   ações por último, sem rótulo de vazio repetido. A célula do
+   lançamento vira display contents para nome e apoio ocuparem
+   áreas próprias da grade. */
+@media (max-width: 639px) {
+  .financeiro-lancamentos tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "nome valor"
+      "situacao vencimento"
+      "apoio apoio"
+      "acoes acoes";
+    column-gap: 0.75rem;
+    align-items: start;
+  }
+  .financeiro-lancamentos td[data-mobile-area="lancamento"] {
+    display: contents;
+  }
+  .financeiro-lancamentos .fin-nome {
+    grid-area: nome; min-width: 0; padding: 0.25rem 0.75rem;
+  }
+  .financeiro-lancamentos .fin-apoio {
+    grid-area: apoio; min-width: 0; padding: 0.25rem 0.75rem;
+  }
+  .financeiro-lancamentos td[data-mobile-area="valor"] {
+    grid-area: valor; text-align: right;
+  }
+  .financeiro-lancamentos td[data-mobile-area="situacao"] {
+    grid-area: situacao;
+  }
+  .financeiro-lancamentos td[data-mobile-area="vencimento"] {
+    grid-area: vencimento; text-align: right;
+  }
+  .financeiro-lancamentos td[data-mobile-area="acoes"] {
+    grid-area: acoes;
+  }
+  .financeiro-lancamentos td::before { content: none; }
 }
 
 /* RIC lista visual L1 a L3: grade de zonas fixas por largura do

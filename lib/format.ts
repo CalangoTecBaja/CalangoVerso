@@ -163,6 +163,40 @@ export function fmtMoney(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+/** Valor para preencher campo de moeda: "1.234,56", sem o prefixo. */
+export function fmtMoneyInput(value: number): string {
+  return value.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  });
+}
+
+/**
+ * Lê valor digitado em campo de moeda (L3): aceita vírgula decimal
+ * ("1234,56"), milhar com ponto ("1.234,56" ou "1.234") e ponto
+ * decimal ("1234.56"). Prefixo R$ e espaços são ignorados. Texto
+ * que não é valor devolve null, nunca zero inventado.
+ */
+export function parseMoneyInput(raw: string): number | null {
+  const text = raw.trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '');
+  if (!text) return null;
+  let normalized: string;
+  if (text.includes(',')) {
+    // Vírgula manda no decimal; ponto só pode ser milhar.
+    if (!/^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.test(text)) {
+      return null;
+    }
+    normalized = text.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(text)) {
+    normalized = text.replace(/\./g, '');
+  } else if (/^-?\d+(\.\d+)?$/.test(text)) {
+    normalized = text;
+  } else {
+    return null;
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : null;
+}
+
 /** Dias civis até uma data (negativo = passou), contados na Bahia. */
 export function daysUntil(iso?: string | null, now: Date = new Date()): number | null {
   const civil = civilDateOf(iso);

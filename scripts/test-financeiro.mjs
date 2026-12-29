@@ -31,6 +31,7 @@ await loadTs('lib/permissions.ts', 'permissions.mjs');
 const fin = await loadTs('lib/financeiro.ts', 'financeiro.mjs',
   (text) => text.replace("from './permissions'", "from './permissions.mjs'"));
 const perms = await import(pathToFileURL(join(tmp, 'permissions.mjs')).href);
+const fmt = await loadTs('lib/format.ts', 'format.mjs');
 writeFileSync(join(tmp, 'stub.mjs'), `
 export const fmtDate = (v) => v ?? '';
 export const fmtDateTime = (v) => v ?? '';
@@ -395,13 +396,120 @@ check('arrecadação na tela, filtro, exportação e CalangoGPT', () => {
     /Arrecadação por subsistema/);
   assert.doesNotMatch(read('lib/cali-escrita.ts'),
     /Arrecadação por subsistema/);
-  assert.match(recursos, /ARRECADACAO_DISTINCTION/);
+  // L3: a distinção vive nos chips e na meta; o subtítulo da lista
+  // declara a ordem, sem repetir a frase nem o aviso de escopo.
+  assert.doesNotMatch(recursos, /ARRECADACAO_DISTINCTION/);
+  assert.match(recursos,
+    /Previstos por vencimento, depois realizados recentes e cancelados por último/);
   const sistema = read('components/modules/sistema.tsx');
   assert.match(sistema, /tipo_rotulo/);
   assert.match(sistema, /financialTransactionTypeLabel\(t\.type\)/);
   assert.match(read('lib/cali-ferramentas.ts'),
     /Arrecadações realizadas/);
   assert.match(read('lib/cali-base.ts'), /arrecadac/);
+});
+
+check('L2: ordem declarada, previstos, realizados recentes, cancelados', () => {
+  const row = (id, status, extra = {}) => ({
+    id, status, description: id, created_at: '2026-12-01T12:00:00Z',
+    ...extra,
+  });
+  const input = [
+    row('cancelado-recente', 'cancelado', { due_at: '2026-12-28' }),
+    row('realizado-antigo', 'realizado', { paid_at: '2026-12-10' }),
+    row('previsto-sem-data', 'previsto'),
+    row('previsto-depois', 'previsto', { due_at: '2027-01-05' }),
+    row('realizado-recente', 'realizado', { paid_at: '2026-12-27' }),
+    row('previsto-antes', 'previsto', { due_at: '2026-12-29' }),
+    row('cancelado-antigo', 'cancelado', { due_at: '2026-12-01' }),
+  ];
+  const sorted = fin.sortFinancialTransactions(input);
+  assert.deepEqual(sorted.map((r) => r.id), [
+    'previsto-antes', 'previsto-depois', 'previsto-sem-data',
+    'realizado-recente', 'realizado-antigo',
+    'cancelado-recente', 'cancelado-antigo',
+  ]);
+  assert.equal(input[0].id, 'cancelado-recente',
+    'ordenar não altera a lista recebida');
+});
+
+check('L1/L3: situação legível e categoria manual sem eixo cruzado', () => {
+  assert.equal(fin.financialTransactionStatusLabel('previsto'), 'Previsto');
+  assert.equal(fin.financialTransactionStatusLabel('realizado'), 'Realizado');
+  assert.equal(fin.financialTransactionStatusLabel('cancelado'), 'Cancelado');
+  assert.ok(!fin.FINANCIAL_MANUAL_CATEGORIES.includes('Patrocínio'));
+  assert.ok(!fin.FINANCIAL_MANUAL_CATEGORIES.includes('Arrecadação'));
+  assert.deepEqual([...fin.FINANCIAL_LEGACY_CATEGORIES],
+    ['Patrocínio', 'Arrecadação']);
+});
+
+check('L3: valor com vírgula, milhar e prefixo, sem zero inventado', () => {
+  assert.equal(fmt.parseMoneyInput('1234,56'), 1234.56);
+  assert.equal(fmt.parseMoneyInput('1.234,56'), 1234.56);
+  assert.equal(fmt.parseMoneyInput('1.234'), 1234);
+  assert.equal(fmt.parseMoneyInput('1234.56'), 1234.56);
+  assert.equal(fmt.parseMoneyInput('R$ 50,00'), 50);
+  assert.equal(fmt.parseMoneyInput('abc'), null);
+  assert.equal(fmt.parseMoneyInput('1,2,3'), null);
+  assert.equal(fmt.parseMoneyInput(''), null);
+  assert.equal(fmt.fmtMoneyInput(1234.5), '1.234,50');
+});
+
+check('L1 a L3: tabela fundida, busca, formulário e base genérica', () => {
+  const recursos = read('components/modules/recursos.tsx');
+  const shared = read('components/modules/shared.tsx');
+  const globals = read('app/globals.css');
+  // Quatro colunas mais ações, apoio fundido, vazios contextuais.
+  for (const label of ['Lançamento', 'Valor', 'Vencimento', 'Situação']) {
+    assert.match(recursos, new RegExp(`label: '${label}'`));
+  }
+  const inicioSecao = recursos.indexOf('<SectionBlock title="Lançamentos"');
+  const colunas = recursos.slice(recursos.indexOf('columns={[', inicioSecao),
+    recursos.indexOf('rowLocked={(row)', inicioSecao));
+  assert.doesNotMatch(colunas,
+    /key: '(category|type|subsystem_id|purchase_request_id)'/);
+  assert.equal((colunas.match(/mobileArea:/g) ?? []).length, 4);
+  assert.match(recursos, /fin-apoio/);
+  assert.match(recursos, /compra ligada/);
+  assert.match(recursos, /patrocínio da Gestão/);
+  assert.doesNotMatch(recursos, /'avulso'/);
+  assert.match(recursos, /sem data/);
+  assert.match(recursos, /tabular-nums/);
+  assert.match(recursos, /income \? '\+ ' : '− '/);
+  assert.match(recursos, /Vencido: /);
+  // Chips e busca na mesma linha, busca por subsistema e situação.
+  assert.match(recursos, /toolbar=\{\(/);
+  assert.match(recursos, /searchKeys=\{\['description', 'category', 'type', 'status'\]\}/);
+  assert.match(recursos, /equipe toda sem subsistema/);
+  assert.match(recursos, /financialTransactionStatusLabel\(String\(r\.status/);
+  assert.doesNotMatch(recursos, /Filtrar lançamentos por situação/);
+  // Formulário largo em duas colunas, botões, moeda, equipe toda.
+  assert.match(recursos, /modalWide scopeNoticeCompact/);
+  assert.match(recursos, /type: 'botoes'/);
+  assert.match(recursos, /type: 'moeda'/);
+  assert.match(recursos, /emptyLabel: 'Equipe toda, sem subsistema'/);
+  assert.match(recursos, /keepCurrentOption: true/);
+  assert.match(recursos, /FINANCIAL_MANUAL_CATEGORIES/);
+  // Escopo fora da lista: nenhum ScopeNotice entre o alerta de
+  // leitura e a seção de lançamentos.
+  const trecho = recursos.slice(recursos.indexOf('Não foi possível ler os lançamentos'),
+    recursos.indexOf('<SectionBlock title="Lançamentos"'));
+  assert.doesNotMatch(trecho, /ScopeNotice/);
+  // Base genérica declarada, sem redesenhar os outros CRUDs.
+  for (const trechoBase of [
+    /width\?: string/, /align\?: 'left' \| 'right' \| 'center'/,
+    /nowrap\?: boolean/, /span\?: 'metade' \| 'inteira'/,
+    /'botoes' \| 'moeda'/, /toolbar\?: ReactNode/,
+    /searchText\?: \(row: Rec\) => string/, /modalWide\?: boolean/,
+    /inputMode="decimal"/, /Registro travado\./, /<Lock size=\{15\}/,
+  ]) assert.match(shared, trechoBase);
+  assert.match(globals, /\.financeiro-lancamentos tbody tr/);
+  assert.match(globals, /"nome valor"/);
+  assert.match(globals, /"situacao vencimento"/);
+  assert.match(globals, /\.crud-col-nowrap/);
+  // Cerca intacta: lista só com acesso completo, gerenciar à parte.
+  assert.match(recursos, /\{fullAccess && \(/);
+  assert.match(recursos, /canManage=\{canManage\}/);
 });
 
 check('migration 0053 aditiva, baseline anexada, schema segue 0053', () => {

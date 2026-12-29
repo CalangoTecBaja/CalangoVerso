@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Financeiro L1 a L3: lançamentos enxutos)
+
+- L1: tabela de lançamentos fundida em quatro colunas mais
+  ações (Lançamento com linha de apoio, Valor com sinal e cor,
+  Vencimento curto ou "sem data", Situação em pill). Tipo,
+  categoria, subsistema com ícone e vínculo só quando ligado
+  descem para a linha de apoio; vazio de subsistema e de vínculo
+  não ganha rótulo. Linha travada mostra cadeado com o motivo no
+  detalhe e no nome acessível. No celular, nome e valor primeiro,
+  situação e vencimento em seguida, apoio depois.
+- L2: chips de tipo, busca e contagem na mesma linha; busca sem
+  acento cobre também subsistema e situação. Ordem declarada no
+  subtítulo: previstos por vencimento, realizados recentes,
+  cancelados por último. Sem filtro de situação.
+- L3: formulário em modal largo de duas colunas, tipo e situação
+  em botões, valor com prefixo R$ e vírgula decimal, subsistema
+  com opção explícita de equipe toda, escopo em uma linha só no
+  formulário e fora da lista, rodapé estático. Categoria manual
+  sem Patrocínio e Arrecadação, mantendo as antigas legíveis e
+  editáveis. Base genérica por opções declaradas de coluna e
+  campo, sem redesenhar os outros CRUDs. Cerca financeira
+  intacta, sem migration.
+
 ## 2026-12-29 (RIC: benefício legível e rodapé estático)
 
 - Benefício esperado em grade de uma linha no modal largo e

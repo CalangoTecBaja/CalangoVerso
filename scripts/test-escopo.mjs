@@ -258,6 +258,22 @@ check('texto do aviso: dentro, fora em aviso, fora na trava, sem cerca', () => {
   for (const text of [dentro, aviso, trava, semCerca]) {
     assert.ok(!text.includes('—'), `travessão em: ${text}`);
   }
+  // Compacto do formulário (L3): uma linha curta dentro do escopo e
+  // consequência preservada fora dele, nos três estados da cerca.
+  const dentroCurto = escopo.scopeNoticeText(
+    ev(membro, { area: 'tarefa', subsystemId: 'freios' }),
+    { mode: 'aviso', available: true }, true);
+  assert.equal(dentroCurto, 'Escopo: Freios. Dentro do seu escopo.');
+  const avisoCurto = escopo.scopeNoticeText(
+    fora, { mode: 'aviso', available: true }, true);
+  assert.match(avisoCurto, /Fora do seu escopo \(Freios\)/);
+  assert.match(avisoCurto, /Você pode continuar; fica registrado/);
+  assert.ok(avisoCurto.length < aviso.length);
+  assert.match(escopo.scopeNoticeText(
+    fora, { mode: 'trava', available: true }, true), /será recusada/);
+  assert.match(escopo.scopeNoticeText(
+    fora, { mode: null, available: false }, true),
+  /sem registro de aviso/);
 });
 
 check('recusa clara sem nome de tabela e tradução de erro do banco', () => {

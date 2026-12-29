@@ -127,7 +127,8 @@ check('tabela genérica vira cartão no celular', () => {
   assert.ok(css.includes('overflow-x: clip'));
   const shared = read('components/modules/shared.tsx');
   assert.ok(shared.includes('table-cards-mobile'));
-  assert.ok(shared.includes('data-label={c.label}'));
+  assert.ok(shared.includes(
+    "data-label={c.mobileLabel === false ? '' : c.label}"));
 });
 
 check('dashboard enxuto e agenda como recorte do calendário', () => {

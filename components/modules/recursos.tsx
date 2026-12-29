@@ -5,7 +5,8 @@ import {
   useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import {
-  civilMonthStart, fmtDate, fmtDateTime, fmtMoney, fmtMonthYear,
+  civilDateOf, civilMonthStart, civilToday, fmtDate, fmtDateTime,
+  fmtMoney, fmtMonthYear,
 } from '@/lib/format';
 import { purchaseRisk } from '@/lib/cronogramas';
 import {
@@ -20,10 +21,12 @@ import { toolStatusPatch } from '@/lib/escritas-seguras';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import {
-  ARRECADACAO_DISTINCTION, financeYears, FINANCE_FULL_ACCESS_LABEL,
-  FINANCIAL_TRANSACTION_TYPES, financialTransactionTypeLabel,
-  isIncomeTransaction, normalizeFinanceDashboard,
-  resolveFinanceDashboard,
+  financeYears, FINANCE_FULL_ACCESS_LABEL,
+  FINANCIAL_MANUAL_CATEGORIES, FINANCIAL_TRANSACTION_STATUSES,
+  FINANCIAL_TRANSACTION_TYPES, financialTransactionStatusLabel,
+  financialTransactionTypeLabel, isIncomeTransaction,
+  normalizeFinanceDashboard, resolveFinanceDashboard,
+  sortFinancialTransactions,
   type FinanceDashboard, type FinancialTransactionType,
 } from '@/lib/financeiro';
 import { MISSING_0047_MESSAGE, useHub } from '@/lib/store';
@@ -35,7 +38,7 @@ import { tabHeader } from '@/lib/nav';
 import { IntegracaoOperacionalPanel } from './integracao-operacional';
 import { btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal, PageHeader, RestrictedNotice } from '../ui';
 import {
-  CompactEmpty, CrudNewButton, dateCell, FilterBar, IndicatorStrip, Pill, SectionBlock,
+  CompactEmpty, CrudNewButton, FilterBar, IndicatorStrip, Pill, SectionBlock,
   SimpleCrud, SubsystemChip, SubsystemDot, useNames, ViewInMapLink, type Rec,
 } from './shared';
 import { ScopeNotice } from './escopo';
@@ -1246,9 +1249,11 @@ export function FinanceiroModule() {
   const [savingGoal, setSavingGoal] = useState(false);
   const [typeFilter, setTypeFilter] = useState<
     '' | FinancialTransactionType>('');
-  const visibleTransactions = typeFilter
+  // Ordem declarada no subtítulo (L2): previstos por vencimento,
+  // realizados recentes, cancelados por último.
+  const visibleTransactions = sortFinancialTransactions(typeFilter
     ? data.financial_transactions.filter((t) => t.type === typeFilter)
-    : data.financial_transactions;
+    : data.financial_transactions);
 
   // Fonte única (OR3): o agregado do ano corrente vem da carga
   // inicial (RPC finance_dashboard), o mesmo de Início, Relatórios e
@@ -1586,52 +1591,143 @@ export function FinanceiroModule() {
               lançamento.
             </p>
           )}
-          {canManage && (
-            <ScopeNotice
-              className="mb-4"
-              target={{ area: 'financeiro', action: 'editar' }}
-            />
-          )}
+          {/* L3: escopo só dentro do formulário, em uma linha curta;
+              acima da lista ele repetia o que a cerca já impõe. */}
           <SectionBlock title="Lançamentos"
-            subtitle={`${ARRECADACAO_DISTINCTION} Lançamento ligado a compra ou a patrocínio não edita nem exclui aqui.`}>
-            <div className="mb-4 flex flex-wrap gap-2" role="group"
-              aria-label="Filtrar lançamentos por tipo">
-              <button type="button" className={chipCls(typeFilter === '')}
-                aria-pressed={typeFilter === ''}
-                onClick={() => setTypeFilter('')}>
-                Todos
-              </button>
-              {FINANCIAL_TRANSACTION_TYPES.map((option) => (
-                <button key={option.value} type="button"
-                  className={chipCls(typeFilter === option.value)}
-                  aria-pressed={typeFilter === option.value}
-                  onClick={() => setTypeFilter(option.value)}>
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            subtitle="Previstos por vencimento, depois realizados recentes e cancelados por último.">
             <SimpleCrud
               collection="financial_transactions"
               rows={visibleTransactions as unknown as Rec[]}
-              searchKeys={['description', 'category', 'type']}
+              searchKeys={['description', 'category', 'type', 'status']}
+              searchText={(r) => {
+                const subsystem = typeof r.subsystem_id === 'string'
+                  ? data.subsystems.find((item) => item.id === r.subsystem_id)
+                  : null;
+                return [
+                  subsystem ? subsystem.name : 'equipe toda sem subsistema',
+                  financialTransactionStatusLabel(String(r.status ?? '')),
+                  financialTransactionTypeLabel(String(r.type ?? '')),
+                ].join(' ');
+              }}
+              searchPlaceholder="Buscar lançamento…"
+              searchLabel="Buscar lançamentos"
+              toolbar={(
+                <div className="flex flex-wrap gap-2" role="group"
+                  aria-label="Filtrar lançamentos por tipo">
+                  <button type="button" className={chipCls(typeFilter === '')}
+                    aria-pressed={typeFilter === ''}
+                    onClick={() => setTypeFilter('')}>
+                    Todos
+                  </button>
+                  {FINANCIAL_TRANSACTION_TYPES.map((option) => (
+                    <button key={option.value} type="button"
+                      className={chipCls(typeFilter === option.value)}
+                      aria-pressed={typeFilter === option.value}
+                      onClick={() => setTypeFilter(option.value)}>
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               canManage={canManage}
               newLabel="Novo lançamento" newInHeader
               emptyTitle="Nenhum lançamento"
+              modalWide scopeNoticeCompact
+              tableClassName="financeiro-lancamentos"
+              actionsWidth="7rem"
               columns={[
-                { key: 'description', label: 'Descrição', render: (r) => <span className="font-semibold">{String(r.description)}</span> },
-                { key: 'category', label: 'Categoria' },
-                { key: 'type', label: 'Tipo', render: (r) => <Pill tone={isIncomeTransaction(String(r.type)) ? 'green' : 'red'}>{financialTransactionTypeLabel(String(r.type))}</Pill> },
-                { key: 'amount', label: 'Valor', render: (r) => fmtMoney(Number(r.amount ?? 0)) },
-                { key: 'status', label: 'Status' },
-                { key: 'subsystem_id', label: 'Subsistema', render: (r) => names.subsystem(r.subsystem_id as string) },
-                { key: 'due_at', label: 'Vencimento', render: (r) => dateCell(r.due_at) },
                 {
-                  key: 'purchase_request_id', label: 'Vínculo',
-                  render: (r) => (r.purchase_request_id
-                    ? <Pill tone="yellow">compra ligada</Pill>
-                    : r.sponsorship_contribution_id
-                      ? <Pill tone="yellow">patrocínio da Gestão</Pill>
-                      : 'avulso'),
+                  key: 'description', label: 'Lançamento',
+                  wrap: 'normal', mobileLabel: false,
+                  mobileArea: 'lancamento',
+                  render: (r) => {
+                    const subsystemId = typeof r.subsystem_id === 'string'
+                      && r.subsystem_id ? r.subsystem_id : null;
+                    const subsystem = subsystemId
+                      ? data.subsystems.find((item) => item.id === subsystemId)
+                      : null;
+                    return (
+                      <>
+                        <span className="fin-nome block font-semibold">
+                          {String(r.description)}
+                        </span>
+                        <span className="fin-apoio mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
+                          <Pill tone={isIncomeTransaction(String(r.type)) ? 'green' : 'red'}>
+                            {financialTransactionTypeLabel(String(r.type))}
+                          </Pill>
+                          {r.category ? <span>{String(r.category)}</span> : null}
+                          {subsystemId && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <SubsystemDot subsystemId={subsystemId} />
+                              {subsystem?.name ?? 'Subsistema removido'}
+                            </span>
+                          )}
+                          {r.purchase_request_id ? (
+                            <Pill tone="yellow">compra ligada</Pill>
+                          ) : r.sponsorship_contribution_id ? (
+                            <Pill tone="yellow">patrocínio da Gestão</Pill>
+                          ) : null}
+                        </span>
+                      </>
+                    );
+                  },
+                },
+                {
+                  key: 'amount', label: 'Valor', width: '9.5rem',
+                  align: 'right', nowrap: true, mobileLabel: false,
+                  mobileArea: 'valor',
+                  render: (r) => {
+                    const income = isIncomeTransaction(String(r.type));
+                    const cancelled = r.status === 'cancelado';
+                    return (
+                      <span className={`font-semibold tabular-nums ${cancelled
+                        ? 'text-neutral-600 line-through dark:text-neutral-400'
+                        : income
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-red-700 dark:text-red-300'}`}>
+                        {income ? '+ ' : '− '}
+                        {fmtMoney(Math.abs(Number(r.amount ?? 0)))}
+                      </span>
+                    );
+                  },
+                },
+                {
+                  key: 'due_at', label: 'Vencimento', width: '7.5rem',
+                  nowrap: true, mobileLabel: false,
+                  mobileArea: 'vencimento',
+                  render: (r) => {
+                    const civil = civilDateOf(
+                      typeof r.due_at === 'string' ? r.due_at : null);
+                    if (!civil) {
+                      return (
+                        <span className="text-neutral-600 dark:text-neutral-400">
+                          sem data
+                        </span>
+                      );
+                    }
+                    const [year, month, day] = civil.split('-');
+                    const overdue = r.status === 'previsto'
+                      && civil < civilToday();
+                    return (
+                      <span className={`tabular-nums ${overdue
+                        ? 'font-bold text-red-700 dark:text-red-300' : ''}`}
+                        title={overdue ? 'Vencido' : undefined}>
+                        {overdue && <span className="sr-only">Vencido: </span>}
+                        {`${day}/${month}/${year.slice(2)}`}
+                      </span>
+                    );
+                  },
+                },
+                {
+                  key: 'status', label: 'Situação', width: '8rem',
+                  nowrap: true, mobileLabel: false,
+                  mobileArea: 'situacao',
+                  render: (r) => (
+                    <Pill tone={r.status === 'realizado' ? 'green'
+                      : r.status === 'previsto' ? 'yellow' : 'neutral'}>
+                      {financialTransactionStatusLabel(String(r.status))}
+                    </Pill>
+                  ),
                 },
               ]}
               rowLocked={(row) => (row.purchase_request_id
@@ -1641,12 +1737,37 @@ export function FinanceiroModule() {
                   : null)}
               fields={[
                 { key: 'description', label: 'Descrição', required: true },
-                { key: 'category', label: 'Categoria', type: 'select', required: true, options: ['Patrocínio', 'Arrecadação', 'Competição', 'Oficina', 'Peças', 'Transporte', 'Alimentação', 'Outros'].map((v) => ({ value: v, label: v })) },
-                { key: 'type', label: 'Tipo', type: 'select', required: true, options: FINANCIAL_TRANSACTION_TYPES },
-                { key: 'amount', label: 'Valor (R$)', type: 'number', step: '0.01', required: true },
-                { key: 'status', label: 'Status', type: 'select', required: true, options: ['previsto', 'realizado', 'cancelado'].map((v) => ({ value: v, label: v })) },
-                { key: 'due_at', label: 'Vencimento', type: 'date' },
-                { key: 'subsystem_id', label: 'Subsistema', type: 'select', options: data.subsystems.map((s) => ({ value: s.id, label: s.name })) },
+                {
+                  key: 'type', label: 'Tipo', type: 'botoes',
+                  required: true, span: 'metade',
+                  options: FINANCIAL_TRANSACTION_TYPES,
+                },
+                {
+                  key: 'category', label: 'Categoria', type: 'select',
+                  required: true, span: 'metade', keepCurrentOption: true,
+                  options: FINANCIAL_MANUAL_CATEGORIES
+                    .map((v) => ({ value: v, label: v })),
+                },
+                {
+                  key: 'amount', label: 'Valor', type: 'moeda',
+                  required: true, span: 'metade',
+                },
+                {
+                  key: 'status', label: 'Situação', type: 'botoes',
+                  required: true, span: 'metade',
+                  options: FINANCIAL_TRANSACTION_STATUSES,
+                },
+                {
+                  key: 'due_at', label: 'Vencimento', type: 'date',
+                  span: 'metade',
+                },
+                {
+                  key: 'subsystem_id', label: 'Subsistema', type: 'select',
+                  span: 'metade',
+                  emptyLabel: 'Equipe toda, sem subsistema',
+                  options: data.subsystems
+                    .map((item) => ({ value: item.id, label: item.name })),
+                },
               ]}
               defaults={{ type: 'despesa', status: 'previsto' }}
             />

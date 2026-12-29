@@ -484,19 +484,30 @@ const REASON_TEXT: Partial<Record<ScopeReason, string>> = {
 export function scopeNoticeText(
   evaluation: ScopeEvaluation,
   fence: Pick<ScopeFenceState, 'mode' | 'available'>,
+  compact = false,
 ): string {
   const head = `Escopo: ${evaluation.scopeLabel}.`;
   if (evaluation.inScope) {
-    return `${head} ${REASON_TEXT[evaluation.reason] ?? 'Dentro do seu escopo.'}`;
+    // Compacto (formulário do Financeiro, L3): uma linha curta. Fora
+    // de escopo o compacto encurta a frase, nunca a consequência.
+    return compact
+      ? `${head} Dentro do seu escopo.`
+      : `${head} ${REASON_TEXT[evaluation.reason] ?? 'Dentro do seu escopo.'}`;
   }
   const outside = `${head} Fora do seu escopo (${evaluation.actorScopeLabel}).`;
   if (!fence.available || !fence.mode) {
-    return `${outside} A cerca ainda não está ativa neste ambiente, então vale a permissão do seu cargo e nada fica registrado como aviso.`;
+    return compact
+      ? `${outside} Cerca ainda não ativa neste ambiente: vale a permissão do cargo, sem registro de aviso.`
+      : `${outside} A cerca ainda não está ativa neste ambiente, então vale a permissão do seu cargo e nada fica registrado como aviso.`;
   }
   if (fence.mode === 'trava') {
-    return `${outside} Com a trava dura ativa, esta ação será recusada. Peça a quem é do subsistema ou à Capitania.`;
+    return compact
+      ? `${outside} Trava dura ativa: será recusada. Peça a quem é do subsistema ou à Capitania.`
+      : `${outside} Com a trava dura ativa, esta ação será recusada. Peça a quem é do subsistema ou à Capitania.`;
   }
-  return `${outside} Você pode continuar. A ação fica registrada para conferência da Capitania e da Vice-capitania.`;
+  return compact
+    ? `${outside} Você pode continuar; fica registrado para a Capitania e a Vice-capitania.`
+    : `${outside} Você pode continuar. A ação fica registrada para conferência da Capitania e da Vice-capitania.`;
 }
 
 /** Recusa da trava dura, em português e sem nome de tabela. */
