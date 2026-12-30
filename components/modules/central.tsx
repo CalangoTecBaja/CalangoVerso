@@ -251,12 +251,22 @@ const CALENDAR_KIND_LABELS: Record<CalendarItemKind, string> = {
 export function CalendarioModule() {
   const { data, currentUser, addRecord, removeRecord, toast } = useHub();
   const names = useNames();
+  const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [monthOffset, setMonthOffset] = useState(0);
-  const [kinds, setKinds] = useState<Record<CalendarItemKind, boolean>>({
-    evento: true, tarefa: true, marco: true, aniversario: true,
-  });
+  // Filtro vindo da URL (ex.: faixa de aniversários do Início liga para
+  // ?aba=calendario&tipo=aniversario). Tipo desconhecido é ignorado e
+  // o filtro continua editável nos chips, sem prender a tela.
+  const tipoParam = searchParams.get('tipo');
+  const [kinds, setKinds] = useState<Record<CalendarItemKind, boolean>>(() => (
+    tipoParam && tipoParam in CALENDAR_KIND_LABELS
+      ? {
+        evento: tipoParam === 'evento', tarefa: tipoParam === 'tarefa',
+        marco: tipoParam === 'marco', aniversario: tipoParam === 'aniversario',
+      }
+      : { evento: true, tarefa: true, marco: true, aniversario: true }
+  ));
   const [form, setForm] = useState({ title: '', category: 'Reunião', date: '', time: '19:00', location: '', description: '', subsystem_id: '' });
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<
     { id: string; title: string } | null>(null);

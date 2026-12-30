@@ -1,4 +1,4 @@
-import { birthdaysOfMonth, type BirthdayOccurrence } from './birthdays';
+import { birthdayOccurrencesInYear, type BirthdayOccurrence } from './birthdays';
 import { civilTimeOf, civilToday, fmtMonthYear } from './format';
 import { isOwnReminder, ownReminders } from './lembretes';
 import {
@@ -15,52 +15,70 @@ import { singleRoleOf } from './hierarquia';
 import { TASK_STATUS_LABELS } from './types';
 
 // ---------------------------------------------------------------------------
-// Dashboard inteligente do Início (spec §§13–14): lógica pura, sem React.
+// Dashboard do Início em três faixas (revisão I1 a I4, 2026-12-30):
+// lógica pura, sem React.
 //
 // Regras que este arquivo carrega:
 // * Tudo é derivado de registros existentes — nenhum número, percentual ou
 //   data é inventado. Percentual só aparece como razão explícita entre duas
 //   contagens exibidas (ex.: "3/7 tarefas concluídas").
-// * Widget nunca concede acesso: cada widget e cada seção interna só existe
+// * Bloco nunca concede acesso: cada bloco e cada seção interna só existe
 //   quando a pessoa tem a permissão do módulo dono do dado. Sem permissão,
-//   o widget some (não aparece vazio anunciando o que não pode abrir).
-// * Pessoal × institucional são grupos rotulados e separados; nenhuma
-//   métrica se repete entre indicadores, marco, radar e agenda (o detalhe
-//   em lista não repete a contagem do indicador).
+//   o bloco some (não aparece vazio anunciando o que não pode abrir).
+// * Cada contagem aparece uma vez, num destino só: pendência pessoal mora
+//   na faixa Precisa de você, prazo do carro no cartão do carro, número da
+//   equipe como linha de apoio do Radar. Nada de segunda cópia.
 // * Atividade recente nunca lê coleção sensível (dados pessoais/saúde/
 //   emergência/logs de acesso), financeiro detalhado, candidatos ou
 //   pilotos — mesmo para quem tem a permissão dessas telas, o resumo do
-//   dashboard não é o lugar desse dado.
-// * Preferências de personalização são só ordem/visibilidade de widgets,
-//   salvas por usuário no navegador (localStorage) — nenhum dado da equipe
-//   entra nelas.
+//   dashboard não é o lugar desse dado. Ela mora em Administração.
+// * Personalização é só ordem e visibilidade dos blocos, salva por
+//   usuário no navegador (localStorage), sem dado da equipe. Visões
+//   nomeadas foram aposentadas na I4: a preferência antiga migra, com a
+//   visão padrão virando a configuração atual (parsePrefs).
 // ---------------------------------------------------------------------------
 
 export type DashboardWidgetId =
-  | 'indicadores' | 'marco' | 'radar' | 'agenda' | 'financeiro'
+  | 'precisa' | 'carro' | 'radar' | 'agenda' | 'financeiro'
   | 'aniversarios';
 
 export const DASHBOARD_WIDGETS: DashboardWidgetId[] = [
-  'indicadores', 'marco', 'radar', 'agenda', 'aniversarios', 'financeiro',
+  'precisa', 'carro', 'radar', 'agenda', 'aniversarios', 'financeiro',
 ];
 
 export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
-  indicadores: 'Indicadores',
-  marco: 'Próximo marco / competição',
+  precisa: 'Precisa de você',
+  carro: 'O carro e o prazo',
   radar: 'Radar da equipe',
   agenda: 'Agenda',
   financeiro: 'Financeiro autorizado',
-  aniversarios: 'Aniversariantes do mês',
+  aniversarios: 'Aniversários',
 };
 
 export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
-  indicadores: 'Suas atividades e os números da equipe.',
-  marco: 'Contagem regressiva do próximo marco ou competição cadastrado.',
-  radar: 'Subsistemas, o que está travando, estoque, aprovações e pendências.',
-  agenda: 'Próximas datas do Calendário, sem repetir a aba inteira.',
-  financeiro: 'Saldo realizado e previstos (só com permissão financeira).',
-  aniversarios: 'Quem faz aniversário neste mês, na ordem dos dias (só dia e mês).',
+  precisa: 'Suas pendências por urgência, com estado calmo declarado.',
+  carro: 'Próximo marco ou competição, folga e frentes atrasadas num cartão só.',
+  radar: 'Subsistemas em linha compacta e o que está travando a equipe.',
+  agenda: 'Hoje e os próximos sete dias, agrupados.',
+  financeiro: 'Linha de saldo realizado e próxima despesa (só com permissão financeira).',
+  aniversarios: 'Hoje e os próximos sete dias nomeados; resto do mês como contagem (só dia e mês).',
 };
+
+/** Ids antigos da preferência salva: indicadores vira a faixa Precisa de
+ *  você e marco vira o cartão do carro, para ordem e ocultos migrarem
+ *  sem a pessoa remontar a tela. */
+const LEGACY_WIDGET_IDS: Record<string, DashboardWidgetId> = {
+  indicadores: 'precisa',
+  marco: 'carro',
+};
+
+function mapWidgetId(raw: unknown): DashboardWidgetId | null {
+  if (typeof raw !== 'string') return null;
+  if ((DASHBOARD_WIDGETS as string[]).includes(raw)) {
+    return raw as DashboardWidgetId;
+  }
+  return LEGACY_WIDGET_IDS[raw] ?? null;
+}
 
 export type HasPermission = (permission: Permission) => boolean;
 
@@ -102,45 +120,54 @@ function isOpen(task: Task): boolean {
 export { isTaskBlocked, taskBlockReason };
 
 // ---------------------------------------------------------------------------
-// Presets por cargo (§14). O preset só define ORDEM inicial dos widgets; a
-// disponibilidade continua sendo decidida pelas permissões reais — preset
-// de Capitania não entrega Financeiro a quem não tem finance.view.
+// Presets por cargo (I4). O preset define a ordem inicial dos blocos e o
+// recorte da faixa da equipe (Radar); a disponibilidade continua sendo
+// decidida pelas permissões reais — preset de Capitania não entrega
+// Financeiro a quem não tem finance.view.
 // ---------------------------------------------------------------------------
+
+export type RadarScope = 'completo' | 'proprio-primeiro' | 'proprio-recolhido';
 
 export interface DashboardPreset {
   key: string;
   label: string;
   order: DashboardWidgetId[];
+  /** Recorte do Radar: comando e Orientador veem completo; Gerência vê
+   *  o próprio subsistema primeiro com os demais à vista; Líder, Membro
+   *  e Trainee veem o próprio primeiro e os demais recolhidos. */
+  radarScope: RadarScope;
 }
 
 const PRESETS: Record<string, DashboardPreset> = {
   capitania: {
-    key: 'capitania', label: 'Capitania',
-    order: ['indicadores', 'marco', 'radar', 'financeiro', 'agenda', 'aniversarios'],
+    key: 'capitania', label: 'Capitania', radarScope: 'completo',
+    order: ['precisa', 'carro', 'radar', 'agenda', 'financeiro', 'aniversarios'],
   },
   'vice-capitania': {
-    key: 'vice-capitania', label: 'Vice-capitania',
-    order: ['indicadores', 'radar', 'marco', 'agenda', 'aniversarios', 'financeiro'],
+    key: 'vice-capitania', label: 'Vice-capitania', radarScope: 'completo',
+    order: ['precisa', 'carro', 'radar', 'agenda', 'aniversarios', 'financeiro'],
   },
   gerente: {
-    key: 'gerente', label: 'Gerência',
-    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'financeiro'],
+    key: 'gerente', label: 'Gerência', radarScope: 'proprio-primeiro',
+    order: ['precisa', 'carro', 'radar', 'agenda', 'aniversarios', 'financeiro'],
   },
   lider_subsistema: {
-    key: 'lider_subsistema', label: 'Líder',
-    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'financeiro'],
+    key: 'lider_subsistema', label: 'Líder', radarScope: 'proprio-recolhido',
+    order: ['precisa', 'carro', 'radar', 'agenda', 'aniversarios', 'financeiro'],
   },
   membro: {
-    key: 'membro', label: 'Membro',
-    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'radar', 'financeiro'],
+    key: 'membro', label: 'Membro', radarScope: 'proprio-recolhido',
+    order: ['precisa', 'carro', 'agenda', 'radar', 'aniversarios', 'financeiro'],
   },
   trainee: {
-    key: 'trainee', label: 'Trainee',
-    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'radar', 'financeiro'],
+    key: 'trainee', label: 'Trainee', radarScope: 'proprio-recolhido',
+    order: ['precisa', 'carro', 'agenda', 'radar', 'aniversarios', 'financeiro'],
   },
   orientador: {
-    key: 'orientador', label: 'Orientador',
-    order: ['marco', 'agenda', 'radar', 'indicadores', 'aniversarios', 'financeiro'],
+    // Decisão 5 da revisão: carro e agenda primeiro, sem faixa pessoal
+    // de tarefa. A faixa nem é oferecida neste preset.
+    key: 'orientador', label: 'Orientador', radarScope: 'completo',
+    order: ['carro', 'agenda', 'radar', 'aniversarios', 'financeiro', 'precisa'],
   },
 };
 
@@ -152,21 +179,24 @@ export function presetForRoles(roles: RoleSlug[]): DashboardPreset {
   return role ? PRESETS[role] : PRESETS.membro;
 }
 
-/** Widgets que a pessoa pode ver, já na ordem do preset. Sem permissão =
- *  widget ausente (nem a personalização o oferece). */
+/** Blocos que a pessoa pode ver, já na ordem do preset. Sem permissão =
+ *  bloco ausente (nem a personalização o oferece). */
 export function availableWidgets(has: HasPermission, preset: DashboardPreset): DashboardWidgetId[] {
   const available = (id: DashboardWidgetId): boolean => {
     switch (id) {
-      case 'indicadores': return has('dashboard.view');
-      case 'marco': return has('projects.view') || has('competitions.view');
+      case 'precisa':
+        return has('dashboard.view') && preset.key !== 'orientador';
+      case 'carro':
+        return has('projects.view') || has('competitions.view')
+          || has('prototypes.view');
       case 'radar':
         return has('subsystems.view') || has('projects.view') || has('inventory.view')
           || has('purchases.view') || has('purchases.approve') || has('purchases.request')
-          || has('members.approve') || has('members.manage') || has('recruitment.view')
+          || has('members.manage') || has('recruitment.view')
           || has('quality.view');
       case 'agenda':
         return has('calendar.view') || has('announcements.view')
-          || has('competitions.view') || has('projects.view') || has('dashboard.view');
+          || has('projects.view') || has('dashboard.view');
       case 'financeiro': return has('finance.view');
       case 'aniversarios': return has('members.view_directory');
       default: return false;
@@ -185,50 +215,84 @@ export interface DashboardPrefs {
 }
 
 export function defaultPrefs(available: DashboardWidgetId[]): DashboardPrefs {
-  // OR6: Dashboard enxuto por padrão, sem repetir abas vizinhas.
-  // Atividade recente e Financeiro têm casa própria (registros e
-  // aba Financeiro) e nascem ocultos; continuam disponíveis em
-  // Personalizar, nada é removido. Preferência já salva não muda.
+  // Financeiro nasce oculto (decisão 3 da revisão): a aba tem o
+  // agregado completo e a linha no Início é escolha da pessoa em
+  // Personalizar. Preferência já salva não muda.
   const hidden = (['financeiro'] as DashboardWidgetId[])
     .filter((id) => available.includes(id));
   return { order: [...available], hidden };
 }
 
-/** Normaliza preferências salvas contra os widgets disponíveis HOJE:
- *  desconhecido/duplicado sai, widget novo (ou recém-permitido) entra no
- *  fim na ordem do preset, oculto só vale para widget disponível. Assim,
- *  perder uma permissão nunca deixa widget fantasma na preferência. */
+function cleanWidgetIds(
+  value: unknown, allowed: DashboardWidgetId[],
+): DashboardWidgetId[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<DashboardWidgetId>();
+  const out: DashboardWidgetId[] = [];
+  for (const item of value) {
+    const id = mapWidgetId(item);
+    if (!id || !allowed.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** Normaliza preferências salvas contra os blocos disponíveis HOJE:
+ *  desconhecido/duplicado sai, id antigo migra (indicadores vira
+ *  precisa, marco vira carro), bloco novo (ou recém-permitido) entra no
+ *  fim na ordem do preset, oculto só vale para bloco disponível. Assim,
+ *  perder uma permissão nunca deixa bloco fantasma na preferência. */
 export function normalizePrefs(
   raw: unknown, available: DashboardWidgetId[],
 ): DashboardPrefs {
   const fallback = defaultPrefs(available);
   if (!raw || typeof raw !== 'object') return fallback;
   const record = raw as Record<string, unknown>;
-  const clean = (value: unknown): DashboardWidgetId[] => {
-    if (!Array.isArray(value)) return [];
-    const seen = new Set<DashboardWidgetId>();
-    const out: DashboardWidgetId[] = [];
-    for (const item of value) {
-      if (typeof item !== 'string') continue;
-      const id = item as DashboardWidgetId;
-      if (!available.includes(id) || seen.has(id)) continue;
-      seen.add(id);
-      out.push(id);
-    }
-    return out;
-  };
-  const order = clean(record.order);
+  const order = cleanWidgetIds(record.order, available);
   for (const id of available) if (!order.includes(id)) order.push(id);
-  return { order, hidden: clean(record.hidden) };
+  return { order, hidden: cleanWidgetIds(record.hidden, available) };
 }
 
+/** Lê o registro salvo em qualquer formato conhecido e devolve a
+ *  configuração atual já migrada:
+ *  * atual e pré-visões ({order, hidden}): ordem e ocultos migram;
+ *  * com visões nomeadas ({current, views, defaultViewId}): a visão
+ *    padrão, se houver, vira a configuração atual, normalizada contra
+ *    as permissões de hoje e com bloco que ela não conhecia entrando
+ *    oculto no fim; sem padrão, vale a última configuração usada.
+ *  As visões em si são aposentadas (I4) e não voltam a ser gravadas.
+ *  Qualquer coisa ilegível cai no preset, sem quebrar a tela. */
 export function parsePrefs(json: string | null, available: DashboardWidgetId[]): DashboardPrefs {
   if (!json) return defaultPrefs(available);
+  let raw: unknown;
   try {
-    return normalizePrefs(JSON.parse(json), available);
+    raw = JSON.parse(json);
   } catch {
     return defaultPrefs(available);
   }
+  if (!raw || typeof raw !== 'object') return defaultPrefs(available);
+  const record = raw as Record<string, unknown>;
+  if (Array.isArray(record.views) && typeof record.defaultViewId === 'string') {
+    const view = record.views.find(
+      (item): item is Record<string, unknown> => Boolean(
+        item && typeof item === 'object'
+        && (item as Record<string, unknown>).id === record.defaultViewId,
+      ),
+    );
+    if (view && view.prefs && typeof view.prefs === 'object') {
+      const viewPrefs = view.prefs as Record<string, unknown>;
+      const known = cleanWidgetIds(viewPrefs.order, DASHBOARD_WIDGETS);
+      const applied = normalizePrefs(viewPrefs, available);
+      const absent = available.filter((id) => !known.includes(id));
+      return {
+        order: applied.order,
+        hidden: [...applied.hidden,
+          ...absent.filter((id) => !applied.hidden.includes(id))],
+      };
+    }
+  }
+  return normalizePrefs(record.current ?? record, available);
 }
 
 export function prefsStorageKey(userId: string): string {
@@ -262,302 +326,10 @@ export function toggleWidget(prefs: DashboardPrefs, id: DashboardWidgetId): Dash
   return { ...prefs, hidden };
 }
 
-export function prefsEqual(a: DashboardPrefs, b: DashboardPrefs): boolean {
-  return a.order.length === b.order.length
-    && a.order.every((id, index) => id === b.order[index])
-    && a.hidden.length === b.hidden.length
-    && a.hidden.every((id) => b.hidden.includes(id));
-}
-
 // ---------------------------------------------------------------------------
-// Visões nomeadas (P3): configurações salvas pela própria pessoa, no mesmo
-// registro localStorage por usuário (lib/preferences.ts). Só ids de widget
-// e o nome que a pessoa deu à visão — nenhum dado da equipe.
-//
-// A visão guarda a configuração normalizada contra TODOS os widgets
-// conhecidos; ao APLICAR (e ao abrir o dashboard com visão padrão), ela é
-// normalizada contra as permissões de HOJE: widget sem permissão nunca
-// aparece, mesmo numa visão salva quando a pessoa ainda tinha acesso. Se a
-// permissão voltar, a visão volta a mostrá-lo — aplicar não apaga a visão.
+// Saudação e contexto; pendências pessoais moram na faixa
+// Precisa de você, mais abaixo.
 // ---------------------------------------------------------------------------
-
-export interface DashboardView {
-  id: string;
-  name: string;
-  prefs: DashboardPrefs;
-}
-
-export interface DashboardState {
-  /** Configuração em uso agora (já normalizada contra as permissões). */
-  current: DashboardPrefs;
-  views: DashboardView[];
-  /** Visão aplicada automaticamente ao abrir o dashboard, se houver. */
-  defaultViewId: string | null;
-  /** Visão da qual a configuração atual partiu (pode estar "alterada"). */
-  activeViewId: string | null;
-}
-
-export const MAX_DASHBOARD_VIEWS = 12;
-export const MAX_VIEW_NAME_LENGTH = 40;
-
-export function emptyDashboardState(available: DashboardWidgetId[]): DashboardState {
-  return {
-    current: defaultPrefs(available), views: [],
-    defaultViewId: null, activeViewId: null,
-  };
-}
-
-/** Nome válido: 1–40 caracteres, espaços colapsados. Null = inválido. */
-export function normalizeViewName(raw: string): string | null {
-  const name = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_VIEW_NAME_LENGTH).trim();
-  return name ? name : null;
-}
-
-function nameTaken(views: DashboardView[], name: string, exceptId?: string): boolean {
-  const folded = name.toLocaleLowerCase('pt-BR');
-  return views.some(
-    (view) => view.id !== exceptId && view.name.toLocaleLowerCase('pt-BR') === folded,
-  );
-}
-
-/** Saneia a configuração de uma visão contra o universo de widgets SEM
- *  completar os que faltam: widget que a pessoa não tinha ao salvar não
- *  entra na visão se a permissão aparecer depois. */
-function normalizeViewPrefs(raw: unknown): DashboardPrefs {
-  const clean = (value: unknown): DashboardWidgetId[] => {
-    if (!Array.isArray(value)) return [];
-    const seen = new Set<DashboardWidgetId>();
-    const out: DashboardWidgetId[] = [];
-    for (const item of value) {
-      if (typeof item !== 'string') continue;
-      const id = item as DashboardWidgetId;
-      if (!DASHBOARD_WIDGETS.includes(id) || seen.has(id)) continue;
-      seen.add(id);
-      out.push(id);
-    }
-    return out;
-  };
-  if (!raw || typeof raw !== 'object') return { order: [], hidden: [] };
-  const record = raw as Record<string, unknown>;
-  return { order: clean(record.order), hidden: clean(record.hidden) };
-}
-
-/** Visões vindas do armazenamento: ids/nomes saneados, duplicados fora,
- *  configuração saneada contra o universo de widgets (não contra as
- *  permissões do momento — ver comentário da seção). */
-export function normalizeViews(raw: unknown): DashboardView[] {
-  if (!Array.isArray(raw)) return [];
-  const views: DashboardView[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const record = item as Record<string, unknown>;
-    const id = typeof record.id === 'string' && record.id ? record.id : null;
-    const name = typeof record.name === 'string' ? normalizeViewName(record.name) : null;
-    if (!id || !name) continue;
-    if (views.some((view) => view.id === id) || nameTaken(views, name)) continue;
-    views.push({ id, name, prefs: normalizeViewPrefs(record.prefs) });
-    if (views.length >= MAX_DASHBOARD_VIEWS) break;
-  }
-  return views;
-}
-
-/** Lê o registro salvo. Aceita o formato pré-P3 ({order, hidden}) e o
- *  atual ({current, views, defaultViewId, activeViewId}); qualquer coisa
- *  ilegível cai no preset, sem quebrar a tela. */
-export function parseDashboardState(
-  json: string | null, available: DashboardWidgetId[],
-): DashboardState {
-  const fallback = emptyDashboardState(available);
-  if (!json) return fallback;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(json);
-  } catch {
-    return fallback;
-  }
-  if (!raw || typeof raw !== 'object') return fallback;
-  const record = raw as Record<string, unknown>;
-  const views = normalizeViews(record.views);
-  const knownId = (value: unknown): string | null =>
-    typeof value === 'string' && views.some((view) => view.id === value) ? value : null;
-  return {
-    current: normalizePrefs(record.current ?? record, available),
-    views,
-    defaultViewId: knownId(record.defaultViewId),
-    activeViewId: knownId(record.activeViewId),
-  };
-}
-
-/** Estado ao abrir o dashboard: havendo visão padrão, ela é aplicada
- *  (normalizada contra as permissões atuais) — é o sentido de "padrão".
- *  Sem padrão, vale a última configuração usada. */
-export function resolveInitialState(
-  state: DashboardState, available: DashboardWidgetId[],
-): DashboardState {
-  const fallback = state.defaultViewId
-    ? applyView(state, state.defaultViewId, available)
-    : state;
-  return {
-    ...fallback,
-    current: normalizePrefs(fallback.current, available),
-    activeViewId: fallback.activeViewId
-      && fallback.views.some((view) => view.id === fallback.activeViewId)
-      ? fallback.activeViewId
-      : null,
-  };
-}
-
-export type ViewResult =
-  | { ok: true; state: DashboardState }
-  | { ok: false; error: string };
-
-/** Salva a configuração atual como visão nomeada e a marca como ativa. */
-export function createView(
-  state: DashboardState, rawName: string, id: string,
-): ViewResult {
-  const name = normalizeViewName(rawName);
-  if (!name) return { ok: false, error: 'Dê um nome à visão.' };
-  if (nameTaken(state.views, name)) {
-    return { ok: false, error: `Já existe uma visão chamada “${name}”.` };
-  }
-  if (state.views.length >= MAX_DASHBOARD_VIEWS) {
-    return {
-      ok: false,
-      error: `Limite de ${MAX_DASHBOARD_VIEWS} visões atingido. Exclua uma para salvar outra.`,
-    };
-  }
-  if (state.views.some((view) => view.id === id)) {
-    return { ok: false, error: 'Não foi possível salvar a visão. Tente de novo.' };
-  }
-  const view: DashboardView = {
-    id,
-    name,
-    prefs: normalizeViewPrefs(state.current),
-  };
-  return {
-    ok: true,
-    state: { ...state, views: [...state.views, view], activeViewId: id },
-  };
-}
-
-/** Configuração resultante de aplicar uma visão com as permissões de hoje:
- *  widget sem permissão sai; widget disponível que a visão não conhecia
- *  (permissão nova ou widget novo) entra OCULTO no fim — a visão não muda
- *  de cara, mas ele continua alcançável em Personalizar para mostrar. */
-export function appliedPrefs(
-  view: DashboardView, available: DashboardWidgetId[],
-): DashboardPrefs {
-  const applied = normalizePrefs(view.prefs, available);
-  const absent = available.filter((id) => !view.prefs.order.includes(id));
-  return {
-    order: applied.order,
-    hidden: [...applied.hidden, ...absent.filter((id) => !applied.hidden.includes(id))],
-  };
-}
-
-/** Aplica uma visão normalizando contra as permissões atuais: widget sem
- *  permissão nunca aparece (a visão salva não é alterada). */
-export function applyView(
-  state: DashboardState, viewId: string, available: DashboardWidgetId[],
-): DashboardState {
-  const view = state.views.find((item) => item.id === viewId);
-  if (!view) return state;
-  return {
-    ...state,
-    current: appliedPrefs(view, available),
-    activeViewId: view.id,
-  };
-}
-
-export function renameView(
-  state: DashboardState, viewId: string, rawName: string,
-): ViewResult {
-  const name = normalizeViewName(rawName);
-  if (!name) return { ok: false, error: 'Dê um nome à visão.' };
-  if (!state.views.some((view) => view.id === viewId)) {
-    return { ok: false, error: 'Visão não encontrada.' };
-  }
-  if (nameTaken(state.views, name, viewId)) {
-    return { ok: false, error: `Já existe uma visão chamada “${name}”.` };
-  }
-  return {
-    ok: true,
-    state: {
-      ...state,
-      views: state.views.map((view) => (view.id === viewId ? { ...view, name } : view)),
-    },
-  };
-}
-
-export function deleteView(state: DashboardState, viewId: string): DashboardState {
-  return {
-    ...state,
-    views: state.views.filter((view) => view.id !== viewId),
-    defaultViewId: state.defaultViewId === viewId ? null : state.defaultViewId,
-    activeViewId: state.activeViewId === viewId ? null : state.activeViewId,
-  };
-}
-
-/** Define (ou limpa, com null) a visão padrão de abertura. */
-export function setDefaultView(
-  state: DashboardState, viewId: string | null,
-): DashboardState {
-  if (viewId !== null && !state.views.some((view) => view.id === viewId)) return state;
-  return { ...state, defaultViewId: viewId };
-}
-
-/** Volta ao preset do cargo (ordem do preset, nada oculto), mantendo as
- *  visões salvas e a visão padrão escolhida. */
-export function restorePreset(
-  state: DashboardState, available: DashboardWidgetId[],
-): DashboardState {
-  return { ...state, current: defaultPrefs(available), activeViewId: null };
-}
-
-/** Resumo derivado de uma visão para a lista: quantos widgets aparecem com
- *  as permissões de hoje, quantos estão ocultos nela e quantos ela guarda
- *  mas a pessoa não pode ver agora (não aparecem ao aplicar). */
-export function viewSummary(
-  view: DashboardView, available: DashboardWidgetId[],
-): { visible: number; hidden: number; unavailable: number } {
-  const applied = appliedPrefs(view, available);
-  const unavailable = view.prefs.order.filter((id) => !available.includes(id)).length;
-  return {
-    visible: visibleWidgets(applied).length,
-    hidden: applied.hidden.length,
-    unavailable,
-  };
-}
-
-/** A configuração em uso ainda é exatamente a da visão ativa? */
-export function isActiveViewModified(
-  state: DashboardState, available: DashboardWidgetId[],
-): boolean {
-  const view = state.views.find((item) => item.id === state.activeViewId);
-  if (!view) return false;
-  return !prefsEqual(state.current, appliedPrefs(view, available));
-}
-
-// ---------------------------------------------------------------------------
-// Bloco A — saudação, contexto e pendências pessoais.
-// ---------------------------------------------------------------------------
-
-export interface GreetingPending {
-  id: string;
-  /** O que a contagem conta, sem prometer além da fonte. */
-  label: string;
-  count: number;
-  href: string;
-  tone: 'red' | 'yellow' | 'neutral';
-}
-
-export interface GreetingShortcut {
-  label: string;
-  href: string;
-  /** Número de estado: sem número maior que zero, o atalho não existe. */
-  count: number;
-  countLabel: string;
-}
 
 export interface GreetingContext {
   greeting: string;
@@ -566,20 +338,6 @@ export interface GreetingContext {
   season: Season | null;
   seasonResolution: CurrentSeasonResolution;
   prototype: Prototype | null;
-  /**
-   * Filas reais da pessoa e do cargo (C1): tarefas próprias em atraso
-   * ou bloqueadas, cadastros aguardando aprovação, compras aguardando
-   * aprovação ou decisão, ficha própria incompleta, lembretes vencidos
-   * e notificações não lidas. Só contagem maior que zero vira chip;
-   * zerado, nada aparece. Cargo e selo não entram: já estão no perfil.
-   */
-  pending: GreetingPending[];
-  /**
-   * Só destino que sidebar e abas não alcançam num clique (subsistema
-   * específico da pessoa, Compras) e sempre com número de estado.
-   * Sem número, nenhum atalho.
-   */
-  shortcuts: GreetingShortcut[];
 }
 
 export interface OwnProfilePending {
@@ -680,89 +438,90 @@ export function greetingContext(input: DashboardInput): GreetingContext {
   const season = seasonResolution.season;
   const prototype = has('prototypes.view')
     ? currentPrototype(data, season) : null;
+  return {
+    greeting,
+    firstName: display.split(' ')[0],
+    season,
+    seasonResolution,
+    prototype,
+  };
+}
 
+// ---------------------------------------------------------------------------
+// Faixa 1, Precisa de você (I2): chips de pendência, assinaturas vencendo
+// e indicadores pessoais acionáveis numa faixa só, cada contagem uma vez
+// e ordenada por urgência. Sem pendência, estado calmo declarado.
+// ---------------------------------------------------------------------------
+
+export interface PrecisaItem {
+  id: string;
+  /** O que a contagem conta, sem prometer além da fonte. */
+  label: string;
+  count: number;
+  href: string;
+  tone: 'red' | 'yellow' | 'neutral';
+  /** 0 atrasado/vencido, 1 bloqueado/aguardando decisão, 2 prazo de
+   *  sete dias, 3 ficha incompleta, 4 notificações não lidas. */
+  urgency: 0 | 1 | 2 | 3 | 4;
+}
+
+export interface PrecisaDeVoce {
+  /** Só contagem maior que zero, já ordenada por urgência. */
+  items: PrecisaItem[];
+  /** Minhas atividades abertas como contexto no fim da faixa, sem os
+   *  cartões de recorte. Null sem projects.view. */
+  openMine: number | null;
+  openMineHref: string;
+  /** Nada pendente, declarado. Só é true quando também já se sabe que
+   *  não há assinatura vencendo: contagem de assinaturas ainda não
+   *  carregada (null) nunca vira calma falsa. */
+  calm: boolean;
+}
+
+/**
+ * assinaturasDueCount vem da leitura por demanda da tela (contagem das
+ * próprias pendências de assinatura vencendo em até 3 dias ou
+ * atrasadas, sem conteúdo de documento). Null = ainda não se sabe.
+ */
+export function precisaDeVoce(
+  input: DashboardInput, assinaturasDueCount: number | null = null,
+): PrecisaDeVoce {
+  const { data, user, has } = input;
+  const now = input.now ?? Date.now();
+  const items: PrecisaItem[] = [];
   const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
-  const pending: GreetingPending[] = [];
-  let blockedIds: ReadonlySet<string> = new Set();
+  let openMine: number | null = null;
+
   if (has('projects.view')) {
-    blockedIds = blockedTaskIds(data.tasks);
+    openMine = mine.length;
+    const blockedIds = blockedTaskIds(data.tasks);
     const overdue = mine.filter((t) => isTaskOverdue(t, now)).length;
     const blocked = mine.filter((t) => blockedIds.has(t.id)).length;
+    const upcoming = mine.filter((t) => {
+      const due = time(t.due_at);
+      return !Number.isNaN(due) && due >= now && due <= now + 7 * DAY
+        && !isTaskOverdue(t, now);
+    }).length;
     if (overdue) {
-      pending.push({
-        id: 'tarefas-atrasadas',
+      items.push({
+        id: 'tarefas-atrasadas', urgency: 0,
         label: overdue === 1 ? 'tarefa sua em atraso' : 'tarefas suas em atraso',
         count: overdue, href: '/inicio?aba=minhas-atividades&filtro=atraso', tone: 'red',
       });
     }
     if (blocked) {
-      pending.push({
-        id: 'tarefas-bloqueadas',
+      items.push({
+        id: 'tarefas-bloqueadas', urgency: 1,
         label: blocked === 1 ? 'tarefa sua bloqueada' : 'tarefas suas bloqueadas',
         count: blocked, href: '/inicio?aba=minhas-atividades&filtro=bloqueadas', tone: 'yellow',
       });
     }
-  }
-  // Fila de cadastros sem perfil: só quem aprova (members.approve) vê a
-  // contagem, que vem do chamador (pendingRegistrationsCount). Selo
-  // técnico sozinho não vê a fila pelo selo.
-  const registrations = input.pendingRegistrationsCount ?? 0;
-  if (has('members.approve' as Permission) && registrations > 0) {
-    pending.push({
-      id: 'cadastros-aprovacao',
-      label: registrations === 1
-        ? 'cadastro aguardando aprovação' : 'cadastros aguardando aprovação',
-      count: registrations,
-      href: '/administracao?aba=administracao', tone: 'yellow',
-    });
-  }
-  // Compras aguardando decisão (solicitada ou em cotação), no mesmo
-  // recorte do radar: quem aprova vê a fila de aprovação, quem só vê
-  // compras vê a fila de decisão, quem só solicita vê as próprias.
-  const openPurchases = data.purchase_requests
-    .filter((purchase) => purchase.status === 'solicitada'
-      || purchase.status === 'em_cotacao');
-  if (has('purchases.approve') && openPurchases.length) {
-    pending.push({
-      id: 'compras-aprovacao',
-      label: openPurchases.length === 1
-        ? 'compra aguardando aprovação' : 'compras aguardando aprovação',
-      count: openPurchases.length,
-      href: '/financeiro?aba=compras', tone: 'yellow',
-    });
-  } else if (has('purchases.view') && openPurchases.length) {
-    pending.push({
-      id: 'compras-decisao',
-      label: openPurchases.length === 1
-        ? 'compra aguardando decisão' : 'compras aguardando decisão',
-      count: openPurchases.length,
-      href: '/financeiro?aba=compras', tone: 'yellow',
-    });
-  } else if (has('purchases.request')) {
-    const ownOpen = openPurchases.filter((purchase) => purchase.requested_by === user.id);
-    if (ownOpen.length) {
-      pending.push({
-        id: 'minhas-compras-decisao',
-        label: ownOpen.length === 1
-          ? 'solicitação sua de compra aguardando decisão'
-          : 'solicitações suas de compra aguardando decisão',
-        count: ownOpen.length,
-        href: '/financeiro?aba=compras', tone: 'neutral',
-      });
-    }
-  }
-  // Ficha própria incompleta: mesma fonte da dica do mascote
-  // (ownProfilePending). Sem dado de completude e sem pendência
-  // institucional conhecida, nenhum chip afirma pendência.
-  if (has('members.view_directory')) {
-    const profile = ownProfilePending(data, user);
-    if (profile) {
-      pending.push({
-        id: 'minha-ficha',
-        label: profile.count === 1
-          ? 'item pendente na sua ficha' : 'itens pendentes na sua ficha',
-        count: profile.count,
-        href: `/equipe/membros/${user.id}`, tone: 'yellow',
+    if (upcoming) {
+      items.push({
+        id: 'prazos-semana', urgency: 2,
+        label: upcoming === 1
+          ? 'prazo seu nos próximos 7 dias' : 'prazos seus nos próximos 7 dias',
+        count: upcoming, href: '/inicio?aba=minhas-atividades&filtro=semana', tone: 'yellow',
       });
     }
   }
@@ -772,48 +531,73 @@ export function greetingContext(input: DashboardInput): GreetingContext {
     (r) => !r.is_done && time(r.due_at) < now,
   ).length;
   if (lateReminders) {
-    pending.push({
-      id: 'lembretes-vencidos',
+    items.push({
+      id: 'lembretes-vencidos', urgency: 0,
       label: lateReminders === 1 ? 'lembrete seu vencido' : 'lembretes seus vencidos',
       count: lateReminders, href: '/inicio?aba=lembretes', tone: 'red',
     });
   }
-  const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
-  if (unread.length) {
-    pending.push({
-      id: 'notificacoes',
-      label: unread.length === 1 ? 'notificação não lida' : 'notificações não lidas',
-      count: unread.length,
-      href: safeInternalHref(unread[0].href) ?? '/inicio?aba=comunicados',
-      tone: 'neutral',
+  if (assinaturasDueCount) {
+    items.push({
+      id: 'assinaturas', urgency: 0,
+      label: assinaturasDueCount === 1
+        ? 'assinatura vencendo ou atrasada'
+        : 'assinaturas vencendo ou atrasadas',
+      count: assinaturasDueCount,
+      href: '/documentos-e-assinaturas?aba=para-assinar', tone: 'yellow',
     });
   }
-
-  // Atalhos (C1): só destino que sidebar e abas não alcançam num clique
-  // e sempre com número de estado. Destino de aba vizinha (Minhas
-  // atividades, Calendário, Kanban e afins) não é atalho, é repetição.
-  const shortcuts: GreetingShortcut[] = [];
-  const mySubsystemId = user.primary_subsystem_id ?? user.subsystem_ids[0];
-  const mySubsystem = mySubsystemId
-    ? data.subsystems.find((s) => s.id === mySubsystemId && s.is_active)
-    : undefined;
-  if (mySubsystem && has('subsystems.view') && has('projects.view')) {
-    const attention = data.tasks.filter((t) => t.subsystem_id === mySubsystem.id
-      && isOpen(t)
-      && (isTaskOverdue(t, now) || blockedIds.has(t.id))).length;
-    if (attention > 0) {
-      shortcuts.push({
-        label: mySubsystem.name,
-        href: `/subsistemas/${mySubsystem.id}`,
-        count: attention,
-        countLabel: attention === 1
-          ? 'tarefa em atraso ou bloqueada' : 'tarefas em atraso ou bloqueadas',
+  // Fila de cadastros sem perfil: só quem aprova (members.approve) vê a
+  // contagem, que vem do chamador (pendingRegistrationsCount). Selo
+  // técnico sozinho não vê a fila pelo selo. A contagem mora só aqui:
+  // saiu das pendências administrativas do Radar (I1).
+  const registrations = input.pendingRegistrationsCount ?? 0;
+  if (has('members.approve' as Permission) && registrations > 0) {
+    items.push({
+      id: 'cadastros-aprovacao', urgency: 1,
+      label: registrations === 1
+        ? 'cadastro aguardando aprovação' : 'cadastros aguardando aprovação',
+      count: registrations,
+      href: '/administracao?aba=administracao', tone: 'yellow',
+    });
+  }
+  // Compras aguardando decisão (solicitada ou em cotação): quem aprova
+  // vê a fila de aprovação, quem só vê compras vê a fila de decisão,
+  // quem só solicita vê as próprias. Aprovadas aguardando compra são
+  // estado distinto e entram como item próprio da faixa, sem atalho
+  // duplicado na saudação.
+  const openPurchases = data.purchase_requests
+    .filter((purchase) => purchase.status === 'solicitada'
+      || purchase.status === 'em_cotacao');
+  if (has('purchases.approve') && openPurchases.length) {
+    items.push({
+      id: 'compras-aprovacao', urgency: 1,
+      label: openPurchases.length === 1
+        ? 'compra aguardando aprovação' : 'compras aguardando aprovação',
+      count: openPurchases.length,
+      href: '/financeiro?aba=compras', tone: 'yellow',
+    });
+  } else if (has('purchases.view') && openPurchases.length) {
+    items.push({
+      id: 'compras-decisao', urgency: 1,
+      label: openPurchases.length === 1
+        ? 'compra aguardando decisão' : 'compras aguardando decisão',
+      count: openPurchases.length,
+      href: '/financeiro?aba=compras', tone: 'yellow',
+    });
+  } else if (has('purchases.request')) {
+    const ownOpen = openPurchases.filter((purchase) => purchase.requested_by === user.id);
+    if (ownOpen.length) {
+      items.push({
+        id: 'minhas-compras-decisao', urgency: 1,
+        label: ownOpen.length === 1
+          ? 'solicitação sua de compra aguardando decisão'
+          : 'solicitações suas de compra aguardando decisão',
+        count: ownOpen.length,
+        href: '/financeiro?aba=compras', tone: 'neutral',
       });
     }
   }
-  // Compras aprovadas aguardando compra: estado distinto da fila de
-  // decisão acima, para o atalho não repetir o chip. Mesmo recorte de
-  // permissão da fila: aprova ou vê, todas; só solicita, as próprias.
   const approvedPurchases = data.purchase_requests
     .filter((purchase) => purchase.status === 'aprovada');
   const approvedCount = has('purchases.approve') || has('purchases.view')
@@ -822,137 +606,99 @@ export function greetingContext(input: DashboardInput): GreetingContext {
       ? approvedPurchases.filter((purchase) => purchase.requested_by === user.id).length
       : 0;
   if (approvedCount > 0) {
-    shortcuts.push({
-      label: 'Compras',
-      href: '/financeiro?aba=compras',
+    items.push({
+      id: 'compras-aprovadas', urgency: 1,
+      label: approvedCount === 1
+        ? 'compra aprovada aguardando compra'
+        : 'compras aprovadas aguardando compra',
       count: approvedCount,
-      countLabel: approvedCount === 1
-        ? 'aprovada aguardando compra' : 'aprovadas aguardando compra',
+      href: '/financeiro?aba=compras', tone: 'neutral',
+    });
+  }
+  // Ficha própria incompleta: mesma fonte da dica do mascote
+  // (ownProfilePending). Sem dado de completude e sem pendência
+  // institucional conhecida, nenhum item afirma pendência.
+  if (has('members.view_directory')) {
+    const profile = ownProfilePending(data, user);
+    if (profile) {
+      items.push({
+        id: 'minha-ficha', urgency: 3,
+        label: profile.count === 1
+          ? 'item pendente na sua ficha' : 'itens pendentes na sua ficha',
+        count: profile.count,
+        href: `/equipe/membros/${user.id}`, tone: 'yellow',
+      });
+    }
+  }
+  const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
+  if (unread.length) {
+    items.push({
+      id: 'notificacoes', urgency: 4,
+      label: unread.length === 1 ? 'notificação não lida' : 'notificações não lidas',
+      count: unread.length,
+      href: safeInternalHref(unread[0].href) ?? '/inicio?aba=comunicados',
+      tone: 'neutral',
     });
   }
 
+  items.sort((a, b) => a.urgency - b.urgency);
   return {
-    greeting,
-    firstName: display.split(' ')[0],
-    season,
-    seasonResolution,
-    prototype,
-    pending,
-    shortcuts,
+    items,
+    openMine,
+    openMineHref: '/inicio?aba=minhas-atividades&filtro=abertas',
+    calm: items.length === 0 && assinaturasDueCount === 0,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Bloco B — indicadores compactos clicáveis, pessoais × institucionais.
+// Linha de apoio da faixa da equipe (I2): os números institucionais que
+// antes eram cartões de Indicadores, sem Membros ativos (número parado,
+// sem ação nem prazo) e sem repetir contagem pessoal.
 // ---------------------------------------------------------------------------
 
 export interface Indicator {
   id: string;
   label: string;
   value: number;
-  /** Só critério ou número novo; sem hint, o cartão mostra label e valor. */
   hint?: string;
   href: string;
   tone: 'neutral' | 'red' | 'yellow' | 'green';
 }
 
-export interface IndicatorGroups {
-  personal: Indicator[];
-  institutional: Indicator[];
-}
-
-export function indicators(input: DashboardInput): IndicatorGroups {
-  const { data, user, has } = input;
+/** Abertas, atrasadas e bloqueadas da equipe, cada uma ligando para a
+ *  lista já filtrada em Projetos. Sem projects.view, linha nenhuma. */
+export function teamSupportLine(input: DashboardInput): Indicator[] {
+  const { data, has } = input;
+  if (!has('projects.view')) return [];
   const now = input.now ?? Date.now();
-  const personal: Indicator[] = [];
-  const institutional: Indicator[] = [];
-
-  if (has('projects.view')) {
-    const mine = data.tasks.filter((t) => isOpen(t) && t.assignee_ids.includes(user.id));
-    const blockedIds = blockedTaskIds(data.tasks);
-    const inProgress = mine.filter((t) => t.status === 'em_andamento');
-    const inReview = mine.filter((t) => t.status === 'em_revisao').length;
-    const overdue = mine.filter((t) => isTaskOverdue(t, now));
-    const blocked = mine.filter((t) => blockedIds.has(t.id));
-    const upcoming = mine
-      .filter((t) => {
-        const due = time(t.due_at);
-        return !Number.isNaN(due) && due >= now && due <= now + 7 * DAY;
-      })
-      .sort((a, b) => (a.due_at ?? '').localeCompare(b.due_at ?? ''));
-    personal.push(
-      {
-        id: 'minhas', label: 'Minhas atividades', value: mine.length,
-        hint: 'abertas', href: '/inicio?aba=minhas-atividades&filtro=abertas', tone: 'neutral',
-      },
-      {
-        id: 'andamento', label: 'Em andamento', value: inProgress.length,
-        hint: inReview ? `${inReview} em revisão` : undefined,
-        href: '/inicio?aba=minhas-atividades&filtro=andamento', tone: 'neutral',
-      },
-      {
-        id: 'atrasadas', label: 'Atrasadas', value: overdue.length,
-        href: '/inicio?aba=minhas-atividades&filtro=atraso',
-        tone: overdue.length ? 'red' : 'neutral',
-      },
-      {
-        id: 'bloqueadas', label: 'Bloqueadas', value: blocked.length,
-        hint: 'por dependência ou status', href: '/inicio?aba=minhas-atividades&filtro=bloqueadas',
-        tone: blocked.length ? 'yellow' : 'neutral',
-      },
-      {
-        id: 'prazos', label: 'Próximos prazos', value: upcoming.length,
-        hint: upcoming.length
-          ? `em 7 dias · próximo: ${upcoming[0].title}`
-          : 'nos próximos 7 dias',
-        href: '/inicio?aba=minhas-atividades&filtro=semana', tone: upcoming.length ? 'yellow' : 'neutral',
-      },
-    );
-
-    const open = data.tasks.filter(isOpen);
-    const teamOverdue = open.filter((t) => isTaskOverdue(t, now)).length;
-    const teamBlocked = open.filter((t) => blockedIds.has(t.id)).length;
-    const done = data.tasks.filter((t) => t.status === 'concluido').length;
-    institutional.push(
-      {
-        id: 'equipe-abertas', label: 'Abertas da equipe', value: open.length,
-        hint: `${done}/${data.tasks.length} ${done === 1 ? 'concluída' : 'concluídas'} no total`,
-        href: '/projetos?status=abertas&visao=lista', tone: 'neutral',
-      },
-      {
-        id: 'equipe-atrasadas', label: 'Atrasadas da equipe', value: teamOverdue,
-        href: '/projetos?atrasadas=1&visao=lista',
-        tone: teamOverdue ? 'red' : 'neutral',
-      },
-      {
-        id: 'equipe-bloqueadas', label: 'Bloqueadas da equipe', value: teamBlocked,
-        href: '/projetos?bloqueadas=1&visao=lista',
-        tone: teamBlocked ? 'yellow' : 'neutral',
-      },
-    );
-  }
-
-  const unread = relevantNotifications(data, user.id).filter((n) => !n.is_read);
-  personal.push({
-    id: 'notificacoes', label: 'Notificações', value: unread.length,
-    hint: unread.length ? `última: ${unread[0].title}` : undefined,
-    href: safeInternalHref(unread[0]?.href) ?? '/inicio?aba=comunicados',
-    tone: unread.length ? 'yellow' : 'neutral',
-  });
-
-  if (has('members.view_directory')) {
-    const active = data.members.filter((m) => m.status === 'ativo').length;
-    institutional.push({
-      id: 'membros', label: 'Membros ativos', value: active,
-      href: '/equipe?aba=membros', tone: 'neutral',
-    });
-  }
-
-  return { personal, institutional };
+  const blockedIds = blockedTaskIds(data.tasks);
+  const open = data.tasks.filter(isOpen);
+  const teamOverdue = open.filter((t) => isTaskOverdue(t, now)).length;
+  const teamBlocked = open.filter((t) => blockedIds.has(t.id)).length;
+  const done = data.tasks.filter((t) => t.status === 'concluido').length;
+  return [
+    {
+      id: 'equipe-abertas', label: 'abertas da equipe', value: open.length,
+      hint: `${done}/${data.tasks.length} ${done === 1 ? 'concluída' : 'concluídas'} no total`,
+      href: '/projetos?status=abertas&visao=lista', tone: 'neutral',
+    },
+    {
+      id: 'equipe-atrasadas', label: 'atrasadas da equipe', value: teamOverdue,
+      href: '/projetos?atrasadas=1&visao=lista',
+      tone: teamOverdue ? 'red' : 'neutral',
+    },
+    {
+      id: 'equipe-bloqueadas', label: 'bloqueadas da equipe', value: teamBlocked,
+      href: '/projetos?bloqueadas=1&visao=lista',
+      tone: teamBlocked ? 'yellow' : 'neutral',
+    },
+  ];
 }
 
 // ---------------------------------------------------------------------------
-// Bloco C — próximo marco/competição com progresso relacionado calculável.
+// Faixa 2, o carro e o prazo (I3): próximo marco ou competição em
+// destaque e marcos seguintes dentro do mesmo cartão. Folga e
+// frentes atrasadas vêm do macro (lib/cronogramas.ts) na tela.
 // ---------------------------------------------------------------------------
 
 export interface NextMilestone {
@@ -1067,10 +813,10 @@ function milestoneProgress(input: DashboardInput, candidate: DeadlineCandidate) 
   return null;
 }
 
-export function nextMilestone(input: DashboardInput): NextMilestone | null {
+function deadlineView(
+  input: DashboardInput, candidate: DeadlineCandidate, withProgress: boolean,
+): NextMilestone {
   const now = input.now ?? Date.now();
-  const candidate = upcomingDeadlines(input)[0];
-  if (!candidate) return null;
   const { data } = input;
   let detail = '';
   if (candidate.kind === 'marco' && candidate.task) {
@@ -1097,12 +843,29 @@ export function nextMilestone(input: DashboardInput): NextMilestone | null {
     days: calendarDaysUntil(candidate.at, now),
     href: candidate.kind === 'marco' ? `/projetos?tarefa=${candidate.id}` : '/competicoes',
     detail,
-    progress: milestoneProgress(input, candidate),
+    progress: withProgress ? milestoneProgress(input, candidate) : null,
   };
 }
 
+export function nextMilestone(input: DashboardInput): NextMilestone | null {
+  const candidate = upcomingDeadlines(input)[0];
+  if (!candidate) return null;
+  return deadlineView(input, candidate, true);
+}
+
+/** Marcos e competições seguintes ao destacado, no máximo dois, para a
+ *  linha curta dentro do cartão do carro. Saíram do Radar e da Agenda
+ *  (I3): prazo do carro mora num lugar só. */
+export function followingDeadlines(input: DashboardInput): NextMilestone[] {
+  return upcomingDeadlines(input).slice(1, 3)
+    .map((candidate) => deadlineView(input, candidate, false));
+}
+
 // ---------------------------------------------------------------------------
-// Bloco D — radar da equipe, seção a seção conforme permissão.
+// Faixa 3, Equipe agora (I4): Radar enxuto, seção a seção conforme
+// permissão. Subsistema em linha compacta sem número de membros (isso é
+// o organograma), seção só existe com item e mostra até três, com o
+// restante contando para a aba dona.
 // ---------------------------------------------------------------------------
 
 export interface RadarItem {
@@ -1117,33 +880,58 @@ export interface RadarItem {
 export interface RadarSection {
   id: string;
   label: string;
+  /** Aba dona da seção, destino do título e do restante. */
   href: string;
+  /** Até três itens; o resto é só contagem ligando para a aba dona. */
   items: RadarItem[];
-  emptyText: string;
+  total: number;
+  rest: number;
+}
+
+export interface RadarSubsystem {
+  id: string; name: string; href: string; mine: boolean;
+  done: number; total: number; overdue: number; blocked: number;
+  ratio: number;
 }
 
 export interface Radar {
-  subsystems: {
-    id: string; name: string; href: string; mine: boolean;
-    done: number; total: number; overdue: number; blocked: number;
-    members: number; ratio: number;
-  }[];
+  subsystems: RadarSubsystem[];
   sections: RadarSection[];
+  /** Recorte do cargo (preset): próprio subsistema primeiro para
+   *  Gerência, Líder, Membro e Trainee; demais recolhidos para Líder,
+   *  Membro e Trainee. Sem subsistema próprio, nada recolhe. */
+  scope: RadarScope;
+  collapseOthers: boolean;
 }
 
 const PRIORITY_ORDER: Record<Task['priority'], number> = {
   critica: 0, alta: 1, media: 2, baixa: 3,
 };
 
+function radarSection(
+  id: string, label: string, href: string, all: RadarItem[],
+): RadarSection | null {
+  if (!all.length) return null;
+  return {
+    id, label, href,
+    items: all.slice(0, 3), total: all.length, rest: Math.max(0, all.length - 3),
+  };
+}
+
 export function radar(input: DashboardInput): Radar {
   const { data, user, has } = input;
   const now = input.now ?? Date.now();
   const sections: RadarSection[] = [];
   const mySubsystemIds = new Set(user.subsystem_ids);
-  const scopedToMine = singleRoleOf(user.roles) === 'lider_subsistema'
-    && mySubsystemIds.size > 0;
+  const role = singleRoleOf(user.roles);
+  const scopedToMine = role === 'lider_subsistema' && mySubsystemIds.size > 0;
+  const scope: RadarScope = role === 'gerente'
+    ? 'proprio-primeiro'
+    : role === 'lider_subsistema' || role === 'membro' || role === 'trainee'
+      ? 'proprio-recolhido'
+      : 'completo';
 
-  let subsystems: Radar['subsystems'] = [];
+  let subsystems: RadarSubsystem[] = [];
   if (has('subsystems.view')) {
     const active = data.subsystems.filter((s) => s.is_active);
     const progress = has('projects.view')
@@ -1160,18 +948,17 @@ export function radar(input: DashboardInput): Radar {
       total: row.total,
       overdue: row.overdue,
       blocked: row.blocked,
-      members: data.members.filter(
-        (m) => m.status === 'ativo' && m.subsystem_ids.includes(row.subsystem.id),
-      ).length,
       ratio: row.ratio,
     }));
-    // Liderança/membro veem o próprio subsistema primeiro; a ordem dos
-    // demais continua a cadastrada (sort_order).
-    if (mySubsystemIds.size && !['capitania', 'vice-capitania', 'gerente', 'orientador']
-      .includes(singleRoleOf(user.roles) ?? '')) {
+    // Próprio subsistema abre a faixa fora do comando e do Orientador;
+    // a ordem dos demais continua a cadastrada (sort_order).
+    if (mySubsystemIds.size && scope !== 'completo') {
       subsystems = [...subsystems].sort((a, b) => Number(b.mine) - Number(a.mine));
     }
   }
+  const collapseOthers = scope === 'proprio-recolhido'
+    && subsystems.some((sub) => sub.mine)
+    && subsystems.some((sub) => !sub.mine);
 
   if (has('projects.view')) {
     const blockedIds = blockedTaskIds(data.tasks);
@@ -1180,12 +967,11 @@ export function radar(input: DashboardInput): Radar {
       .filter((t) => !scopedToMine || (t.subsystem_id && mySubsystemIds.has(t.subsystem_id)))
       .sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
         || (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999'));
-    sections.push({
-      id: 'gargalos',
-      label: scopedToMine ? 'Travando no seu subsistema' : 'Travando agora',
-      href: '/projetos',
-      emptyText: 'Nenhuma tarefa bloqueada registrada.',
-      items: blocked.slice(0, 5).map((t) => ({
+    const section = radarSection(
+      'gargalos',
+      scopedToMine ? 'Travando no seu subsistema' : 'Travando agora',
+      '/projetos',
+      blocked.map((t) => ({
         id: t.id,
         title: t.title,
         detail: [
@@ -1197,19 +983,17 @@ export function radar(input: DashboardInput): Radar {
         tone: isTaskOverdue(t, now) ? 'red' : 'yellow',
         subsystemId: t.subsystem_id,
       })),
-    });
+    );
+    if (section) sections.push(section);
   }
 
   if (has('inventory.view')) {
     const low = data.inventory_items
       .filter((i) => i.is_active && i.quantity <= i.min_quantity)
       .sort((a, b) => (a.quantity - a.min_quantity) - (b.quantity - b.min_quantity));
-    sections.push({
-      id: 'estoque',
-      label: 'Estoque no/abaixo do mínimo',
-      href: '/oficina-e-estoque?aba=estoque',
-      emptyText: 'Nenhum item ativo no/abaixo do mínimo.',
-      items: low.slice(0, 5).map((i) => ({
+    const section = radarSection(
+      'estoque', 'Estoque no/abaixo do mínimo', '/oficina-e-estoque?aba=estoque',
+      low.map((i) => ({
         id: i.id,
         title: i.name,
         detail: `${i.quantity}/${i.min_quantity} ${i.unit} · ${i.location}`,
@@ -1217,20 +1001,20 @@ export function radar(input: DashboardInput): Radar {
         tone: i.quantity === 0 ? 'red' : 'yellow',
         subsystemId: i.subsystem_id,
       })),
-    });
+    );
+    if (section) sections.push(section);
   }
 
   const openPurchases = data.purchase_requests
     .filter((p) => p.status === 'solicitada' || p.status === 'em_cotacao')
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   if (has('purchases.approve') || has('purchases.view')) {
-    sections.push({
-      id: 'aprovacoes',
-      label: has('purchases.approve')
+    const section = radarSection(
+      'aprovacoes',
+      has('purchases.approve')
         ? 'Compras aguardando aprovação' : 'Compras aguardando decisão',
-      href: '/financeiro?aba=compras',
-      emptyText: 'Nenhuma compra aguardando decisão.',
-      items: openPurchases.slice(0, 5).map((p) => ({
+      '/financeiro?aba=compras',
+      openPurchases.map((p) => ({
         id: p.id,
         title: p.title,
         detail: [
@@ -1241,37 +1025,29 @@ export function radar(input: DashboardInput): Radar {
         tone: 'yellow',
         subsystemId: p.subsystem_id,
       })),
-    });
+    );
+    if (section) sections.push(section);
   } else if (has('purchases.request')) {
     const mine = openPurchases.filter((p) => p.requested_by === user.id);
-    if (mine.length) {
-      sections.push({
-        id: 'minhas-compras',
-        label: 'Suas solicitações de compra abertas',
+    const section = radarSection(
+      'minhas-compras', 'Suas solicitações de compra abertas',
+      '/financeiro?aba=compras',
+      mine.map((p) => ({
+        id: p.id,
+        title: p.title,
+        detail: p.status === 'solicitada' ? 'solicitada' : 'em cotação',
         href: '/financeiro?aba=compras',
-        emptyText: '',
-        items: mine.slice(0, 5).map((p) => ({
-          id: p.id,
-          title: p.title,
-          detail: p.status === 'solicitada' ? 'solicitada' : 'em cotação',
-          href: '/financeiro?aba=compras',
-          tone: 'neutral',
-          subsystemId: p.subsystem_id,
-        })),
-      });
-    }
+        tone: 'neutral',
+        subsystemId: p.subsystem_id,
+      })),
+    );
+    if (section) sections.push(section);
   }
 
+  // Pendências administrativas e de qualidade. Cadastro aguardando
+  // aprovação não entra aqui: a contagem mora na faixa Precisa de você
+  // de quem aprova, uma vez só (I1).
   const adminItems: RadarItem[] = [];
-  if (has('members.approve' as Permission) && (input.pendingRegistrationsCount ?? 0) > 0) {
-    adminItems.push({
-      id: 'cadastros-pendentes',
-      title: `${input.pendingRegistrationsCount} ${input.pendingRegistrationsCount === 1 ? 'cadastro aguardando' : 'cadastros aguardando'} aprovação`,
-      detail: 'perfil só nasce após aprovação na Administração',
-      href: '/administracao?aba=administracao',
-      tone: 'yellow',
-    });
-  }
   if (has('members.manage')) {
     const requests = data.member_data_requests.filter((r) => r.status === 'aberta' || r.status === 'em_analise').length;
     if (requests) {
@@ -1319,72 +1095,70 @@ export function radar(input: DashboardInput): Radar {
       });
     }
   }
-  if (adminItems.length) {
-    sections.push({
-      id: 'administrativas',
-      label: 'Pendências administrativas e de qualidade',
-      href: adminItems[0].href,
-      emptyText: '',
-      items: adminItems,
-    });
-  }
+  const adminSection = radarSection(
+    'administrativas', 'Pendências administrativas e de qualidade',
+    adminItems[0]?.href ?? '/administracao', adminItems,
+  );
+  if (adminSection) sections.push(adminSection);
 
-  // Marcos seguintes ao destacado no Bloco C (o próximo não se repete).
-  const following = upcomingDeadlines(input).slice(1, 4);
-  if (following.length) {
-    sections.push({
-      id: 'marcos-seguintes',
-      label: 'Marcos e competições seguintes',
-      href: following[0].kind === 'marco'
-        ? `/projetos?tarefa=${following[0].id}` : '/competicoes',
-      emptyText: '',
-      items: following.map((d) => ({
-        id: d.id,
-        title: d.title,
-        detail: `${d.kind === 'marco' ? 'Marco' : 'Competição'} · em ${calendarDaysUntil(d.at, now)} ${calendarDaysUntil(d.at, now) === 1 ? 'dia' : 'dias'}`,
-        href: d.kind === 'marco' ? `/projetos?tarefa=${d.id}` : '/competicoes',
-        tone: 'neutral',
-        subsystemId: d.task?.subsystem_id,
-      })),
-    });
-  }
-
-  return { subsystems, sections };
+  return { subsystems, sections, scope, collapseOthers };
 }
 
 // ---------------------------------------------------------------------------
-// Bloco E — agenda e comunicação.
+// Agenda curta (I4): só hoje e os próximos sete dias, agrupada em Hoje
+// e Esta semana. Marco e competição moram no cartão do carro e não
+// entram aqui; comunicado também não, salvo fixado novo de até 14 dias
+// como linha única ligando para a aba Comunicados. Lembrete vencido e
+// prazo atrasado são pendência da faixa Precisa de você, sem repetir.
 // ---------------------------------------------------------------------------
 
 export interface AgendaItem {
   id: string;
-  kind: 'evento' | 'reuniao' | 'prazo' | 'marco' | 'lembrete' | 'competicao';
+  kind: 'evento' | 'reuniao' | 'prazo' | 'lembrete';
   title: string;
   detail: string;
   at: string;
   href: string;
-  overdue: boolean;
   mine: boolean;
   subsystemId?: string | null;
 }
 
 export interface Agenda {
-  upcoming: AgendaItem[];
-  announcements: {
-    id: string; title: string; detail: string; at: string; pinned: boolean;
-  }[];
+  today: AgendaItem[];
+  week: AgendaItem[];
+  /** Itens dentro da janela que ficaram fora do teto da agenda curta. */
+  rest: number;
+  /** Comunicado fixado novo (até 14 dias), linha única. Null sem
+   *  announcements.view ou sem fixado novo: fixado antigo não é
+   *  novidade e não ocupa a Agenda. */
+  pinnedNew: { count: number; title: string; at: string } | null;
+}
+
+const AGENDA_LIMIT = 8;
+
+/** Dias de calendário com sinal: ontem = -1, hoje = 0, amanhã = 1. */
+function signedCalendarDays(atIso: string, now: number): number {
+  const startOfDay = (ms: number) => {
+    const d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+  return Math.round((startOfDay(time(atIso)) - startOfDay(now)) / DAY);
 }
 
 export function agenda(input: DashboardInput): Agenda {
   const { data, user, has } = input;
   const now = input.now ?? Date.now();
-  const featured = upcomingDeadlines(input)[0];
-  const items: AgendaItem[] = [];
+  const items: (AgendaItem & { days: number })[] = [];
+  const inWindow = (atIso: string) => {
+    const days = signedCalendarDays(atIso, now);
+    return days >= 0 && days <= 7 ? days : null;
+  };
 
   if (has('calendar.view')) {
     for (const event of data.events) {
-      const at = time(event.starts_at);
-      if (Number.isNaN(at) || at < now - DAY) continue;
+      const days = inWindow(event.starts_at);
+      if (days === null) continue;
       items.push({
         id: `evento-${event.id}`,
         kind: /reuni/i.test(event.category) ? 'reuniao' : 'evento',
@@ -1392,20 +1166,19 @@ export function agenda(input: DashboardInput): Agenda {
         detail: [event.category, event.location].filter(Boolean).join(' · '),
         at: event.starts_at,
         href: '/inicio?aba=calendario',
-        overdue: false,
         mine: false,
         subsystemId: event.subsystem_id,
+        days,
       });
     }
   }
   if (has('dashboard.view')) {
+    // Lembrete é individual (0054): só os próprios, e só os que ainda
+    // vencem dentro da janela. Vencido já está na faixa Precisa de você.
     for (const reminder of ownReminders(data.reminders, user.id)) {
       if (reminder.is_done) continue;
-      const at = time(reminder.due_at);
-      if (Number.isNaN(at)) continue;
-      // Lembrete vencido continua na agenda (é pendência, não some);
-      // futuro além de 30 dias fica para a aba Lembretes.
-      if (at > now + 30 * DAY) continue;
+      const days = inWindow(reminder.due_at);
+      if (days === null) continue;
       items.push({
         id: `lembrete-${reminder.id}`,
         kind: 'lembrete',
@@ -1413,86 +1186,54 @@ export function agenda(input: DashboardInput): Agenda {
         detail: 'seu lembrete',
         at: reminder.due_at,
         href: '/inicio?aba=lembretes',
-        overdue: at < now,
         mine: true,
+        days,
       });
     }
   }
   if (has('projects.view')) {
+    // Prazo seu dentro da janela. Marco fica no cartão do carro e
+    // prazo de terceiro vive no Kanban e no Calendário, não aqui.
     for (const task of data.tasks) {
-      if (!isOpen(task)) continue;
-      const at = time(task.due_at);
-      if (Number.isNaN(at) || at < now - DAY || at > now + 14 * DAY) continue;
-      const mine = task.assignee_ids.includes(user.id);
-      // Agenda mostra marcos da equipe e prazos pessoais; prazo de
-      // terceiro sem ser marco vive no Kanban/calendário, não aqui.
-      if (!task.is_milestone && !mine) continue;
-      if (featured?.kind === 'marco' && featured.id === task.id) continue;
+      if (!isOpen(task) || task.is_milestone) continue;
+      if (!task.assignee_ids.includes(user.id) || !task.due_at) continue;
+      const days = inWindow(task.due_at);
+      if (days === null) continue;
       items.push({
         id: `tarefa-${task.id}`,
-        kind: task.is_milestone ? 'marco' : 'prazo',
+        kind: 'prazo',
         title: task.title,
         detail: [
-          task.is_milestone ? 'marco' : 'seu prazo',
+          'seu prazo',
           data.subsystems.find((s) => s.id === task.subsystem_id)?.name,
         ].filter(Boolean).join(' · '),
-        at: task.due_at as string,
+        at: task.due_at,
         href: `/projetos?tarefa=${task.id}`,
-        overdue: isTaskOverdue(task, now),
-        mine,
+        mine: true,
         subsystemId: task.subsystem_id,
-      });
-    }
-  }
-  if (has('competitions.view')) {
-    for (const competition of data.competitions) {
-      const at = time(competition.starts_at);
-      if (Number.isNaN(at) || at < now - DAY) continue;
-      if (featured?.kind === 'competicao' && featured.id === competition.id) continue;
-      items.push({
-        id: `competicao-${competition.id}`,
-        kind: 'competicao',
-        title: competition.name,
-        detail: [
-          competition.location, competition.status,
-          (() => {
-            const entry = (data.competition_entries ?? [])
-              .find((e) => e.competition_id === competition.id);
-            const car = entry
-              ? data.prototypes.find((proto) => proto.id === entry.prototype_id)
-              : undefined;
-            return car ? `carro: ${car.name}` : null;
-          })(),
-        ].filter(Boolean).join(' · '),
-        at: competition.starts_at as string,
-        href: '/competicoes',
-        overdue: false,
-        mine: false,
+        days,
       });
     }
   }
 
-  items.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.at.localeCompare(b.at));
+  items.sort((a, b) => a.at.localeCompare(b.at));
+  const shown = items.slice(0, AGENDA_LIMIT);
+  const strip = ({ days: _days, ...item }: AgendaItem & { days: number }) => item;
 
-  const announcements = has('announcements.view')
+  const pinned = has('announcements.view')
     ? [...data.announcements]
-      .filter((a) => a.is_pinned || time(a.created_at) >= now - 14 * DAY)
-      .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned)
-        || b.created_at.localeCompare(a.created_at))
-      .slice(0, 3)
-      .map((a) => ({
-        id: a.id,
-        title: a.title,
-        detail: [
-          a.category,
-          data.members.find((m) => m.id === a.author_id)?.full_name,
-        ].filter(Boolean).join(' · '),
-        at: a.created_at,
-        pinned: a.is_pinned,
-      }))
+      .filter((a) => a.is_pinned && time(a.created_at) >= now - 14 * DAY)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
     : [];
 
-  return { upcoming: items.slice(0, 5), announcements };
+  return {
+    today: shown.filter((item) => item.days === 0).map(strip),
+    week: shown.filter((item) => item.days > 0).map(strip),
+    rest: Math.max(0, items.length - shown.length),
+    pinnedNew: pinned.length
+      ? { count: pinned.length, title: pinned[0].title, at: pinned[0].created_at }
+      : null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1809,24 +1550,51 @@ export function recentActivity(input: DashboardInput, limit = 8): ActivityItem[]
 
 
 // ---------------------------------------------------------------------------
-// Aniversariantes do mês (0026): nomes e dias do mês atual, ordenados
-// pela data. Só dia/mês da view member_birthdays; o ano nunca entra.
+// Aniversários em faixa fina (I4): hoje e próximos sete dias nomeados,
+// resto do mês como contagem ligando para o Calendário filtrado. Só
+// dia e mês da view member_birthdays; o ano nunca entra.
 // ---------------------------------------------------------------------------
 
-export interface MonthBirthdays {
+export interface BirthdayStrip {
   /** Rótulo do mês atual, ex.: "dezembro de 2026". */
   monthLabel: string;
-  items: BirthdayOccurrence[];
+  today: BirthdayOccurrence[];
+  next7: BirthdayOccurrence[];
+  /** Aniversários ainda por vir neste mês, depois dos sete dias. */
+  restOfMonth: number;
+  calendarHref: string;
 }
 
-export function monthBirthdays(input: DashboardInput): MonthBirthdays {
+export function birthdayStrip(input: DashboardInput): BirthdayStrip {
   const now = new Date(input.now ?? Date.now());
-  return {
+  const base: BirthdayStrip = {
     monthLabel: fmtMonthYear(now),
-    items: input.has('members.view_directory')
-      ? birthdaysOfMonth(
-        input.data.member_birthdays, input.data.members,
-        now.getFullYear(), now.getMonth() + 1, now)
-      : [],
+    today: [], next7: [], restOfMonth: 0,
+    calendarHref: '/inicio?aba=calendario&tipo=aniversario',
+  };
+  if (!input.has('members.view_directory')) return base;
+  const { data } = input;
+  // Janela de sete dias pode virar o mês e até o ano: ocorrências dos
+  // dois anos, deduplicadas por pessoa e data.
+  const occurrences = [
+    ...birthdayOccurrencesInYear(
+      data.member_birthdays, data.members, now.getFullYear(), now),
+    ...birthdayOccurrencesInYear(
+      data.member_birthdays, data.members, now.getFullYear() + 1, now),
+  ];
+  const seen = new Set<string>();
+  const unique = occurrences.filter((item) => {
+    const key = `${item.member_id}:${item.year}-${item.month}-${item.day}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => a.daysUntil - b.daysUntil || a.name.localeCompare(b.name, 'pt-BR'));
+  return {
+    ...base,
+    today: unique.filter((item) => item.daysUntil === 0),
+    next7: unique.filter((item) => item.daysUntil > 0 && item.daysUntil <= 7),
+    restOfMonth: unique.filter((item) => item.daysUntil > 7
+      && item.year === now.getFullYear()
+      && item.month === now.getMonth() + 1).length,
   };
 }

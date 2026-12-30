@@ -140,9 +140,15 @@ check('telas: ficha com idade, calendário e widget com permissão', () => {
   assert.match(central, /Aniversário de/);
   const dash = readFileSync(join(root, 'lib/dashboard.ts'), 'utf8');
   assert.match(dash, /case 'aniversarios': return has\('members\.view_directory'\)/);
+  // Faixa fina da I4: hoje e sete dias nomeados, resto do mês como
+  // contagem para o Calendário filtrado por tipo.
+  assert.match(dash, /birthdayStrip/);
+  assert.match(dash, /tipo=aniversario/);
+  assert.match(central, /searchParams\.get\('tipo'\)/);
   const widget = readFileSync(join(root, 'components/modules/inicio-dashboard.tsx'), 'utf8');
   assert.match(widget, /case 'aniversarios'/);
   assert.match(widget, /Nenhum aniversário neste mês/);
+  assert.match(widget, /neste mês/);
 });
 
 console.log(`\n${passed} verificações de aniversários passaram.`);

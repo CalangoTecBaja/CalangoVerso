@@ -3,27 +3,25 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  ArrowDown, ArrowUp, BellRing, Bookmark, Cake, CalendarDays, Check, Eye, EyeOff,
-  Flag, LayoutDashboard, Megaphone, Pencil, Pin, Plus, Radar,
-  RotateCcw, SlidersHorizontal, Star, Trash2, Trophy, Wallet, X,
+  ArrowDown, ArrowUp, BellRing, Cake, CalendarDays, CheckCircle2,
+  Eye, EyeOff, Flag, ListChecks, Pin, Radar, RotateCcw,
+  SlidersHorizontal, Trophy, Wallet,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  agenda, applyView, availableWidgets, createView, deleteView,
-  emptyDashboardState, financeSummary, greetingContext, indicators,
-  isActiveViewModified, MAX_DASHBOARD_VIEWS, monthBirthdays, moveWidget, nextMilestone,
-  parseDashboardState, prefsStorageKey, presetForRoles, radar,
-  renameView, resolveInitialState, restorePreset, setDefaultView, toggleWidget,
-  viewSummary, visibleWidgets, WIDGET_DESCRIPTIONS, WIDGET_LABELS,
-  type DashboardInput, type DashboardPrefs, type DashboardState,
-  type DashboardWidgetId, type Indicator,
+  agenda, availableWidgets, birthdayStrip, defaultPrefs, financeSummary,
+  followingDeadlines, greetingContext, moveWidget, nextMilestone,
+  parsePrefs, precisaDeVoce, prefsStorageKey, presetForRoles, radar,
+  teamSupportLine, toggleWidget, visibleWidgets, WIDGET_DESCRIPTIONS,
+  WIDGET_LABELS, type DashboardInput, type DashboardPrefs,
+  type DashboardWidgetId, type PrecisaItem, type RadarSubsystem,
 } from '@/lib/dashboard';
+import { macroSummary } from '@/lib/cronogramas';
 import { readPref, writePref } from '@/lib/preferences';
 import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
 import { resolveLegacyHref } from '@/lib/nav';
 import { canHierarquia as can } from '@/lib/hierarquia';
-import { subsystemColor } from '@/lib/schedule';
 import {
   ASSINATURAS_DEMO_KEY, dueSoonCount, normalizeCampaign,
   normalizeParticipant, type AssinaturasState,
@@ -31,21 +29,22 @@ import {
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Permission } from '@/lib/types';
-import { DensityControl } from '../preferences';
-import { btnGhost, btnPrimary, cardCls, chipCls, inputCls } from '../ui';
+import { btnGhost, cardCls, chipCls } from '../ui';
 import { Pill, SubsystemDot } from './shared';
-import { BlocoCarro } from './projetos-cronograma';
 
-// Dashboard inteligente do Início (spec §§13–14 + P3 visões/densidade).
-// Toda a derivação vive em lib/dashboard.ts (funções puras testadas em
-// scripts/test-dashboard.mjs e scripts/test-personalizacao.mjs); aqui só
-// apresentação + personalização. Widget sem permissão não existe na tela
-// nem no painel — personalizar nunca concede acesso, só reordena/oculta o
-// que a pessoa já pode ver, inclusive ao aplicar uma visão salva antiga.
+// Dashboard do Início em três faixas (revisão I1 a I4, 2026-12-30):
+// Precisa de você, O carro e o prazo, Equipe agora (Radar), com Agenda
+// curta, aniversários em faixa fina e Financeiro em linha oculta por
+// padrão. Toda a derivação vive em lib/dashboard.ts (funções puras
+// testadas em scripts/test-dashboard.mjs e
+// scripts/test-personalizacao.mjs); aqui só apresentação e
+// personalização de ordem e visibilidade. Bloco sem permissão não
+// existe na tela nem no painel: personalizar nunca concede acesso.
+// Atividade recente mora em Administração e não volta para cá.
 
 const WIDGET_ICONS: Record<DashboardWidgetId, ReactNode> = {
-  indicadores: <LayoutDashboard size={17} aria-hidden />,
-  marco: <Flag size={17} aria-hidden />,
+  precisa: <ListChecks size={17} aria-hidden />,
+  carro: <Flag size={17} aria-hidden />,
   radar: <Radar size={17} aria-hidden />,
   agenda: <CalendarDays size={17} aria-hidden />,
   financeiro: <Wallet size={17} aria-hidden />,
@@ -53,8 +52,7 @@ const WIDGET_ICONS: Record<DashboardWidgetId, ReactNode> = {
 };
 
 const AGENDA_KIND_LABELS: Record<string, string> = {
-  evento: 'Evento', reuniao: 'Reunião', prazo: 'Prazo', marco: 'Marco',
-  lembrete: 'Lembrete', competicao: 'Competição',
+  evento: 'Evento', reuniao: 'Reunião', prazo: 'Prazo', lembrete: 'Lembrete',
 };
 
 function WidgetShell({
@@ -63,12 +61,8 @@ function WidgetShell({
   id: DashboardWidgetId; subtitle?: string; href?: string; hrefLabel?: string;
   children: ReactNode;
 }) {
-  const wide = id === 'indicadores' || id === 'marco' || id === 'radar';
   return (
-    <section
-      aria-label={WIDGET_LABELS[id]}
-      className={`${cardCls} density-card ${wide ? 'lg:col-span-2' : ''}`}
-    >
+    <section aria-label={WIDGET_LABELS[id]} className={`${cardCls} density-card`}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-2 font-title text-xl text-neutral-900 dark:text-neutral-50">
@@ -94,48 +88,37 @@ function EmptyLine({ children }: { children: ReactNode }) {
   return <p className="text-sm text-neutral-600 dark:text-neutral-400">{children}</p>;
 }
 
-function IndicatorCard({ indicator }: { indicator: Indicator }) {
-  const toneCls = {
-    neutral: 'text-neutral-900 dark:text-neutral-50',
-    red: 'text-red-600 dark:text-red-400',
-    yellow: 'text-yellow-700 dark:text-calango',
-    green: 'text-emerald-700 dark:text-emerald-300',
-  }[indicator.tone];
+function PrecisaChip({ item }: { item: PrecisaItem }) {
+  const toneCls = item.tone === 'red'
+    ? 'border-red-500/50 bg-red-500/10 text-red-700 hover:border-red-500 dark:text-red-300'
+    : item.tone === 'yellow'
+      ? 'border-amber-500/60 bg-amber-500/10 text-yellow-800 hover:border-amber-500 dark:text-calango'
+      : 'border-neutral-300 text-neutral-700 hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white';
   return (
     <Link
-      href={resolveLegacyHref(indicator.href)}
-      className="density-indicator block min-w-0 rounded-lg border border-neutral-200 px-3 transition hover:border-calango-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-600/50 dark:border-carbon-700 dark:hover:border-calango dark:focus-visible:ring-calango/50"
-      aria-label={`${indicator.label}: ${indicator.value}${indicator.hint ? `. ${indicator.hint}` : ''}`}
+      href={resolveLegacyHref(item.href)}
+      className={`density-target inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition ${toneCls}`}
     >
-      <span className="block break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
-        {indicator.label}
-      </span>
-      <span className={`mt-0.5 block break-words font-display text-2xl font-bold leading-none tabular-nums sm:text-3xl ${toneCls}`}>
-        {indicator.value}
-      </span>
-      {indicator.hint && (
-        <span className="mt-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
-          {indicator.hint}
-        </span>
-      )}
+      <strong>{item.count}</strong> {item.label}
     </Link>
   );
 }
 
-
-// Indicador de assinaturas vencendo (0073, D5): só a contagem das
-// pendências próprias vencendo em até 3 dias ou atrasadas, ligando
-// para a aba Para assinar. Sem lista duplicada e sem conteúdo de
+// Contagem de assinaturas vencendo (0073, D5): só as pendências
+// próprias vencendo em até 3 dias ou atrasadas, para entrar na faixa
+// Precisa de você na ordem de urgência. Sem lista e sem conteúdo de
 // documento no Início. Leitura por demanda, fora do store global;
-// sem a migration, o indicador simplesmente não aparece.
-function AssinaturasDueChip() {
+// null = ainda não se sabe (carregando ou leitura falhou), e a faixa
+// não declara calma sem saber. Sem a migration, a leitura falha e a
+// contagem simplesmente não entra.
+function useAssinaturasDueCount(enabled: boolean): number | null {
   const { mode, currentUser } = useHub();
   const userId = currentUser?.id ?? null;
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
     setCount(null);
-    if (!userId) return;
+    if (!enabled || !userId) return;
     const compute = (state: AssinaturasState) => {
       const campaigns = new Map(state.campaigns.map((c) => [c.id, c]));
       const rows = state.participants
@@ -149,7 +132,8 @@ function AssinaturasDueChip() {
       try {
         const raw = window.localStorage.getItem(ASSINATURAS_DEMO_KEY);
         if (raw) compute(JSON.parse(raw) as AssinaturasState);
-      } catch { /* sem indicador no demo vazio */ }
+        else if (alive) setCount(0);
+      } catch { if (alive) setCount(0); }
       return () => { alive = false; };
     }
     const supabase = getSupabaseBrowserClient();
@@ -157,7 +141,8 @@ function AssinaturasDueChip() {
     void (async () => {
       const participants = await supabase.from('signature_participants')
         .select('*').eq('member_id', userId).limit(200);
-      if (!alive || participants.error || !participants.data?.length) return;
+      if (!alive || participants.error) return;
+      if (!participants.data?.length) { setCount(0); return; }
       const ids = [...new Set(participants.data.map(
         (row) => String((row as Record<string, unknown>).campaign_id)))];
       const campaigns = await supabase.from('signature_campaigns')
@@ -173,18 +158,37 @@ function AssinaturasDueChip() {
       });
     })();
     return () => { alive = false; };
-  }, [mode, userId]);
-  if (!count) return null;
+  }, [enabled, mode, userId]);
+  return count;
+}
+
+function RadarSubsystemLine({
+  sub, canSeeTasks,
+}: { sub: RadarSubsystem; canSeeTasks: boolean }) {
   return (
-    <Link
-      href="/documentos-e-assinaturas?aba=para-assinar"
-      className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-amber-500/70 bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-900 transition hover:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
-    >
-      <strong>{count}</strong>
-      {count === 1
-        ? 'assinatura vencendo ou atrasada'
-        : 'assinaturas vencendo ou atrasadas'}
-    </Link>
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      <Link
+        href={sub.href}
+        className="flex min-w-0 items-center gap-1.5 font-semibold hover:text-yellow-800 dark:hover:text-calango"
+      >
+        <SubsystemDot subsystemId={sub.id} size={10} />
+        <span className="truncate">{sub.name}</span>
+        {sub.mine && <Pill tone="yellow">seu</Pill>}
+      </Link>
+      {canSeeTasks && (
+        <span className="text-xs text-neutral-600 dark:text-neutral-400">
+          {sub.done}/{sub.total} {sub.done === 1 ? 'concluída' : 'concluídas'}
+        </span>
+      )}
+      {canSeeTasks && sub.overdue > 0 && (
+        <Pill tone="red">{sub.overdue} em atraso</Pill>
+      )}
+      {canSeeTasks && sub.blocked > 0 && (
+        <Pill tone="yellow">
+          {sub.blocked} {sub.blocked === 1 ? 'bloqueada' : 'bloqueadas'}
+        </Pill>
+      )}
+    </li>
   );
 }
 
@@ -200,12 +204,8 @@ export function DashboardModule() {
     return () => { window.clearInterval(timer); window.removeEventListener('focus', update); };
   }, []);
   const [customizing, setCustomizing] = useState(false);
-  const [dashState, setDashState] = useState<DashboardState | null>(null);
-  const [newViewName, setNewViewName] = useState('');
-  const [viewError, setViewError] = useState<string | null>(null);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [prefs, setPrefs] = useState<DashboardPrefs | null>(null);
+  const [showOtherSubsystems, setShowOtherSubsystems] = useState(false);
 
   const preset = useMemo(
     () => presetForRoles(currentUser?.roles ?? []),
@@ -216,31 +216,26 @@ export function DashboardModule() {
     [currentUser, preset],
   );
   const availableKey = available.join(',');
+  const assinaturasDue = useAssinaturasDueCount(available.includes('precisa'));
 
-  // Personalização por usuário neste navegador (ordem/ocultos + visões
-  // nomeadas; lib/preferences.ts). Sem dado da equipe: só ids de widget e
-  // nomes de visão. Falha de localStorage (modo privado) mantém tudo só
-  // nesta sessão. Ao abrir, a visão padrão (se houver) é aplicada já
-  // normalizada contra as permissões atuais.
+  // Personalização por usuário neste navegador: só ordem e ocultos dos
+  // blocos, sem dado da equipe. A preferência antiga migra na leitura
+  // (ids antigos e visão padrão virando a configuração atual) e é
+  // regravada já no formato novo. Falha de localStorage (modo privado)
+  // mantém tudo só nesta sessão.
   useEffect(() => {
     if (!currentUser) return;
     const availableNow = availableKey.split(',').filter(Boolean) as DashboardWidgetId[];
-    const resolved = resolveInitialState(
-      parseDashboardState(readPref(prefsStorageKey(currentUser.id)), availableNow),
-      availableNow,
-    );
-    setDashState(resolved);
-    writePref(prefsStorageKey(currentUser.id), JSON.stringify(resolved));
+    const migrated = parsePrefs(readPref(prefsStorageKey(currentUser.id)), availableNow);
+    setPrefs(migrated);
+    writePref(prefsStorageKey(currentUser.id), JSON.stringify(migrated));
   }, [currentUser?.id, availableKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const saveState = (next: DashboardState) => {
-    setDashState(next);
+  const savePrefs = (next: DashboardPrefs) => {
+    setPrefs(next);
     if (currentUser) {
       writePref(prefsStorageKey(currentUser.id), JSON.stringify(next));
     }
-  };
-  const savePrefs = (next: DashboardPrefs) => {
-    if (dashState) saveState({ ...dashState, current: next });
   };
 
   const input: DashboardInput | null = currentUser ? {
@@ -259,64 +254,128 @@ export function DashboardModule() {
     if (!input) return null;
     return {
       greeting: greetingContext(input),
-      indicators: indicators(input),
       milestone: nextMilestone(input),
+      following: followingDeadlines(input),
       radar: radar(input),
+      teamLine: teamSupportLine(input),
       agenda: agenda(input),
       finance: financeSummary(input),
-      birthdays: monthBirthdays(input),
+      birthdays: birthdayStrip(input),
     };
     // input é remontado a cada render; as dependências reais são estas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, currentUser, mode, pendingRegistrations, now]);
 
-  if (!currentUser || !input || !derived) return null;
-  const effectiveState = dashState ?? emptyDashboardState(available);
-  const effectivePrefs = effectiveState.current;
-  const activeView = effectiveState.views.find(
-    (view) => view.id === effectiveState.activeViewId,
-  ) ?? null;
-  const activeViewModified = isActiveViewModified(effectiveState, available);
+  const faixa = useMemo(() => {
+    if (!input) return null;
+    return precisaDeVoce(input, assinaturasDue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, currentUser, mode, pendingRegistrations, now, assinaturasDue]);
+
+  if (!currentUser || !input || !derived || !faixa) return null;
+  const effectivePrefs = prefs ?? defaultPrefs(available);
   const visible = visibleWidgets(effectivePrefs)
     .filter((id) => available.includes(id));
   const { greeting } = derived;
   const canSeeTasks = can(currentUser, 'projects.view');
-  const canSeeDirectory = can(currentUser, 'members.view_directory');
 
   const renderWidget = (id: DashboardWidgetId) => {
     switch (id) {
-      case 'indicadores': {
-        const { personal, institutional } = derived.indicators;
+      case 'precisa': {
         return (
           <WidgetShell id={id}>
-            <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-calango">
-              Para você
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-              {personal.map((indicator) => (
-                <IndicatorCard key={indicator.id} indicator={indicator} />
-              ))}
-            </div>
-            {institutional.length > 0 && (
-              <>
-                <p className="mb-2 mt-4 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-                  Equipe (institucional)
-                </p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {institutional.map((indicator) => (
-                    <IndicatorCard key={indicator.id} indicator={indicator} />
-                  ))}
-                </div>
-              </>
+            {faixa.items.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {faixa.items.map((item) => (
+                  <PrecisaChip key={item.id} item={item} />
+                ))}
+              </div>
+            ) : faixa.calm ? (
+              <p className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 size={17} aria-hidden />
+                Nada pendente para você agora.
+              </p>
+            ) : null}
+            {faixa.openMine !== null && (
+              <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                Contexto:{' '}
+                <Link
+                  href={faixa.openMineHref}
+                  className="font-bold text-yellow-800 hover:underline dark:text-calango"
+                >
+                  {faixa.openMine} {faixa.openMine === 1
+                    ? 'atividade sua aberta' : 'atividades suas abertas'}
+                </Link>
+              </p>
             )}
           </WidgetShell>
         );
       }
-      case 'marco': {
+      case 'carro': {
         const milestone = derived.milestone;
-        if (!milestone) {
-          return (
-            <WidgetShell id={id}>
+        const prototype = greeting.prototype;
+        const summary = prototype && prototype.status !== 'Aposentado' && canSeeTasks
+          ? macroSummary({ prototype, projects: data.projects, tasks: data.tasks, now })
+          : null;
+        return (
+          <WidgetShell
+            id={id}
+            href={canSeeTasks ? '/projetos?visao=macro' : undefined}
+            hrefLabel="Cronograma macro"
+          >
+            {milestone ? (
+              <div className="flex flex-wrap items-stretch gap-4">
+                <div className="flex min-w-32 flex-col items-center justify-center rounded-lg bg-calango px-4 py-3 text-center text-black">
+                  <span className="font-display text-5xl font-bold leading-none">{milestone.days}</span>
+                  <span className="text-xs font-bold uppercase tracking-widest">
+                    {milestone.days === 1 ? 'dia' : 'dias'}
+                  </span>
+                </div>
+                <div className="min-w-56 flex-1">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <Pill tone="yellow">
+                      {milestone.kind === 'marco'
+                        ? <><Flag size={11} aria-hidden /> Próximo marco</>
+                        : <><Trophy size={11} aria-hidden /> Próxima competição</>}
+                    </Pill>
+                    {mode === 'demo' && <Pill>[DEMO]</Pill>}
+                    <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                      {fmtDate(milestone.at)}{milestone.detail ? ` · ${milestone.detail}` : ''}
+                    </span>
+                  </p>
+                  <Link
+                    href={milestone.href}
+                    className="mt-1 block text-lg font-bold leading-snug text-neutral-900 hover:text-yellow-800 hover:underline dark:text-neutral-50 dark:hover:text-calango"
+                  >
+                    {milestone.title}
+                  </Link>
+                  {milestone.progress ? (
+                    <div className="mt-2">
+                      <div
+                        className="h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
+                        role="img"
+                        aria-label={`${milestone.progress.done} de ${milestone.progress.total}, ${milestone.progress.label}`}
+                      >
+                        <div
+                          className="h-full bg-calango"
+                          style={{
+                            width: `${milestone.progress.total
+                              ? (milestone.progress.done / milestone.progress.total) * 100 : 0}%`,
+                          }}
+                        />
+                      </div>
+                      <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                        {milestone.progress.done}/{milestone.progress.total} {milestone.progress.label}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                      Sem progresso calculável: sem vínculo cadastrado.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <Flag size={18} className="text-neutral-600 dark:text-neutral-400" aria-hidden />
                 <p className="text-sm text-neutral-600 dark:text-neutral-300">
@@ -335,120 +394,124 @@ export function DashboardModule() {
                   )}
                 </span>
               </div>
-            </WidgetShell>
-          );
-        }
-        return (
-          <WidgetShell id={id}>
-            <div className="flex flex-wrap items-stretch gap-4">
-              <div className="flex min-w-32 flex-col items-center justify-center rounded-lg bg-calango px-4 py-3 text-center text-black">
-                <span className="font-display text-5xl font-bold leading-none">{milestone.days}</span>
-                <span className="text-xs font-bold uppercase tracking-widest">
-                  {milestone.days === 1 ? 'dia' : 'dias'}
-                </span>
-              </div>
-              <div className="min-w-56 flex-1">
-                <p className="flex flex-wrap items-center gap-2">
-                  <Pill tone="yellow">
-                    {milestone.kind === 'marco'
-                      ? <><Flag size={11} aria-hidden /> Próximo marco</>
-                      : <><Trophy size={11} aria-hidden /> Próxima competição</>}
-                  </Pill>
-                  {mode === 'demo' && <Pill>[DEMO]</Pill>}
-                  <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                    {fmtDate(milestone.at)}{milestone.detail ? ` · ${milestone.detail}` : ''}
-                  </span>
-                </p>
-                <Link
-                  href={milestone.href}
-                  className="mt-1 block text-lg font-bold leading-snug text-neutral-900 hover:text-yellow-800 hover:underline dark:text-neutral-50 dark:hover:text-calango"
-                >
-                  {milestone.title}
-                </Link>
-                {milestone.progress ? (
-                  <div className="mt-2">
-                    <div
-                      className="h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
-                      role="img"
-                      aria-label={`${milestone.progress.done} de ${milestone.progress.total}, ${milestone.progress.label}`}
+            )}
+            {derived.following.length > 0 && (
+              <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+                Depois:{' '}
+                {derived.following.map((next, index) => (
+                  <span key={next.id}>
+                    {index > 0 && ' · '}
+                    <Link
+                      href={next.href}
+                      className="font-semibold text-neutral-800 hover:text-yellow-800 hover:underline dark:text-neutral-100 dark:hover:text-calango"
                     >
-                      <div
-                        className="h-full bg-calango"
-                        style={{
-                          width: `${milestone.progress.total
-                            ? (milestone.progress.done / milestone.progress.total) * 100 : 0}%`,
-                        }}
-                      />
-                    </div>
-                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                      {milestone.progress.done}/{milestone.progress.total} {milestone.progress.label}
-                    </p>
-                  </div>
-                ) : (
-                  <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                    Sem progresso calculável: sem vínculo cadastrado.
-                  </p>
+                      {next.title}
+                    </Link>
+                    {' '}em {next.days} {next.days === 1 ? 'dia' : 'dias'} ({fmtDate(next.at)})
+                  </span>
+                ))}
+              </p>
+            )}
+            {prototype && (
+              <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-100 pt-3 text-sm text-neutral-600 dark:border-carbon-800 dark:text-neutral-400">
+                <span>
+                  Protótipo atual:{' '}
+                  <strong className="text-neutral-900 dark:text-neutral-50">{prototype.name}</strong>
+                  {' '}({prototype.status})
+                </span>
+                {summary && (
+                  <>
+                    <span>
+                      {summary.daysToTarget === null
+                        ? 'Sem data alvo confirmada no macro'
+                        : summary.daysToTarget < 0
+                          ? <>Data alvo passou há <strong className="text-red-600 dark:text-red-400">{Math.abs(summary.daysToTarget)} {Math.abs(summary.daysToTarget) === 1 ? 'dia' : 'dias'}</strong>{summary.targetDate ? ` (${fmtDate(summary.targetDate)})` : ''}</>
+                          : <>Data alvo em <strong className="text-neutral-900 dark:text-neutral-50">{summary.daysToTarget} {summary.daysToTarget === 1 ? 'dia' : 'dias'}</strong>{summary.targetDate ? ` (${fmtDate(summary.targetDate)})` : ''}</>}
+                    </span>
+                    <span>
+                      {summary.slackDays === null
+                        ? 'Folga sem cálculo'
+                        : <>Folga de{' '}
+                          <strong className={summary.slackDays < 0
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-neutral-900 dark:text-neutral-50'}>
+                            {summary.slackDays} {Math.abs(summary.slackDays) === 1 ? 'dia' : 'dias'}
+                          </strong>
+                        </>}
+                    </span>
+                    <span>
+                      Frentes atrasadas:{' '}
+                      <strong className={summary.lateFronts > 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-neutral-900 dark:text-neutral-50'}>
+                        {summary.lateFronts} de {summary.fronts.length}
+                      </strong>
+                    </span>
+                  </>
                 )}
-              </div>
-            </div>
+              </p>
+            )}
           </WidgetShell>
         );
       }
       case 'radar': {
-        const { subsystems, sections } = derived.radar;
+        const radarData = derived.radar;
+        const shownSubsystems = radarData.collapseOthers && !showOtherSubsystems
+          ? radarData.subsystems.filter((sub) => sub.mine)
+          : radarData.subsystems;
+        const otherCount = radarData.subsystems.filter((sub) => !sub.mine).length;
         return (
           <WidgetShell
             id={id}
             subtitle={canSeeTasks
-              ? 'Concluídas ÷ cadastradas, por subsistema.'
+              ? 'Concluídas sobre cadastradas, por subsistema.'
               : 'Seções conforme suas permissões.'}
           >
-            {subsystems.length > 0 && (
-              <ul className="grid gap-x-5 gap-y-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                {subsystems.map((sub) => (
-                  <li key={sub.id}>
-                    <div className="flex items-baseline justify-between gap-2 text-sm">
-                      <Link
-                        href={sub.href}
-                        className="flex min-w-0 items-center gap-1.5 font-semibold hover:text-yellow-800 dark:hover:text-calango"
-                      >
-                        <SubsystemDot subsystemId={sub.id} size={10} />
-                        <span className="truncate">{sub.name}</span>
-                        {sub.mine && <Pill tone="yellow">seu</Pill>}
-                      </Link>
-                      <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">
-                        {canSeeDirectory && `${sub.members} ${sub.members === 1 ? 'membro' : 'membros'}`}
-                        {canSeeTasks && `${canSeeDirectory ? ' · ' : ''}${sub.done}/${sub.total} ${sub.done === 1 ? 'concluída' : 'concluídas'}`}
-                        {canSeeTasks && sub.overdue > 0 && ` · ${sub.overdue} em atraso`}
-                        {canSeeTasks && sub.blocked > 0 && ` · ${sub.blocked} ${sub.blocked === 1 ? 'bloqueada' : 'bloqueadas'}`}
-                      </span>
-                    </div>
-                    {canSeeTasks && (
-                      <div
-                        className="mt-1 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
-                        role="img"
-                        aria-label={sub.total
-                          ? `${sub.done} de ${sub.total} tarefas concluídas em ${sub.name}`
-                          : `${sub.name} sem tarefas cadastradas`}
-                      >
-                        <div
-                          className="h-full"
-                          style={{
-                            backgroundColor: subsystemColor(
-                              data.subsystems.find((s) => s.id === sub.id),
-                            ),
-                            width: `${sub.ratio * 100}%`,
-                          }}
-                        />
-                      </div>
-                    )}
-                  </li>
+            {derived.teamLine.length > 0 && (
+              <p className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
+                <span className="font-bold text-neutral-800 dark:text-neutral-100">Equipe:</span>
+                {derived.teamLine.map((indicator) => (
+                  <Link
+                    key={indicator.id}
+                    href={resolveLegacyHref(indicator.href)}
+                    className="hover:text-yellow-800 hover:underline dark:hover:text-calango"
+                    aria-label={`${indicator.value} ${indicator.label}${indicator.hint ? `. ${indicator.hint}` : ''}`}
+                  >
+                    <strong className={indicator.tone === 'red'
+                      ? 'text-red-600 dark:text-red-400'
+                      : indicator.tone === 'yellow'
+                        ? 'text-yellow-700 dark:text-calango'
+                        : 'text-neutral-900 dark:text-neutral-50'}>
+                      {indicator.value}
+                    </strong>{' '}
+                    {indicator.label}
+                    {indicator.hint ? ` (${indicator.hint})` : ''}
+                  </Link>
+                ))}
+              </p>
+            )}
+            {shownSubsystems.length > 0 && (
+              <ul className="grid gap-x-5 gap-y-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                {shownSubsystems.map((sub) => (
+                  <RadarSubsystemLine key={sub.id} sub={sub} canSeeTasks={canSeeTasks} />
                 ))}
               </ul>
             )}
-            {sections.length > 0 && (
-              <div className={`grid gap-4 md:grid-cols-2 ${subsystems.length ? 'mt-4 border-t border-neutral-100 pt-4 dark:border-carbon-800' : ''}`}>
-                {sections.map((section) => (
+            {radarData.collapseOthers && (
+              <button
+                type="button"
+                className="mt-2 inline-flex min-h-10 items-center text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
+                aria-expanded={showOtherSubsystems}
+                onClick={() => setShowOtherSubsystems((v) => !v)}
+              >
+                {showOtherSubsystems
+                  ? 'Ocultar os outros subsistemas'
+                  : `Mostrar os outros ${otherCount} ${otherCount === 1 ? 'subsistema' : 'subsistemas'}`}
+              </button>
+            )}
+            {radarData.sections.length > 0 && (
+              <div className={`grid gap-4 md:grid-cols-2 ${radarData.subsystems.length ? 'mt-4 border-t border-neutral-100 pt-4 dark:border-carbon-800' : ''}`}>
+                {radarData.sections.map((section) => (
                   <div key={section.id}>
                     <h3 className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
                       {section.label}
@@ -456,58 +519,58 @@ export function DashboardModule() {
                         Abrir
                       </Link>
                     </h3>
-                    {section.items.length === 0 ? (
-                      <EmptyLine>{section.emptyText}</EmptyLine>
-                    ) : (
-                      <ul className="density-list">
-                        {section.items.map((item) => (
-                          <li key={item.id} className="flex items-start gap-2 text-sm">
-                            {item.subsystemId !== undefined && (
-                              <span className="mt-1.5"><SubsystemDot subsystemId={item.subsystemId} size={8} /></span>
+                    <ul className="density-list">
+                      {section.items.map((item) => (
+                        <li key={item.id} className="flex items-start gap-2 text-sm">
+                          {item.subsystemId !== undefined && (
+                            <span className="mt-1.5"><SubsystemDot subsystemId={item.subsystemId} size={8} /></span>
+                          )}
+                          <span className="min-w-0">
+                            <Link href={item.href} className="font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
+                              {item.title}
+                            </Link>
+                            {item.detail && (
+                              <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400" title={item.detail}>
+                                {item.detail}
+                              </span>
                             )}
-                            <span className="min-w-0">
-                              <Link href={item.href} className="font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
-                                {item.title}
-                              </Link>
-                              {item.detail && (
-                                <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400" title={item.detail}>
-                                  {item.detail}
-                                </span>
-                              )}
-                            </span>
-                            {item.tone === 'red' && <Pill tone="red">atenção</Pill>}
-                          </li>
-                        ))}
-                      </ul>
+                          </span>
+                          {item.tone === 'red' && <Pill tone="red">atenção</Pill>}
+                        </li>
+                      ))}
+                    </ul>
+                    {section.rest > 0 && (
+                      <Link
+                        href={section.href}
+                        className="mt-1 inline-flex min-h-10 items-center text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
+                      >
+                        e mais {section.rest} {section.rest === 1 ? 'restante' : 'restantes'} na aba
+                      </Link>
                     )}
                   </div>
                 ))}
               </div>
             )}
-            {subsystems.length === 0 && sections.length === 0 && (
+            {radarData.subsystems.length === 0 && radarData.sections.length === 0
+              && derived.teamLine.length === 0 && (
               <EmptyLine>Nada no radar com suas permissões atuais.</EmptyLine>
             )}
           </WidgetShell>
         );
       }
       case 'agenda': {
-        const { upcoming, announcements } = derived.agenda;
-        return (
-          <WidgetShell
-            id={id}
-            href={can(currentUser, 'calendar.view')
-              ? '/inicio?aba=calendario'
-              : can(currentUser, 'announcements.view') ? '/inicio?aba=comunicados' : undefined}
-            hrefLabel={can(currentUser, 'calendar.view') ? 'Calendário' : 'Comunicados'}
-          >
-            {upcoming.length === 0 ? (
-              <EmptyLine>Nada próximo registrado.</EmptyLine>
-            ) : (
+        const agendaData = derived.agenda;
+        const group = (label: string, items: typeof agendaData.today) => (
+          items.length > 0 && (
+            <div key={label}>
+              <h3 className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+                {label}
+              </h3>
               <ul className="density-list">
-                {upcoming.map((item) => (
+                {items.map((item) => (
                   <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
                     <span className="flex min-w-0 items-start gap-2">
-                      <Pill tone={item.overdue ? 'red' : item.kind === 'marco' || item.kind === 'competicao' ? 'yellow' : 'neutral'}>
+                      <Pill tone="neutral">
                         {item.kind === 'lembrete' && <BellRing size={11} aria-hidden />}
                         {AGENDA_KIND_LABELS[item.kind]}
                       </Pill>
@@ -517,7 +580,7 @@ export function DashboardModule() {
                         </Link>
                         {item.detail && (
                           <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400">
-                            {item.detail}{item.overdue ? ' · vencido' : ''}
+                            {item.detail}
                           </span>
                         )}
                       </span>
@@ -528,36 +591,54 @@ export function DashboardModule() {
                   </li>
                 ))}
               </ul>
+            </div>
+          )
+        );
+        return (
+          <WidgetShell
+            id={id}
+            subtitle="Hoje e os próximos sete dias."
+            href={can(currentUser, 'calendar.view')
+              ? '/inicio?aba=calendario'
+              : can(currentUser, 'announcements.view') ? '/inicio?aba=comunicados' : undefined}
+            hrefLabel={can(currentUser, 'calendar.view') ? 'Calendário' : 'Comunicados'}
+          >
+            {agendaData.pinnedNew && (
+              <p className="mb-3 flex items-center gap-1.5 text-sm">
+                <Pin size={14} className="shrink-0 text-yellow-800 dark:text-calango" aria-hidden />
+                <Link
+                  href="/inicio?aba=comunicados"
+                  className="font-semibold hover:text-yellow-800 hover:underline dark:hover:text-calango"
+                >
+                  {agendaData.pinnedNew.count === 1
+                    ? `Comunicado fixado novo: ${agendaData.pinnedNew.title}`
+                    : `${agendaData.pinnedNew.count} comunicados fixados novos`}
+                </Link>
+                <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                  {fmtDate(agendaData.pinnedNew.at)}
+                </span>
+              </p>
             )}
-            {announcements.length > 0 && (
-              <div className="mt-4 border-t border-neutral-100 pt-3 dark:border-carbon-800">
-                <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-                  <Megaphone size={13} aria-hidden /> Comunicados fixados e recentes
-                </h3>
-                <ul className="density-list">
-                  {announcements.map((announcement) => (
-                    <li key={announcement.id} className="flex items-start justify-between gap-3 text-sm">
-                      <span className="flex min-w-0 items-start gap-1.5">
-                        {announcement.pinned && (
-                          <Pin size={13} className="mt-0.5 shrink-0 text-yellow-800 dark:text-calango" aria-label="Fixado" />
-                        )}
-                        <span className="min-w-0">
-                          <Link href="/inicio?aba=comunicados" className="font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
-                            {announcement.title}
-                          </Link>
-                          {announcement.detail && (
-                            <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400">
-                              {announcement.detail}
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">{fmtDate(announcement.at)}</span>
-                    </li>
-                  ))}
-                </ul>
+            {agendaData.today.length === 0 && agendaData.week.length === 0 ? (
+              <EmptyLine>Nada hoje nem nos próximos sete dias.</EmptyLine>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {group('Hoje', agendaData.today)}
+                {group('Esta semana', agendaData.week)}
               </div>
             )}
+            {agendaData.rest > 0 && (can(currentUser, 'calendar.view') ? (
+              <Link
+                href="/inicio?aba=calendario"
+                className="mt-2 inline-flex min-h-10 items-center text-xs font-bold text-yellow-800 hover:underline dark:text-calango"
+              >
+                e mais {agendaData.rest} {agendaData.rest === 1 ? 'item' : 'itens'} na janela, ver Calendário
+              </Link>
+            ) : (
+              <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                e mais {agendaData.rest} {agendaData.rest === 1 ? 'item' : 'itens'} na janela
+              </p>
+            ))}
           </WidgetShell>
         );
       }
@@ -574,85 +655,68 @@ export function DashboardModule() {
             ) : !finance.hasRecords ? (
               <EmptyLine>Nenhum lançamento financeiro cadastrado.</EmptyLine>
             ) : (
-              <>
-                <dl className="grid grid-cols-2 gap-2">
-                  {[
-                    ['Saldo realizado', fmtMoney(finance.saldoRealizado)],
-                    ...(finance.unavailable
-                      ? [['Receitas e despesas', 'indisponível'] as [string, string]]
-                      : [
-                        ['Receitas realizadas', fmtMoney(finance.receitasRealizadas)] as [string, string],
-                        ['Arrecadações realizadas', fmtMoney(finance.arrecadacoesRealizadas)] as [string, string],
-                        ['Despesas realizadas', fmtMoney(finance.despesasRealizadas)] as [string, string],
-                      ]),
-                    [
-                      `Previstos (${finance.previstosCount})`,
-                      finance.unavailable
-                        ? 'indisponível' : fmtMoney(finance.previstosNet),
-                    ] as [string, string],
-                  ].map(([label, value]) => (
-                    <div key={label} className="density-indicator rounded-lg border border-neutral-200 px-3 dark:border-carbon-700">
-                      <dt className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-                        {label}
-                      </dt>
-                      <dd className="mt-0.5 font-display text-2xl font-bold leading-none text-neutral-900 dark:text-neutral-50">
-                        {value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                  Saldo só de realizados.
-                  {finance.nextDue && (
-                    <> Próxima despesa prevista: {finance.nextDue.description},{' '}
-                      {fmtMoney(finance.nextDue.amount)} em {fmtDate(finance.nextDue.dueAt)}.</>
-                  )}
-                </p>
-              </>
+              <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
+                <span>
+                  Saldo realizado:{' '}
+                  <strong className="font-display text-xl font-bold text-neutral-900 dark:text-neutral-50">
+                    {fmtMoney(finance.saldoRealizado)}
+                  </strong>
+                </span>
+                {finance.unavailable ? (
+                  <span>Receitas e despesas indisponíveis agora.</span>
+                ) : (
+                  <span>
+                    Previstos ({finance.previstosCount}): {fmtMoney(finance.previstosNet)}
+                  </span>
+                )}
+                {finance.nextDue && (
+                  <span>
+                    Próxima despesa prevista: {finance.nextDue.description},{' '}
+                    {fmtMoney(finance.nextDue.amount)} em {fmtDate(finance.nextDue.dueAt)}.
+                  </span>
+                )}
+                <span>Saldo só de realizados.</span>
+              </p>
             )}
           </WidgetShell>
         );
       }
       case 'aniversarios': {
-        const { items } = derived.birthdays;
+        const strip = derived.birthdays;
+        const named = [...strip.today, ...strip.next7];
         return (
-          <WidgetShell
-            id={id}
-            subtitle="Só dia e mês."
-          >
-            {items.length === 0 ? (
-              <EmptyLine>
-                Nenhum aniversário neste mês.
-              </EmptyLine>
+          <WidgetShell id={id} subtitle="Só dia e mês.">
+            {named.length === 0 && strip.restOfMonth === 0 ? (
+              <EmptyLine>Nenhum aniversário neste mês.</EmptyLine>
             ) : (
-              <ul className="density-list">
-                {items.map((item) => (
-                  <li key={item.member_id}
-                    className={`flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-sm ${
-                      item.isToday
-                        ? 'bg-calango/15 font-bold'
-                        : item.daysUntil > 0 && item.daysUntil <= 7
-                          ? 'bg-neutral-100 dark:bg-carbon-800'
-                          : ''
-                    }`}>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Cake size={14} aria-hidden
-                        className="shrink-0 text-yellow-800 dark:text-calango" />
-                      <Link href={`/equipe/membros/${item.member_id}`}
-                        className="min-w-0 truncate hover:text-yellow-800 hover:underline dark:hover:text-calango">
-                        {item.name}
-                      </Link>
-                      {item.isToday && <Pill tone="yellow">hoje</Pill>}
-                      {!item.isToday && item.daysUntil > 0 && item.daysUntil <= 7 && (
-                        <Pill>em {item.daysUntil}d</Pill>
-                      )}
-                    </span>
-                    <span className="shrink-0 font-display text-lg font-bold leading-none">
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                {named.map((item) => (
+                  <span key={item.member_id} className="inline-flex items-center gap-1.5">
+                    <Cake size={14} aria-hidden className="shrink-0 text-yellow-800 dark:text-calango" />
+                    <Link
+                      href={`/equipe/membros/${item.member_id}`}
+                      className={`hover:text-yellow-800 hover:underline dark:hover:text-calango ${item.isToday ? 'font-bold' : 'font-medium'}`}
+                    >
+                      {item.name}
+                    </Link>
+                    {item.isToday
+                      ? <Pill tone="yellow">hoje</Pill>
+                      : <Pill>em {item.daysUntil}d</Pill>}
+                    <span className="text-xs text-neutral-600 dark:text-neutral-400">
                       {String(item.day).padStart(2, '0')}/{String(item.month).padStart(2, '0')}
                     </span>
-                  </li>
+                  </span>
                 ))}
-              </ul>
+                {strip.restOfMonth > 0 && (
+                  <Link
+                    href={strip.calendarHref}
+                    className="inline-flex min-h-10 items-center font-bold text-yellow-800 hover:underline dark:text-calango"
+                  >
+                    e mais {strip.restOfMonth} {strip.restOfMonth === 1
+                      ? 'aniversário' : 'aniversários'} neste mês
+                  </Link>
+                )}
+              </p>
             )}
           </WidgetShell>
         );
@@ -662,10 +726,11 @@ export function DashboardModule() {
     }
   };
 
-  // Contexto só com o que é novo (C1): temporada atual e protótipo
-  // atual com status. O dashboard não tem filtro de ano nem de
-  // protótipo: é sempre o recorte padrão. Cargo e selo já estão no
-  // perfil da topbar e não repetem aqui.
+  // Contexto só com o que é novo: temporada atual e protótipo atual
+  // com status. O dashboard não tem filtro de ano nem de protótipo: é
+  // sempre o recorte padrão. Cargo e selo já estão no perfil da topbar
+  // e não repetem aqui. Pendência não mora mais na saudação: é a faixa
+  // Precisa de você, uma contagem por destino.
   const contextParts: ReactNode[] = [];
   if (mode === 'demo') contextParts.push('Dados [DEMO]');
   contextParts.push(greeting.season
@@ -684,21 +749,11 @@ export function DashboardModule() {
     contextParts.push('Sem carro ativo ligado à temporada atual.');
   }
 
-  const pendingChipCls = (tone: 'red' | 'yellow' | 'neutral') => (
-    `density-target inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
-      tone === 'red'
-        ? 'border-red-500/50 bg-red-500/10 text-red-700 hover:border-red-500 dark:text-red-300'
-        : tone === 'yellow'
-          ? 'border-amber-500/60 bg-amber-500/10 text-yellow-800 hover:border-amber-500 dark:text-calango'
-          : 'border-neutral-300 text-neutral-700 hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white'
-    }`
-  );
-
   return (
     <div>
-      {/* Saudação é o h1 único do Início (C1): sem título Dashboard
-          acima, sem pergunta pronta no cabeçalho e sem cartão pesado
-          em volta. Mascote oficial inteiro, menor: proporção real do
+      {/* Saudação é o h1 único do Início: sem título Dashboard acima,
+          sem pergunta pronta no cabeçalho e sem cartão pesado em
+          volta. Mascote oficial inteiro, menor: proporção real do
           arquivo (714x1321) com object-contain, sem corte. */}
       <div className="mb-4 flex items-start gap-3 sm:gap-4">
         <Image
@@ -715,23 +770,15 @@ export function DashboardModule() {
             <h1 className="font-title text-[clamp(1.25rem,5vw,1.75rem)] leading-tight text-neutral-900 dark:text-neutral-50">
               {greeting.greeting}, {greeting.firstName}. Bora acelerar?
             </h1>
-            <div className="flex flex-wrap items-center gap-2">
-              {activeView && (
-                <Pill tone={activeViewModified ? 'yellow' : 'neutral'}>
-                  <Bookmark size={11} aria-hidden /> Visão: {activeView.name}
-                  {activeViewModified ? ' (alterada)' : ''}
-                </Pill>
-              )}
-              <button
-                type="button"
-                className={chipCls(customizing)}
-                aria-expanded={customizing}
-                aria-pressed={customizing}
-                onClick={() => setCustomizing((v) => !v)}
-              >
-                <SlidersHorizontal size={16} aria-hidden /> Personalizar
-              </button>
-            </div>
+            <button
+              type="button"
+              className={chipCls(customizing)}
+              aria-expanded={customizing}
+              aria-pressed={customizing}
+              onClick={() => setCustomizing((v) => !v)}
+            >
+              <SlidersHorizontal size={16} aria-hidden /> Personalizar
+            </button>
           </div>
           <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
             {contextParts.map((part, index) => (
@@ -741,40 +788,8 @@ export function DashboardModule() {
               </span>
             ))}
           </p>
-          {greeting.pending.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {greeting.pending.map((pending) => (
-                <Link
-                  key={pending.id}
-                  href={resolveLegacyHref(pending.href)}
-                  className={pendingChipCls(pending.tone)}
-                >
-                  <strong>{pending.count}</strong> {pending.label}
-                </Link>
-              ))}
-            </div>
-          )}
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <AssinaturasDueChip />
-          </div>
-          {greeting.shortcuts.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {greeting.shortcuts.map((shortcut) => (
-                <Link
-                  key={shortcut.href}
-                  href={shortcut.href}
-                  className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-700 transition hover:border-neutral-500 hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
-                >
-                  {shortcut.label}:{' '}
-                  <strong>{shortcut.count}</strong> {shortcut.countLabel}
-                </Link>
-              ))}
-            </div>
-          )}
         </div>
       </div>
-
-      <BlocoCarro prototype={greeting.prototype} />
 
       {customizing && (
         <section
@@ -783,267 +798,28 @@ export function DashboardModule() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="font-title text-xl ">
+              <h2 className="font-title text-xl">
                 Personalizar dashboard
               </h2>
               <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
                 Preset {preset.label} · salvo só para você, neste navegador.
-                Personalizar não muda permissão.
+                Personalizar não muda permissão. Densidade fica em Configurações.
               </p>
             </div>
             <button
               type="button"
               className={btnGhost}
               onClick={() => {
-                saveState(restorePreset(effectiveState, available));
-                toast(`Preset ${preset.label} restaurado. Visões salvas mantidas.`);
+                savePrefs(defaultPrefs(available));
+                toast(`Preset ${preset.label} restaurado.`);
               }}
             >
               <RotateCcw size={15} aria-hidden /> Restaurar preset {preset.label}
             </button>
           </div>
 
-          {/* Visões nomeadas */}
-          <h3 className="mb-2 mt-5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-            <Bookmark size={13} aria-hidden /> Minhas visões
-            {effectiveState.views.length > 0 && (
-              <span className="font-semibold normal-case tracking-normal">
-                ({effectiveState.views.length}/{MAX_DASHBOARD_VIEWS})
-              </span>
-            )}
-          </h3>
-          {effectiveState.views.length === 0 ? (
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Nenhuma visão salva.
-            </p>
-          ) : (
-            <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
-              {effectiveState.views.map((view) => {
-                const summary = viewSummary(view, available);
-                const isActive = view.id === effectiveState.activeViewId;
-                const isDefault = view.id === effectiveState.defaultViewId;
-                return (
-                  <li key={view.id} className="density-row flex flex-wrap items-center gap-2">
-                    <span className="min-w-48 flex-1">
-                      {renamingId === view.id ? (
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <input
-                            className={`${inputCls} max-w-56`}
-                            value={renameDraft}
-                            maxLength={40}
-                            aria-label={`Novo nome da visão ${view.name}`}
-                            onChange={(e) => setRenameDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                const result = renameView(effectiveState, view.id, renameDraft);
-                                if (result.ok) {
-                                  saveState(result.state);
-                                  setRenamingId(null);
-                                  setViewError(null);
-                                  toast('Visão renomeada.');
-                                } else setViewError(result.error);
-                              }
-                              if (e.key === 'Escape') setRenamingId(null);
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className={btnPrimary}
-                            onClick={() => {
-                              const result = renameView(effectiveState, view.id, renameDraft);
-                              if (result.ok) {
-                                saveState(result.state);
-                                setRenamingId(null);
-                                setViewError(null);
-                                toast('Visão renomeada.');
-                              } else setViewError(result.error);
-                            }}
-                          >
-                            <Check size={15} aria-hidden /> Salvar nome
-                          </button>
-                          <button
-                            type="button"
-                            className={btnGhost}
-                            onClick={() => setRenamingId(null)}
-                          >
-                            <X size={15} aria-hidden /> Cancelar
-                          </button>
-                        </span>
-                      ) : (
-                        <>
-                          <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-                            {view.name}
-                            {isDefault && (
-                              <Pill tone="yellow">
-                                <Star size={11} aria-hidden /> padrão ao abrir
-                              </Pill>
-                            )}
-                            {isActive && (
-                              <Pill tone={activeViewModified ? 'yellow' : 'green'}>
-                                {activeViewModified ? 'em uso, alterada' : 'em uso'}
-                              </Pill>
-                            )}
-                          </span>
-                          <span className="block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                            {summary.visible} {summary.visible === 1 ? 'widget visível' : 'widgets visíveis'}
-                            {summary.hidden > 0 && ` · ${summary.hidden} ${summary.hidden === 1 ? 'oculto' : 'ocultos'}`}
-                            {summary.unavailable > 0
-                              && ` · ${summary.unavailable} sem permissão agora (não aparece ao aplicar)`}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    {renamingId !== view.id && (
-                      confirmDeleteId === view.id ? (
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-bold text-red-700 dark:text-red-300">
-                            Excluir “{view.name}”?
-                          </span>
-                          <button
-                            type="button"
-                            className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
-                            onClick={() => {
-                              saveState(deleteView(effectiveState, view.id));
-                              setConfirmDeleteId(null);
-                              toast(`Visão “${view.name}” excluída.`);
-                            }}
-                          >
-                            <Trash2 size={14} aria-hidden /> Excluir
-                          </button>
-                          <button
-                            type="button"
-                            className={btnGhost}
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            Cancelar
-                          </button>
-                        </span>
-                      ) : (
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            className={isActive && !activeViewModified ? btnGhost : btnPrimary}
-                            aria-label={`Aplicar visão ${view.name}`}
-                            onClick={() => {
-                              saveState(applyView(effectiveState, view.id, available));
-                              setViewError(null);
-                              toast(`Visão “${view.name}” aplicada.`);
-                            }}
-                          >
-                            <Check size={15} aria-hidden /> Aplicar
-                          </button>
-                          <button
-                            type="button"
-                            className={btnGhost}
-                            aria-pressed={isDefault}
-                            aria-label={isDefault
-                              ? `Deixar de abrir na visão ${view.name}`
-                              : `Abrir sempre na visão ${view.name}`}
-                            onClick={() => {
-                              saveState(setDefaultView(
-                                effectiveState, isDefault ? null : view.id,
-                              ));
-                              toast(isDefault
-                                ? 'Visão padrão removida.'
-                                : `O dashboard vai abrir na visão “${view.name}”.`);
-                            }}
-                          >
-                            <Star
-                              size={15}
-                              aria-hidden
-                              fill={isDefault ? 'currentColor' : 'none'}
-                            />
-                            {isDefault ? 'Padrão' : 'Tornar padrão'}
-                          </button>
-                          <button
-                            type="button"
-                            className={btnGhost}
-                            aria-label={`Renomear visão ${view.name}`}
-                            onClick={() => {
-                              setRenamingId(view.id);
-                              setRenameDraft(view.name);
-                              setConfirmDeleteId(null);
-                              setViewError(null);
-                            }}
-                          >
-                            <Pencil size={15} aria-hidden /> Renomear
-                          </button>
-                          <button
-                            type="button"
-                            className="density-target inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-red-600 transition hover:border-red-500 dark:border-carbon-700 dark:text-red-400"
-                            aria-label={`Excluir visão ${view.name}`}
-                            onClick={() => {
-                              setConfirmDeleteId(view.id);
-                              setRenamingId(null);
-                            }}
-                          >
-                            <Trash2 size={15} aria-hidden /> Excluir
-                          </button>
-                        </span>
-                      )
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor="nova-visao-nome">
-              Nome da nova visão
-            </label>
-            <input
-              id="nova-visao-nome"
-              className={`${inputCls} max-w-64`}
-              value={newViewName}
-              maxLength={40}
-              placeholder="Nome da visão (ex.: Dia de competição)"
-              onChange={(e) => { setNewViewName(e.target.value); setViewError(null); }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') document.getElementById('salvar-visao')?.click();
-              }}
-            />
-            <button
-              id="salvar-visao"
-              type="button"
-              className={btnPrimary}
-              disabled={!newViewName.trim()}
-              onClick={() => {
-                const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-                  ? crypto.randomUUID()
-                  : `visao-${Date.now().toString(36)}`;
-                const result = createView(effectiveState, newViewName, id);
-                if (result.ok) {
-                  saveState(result.state);
-                  setNewViewName('');
-                  setViewError(null);
-                  toast('Visão salva com a configuração atual.');
-                } else setViewError(result.error);
-              }}
-            >
-              <Plus size={15} aria-hidden /> Salvar como visão
-            </button>
-            {activeView && activeViewModified && (
-              <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                Visão “{activeView.name}” alterada: salve como nova ou reaplique para descartar.
-              </span>
-            )}
-          </div>
-          {viewError && (
-            <p role="alert" className="mt-2 text-sm font-semibold text-red-700 dark:text-red-300">
-              {viewError}
-            </p>
-          )}
-
-          {/* Densidade global */}
-          <h3 className="mb-2 mt-5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-            Densidade
-          </h3>
-          <DensityControl idPrefix="dashboard-densidade" />
-
-          {/* Widgets */}
           <h3 className="mb-1 mt-5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-            Widgets (ordem e visibilidade)
+            Blocos (ordem e visibilidade)
           </h3>
           <ul className="divide-y divide-neutral-100 dark:divide-carbon-800">
             {effectivePrefs.order.filter((id) => available.includes(id)).map((id) => {
@@ -1055,11 +831,9 @@ export function DashboardModule() {
                     <span className={`block text-sm font-semibold ${hidden ? 'text-neutral-600 line-through dark:text-neutral-400' : ''}`}>
                       {WIDGET_LABELS[id]}
                     </span>
-                    {id === 'financeiro' && (
-                      <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                        {WIDGET_DESCRIPTIONS[id]}
-                      </span>
-                    )}
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                      {WIDGET_DESCRIPTIONS[id]}
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -1100,18 +874,18 @@ export function DashboardModule() {
       {visible.length === 0 ? (
         <div className={`${cardCls} density-card flex flex-wrap items-center gap-3`}>
           <p className="text-sm text-neutral-600 dark:text-neutral-300">
-            Todos os widgets estão ocultos na sua personalização.
+            Todos os blocos estão ocultos na sua personalização.
           </p>
           <button
             type="button"
-            className={btnPrimary}
-            onClick={() => saveState(restorePreset(effectiveState, available))}
+            className={chipCls(false)}
+            onClick={() => savePrefs(defaultPrefs(available))}
           >
             <RotateCcw size={15} aria-hidden /> Restaurar preset {preset.label}
           </button>
         </div>
       ) : (
-        <div className="density-gap grid lg:grid-cols-2">
+        <div className="density-gap grid">
           {visible.map((id) => <div key={id} className="contents">{renderWidget(id)}</div>)}
         </div>
       )}

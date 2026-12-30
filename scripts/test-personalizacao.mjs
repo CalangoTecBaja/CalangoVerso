@@ -1,7 +1,8 @@
-// P3 — dashboards personalizados + personalização: lógica pura de visões
-// nomeadas (salvar/aplicar/renomear/excluir/padrão, normalização contra
-// permissões atuais), densidade, padrão de chaves de preferência e guardas
-// estáticas de contraste/densidade nas telas novas. Sem navegador e sem
+// Personalização do Início depois da I4: ordem e visibilidade dos
+// blocos, migração da preferência antiga (ids antigos e visão padrão
+// virando a configuração atual, visões nomeadas aposentadas),
+// densidade só em Configurações, padrão de chaves de preferência e
+// guardas estáticas de contraste/densidade. Sem navegador e sem
 // Supabase. Uso: npm run test:personalizacao
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -79,151 +80,101 @@ check('tema/densidade: parse com padrão seguro', () => {
   assert.equal(prefs.densityClass('compacta'), 'density-compacta');
 });
 
-// --- Visões nomeadas ---------------------------------------------------------
+// --- Migração da preferência antiga (visões aposentadas na I4) --------------
 
 const ALL = [...dash.DASHBOARD_WIDGETS];
 const SEM_FINANCEIRO = ALL.filter((id) => id !== 'financeiro');
 
-check('salvar visão: snapshot da configuração atual, ativa, nome saneado', () => {
-  let state = dash.emptyDashboardState(ALL);
-  state = { ...state, current: dash.toggleWidget(state.current, 'radar') };
-  state = { ...state, current: dash.moveWidget(state.current, 'agenda', -1) };
-  const result = dash.createView(state, '  Dia   de competição  ', 'v1');
-  assert.ok(result.ok);
-  assert.equal(result.state.views.length, 1);
-  assert.equal(result.state.views[0].name, 'Dia de competição');
-  assert.deepEqual(result.state.views[0].prefs, state.current);
-  assert.equal(result.state.activeViewId, 'v1');
-  // Snapshot é cópia: mexer depois não altera a visão salva.
-  const changed = { ...result.state, current: dash.toggleWidget(result.state.current, 'agenda') };
-  assert.notDeepEqual(changed.views[0].prefs, changed.current);
-  assert.ok(dash.isActiveViewModified(changed, ALL));
-  assert.ok(!dash.isActiveViewModified(result.state, ALL));
+check('migração: ordem e ocultos antigos migram com ids novos', () => {
+  const migrated = dash.parsePrefs(JSON.stringify({
+    order: ['agenda', 'indicadores', 'marco', 'radar', 'aniversarios', 'financeiro'],
+    hidden: ['indicadores', 'financeiro'],
+  }), ALL);
+  assert.deepEqual(migrated.order,
+    ['agenda', 'precisa', 'carro', 'radar', 'aniversarios', 'financeiro']);
+  assert.deepEqual(migrated.hidden, ['precisa', 'financeiro']);
+  assert.ok(!dash.visibleWidgets(migrated).includes('precisa'));
 });
 
-check('salvar visão: nome vazio/duplicado (sem caixa) e limite são recusados', () => {
-  const base = dash.createView(dash.emptyDashboardState(ALL), 'Competição', 'v1').state;
-  assert.equal(dash.createView(base, '   ', 'v2').ok, false);
-  assert.equal(dash.createView(base, 'competição', 'v2').ok, false);
-  assert.equal(dash.createView(base, 'Outra', 'v1').ok, false);
-  let full = dash.emptyDashboardState(ALL);
-  for (let i = 0; i < dash.MAX_DASHBOARD_VIEWS; i += 1) {
-    full = dash.createView(full, `Visão ${i}`, `v${i}`).state;
-  }
-  assert.equal(dash.createView(full, 'Mais uma', 'vx').ok, false);
-  assert.equal(dash.normalizeViewName('x'.repeat(60)).length, dash.MAX_VIEW_NAME_LENGTH);
-});
-
-check('aplicar visão antiga sem permissão: widget some, visão não é apagada', () => {
-  // Salva com Financeiro visível (OR6: nasce oculto, a pessoa mostra);
-  // depois a pessoa perde finance.view.
-  const shown = dash.emptyDashboardState(ALL);
-  shown.current = dash.toggleWidget(shown.current, 'financeiro');
-  const saved = dash.createView(shown, 'Gestão', 'v1').state;
-  assert.ok(saved.views[0].prefs.order.includes('financeiro'));
-  const applied = dash.applyView(
-    { ...saved, current: dash.defaultPrefs(SEM_FINANCEIRO) }, 'v1', SEM_FINANCEIRO,
-  );
-  assert.ok(!applied.current.order.includes('financeiro'));
-  assert.ok(!dash.visibleWidgets(applied.current).includes('financeiro'));
-  assert.equal(applied.activeViewId, 'v1');
-  // A visão guardada continua completa: se a permissão voltar, ele volta.
-  assert.ok(applied.views[0].prefs.order.includes('financeiro'));
-  const back = dash.applyView(applied, 'v1', ALL);
-  assert.ok(dash.visibleWidgets(back.current).includes('financeiro'));
-  // Resumo derivado avisa o widget sem permissão.
-  // Sem o widget de atividade (mora em Administração), nenhum outro
-  // nasce oculto: só o Financeiro mostrado fica indisponível.
-  assert.deepEqual(dash.viewSummary(saved.views[0], SEM_FINANCEIRO),
-    { visible: SEM_FINANCEIRO.length, hidden: 0, unavailable: 1 });
-  // Visão desconhecida não muda nada.
-  assert.equal(dash.applyView(saved, 'nada', ALL), saved);
-});
-
-check('aplicar visão: widget disponível que ela não conhecia entra oculto', () => {
-  // Visão salva sem Financeiro (sem permissão na época); permissão chega.
-  const saved = dash.createView(
-    dash.emptyDashboardState(SEM_FINANCEIRO), 'Sem financeiro', 'v1',
-  ).state;
-  const applied = dash.applyView(saved, 'v1', ALL);
-  assert.ok(applied.current.order.includes('financeiro'));
-  assert.ok(applied.current.hidden.includes('financeiro'));
-  assert.ok(!dash.visibleWidgets(applied.current).includes('financeiro'));
-});
-
-check('renomear/excluir/padrão e restaurar preset mantêm o resto', () => {
-  let state = dash.createView(dash.emptyDashboardState(ALL), 'A', 'v1').state;
-  state = dash.createView(state, 'B', 'v2').state;
-  assert.equal(dash.renameView(state, 'v2', 'a').ok, false);
-  assert.equal(dash.renameView(state, 'v2', '  ').ok, false);
-  state = dash.renameView(state, 'v2', 'B renomeada').state;
-  assert.equal(state.views[1].name, 'B renomeada');
-  state = dash.setDefaultView(state, 'v2');
-  assert.equal(state.defaultViewId, 'v2');
-  assert.equal(dash.setDefaultView(state, 'nada').defaultViewId, 'v2');
-  // Restaurar preset: volta à ordem do preset, visões e padrão ficam.
-  const tweaked = { ...state, current: dash.toggleWidget(state.current, 'radar') };
-  const restored = dash.restorePreset(tweaked, ALL);
-  assert.deepEqual(restored.current, dash.defaultPrefs(ALL));
-  assert.equal(restored.activeViewId, null);
-  assert.equal(restored.views.length, 2);
-  assert.equal(restored.defaultViewId, 'v2');
-  // Excluir a padrão/ativa limpa as referências.
-  const deleted = dash.deleteView({ ...state, activeViewId: 'v2' }, 'v2');
-  assert.equal(deleted.views.length, 1);
-  assert.equal(deleted.defaultViewId, null);
-  assert.equal(deleted.activeViewId, null);
-});
-
-check('abertura: visão padrão é aplicada normalizada; sem padrão, última usada', () => {
-  let state = dash.emptyDashboardState(ALL);
-  state = { ...state, current: dash.toggleWidget(state.current, 'agenda') };
-  state = dash.createView(state, 'Foco', 'v1').state;
-  state = dash.setDefaultView(state, 'v1');
-  // Última configuração usada era outra; abrir aplica a padrão.
-  const lastUsed = { ...state, current: dash.defaultPrefs(ALL), activeViewId: null };
-  const opened = dash.resolveInitialState(lastUsed, ALL);
-  assert.ok(opened.current.hidden.includes('agenda'));
-  assert.equal(opened.activeViewId, 'v1');
-  // Padrão com widget sem permissão hoje: abre sem ele.
-  const openedSemPermissao = dash.resolveInitialState(lastUsed, SEM_FINANCEIRO);
-  assert.ok(!openedSemPermissao.current.order.includes('financeiro'));
-  // Sem padrão: mantém a última configuração, normalizada.
-  const noDefault = dash.resolveInitialState(
-    { ...lastUsed, defaultViewId: null }, SEM_FINANCEIRO,
-  );
-  assert.deepEqual(noDefault.current, dash.defaultPrefs(SEM_FINANCEIRO));
-});
-
-check('parse do registro: formato antigo, novo, quebrado e visões sujas', () => {
-  const legacy = dash.parseDashboardState(
-    JSON.stringify({ order: ['agenda', 'indicadores'], hidden: ['agenda'] }), ALL,
-  );
-  assert.deepEqual(legacy.views, []);
-  assert.equal(legacy.current.order[0], 'agenda');
-  assert.deepEqual(legacy.current.hidden, ['agenda']);
-  assert.deepEqual(dash.parseDashboardState('{quebrado', ALL),
-    dash.emptyDashboardState(ALL));
-  assert.deepEqual(dash.parseDashboardState(null, ALL), dash.emptyDashboardState(ALL));
-  const dirty = dash.parseDashboardState(JSON.stringify({
-    current: { order: ['financeiro', 'indicadores'], hidden: [] },
+check('migração: visão padrão vira a configuração atual', () => {
+  const migrated = dash.parsePrefs(JSON.stringify({
+    current: { order: ['precisa', 'carro', 'radar', 'agenda', 'aniversarios', 'financeiro'], hidden: ['financeiro'] },
     views: [
-      { id: 'v1', name: ' Boa ', prefs: { order: ['agenda', 'agenda', 'x'], hidden: ['radar'] } },
-      { id: 'v1', name: 'Duplicada', prefs: { order: [], hidden: [] } },
-      { id: 'v2', name: 'boa', prefs: { order: [], hidden: [] } },
-      { name: 'Sem id', prefs: { order: [], hidden: [] } },
-      'lixo',
+      {
+        id: 'v1', name: 'Dia de competição',
+        prefs: {
+          order: ['marco', 'agenda', 'indicadores', 'radar', 'aniversarios'],
+          hidden: ['radar'],
+        },
+      },
+      {
+        id: 'v2', name: 'Outra',
+        prefs: { order: ['indicadores'], hidden: [] },
+      },
     ],
-    defaultViewId: 'sumiu',
+    defaultViewId: 'v1',
+    activeViewId: 'v2',
+  }), ALL);
+  // Ordem da visão padrão, ids migrados; Financeiro, que ela não
+  // conhecia, entra oculto no fim em vez de aparecer de surpresa.
+  assert.deepEqual(migrated.order,
+    ['carro', 'agenda', 'precisa', 'radar', 'aniversarios', 'financeiro']);
+  assert.deepEqual(migrated.hidden, ['radar', 'financeiro']);
+});
+
+check('migração: sem visão padrão, vale a última configuração usada', () => {
+  const migrated = dash.parsePrefs(JSON.stringify({
+    current: { order: ['radar', 'precisa', 'carro', 'agenda', 'aniversarios', 'financeiro'], hidden: ['agenda'] },
+    views: [{
+      id: 'v1', name: 'Guardada',
+      prefs: { order: ['agenda'], hidden: [] },
+    }],
+    defaultViewId: null,
     activeViewId: 'v1',
+  }), ALL);
+  assert.equal(migrated.order[0], 'radar');
+  assert.deepEqual(migrated.hidden, ['agenda']);
+});
+
+check('migração: visão padrão sem permissão hoje não entrega o bloco', () => {
+  const migrated = dash.parsePrefs(JSON.stringify({
+    current: { order: ALL, hidden: [] },
+    views: [{
+      id: 'v1', name: 'Gestão',
+      prefs: {
+        order: ['financeiro', 'indicadores', 'marco', 'radar', 'agenda', 'aniversarios'],
+        hidden: [],
+      },
+    }],
+    defaultViewId: 'v1',
+    activeViewId: null,
   }), SEM_FINANCEIRO);
-  assert.equal(dirty.views.length, 1);
-  assert.equal(dirty.views[0].name, 'Boa');
-  assert.deepEqual(dirty.views[0].prefs.order, ['agenda']);
-  assert.equal(dirty.defaultViewId, null);
-  assert.equal(dirty.activeViewId, 'v1');
-  // current salvo com Financeiro não vaza para quem perdeu a permissão.
-  assert.ok(!dirty.current.order.includes('financeiro'));
+  assert.ok(!migrated.order.includes('financeiro'));
+  assert.deepEqual(migrated.order,
+    ['precisa', 'carro', 'radar', 'agenda', 'aniversarios']);
+  assert.deepEqual(migrated.hidden, []);
+});
+
+check('migração: registro quebrado ou vazio cai no preset', () => {
+  assert.deepEqual(dash.parsePrefs('{quebrado', ALL), dash.defaultPrefs(ALL));
+  assert.deepEqual(dash.parsePrefs(null, ALL), dash.defaultPrefs(ALL));
+  assert.deepEqual(dash.parsePrefs('42', ALL), dash.defaultPrefs(ALL));
+  // Visão padrão apontando para id que não existe: vale o current.
+  const orphan = dash.parsePrefs(JSON.stringify({
+    current: { order: ['agenda', 'precisa', 'carro', 'radar', 'aniversarios', 'financeiro'], hidden: [] },
+    views: [],
+    defaultViewId: 'sumiu',
+    activeViewId: null,
+  }), ALL);
+  assert.equal(orphan.order[0], 'agenda');
+});
+
+check('visões nomeadas aposentadas: API fora da lib e da tela', () => {
+  for (const gone of [
+    'createView', 'applyView', 'renameView', 'deleteView', 'setDefaultView',
+    'viewSummary', 'isActiveViewModified', 'emptyDashboardState',
+    'parseDashboardState', 'resolveInitialState', 'MAX_DASHBOARD_VIEWS',
+  ]) assert.equal(dash[gone], undefined, gone);
 });
 
 // --- Contraste calculado + texto sobre cor de subsistema --------------------
@@ -353,7 +304,7 @@ check('densidade: variáveis com piso de 40px e confortável de 44px', () => {
   assert.match(ui, /placeholder:text-neutral-600/);
 });
 
-check('fiação: sidebar por usuário com migração; dashboard com visões', () => {
+check('fiação: sidebar por usuário com migração; dashboard sem visões nem densidade', () => {
   const shell = read('components/shell.tsx');
   assert.ok(shell.includes('shellStorageKey(userId)'));
   assert.ok(shell.includes('legacyShellStorageKey()'));
@@ -367,9 +318,13 @@ check('fiação: sidebar por usuário com migração; dashboard com visões', ()
   assert.ok(shell.includes('JSON.stringify(migrated)'));
   const dashboard = read('components/modules/inicio-dashboard.tsx');
   for (const needle of [
-    'createView', 'applyView', 'renameView', 'deleteView', 'setDefaultView',
-    'restorePreset', 'resolveInitialState', 'DensityControl', 'Minhas visões',
+    'parsePrefs', 'moveWidget', 'toggleWidget', 'defaultPrefs',
+    'Densidade fica em Configurações',
   ]) assert.ok(dashboard.includes(needle), needle);
+  for (const gone of [
+    'createView', 'applyView', 'renameView', 'deleteView', 'setDefaultView',
+    'DensityControl', 'Minhas visões',
+  ]) assert.ok(!dashboard.includes(gone), `sem ${gone} no painel`);
   const sistema = read('components/modules/sistema.tsx');
   assert.ok(sistema.includes('DensityControl'));
   const hook = read('components/preferences.tsx');

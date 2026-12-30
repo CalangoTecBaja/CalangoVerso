@@ -1,8 +1,9 @@
 'use client';
 
 // Cronogramas micro e macro (C1 a C5): visão macro do protótipo,
-// quadro da semana com WIP e capacidade, linha de base do projeto e
-// bloco do carro do Início. Um cadastro só: tudo lê projetos, tarefas
+// quadro da semana com WIP e capacidade e linha de base do projeto.
+// O carro no Início mora no cartão do dashboard, lendo o macro daqui.
+// Um cadastro só: tudo lê projetos, tarefas
 // e compras existentes. Lógica pura em lib/cronogramas.ts.
 
 import Link from 'next/link';
@@ -17,7 +18,7 @@ import { fmtDate } from '@/lib/format';
 import { canHierarquia as can, singleRoleOf } from '@/lib/hierarquia';
 import { colorForSubsystemId } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
-import type { Project, Prototype, Task } from '@/lib/types';
+import type { Project, Task } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
 import {
   CompactEmpty, IndicatorStrip, Pill, SectionBlock, useNames,
@@ -701,65 +702,6 @@ export function BaselineProjeto({ project }: { project: Project }) {
           nenhuma anterior é apagada.
         </p>
       )}
-    </SectionBlock>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Bloco do carro no Início
-// ---------------------------------------------------------------------------
-
-export function BlocoCarro({ prototype }: { prototype: Prototype | null }) {
-  const { data } = useHub();
-  if (!prototype || prototype.status === 'Aposentado') return null;
-  const summary = macroSummary({
-    prototype, projects: data.projects, tasks: data.tasks,
-  });
-  return (
-    <SectionBlock
-      title={`O carro: ${prototype.name}`}
-      subtitle="Cronograma do protótipo atual, sem filtros."
-      className="mb-5"
-      action={(
-        <Link href="/projetos?visao=macro"
-          className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
-          Abrir cronograma macro
-        </Link>
-      )}
-    >
-      <IndicatorStrip
-        label="O carro"
-        items={[
-          {
-            label: 'Dias para a data alvo',
-            value: summary.daysToTarget === null
-              ? 'Sem data' : summary.daysToTarget,
-            hint: summary.targetDate
-              ? fmtDate(summary.targetDate) : 'confirme no macro',
-            tone: summary.daysToTarget !== null && summary.daysToTarget < 0
-              ? 'red' : 'neutral',
-          },
-          {
-            label: 'Próximo marco',
-            value: summary.nextMilestone
-              ? fmtDate(summary.nextMilestone.due_at) : 'Sem marco',
-            hint: summary.nextMilestone?.title,
-          },
-          {
-            label: 'Frentes atrasadas',
-            value: summary.lateFronts,
-            hint: `de ${summary.fronts.length} frentes`,
-            tone: summary.lateFronts ? 'red' : 'green',
-          },
-          {
-            label: 'Folga',
-            value: summary.slackDays === null
-              ? 'Sem cálculo' : `${summary.slackDays} dias`,
-            tone: summary.slackDays !== null && summary.slackDays < 0
-              ? 'red' : 'neutral',
-          },
-        ]}
-      />
     </SectionBlock>
   );
 }

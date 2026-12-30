@@ -1,10 +1,12 @@
-// Exercita a lógica pura do Dashboard inteligente (lib/dashboard.ts):
-// presets por cargo, disponibilidade por permissão (widget nunca concede
-// acesso), personalização (ordem/ocultos/restaurar), indicadores pessoais
-// × institucionais, próximo marco/competição com progresso calculável,
-// radar, agenda, financeiro autorizado e atividade recente sem dado
-// sensível — mais o seed demo e checagens da UI (mascote sem corte, sem
-// cartão amarelo gigante de ausência). Sem navegador e sem Supabase.
+// Exercita a lógica pura do Dashboard do Início (lib/dashboard.ts),
+// nas três faixas da revisão I1 a I4: presets por cargo definindo a
+// faixa da equipe, disponibilidade por permissão (bloco nunca concede
+// acesso), personalização (ordem/ocultos e migração da preferência
+// antiga), faixa Precisa de você por urgência com estado calmo, cartão
+// do carro com marcos seguintes, Radar compacto, Agenda de sete dias,
+// aniversários em faixa fina, financeiro autorizado e atividade
+// recente sem dado sensível, mais o seed demo e checagens da UI.
+// Sem navegador e sem Supabase.
 // Uso: npm run test:dashboard
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -95,16 +97,30 @@ const inputFor = (data, user, over = {}) => {
 };
 
 // --- Presets por cargo ------------------------------------------------------
-check('preset por cargo: ordem inicial de cada papel', () => {
+check('preset por cargo: ordem das faixas e recorte do Radar', () => {
   assert.equal(dash.presetForRoles(['capitania']).key, 'capitania');
   assert.deepEqual(dash.presetForRoles(['capitania']).order.slice(0, 4),
-    ['indicadores', 'marco', 'radar', 'financeiro']);
-  assert.equal(dash.presetForRoles(['gerente']).key, 'gerente');
-  assert.equal(dash.presetForRoles(['lider_subsistema']).key, 'lider_subsistema');
-  assert.equal(dash.presetForRoles(['membro']).key, 'membro');
-  assert.equal(dash.presetForRoles(['orientador']).order[0], 'marco');
-  assert.equal(dash.presetForRoles(['vice-capitania']).key, 'vice-capitania');
-  assert.equal(dash.presetForRoles(['trainee']).key, 'trainee');
+    ['precisa', 'carro', 'radar', 'agenda']);
+  assert.equal(dash.presetForRoles(['capitania']).radarScope, 'completo');
+  assert.equal(dash.presetForRoles(['vice-capitania']).radarScope, 'completo');
+  assert.equal(dash.presetForRoles(['gerente']).radarScope, 'proprio-primeiro');
+  assert.equal(dash.presetForRoles(['lider_subsistema']).radarScope, 'proprio-recolhido');
+  assert.equal(dash.presetForRoles(['membro']).radarScope, 'proprio-recolhido');
+  assert.equal(dash.presetForRoles(['trainee']).radarScope, 'proprio-recolhido');
+  // Membro e Trainee: Agenda antes do Radar recolhido.
+  for (const role of ['membro', 'trainee']) {
+    const order = dash.presetForRoles([role]).order;
+    assert.ok(order.indexOf('agenda') < order.indexOf('radar'), role);
+    assert.equal(order[0], 'precisa', role);
+    assert.equal(order[1], 'carro', role);
+  }
+  // Orientador: carro e agenda primeiro, sem faixa pessoal de tarefa.
+  assert.deepEqual(dash.presetForRoles(['orientador']).order.slice(0, 2),
+    ['carro', 'agenda']);
+  const orientador = dash.availableWidgets(
+    hasFor('orientador'), dash.presetForRoles(['orientador']));
+  assert.ok(!orientador.includes('precisa'), 'orientador sem Precisa de você');
+  assert.deepEqual(orientador.slice(0, 2), ['carro', 'agenda']);
   assert.equal(dash.presetForRoles([]).key, 'membro');
 });
 
@@ -136,48 +152,52 @@ check('aniversários só com members.view_directory', () => {
 check('sem permissão nenhuma, nenhum widget; trainee mantém o básico', () => {
   assert.deepEqual(dash.availableWidgets(() => false, dash.presetForRoles(['capitania'])), []);
   const trainee = dash.availableWidgets(hasFor('trainee'), dash.presetForRoles(['trainee']));
-  assert.deepEqual(trainee, ['indicadores', 'agenda', 'marco', 'aniversarios', 'radar']);
+  assert.deepEqual(trainee, ['precisa', 'carro', 'agenda', 'radar', 'aniversarios']);
   // Atividade recente saiu do dashboard para Administração (2026-12-30).
   assert.ok(!dash.DASHBOARD_WIDGETS.includes('atividade'));
 });
 
 // --- Personalização ---------------------------------------------------------
 check('personalização: mover entre visíveis, ocultar, mostrar, restaurar', () => {
-  const available = ['indicadores', 'agenda', 'marco', 'financeiro', 'radar'];
+  const available = ['precisa', 'agenda', 'carro', 'financeiro', 'radar'];
   let prefs = dash.defaultPrefs(available);
-  // OR6: financeiro nasce oculto, sem repetir aba vizinha.
+  // Financeiro nasce oculto, sem repetir aba vizinha.
   assert.deepEqual(prefs.hidden, ['financeiro']);
   prefs = dash.toggleWidget(prefs, 'financeiro');
   prefs = dash.moveWidget(prefs, 'agenda', -1);
   assert.deepEqual(dash.visibleWidgets(prefs),
-    ['agenda', 'indicadores', 'marco', 'financeiro', 'radar']);
-  prefs = dash.toggleWidget(prefs, 'indicadores');
-  assert.deepEqual(dash.visibleWidgets(prefs), ['agenda', 'marco', 'financeiro', 'radar']);
-  // Oculto não é obstáculo: marco sobe direto para antes da agenda.
-  prefs = dash.moveWidget(prefs, 'marco', -1);
-  assert.deepEqual(dash.visibleWidgets(prefs), ['marco', 'agenda', 'financeiro', 'radar']);
-  prefs = dash.toggleWidget(prefs, 'indicadores');
-  assert.ok(dash.visibleWidgets(prefs).includes('indicadores'));
+    ['agenda', 'precisa', 'carro', 'financeiro', 'radar']);
+  prefs = dash.toggleWidget(prefs, 'precisa');
+  assert.deepEqual(dash.visibleWidgets(prefs), ['agenda', 'carro', 'financeiro', 'radar']);
+  // Oculto não é obstáculo: carro sobe direto para antes da agenda.
+  prefs = dash.moveWidget(prefs, 'carro', -1);
+  assert.deepEqual(dash.visibleWidgets(prefs), ['carro', 'agenda', 'financeiro', 'radar']);
+  prefs = dash.toggleWidget(prefs, 'precisa');
+  assert.ok(dash.visibleWidgets(prefs).includes('precisa'));
   // Extremos não quebram.
   assert.deepEqual(dash.moveWidget(prefs, dash.visibleWidgets(prefs)[0], -1), prefs);
   assert.deepEqual(dash.defaultPrefs(available), { order: available, hidden: ['financeiro'] });
-  // Preferência salva com o widget antigo de atividade é descartada
-  // na normalização, sem quebrar ordem nem ocultos da pessoa.
+  // Preferência antiga migra: indicadores vira precisa, marco vira
+  // carro, atividade (mora em Administração) é descartada sem quebrar
+  // ordem nem ocultos da pessoa.
   const antiga = dash.parsePrefs(
-    JSON.stringify({ order: ['atividade', 'marco', 'indicadores'], hidden: ['atividade'] }),
-    ['indicadores', 'marco', 'agenda'],
+    JSON.stringify({
+      order: ['atividade', 'marco', 'indicadores', 'radar'],
+      hidden: ['atividade', 'indicadores'],
+    }),
+    ['precisa', 'carro', 'agenda', 'radar'],
   );
-  assert.deepEqual(antiga.order, ['marco', 'indicadores', 'agenda']);
-  assert.deepEqual(antiga.hidden, []);
+  assert.deepEqual(antiga.order, ['carro', 'precisa', 'radar', 'agenda']);
+  assert.deepEqual(antiga.hidden, ['precisa']);
 });
 
 check('preferência salva normaliza: desconhecido sai, novo entra, lixo vira preset', () => {
-  const available = ['indicadores', 'agenda', 'marco'];
+  const available = ['precisa', 'agenda', 'carro'];
   const prefs = dash.parsePrefs(
-    JSON.stringify({ order: ['marco', 'financeiro', 'marco', 42], hidden: ['agenda', 'x'] }),
+    JSON.stringify({ order: ['carro', 'financeiro', 'carro', 42], hidden: ['agenda', 'x'] }),
     available,
   );
-  assert.deepEqual(prefs.order, ['marco', 'indicadores', 'agenda']);
+  assert.deepEqual(prefs.order, ['carro', 'precisa', 'agenda']);
   assert.deepEqual(prefs.hidden, ['agenda']);
   assert.deepEqual(dash.parsePrefs('{quebrado', available), dash.defaultPrefs(available));
   assert.deepEqual(dash.parsePrefs(null, available), dash.defaultPrefs(available));
@@ -205,14 +225,16 @@ check('saudação: temporada/protótipo atuais sem eleger aposentado', () => {
   const empty = dash.greetingContext(inputFor(emptyData(), member()));
   assert.equal(empty.season, null);
   assert.equal(empty.prototype, null);
-  assert.deepEqual(empty.pending, []);
+  assert.ok(!('pending' in empty), 'pendência saiu da saudação para a faixa');
+  assert.ok(!('shortcuts' in empty), 'atalho duplicado saiu da saudação');
 });
 
-check('saudação: pendências pessoais e atalhos respeitam permissão', () => {
+check('faixa Precisa de você: urgência, assinaturas, contexto e calma', () => {
   const data = emptyData({
     tasks: [
       task({ id: 'late', due_at: iso(-2) }),
       task({ id: 'blocked', status: 'bloqueado', due_at: iso(5) }),
+      task({ id: 'soon', due_at: iso(3) }),
       task({ id: 'other-late', assignee_ids: ['u2'], due_at: iso(-1) }),
     ],
     reminders: [
@@ -224,17 +246,33 @@ check('saudação: pendências pessoais e atalhos respeitam permissão', () => {
       { id: 'n2', title: 'Alheia', user_id: 'u2', is_read: false, created_at: iso(-1) },
     ],
   });
-  const greeting = dash.greetingContext(inputFor(data, member({ roles: ['trainee'] })));
-  assert.deepEqual(greeting.pending.map((p) => p.count), [1, 1, 1, 1]);
-  assert.deepEqual(greeting.pending.map((p) => p.id),
-    ['tarefas-atrasadas', 'tarefas-bloqueadas', 'lembretes-vencidos', 'notificacoes']);
-  // C1: atalho só com número de estado e destino fora das abas vizinhas.
-  // Sem subsistema cadastrado e sem compra aprovada, nenhum atalho.
-  assert.deepEqual(greeting.shortcuts, []);
+  const faixa = dash.precisaDeVoce(inputFor(data, member({ roles: ['trainee'] })), 2);
+  // Atrasado e vencido primeiro (tarefa, lembrete, assinaturas), depois
+  // bloqueado, prazo de sete dias e notificação por último. Cada
+  // contagem uma vez, sem cartão repetido.
+  assert.deepEqual(faixa.items.map((i) => i.id), [
+    'tarefas-atrasadas', 'lembretes-vencidos', 'assinaturas',
+    'tarefas-bloqueadas', 'prazos-semana', 'notificacoes',
+  ]);
+  assert.deepEqual(faixa.items.map((i) => i.urgency), [0, 0, 0, 1, 2, 4]);
+  assert.equal(faixa.items.find((i) => i.id === 'assinaturas').count, 2);
+  assert.equal(faixa.items.find((i) => i.id === 'assinaturas').href,
+    '/documentos-e-assinaturas?aba=para-assinar');
+  // Minhas atividades abertas é contexto no fim da faixa, sem recortes.
+  assert.equal(faixa.openMine, 3);
+  assert.equal(faixa.calm, false);
+  // Sem pendência e sabendo que não há assinatura vencendo: calma
+  // declarada. Sem saber das assinaturas, nenhuma calma falsa.
+  const calma = dash.precisaDeVoce(inputFor(emptyData(), member()), 0);
+  assert.deepEqual(calma.items, []);
+  assert.equal(calma.calm, true);
+  assert.equal(calma.openMine, 0);
+  assert.equal(dash.precisaDeVoce(inputFor(emptyData(), member()), null).calm, false);
+  assert.equal(dash.precisaDeVoce(inputFor(emptyData(), member())).calm, false);
 });
 
-// --- Bloco B: indicadores ----------------------------------------------------
-check('indicadores pessoais × institucionais, sem repetir métrica', () => {
+// --- Linha de apoio da equipe e destinos da faixa ----------------------------------------------------
+check('linha da equipe sem Membros ativos e faixa sem segunda cópia', () => {
   const data = emptyData({
     members: [member(), member({ id: 'u2', full_name: 'Beto' }),
       member({ id: 'u3', full_name: 'Cida', status: 'arquivado' })],
@@ -252,26 +290,19 @@ check('indicadores pessoais × institucionais, sem repetir métrica', () => {
       { id: 'n4', title: 'Lida', user_id: 'u1', is_read: true, created_at: iso(-4) },
     ],
   });
-  const groups = dash.indicators(inputFor(data, member()));
-  const personal = Object.fromEntries(groups.personal.map((i) => [i.id, i]));
-  assert.equal(personal.minhas.value, 3);
-  assert.equal(personal.andamento.value, 1);
-  assert.match(personal.andamento.hint, /1 em revisão/);
-  assert.equal(personal.atrasadas.value, 1);
-  assert.equal(personal.bloqueadas.value, 1);
-  assert.equal(personal.prazos.value, 1);
-  for (const [id, filtro] of Object.entries({
-    minhas: 'abertas', andamento: 'andamento', atrasadas: 'atraso',
-    bloqueadas: 'bloqueadas', prazos: 'semana',
-  })) {
-    const url = new URL(personal[id].href, 'https://example.test');
-    assert.equal(url.pathname, '/inicio', id);
-    assert.equal(url.searchParams.get('aba'), 'minhas-atividades', id);
-    assert.equal(url.searchParams.get('filtro'), filtro, id);
-  }
-  assert.equal(personal.notificacoes.value, 2);
-  assert.equal(personal.notificacoes.href, '/projetos');
-  const institutional = Object.fromEntries(groups.institutional.map((i) => [i.id, i]));
+  const faixa = dash.precisaDeVoce(inputFor(data, member()), 0);
+  const byId = Object.fromEntries(faixa.items.map((i) => [i.id, i]));
+  assert.equal(byId['tarefas-atrasadas'].count, 1);
+  assert.equal(byId['tarefas-bloqueadas'].count, 1);
+  assert.equal(byId['prazos-semana'].count, 1);
+  assert.equal(byId.notificacoes.count, 2);
+  assert.equal(byId.notificacoes.href, '/projetos');
+  assert.equal(faixa.openMine, 3);
+  // Uma contagem por destino: nenhum id repetido na faixa.
+  assert.equal(new Set(faixa.items.map((i) => i.id)).size, faixa.items.length);
+
+  const line = dash.teamSupportLine(inputFor(data, member()));
+  const institutional = Object.fromEntries(line.map((i) => [i.id, i]));
   assert.equal(institutional['equipe-abertas'].value, 4);
   assert.match(institutional['equipe-abertas'].hint, /1\/5/);
   assert.equal(institutional['equipe-atrasadas'].value, 2);
@@ -279,17 +310,18 @@ check('indicadores pessoais × institucionais, sem repetir métrica', () => {
   assert.equal(institutional['equipe-abertas'].href, '/projetos?status=abertas&visao=lista');
   assert.equal(institutional['equipe-atrasadas'].href, '/projetos?atrasadas=1&visao=lista');
   assert.equal(institutional['equipe-bloqueadas'].href, '/projetos?bloqueadas=1&visao=lista');
-  assert.equal(institutional.membros.value, 2);
-  const ids = [...groups.personal, ...groups.institutional].map((i) => i.id);
-  assert.equal(new Set(ids).size, ids.length);
-  assert.ok([...groups.personal, ...groups.institutional].every((i) => i.href.startsWith('/')));
+  assert.ok(!line.some((i) => i.id === 'membros'), 'Membros ativos fora');
+  assert.ok(line.every((i) => i.href.startsWith('/')));
+  // Sem projects.view, linha nenhuma.
+  assert.deepEqual(dash.teamSupportLine({
+    data, user: member(), now, has: () => false,
+  }), []);
 });
 
-// Porta do indicador até a leitura do destino: o href gerado, depois da
-// normalização que o cartão aplica, tem de ser lido pelo parser da tela
-// de destino com o filtro prometido. Trava a regressão vista no publicado
-// em que Atrasadas e Bloqueadas abriam Minhas atividades em Abertas.
-check('indicador até o destino: filtro sobrevive à normalização e é lido', () => {
+// Porta da faixa e da linha até a leitura do destino: o href gerado,
+// depois da normalização que o chip aplica, tem de ser lido pelo
+// parser da tela de destino com o filtro prometido.
+check('faixa e linha até o destino: filtro sobrevive e é lido', () => {
   const data = emptyData({
     members: [member()],
     tasks: [
@@ -298,18 +330,22 @@ check('indicador até o destino: filtro sobrevive à normalização e é lido', 
       task({ id: 'c', status: 'a_fazer', due_at: iso(20), depends_on_ids: ['a'] }),
     ],
   });
-  const groups = dash.indicators(inputFor(data, member()));
-  const personal = Object.fromEntries(groups.personal.map((i) => [i.id, i]));
+  const faixa = dash.precisaDeVoce(inputFor(data, member()), 0);
+  const byId = Object.fromEntries(faixa.items.map((i) => [i.id, i]));
   for (const [id, filtro] of Object.entries({
-    minhas: 'abertas', andamento: 'andamento', atrasadas: 'atraso',
-    bloqueadas: 'bloqueadas', prazos: 'semana',
+    'tarefas-atrasadas': 'atraso', 'tarefas-bloqueadas': 'bloqueadas',
+    'prazos-semana': 'semana',
   })) {
-    const url = new URL(nav.resolveLegacyHref(personal[id].href), 'https://example.test');
+    const url = new URL(nav.resolveLegacyHref(byId[id].href), 'https://example.test');
     assert.equal(url.pathname, '/inicio', id);
     assert.equal(url.searchParams.get('aba'), 'minhas-atividades', id);
     assert.equal(proj.parseMyTaskFilter(url.searchParams.get('filtro')), filtro, id);
   }
-  const institutional = Object.fromEntries(groups.institutional.map((i) => [i.id, i]));
+  const abertasUrl = new URL(
+    nav.resolveLegacyHref(faixa.openMineHref), 'https://example.test');
+  assert.equal(proj.parseMyTaskFilter(abertasUrl.searchParams.get('filtro')), 'abertas');
+  const institutional = Object.fromEntries(
+    dash.teamSupportLine(inputFor(data, member())).map((i) => [i.id, i]));
   const abertas = proj.parseTaskFilters(new URL(
     nav.resolveLegacyHref(institutional['equipe-abertas'].href), 'https://example.test',
   ).searchParams);
@@ -325,19 +361,9 @@ check('indicador até o destino: filtro sobrevive à normalização e é lido', 
   ).searchParams);
   assert.equal(bloqueadas.onlyBlocked, true);
   assert.equal(bloqueadas.view, 'lista');
-  // Chips de pendência da saudação usam a mesma porta.
-  const pending = Object.fromEntries(
-    dash.greetingContext(inputFor(data, member())).pending.map((p) => [p.id, p]),
-  );
-  for (const [id, filtro] of Object.entries({
-    'tarefas-atrasadas': 'atraso', 'tarefas-bloqueadas': 'bloqueadas',
-  })) {
-    const url = new URL(nav.resolveLegacyHref(pending[id].href), 'https://example.test');
-    assert.equal(proj.parseMyTaskFilter(url.searchParams.get('filtro')), filtro, id);
-  }
 });
 
-// --- Bloco C: próximo marco/competição --------------------------------------
+// --- Cartão do carro: marco, competição e seguintes --------------------------------------
 check('marco vence competição mais distante e progresso vem das dependências', () => {
   const data = emptyData({
     tasks: [
@@ -393,13 +419,29 @@ check('marco/competição filtrados pela permissão da fonte', () => {
   assert.equal(onlyProjects.kind, 'marco');
 });
 
+check('marcos seguintes dentro do cartão do carro, no máximo dois', () => {
+  const data = emptyData({
+    tasks: [
+      task({ id: 'm1', title: 'Primeiro', is_milestone: true, due_at: iso(4) }),
+      task({ id: 'm2', title: 'Segundo', is_milestone: true, due_at: iso(20) }),
+      task({ id: 'm3', title: 'Terceiro', is_milestone: true, due_at: iso(40) }),
+      task({ id: 'm4', title: 'Quarto', is_milestone: true, due_at: iso(60) }),
+    ],
+  });
+  const following = dash.followingDeadlines(inputFor(data, member()));
+  assert.deepEqual(following.map((f) => f.id), ['m2', 'm3']);
+  assert.equal(following[0].days, 20);
+  assert.equal(following[0].href, '/projetos?tarefa=m2');
+  assert.deepEqual(dash.followingDeadlines(inputFor(emptyData(), member())), []);
+});
+
 check('contagem regressiva em dias de calendário: hoje = 0, amanhã = 1', () => {
   assert.equal(dash.calendarDaysUntil(new Date(now + 6 * 3600000).toISOString(), now), 0);
   assert.equal(dash.calendarDaysUntil(new Date(now + 13 * 3600000).toISOString(), now), 1);
   assert.equal(dash.calendarDaysUntil(iso(9), now), 9);
 });
 
-// --- Bloco D: radar ----------------------------------------------------------
+// --- Radar compacto ----------------------------------------------------------
 const radarData = () => emptyData({
   subsystems: [
     { id: 'sub-a', name: 'Freios', slug: 'freios', sort_order: 1, is_active: true },
@@ -428,13 +470,16 @@ const radarData = () => emptyData({
   candidates: [{ id: 'cand', name: 'Candidata', stage: 'inscrito', created_at: iso(-1) }],
 });
 
-check('radar da capitania: subsistemas, gargalos, estoque, aprovações, marcos seguintes', () => {
+check('radar da capitania: subsistemas sem membros, seções com item, sem marcos nem cadastros', () => {
   const user = member({ roles: ['capitania'] });
   const result = dash.radar(inputFor(radarData(), user, { pendingRegistrationsCount: 3 }));
   assert.equal(result.subsystems.length, 2);
+  assert.equal(result.scope, 'completo');
+  assert.equal(result.collapseOthers, false);
   const freios = result.subsystems.find((s) => s.id === 'sub-a');
   assert.equal(freios.done, 1);
   assert.ok(freios.total >= 2);
+  assert.ok(!('members' in freios), 'número de membros fora do Radar');
   const sections = Object.fromEntries(result.sections.map((s) => [s.id, s]));
   assert.deepEqual(sections.gargalos.items.map((i) => i.id).sort(), ['blocked-a', 'blocked-b']);
   assert.deepEqual(sections.estoque.items.map((i) => i.id), ['i1']);
@@ -442,34 +487,80 @@ check('radar da capitania: subsistemas, gargalos, estoque, aprovações, marcos 
   assert.equal(sections.aprovacoes.items.length, 2);
   assert.ok(sections.administrativas.items.some((i) => i.id === 'solicitacoes-dados'));
   assert.ok(sections.administrativas.items.some((i) => i.id === 'candidatos-triagem'));
-  // Fila de cadastros é do comando (members.approve): entra no radar
-  // da Capitania quando a contagem é informada.
-  assert.deepEqual(sections['marcos-seguintes'].items.map((i) => i.id), ['marco2']);
+  // Cadastro aguardando aprovação mora só na faixa de quem aprova e
+  // marco seguinte mora só no cartão do carro: nada disso no Radar.
+  assert.ok(!result.sections.some((sec) => sec.items
+    .some((i) => i.id === 'cadastros-pendentes')));
+  assert.ok(!sections['marcos-seguintes']);
+  // Seção só existe com item e mostra até três, com total e restante.
+  for (const section of result.sections) {
+    assert.ok(section.items.length >= 1 && section.items.length <= 3, section.id);
+    assert.equal(section.rest, Math.max(0, section.total - 3), section.id);
+  }
 });
 
-check('radar do comando inclui cadastros pendentes; selo sozinho não; líder vê gargalo só do seu subsistema', () => {
+check('radar: cadastros fora, selo sem fila, líder com próprio primeiro e demais recolhidos', () => {
   for (const roles of [['capitania'], ['vice-capitania']]) {
     const radar = dash.radar(inputFor(radarData(), member({ roles }),
       { pendingRegistrationsCount: 3 }));
-    const section = radar.sections.find((s) => s.id === 'administrativas');
-    assert.ok(section.items.some((i) => i.id === 'cadastros-pendentes'
-      && /3 cadastro/.test(i.title)), roles.join(','));
+    assert.ok(!radar.sections.some((sec) => sec.items
+      .some((i) => i.id === 'cadastros-pendentes')), roles.join(','));
+    // A contagem continua existindo, uma vez, na faixa de quem aprova.
+    const faixa = dash.precisaDeVoce(inputFor(radarData(), member({ roles }),
+      { pendingRegistrationsCount: 3 }), 0);
+    assert.equal(faixa.items.find((i) => i.id === 'cadastros-aprovacao').count, 3);
   }
   const selo = member({ roles: ['membro'], is_system_admin: true });
-  const seloRadar = dash.radar(inputFor(radarData(), selo,
-    { pendingRegistrationsCount: 3 }));
-  assert.ok(!seloRadar.sections.some((s) => s.items
-    .some((i) => i.id === 'cadastros-pendentes')));
+  const seloFaixa = dash.precisaDeVoce(inputFor(radarData(), selo,
+    { pendingRegistrationsCount: 3 }), 0);
+  assert.ok(!seloFaixa.items.some((i) => i.id === 'cadastros-aprovacao'));
 
   const lider = member({ roles: ['lider_subsistema', 'membro'] });
   const liderRadar = dash.radar(inputFor(radarData(), lider));
+  assert.equal(liderRadar.scope, 'proprio-recolhido');
+  assert.equal(liderRadar.collapseOthers, true);
   assert.equal(liderRadar.subsystems[0].id, 'sub-a', 'próprio subsistema primeiro');
   assert.equal(liderRadar.subsystems[0].mine, true);
-  const gargalos = liderRadar.sections.find((s) => s.id === 'gargalos');
+  const gargalos = liderRadar.sections.find((sec) => sec.id === 'gargalos');
   assert.equal(gargalos.label, 'Travando no seu subsistema');
   assert.deepEqual(gargalos.items.map((i) => i.id), ['blocked-a']);
-  const compras = liderRadar.sections.find((s) => s.id === 'aprovacoes');
+  const compras = liderRadar.sections.find((sec) => sec.id === 'aprovacoes');
   assert.equal(compras.label, 'Compras aguardando decisão');
+
+  // Gerência: próprio primeiro, demais à vista. Membro: recolhidos.
+  const gerenteRadar = dash.radar(inputFor(radarData(), member({ roles: ['gerente'] })));
+  assert.equal(gerenteRadar.scope, 'proprio-primeiro');
+  assert.equal(gerenteRadar.collapseOthers, false);
+  assert.equal(gerenteRadar.subsystems[0].id, 'sub-a');
+  const membroRadar = dash.radar(inputFor(radarData(), member()));
+  assert.equal(membroRadar.scope, 'proprio-recolhido');
+  assert.equal(membroRadar.collapseOthers, true);
+  assert.equal(membroRadar.subsystems[0].id, 'sub-a');
+  // Sem subsistema próprio, nada recolhe.
+  const semSub = dash.radar(inputFor(radarData(),
+    member({ subsystem_ids: [], primary_subsystem_id: undefined })));
+  assert.equal(semSub.collapseOthers, false);
+});
+
+check('radar: seção vazia some e restante conta para a aba dona', () => {
+  const vazio = dash.radar(inputFor(emptyData({
+    subsystems: [
+      { id: 'sub-a', name: 'Freios', slug: 'freios', sort_order: 1, is_active: true },
+    ],
+  }), member({ roles: ['capitania'] })));
+  assert.deepEqual(vazio.sections, [], 'sem gargalo, estoque ou compra, sem seção');
+  const muitos = dash.radar(inputFor(emptyData({
+    inventory_items: [1, 2, 3, 4, 5].map((n) => ({
+      id: `i${n}`, name: `Item ${n}`, category: 'X', unit: 'un',
+      quantity: 0, min_quantity: 1, location: 'A1', is_active: true,
+      created_at: iso(-9),
+    })),
+  }), member({ roles: ['capitania'] })));
+  const estoque = muitos.sections.find((sec) => sec.id === 'estoque');
+  assert.equal(estoque.items.length, 3);
+  assert.equal(estoque.total, 5);
+  assert.equal(estoque.rest, 2);
+  assert.equal(estoque.href, '/oficina-e-estoque?aba=estoque');
 });
 
 check('radar do membro: só as próprias solicitações de compra', () => {
@@ -482,37 +573,99 @@ check('radar do membro: só as próprias solicitações de compra', () => {
   assert.ok(!trainee.sections.some((s) => s.id.includes('compras')));
 });
 
-// --- Bloco E: agenda ---------------------------------------------------------
-check('agenda: vencido primeiro, marco destacado fora, prazo alheio fora', () => {
+// --- Agenda curta e aniversários ---------------------------------------------------------
+check('agenda: hoje e sete dias agrupados, sem marco, sem comunicado na lista', () => {
   const data = emptyData({
-    events: [{ id: 'e1', title: 'Reunião geral', category: 'Reunião', starts_at: iso(2), created_at: iso(-3) }],
+    events: [
+      { id: 'e-hoje', title: 'Reunião de hoje', category: 'Reunião', starts_at: iso(0), created_at: iso(-3) },
+      { id: 'e-semana', title: 'Oficina', category: 'Oficina', starts_at: iso(3), created_at: iso(-3) },
+      { id: 'e-longe', title: 'Longe', category: 'Geral', starts_at: iso(20), created_at: iso(-3) },
+    ],
     reminders: [
       { id: 'r-late', title: 'Lembrete vencido', due_at: iso(-1), assignee_id: 'u1', is_done: false, created_at: iso(-4) },
+      { id: 'r-hoje', title: 'Lembrete de hoje', due_at: iso(0), assignee_id: 'u1', is_done: false, created_at: iso(-4) },
+      { id: 'r-alheio', title: 'Lembrete alheio', due_at: iso(1), assignee_id: 'u2', is_done: false, created_at: iso(-4) },
       { id: 'r-done', title: 'Feito', due_at: iso(1), assignee_id: 'u1', is_done: true, created_at: iso(-4) },
     ],
     tasks: [
-      task({ id: 'marco', title: 'Marco destacado', is_milestone: true, due_at: iso(3) }),
+      task({ id: 'marco', title: 'Marco da semana', is_milestone: true, due_at: iso(3) }),
       task({ id: 'mine', title: 'Meu prazo', due_at: iso(4) }),
+      task({ id: 'mine-late', title: 'Meu prazo atrasado', due_at: iso(-2) }),
       task({ id: 'theirs', title: 'Prazo alheio', assignee_ids: ['u2'], due_at: iso(4) }),
     ],
-    competitions: [{ id: 'comp', name: 'Etapa distante', starts_at: iso(40), status: 'Planejada', created_at: iso(-5) }],
+    competitions: [{ id: 'comp', name: 'Etapa da semana', starts_at: iso(5), status: 'Planejada', created_at: iso(-5) }],
     announcements: [
-      { id: 'a-pin', title: 'Fixado antigo', body: 'x', category: 'Geral', audience: 'Toda a equipe', is_pinned: true, created_at: iso(-40) },
-      { id: 'a-recent', title: 'Recente', body: 'x', category: 'Oficina', audience: 'Toda a equipe', is_pinned: false, created_at: iso(-2) },
-      { id: 'a-old', title: 'Velho não fixado', body: 'x', category: 'Geral', audience: 'Toda a equipe', is_pinned: false, created_at: iso(-40) },
+      { id: 'a-pin-novo', title: 'Fixado novo', body: 'x', category: 'Geral', audience: 'Toda a equipe', is_pinned: true, created_at: iso(-2) },
+      { id: 'a-pin-velho', title: 'Fixado antigo', body: 'x', category: 'Geral', audience: 'Toda a equipe', is_pinned: true, created_at: iso(-40) },
+      { id: 'a-recent', title: 'Recente sem fixar', body: 'x', category: 'Oficina', audience: 'Toda a equipe', is_pinned: false, created_at: iso(-2) },
     ],
   });
   const result = dash.agenda(inputFor(data, member()));
-  assert.equal(result.upcoming[0].id, 'lembrete-r-late');
-  assert.equal(result.upcoming[0].overdue, true);
-  const ids = result.upcoming.map((i) => i.id);
-  assert.ok(ids.includes('evento-e1'));
-  assert.equal(result.upcoming.find((i) => i.id === 'evento-e1').kind, 'reuniao');
-  assert.ok(ids.includes('tarefa-mine'));
-  assert.ok(!ids.includes('tarefa-theirs'));
-  assert.ok(!ids.includes('tarefa-marco'), 'destacado no Bloco C não repete na agenda');
-  assert.ok(ids.includes('competicao-comp'));
-  assert.deepEqual(result.announcements.map((a) => a.id), ['a-pin', 'a-recent']);
+  assert.deepEqual(result.today.map((i) => i.id).sort(),
+    ['evento-e-hoje', 'lembrete-r-hoje']);
+  assert.equal(result.today.find((i) => i.id === 'evento-e-hoje').kind, 'reuniao');
+  assert.deepEqual(result.week.map((i) => i.id).sort(),
+    ['evento-e-semana', 'tarefa-mine']);
+  const all = [...result.today, ...result.week].map((i) => i.id);
+  for (const fora of ['evento-e-longe', 'lembrete-r-late', 'lembrete-r-alheio',
+    'tarefa-marco', 'tarefa-mine-late', 'tarefa-theirs', 'competicao-comp']) {
+    assert.ok(!all.includes(fora), fora);
+  }
+  assert.equal(result.rest, 0);
+  // Fixado novo até 14 dias vira linha única; antigo e recente sem
+  // fixar não entram. Comunicado mora na aba Comunicados.
+  assert.deepEqual(result.pinnedNew, {
+    count: 1, title: 'Fixado novo', at: iso(-2),
+  });
+  assert.ok(!('announcements' in result));
+  const semFixadoNovo = dash.agenda(inputFor(emptyData({
+    announcements: [
+      { id: 'a1', title: 'Fixado antigo', body: 'x', category: 'Geral', audience: 'Toda a equipe', is_pinned: true, created_at: iso(-40) },
+    ],
+  }), member()));
+  assert.equal(semFixadoNovo.pinnedNew, null);
+});
+
+check('aniversários: hoje e sete dias nomeados, resto do mês como contagem', () => {
+  // now é 24/12: hoje, em 6 dias e resto do mês depois dos sete dias.
+  const data = emptyData({
+    members: [
+      member({ id: 'a', full_name: 'Ana' }),
+      member({ id: 'b', full_name: 'Bruno' }),
+      member({ id: 'c', full_name: 'Carla' }),
+      member({ id: 'd', full_name: 'Diego', status: 'arquivado' }),
+      member({ id: 'e', full_name: 'Elisa' }),
+    ],
+    member_birthdays: [
+      { member_id: 'a', birth_day: 24, birth_month: 12 },
+      { member_id: 'b', birth_day: 30, birth_month: 12 },
+      { member_id: 'c', birth_day: 31, birth_month: 12 },
+      { member_id: 'd', birth_day: 25, birth_month: 12 },
+      { member_id: 'e', birth_day: 2, birth_month: 1 },
+    ],
+  });
+  const strip = dash.birthdayStrip(inputFor(data, member()));
+  assert.deepEqual(strip.today.map((i) => i.member_id), ['a']);
+  // 30/12 em 6 dias e 31/12 em 7 entram nomeados; 02/01 está a 9 dias,
+  // fora da janela e fora do mês, e arquivado nunca entra.
+  assert.deepEqual(strip.next7.map((i) => i.member_id), ['b', 'c']);
+  assert.equal(strip.restOfMonth, 0);
+  // No começo do mês, o resto depois dos sete dias vira contagem.
+  const inicioDoMes = dash.birthdayStrip({
+    ...inputFor(data, member()), now: Date.UTC(2026, 11, 10, 15, 0, 0),
+  });
+  assert.deepEqual(inicioDoMes.today, []);
+  assert.deepEqual(inicioDoMes.next7, []);
+  assert.equal(inicioDoMes.restOfMonth, 3);
+  assert.equal(strip.calendarHref, '/inicio?aba=calendario&tipo=aniversario');
+  // Só dia e mês: nenhum ano de nascimento na faixa.
+  assert.ok(strip.today.every((i) => i.day === 24 && i.month === 12));
+  // Sem diretório, faixa vazia.
+  const semDiretorio = dash.birthdayStrip({
+    data, user: member(), now, has: (perm) => perm !== 'members.view_directory',
+  });
+  assert.deepEqual(semDiretorio.today, []);
+  assert.equal(semDiretorio.restOfMonth, 0);
 });
 
 // --- Financeiro autorizado ---------------------------------------------------
@@ -533,7 +686,7 @@ check('financeiro: saldo só de realizados e null sem permissão', () => {
   assert.equal(dash.financeSummary(inputFor(data, member())), null);
 });
 
-// --- Bloco F: atividade recente ----------------------------------------------
+// --- Atividade recente (mora em Administração) ----------------------------------------------
 check('atividade: histórico sem duplicar, sem sensível, por permissão', () => {
   const data = emptyData({
     members: [member(), member({ id: 'u2', full_name: 'Beto' })],
@@ -664,7 +817,7 @@ check('C1 definição única: atrasada pelo dia civil em America/Bahia', () => {
   assert.equal(schedule.isTaskOverdue(task({ due_at: undefined }), now), false);
 });
 
-check('C1 filas do cargo: cadastros, compras por permissão e ficha própria', () => {
+check('filas do cargo na faixa: cadastros, compras por permissão e ficha', () => {
   const data = emptyData({
     members: [member({ roles: ['capitania'] })],
     purchase_requests: [
@@ -679,49 +832,49 @@ check('C1 filas do cargo: cadastros, compras por permissão e ficha própria', (
       created_at: iso(-3),
     }],
   });
-  const capitania = dash.greetingContext(inputFor(
-    data, member({ roles: ['capitania'] }), { pendingRegistrationsCount: 2 }));
-  const byId = Object.fromEntries(capitania.pending.map((item) => [item.id, item]));
+  const capitania = dash.precisaDeVoce(inputFor(
+    data, member({ roles: ['capitania'] }), { pendingRegistrationsCount: 2 }), 0);
+  const byId = Object.fromEntries(capitania.items.map((item) => [item.id, item]));
   assert.equal(byId['cadastros-aprovacao'].count, 2);
   assert.equal(byId['cadastros-aprovacao'].href, '/administracao?aba=administracao');
   assert.equal(byId['compras-aprovacao'].count, 2);
   assert.equal(byId['minha-ficha'].count, 3);
   assert.equal(byId['minha-ficha'].href, '/equipe/membros/u1');
-  // Atalho Compras conta aprovada aguardando compra, sem repetir o chip.
-  assert.deepEqual(capitania.shortcuts, [{
-    label: 'Compras', href: '/financeiro?aba=compras', count: 1,
-    countLabel: 'aprovada aguardando compra',
-  }]);
+  // Aprovada aguardando compra é item próprio da faixa, sem atalho
+  // duplicado na saudação e sem repetir a fila de decisão.
+  assert.equal(byId['compras-aprovadas'].count, 1);
+  assert.match(byId['compras-aprovadas'].label, /aprovada aguardando compra/);
 
   // Selo técnico sozinho não vê a fila de cadastros.
-  const selo = dash.greetingContext(inputFor(
+  const selo = dash.precisaDeVoce(inputFor(
     emptyData(), member({ is_system_admin: true }),
-    { pendingRegistrationsCount: 5 }));
-  assert.ok(!selo.pending.some((item) => item.id === 'cadastros-aprovacao'));
+    { pendingRegistrationsCount: 5 }), 0);
+  assert.ok(!selo.items.some((item) => item.id === 'cadastros-aprovacao'));
 
-  // Quem só solicita compra vê as próprias aguardando decisão.
-  const membro = dash.greetingContext(inputFor(emptyData({
+  // Quem só solicita compra vê as próprias aguardando decisão e a
+  // própria aprovada aguardando compra.
+  const membro = dash.precisaDeVoce(inputFor(emptyData({
     purchase_requests: [
       { id: 'm1', title: 'Minha', estimated_value: 1, status: 'solicitada', requested_by: 'u1', created_at: iso(-1) },
       { id: 'm2', title: 'Alheia', estimated_value: 1, status: 'solicitada', requested_by: 'u2', created_at: iso(-1) },
       { id: 'm3', title: 'Minha aprovada', estimated_value: 1, status: 'aprovada', requested_by: 'u1', created_at: iso(-1) },
     ],
-  }), member()));
-  const membroById = Object.fromEntries(membro.pending.map((item) => [item.id, item]));
+  }), member()), 0);
+  const membroById = Object.fromEntries(membro.items.map((item) => [item.id, item]));
   assert.equal(membroById['minhas-compras-decisao'].count, 1);
-  assert.deepEqual(membro.shortcuts.map((item) => item.count), [1]);
+  assert.equal(membroById['compras-aprovadas'].count, 1);
 
-  // Ficha sem dado de completude e institucional completa: nenhum chip
-  // afirma pendência. Institucional faltando, o chip conta o conhecido.
-  const semDado = dash.greetingContext(inputFor(emptyData(), member()));
-  assert.deepEqual(semDado.pending, []);
-  assert.deepEqual(semDado.shortcuts, []);
-  const incompleta = dash.greetingContext(inputFor(
-    emptyData(), member({ course: undefined, entry_year: undefined })));
-  assert.equal(incompleta.pending.find((item) => item.id === 'minha-ficha').count, 2);
+  // Ficha sem dado de completude e institucional completa: nenhum item
+  // afirma pendência. Institucional faltando, o item conta o conhecido.
+  const semDado = dash.precisaDeVoce(inputFor(emptyData(), member()), 0);
+  assert.deepEqual(semDado.items, []);
+  assert.equal(semDado.calm, true);
+  const incompleta = dash.precisaDeVoce(inputFor(
+    emptyData(), member({ course: undefined, entry_year: undefined })), 0);
+  assert.equal(incompleta.items.find((item) => item.id === 'minha-ficha').count, 2);
 });
 
-check('C1 atalhos: só subsistema específico e Compras, sempre com número', () => {
+check('sem atalho de subsistema: atenção do subsistema mora no Radar', () => {
   const data = emptyData({
     subsystems: [
       { id: 'sub-a', name: 'Freios', slug: 'freios', sort_order: 1, is_active: true },
@@ -730,55 +883,52 @@ check('C1 atalhos: só subsistema específico e Compras, sempre com número', ()
       task({ id: 't1', status: 'bloqueado', assignee_ids: ['u2'] }),
       task({ id: 't2', due_at: iso(-1), assignee_ids: ['u2'] }),
       task({ id: 't3', status: 'concluido', due_at: iso(-1) }),
-      task({ id: 't4', subsystem_id: 'sub-b', status: 'bloqueado' }),
     ],
   });
-  const greeting = dash.greetingContext(inputFor(data, member()));
-  assert.deepEqual(greeting.shortcuts, [{
-    label: 'Freios', href: '/subsistemas/sub-a', count: 2,
-    countLabel: 'tarefas em atraso ou bloqueadas',
-  }]);
-  const hrefs = greeting.shortcuts.map((item) => item.href);
-  for (const generic of ['minhas-atividades', 'calendario', '/projetos',
-    'estoque', 'comunicados', '/ideias', 'administracao']) {
-    assert.ok(!hrefs.some((href) => href.includes(generic)), generic);
-  }
-  // Subsistema sem tarefa travada: atalho some, sem número pelado.
-  const calm = dash.greetingContext(inputFor(emptyData({
-    subsystems: data.subsystems,
-    tasks: [task({ id: 'ok', due_at: iso(3) })],
-  }), member()));
-  assert.deepEqual(calm.shortcuts, []);
+  const faixa = dash.precisaDeVoce(inputFor(data, member()), 0);
+  assert.ok(!faixa.items.some((item) => item.href.includes('/subsistemas/')),
+    'faixa sem porta duplicada para o subsistema');
+  const radar = dash.radar(inputFor(data, member()));
+  const freios = radar.subsystems.find((sub) => sub.id === 'sub-a');
+  assert.equal(freios.overdue, 1);
+  assert.equal(freios.blocked, 1);
 });
 
-check('C1 indicadores: zero de atraso e bloqueio fica neutro, sem verde', () => {
-  const groups = dash.indicators(inputFor(emptyData(), member()));
-  const all = [...groups.personal, ...groups.institutional];
-  for (const id of ['atrasadas', 'bloqueadas', 'equipe-atrasadas', 'equipe-bloqueadas']) {
-    const indicator = all.find((item) => item.id === id);
+check('zero de atraso e bloqueio na linha da equipe fica neutro, sem verde', () => {
+  const line = dash.teamSupportLine(inputFor(emptyData(), member()));
+  for (const id of ['equipe-atrasadas', 'equipe-bloqueadas']) {
+    const indicator = line.find((item) => item.id === id);
     assert.equal(indicator.value, 0, id);
     assert.equal(indicator.tone, 'neutral', id);
   }
 });
 
-check('C1 UI: saudação é o h1 único, chips de 40px, sem selo de zero', () => {
+check('UI: saudação é o h1 único, faixa com calma declarada, sem segunda cópia', () => {
   const ui = readFileSync(join(root, 'components/modules/inicio-dashboard.tsx'), 'utf8');
   assert.ok(!ui.includes('PageHeader'), 'sem cabeçalho Dashboard acima da saudação');
   assert.ok(!ui.includes('AskCali'), 'pergunta pronta fora do cabeçalho');
   assert.ok(!ui.includes('roleLabels'), 'cargo e selo fora da linha de contexto');
-  assert.ok(!ui.includes('Sem pendências'), 'zerado não anuncia selo');
   assert.equal((ui.match(/<h1[\s>]/g) ?? []).length, 1, 'h1 único');
   assert.match(ui, /<h1[^>]*>\s*\{greeting\.greeting\}/);
   assert.match(ui, /text-\[clamp\(1\.25rem,5vw,1\.75rem\)\]/, 'saudação abaixo do teto antigo');
   assert.match(ui, /Dados \[DEMO\]/, 'demo continua declarado');
   assert.match(ui, /chipCls\(customizing\)/, 'Personalizar em inversão neutra');
   assert.ok(!ui.includes('customizing ? btnPrimary'), 'toggle sem amarelo cheio');
-  assert.match(ui, /pendingChipCls[\s\S]*?min-h-10/, 'chip de pendência com 40px');
-  assert.match(ui, /shortcut\.count/, 'atalho renderiza o número');
-  assert.match(ui, /shortcut\.countLabel/);
+  assert.match(ui, /PrecisaChip[\s\S]*?min-h-10/, 'chip da faixa com 40px');
+  assert.match(ui, /Nada pendente para você agora/, 'estado calmo declarado');
+  assert.ok(!ui.includes('BlocoCarro'), 'bloco fixo do carro fundido no cartão');
+  assert.match(ui, /macroSummary/, 'folga e frentes vêm do macro');
+  assert.match(ui, /Frentes atrasadas/);
+  assert.match(ui, /Folga de/);
+  assert.ok(!ui.includes('DensityControl'), 'densidade fora do painel, só em Configurações');
+  assert.ok(!ui.includes('Minhas visões'), 'visões nomeadas aposentadas');
+  assert.ok(!ui.includes('recentActivity'), 'atividade recente fora do Início');
   assert.match(ui, /className="h-16 w-auto shrink-0 object-contain sm:h-20"/,
     'mascote menor, inteiro');
   assert.ok(!ui.includes('h-24'), 'mascote fora do tamanho antigo');
+  const central = readFileSync(join(root, 'components/modules/central.tsx'), 'utf8');
+  assert.match(central, /searchParams\.get\('tipo'\)/,
+    'Calendário aceita filtro de aniversários pela URL');
 });
 
 check('C1 definição única importada por dashboard, mascote e Minhas atividades', () => {

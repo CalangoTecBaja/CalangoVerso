@@ -226,13 +226,18 @@ check('telas: macro e semana dentro de Projetos, sem aba nova', () => {
   const cronograma = read('components/modules/projetos-cronograma.tsx');
   assert.match(cronograma, /Confirmar data da competição/);
   assert.match(cronograma, /aviso sem trava/);
-  assert.match(cronograma, /BlocoCarro/);
+  // I3: bloco fixo do carro aposentado; folga e frentes moram no
+  // cartão do carro do Início, lendo o macro daqui.
+  assert.ok(!cronograma.includes('BlocoCarro'));
   const ric = read('components/modules/ric-paineis.tsx');
   assert.match(ric, /Criar projeto da ideia/);
   assert.match(ric, /Sugerir compra do custo estimado/);
   assert.match(ric, /marcar Implementada/);
   const inicio = read('components/modules/inicio-dashboard.tsx');
-  assert.match(inicio, /BlocoCarro/);
+  assert.ok(!inicio.includes('BlocoCarro'));
+  assert.match(inicio, /macroSummary/);
+  assert.match(inicio, /Frentes atrasadas/);
+  assert.match(inicio, /Folga de/);
 });
 
 check('migrations 0060 a 0064 aditivas, na ordem e na baseline', () => {

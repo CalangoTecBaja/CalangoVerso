@@ -139,7 +139,10 @@ check('dashboard enxuto e agenda como recorte do calendário', () => {
   assert.ok(sistema.includes('AtividadeRecentePanel'));
   assert.ok(sistema.includes('recentActivity'));
   assert.ok(!read('components/modules/inicio-dashboard.tsx').includes('recentActivity'));
-  assert.ok(dashboard.includes('items.slice(0, 5)'));
+  // Agenda curta da I4: janela de sete dias agrupada, com teto e
+  // restante declarado, sem comunicado na lista.
+  assert.ok(dashboard.includes('AGENDA_LIMIT = 8'));
+  assert.ok(dashboard.includes('pinnedNew'));
 });
 
 check('mascote menos interruptivo', () => {
