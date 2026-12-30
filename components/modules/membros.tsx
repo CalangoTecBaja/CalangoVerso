@@ -26,7 +26,6 @@ import {
   CompletenessPill, MemberAvatar, useMemberDerived,
 } from './membros-paineis';
 import { MemberFormModal } from './membros-formulario';
-import { ImportacaoCadastralModal } from './membros-importacao-cadastral';
 import {
   CarteirinhaModal, EmergencyModal, ExportMembersModal,
   ImportMembersModal, type ExportScope,
@@ -115,7 +114,6 @@ export function MembrosModule() {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [formMember, setFormMember] = useState<Member | 'new' | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [cadastralOpen, setCadastralOpen] = useState(false);
   const [exportState, setExportState] = useState<
     { scope: ExportScope; memberId?: string } | null>(null);
   const [cardMember, setCardMember] = useState<Member | null>(null);
@@ -369,11 +367,6 @@ export function MembrosModule() {
                 className="inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-300 hover:bg-red-950"
                 onClick={() => setEmergencyMember('choose')}>
                 <Siren size={16} /> Emergência
-              </button>
-            )}
-            {canCreateAccount && (
-              <button type="button" className={btnGhost} onClick={() => setCadastralOpen(true)}>
-                <Upload size={16} /> Lote cadastral
               </button>
             )}
             {canCreateAccount && !canManage && (
@@ -801,7 +794,6 @@ export function MembrosModule() {
         />
       )}
       {importOpen && <ImportMembersModal onClose={() => setImportOpen(false)} />}
-      {cadastralOpen && <ImportacaoCadastralModal onClose={() => setCadastralOpen(false)} />}
       {exportState && (
         <ExportMembersModal
           scope={exportState.scope}

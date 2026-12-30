@@ -110,7 +110,6 @@
     "test:pg-auditoria-0070": "node scripts/auditoria-0070-pg.mjs",
     "test:assinaturas": "node scripts/test-assinaturas.mjs",
     "test:pg-assinaturas": "node scripts/assinaturas-pg.mjs",
-    "test:importacao-cadastral": "node scripts/test-importacao-cadastral.mjs",
     "test:ficha-parcial": "node scripts/test-ficha-parcial.mjs",
     "test:pg-ficha-parcial": "node scripts/ficha-parcial-pg.mjs"
   },

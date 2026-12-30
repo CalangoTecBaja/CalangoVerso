@@ -220,33 +220,11 @@ function serviceClient() {
   return createClient(url, serviceKey, { auth: { persistSession: false } });
 }
 
-/** Cria conta para um novo usuário (0069). Só quem tem o selo de
- *  administrador, conferido na sessão do servidor e de novo na RPC.
- *  A conta nasce aprovada pelo administrador, cargo inicial Trainee,
- *  sem selo, ficha incompleta com os dados parciais informados e
- *  senha padrão inicial no provedor de autenticação, com troca
- *  obrigatória no primeiro acesso. A senha nunca é gravada em
- *  tabela, log ou auditoria. */
-export async function createMemberAccount(dados: DadosContaCriada) {
-  const gate = await requirePermission('admin.access');
-  if ('error' in gate) {
-    return {
-      ok: false as const,
-      message: gate.error === 'Sem permissão para esta ação.'
-        ? 'Só quem tem o selo de administrador cria conta para novo usuário.'
-        : gate.error,
-    };
-  }
-  const invalido = validarDadosContaCriada(dados);
-  if (invalido) return { ok: false as const, message: invalido };
-  const admin = serviceClient();
-  if (!admin) {
-    console.error('createMemberAccount: SUPABASE_SERVICE_ROLE_KEY ou NEXT_PUBLIC_SUPABASE_URL não configurada.');
-    return {
-      ok: false as const,
-      message: 'Criação de conta não configurada no servidor. Fale com quem administra o sistema.',
-    };
-  }
+type AdminClient = NonNullable<ReturnType<typeof serviceClient>>;
+
+async function createMemberAccountInternal(
+  admin: AdminClient, actorId: string, dados: DadosContaCriada,
+) {
   const email = dados.email.trim().toLowerCase();
   let userId = '';
   try {
@@ -257,24 +235,16 @@ export async function createMemberAccount(dados: DadosContaCriada) {
       user_metadata: { full_name: dados.fullName.trim() },
     });
     if (error || !data.user) {
-      if (error) {
-        console.error(`createMemberAccount: ${error.code ?? 'sem código'} ${error.message}`);
-      }
-      return {
-        ok: false as const,
-        message: mensagemErroCriacaoConta(error ?? {}),
-      };
+      if (error) console.error(`createMemberAccount: ${error.code ?? 'sem código'}`);
+      return { ok: false as const, message: mensagemErroCriacaoConta(error ?? {}) };
     }
     userId = data.user.id;
   } catch {
-    return {
-      ok: false as const,
-      message: 'Sem conexão com o servidor de autenticação. Tente de novo em alguns minutos.',
-    };
+    return { ok: false as const, message: 'Sem conexão com o servidor de autenticação. Tente de novo em alguns minutos.' };
   }
   const { error: rpcError } = await admin.rpc('admin_create_member_profile', {
     p_user_id: userId,
-    p_actor_id: gate.user.id,
+    p_actor_id: actorId,
     p_full_name: dados.fullName.trim(),
     p_email: email,
     p_display_name: dados.displayName?.trim() || null,
@@ -284,15 +254,42 @@ export async function createMemberAccount(dados: DadosContaCriada) {
     p_entry_date: dados.entryDate || null,
   });
   if (rpcError) {
-    // Sem perfil, a conta de autenticação recém-criada não fica órfã
-    // com senha padrão conhecida: apaga e declara a falha.
-    console.error(`createMemberAccount RPC: ${rpcError.message}`);
+    console.error('createMemberAccount RPC: falha ao criar perfil.');
     await admin.auth.admin.deleteUser(userId).catch(() => undefined);
     return { ok: false as const, message: mensagemErroCriacaoConta(rpcError) };
   }
+  return { ok: true as const, userId };
+}
+
+async function adminGate() {
+  const gate = await requirePermission('admin.access');
+  if ('error' in gate) {
+    return { error: gate.error === 'Sem permissão para esta ação.'
+      ? 'Só quem tem o selo de administrador cria conta para novo usuário.'
+      : gate.error };
+  }
+  const admin = serviceClient();
+  if (!admin) {
+    console.error('Conta criada: servidor sem configuração administrativa.');
+    return { error: 'Criação de conta não configurada no servidor. Fale com quem administra o sistema.' };
+  }
+  return { gate, admin };
+}
+
+/** Cria conta para um novo usuário (0069), só com selo conferido no
+ *  servidor e de novo na RPC. Nasce Trainee aprovada, ficha
+ *  incompleta e troca obrigatória da senha padrão. */
+export async function createMemberAccount(dados: DadosContaCriada) {
+  const access = await adminGate();
+  if ('error' in access) return { ok: false as const, message: access.error };
+  const invalido = validarDadosContaCriada(dados);
+  if (invalido) return { ok: false as const, message: invalido };
+  const created = await createMemberAccountInternal(
+    access.admin, access.gate.user.id, dados);
+  if (!created.ok) return created;
   return {
     ok: true as const,
-    userId,
+    userId: created.userId,
     message: `Conta criada para ${dados.fullName.trim()} como Trainee, aprovada por você e com ficha incompleta. Passe o e-mail de login e a senha padrão inicial para a pessoa: no primeiro acesso o sistema pede a troca da senha e depois ela completa a ficha no perfil.`,
   };
 }
