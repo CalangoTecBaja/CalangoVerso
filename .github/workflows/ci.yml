@@ -323,3 +323,5 @@ jobs:
         run: npm run test:pg-auditoria-0070
       - name: "Testes — Postgres: ficha parcial por administrador (0075)"
         run: npm run test:pg-ficha-parcial
+      - name: "Testes — Postgres: troca de núcleo principal (0077)"
+        run: npm run test:pg-nucleo-troca
