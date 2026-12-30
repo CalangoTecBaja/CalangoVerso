@@ -831,11 +831,8 @@ function OrgPersonRow({ person, profileHref, highlighted, roleLabel, muted = fal
   muted?: boolean;
 }) {
   const m = person.member;
-  const also = [
-    person.alsoIn.length ? `também em ${person.alsoIn.join(', ')}` : '',
-    person.alsoInNucleos.length
-      ? `também em ${person.alsoInNucleos.join(', ')}` : '',
-  ].filter(Boolean).join(' · ');
+  const also = person.alsoIn.length
+    ? `também em ${person.alsoIn.join(', ')}` : '';
   return (
     <li className={`flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5 ${
       highlighted

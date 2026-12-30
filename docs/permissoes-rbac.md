@@ -38,8 +38,8 @@ Gestão tem seis **núcleos** (`gestao_nucleos` + `nucleo_members`):
 Recursos Humanos; Patrocínios e Parcerias; Marketing, Comunicação e
 Eventos; Financeiro, Compras e Logística; Planejamento Estratégico e
 Gestão de Projetos; Qualidade, Processos e Gestão do Conhecimento.
-Uma pessoa pode estar em mais de um núcleo, com um principal; cada
-núcleo tem seu líder, sob o Gerente de Gestão. A cerca de escrita por
+Uma pessoa fica em apenas um núcleo por vez, sempre principal
+(0079); cada núcleo tem seu líder, sob o Gerente de Gestão. A cerca de escrita por
 subsistema e por núcleo é a onda H3 e ainda não vale: por enquanto
 vale a permissão do cargo, sem escopo.
 

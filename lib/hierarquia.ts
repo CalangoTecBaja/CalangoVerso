@@ -482,48 +482,59 @@ export interface MemberNucleo {
   isLeader: boolean;
 }
 
-/** Núcleos da pessoa, principal primeiro, com liderança marcada. */
+/** Vínculo único de núcleo da pessoa (0079). Resíduo antigo com
+ *  mais de um vínculo resolve pelo principal, depois pela liderança
+ *  nomeada, sem a tela mostrar dois núcleos. */
+export function singleNucleoLink(
+  links: readonly NucleoMember[], userId: string,
+): NucleoMember | null {
+  return [...links]
+    .filter((link) => link.user_id === userId)
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+      || Number(b.is_leader) - Number(a.is_leader)
+      || a.nucleo_id.localeCompare(b.nucleo_id))[0] ?? null;
+}
+
+/** Um vínculo por pessoa em toda a lista, mantendo o principal. */
+export function singleNucleoLinks(
+  links: readonly NucleoMember[],
+): NucleoMember[] {
+  const users = [...new Set(links.map((link) => link.user_id))];
+  return users.flatMap((userId) => {
+    const link = singleNucleoLink(links, userId);
+    return link ? [{ ...link, is_primary: true }] : [];
+  });
+}
+
+/** Núcleo da pessoa, no máximo um, com liderança marcada. */
 export function nucleosOfMember(
   memberId: string,
   nucleos: readonly GestaoNucleo[],
   links: readonly NucleoMember[],
 ): MemberNucleo[] {
-  const byId = new Map(nucleos.map((n) => [n.id, n]));
-  return links
-    .filter((link) => link.user_id === memberId && byId.has(link.nucleo_id))
-    .map((link) => ({
-      nucleo: byId.get(link.nucleo_id)!,
-      isPrimary: link.is_primary,
-      isLeader: link.is_leader,
-    }))
-    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary)
-      || (a.nucleo.sort_order ?? 99) - (b.nucleo.sort_order ?? 99)
-      || a.nucleo.name.localeCompare(b.nucleo.name, 'pt-BR'));
+  const link = singleNucleoLink(links, memberId);
+  const nucleo = link
+    ? nucleos.find((row) => row.id === link.nucleo_id) : null;
+  return link && nucleo ? [{
+    nucleo, isPrimary: true, isLeader: link.is_leader,
+  }] : [];
 }
 
-/** Troca do núcleo principal (0077): o principal anterior sem
- *  liderança nomeada sai, secundários ficam, e principal anterior
- *  com liderança nomeada fica secundário liderando aquele núcleo.
- *  Espelho local de governance_apply_primary_nucleo. */
+/** Troca de núcleo (0079): uma pessoa fica em um núcleo por vez.
+ *  O vínculo anterior sai inteiro, inclusive liderança nomeada de
+ *  outro núcleo. Espelho local de governance_apply_primary_nucleo. */
 export function replacePrimaryNucleoLinks(
   links: readonly NucleoMember[], userId: string, nucleoId: string,
 ): NucleoMember[] {
-  const kept = links.filter((link) => !(link.user_id === userId
-    && link.is_primary && link.nucleo_id !== nucleoId && !link.is_leader));
-  const demoted = kept.map((link) => (link.user_id === userId
-    && link.is_primary && link.nucleo_id !== nucleoId
-    ? { ...link, is_primary: false }
-    : link));
-  if (demoted.some((link) => link.user_id === userId
-    && link.nucleo_id === nucleoId)) {
-    return demoted.map((link) => (link.user_id === userId
-      && link.nucleo_id === nucleoId
-      ? { ...link, is_primary: true }
-      : link));
-  }
-  return [...demoted, {
-    user_id: userId, nucleo_id: nucleoId, is_primary: true, is_leader: false,
-  }];
+  const existing = links.find((link) => link.user_id === userId
+    && link.nucleo_id === nucleoId);
+  return [
+    ...singleNucleoLinks(links.filter((link) => link.user_id !== userId)),
+    {
+      user_id: userId, nucleo_id: nucleoId, is_primary: true,
+      is_leader: existing?.is_leader ?? false,
+    },
+  ];
 }
 
 export function isGestaoSubsystem(

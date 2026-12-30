@@ -6,7 +6,7 @@
 import { computeCompleteness } from './members';
 import { birthdayFromBirthDate } from './birthdays';
 import { fetchPagedRows, stableOrderColumns, type CollectionLoadInfo } from './collection-load';
-import { HIERARCHY_MIGRATION_NOTICE, isSystemAdmin, normalizeNucleoMemberRow, normalizeNucleoRow } from './hierarquia';
+import { HIERARCHY_MIGRATION_NOTICE, isSystemAdmin, normalizeNucleoMemberRow, normalizeNucleoRow, singleNucleoLinks } from './hierarquia';
 import { type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, normalizeScopeFenceSettings, normalizeScopeFenceWarning, type ScopeFenceState } from './escopo';
 import { mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
@@ -146,9 +146,11 @@ export async function fetchHierarchyBundle(
         .map(normalizeNucleoRow)
         .sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99)
           || a.name.localeCompare(b.name, 'pt-BR')),
-      nucleoMembers: nucleoMemberResult.rows
+      // Um núcleo por pessoa (0079): resíduo antigo resolve pelo
+      // principal já na carga, sem ficha nem card mostrarem dois.
+      nucleoMembers: singleNucleoLinks(nucleoMemberResult.rows
         .map(normalizeNucleoMemberRow)
-        .filter((link) => link.user_id && link.nucleo_id),
+        .filter((link) => link.user_id && link.nucleo_id)),
       systemAdminIds,
       available: !missing,
       notice: missing ? HIERARCHY_MIGRATION_NOTICE : null,
@@ -186,7 +188,7 @@ export function buildMembersFromRows(input: {
       [...(subsByUser.get(row.user_id) ?? []), row.subsystem_id]);
     if (row.is_primary) primaryByUser.set(row.user_id, row.subsystem_id);
   }
-  const nucleoLinks = input.hierarchy.nucleoMembers;
+  const nucleoLinks = singleNucleoLinks(input.hierarchy.nucleoMembers);
   return input.profiles.map((p) => {
     const links = nucleoLinks.filter((link) => link.user_id === p.id);
     return {

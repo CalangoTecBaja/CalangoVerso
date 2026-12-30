@@ -33,6 +33,15 @@ const fin = await loadTs('lib/financeiro.ts', 'financeiro.mjs',
 const perms = await import(pathToFileURL(join(tmp, 'permissions.mjs')).href);
 const fmt = await loadTs('lib/format.ts', 'format.mjs');
 writeFileSync(join(tmp, 'stub.mjs'), `
+export const singleNucleoLink = (links, userId) => [...links]
+  .filter((l) => l.user_id === userId)
+  .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+    || Number(b.is_leader) - Number(a.is_leader))[0] ?? null;
+export const singleNucleoLinks = (links) => [...new Set(
+  links.map((l) => l.user_id))].flatMap((id) => {
+  const link = singleNucleoLink(links, id);
+  return link ? [{ ...link, is_primary: true }] : [];
+});
 export const fmtDate = (v) => v ?? '';
 export const fmtDateTime = (v) => v ?? '';
 export const fmtMoney = (v) => 'R$ ' + Number(v).toFixed(2);
@@ -526,7 +535,7 @@ check('migration 0053 aditiva, baseline anexada, versão do esquema no código',
     '-- 0053_arrecadacao_financeiro.sql (anexada a baseline)'));
   assert.ok(baseline.includes(sql.trim()));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0078'/);
+    /SCHEMA_MIGRATION = '0079'/);
 });
 
 check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', () => {
@@ -541,7 +550,7 @@ check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', ()
     sql.slice(sql.indexOf('finance_dashboard('))));
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0047_financeiro_restrito_dashboard.sql'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0078'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0079'/);
 });
 
 console.log(`${passed} verificações de financeiro aprovadas.`);

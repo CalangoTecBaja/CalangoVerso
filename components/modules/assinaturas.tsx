@@ -56,7 +56,7 @@ import {
 import { downloadCsv } from '@/lib/csv';
 import { downloadBlob } from '@/lib/download';
 import { fmtDateTime } from '@/lib/format';
-import { canHierarquia as can, roleLabel } from '@/lib/hierarquia';
+import { canHierarquia as can, roleLabel, singleNucleoLink } from '@/lib/hierarquia';
 import { tabHeader } from '@/lib/nav';
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -1228,8 +1228,10 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   const audienceMembers = useMemo(() => activeMembers.map((member) => ({
     id: member.id, status: member.status, roles: member.roles as string[],
     subsystem_ids: member.subsystem_ids,
-    nucleo_ids: nucleoMembers.filter((link) => link.user_id === member.id)
-      .map((link) => link.nucleo_id),
+    nucleo_ids: (() => {
+      const link = singleNucleoLink(nucleoMembers, member.id);
+      return link ? [link.nucleo_id] : [];
+    })(),
     entry_season_id: member.entry_season_id,
     entry_year: member.entry_year,
   })), [activeMembers, nucleoMembers]);

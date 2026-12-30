@@ -225,7 +225,7 @@ export function PilotFunctionControl({ member }: { member: Member }) {
 }
 
 /**
- * Núcleos de Gestão: vincular pessoa, marcar principal e nomear
+ * Núcleos de Gestão: vincular pessoa ao núcleo único dela e nomear
  * liderança. Capitania, Vice-capitania ou Gerente de Gestão. A cerca
  * de escrita por núcleo ainda não existe e isso é declarado.
  */
@@ -257,7 +257,7 @@ export function NucleosGestaoPanel() {
     <SectionBlock
       id="nucleos-gestao"
       title="Núcleos de Gestão"
-      subtitle="Seis núcleos sob o Gerente de Gestão, cada um com sua liderança."
+      subtitle="Seis núcleos sob o Gerente de Gestão, cada um com sua liderança. Uma pessoa fica em um núcleo por vez: vincular a outro troca o vínculo."
     >
       {/* Aviso da hierarquia aparece uma vez, no banner da tela. */}
       {gestaoNucleos.length === 0 ? (
@@ -325,7 +325,7 @@ export function NucleosGestaoPanel() {
                           {memberRoleSummary(member) || 'Sem cargo'}
                           {mine.length > 0 && (
                             <>
-                              {' · núcleos: '}
+                              {' · núcleo: '}
                               {mine.map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`).join(', ')}
                             </>
                           )}
@@ -348,24 +348,8 @@ export function NucleosGestaoPanel() {
                             setBusy(null);
                           }}
                         >
-                          {link ? 'Desvincular' : 'Vincular ao núcleo'}
+                          {link ? 'Desvincular' : mine.length ? 'Trocar para este núcleo' : 'Vincular ao núcleo'}
                         </button>
-                        {link && !link.is_primary && (
-                          <button
-                            type="button"
-                            className={btnGhost}
-                            disabled={busy === member.id}
-                            onClick={async () => {
-                              setBusy(member.id);
-                              await setNucleoMembership(member.id, nucleo.id, {
-                                member: true, isPrimary: true,
-                              });
-                              setBusy(null);
-                            }}
-                          >
-                            Tornar principal
-                          </button>
-                        )}
                         {!link?.is_leader && (
                           <button
                             type="button"

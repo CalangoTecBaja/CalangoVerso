@@ -32,6 +32,7 @@ import {
 } from './cali';
 import { normalizeFinanceDashboard } from './financeiro';
 import { ownReminders } from './lembretes';
+import { singleNucleoLinks } from './hierarquia';
 import {
   fetchPagedRows, stableOrderColumns,
 } from './collection-load';
@@ -849,14 +850,17 @@ export async function loadCaliToolDataWithMeta(
     const adminIds = new Set(
       (data.system_admins ?? []).map((row) => row.user_id));
     data.members = data.members.map((member) => {
-      const links = (data.nucleo_members ?? [])
+      const links = singleNucleoLinks(data.nucleo_members ?? [])
         .filter((link) => link.user_id === member.id);
       return {
         ...member,
         is_system_admin: adminIds.has(member.id)
           || member.is_system_admin,
         nucleo_ids: links.length
-          ? links.map((link) => link.nucleo_id) : member.nucleo_ids,
+          ? links.map((link) => link.nucleo_id)
+          : member.primary_nucleo_id
+            ? [member.primary_nucleo_id]
+            : (member.nucleo_ids ?? []).slice(0, 1),
         primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id
           ?? member.primary_nucleo_id,
         nucleo_leader_ids: links.length

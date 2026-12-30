@@ -278,7 +278,7 @@ check('migrations 0056 e 0059, baseline anexada, versão do esquema no código',
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0059_trajetoria_piloto_funcao.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0078';/,
+    /export const SCHEMA_MIGRATION = '0079';/,
   'schema em 0059 após Marcelo rodar a 0059');
 });
 

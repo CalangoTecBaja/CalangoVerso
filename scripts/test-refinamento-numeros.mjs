@@ -46,6 +46,15 @@ const members = await loadTs('lib/members.ts', 'members.mjs',
 const fin = await loadTs('lib/financeiro.ts', 'financeiro.mjs',
   (text) => text.replace("from './permissions'", "from './permissions.mjs'"));
 writeFileSync(join(tmp, 'stub.mjs'), `
+export const singleNucleoLink = (links, userId) => [...links]
+  .filter((l) => l.user_id === userId)
+  .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+    || Number(b.is_leader) - Number(a.is_leader))[0] ?? null;
+export const singleNucleoLinks = (links) => [...new Set(
+  links.map((l) => l.user_id))].flatMap((id) => {
+  const link = singleNucleoLink(links, id);
+  return link ? [{ ...link, is_primary: true }] : [];
+});
 export const fmtDate = (v) => v ?? '';
 export const fmtDateTime = (v) => v ?? '';
 export const fmtMoney = (v) => 'R$ ' + Number(v).toFixed(2);
@@ -475,7 +484,7 @@ check('migration 0049 aditiva, baseline anexada, versão do esquema no código',
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0078';/);
+    /export const SCHEMA_MIGRATION = '0079';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

@@ -108,8 +108,8 @@ export interface Member {
   /** Administrador que criou a conta (0069), quando foi esse o caminho. */
   account_created_by?: string | null;
   subsystem_ids: string[];
-  /** Núcleos de Gestão da pessoa (public.nucleo_members); uma pessoa
-   *  pode estar em mais de um núcleo, com um principal. */
+  /** Núcleo de Gestão da pessoa (public.nucleo_members): um por
+   *  pessoa, sempre principal. Lista de um item ou vazia. */
   nucleo_ids?: string[];
   primary_nucleo_id?: string;
   /** Núcleos em que a pessoa é líder (nucleo_members.is_leader). */

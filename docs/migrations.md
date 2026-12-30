@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 77 arquivos: 0001–0078, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0077, rodadas por Marcelo; a 0078 é a próxima, antes do deploy do código que depende dela.
+Editor do Supabase. São 78 arquivos: 0001–0079, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0078, rodadas por Marcelo; a 0079 é a próxima, antes do deploy do código que depende dela.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -99,7 +99,8 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 | 0076 | `0076_naab_lideranca_rh.sql` | Liderança de RH reconhecida no NAAB: `naab_is_rh_leader` passa a aceitar pessoa ativa e não trainee com liderança nomeada no núcleo Recursos Humanos ou cargo Líder com esse núcleo como principal, corrigindo a divergência em que a ficha dizia Líder de RH mas publicar horário, ler a caixa e responder não apareciam. Vínculo secundário não basta; Capitania, Vice, Gerente, Orientador e selo continuam fora sem essa liderança, e a leitura segue só de quem enviou e da liderança atual de RH. Aditiva e idempotente. Aplicada em produção por Marcelo |
 
 | 0077 | `0077_troca_nucleo_principal.sql` | Troca de núcleo principal substitui o anterior: `governance_apply_primary_nucleo` e `set_nucleo_member` removem o vínculo principal anterior sem liderança nomeada, preservam vínculos secundários e mantêm liderança nomeada do anterior como secundária, corrigindo o resíduo em que trocar para Recursos Humanos e voltar deixava os dois núcleos no perfil e no card. Cargo não muda. Aditiva e idempotente. Aplicada em produção por Marcelo |
-| 0078 | `0078_dimensionamento_freios.sql` | Cenários nomeados do dimensionamento de freios: tabela `brake_sizing_scenarios` com entradas e status de cada dado em jsonb, leitura com `engineering.view`, escrita com `engineering.manage`, auditoria pelo gatilho da casa e sem permissão nova. O cálculo fica no cliente, com as fórmulas da planilha da equipe. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
+| 0078 | `0078_dimensionamento_freios.sql` | Cenários nomeados do dimensionamento de freios: tabela `brake_sizing_scenarios` com entradas e status de cada dado em jsonb, leitura com `engineering.view`, escrita com `engineering.manage`, auditoria pelo gatilho da casa e sem permissão nova. O cálculo fica no cliente, com as fórmulas da planilha da equipe. Aditiva e idempotente. Aplicada em produção por Marcelo |
+| 0079 | `0079_um_nucleo_por_pessoa.sql` | Um núcleo de Gestão por pessoa: limpeza do resíduo mantendo o vínculo principal, índice único por pessoa em `nucleo_members`, troca inteira na ficha, na solicitação aprovada, no painel de núcleos e na nomeação de liderança, com recusa quando a troca deixaria o núcleo atual sem liderança. Cargo e subsistema não mudam. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -107,7 +108,7 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 77 migrations
+arquivo para subir um projeto novo do zero, com todas as 78 migrations
 versionadas até 0078. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
@@ -125,7 +126,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0078)**, não o estado real
+a última migration **versionada no código (0079)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.

@@ -116,8 +116,8 @@ export function memberStats(members: Member[], subsystems: Subsystem[]) {
 // Organograma em faixas (O1 a O3): comando uma vez no topo, um cartão
 // por subsistema com liderança e membros do subsistema principal, Gestão
 // com núcleos dentro do cartão e bloco final de quem está sem
-// subsistema. Vínculo secundário é texto curto na linha da pessoa e só
-// vira linha cinza no outro cartão com o interruptor ligado. Contagem
+// subsistema. Núcleo é um por pessoa; vínculo secundário de
+// subsistema só vira linha cinza com o interruptor ligado. Contagem
 // de cartão é de pessoas colocadas nele, para o total fechar com as
 // pessoas ativas. Só dado institucional, nada sensível.
 // ---------------------------------------------------------------------------
@@ -126,8 +126,6 @@ export interface OrgPerson {
   member: Member;
   /** Outros subsistemas de participação, sem o de colocação. */
   alsoIn: string[];
-  /** Outros núcleos de Gestão, sem o de colocação. */
-  alsoInNucleos: string[];
 }
 
 export interface OrgNucleo {
@@ -191,31 +189,27 @@ export function buildOrgChart(
   const isCommandOrOrientador = (m: Member) =>
     ['capitania', 'vice-capitania', 'orientador'].includes(primaryRole(m) ?? '');
 
-  const linksOf = (memberId: string) => nucleoMembers
-    .filter((l) => l.user_id === memberId && nucleoById.has(l.nucleo_id))
-    .sort((a, b) => (nucleoById.get(a.nucleo_id)?.sort_order ?? 0)
-      - (nucleoById.get(b.nucleo_id)?.sort_order ?? 0));
-  // Núcleo de colocação: o que a pessoa lidera vem primeiro, para a
-  // liderança nunca sumir; depois o principal; depois o primeiro.
-  const nucleoPlacementOf = (m: Member): string | null => {
-    const links = linksOf(m.id);
-    return links.find((l) => l.is_leader)?.nucleo_id
-      ?? links.find((l) => l.is_primary)?.nucleo_id
-      ?? links[0]?.nucleo_id
-      ?? null;
+  const linksOf = (memberId: string) => {
+    const links = nucleoMembers
+      .filter((l) => l.user_id === memberId && nucleoById.has(l.nucleo_id))
+      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+        || Number(b.is_leader) - Number(a.is_leader)
+        || (nucleoById.get(a.nucleo_id)?.sort_order ?? 0)
+          - (nucleoById.get(b.nucleo_id)?.sort_order ?? 0));
+    return links.slice(0, 1);
   };
+  // Um núcleo por pessoa: colocação pelo vínculo único, mantendo o
+  // principal quando existe resíduo antigo com dois vínculos.
+  const nucleoPlacementOf = (m: Member): string | null =>
+    linksOf(m.id)[0]?.nucleo_id ?? null;
 
   const person = (m: Member): OrgPerson => {
     const placed = isCommandOrOrientador(m) ? null : placementOf(m);
     const alsoIds = [...new Set(m.subsystem_ids)]
       .filter((id) => subById.has(id) && id !== placed);
-    const placedNucleo = nucleoPlacementOf(m);
     return {
       member: m,
       alsoIn: alsoIds.map((id) => subById.get(id)!.name),
-      alsoInNucleos: linksOf(m.id)
-        .filter((l) => l.nucleo_id !== placedNucleo)
-        .map((l) => nucleoById.get(l.nucleo_id)!.name),
     };
   };
   const people = (list: Member[]) => [...list].sort(byRoleThenName).map(person);

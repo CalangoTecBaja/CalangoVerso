@@ -24,7 +24,7 @@ import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { LoadGuard } from './load-guard';
 import { authEventAction, ReturnRefreshGate, shouldRevalidateOnReturn } from './session-refresh';
 import { exactlyOneAffected } from './escritas-seguras';
-import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, replacePrimaryNucleoLinks, roleLabel, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
+import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, replacePrimaryNucleoLinks, roleLabel, singleNucleoLinks, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence, evaluateScope, scopeFenceErrorText, scopeFenceToggleRefusal, scopeRefusalText, type ScopeArea, type ScopeFenceMode, type ScopeFenceState, type ScopeTarget } from './escopo';
 import { adoptRicIdeaPatch, canAdoptRicIdea, nextRicNumber, type RicImportRow } from './ric';
@@ -166,8 +166,8 @@ interface HubContextValue {
   setSystemAdmin: (memberId: string, grant: boolean) => Promise<boolean>;
   /** Concede ou remove a função Piloto. Só Capitania e Vice-capitania. */
   setPilotFunction: (memberId: string, grant: boolean) => Promise<boolean>;
-  /** Vincula ou desvincula pessoa de núcleo de Gestão, com principal
-   *  e liderança. Capitania, Vice ou Gerente de Gestão. */
+  /** Vincula pessoa ao núcleo único dela, trocando o anterior, ou
+   *  desvincula. Capitania, Vice ou Gerente de Gestão. */
   setNucleoMembership: (
     memberId: string, nucleoId: string,
     patch: { member: boolean; isPrimary?: boolean; isLeader?: boolean },
@@ -510,10 +510,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [mode, persistDemo]);
 
   const applyHierarchy = useCallback((next: HierarchyState) => {
-    hierarchyRef.current = next;
-    setHierarchy(next);
+    const normalized = {
+      ...next, nucleoMembers: singleNucleoLinks(next.nucleoMembers),
+    };
+    hierarchyRef.current = normalized;
+    setHierarchy(normalized);
     if (mode === 'demo') {
-      persistDemo(dataRef.current, userRef.current, next);
+      persistDemo(dataRef.current, userRef.current, normalized);
     }
   }, [mode, persistDemo]);
 
@@ -2755,10 +2758,12 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (nucleoError) { toast(nucleoError, 'erro'); return false; }
     // Sem mudança de cargo, subsistema, principal ou núcleo, nada é tocado:
     // salvar a ficha sem mexer nisso não depende da RPC nem da RLS.
+    const memberNucleoLinks = hierarchyRef.current.nucleoMembers
+      .filter((link) => link.user_id === memberId);
     const hasPrimaryLink = !effectiveNucleoId
-      || hierarchyRef.current.nucleoMembers.some(
-        (link) => link.user_id === memberId
-          && link.nucleo_id === effectiveNucleoId && link.is_primary);
+      || (memberNucleoLinks.length === 1
+        && memberNucleoLinks[0].nucleo_id === effectiveNucleoId
+        && memberNucleoLinks[0].is_primary);
     const unchanged = diffAssignment(current.roles, roles).unchanged
       && diffAssignment(current.subsystem_ids, subsystemIds).unchanged
       && primary === (current.primary_subsystem_id ?? null)
@@ -3086,9 +3091,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
               primary_subsystem_id: nextPrimary ?? undefined,
               primary_nucleo_id: requestedNucleoId
                 ?? m.primary_nucleo_id,
-              nucleo_ids: hierarchyRef.current.nucleoMembers
-                .filter((link) => link.user_id === m.id)
-                .map((link) => link.nucleo_id),
+              nucleo_ids: requestedNucleoId
+                ? [requestedNucleoId]
+                : singleNucleoLinks(hierarchyRef.current.nucleoMembers)
+                  .filter((link) => link.user_id === m.id)
+                  .map((link) => link.nucleo_id),
               updated_at: new Date().toISOString(),
             }
             : m)),
@@ -3654,13 +3661,24 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Núcleo ou pessoa não encontrada. Recarregue a página.', 'erro');
       return false;
     }
-    const links = hierarchyRef.current.nucleoMembers;
+    const links = singleNucleoLinks(hierarchyRef.current.nucleoMembers);
     const existing = links.find(
       (link) => link.user_id === memberId && link.nucleo_id === nucleoId);
+    const current = links.find((link) => link.user_id === memberId);
+    // Um núcleo por pessoa: vincular a outro troca o vínculo. Se a
+    // pessoa é a única liderança do núcleo atual, nomear a próxima
+    // antes, para nenhum núcleo ficar sem líder na troca.
+    if (patch.member && current && current.nucleo_id !== nucleoId
+      && current.is_leader
+      && links.filter((link) => link.nucleo_id === current.nucleo_id
+        && link.is_leader).length === 1) {
+      const currentName = hierarchyRef.current.gestaoNucleos
+        .find((n) => n.id === current.nucleo_id)?.name ?? 'atual';
+      toast(`O núcleo ${currentName} ficaria sem liderança. Nomeie a próxima pessoa líder antes de trocar ${(target.display_name || target.full_name)} de núcleo.`, 'erro');
+      return false;
+    }
     const leaders = links.filter(
       (link) => link.nucleo_id === nucleoId && link.is_leader);
-    // Núcleo que já teve líder não fica sem: trocar é nomear a próxima
-    // liderança (setNucleoLeader), não tirar a atual no vazio.
     if (existing?.is_leader && leaders.length === 1
       && (!patch.member || patch.isLeader === false)) {
       toast(`O núcleo ${nucleo.name} ficaria sem liderança. Nomeie a próxima pessoa líder antes de tirar a atual.`, 'erro');
@@ -3670,22 +3688,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
     if (!patch.member) {
       nextLinks = links.filter((link) => link !== existing);
     } else {
-      const next: NucleoMember = {
-        user_id: memberId,
-        nucleo_id: nucleoId,
-        is_primary: patch.isPrimary ?? existing?.is_primary ?? false,
-        is_leader: patch.isLeader ?? existing?.is_leader ?? false,
-      };
-      nextLinks = existing
-        ? links.map((link) => (link === existing ? next : link))
-        : [...links, next];
-      if (next.is_primary) {
-        nextLinks = replacePrimaryNucleoLinks(
-          nextLinks, memberId, nucleoId).map((link) => (
-          link.user_id === memberId && link.nucleo_id === nucleoId
-            ? { ...link, is_leader: next.is_leader }
-            : link));
-      }
+      nextLinks = replacePrimaryNucleoLinks(links, memberId, nucleoId)
+        .map((link) => (link.user_id === memberId
+          ? { ...link, is_leader: patch.isLeader ?? existing?.is_leader ?? false }
+          : link));
     }
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
@@ -3725,22 +3731,24 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Nomeie uma pessoa ativa da equipe para liderar o núcleo.', 'erro');
       return false;
     }
-    const links = hierarchyRef.current.nucleoMembers;
-    const existing = links.find(
-      (link) => link.user_id === memberId && link.nucleo_id === nucleoId);
-    // Troca numa operação só: a nova liderança entra e a anterior sai
-    // do papel, sem o núcleo passar por um estado sem líder.
-    let nextLinks = links.map((link) => (link.nucleo_id === nucleoId
-      ? { ...link, is_leader: link.user_id === memberId }
-      : link));
-    if (!existing) {
-      nextLinks = [...nextLinks, {
-        user_id: memberId, nucleo_id: nucleoId,
-        is_primary: !links.some(
-          (link) => link.user_id === memberId && link.is_primary),
-        is_leader: true,
-      }];
+    const links = singleNucleoLinks(hierarchyRef.current.nucleoMembers);
+    const current = links.find((link) => link.user_id === memberId);
+    if (current && current.nucleo_id !== nucleoId && current.is_leader
+      && links.filter((link) => link.nucleo_id === current.nucleo_id
+        && link.is_leader).length === 1) {
+      const currentName = hierarchyRef.current.gestaoNucleos
+        .find((n) => n.id === current.nucleo_id)?.name ?? 'atual';
+      toast(`O núcleo ${currentName} ficaria sem liderança. Nomeie a próxima pessoa líder antes de mover ${(target.display_name || target.full_name)}.`, 'erro');
+      return false;
     }
+    // Nomear liderança move a pessoa para este núcleo, o único dela.
+    // A liderança anterior deste núcleo sai do papel e continua nele.
+    const nextLinks = replacePrimaryNucleoLinks(links, memberId, nucleoId)
+      .map((link) => {
+        if (link.user_id === memberId) return { ...link, is_leader: true };
+        if (link.nucleo_id === nucleoId) return { ...link, is_leader: false };
+        return link;
+      });
     if (mode === 'supabase') {
       const supabase = getSupabaseBrowserClient()!;
       const { error } = await supabase.rpc('set_nucleo_leader', {

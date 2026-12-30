@@ -298,28 +298,25 @@ check('organograma: Líder de Gestão conta e lidera o núcleo principal', () =>
   assert.equal(gestao.nucleos[0].count, 1);
   assert.equal(gestao.nucleos[0].leader, null);
 });
-check('troca de núcleo principal substitui e preserva secundário', () => {
+check('um núcleo por pessoa: resíduo resolve pelo principal e troca sai inteira', () => {
   const links = [
     { user_id: 'u1', nucleo_id: 'plan', is_primary: true, is_leader: false },
-    { user_id: 'u1', nucleo_id: 'mkt', is_primary: false, is_leader: false },
+    { user_id: 'u1', nucleo_id: 'rh', is_primary: false, is_leader: true },
     { user_id: 'u2', nucleo_id: 'plan', is_primary: true, is_leader: false },
   ];
+  assert.deepEqual(hier.singleNucleoLinks(links)
+    .filter((l) => l.user_id === 'u1')
+    .map((l) => [l.nucleo_id, l.is_primary, l.is_leader]),
+  [['plan', true, false]]);
   const trocado = hier.replacePrimaryNucleoLinks(links, 'u1', 'rh');
-  assert.deepEqual(
-    trocado.filter((l) => l.user_id === 'u1')
-      .map((l) => [l.nucleo_id, l.is_primary]).sort(),
-    [['mkt', false], ['rh', true]]);
+  assert.deepEqual(trocado.filter((l) => l.user_id === 'u1')
+    .map((l) => [l.nucleo_id, l.is_primary, l.is_leader]),
+  [['rh', true, true]]);
   const voltou = hier.replacePrimaryNucleoLinks(trocado, 'u1', 'plan');
-  assert.deepEqual(
-    voltou.filter((l) => l.user_id === 'u1')
-      .map((l) => [l.nucleo_id, l.is_primary]).sort(),
-    [['mkt', false], ['plan', true]]);
-  const liderNomeado = hier.replacePrimaryNucleoLinks([
-    { user_id: 'u1', nucleo_id: 'plan', is_primary: true, is_leader: true },
-  ], 'u1', 'rh');
-  assert.deepEqual(
-    liderNomeado.map((l) => [l.nucleo_id, l.is_primary, l.is_leader]).sort(),
-    [['plan', false, true], ['rh', true, false]]);
+  assert.deepEqual(voltou.filter((l) => l.user_id === 'u1')
+    .map((l) => [l.nucleo_id, l.is_primary, l.is_leader]),
+  [['plan', true, false]]);
+  assert.equal(voltou.filter((l) => l.user_id === 'u2').length, 1);
 });
 
 // --- Permissões: saúde isolada ---------------------------------------------

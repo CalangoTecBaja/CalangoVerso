@@ -70,6 +70,7 @@ export interface ScopeActor {
   subsystem_ids?: readonly string[] | null;
   primary_subsystem_id?: string | null;
   nucleo_ids?: readonly string[] | null;
+  primary_nucleo_id?: string | null;
   nucleo_leader_ids?: readonly string[] | null;
   isSystemAdmin?: boolean;
   is_system_admin?: boolean;
@@ -211,16 +212,19 @@ function actorNucleoIds(
   actor: ScopeActor | null | undefined,
   ctx: ScopeContext,
 ): string[] {
-  const ids = new Set<string>([
-    ...(actor?.nucleo_ids ?? []),
-    ...(actor?.nucleo_leader_ids ?? []),
-  ]);
+  // Um núcleo por pessoa (0079): resíduo antigo não abre área do
+  // núcleo secundário. Vínculo do banco manda; sem ele, o principal
+  // declarado, depois o primeiro da lista.
   if (actor?.id) {
-    for (const link of ctx.nucleoMembers ?? []) {
-      if (link.user_id === actor.id) ids.add(link.nucleo_id);
-    }
+    const links = (ctx.nucleoMembers ?? [])
+      .filter((link) => link.user_id === actor.id)
+      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary)
+        || Number(b.is_leader) - Number(a.is_leader)
+        || a.nucleo_id.localeCompare(b.nucleo_id));
+    if (links.length) return [links[0].nucleo_id];
   }
-  return [...ids];
+  const declared = actor?.primary_nucleo_id ?? actor?.nucleo_ids?.[0];
+  return declared ? [declared] : [];
 }
 
 function actorNucleoKinds(

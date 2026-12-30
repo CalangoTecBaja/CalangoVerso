@@ -3,7 +3,7 @@
 // colunas nomeadas, estado vazio, mensagens de migration ausente e
 // tipos compartilhados entre provider e telas.
 
-import { GESTAO_NUCLEO_NAMES, isSystemAdmin, type GestaoNucleo, type NucleoMember } from './hierarquia';
+import { GESTAO_NUCLEO_NAMES, isSystemAdmin, singleNucleoLink, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { type RoleChangeRequest } from './cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from './permissions';
 import { type ScopeFenceState } from './escopo';
@@ -388,9 +388,8 @@ export function financeLeaderOf(
 ): boolean {
   const nucleo = hierarchy.gestaoNucleos.find(
     (n) => n.slug === 'financeiro-compras-logistica');
-  return Boolean(nucleo && hierarchy.nucleoMembers.some(
-    (link) => link.user_id === memberId
-      && link.nucleo_id === nucleo.id && link.is_leader));
+  const link = singleNucleoLink(hierarchy.nucleoMembers, memberId);
+  return Boolean(nucleo && link?.nucleo_id === nucleo.id && link.is_leader);
 }
 
 /** Liderança atual de Recursos Humanos (0055, 0076), responsável
@@ -409,12 +408,10 @@ export function rhLeaderOf(
     (n) => n.slug === 'recursos-humanos'
       || n.name === 'Recursos Humanos');
   if (!nucleo || nucleo.is_active === false) return false;
-  return hierarchy.nucleoMembers.some(
-    (link) => link.user_id === member.id
-      && link.nucleo_id === nucleo.id
-      && (link.is_leader
-        || (link.is_primary
-          && member.roles.includes('lider_subsistema'))));
+  const link = singleNucleoLink(hierarchy.nucleoMembers, member.id);
+  return Boolean(link?.nucleo_id === nucleo.id
+    && (link.is_leader
+      || member.roles.includes('lider_subsistema')));
 }
 
 export const EMPTY_HIERARCHY: HierarchyState = {
@@ -442,7 +439,6 @@ export function demoHierarchy(): HierarchyState {
       link('m-admin', 2, true, true),
       link('m-gerente', 3, true),
       link('m-lider', 3, true, true),
-      link('m-gerente', 0, false),
       link('m-capitania', 4, true),
     ],
     systemAdminIds: ['m-admin', 'm-capitania'],

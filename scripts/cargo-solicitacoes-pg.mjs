@@ -34,6 +34,11 @@ const mig0038 = readFileSync(
   `${root}/supabase/migrations/0038_cargo_unico_nucleo_principal.sql`, 'utf8');
 await db.exec(mig0038);
 console.log('0038 reaplicada sem erro (idempotente)');
+// A baseline ja traz a 0079 e reaplicar a 0038 volta as funcoes
+// antigas de nucleo; reaplicar a 0079 restaura um nucleo por pessoa.
+await db.exec(readFileSync(
+  `${root}/supabase/migrations/0079_um_nucleo_por_pessoa.sql`, 'utf8'));
+console.log('0079 reaplicada apos a 0038');
 
 const U = {
   cap: '11111111-1111-1111-1111-111111111111',
@@ -111,6 +116,9 @@ for (const [id, role] of [[U.trans1, 'membro'], [U.trans2, 'membro'],
 }
 await db.exec(mig0038);
 console.log('0038 aplicada sobre estado com dois cargos (transição)');
+await db.exec(readFileSync(
+  `${root}/supabase/migrations/0079_um_nucleo_por_pessoa.sql`, 'utf8'));
+console.log('0079 reaplicada apos a transicao 0038');
 check('transição mantém o maior: líder sobre membro',
   JSON.stringify(await rolesOf(U.trans1)) === JSON.stringify(['lider_subsistema']));
 check('transição mantém orientador sobre membro (consulta sensível)',
@@ -354,12 +362,13 @@ const seen = await asUser(U.trainee, async () =>
 check('RLS: trainee só vê a própria solicitação', seen === 1);
 
 // ---- guarda do último núcleo principal ----
-check('remover último núcleo principal pela RPC recusado',
-  /núcleo principal/.test(await expectFail(U.cap,
+check('remover o unico nucleo de quem e Gestao pela RPC recusado',
+  /precisa de um núcleo/.test(await expectFail(U.cap,
     `select public.set_nucleo_member($1,$2,false)`, [U.gestLider, RH]) || ''));
-check('desmarcar último núcleo principal pela RPC recusado',
-  /núcleo principal/.test(await expectFail(U.cap,
-    `select public.set_nucleo_member($1,$2,true,false,false)`, [U.gestLider, RH]) || ''));
+await asUser(U.cap, () => db.query(
+  `select public.set_nucleo_member($1,$2,true,false,false)`, [U.gestLider, RH]));
+check('vinculo unico continua principal mesmo pedindo nao principal',
+  (await primaryNucleoOf(U.gestLider)) === RH);
 check('remover último núcleo principal por escrita direta recusado',
   /núcleo principal/.test(await expectFail(U.cap,
     `delete from public.nucleo_members where user_id=$1 and nucleo_id=$2`,
@@ -368,11 +377,11 @@ await asUser(U.cap, () => db.query(
   `select public.set_nucleo_member($1,$2,true,true,false)`, [U.gestLider, MKT]));
 check('trocar o núcleo principal pela RPC funciona',
   (await primaryNucleoOf(U.gestLider)) === MKT);
-await asUser(U.cap, () => db.query(
-  `select public.set_nucleo_member($1,$2,false)`, [U.gestLider, RH]));
-check('remover núcleo não principal depois da troca funciona',
+check('núcleo anterior ja saiu na troca, sem residuo',
   (await db.query('select count(*)::int n from public.nucleo_members where user_id=$1 and nucleo_id=$2',
-    [U.gestLider, RH])).rows[0].n === 0);
+    [U.gestLider, RH])).rows[0].n === 0
+  && /não está neste núcleo/.test(await expectFail(U.cap,
+    `select public.set_nucleo_member($1,$2,false)`, [U.gestLider, RH]) || ''));
 // sair de Gestão libera remover o principal
 await asUser(U.cap, () => db.query(
   `select public.assign_member_roles_subsystems($1,array['lider_subsistema'],array[$2]::uuid[],$2)`,

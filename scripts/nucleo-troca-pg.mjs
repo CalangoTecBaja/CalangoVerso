@@ -1,6 +1,7 @@
-// Prova da 0077 em Postgres descartável (PGlite WASM): trocar o
-// núcleo principal substitui o anterior, preserva secundário e
-// liderança nomeada do anterior, sem mudar cargo.
+// Prova da 0079 em Postgres descartável (PGlite WASM): um núcleo
+// por pessoa, limpeza do resíduo mantendo o principal, índice único
+// e troca inteira na ficha, no painel e na liderança, sem mudar
+// cargo nem subsistema.
 // Requer @electric-sql/pglite fora das dependências do projeto.
 // Rode com: node scripts/nucleo-troca-pg.mjs
 import { PGlite } from '@electric-sql/pglite';
@@ -29,13 +30,12 @@ const baseline = readFileSync(
   .replace('embedding vector(1536)', 'embedding text');
 await db.exec(baseline);
 const migration = readFileSync(
-  `${root}/supabase/migrations/0077_troca_nucleo_principal.sql`, 'utf8');
-await db.exec(migration);
-await db.exec(migration);
-console.log('baseline e 0077 aplicada duas vezes');
+  `${root}/supabase/migrations/0079_um_nucleo_por_pessoa.sql`, 'utf8');
+console.log('baseline carregada; resíduo semeado sem o índice único');
 
 const CAP = '11111111-1111-4111-8111-111111111111';
 const LIDER = '22222222-2222-4222-8222-222222222222';
+const OUTRA = '33333333-3333-4333-8333-333333333333';
 const ids = {};
 for (const row of (await db.query(
   'select id, slug from public.subsystems')).rows) ids[row.slug] = row.id;
@@ -66,10 +66,19 @@ async function person(id, name, role) {
 }
 await person(CAP, 'Capitania', 'capitania');
 await person(LIDER, 'Lider', 'lider_subsistema');
+await person(OUTRA, 'Outra', 'membro');
 await db.query('insert into public.system_admins(user_id) values($1)', [CAP]);
+// Resíduo anterior a 0079: principal Planejamento e Recursos
+// Humanos ao lado, igual ao print de Marcelo. A baseline ja traz o
+// indice unico, entao ele sai so para semear o estado antigo.
+await db.exec('drop index public.nucleo_members_one_per_user');
 await db.query(
   `insert into public.nucleo_members(user_id,nucleo_id,is_primary,is_leader)
-   values($1,$2,true,false),($1,$3,false,false)`, [LIDER, PLAN, MKT]);
+   values($1,$2,true,false),($1,$3,false,false),($1,$4,false,true)`,
+  [LIDER, PLAN, RH, MKT]);
+await db.exec(migration);
+await db.exec(migration);
+console.log('0079 aplicada duas vezes');
 
 async function asCap(sql, params = []) {
   await db.exec(
@@ -83,47 +92,87 @@ const links = async () => (await db.query(
    join public.gestao_nucleos gn on gn.id = nm.nucleo_id
    where nm.user_id = $1 order by gn.slug`, [LIDER])).rows
   .map((r) => [r.slug, r.is_primary, r.is_leader]);
+const linksOf = async (user) => (await db.query(
+  `select gn.slug, nm.is_primary, nm.is_leader
+   from public.nucleo_members nm
+   join public.gestao_nucleos gn on gn.id = nm.nucleo_id
+   where nm.user_id = $1 order by gn.slug`, [user])).rows
+  .map((r) => [r.slug, r.is_primary, r.is_leader]);
 const assign = (nucleo) => asCap(
   `select public.assign_member_roles_subsystems(
      $1, array['lider_subsistema'], array[$2,$3]::uuid[], $2, $4)`,
   [LIDER, ids.gestao, ids.freios, nucleo]);
 
-await assign(RH);
 assert.deepEqual(await links(), [
-  ['marketing-comunicacao-eventos', false, false],
-  ['recursos-humanos', true, false],
+  ['planejamento-estrategico-gestao-projetos', true, false],
 ]);
-console.log('troca para RH removeu Planejamento e preservou secundário');
+console.log('limpeza manteve o principal e apagou RH e Marketing');
+
+let directSecond = '';
+try {
+  await db.query(
+    `insert into public.nucleo_members(user_id,nucleo_id,is_primary,is_leader)
+     values($1,$2,false,false)`, [LIDER, RH]);
+} catch (error) { directSecond = String(error.message ?? error); }
+assert.match(directSecond, /nucleo_members_one_per_user|duplicate key/);
+console.log('indice unico recusou segundo vinculo direto');
+
+await assign(RH);
+assert.deepEqual(await links(), [['recursos-humanos', true, false]]);
+assert.equal((await db.query(
+  'select public.naab_is_rh_leader($1) as ok', [LIDER])).rows[0].ok, true);
+console.log('ficha trocou para RH e NAAB reconheceu a lideranca');
 
 await assign(PLAN);
 assert.deepEqual(await links(), [
-  ['marketing-comunicacao-eventos', false, false],
   ['planejamento-estrategico-gestao-projetos', true, false],
 ]);
-console.log('volta removeu RH, sem resíduo');
+assert.equal((await db.query(
+  'select public.naab_is_rh_leader($1) as ok', [LIDER])).rows[0].ok, false);
+console.log('volta removeu RH, sem residuo, NAAB fechou');
 
-await db.query(
-  `update public.nucleo_members set is_leader = true
-   where user_id = $1 and nucleo_id = $2`, [LIDER, PLAN]);
-await assign(RH);
-assert.deepEqual(await links(), [
-  ['marketing-comunicacao-eventos', false, false],
-  ['planejamento-estrategico-gestao-projetos', false, true],
-  ['recursos-humanos', true, false],
-]);
-console.log('liderança nomeada do anterior ficou secundária');
-
-await asCap('select public.set_nucleo_member($1,$2,true,true,false)',
+await asCap('select public.set_nucleo_member($1,$2,true,false,false)',
   [LIDER, MKT]);
 assert.deepEqual(await links(), [
   ['marketing-comunicacao-eventos', true, false],
-  ['planejamento-estrategico-gestao-projetos', false, true],
 ]);
-console.log('set_nucleo_member também substitui o principal');
+console.log('painel vincular a outro nucleo trocou o vinculo inteiro');
+
+await asCap('select public.set_nucleo_leader($1,$2)', [RH, OUTRA]);
+assert.deepEqual(await linksOf(OUTRA), [['recursos-humanos', true, true]]);
+let soleLeaderNamed = '';
+try {
+  await asCap('select public.set_nucleo_leader($1,$2)', [PLAN, OUTRA]);
+} catch (error) { soleLeaderNamed = String(error.message ?? error); }
+assert.match(soleLeaderNamed, /ficaria sem liderança/);
+await asCap('select public.set_nucleo_leader($1,$2)', [RH, LIDER]);
+assert.deepEqual(await links(), [['recursos-humanos', true, true]]);
+await asCap('select public.set_nucleo_leader($1,$2)', [PLAN, OUTRA]);
+assert.deepEqual(await linksOf(OUTRA), [
+  ['planejamento-estrategico-gestao-projetos', true, true],
+]);
+console.log('nomear lideranca moveu a pessoa para o nucleo unico');
+
+let soleLeaderMove = '';
+try {
+  await asCap('select public.set_nucleo_member($1,$2,true,false,false)',
+    [OUTRA, RH]);
+} catch (error) { soleLeaderMove = String(error.message ?? error); }
+assert.match(soleLeaderMove, /ficaria sem liderança/);
+assert.deepEqual(await linksOf(OUTRA), [
+  ['planejamento-estrategico-gestao-projetos', true, true],
+]);
+console.log('unica lideranca bloqueou a troca sem nomear a proxima');
 
 const role = (await db.query(
   `select r.slug from public.user_roles ur
    join public.roles r on r.id = ur.role_id where ur.user_id = $1`,
   [LIDER])).rows.map((r) => r.slug);
 assert.deepEqual(role, ['lider_subsistema']);
-console.log('cargo intacto. 0077 provada em Postgres descartável.');
+const subs = (await db.query(
+  `select s.slug from public.subsystem_members sm
+   join public.subsystems s on s.id = sm.subsystem_id
+   where sm.user_id = $1 order by s.slug`, [LIDER])).rows
+  .map((r) => r.slug);
+assert.deepEqual(subs, ['freios', 'gestao']);
+console.log('cargo e subsistemas intactos. 0079 provada em Postgres descartável.');

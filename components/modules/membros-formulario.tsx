@@ -2042,7 +2042,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
             {member && (
               <div className="space-y-2 rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
                 <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                  Função, selo e núcleos
+                  Função, selo e núcleo
                 </p>
                 <MemberIdentityPills member={member} />
                 <div>
@@ -2050,9 +2050,9 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                 </div>
                 {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).length > 0 ? (
                   <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                    Núcleos de Gestão:{' '}
+                    Núcleo de Gestão:{' '}
                     {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
-                      .map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`)
+                      .map((row) => `${row.nucleo.name}${row.isLeader ? ' (liderança)' : ''}`)
                       .join(', ')}
                     . Vincular e nomear liderança fica em Administração ou
                     no painel de núcleos da Equipe.

@@ -10,6 +10,7 @@
 // finance_dashboard (migration 0047), com a mesma derivação.
 
 import { singleRoleSlug } from './permissions';
+import { singleNucleoLink } from './hierarquia';
 import type {
   FinanceDashboard, FinanceGoal, FinancialTransaction,
   FinancialTransactionType, GestaoNucleo,
@@ -88,8 +89,8 @@ export function isFinanceNucleoLeader(
   if (member.finance_leader) return true;
   const nucleo = nucleos.find((n) => n.slug === FINANCE_NUCLEO_SLUG);
   if (!nucleo) return false;
-  return links.some((link) => link.user_id === member.id
-    && link.nucleo_id === nucleo.id && link.is_leader);
+  const link = singleNucleoLink(links, member.id);
+  return Boolean(link?.nucleo_id === nucleo.id && link.is_leader);
 }
 
 /** Acesso completo aos lançamentos. Espelho de has_permission

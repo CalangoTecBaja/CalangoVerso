@@ -10,6 +10,7 @@ import { civilToday, fmtDate, fmtMoney } from './format';
 import { cadIdentificationSummary, isGenericCadPartName, CAD_UNNAMED_PART_LABEL, type CadPartNameStatus } from './cad';
 import { ownReminders, reminderState, sortReminders, REMINDER_STATE_LABEL } from './lembretes';
 import { regulationSource } from './regulamento';
+import { singleNucleoLink, singleNucleoLinks } from './hierarquia';
 import { currentSeasonResolution, seasonLabel, seasonPeriod, seasonStatus, SEASON_STATUS_LABELS, sortSeasons } from './seasons';
 import { SUBSYSTEM_PAGE_TEMPLATES } from './subsystem-pages';
 import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, getGraph, impactAnalysis, nodeId } from './graph';
@@ -251,13 +252,14 @@ function nucleoName(data: HubData, id?: string | null): string | null {
   return (data.gestao_nucleos ?? []).find((n) => n.id === id)?.name ?? null;
 }
 
-/** Núcleos de Gestão da pessoa: vínculo carregado manda; sem a
- *  coleção, o retrato do membro (nucleo_ids) resolve o nome. */
+/** Núcleo de Gestão da pessoa, um só: vínculo carregado manda e
+ *  resíduo resolve pelo principal; sem a coleção, o retrato do
+ *  membro resolve o nome. */
 function memberNucleos(
   data: HubData, memberId: string,
 ): { name: string; leader: boolean; primary: boolean }[] {
-  const links = (data.nucleo_members ?? [])
-    .filter((link) => link.user_id === memberId);
+  const chosen = singleNucleoLink(data.nucleo_members ?? [], memberId);
+  const links = chosen ? [chosen] : [];
   if (links.length) {
     return links.flatMap((link) => {
       const name = nucleoName(data, link.nucleo_id);
@@ -267,7 +269,9 @@ function memberNucleos(
     });
   }
   const member = data.members.find((m) => m.id === memberId);
-  return (member?.nucleo_ids ?? []).flatMap((id) => {
+  const declared = member?.primary_nucleo_id
+    ? [member.primary_nucleo_id] : (member?.nucleo_ids ?? []).slice(0, 1);
+  return declared.flatMap((id) => {
     const name = nucleoName(data, id);
     return name ? [{
       name,
@@ -2254,7 +2258,7 @@ function toolPrototipos(
       parts.push('**Núcleos de Gestão**:\n'
         + nucleos.sort((a, b) => a.sort_order - b.sort_order)
           .map((nucleo) => {
-            const links = (data.nucleo_members ?? [])
+            const links = singleNucleoLinks(data.nucleo_members ?? [])
               .filter((link) => link.nucleo_id === nucleo.id);
             const leaders = links.filter((link) => link.is_leader);
             return `- **${nucleo.name}**: ${links.length} vínculo(s)`
