@@ -24,7 +24,7 @@ import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { LoadGuard } from './load-guard';
 import { authEventAction, ReturnRefreshGate, shouldRevalidateOnReturn } from './session-refresh';
 import { exactlyOneAffected } from './escritas-seguras';
-import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, roleLabel, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
+import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, replacePrimaryNucleoLinks, roleLabel, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence, evaluateScope, scopeFenceErrorText, scopeFenceToggleRefusal, scopeRefusalText, type ScopeArea, type ScopeFenceMode, type ScopeFenceState, type ScopeTarget } from './escopo';
 import { adoptRicIdeaPatch, canAdoptRicIdea, nextRicNumber, type RicImportRow } from './ric';
@@ -2824,16 +2824,19 @@ export function HubProvider({ children }: { children: ReactNode }) {
           `Subsistema principal: ${subName(primary)}.`, userRef.current));
       }
     }
+    const nextNucleoLinks = effectiveNucleoId
+      ? replacePrimaryNucleoLinks(
+        hierarchyRef.current.nucleoMembers, memberId, effectiveNucleoId)
+      : hierarchyRef.current.nucleoMembers;
     const members = dataRef.current.members.map((m) =>
       m.id === memberId
         ? {
           ...m, roles, subsystem_ids: subsystemIds,
           primary_subsystem_id: primary ?? undefined,
           primary_nucleo_id: effectiveNucleoId ?? undefined,
-          nucleo_ids: [...new Set([
-            ...(m.nucleo_ids ?? []),
-            ...(effectiveNucleoId ? [effectiveNucleoId] : []),
-          ])],
+          nucleo_ids: nextNucleoLinks
+            .filter((link) => link.user_id === memberId)
+            .map((link) => link.nucleo_id),
           updated_at: new Date().toISOString(),
         }
         : m);
@@ -2841,21 +2844,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       ...dataRef.current, members,
       member_history: [...history, ...dataRef.current.member_history],
     });
-    if (effectiveNucleoId && !hasPrimaryLink) {
-      const links = hierarchyRef.current.nucleoMembers;
-      const hasLink = links.some((link) => link.user_id === memberId
-        && link.nucleo_id === effectiveNucleoId);
+    if (effectiveNucleoId) {
       applyHierarchy({
         ...hierarchyRef.current,
-        nucleoMembers: [
-          ...links.map((link) => (link.user_id === memberId
-            ? { ...link, is_primary: link.nucleo_id === effectiveNucleoId }
-            : link)),
-          ...(hasLink ? [] : [{
-            user_id: memberId, nucleo_id: effectiveNucleoId,
-            is_primary: true, is_leader: false,
-          }]),
-        ],
+        nucleoMembers: nextNucleoLinks,
       });
     }
     return true;
@@ -3079,20 +3071,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
           history.push(memberHistoryRecord(
             target.id, 'subsistema',
             `Núcleo principal de Gestão: ${nucleoName}.`, actor!.id));
-          const links = hierarchyRef.current.nucleoMembers;
-          const hasLink = links.some((link) => link.user_id === target.id
-            && link.nucleo_id === requestedNucleoId);
           applyHierarchy({
             ...hierarchyRef.current,
-            nucleoMembers: [
-              ...links.map((link) => (link.user_id === target.id
-                ? { ...link, is_primary: link.nucleo_id === requestedNucleoId }
-                : link)),
-              ...(hasLink ? [] : [{
-                user_id: target.id, nucleo_id: requestedNucleoId,
-                is_primary: true, is_leader: false,
-              }]),
-            ],
+            nucleoMembers: replacePrimaryNucleoLinks(
+              hierarchyRef.current.nucleoMembers, target.id,
+              requestedNucleoId),
           });
         }
         applyData({
@@ -3103,10 +3086,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
               primary_subsystem_id: nextPrimary ?? undefined,
               primary_nucleo_id: requestedNucleoId
                 ?? m.primary_nucleo_id,
-              nucleo_ids: [...new Set([
-                ...(m.nucleo_ids ?? []),
-                ...(requestedNucleoId ? [requestedNucleoId] : []),
-              ])],
+              nucleo_ids: hierarchyRef.current.nucleoMembers
+                .filter((link) => link.user_id === m.id)
+                .map((link) => link.nucleo_id),
               updated_at: new Date().toISOString(),
             }
             : m)),
@@ -3698,10 +3680,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
         ? links.map((link) => (link === existing ? next : link))
         : [...links, next];
       if (next.is_primary) {
-        nextLinks = nextLinks.map((link) => (link.user_id === memberId
-          && link.nucleo_id !== nucleoId
-          ? { ...link, is_primary: false }
-          : link));
+        nextLinks = replacePrimaryNucleoLinks(
+          nextLinks, memberId, nucleoId).map((link) => (
+          link.user_id === memberId && link.nucleo_id === nucleoId
+            ? { ...link, is_leader: next.is_leader }
+            : link));
       }
     }
     if (mode === 'supabase') {

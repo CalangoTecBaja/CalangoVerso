@@ -228,9 +228,12 @@ export function buildOrgChart(
     // Líder do cartão: cargo Líder colocado aqui, ou a pessoa apontada
     // em leader_id colocada aqui. Na Gestão, quem lidera núcleo fica
     // no bloco do núcleo, não na linha de liderança do cartão.
+    // Na Gestão, Líder fica no bloco do núcleo principal, não na
+    // linha do cartão: excluir só quem tinha liderança nomeada
+    // deixava os núcleos com zero pessoas e vaga aberta.
     const lideres = placedHere.filter((m) => !gerentes.includes(m)
       && (primaryRole(m) === 'lider_subsistema' || sub.leader_id === m.id)
-      && !(isGestao && linksOf(m.id).some((l) => l.is_leader)));
+      && !isGestao);
     const rest = placedHere.filter(
       (m) => !gerentes.includes(m) && !lideres.includes(m));
 
@@ -240,8 +243,12 @@ export function buildOrgChart(
     if (isGestao && nucleos.length) {
       nucleoBlocks = nucleos.map((nucleo) => {
         const here = rest.filter((m) => nucleoPlacementOf(m) === nucleo.id);
+        // Líder do núcleo: liderança nomeada ou cargo Líder com
+        // este núcleo como principal, a mesma definição do NAAB.
         const leaderMember = here.find((m) => linksOf(m.id)
-          .some((l) => l.nucleo_id === nucleo.id && l.is_leader)) ?? null;
+          .some((l) => l.nucleo_id === nucleo.id && (l.is_leader
+            || (l.is_primary
+              && primaryRole(m) === 'lider_subsistema')))) ?? null;
         const others = here.filter((m) => m.id !== leaderMember?.id);
         return {
           nucleo,

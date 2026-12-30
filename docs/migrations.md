@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 75 arquivos: 0001–0076, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0075, rodadas por Marcelo; a 0076 é a próxima, antes do deploy do código que depende dela.
+Editor do Supabase. São 76 arquivos: 0001–0077, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0076, rodadas por Marcelo; a 0077 é a próxima, antes do deploy do código que depende dela.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -96,7 +96,9 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 | 0074 | `0074_assinaturas_melhorias.sql` | Melhorias de documentos e assinaturas (ondas A1 a A4): interruptores do modelo `show_signers` (desligado por padrão) e `refuse_reason_required` no modelo e congelados na coleta, instrução congelada na coleta, retenção padrão por categoria gravada com preenchimento do vazio (Termo, Autorização, Ciência e Declaração 1825 dias, Presença 730, Ata 3650, Outro 1095), fechamento automático da regra por prazo com evento `encerrada_prazo` na trilha e agendamento no pg_cron quando disponível, assinatura tardia recusada no servidor, lista de signatários só com interruptor ligado (`signature_list_signers`, sem respostas nem motivos), verificação por código com versão, prazo e contagem, e seis modelos de partida em rascunho marcados `is_starter`. E-mail de aviso segue desligado, com desenho declarado. Aditiva e idempotente. Aplicada em produção por Marcelo |
 
 | 0075 | `0075_ficha_parcial_administrador.sql` | Ficha alheia parcial por administrador: RPC `admin_save_member_record_partial` só escrita e só campo enviado, sem devolver valor sensível e sem leitura nova para o selo; emergência parcial com nome, telefone e vínculo anuláveis; descrição de alergia pode faltar com estado possui enquanto parcial; auditoria sensível ganha `changed_fields` com nomes dos campos, nunca valor; completude só conta emergência completa e saúde com descrição quando possui. Regra anterior declarada: documento, saúde e emergência só a própria pessoa preenchia, com terceiro apenas por permissão da categoria cobrando obrigatórios. Aditiva e idempotente. Aplicada em produção por Marcelo |
-| 0076 | `0076_naab_lideranca_rh.sql` | Liderança de RH reconhecida no NAAB: `naab_is_rh_leader` passa a aceitar pessoa ativa e não trainee com liderança nomeada no núcleo Recursos Humanos ou cargo Líder com esse núcleo como principal, corrigindo a divergência em que a ficha dizia Líder de RH mas publicar horário, ler a caixa e responder não apareciam. Vínculo secundário não basta; Capitania, Vice, Gerente, Orientador e selo continuam fora sem essa liderança, e a leitura segue só de quem enviou e da liderança atual de RH. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
+| 0076 | `0076_naab_lideranca_rh.sql` | Liderança de RH reconhecida no NAAB: `naab_is_rh_leader` passa a aceitar pessoa ativa e não trainee com liderança nomeada no núcleo Recursos Humanos ou cargo Líder com esse núcleo como principal, corrigindo a divergência em que a ficha dizia Líder de RH mas publicar horário, ler a caixa e responder não apareciam. Vínculo secundário não basta; Capitania, Vice, Gerente, Orientador e selo continuam fora sem essa liderança, e a leitura segue só de quem enviou e da liderança atual de RH. Aditiva e idempotente. Aplicada em produção por Marcelo |
+
+| 0077 | `0077_troca_nucleo_principal.sql` | Troca de núcleo principal substitui o anterior: `governance_apply_primary_nucleo` e `set_nucleo_member` removem o vínculo principal anterior sem liderança nomeada, preservam vínculos secundários e mantêm liderança nomeada do anterior como secundária, corrigindo o resíduo em que trocar para Recursos Humanos e voltar deixava os dois núcleos no perfil e no card. Cargo não muda. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -104,8 +106,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 75 migrations
-versionadas até 0076. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 76 migrations
+versionadas até 0077. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 
@@ -122,7 +124,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0076)**, não o estado real
+a última migration **versionada no código (0077)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.

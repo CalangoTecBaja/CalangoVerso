@@ -4,6 +4,12 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (Troca de núcleo principal e organograma de Gestão)
+- Causas: trocar o núcleo principal só desmarcava o anterior, que ficava como vínculo secundário no perfil e no card; e o organograma excluía Líder de Gestão dos blocos de núcleo quando não havia liderança nomeada separada, deixando Gestão com pessoas no cartão e todos os núcleos com zero pessoas e vaga aberta.
+- Correção: trocar o principal substitui o vínculo principal anterior sem liderança nomeada, preserva secundários legítimos e mantém liderança nomeada do anterior como secundária, no banco e no espelho local da ficha, da solicitação aprovada e do vínculo explícito. Cargo não muda.
+- Organograma: Líder de Gestão conta no núcleo principal e é reconhecido como líder dele, a mesma definição do NAAB, sem duplicar a pessoa na linha do cartão.
+- Migration 0077 aditiva e idempotente, para Marcelo rodar antes do deploy. Sem push nem deploy nesta entrega.
+
 ## 2026-12-30 (NAAB: liderança de RH reconhecida)
 - Causa: ajustar o perfil para Líder de Recursos Humanos gravava cargo Líder com o núcleo como principal, mas o NAAB só reconhecia a nomeação separada de liderança do núcleo. A ficha dizia uma coisa e a aba outra, então publicar horário, Caixa do RH e resposta não apareciam.
 - Correção numa definição só, tela e servidor: liderança atual de RH é pessoa ativa e não trainee com liderança nomeada no núcleo ou cargo Líder com esse núcleo como principal. Vínculo secundário não basta. Na tela do NAAB, quem decide é a resposta de naab_status, a mesma função que libera leitura, resposta, publicação e reserva no servidor.

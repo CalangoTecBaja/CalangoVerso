@@ -270,6 +270,58 @@ check('organograma: sem subsistema, sem núcleo e ordem por cargo', () => {
   assert.equal(org.nucleosSemLider, 1);
 });
 
+check('organograma: Líder de Gestão conta e lidera o núcleo principal', () => {
+  const base = {
+    email: 'x@demo.calangoverso', status: 'ativo',
+    created_at: '2026-01-01T00:00:00Z',
+    subsystem_ids: ['sub-gestao', 'sub-freios'],
+    primary_subsystem_id: 'sub-gestao',
+  };
+  const members = [
+    { ...base, id: 'lider-plan', full_name: 'Líder Planejamento', roles: ['lider_subsistema'] },
+    { ...base, id: 'membro-rh', full_name: 'Membro RH', roles: ['membro'] },
+  ];
+  const nucleos = [
+    { id: 'n-rh', slug: 'recursos-humanos', name: 'Recursos Humanos', sort_order: 0, is_active: true },
+    { id: 'n-plan', slug: 'planejamento', name: 'Planejamento', sort_order: 1, is_active: true },
+  ];
+  const links = [
+    { user_id: 'lider-plan', nucleo_id: 'n-plan', is_primary: true, is_leader: false },
+    { user_id: 'membro-rh', nucleo_id: 'n-rh', is_primary: true, is_leader: false },
+  ];
+  const org = buildOrgChart(members, data.subsystems, nucleos, links);
+  const gestao = org.cards.find((c) => c.subsystem.id === 'sub-gestao');
+  assert.equal(gestao.count, 2);
+  assert.deepEqual(gestao.lideres, []);
+  assert.equal(gestao.nucleos[1].count, 1);
+  assert.equal(gestao.nucleos[1].leader.member.id, 'lider-plan');
+  assert.equal(gestao.nucleos[0].count, 1);
+  assert.equal(gestao.nucleos[0].leader, null);
+});
+check('troca de núcleo principal substitui e preserva secundário', () => {
+  const links = [
+    { user_id: 'u1', nucleo_id: 'plan', is_primary: true, is_leader: false },
+    { user_id: 'u1', nucleo_id: 'mkt', is_primary: false, is_leader: false },
+    { user_id: 'u2', nucleo_id: 'plan', is_primary: true, is_leader: false },
+  ];
+  const trocado = hier.replacePrimaryNucleoLinks(links, 'u1', 'rh');
+  assert.deepEqual(
+    trocado.filter((l) => l.user_id === 'u1')
+      .map((l) => [l.nucleo_id, l.is_primary]).sort(),
+    [['mkt', false], ['rh', true]]);
+  const voltou = hier.replacePrimaryNucleoLinks(trocado, 'u1', 'plan');
+  assert.deepEqual(
+    voltou.filter((l) => l.user_id === 'u1')
+      .map((l) => [l.nucleo_id, l.is_primary]).sort(),
+    [['mkt', false], ['plan', true]]);
+  const liderNomeado = hier.replacePrimaryNucleoLinks([
+    { user_id: 'u1', nucleo_id: 'plan', is_primary: true, is_leader: true },
+  ], 'u1', 'rh');
+  assert.deepEqual(
+    liderNomeado.map((l) => [l.nucleo_id, l.is_primary, l.is_leader]).sort(),
+    [['plan', false, true], ['rh', true, false]]);
+});
+
 // --- Permissões: saúde isolada ---------------------------------------------
 const permsOf = (...roles) =>
   hier.effectiveMemberPermissions({ status: 'ativo', roles });

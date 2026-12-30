@@ -501,6 +501,31 @@ export function nucleosOfMember(
       || a.nucleo.name.localeCompare(b.nucleo.name, 'pt-BR'));
 }
 
+/** Troca do núcleo principal (0077): o principal anterior sem
+ *  liderança nomeada sai, secundários ficam, e principal anterior
+ *  com liderança nomeada fica secundário liderando aquele núcleo.
+ *  Espelho local de governance_apply_primary_nucleo. */
+export function replacePrimaryNucleoLinks(
+  links: readonly NucleoMember[], userId: string, nucleoId: string,
+): NucleoMember[] {
+  const kept = links.filter((link) => !(link.user_id === userId
+    && link.is_primary && link.nucleo_id !== nucleoId && !link.is_leader));
+  const demoted = kept.map((link) => (link.user_id === userId
+    && link.is_primary && link.nucleo_id !== nucleoId
+    ? { ...link, is_primary: false }
+    : link));
+  if (demoted.some((link) => link.user_id === userId
+    && link.nucleo_id === nucleoId)) {
+    return demoted.map((link) => (link.user_id === userId
+      && link.nucleo_id === nucleoId
+      ? { ...link, is_primary: true }
+      : link));
+  }
+  return [...demoted, {
+    user_id: userId, nucleo_id: nucleoId, is_primary: true, is_leader: false,
+  }];
+}
+
 export function isGestaoSubsystem(
   subsystem: { name?: string; slug?: string } | null | undefined,
 ): boolean {
