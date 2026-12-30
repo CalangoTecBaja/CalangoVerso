@@ -205,6 +205,8 @@ jobs:
         run: npm run test:ficha-obrigatorios
       - name: "Testes — Ficha: navegação"
         run: npm run test:ficha-navegacao
+      - name: "Testes — Ficha: parcial por administrador (0075)"
+        run: npm run test:ficha-parcial
       - name: Testes — Foto de perfil
         run: npm run test:foto-perfil
       - name: Testes — Hierarquia
@@ -303,7 +305,7 @@ jobs:
         run: npm run test:pg-lembretes
       - name: "Testes — Postgres: NAAB (0055)"
         run: npm run test:pg-naab
-      - name: "Testes — Postgres: documentos e assinaturas (0073)"
+      - name: "Testes — Postgres: documentos e assinaturas (0073 e 0074)"
         run: npm run test:pg-assinaturas
       - name: "Testes — Postgres: trajetória na equipe (0056 e 0059)"
         run: npm run test:pg-trajetoria
@@ -319,3 +321,5 @@ jobs:
         run: npm run test:pg-conta-criada
       - name: "Testes — Postgres: auditoria financeiro (0070)"
         run: npm run test:pg-auditoria-0070
+      - name: "Testes — Postgres: ficha parcial por administrador (0075)"
+        run: npm run test:pg-ficha-parcial
