@@ -1,19 +1,18 @@
 'use client';
 
 // Painéis e derivados de Membros (OR7: separado de membros.tsx):
-// derivados compartilhados com o perfil, avatar, privacidade/LGPD,
-// solicitações do titular e auditoria de exportação.
+// derivados compartilhados com o perfil, avatar, privacidade/LGPD e
+// solicitações do titular, exibidos no perfil em Configurações.
 
-import { Download, Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
-import Link from 'next/link';
+import { Pencil, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { exactlyOneAffected } from '@/lib/escritas-seguras';
-import { COMPLETENESS_LABELS, DATA_REQUEST_KIND_LABELS, DATA_REQUEST_STATUS_LABELS, DEFAULT_PRIVACY_POLICY, canTransitionDataRequest, computeCompleteness, dataRequestPatch, displayName, exportAuditEntries, initials, isDataRequestOpen, privacyPolicyPending, sortDataRequests, validateDataRequestDecision, validatePrivacyPolicy, type CompletenessDetail, type DataRequestStatus, type MemberDataRequestDetail, type MemberPrivacyPolicy } from '@/lib/members';
+import { COMPLETENESS_LABELS, DATA_REQUEST_KIND_LABELS, DATA_REQUEST_STATUS_LABELS, DEFAULT_PRIVACY_POLICY, canTransitionDataRequest, computeCompleteness, dataRequestPatch, displayName, initials, isDataRequestOpen, privacyPolicyPending, sortDataRequests, validateDataRequestDecision, validatePrivacyPolicy, type CompletenessDetail, type DataRequestStatus, type MemberDataRequestDetail, type MemberPrivacyPolicy } from '@/lib/members';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { canHierarquia as can, gestaoNucleoPendency, hasAccumulatedRoles, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
-import { type Member, type SensitiveAccessLog } from '@/lib/types';
+import { type Member } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill } from './shared';
 
@@ -120,8 +119,9 @@ export function CompletenessPill({ detail }: { detail: CompletenessDetail }) {
 
 // ---------------------------------------------------------------------------
 // LGPD (Fase 7, migration 0023): política declarada configurável pela
-// Capitania, fila de solicitações do titular com decisão registrada e
-// auditoria de exportações. Compartilhado com o perfil (membro-perfil.tsx).
+// Capitania e solicitações do titular com decisão registrada, no perfil
+// (membro-perfil.tsx). O log de exportação continua gravado no servidor,
+// sem quadro no diretório.
 // ---------------------------------------------------------------------------
 
 export function usePrivacyPolicy() {
@@ -296,11 +296,11 @@ export function PrivacyPolicyPanel({ compact = false }: { compact?: boolean }) {
 }
 
 /**
- * Solicitações de dados: fila da gestão (sem memberId) ou histórico de uma
- * pessoa (com memberId — o próprio titular vê status e decisão). Decisão
- * exige justificativa; exclusão só a Capitania decide; nada é apagado aqui.
+ * Solicitações de dados de uma pessoa, no perfil em Configurações: o
+ * titular vê status e decisão, a gestão decide ali mesmo. Decisão exige
+ * justificativa; exclusão só a Capitania decide; nada é apagado aqui.
  */
-export function DataRequestsPanel({ memberId }: { memberId?: string }) {
+export function DataRequestsPanel({ memberId }: { memberId: string }) {
   const { data, currentUser, updateRecord, addRecord, toast } = useHub();
   const canManage = can(currentUser, 'members.manage');
   const actor = {
@@ -308,7 +308,6 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
     canManage,
     isCapitania: singleRoleOf(currentUser) === 'capitania',
   };
-  const [onlyOpen, setOnlyOpen] = useState(true);
   const [deciding, setDeciding] = useState<{
     req: MemberDataRequestDetail; next: 'atendida' | 'recusada'; note: string;
   } | null>(null);
@@ -316,12 +315,10 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
 
   const requests = sortDataRequests(
     (data.member_data_requests as MemberDataRequestDetail[])
-      .filter((r) => !memberId || r.member_id === memberId)
-      .filter((r) => memberId || !onlyOpen || isDataRequestOpen(r.status)),
+      .filter((r) => r.member_id === memberId),
   );
-  const openCount = (data.member_data_requests as MemberDataRequestDetail[])
-    .filter((r) => (!memberId || r.member_id === memberId)
-      && isDataRequestOpen(r.status)).length;
+  const openCount = requests
+    .filter((r) => isDataRequestOpen(r.status)).length;
   const nameOf = (id?: string) => {
     const m = data.members.find((x) => x.id === id);
     return m ? displayName(m) : 'Sem registro';
@@ -369,18 +366,11 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
     <section className={`${cardCls} p-4`} aria-label="Solicitações de dados">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 className="font-title text-xl leading-tight ">
-          {memberId ? 'Minhas solicitações de dados' : 'Solicitações de dados da equipe'}
+          Minhas solicitações de dados
         </h2>
         <Pill tone={openCount ? 'yellow' : 'neutral'}>
           {openCount} {openCount === 1 ? 'aberta' : 'abertas'}
         </Pill>
-        {!memberId && (
-          <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm">
-            <input type="checkbox" checked={onlyOpen}
-              onChange={(e) => setOnlyOpen(e.target.checked)} />
-            Só abertas
-          </label>
-        )}
       </div>
       <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
         Decisão registrada com justificativa, autor e data. Exclusão só
@@ -408,12 +398,6 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
                       : req.status === 'em_analise' ? 'yellow' : 'neutral'}>
                     {DATA_REQUEST_STATUS_LABELS[req.status]}
                   </Pill>
-                  {!memberId && (
-                    <Link href={`/equipe/membros/${req.member_id}`}
-                      className="font-bold hover:text-yellow-800 dark:hover:text-calango">
-                      {nameOf(req.member_id)}
-                    </Link>
-                  )}
                   <span className="text-xs text-neutral-600 dark:text-neutral-400">
                     {fmtDateTime(req.created_at)}
                     {req.requested_by && req.requested_by !== req.member_id
@@ -489,72 +473,6 @@ export function DataRequestsPanel({ memberId }: { memberId?: string }) {
             </div>
           </div>
         </Modal>
-      )}
-    </section>
-  );
-}
-
-/**
- * Auditoria de exportações (members.view_access_logs): quem exportou, o quê
- * (campos/escopo/registros, da finalidade gravada) e quando. Exportação
- * geral não tem pessoa-alvo — é aqui que ela fica visível. Sem valores.
- */
-export function ExportAuditPanel() {
-  const { data, currentUser, loadSensitiveAccessLogs } = useHub();
-  const [logs, setLogs] = useState<SensitiveAccessLog[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  if (!can(currentUser, 'members.view_access_logs')) return null;
-  const loaded = logs !== null;
-  const entries = exportAuditEntries(logs ?? []);
-  const nameOf = (id?: string) => {
-    const m = data.members.find((x) => x.id === id);
-    return m ? displayName(m) : 'Sem registro';
-  };
-  return (
-    <section className={`${cardCls} p-4`} aria-label="Auditoria de exportações">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="font-title text-xl leading-tight ">
-          Auditoria de exportações
-        </h2>
-        <button type="button" className={`${btnGhost} ml-auto`} disabled={loading}
-          onClick={async () => {
-            setLoading(true);
-            const rows = await loadSensitiveAccessLogs();
-            if (rows) setLogs(rows);
-            setLoading(false);
-          }}>
-          <RefreshCw size={14} /> {loading ? 'Carregando…' : loaded ? 'Atualizar' : 'Carregar auditoria'}
-        </button>
-      </div>
-      <p className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
-        Quem exportou, quais campos/escopo e quando. O log nunca guarda o
-        valor exportado. Visível só para quem tem a permissão de logs de
-        acesso (Capitania e Administrador, sem acesso ao conteúdo sensível).
-      </p>
-      {!loaded ? null : entries.length === 0 ? (
-        <CompactEmpty title="Nenhuma exportação registrada" />
-      ) : (
-        <ul className="space-y-2 text-sm">
-          {entries.slice(0, 30).map((log) => (
-            <li key={log.id}
-              className="border-b border-neutral-100 pb-2 last:border-0 dark:border-carbon-800">
-              <strong>{nameOf(log.actor_id)}</strong>
-              {' · '}{log.target_member_id
-                ? `ficha de ${nameOf(log.target_member_id)}` : 'escopo geral'}
-              {' · '}{fmtDateTime(log.created_at)}
-              {log.purpose && (
-                <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                  Finalidade/campos: {log.purpose}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {loaded && entries.length > 30 && (
-        <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-          Mostrando as 30 exportações mais recentes de {entries.length}.
-        </p>
       )}
     </section>
   );

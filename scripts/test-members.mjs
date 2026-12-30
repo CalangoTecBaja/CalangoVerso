@@ -528,6 +528,25 @@ check('auditoria de exportação: só exportações, recentes primeiro, sem valo
   assert.equal(entries[0].target_member_id, undefined);
   assert.ok(entries.every((l) => !('value' in l)));
 });
+check('diretório sem os três quadros, perfil mantém solicitação e política', () => {
+  const diretorio = readFileSync(
+    join(root, 'components/modules/membros.tsx'), 'utf8');
+  const perfil = readFileSync(
+    join(root, 'components/modules/membro-perfil.tsx'), 'utf8');
+  const paineis = readFileSync(
+    join(root, 'components/modules/membros-paineis.tsx'), 'utf8');
+  // Fim do diretório sem fila geral, auditoria de exportações e política.
+  assert.ok(!diretorio.includes('<DataRequestsPanel />'));
+  assert.ok(!diretorio.includes('ExportAuditPanel'));
+  assert.ok(!diretorio.includes('<PrivacyPolicyPanel />'));
+  assert.ok(!paineis.includes('Auditoria de exportações'));
+  // Proteção continua: pedir e decidir no perfil, política gravada visível
+  // e editável pela Capitania em Configurações.
+  assert.match(perfil, /<DataRequestsPanel memberId=\{member\.id\} \/>/);
+  assert.match(perfil, /<PrivacyPolicyPanel compact \/>/);
+  assert.match(perfil, /Solicitar correção/);
+  assert.match(perfil, /Solicitar exclusão dos meus dados/);
+});
 check('emergência rápida: só ativos, busca institucional, sem sensível', () => {
   const all = emergencyQuickList(data.members, '', data.subsystems);
   assert.ok(all.every((m) => m.status === 'ativo'));

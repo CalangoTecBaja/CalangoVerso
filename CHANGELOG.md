@@ -4,6 +4,10 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Membros: fim do diretório enxuto)
+- Saem do fim de Equipe, Membros os quadros Solicitações de dados da equipe, Auditoria de exportações e Privacidade e retenção.
+- Proteção intacta: solicitação de correção ou exclusão, decisão registrada e política gravada continuam no perfil, em Configurações, com edição da política só pela Capitania. Log de exportação continua gravado no servidor, sem quadro de leitura geral. Sem migration.
+
 ## 2026-12-29 (Rolagem com mousepad)
 - Causa do retorno em Projetos: sincronizar os filtros apagava ?aba=projetos da URL, a casca do hub recolocava a aba e os dois efeitos navegavam em laço, puxando a rolagem de volta. A query da aba agora preserva a aba e parâmetro alheio, com trava de teste de ponto fixo e auditoria das telas irmãs que escrevem a própria URL.
 - Rolagem da página direta, sem suavização global somando atraso ao gesto contínuo do mousepad. Faixa horizontal, como kanban e cartões de projeto, rola só na horizontal e não prende mais o gesto de dois dedos nem vaza para a página no fim. Lista interna não arrasta a página ao chegar no fim.

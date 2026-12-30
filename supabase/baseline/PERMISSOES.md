@@ -52,7 +52,7 @@ Total: **66 permissões × 7 cargos**
 | members.view_emergency_contacts | 3/7 | capitania, vice-capitania, orientador | 7 | 17 |
 | members.edit_emergency_contacts | 1/7 | capitania | 2 | 8 |
 | members.export_sensitive_data | 1/7 | capitania | 4 | 14 |
-| members.view_access_logs | 2/7 | capitania, vice-capitania | 3 | 8 |
+| members.view_access_logs | 2/7 | capitania, vice-capitania | 2 | 8 |
 | drivers.view | 3/7 | capitania, vice-capitania, orientador | 6 | 13 |
 | drivers.manage | 2/7 | capitania, vice-capitania | 3 | 13 |
 | recruitment.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 5 | 14 |

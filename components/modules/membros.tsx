@@ -23,10 +23,10 @@ import { HierarchyNoticeBanner, MemberIdentityPills } from './hierarquia-panels'
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SubsystemChip } from './shared';
 import { SeasonYearSelect } from '../season-year-select';
 import {
-  CompletenessPill, DataRequestsPanel, ExportAuditPanel, MemberAvatar,
-  PrivacyPolicyPanel, useMemberDerived,
+  CompletenessPill, MemberAvatar, useMemberDerived,
 } from './membros-paineis';
 import { MemberFormModal } from './membros-formulario';
+import { ImportacaoCadastralModal } from './membros-importacao-cadastral';
 import {
   CarteirinhaModal, EmergencyModal, ExportMembersModal,
   ImportMembersModal, type ExportScope,
@@ -36,7 +36,7 @@ import {
 // importando daqui; a implementação vive nos arquivos por
 // responsabilidade (paineis, formulario, exportacao).
 export {
-  DataRequestsPanel, ExportAuditPanel, MemberAvatar, PrivacyPolicyPanel,
+  DataRequestsPanel, MemberAvatar, PrivacyPolicyPanel,
   useMemberDerived, usePrivacyPolicy,
 } from './membros-paineis';
 export { FORM_STEPS, MemberFormModal } from './membros-formulario';
@@ -115,6 +115,7 @@ export function MembrosModule() {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [formMember, setFormMember] = useState<Member | 'new' | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [cadastralOpen, setCadastralOpen] = useState(false);
   const [exportState, setExportState] = useState<
     { scope: ExportScope; memberId?: string } | null>(null);
   const [cardMember, setCardMember] = useState<Member | null>(null);
@@ -368,6 +369,11 @@ export function MembrosModule() {
                 className="inline-flex items-center gap-2 rounded-lg border border-red-500/60 px-3 py-2 text-sm font-bold text-red-300 hover:bg-red-950"
                 onClick={() => setEmergencyMember('choose')}>
                 <Siren size={16} /> Emergência
+              </button>
+            )}
+            {canCreateAccount && (
+              <button type="button" className={btnGhost} onClick={() => setCadastralOpen(true)}>
+                <Upload size={16} /> Lote cadastral
               </button>
             )}
             {canCreateAccount && !canManage && (
@@ -782,17 +788,11 @@ export function MembrosModule() {
         </div>
       )}
 
-      {/* LGPD: fila de solicitações (gestão), auditoria de exportações
-          (permissão de logs) e política declarada (toda a equipe). */}
       {/* Núcleos de Gestão moram só na Administração, onde o comando
           aprova cadastro já escolhendo o núcleo. Aqui era porta
-          duplicada com os mesmos botões. */}
-
-      <div className="mt-6 grid gap-4">
-        {canManage && <DataRequestsPanel />}
-        <ExportAuditPanel />
-        <PrivacyPolicyPanel />
-      </div>
+          duplicada com os mesmos botões. Solicitação de dados e
+          política de privacidade moram no perfil, em Configurações,
+          sem quadros no fim do diretório. */}
 
       {formMember !== null && (
         <MemberFormModal
@@ -801,6 +801,7 @@ export function MembrosModule() {
         />
       )}
       {importOpen && <ImportMembersModal onClose={() => setImportOpen(false)} />}
+      {cadastralOpen && <ImportacaoCadastralModal onClose={() => setCadastralOpen(false)} />}
       {exportState && (
         <ExportMembersModal
           scope={exportState.scope}
