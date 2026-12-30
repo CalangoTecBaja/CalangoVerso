@@ -22,7 +22,7 @@ import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Subsystem } from '@/lib/types';
 import { btnGhost, btnPrimary, chipCls, inputCls } from '../ui';
-import { CompactEmpty, Pill, SectionBlock } from './shared';
+import { Pill, SectionBlock } from './shared';
 
 const DEMO_KEY = 'calangoverso-freios-cenarios-demo';
 const MISSING_0078 = 'Cenários salvos indisponíveis neste ambiente: falta '
@@ -46,6 +46,50 @@ const KEY_METRICS: { key: string; label: string; unit: string; digits: number }[
   { key: 'distanciaPista', label: 'Distância de parada, pista', unit: 'm', digits: 1 },
   { key: 'energiaDiscoD', label: 'Energia por disco dianteiro', unit: 'J', digits: 0 },
 ];
+
+// F1: medição que decide o veredito fica visível. Critério, contagem
+// de arquitetura e velocidade recolhem. Gravidade é constante e sai
+// da tela, mas continua nos dados e no cenário salvo.
+const MEASUREMENT_KEYS: BrakeInputKey[] = [
+  'massa', 'raioPneu', 'entreEixos', 'xcg', 'ycg',
+  'relacaoPedal', 'diametroCilindroMestre',
+  'raioEfetivoDianteiro', 'raioEfetivoTraseiro',
+  'diametroPistaoDianteiro', 'diametroPistaoTraseiro', 'muPastilha',
+];
+const CRITERIA_KEYS: BrakeInputKey[] = [
+  'muProjeto', 'muPista', 'forcaMaximaPedal', 'margemMinima',
+  'velocidadeMaxima', 'pistoesDianteiro', 'pistoesTraseiro',
+  'pincasDianteiro', 'pincasTraseiro',
+];
+const SHORT_LABELS: Partial<Record<BrakeInputKey, string>> = {
+  massa: 'Massa com piloto',
+  raioPneu: 'Raio do pneu',
+  entreEixos: 'Entre-eixos',
+  xcg: 'Eixo dianteiro ao CG',
+  ycg: 'Altura do CG',
+  diametroCilindroMestre: 'Cilindro mestre',
+  raioEfetivoDianteiro: 'Raio efetivo dianteiro',
+  raioEfetivoTraseiro: 'Raio efetivo traseiro',
+  diametroPistaoDianteiro: 'Pistão da pinça dianteira',
+  diametroPistaoTraseiro: 'Pistão da pinça traseira',
+  muProjeto: 'Atrito pneu e chão, projeto',
+  muPista: 'Atrito pneu e chão, pista',
+  forcaMaximaPedal: 'Força máxima no pedal',
+  margemMinima: 'Margem mínima desejada',
+  pistoesDianteiro: 'Pistões por pinça dianteira',
+  pistoesTraseiro: 'Pistões por pinça traseira',
+};
+const REF_DIGITS: Partial<Record<BrakeInputKey, number>> = {
+  massa: 0, raioPneu: 3, entreEixos: 2, ycg: 2, relacaoPedal: 1,
+  diametroCilindroMestre: 2, raioEfetivoDianteiro: 0,
+  raioEfetivoTraseiro: 0, diametroPistaoDianteiro: 0,
+  diametroPistaoTraseiro: 0, muPastilha: 2, muProjeto: 2, muPista: 2,
+  forcaMaximaPedal: 0, margemMinima: 2, velocidadeMaxima: 0,
+  pistoesDianteiro: 0, pistoesTraseiro: 0,
+};
+const NEXT_STATUS: Record<BrakeInputStatus, BrakeInputStatus> = {
+  OK: 'CONFERIR', CONFERIR: 'MEDIR', MEDIR: 'OK',
+};
 
 function fmt(value: number, digits = 2): string {
   return fmtNumber(value, {
@@ -83,9 +127,11 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
   const [scenarios, setScenarios] = useState<BrakeScenario[]>([]);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [compareId, setCompareId] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [openHelp, setOpenHelp] = useState<BrakeInputKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [showSteps, setShowSteps] = useState(false);
   const generation = useRef(0);
 
   const inputs = useMemo(() => {
@@ -95,8 +141,6 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
   }, [texts]);
   const result = useMemo(
     () => computeBrakeSizing(inputs, statuses), [inputs, statuses]);
-  const groups = useMemo(
-    () => [...new Set(BRAKE_FIELDS.map((field) => field.group))], []);
   const compareScenario = scenarios.find((s) => s.id === compareId);
   const compareResult = useMemo(() => compareScenario
     ? computeBrakeSizing(compareScenario.inputs, compareScenario.input_status)
@@ -147,6 +191,8 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
   useEffect(() => {
     setLoadedId(null);
     setCompareId('');
+    setSelectedId('');
+    setCompareOpen(false);
     void loadScenarios();
   }, [loadScenarios, userId]);
 
@@ -161,6 +207,7 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
     setName(scenario.name);
     setNotes(scenario.notes ?? '');
     setLoadedId(scenario.id);
+    setSelectedId(scenario.id);
   };
 
   const save = async () => {
@@ -182,6 +229,7 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
           ? scenarios.map((s) => s.id === loadedId ? scenario : s)
           : [scenario, ...scenarios]);
         setLoadedId(scenario.id);
+        setSelectedId(scenario.id);
         toast('Cenário salvo no demo local.');
         return;
       }
@@ -207,6 +255,7 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
       }
       const saved = data as BrakeScenario;
       setLoadedId(saved.id);
+      setSelectedId(saved.id);
       toast(loadedId ? 'Cenário atualizado.' : 'Cenário salvo.');
       await loadScenarios();
     } finally {
@@ -218,6 +267,8 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
     if (mode === 'demo') {
       persistDemo(scenarios.filter((s) => s.id !== scenario.id));
       if (loadedId === scenario.id) setLoadedId(null);
+      if (selectedId === scenario.id) setSelectedId('');
+      if (compareId === scenario.id) { setCompareId(''); setCompareOpen(false); }
       toast('Cenário excluído do demo local.');
       return;
     }
@@ -227,6 +278,8 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
       .delete().eq('id', scenario.id);
     if (error) { toast(`Não foi possível excluir: ${error.message}`, 'erro'); return; }
     if (loadedId === scenario.id) setLoadedId(null);
+    if (selectedId === scenario.id) setSelectedId('');
+    if (compareId === scenario.id) { setCompareId(''); setCompareOpen(false); }
     toast('Cenário excluído.');
     await loadScenarios();
   };
@@ -242,10 +295,151 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
     );
   };
 
+  const fieldByKey = (key: BrakeInputKey) =>
+    BRAKE_FIELDS.find((field) => field.key === key)!;
+  const selectedScenario = scenarios.find((s) => s.id === selectedId);
+  const v = result.values;
+  const hasResult = result.errors.length === 0;
+
+  const renderField = (key: BrakeInputKey) => {
+    const field = fieldByKey(key);
+    const evaluation = brakeInputEvaluation(field, inputs[key]);
+    const outOfRange = evaluation === 'ABAIXO' || evaluation === 'ACIMA';
+    const digits = REF_DIGITS[key] ?? 2;
+    const status = statuses[key];
+    return (
+      <div key={key} className="min-w-0 py-1.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_7.5rem_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+          <label
+            className="min-w-0 break-words text-sm font-medium"
+            htmlFor={`freio-${key}`}
+          >
+            {SHORT_LABELS[key] ?? field.label}
+            <span className="text-neutral-600 dark:text-neutral-400">
+              {' '}({field.symbol})
+            </span>
+          </label>
+          <span className="relative block">
+            <input
+              id={`freio-${key}`}
+              className={`${inputCls} ${field.unit ? 'pr-11' : ''} text-right tabular-nums`}
+              inputMode={field.integer ? 'numeric' : 'decimal'}
+              value={texts[key]}
+              onChange={(event) => setTexts({
+                ...texts, [key]: event.target.value,
+              })}
+            />
+            {field.unit && (
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-neutral-600 dark:text-neutral-400">
+                {field.unit}
+              </span>
+            )}
+          </span>
+          <span className="flex items-center gap-1">
+            <button
+              type="button"
+              className={status === 'OK'
+                ? 'flex h-8 w-8 items-center justify-center rounded-full text-sm text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-carbon-800 dark:hover:text-neutral-200'
+                : 'rounded-full border border-yellow-500/60 bg-yellow-50 px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-200'}
+              aria-label={`Status de ${field.label}: ${status === 'OK' ? 'OK' : status === 'CONFERIR' ? 'Conferir' : 'Medir'}. Toque para trocar.`}
+              title="Toque para trocar: OK, Conferir, Medir"
+              onClick={() => setStatuses({
+                ...statuses, [key]: NEXT_STATUS[status],
+              })}
+            >
+              {status === 'OK' ? '✓' : status === 'CONFERIR' ? 'Conferir' : 'Medir'}
+            </button>
+            <button
+              type="button"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-carbon-800 dark:hover:text-neutral-200"
+              aria-label={`Como medir: ${field.label}`}
+              aria-expanded={openHelp === key}
+              onClick={() => setOpenHelp(openHelp === key ? null : key)}
+            >
+              ?
+            </button>
+          </span>
+        </div>
+        {outOfRange && field.refMin !== undefined && field.refMax !== undefined && (
+          <p className="mt-0.5 text-right text-xs font-medium text-yellow-800 dark:text-yellow-200">
+            {evaluation === 'ABAIXO' ? 'Abaixo' : 'Acima'} da referência:{' '}
+            {fmt(field.refMin, digits)} a {fmt(field.refMax, digits)}
+            {field.unit ? ` ${field.unit}` : ''}
+          </p>
+        )}
+        {key === 'xcg' && status !== 'OK' && (
+          <p className="mt-0.5 break-words text-xs font-medium text-yellow-800 dark:text-yellow-200">
+            {field.source}
+          </p>
+        )}
+        {openHelp === key && (
+          <p className="mt-1 break-words rounded-lg bg-neutral-50 p-2 text-xs text-neutral-600 dark:bg-carbon-900 dark:text-neutral-300">
+            {field.hint} {field.source}
+            {field.refMin !== undefined && field.refMax !== undefined
+              ? ` Referência: ${fmt(field.refMin, digits)} a ${fmt(field.refMax, digits)}${field.unit ? ` ${field.unit}` : ''}.`
+              : ''}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const verdicts = hasResult ? [
+    {
+      label: 'Trava no projeto',
+      status: (v.margem >= 1 ? 'OK' : 'PROBLEMA') as BrakeCheckStatus,
+      value: `margem ${fmt(v.margem)}x, limite 1,00x`,
+      action: v.margem >= 1 ? '' : 'Relação de pedal maior, cilindro menor, disco ou pistão maior, ou pastilha com mais atrito.',
+      detail: `${result.diagnostics[0].explanation} ${result.diagnostics[1].explanation}`,
+    },
+    {
+      label: 'Trava na pista',
+      status: result.diagnostics[2].status,
+      value: `margem ${fmt(v.margemPista)}x, desejado ${fmt(inputs.margemMinima)}x`,
+      action: result.diagnostics[2].status === 'OK' ? '' : 'Mesmas alavancas do projeto, conferindo antes o atrito real da pista.',
+      detail: result.diagnostics[2].explanation,
+    },
+    {
+      label: 'Eixo que trava primeiro',
+      status: result.diagnostics[4].status,
+      value: `relação de pressões ${fmt(v.relacaoPressoes)}x, faixa 0,80 a 1,20x`,
+      action: result.diagnostics[4].status === 'OK' ? '' : result.checks[1].action,
+      detail: result.diagnostics[4].explanation,
+    },
+    {
+      label: 'Força no pedal',
+      status: result.diagnostics[6].status,
+      value: `${fmt(v.pedal4, 0)} N, limite ${fmt(inputs.forcaMaximaPedal, 0)} N`,
+      action: result.diagnostics[6].status === 'OK' ? '' : result.checks[0].action,
+      detail: result.diagnostics[6].explanation,
+    },
+    {
+      label: 'Margem de segurança',
+      status: result.diagnostics[3].status,
+      value: `${fmt(v.margem)}x, mínimo ${fmt(inputs.margemMinima)}x`,
+      action: result.diagnostics[3].status === 'OK' ? '' : 'Ganhar pressão ou torque: relação de pedal, cilindro, disco, pistão ou pastilha.',
+      detail: result.diagnostics[3].explanation,
+    },
+  ] : [];
+  const otherChecks = hasResult
+    ? [result.diagnostics[8], result.diagnostics[7], result.diagnostics[9]]
+    : [];
+
+  const finalRows: { label: string; project: string; track?: string }[] =
+    hasResult ? [
+      { label: 'Margem', project: `${fmt(v.margem)}x`, track: `${fmt(v.margemPista)}x` },
+      { label: 'Pedal para travar', project: `${fmt(v.pedal4, 0)} N`, track: `${fmt(v.pedal4Pista, 0)} N` },
+      { label: 'Pressão necessária, dianteira', project: `${fmt(v.pressaoD, 1)} bar`, track: `${fmt(v.pressaoDPista, 1)} bar` },
+      { label: 'Pressão necessária, traseira', project: `${fmt(v.pressaoT, 1)} bar`, track: `${fmt(v.pressaoTPista, 1)} bar` },
+      { label: 'Distância de parada', project: `${fmt(v.distancia, 1)} m`, track: `${fmt(v.distanciaPista, 1)} m` },
+      { label: 'Pressão gerada', project: `${fmt(v.pressaoGerada, 1)} bar` },
+      { label: 'Relação de pressões', project: `${fmt(v.relacaoPressoes)}x` },
+    ] : [];
+
   return (
     <SectionBlock
       title="Dimensionamento de freios"
-      subtitle="Planilha da equipe dentro do sistema: alimente os dados e veja margem, pressão, pedal e status na hora. Tandem sem barra de balanço, frenagem no limite do grip."
+      subtitle="Lance as medições e veja os valores finais e os vereditos. Tandem sem barra de balanço."
     >
       <div className={`rounded-lg border p-3 text-sm ${
         result.overallStatus === 'OK'
@@ -258,16 +452,11 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
           <Pill tone={STATUS_TONE[result.overallStatus]}>{result.overallStatus}</Pill>
           {result.overall}
         </p>
-        {result.errors.length === 0 && (
+        {hasResult && (
           <p className="mt-1 text-neutral-700 dark:text-neutral-200">
-            Margem no projeto {fmt(result.values.margem)}x, na pista{' '}
-            {fmt(result.values.margemPista)}x. Pedal para travar:{' '}
-            {fmt(result.values.pedal4, 0)} N no projeto e{' '}
-            {fmt(result.values.pedal4Pista, 0)} N na pista. Pressão gerada{' '}
-            {fmt(result.values.pressaoGerada, 1)} bar.
             {result.uncertainCount > 0
-              ? ` ${result.uncertainCount} dado(s) a conferir ou medir: resultado preliminar.`
-              : ' Todos os dados conferidos.'}
+              ? `${result.uncertainCount} dado(s) a conferir ou medir: resultado preliminar.`
+              : 'Todos os dados conferidos.'}
           </p>
         )}
         {result.errors.map((error) => (
@@ -277,330 +466,322 @@ export function FreiosDimensionamento({ subsystem }: { subsystem: Subsystem }) {
         ))}
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="space-y-4">
-          {groups.map((group) => (
-            <fieldset key={group} className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
-              <legend className="px-1 text-sm font-bold">{group}</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {BRAKE_FIELDS.filter((field) => field.group === group)
-                  .map((field) => {
-                    const evaluation = brakeInputEvaluation(
-                      field, inputs[field.key]);
-                    return (
-                      <div key={field.key} className="min-w-0">
-                        <label
-                          className="mb-1 block text-xs font-bold text-neutral-600 dark:text-neutral-400"
-                          htmlFor={`freio-${field.key}`}
-                        >
-                          {field.label} ({field.symbol})
-                          {field.unit ? ` em ${field.unit}` : ''}
-                        </label>
-                        <div className="flex gap-1.5">
-                          <input
-                            id={`freio-${field.key}`} className={inputCls}
-                            inputMode="decimal" value={texts[field.key]}
-                            onChange={(event) => setTexts({
-                              ...texts, [field.key]: event.target.value,
-                            })}
-                          />
-                          <select
-                            className={`${inputCls} w-28 shrink-0`}
-                            aria-label={`Status de ${field.label}`}
-                            value={statuses[field.key]}
-                            onChange={(event) => setStatuses({
-                              ...statuses,
-                              [field.key]: event.target.value as BrakeInputStatus,
-                            })}
-                          >
-                            <option value="OK">OK</option>
-                            <option value="CONFERIR">Conferir</option>
-                            <option value="MEDIR">Medir</option>
-                          </select>
-                        </div>
-                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                          <Pill tone={evaluation === 'BOM' ? 'green'
-                            : evaluation === 'sem referência' ? 'neutral' : 'yellow'}>
-                            {evaluation}
-                          </Pill>
-                          {field.refMin !== undefined && field.refMax !== undefined && (
-                            <span>referência {fmt(field.refMin, 4)} a {fmt(field.refMax, 4)}</span>
-                          )}
-                        </p>
-                        <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
-                          {field.hint} {field.source}
-                        </p>
-                      </div>
-                    );
-                  })}
-              </div>
-            </fieldset>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button" className={btnGhost}
-              onClick={() => {
-                setTexts(toTexts(BRAKE_DEFAULT_INPUTS));
-                setStatuses(BRAKE_DEFAULT_STATUSES);
-                setName('Cenário atual da planilha');
-                setNotes('');
-                setLoadedId(null);
-              }}
-            >
-              Voltar aos valores da planilha
-            </button>
-            <button
-              type="button" className={btnGhost} disabled={result.errors.length > 0}
-              onClick={exportSummary}
-            >
-              Exportar resumo
-            </button>
+      <div className="mt-4 grid items-start gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+        <div className="min-w-0">
+          <h3 className="font-title text-lg leading-tight">Medições</h3>
+          <div className="mt-1 divide-y divide-neutral-100 dark:divide-carbon-800">
+            {MEASUREMENT_KEYS.map(renderField)}
           </div>
+          <details className="mt-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+            <summary className="cursor-pointer text-sm font-bold">
+              Critérios e arquitetura
+            </summary>
+            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+              Padrões da planilha. Abra só para testar outro critério ou
+              hardware. Gravidade fica constante em 9,81 m/s².
+            </p>
+            <div className="mt-1 divide-y divide-neutral-100 dark:divide-carbon-800">
+              {CRITERIA_KEYS.map(renderField)}
+            </div>
+          </details>
+          <button
+            type="button" className={`${btnGhost} mt-3`}
+            onClick={() => {
+              setTexts(toTexts(BRAKE_DEFAULT_INPUTS));
+              setStatuses(BRAKE_DEFAULT_STATUSES);
+              setName('Cenário atual da planilha');
+              setNotes('');
+              setLoadedId(null);
+              setSelectedId('');
+            }}
+          >
+            Voltar aos valores da planilha
+          </button>
         </div>
 
-        <div className="space-y-4">
-          <div>
-            <h3 className="font-title text-lg leading-tight">Diagnóstico</h3>
-            <ul className="mt-2 space-y-2 text-sm">
-              {result.diagnostics.map((item) => (
-                <li key={item.question} className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
-                  <p className="flex flex-wrap items-center gap-2 font-semibold">
-                    <Pill tone={STATUS_TONE[item.status]}>{item.status}</Pill>
-                    {item.question}
-                  </p>
-                  <p className="mt-1 break-words text-neutral-700 dark:text-neutral-200">
-                    {item.explanation}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </div>
+        <div className="min-w-0 xl:sticky xl:top-24">
+          <h3 className="font-title text-lg leading-tight">Valores finais</h3>
+          {hasResult ? (
+            <>
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[340px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-neutral-200 dark:border-carbon-700">
+                      <th className="py-1.5 pr-2 font-semibold"> </th>
+                      <th className="py-1.5 pr-2 font-semibold">Projeto</th>
+                      <th className="py-1.5 font-semibold">Pista</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finalRows.map((row) => (
+                      <tr key={row.label} className="border-b border-neutral-100 dark:border-carbon-800">
+                        <td className="py-1.5 pr-2">{row.label}</td>
+                        <td className="py-1.5 pr-2 font-bold tabular-nums">{row.project}</td>
+                        <td className="py-1.5 tabular-nums">{row.track ?? ' '}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-          <div>
-            <h3 className="font-title text-lg leading-tight">Verificação</h3>
-            <ul className="mt-2 divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {result.checks.map((check) => (
-                <li key={check.label} className="py-2">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <Pill tone={STATUS_TONE[check.status]}>{check.status}</Pill>
-                    <span className="font-semibold">{check.label}</span>
-                    <span>{fmt(check.value)} {check.unit}</span>
-                    <span className="text-neutral-600 dark:text-neutral-400">
-                      limite: {check.limit}
-                    </span>
-                  </p>
-                  <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
-                    {check.why} Se não passar: {check.action}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </div>
+              <h3 className="mt-4 font-title text-lg leading-tight">Vereditos</h3>
+              <ul className="mt-1 divide-y divide-neutral-100 dark:divide-carbon-800">
+                {verdicts.map((item) => (
+                  <li key={item.label} className="py-2 text-sm">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <Pill tone={STATUS_TONE[item.status]}>{item.status}</Pill>
+                      <span className="font-semibold">{item.label}</span>
+                      <span className="tabular-nums">{item.value}</span>
+                    </p>
+                    {item.action && (
+                      <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        {item.action}
+                      </p>
+                    )}
+                    <details className="mt-0.5">
+                      <summary className="cursor-pointer text-xs font-medium text-neutral-600 dark:text-neutral-400">
+                        Detalhe
+                      </summary>
+                      <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        {item.detail}
+                      </p>
+                    </details>
+                  </li>
+                ))}
+              </ul>
 
-          <div>
-            <h3 className="font-title text-lg leading-tight">
-              Comparativo com referências
-            </h3>
-            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-              Faixas aproximadas da prática em equipes Baja, não regra do
-              regulamento. Fora da faixa pede atenção, não quer dizer errado.
+              <details className="mt-2">
+                <summary className="cursor-pointer text-sm font-bold">
+                  Outras verificações
+                </summary>
+                <ul className="mt-1 divide-y divide-neutral-100 dark:divide-carbon-800">
+                  {otherChecks.map((item) => (
+                    <li key={item.question} className="py-2 text-sm">
+                      <p className="flex flex-wrap items-center gap-2">
+                        <Pill tone={STATUS_TONE[item.status]}>{item.status}</Pill>
+                        <span className="font-semibold">{item.question}</span>
+                      </p>
+                      <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        {item.explanation}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm font-bold">
+                  Como calculou
+                </summary>
+                <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                  Os 61 passos da planilha e o comparativo com referências.
+                  Faixas são prática comum em equipes Baja, não regra do
+                  regulamento.
+                </p>
+                {result.steps.map((part) => (
+                  <div key={part.part} className="mt-3">
+                    <h4 className="text-sm font-bold">{part.part}</h4>
+                    <ul className="mt-1 divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
+                      {part.steps.map((step) => (
+                        <li key={step.code} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
+                          <span className="font-bold text-neutral-600 dark:text-neutral-400">{step.code}</span>
+                          <span className="font-semibold">{step.label}</span>
+                          <span className="font-bold tabular-nums">
+                            {fmt(step.value, Math.abs(step.value) < 0.01 && step.value !== 0 ? 6 : 2)}
+                            {step.unit ? ` ${step.unit}` : ''}
+                          </span>
+                          <span className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+                            {step.formula}. {step.meaning}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                <h4 className="mt-4 text-sm font-bold">
+                  Comparativo com referências
+                </h4>
+                <ul className="mt-1 divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
+                  {result.comparisons.map((item) => (
+                    <li key={item.label} className="py-2">
+                      <p className="flex flex-wrap items-center gap-2">
+                        <Pill tone={item.evaluation === 'BOM' ? 'green'
+                          : item.evaluation === 'NÃO TRAVA' ? 'red' : 'yellow'}>
+                          {item.evaluation}
+                        </Pill>
+                        <span className="font-semibold">{item.label}</span>
+                        <span className="tabular-nums">
+                          {item.percent
+                            ? `${fmt(item.value * 100, 1)}%`
+                            : `${fmt(item.value)} ${item.unit}`}
+                        </span>
+                        <span className="text-neutral-600 dark:text-neutral-400">
+                          referência {item.percent
+                            ? `${fmt(item.refMin * 100, 0)}% a ${fmt(item.refMax * 100, 0)}%`
+                            : `${fmt(item.refMin)} a ${fmt(item.refMax)} ${item.unit}`}
+                        </span>
+                      </p>
+                      <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                        {item.meaning}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+              <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                Hipóteses: frenagem no limite do grip, tandem com a mesma
+                pressão frente e trás, sem perdas hidráulicas, inércia das
+                rodas nem resistência do ar.
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+              Corrija as entradas para ver os valores finais.
             </p>
-            <ul className="mt-2 divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {result.comparisons.map((item) => (
-                <li key={item.label} className="py-2">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <Pill tone={item.evaluation === 'BOM' ? 'green'
-                      : item.evaluation === 'NÃO TRAVA' ? 'red' : 'yellow'}>
-                      {item.evaluation}
-                    </Pill>
-                    <span className="font-semibold">{item.label}</span>
-                    <span>
-                      {item.percent
-                        ? `${fmt(item.value * 100, 1)}%`
-                        : `${fmt(item.value)} ${item.unit}`}
-                    </span>
-                    <span className="text-neutral-600 dark:text-neutral-400">
-                      referência {item.percent
-                        ? `${fmt(item.refMin * 100, 0)}% a ${fmt(item.refMax * 100, 0)}%`
-                        : `${fmt(item.refMin)} a ${fmt(item.refMax)} ${item.unit}`}
-                    </span>
-                  </p>
-                  <p className="mt-1 break-words text-xs text-neutral-600 dark:text-neutral-400">
-                    {item.meaning}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </div>
+          )}
         </div>
       </div>
 
-      <div className="mt-4 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
-        <h3 className="font-title text-lg leading-tight">Cenários salvos</h3>
+      <div className="mt-5 border-t border-neutral-200 pt-3 dark:border-carbon-700">
         {notice && (
-          <p className="mt-2 rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm dark:border-yellow-800 dark:bg-yellow-950/40">
+          <p className="mb-2 rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm dark:border-yellow-800 dark:bg-yellow-950/40">
             {notice}
           </p>
         )}
-        {!canViewSaved && (
-          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            Cenários salvos pedem a permissão de ver engenharia. A
-            calculadora acima funciona para você.
-          </p>
-        )}
-        <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-bold">Cenário</span>
+          {canViewSaved ? (
+            <>
+              <select
+                className={`${inputCls} w-auto min-w-44 flex-1 sm:flex-none`}
+                aria-label="Cenário salvo"
+                value={selectedId}
+                onChange={(event) => setSelectedId(event.target.value)}
+              >
+                <option value="">
+                  {scenarios.length === 0
+                    ? 'Nenhum cenário salvo' : 'Escolher cenário salvo'}
+                </option>
+                {scenarios.map((scenario) => (
+                  <option key={scenario.id} value={scenario.id}>
+                    {scenario.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button" className={btnGhost} disabled={!selectedScenario}
+                onClick={() => selectedScenario && applyScenario(selectedScenario)}
+              >
+                Abrir
+              </button>
+              <button
+                type="button" className={chipCls(compareOpen)}
+                aria-pressed={compareOpen} disabled={!selectedScenario}
+                onClick={() => {
+                  if (!selectedScenario) return;
+                  if (compareOpen && compareId === selectedScenario.id) {
+                    setCompareOpen(false);
+                    setCompareId('');
+                  } else {
+                    setCompareId(selectedScenario.id);
+                    setCompareOpen(true);
+                  }
+                }}
+              >
+                Comparar
+              </button>
+              {canSave && (
+                <button
+                  type="button" className={btnGhost} disabled={!selectedScenario}
+                  onClick={() => selectedScenario && remove(selectedScenario)}
+                >
+                  Excluir
+                </button>
+              )}
+            </>
+          ) : (
+            <span className="text-xs text-neutral-600 dark:text-neutral-400">
+              Cenários salvos pedem a permissão de ver engenharia.
+            </span>
+          )}
           <input
-            className={inputCls} value={name} aria-label="Nome do cenário"
+            className={`${inputCls} w-auto min-w-44 flex-1`}
+            value={name} aria-label="Nome do cenário"
             placeholder="Nome do cenário"
             onChange={(event) => setName(event.target.value)}
-          />
-          <input
-            className={inputCls} value={notes} aria-label="Observações do cenário"
-            placeholder="Observações, opcional"
-            onChange={(event) => setNotes(event.target.value)}
           />
           <button
             type="button" className={btnPrimary}
             disabled={!canSave || saving} onClick={save}
           >
-            {loadedId ? 'Atualizar cenário' : 'Salvar cenário'}
+            {loadedId ? 'Atualizar' : 'Salvar'}
+          </button>
+          <button
+            type="button" className={btnGhost} disabled={!hasResult}
+            onClick={exportSummary}
+          >
+            Exportar resumo
           </button>
         </div>
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs font-medium text-neutral-600 dark:text-neutral-400">
+            Observações do cenário{notes.trim() ? ' (preenchidas)' : ''}
+          </summary>
+          <input
+            className={`${inputCls} mt-2`} value={notes}
+            aria-label="Observações do cenário"
+            placeholder="Observações, opcional"
+            onChange={(event) => setNotes(event.target.value)}
+          />
+        </details>
         {!canSave && (
           <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
             Salvar cenário pede a permissão de gerenciar engenharia, do
             gerente e do líder. Calcular e exportar continua livre.
           </p>
         )}
-        {scenarios.length === 0 ? (
-          <div className="mt-3">
-            <CompactEmpty title="Nenhum cenário salvo ainda" />
-          </div>
-        ) : (
-          <>
-            <ul className="mt-3 divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {scenarios.map((scenario) => {
-                const saved = computeBrakeSizing(
-                  scenario.inputs, scenario.input_status);
-                return (
-                  <li key={scenario.id} className="flex flex-wrap items-center gap-2 py-2">
-                    <Pill tone={STATUS_TONE[saved.overallStatus]}>
-                      {saved.overallStatus}
-                    </Pill>
-                    <span className="min-w-0 flex-1 break-words font-semibold">
-                      {scenario.name}
-                    </span>
-                    <span className="text-neutral-600 dark:text-neutral-400">
-                      margem {fmt(saved.values.margem ?? 0)}x, pedal{' '}
-                      {fmt(saved.values.pedal4 ?? 0, 0)} N
-                    </span>
-                    <button
-                      type="button" className={btnGhost}
-                      onClick={() => applyScenario(scenario)}
-                    >
-                      Abrir
-                    </button>
-                    <button
-                      type="button" className={chipCls(compareId === scenario.id)}
-                      aria-pressed={compareId === scenario.id}
-                      onClick={() => setCompareId(
-                        compareId === scenario.id ? '' : scenario.id)}
-                    >
-                      Comparar
-                    </button>
-                    {canSave && (
-                      <button
-                        type="button" className={btnGhost}
-                        onClick={() => remove(scenario)}
-                      >
-                        Excluir
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {compareScenario && compareResult && result.errors.length === 0 && (
-              <div className="mt-3 overflow-x-auto">
-                <p className="text-sm font-semibold">
-                  Atual contra {compareScenario.name}
-                </p>
-                <table className="mt-2 w-full min-w-[520px] text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-neutral-200 dark:border-carbon-700">
-                      <th className="py-1 pr-2">Indicador</th>
-                      <th className="py-1 pr-2">Atual</th>
-                      <th className="py-1 pr-2">{compareScenario.name}</th>
-                      <th className="py-1">Diferença</th>
+        {compareOpen && compareScenario && compareResult && hasResult && (
+          <div className="mt-3 overflow-x-auto">
+            <p className="text-sm font-semibold">
+              Atual contra {compareScenario.name}
+            </p>
+            <table className="mt-2 w-full min-w-[520px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-neutral-200 dark:border-carbon-700">
+                  <th className="py-1 pr-2">Indicador</th>
+                  <th className="py-1 pr-2">Atual</th>
+                  <th className="py-1 pr-2">{compareScenario.name}</th>
+                  <th className="py-1">Diferença</th>
+                </tr>
+              </thead>
+              <tbody>
+                {KEY_METRICS.map((metric) => {
+                  const current = result.values[metric.key] ?? 0;
+                  const other = compareResult.values[metric.key] ?? 0;
+                  return (
+                    <tr key={metric.key} className="border-b border-neutral-100 dark:border-carbon-800">
+                      <td className="py-1 pr-2">{metric.label}</td>
+                      <td className="py-1 pr-2 tabular-nums">{fmt(current, metric.digits)} {metric.unit}</td>
+                      <td className="py-1 pr-2 tabular-nums">{fmt(other, metric.digits)} {metric.unit}</td>
+                      <td className="py-1 tabular-nums">
+                        {current - other >= 0 ? '+' : ''}
+                        {fmt(current - other, metric.digits)} {metric.unit}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {KEY_METRICS.map((metric) => {
-                      const current = result.values[metric.key] ?? 0;
-                      const other = compareResult.values[metric.key] ?? 0;
-                      return (
-                        <tr key={metric.key} className="border-b border-neutral-100 dark:border-carbon-800">
-                          <td className="py-1 pr-2">{metric.label}</td>
-                          <td className="py-1 pr-2">{fmt(current, metric.digits)} {metric.unit}</td>
-                          <td className="py-1 pr-2">{fmt(other, metric.digits)} {metric.unit}</td>
-                          <td className="py-1">
-                            {current - other >= 0 ? '+' : ''}
-                            {fmt(current - other, metric.digits)} {metric.unit}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
-                  Entradas diferentes:{' '}
-                  {BRAKE_FIELDS
-                    .filter((field) => inputs[field.key]
-                      !== compareScenario.inputs[field.key])
-                    .map((field) => `${field.label}: ${fmt(inputs[field.key], 4)} contra ${fmt(compareScenario.inputs[field.key], 4)} ${field.unit}`)
-                    .join('; ') || 'nenhuma, cenários iguais nas entradas.'}
-                </p>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="mt-4">
-        <button
-          type="button" className={btnGhost} aria-expanded={showSteps}
-          onClick={() => setShowSteps(!showSteps)}
-        >
-          {showSteps ? 'Esconder cálculos passo a passo'
-            : 'Ver cálculos passo a passo'}
-        </button>
-        {showSteps && result.steps.map((part) => (
-          <div key={part.part} className="mt-3">
-            <h3 className="font-title text-lg leading-tight">{part.part}</h3>
-            <ul className="mt-2 divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {part.steps.map((step) => (
-                <li key={step.code} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
-                  <span className="font-bold text-neutral-600 dark:text-neutral-400">{step.code}</span>
-                  <span className="font-semibold">{step.label}</span>
-                  <span className="font-bold">
-                    {fmt(step.value, Math.abs(step.value) < 0.01 && step.value !== 0 ? 6 : 2)}
-                    {step.unit ? ` ${step.unit}` : ''}
-                  </span>
-                  <span className="break-words text-xs text-neutral-600 dark:text-neutral-400">
-                    {step.formula}. {step.meaning}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
+              Entradas diferentes:{' '}
+              {BRAKE_FIELDS
+                .filter((field) => inputs[field.key]
+                  !== compareScenario.inputs[field.key])
+                .map((field) => `${field.label}: ${String(inputs[field.key]).replace('.', ',')} contra ${String(compareScenario.inputs[field.key]).replace('.', ',')}${field.unit ? ` ${field.unit}` : ''}`)
+                .join('; ') || 'nenhuma, cenários iguais nas entradas.'}
+            </p>
           </div>
-        ))}
-        <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
-          Hipóteses da planilha: frenagem no limite do grip, cilindro
-          tandem sem barra de balanço com a mesma pressão frente e trás,
-          atrito nas duas faces do disco, sem perdas hidráulicas, inércia
-          das rodas nem resistência do ar. A força máxima no pedal é
-          limite de conforto, não a força real de uma pisada forte.
-        </p>
+        )}
       </div>
     </SectionBlock>
   );

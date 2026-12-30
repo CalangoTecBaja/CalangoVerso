@@ -101,6 +101,26 @@ const componente = readFileSync(
 assert.match(componente, /brake_sizing_scenarios/);
 assert.match(componente, /Exportar resumo/);
 assert.match(componente, /Comparar/);
+// F1 a F4: tela direta sem tocar em formula. Medicoes visiveis,
+// criterios recolhidos, gravidade fora da tela, veredito unico,
+// prova recolhida e cenario em barra fina.
+assert.match(componente, /MEASUREMENT_KEYS/);
+assert.match(componente, /CRITERIA_KEYS/);
+assert.ok(!/MEASUREMENT_KEYS[^;]*gravidade/.test(componente),
+  'gravidade fora das medicoes');
+assert.ok(!/CRITERIA_KEYS[^;]*gravidade/.test(componente),
+  'gravidade fora dos criterios');
+assert.match(componente, /Critérios e arquitetura/);
+assert.match(componente, /Valores finais/);
+assert.match(componente, /Vereditos/);
+assert.match(componente, /Outras verificações/);
+assert.match(componente, /Como calculou/);
+assert.ok(!componente.includes('>Diagnóstico<'),
+  'diagnostico nao e secao da tela');
+assert.ok(!componente.includes('>Verificação<'),
+  'verificacao nao e secao da tela');
+assert.ok(!componente.includes('Cenários salvos</h3>'),
+  'cenario nao e bloco aberto');
 assert.ok(!componente.includes('—'), 'componente sem travessao');
 assert.ok(!source.includes('—'), 'biblioteca sem travessao');
 const migration = readFileSync(
