@@ -546,8 +546,8 @@ export function isGestaoSubsystem(
   return slug === 'gestao' || slug === 'gestão' || name === 'gestão' || name === 'gestao';
 }
 
-/** Cargos isentos do núcleo principal obrigatório em Gestão: comando
- *  e Gerente acompanham os seis núcleos, sem núcleo principal exigido. */
+/** Cargos isentos da exigência de núcleo em Gestão: comando
+ *  e Gerente acompanham os seis núcleos, sem exigência de núcleo. */
 export const GESTAO_NUCLEO_EXEMPT_ROLES: HierarchyRoleSlug[] = [
   'capitania', 'vice-capitania', 'gerente',
 ];
@@ -575,7 +575,7 @@ export function isInGestao(
 }
 
 /**
- * Núcleo principal obrigatório: pessoa do subsistema Gestão cujo cargo
+ * Núcleo obrigatório: pessoa do subsistema Gestão cujo cargo
  * único não é Gerente, Capitania nem Vice-capitania. Sem cargo ainda,
  * a cobrança de cargo vem primeiro e esta função devolve false para a
  * tela não empilhar duas cobranças sobre o mesmo vazio.
@@ -591,12 +591,12 @@ export function needsGestaoNucleo(
 }
 
 export const GESTAO_NUCLEO_REQUIRED_MESSAGE =
-  'Selecione o núcleo principal de Gestão. Quem é de Gestão e não é Gerente, Capitania ou Vice-capitania precisa de um núcleo principal entre os seis.';
+  'Selecione o núcleo de Gestão. Quem é de Gestão e não é Gerente, Capitania ou Vice-capitania precisa de um núcleo entre os seis.';
 
 export const GESTAO_NUCLEO_PENDENCY_MESSAGE =
-  'Pendência: núcleo principal de Gestão não selecionado. Selecione um dos seis núcleos na etapa Equipe da ficha. O acesso continua liberado enquanto isso.';
+  'Pendência: núcleo de Gestão não selecionado. Selecione um dos seis núcleos na etapa Equipe da ficha. O acesso continua liberado enquanto isso.';
 
-/** Recusa clara da seleção de núcleo principal, ou null. Com a lista
+/** Recusa clara da seleção de núcleo, ou null. Com a lista
  *  de núcleos do banco, id fora dela ou inativo também recusa. */
 export function validateGestaoNucleoSelection(input: {
   role: string | readonly string[] | null | undefined;
@@ -611,12 +611,12 @@ export function validateGestaoNucleoSelection(input: {
   if (!input.nucleoId) return GESTAO_NUCLEO_REQUIRED_MESSAGE;
   if (input.nucleos && !input.nucleos.some(
     (n) => n.id === input.nucleoId && n.is_active !== false)) {
-    return 'Núcleo principal inválido. Selecione um dos seis núcleos de Gestão ativos.';
+    return 'Núcleo inválido. Selecione um dos seis núcleos de Gestão ativos.';
   }
   return null;
 }
 
-/** Núcleo principal atual da pessoa, pelo campo resolvido no store ou
+/** Núcleo atual da pessoa, pelo campo resolvido no store ou
  *  pelo vínculo principal, quando os vínculos são informados. */
 export function primaryNucleoIdOf(
   member: MemberLike | null | undefined,
@@ -633,7 +633,7 @@ export function primaryNucleoIdOf(
 }
 
 /**
- * Pendência declarada de quem já está em Gestão sem núcleo principal.
+ * Pendência declarada de quem já está em Gestão sem núcleo.
  * Não trava o acesso inteiro: aparece na ficha, no perfil e na
  * completude, e a seleção passa a ser exigida ao salvar a etapa Equipe.
  */

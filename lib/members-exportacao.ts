@@ -35,7 +35,7 @@ export const IMPORT_FIELDS: ImportField[] = [
   { key: 'emergencia_telefone', label: 'Emergência: telefone', sensitive: 'emergencia' },
   { key: 'emergencia_vinculo', label: 'Emergência: vínculo', sensitive: 'emergencia' },
   { key: 'cargos', label: 'Cargo', hint: 'um cargo só: slug (membro, trainee…)' },
-  { key: 'nucleo_principal', label: 'Núcleo principal de Gestão', hint: 'nome exato de um dos seis núcleos; obrigatório para Gestão sem ser Gerente, Capitania ou Vice-capitania' },
+  { key: 'nucleo_gestao', label: 'Núcleo de Gestão', hint: 'nome exato de um dos seis núcleos; obrigatório para Gestão sem ser Gerente, Capitania ou Vice-capitania' },
   { key: 'subsistema_principal', label: 'Subsistema principal', hint: 'nome ou slug' },
   { key: 'subsistemas_adicionais', label: 'Subsistemas adicionais', hint: 'nomes/slugs separados por |' },
   { key: 'data_ingresso', label: 'Data de ingresso', hint: 'AAAA-MM-DD' },
@@ -144,14 +144,15 @@ export function validateImportRows(
     for (const key of subKeys) {
       if (!subByKey.has(key.toLowerCase())) errors.push(`Subsistema desconhecido: "${key}".`);
     }
-    // Núcleo principal de Gestão na planilha: nome exato de um dos
+    // Núcleo de Gestão na planilha: nome exato de um dos
     // seis. Obrigatório quando a linha põe a pessoa em Gestão com
     // cargo não isento; Gerente, Capitania e Vice são isentos.
-    const nucleoPrincipal = get('nucleo_principal');
-    if (nucleoPrincipal
-      && !(GESTAO_NUCLEO_NAMES as readonly string[]).includes(nucleoPrincipal)) {
+    // Coluna antiga nucleo_principal continua aceita na leitura.
+    const nucleoGestao = get('nucleo_gestao') || get('nucleo_principal');
+    if (nucleoGestao
+      && !(GESTAO_NUCLEO_NAMES as readonly string[]).includes(nucleoGestao)) {
       errors.push(
-        `Núcleo principal desconhecido: "${nucleoPrincipal}". `
+        `Núcleo desconhecido: "${nucleoGestao}". `
         + `Use o nome exato de um dos seis núcleos: ${GESTAO_NUCLEO_NAMES.join('; ')}.`);
     }
     const importSubsystemIds = subKeys
@@ -159,11 +160,11 @@ export function validateImportRows(
       .filter(Boolean) as string[];
     if (importRoles.length === 1
       && needsGestaoNucleo(importRoles[0], importSubsystemIds, ctx.subsystems)
-      && !nucleoPrincipal) {
+      && !nucleoGestao) {
       errors.push(
-        'Núcleo principal de Gestão obrigatório nesta linha: a pessoa '
+        'Núcleo de Gestão é obrigatório nesta linha: a pessoa '
         + 'entra em Gestão sem ser Gerente, Capitania ou Vice-capitania. '
-        + 'Preencha a coluna nucleo_principal com um dos seis núcleos.');
+        + 'Preencha a coluna nucleo_gestao com um dos seis núcleos.');
     }
     if (get('data_ingresso') && Number.isNaN(new Date(`${get('data_ingresso')}T12:00:00`).getTime())) {
       errors.push('Data de ingresso inválida (AAAA-MM-DD).');
@@ -218,6 +219,7 @@ export function validateImportRows(
     // vazio como 'CIN' (mesma regra de applyIdentityModel).
     const normalizedValues = {
       ...values,
+      nucleo_gestao: nucleoGestao,
       ...(course ? { curso: course } : {}),
       ...(identityModel ? { modelo_identidade: identityModel } : {}),
       ...(identityModel === 'novo' && cpf ? { rg: cpf } : {}),

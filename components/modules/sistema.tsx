@@ -508,7 +508,7 @@ function RoleChangeRequestsPanel() {
                   {fmtDateTime(request.created_at)}. Subsistemas:{' '}
                   {subsystemNames(request.requested_subsystem_ids)}.
                   {request.requested_nucleo_id
-                    ? ` Núcleo principal de Gestão: ${gestaoNucleos.find(
+                    ? ` Núcleo de Gestão: ${gestaoNucleos.find(
                       (n) => n.id === request.requested_nucleo_id)?.name
                       ?? request.requested_nucleo_id}.`
                     : ''}
@@ -708,8 +708,8 @@ export function AdministracaoModule() {
           id="cadastros-pendentes"
           title={`Cadastros pendentes (${pending.length})`}
           subtitle={mode === 'supabase'
-            ? 'Conta só cadastro sem perfil aguardando aprovação, a mesma contagem do Início. Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
-            : 'Perfil só após aprovação, com um cargo, subsistema e núcleo principal de Gestão quando exigido.'}
+            ? 'Conta só cadastro sem perfil aguardando aprovação, a mesma contagem do Início. Perfil só após aprovação, com um cargo, subsistema e núcleo de Gestão quando exigido. Ao aprovar, a pessoa recebe notificação interna para completar a ficha no perfil.'
+            : 'Perfil só após aprovação, com um cargo, subsistema e núcleo de Gestão quando exigido.'}
           className={pending.length ? 'border-calango/60' : ''}
         >
           <p className="mb-3 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -753,7 +753,7 @@ export function AdministracaoModule() {
                         </select>
                       </Field>
                       {needsNucleo && (
-                        <Field label="Núcleo principal de Gestão *">
+                        <Field label="Núcleo de Gestão *">
                           <select className={inputCls} value={choice.nucleoId}
                             onChange={(e) => setApproval({ ...approval, [m.id]: { ...choice, nucleoId: e.target.value } })}>
                             <option value="">Selecione um dos seis núcleos</option>

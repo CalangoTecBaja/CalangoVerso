@@ -165,7 +165,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           invitedCount += 1;
           const notApplied = [
             roles.length ? 'cargo' : null,
-            v.nucleo_principal ? 'núcleo principal' : null,
+            v.nucleo_gestao ? 'núcleo' : null,
             subsystemIds.length ? 'subsistemas' : null,
             (v.cpf || v.rg || v.telefone || v.email_contato
               || v.data_nascimento || v.tipo_sanguineo || v.alergias_status
@@ -176,7 +176,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           ].filter(Boolean);
           lineNotes.push(
             `Linha ${row.line}: convite enviado para ${v.email_autenticacao.trim()}; `
-            + 'cargo, subsistema e núcleo principal são definidos na aprovação e categorias '
+            + 'cargo, subsistema e núcleo são definidos na aprovação e categorias '
             + 'depois que a pessoa entrar'
             + (notApplied.length
               ? ` (${notApplied.join(', ')} da planilha não foram gravados).`
@@ -201,11 +201,11 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           continue;
         }
         const memberId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-        const nucleoId = v.nucleo_principal
-          ? gestaoNucleos.find((n) => n.name === v.nucleo_principal)?.id
+        const nucleoId = v.nucleo_gestao
+          ? gestaoNucleos.find((n) => n.name === v.nucleo_gestao)?.id
           : undefined;
-        if (v.nucleo_principal && !nucleoId) {
-          failures.push(`Linha ${row.line}: núcleo principal "${v.nucleo_principal}" não encontrado neste ambiente. Nada da linha foi criado.`);
+        if (v.nucleo_gestao && !nucleoId) {
+          failures.push(`Linha ${row.line}: núcleo "${v.nucleo_gestao}" não encontrado neste ambiente. Nada da linha foi criado.`);
           continue;
         }
         const ok = await addRecord('members', {
@@ -231,7 +231,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
           const linked = await assignRoles(
             memberId, roles, subsystemIds, primaryId ?? null, nucleoId);
           if (!linked) {
-            failures.push(`Linha ${row.line}: membro criado, mas o núcleo principal de Gestão não foi vinculado. Confira a ficha e complete manualmente; a linha não conta como importação completa.`);
+            failures.push(`Linha ${row.line}: membro criado, mas o núcleo de Gestão não foi vinculado. Confira a ficha e complete manualmente; a linha não conta como importação completa.`);
             continue;
           }
         }
@@ -294,7 +294,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
     const skippedErr = validation.filter((r) => r.errors.length).length;
     const successPart = mode === 'supabase'
       ? `${invitedCount} ${invitedCount === 1 ? 'convite enviado' : 'convites enviados'} `
-        + '(perfil, cargo, subsistema e núcleo principal só na aprovação)'
+        + '(perfil, cargo, subsistema e núcleo só na aprovação)'
       : `${created} ${created === 1 ? 'criado' : 'criados'}`;
     setResult(
       `Importação concluída: ${successPart}, `
@@ -320,7 +320,7 @@ export function ImportMembersModal({ onClose }: { onClose: () => void }) {
         <p className="text-neutral-600 dark:text-neutral-400">
           {mode === 'supabase'
             ? 'No Supabase a importação só envia convites: ainda não existe '
-              + 'perfil, então cargo, subsistema, núcleo principal e categorias da planilha '
+              + 'perfil, então cargo, subsistema, núcleo e categorias da planilha '
               + 'não são gravados. Cargo e subsistema são definidos na '
               + 'aprovação, em Administração; categorias, depois que a '
               + 'pessoa entrar. '

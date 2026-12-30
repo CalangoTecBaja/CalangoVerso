@@ -326,13 +326,12 @@ export function NucleosGestaoPanel() {
                           {mine.length > 0 && (
                             <>
                               {' · núcleo: '}
-                              {mine.map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`).join(', ')}
+                              {mine.map((row) => `${row.nucleo.name}${row.isLeader ? ' (liderança)' : ''}`).join(', ')}
                             </>
                           )}
                         </span>
                       </span>
                       {link?.is_leader && <Pill tone="yellow">Liderança do núcleo</Pill>}
-                      {link?.is_primary && <Pill>Principal</Pill>}
                     </div>
                     {canManage && nucleo && (
                       <div className="mt-2 flex flex-wrap gap-2">

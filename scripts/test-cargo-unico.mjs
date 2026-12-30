@@ -111,13 +111,13 @@ check('needsGestaoNucleo: Gestão não isenta precisa, isentos não', () => {
     true);
 });
 
-check('validação da seleção de núcleo principal', () => {
+check('validação da seleção de núcleo', () => {
   const base = {
     role: 'membro', subsystemIds: ['sub-gestao'], subsystems, nucleos,
   };
   assert.match(
     hier.validateGestaoNucleoSelection({ ...base, nucleoId: null }),
-    /Selecione o núcleo principal de Gestão/);
+    /Selecione o núcleo de Gestão/);
   assert.equal(
     hier.validateGestaoNucleoSelection({ ...base, nucleoId: 'nuc-1' }), null);
   assert.match(
@@ -138,7 +138,7 @@ check('pendência declarada sem travar acesso', () => {
   };
   assert.match(
     hier.gestaoNucleoPendency(semNucleo, subsystems, []),
-    /Pendência: núcleo principal de Gestão não selecionado/);
+    /Pendência: núcleo de Gestão não selecionado/);
   assert.match(
     hier.gestaoNucleoPendency(semNucleo, subsystems, []),
     /acesso continua liberado/);
@@ -162,11 +162,11 @@ check('completude cobra núcleo e cargo único só de quem deve', () => {
   };
   const detail = members.computeCompleteness(
     member, undefined, undefined, 0, Date.now(), { subsystems });
-  assert.ok(detail.pending_fields.includes('Núcleo principal de Gestão'));
+  assert.ok(detail.pending_fields.includes('Núcleo de Gestão'));
   const comNucleo = members.computeCompleteness(
     { ...member, primary_nucleo_id: 'nuc-1' },
     undefined, undefined, 0, Date.now(), { subsystems });
-  assert.ok(!comNucleo.pending_fields.includes('Núcleo principal de Gestão'));
+  assert.ok(!comNucleo.pending_fields.includes('Núcleo de Gestão'));
   const acumulado = members.computeCompleteness(
     { ...member, roles: ['membro', 'trainee'], primary_nucleo_id: 'nuc-1' },
     undefined, undefined, 0, Date.now(), { subsystems });
@@ -175,7 +175,7 @@ check('completude cobra núcleo e cargo único só de quem deve', () => {
   const gerente = members.computeCompleteness(
     { ...member, roles: ['gerente'] },
     undefined, undefined, 0, Date.now(), { subsystems });
-  assert.ok(!gerente.pending_fields.includes('Núcleo principal de Gestão'));
+  assert.ok(!gerente.pending_fields.includes('Núcleo de Gestão'));
 });
 
 check('solicitação: um cargo só e núcleo quando exigido', () => {
@@ -190,7 +190,7 @@ check('solicitação: um cargo só e núcleo quando exigido', () => {
     subsystems, nucleos, justification: 'Assumiu o núcleo.',
   };
   assert.match(cargo.validateRoleChangeRequestInput(base),
-    /núcleo principal de Gestão/);
+    /núcleo de Gestão/);
   assert.equal(cargo.validateRoleChangeRequestInput({
     ...base, requestedNucleoId: 'nuc-4',
   }), null);
@@ -212,24 +212,24 @@ check('CSV: mais de um cargo recusa a linha; Gestão exige núcleo', () => {
     nome_completo: 'Pessoa Exemplo',
     email_autenticacao: 'pessoa@exemplo.com',
     cargos: 'membro', subsistema_principal: 'Gestão',
-    subsistemas_adicionais: '', nucleo_principal: '',
+    subsistemas_adicionais: '', nucleo_gestao: '',
     ...over,
   });
   const [multi] = members.validateImportRows(
-    [row({ cargos: 'membro|lider_subsistema', nucleo_principal: nucleos[0].name })],
+    [row({ cargos: 'membro|lider_subsistema', nucleo_gestao: nucleos[0].name })],
     ctx);
   assert.ok(multi.errors.some((e) => /apenas um cargo por pessoa/.test(e)));
   const [semNucleo] = members.validateImportRows([row({})], ctx);
-  assert.ok(semNucleo.errors.some((e) => /Núcleo principal de Gestão obrigatório/.test(e)));
+  assert.ok(semNucleo.errors.some((e) => /Núcleo de Gestão é obrigatório/.test(e)));
   const [comNucleo] = members.validateImportRows(
-    [row({ nucleo_principal: nucleos[1].name })], ctx);
+    [row({ nucleo_gestao: nucleos[1].name })], ctx);
   assert.deepEqual(comNucleo.errors, []);
   const [gerente] = members.validateImportRows(
     [row({ cargos: 'gerente' })], ctx);
   assert.deepEqual(gerente.errors, []);
   const [nucleoRuim] = members.validateImportRows(
-    [row({ nucleo_principal: 'Núcleo Inventado' })], ctx);
-  assert.ok(nucleoRuim.errors.some((e) => /Núcleo principal desconhecido/.test(e)));
+    [row({ nucleo_gestao: 'Núcleo Inventado' })], ctx);
+  assert.ok(nucleoRuim.errors.some((e) => /Núcleo desconhecido/.test(e)));
 });
 
 check('demo: um cargo por pessoa e Gestão não isenta com núcleo', () => {
@@ -238,9 +238,33 @@ check('demo: um cargo por pessoa e Gestão não isenta com núcleo', () => {
     assert.ok(m.roles.length <= 1, `${m.id} com ${m.roles.length} cargos`);
     if (m.status === 'ativo' && m.subsystem_ids.includes('sub-gestao')
       && hier.needsGestaoNucleo(m.roles, m.subsystem_ids, data.subsystems)) {
-      assert.ok(m.primary_nucleo_id, `${m.id} sem núcleo principal demo`);
+      assert.ok(m.primary_nucleo_id, `${m.id} sem núcleo demo`);
     }
   }
+});
+
+check('rótulo principal saiu do núcleo e ficou no subsistema', () => {
+  const ficha = lerFonteExpandida(root, 'components/modules/membros.tsx');
+  const perfil = readFileSync(
+    join(root, 'components/modules/membro-perfil.tsx'), 'utf8');
+  const painel = readFileSync(
+    join(root, 'components/modules/hierarquia-panels.tsx'), 'utf8');
+  for (const fonte of [ficha, perfil, painel]) {
+    assert.doesNotMatch(fonte, /núcleo principal|\(principal\)|· principal|<Pill>Principal<\/Pill>/i);
+  }
+  assert.match(perfil, /Subsistema principal/);
+  // Coluna antiga da planilha continua aceita na leitura.
+  const ctx = {
+    existingEmails: new Set(), existingCpfs: new Set(),
+    subsystems, seasons: [], canEditCategory: () => true,
+  };
+  const [legado] = members.validateImportRows([{
+    nome_completo: 'Pessoa Legada', email_autenticacao: 'legada@exemplo.com',
+    cargos: 'membro', subsistema_principal: 'Gestão',
+    subsistemas_adicionais: '', nucleo_principal: nucleos[0].name,
+  }], ctx);
+  assert.deepEqual(legado.errors, []);
+  assert.equal(legado.values.nucleo_gestao, nucleos[0].name);
 });
 
 check('interface: radio de cargo único e seletor de núcleo na ficha', () => {
@@ -248,12 +272,12 @@ check('interface: radio de cargo único e seletor de núcleo na ficha', () => {
   assert.match(ficha, /type="radio" name="cargo"/);
   assert.doesNotMatch(ficha, /Pode ter vários/);
   assert.match(ficha, /Cargo \*/);
-  assert.match(ficha, /Núcleo principal de Gestão \*/);
+  assert.match(ficha, /Núcleo de Gestão \*/);
   assert.match(ficha, /needsGestaoNucleo\(/);
   assert.match(ficha, /gestaoNucleoPendency\(/);
   const sistema = readFileSync(
     join(root, 'components/modules/sistema.tsx'), 'utf8');
-  assert.match(sistema, /Núcleo principal de Gestão \*/);
+  assert.match(sistema, /Núcleo de Gestão \*/);
   assert.match(sistema, /needsGestaoNucleo\(/);
 });
 
@@ -263,8 +287,8 @@ check('store envia p_nucleo_id nos três RPCs e degrada sem a 0038', () => {
   assert.match(store, /'request_role_change', \{[^}]*p_nucleo_id: nucleoId \?\? null/s);
   assert.match(store, /'approve_registration', \{[^}]*p_nucleo_id: nucleoId \?\? null/s);
   assert.match(store, /MISSING_0038_MESSAGE/);
-  assert.match(store, /migration 0038 \(cargo único e núcleo principal de Gestão\)/);
+  assert.match(store, /migration 0038 \(cargo único e núcleo de Gestão\)/);
   assert.match(store, /Nada foi gravado/);
 });
 
-console.log(`${passed} verificações de cargo único e núcleo principal passaram.`);
+console.log(`${passed} verificações de cargo único e núcleo passaram.`);

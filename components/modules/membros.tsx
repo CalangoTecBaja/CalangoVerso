@@ -570,14 +570,13 @@ export function MembrosModule() {
                       {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).map((row) => (
                         <Pill key={row.nucleo.id}>
                           {row.nucleo.name}
-                          {row.isPrimary ? ' · principal' : ''}
-                          {row.isLeader ? ' · liderança' : ''}
+                                  {row.isLeader ? ' · liderança' : ''}
                         </Pill>
                       ))}
                     </div>
                     {gestaoNucleoPendency(m, data.subsystems, nucleoMembers) && (
                       <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                        Pendência: núcleo principal de Gestão não selecionado.
+                        Pendência: núcleo de Gestão não selecionado.
                       </p>
                     )}
                     <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-neutral-200 pt-3 dark:border-carbon-700">
@@ -680,14 +679,14 @@ export function MembrosModule() {
                             {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).length > 0 && (
                               <span className="mt-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
                                 {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)
-                                  .map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`)
+                                  .map((row) => `${row.nucleo.name}${row.isLeader ? ' (liderança)' : ''}`)
                                   .join(', ')}
                               </span>
                             )}
                             {gestaoNucleoPendency(
                               m, data.subsystems, nucleoMembers) && (
                               <span className="mt-1 block text-xs font-semibold text-amber-700 dark:text-amber-300">
-                                Pendência: núcleo principal de Gestão não selecionado.
+                                Pendência: núcleo de Gestão não selecionado.
                               </span>
                             )}
                           </span>

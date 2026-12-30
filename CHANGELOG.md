@@ -4,6 +4,10 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (Rótulo principal fora do núcleo)
+- Como cada pessoa fica em apenas um núcleo, a palavra principal sai do núcleo em toda a casa: ficha, card, tabela, organograma, painel de núcleos, pendências, aprovação, importação e CalangoGPT mostram só o nome do núcleo ou Núcleo de Gestão. Subsistema principal e contato principal continuam, porque ali há mais de um.
+- A coluna da planilha de importação vira nucleo_gestao, com a coluna antiga nucleo_principal ainda aceita na leitura. Sem migration, sem push nem deploy nesta entrega.
+
 ## 2026-12-30 (Um núcleo por pessoa)
 - Causa do resíduo: a ficha ainda mostrava Planejamento Estratégico e Gestão de Projetos como principal e Recursos Humanos ao lado porque a 0077 só corrigia a troca futura, preservando vínculo secundário e liderança nomeada de outro núcleo, sem limpar quem já tinha dois vínculos.
 - Regra de Marcelo aplicada em toda a casa: uma pessoa fica em apenas um núcleo por vez. Ficha, card, organograma, NAAB, cerca de escopo, Financeiro, solicitação aprovada e painel de núcleos resolvem um vínculo só, mantendo o principal quando há resíduo. Vincular a outro núcleo ou nomear liderança move a pessoa, com recusa quando a troca deixaria o núcleo atual sem liderança. Cargo e subsistema não mudam.

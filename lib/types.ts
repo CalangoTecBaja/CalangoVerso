@@ -120,7 +120,7 @@ export interface Member {
   finance_leader?: boolean;
   /** Liderança atual de Recursos Humanos (0055, 0076): responsável
    *  pelo NAAB. Liderança nomeada no núcleo ou cargo Líder com esse
-   *  núcleo como principal. Capitania, Vice, Gerente e selo não leem
+   *  núcleo único. Capitania, Vice, Gerente e selo não leem
    *  registro do NAAB sem esta liderança. Resolvido pelo store. */
   rh_leader?: boolean;
   /** Subsistema principal (destaque no card/organograma); os demais de

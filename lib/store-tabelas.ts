@@ -177,7 +177,7 @@ export const EMPTY: HubData = {
 export const MANAGER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
   .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
 
-// v10: cargo único e núcleo principal de Gestão (2026-12-25); demo
+// v10: cargo único e núcleo de Gestão (2026-12-25); demo
 // antigo descartado para ninguém ficar com cargos acumulados no seed.
 // v11: participações, resultados e premiações [DEMO] (CP1/CP2,
 // 2026-12-25); demo antigo descartado para o seed novo entrar.
@@ -366,7 +366,7 @@ export function missingCompetitionMigrationMessage(
 }
 
 export const MISSING_0038_MESSAGE =
-  'Alteração indisponível: falta aplicar a migration 0038 (cargo único e núcleo principal de Gestão) no Supabase. Nada foi gravado.';
+  'Alteração indisponível: falta aplicar a migration 0038 (cargo único e núcleo de Gestão) no Supabase. Nada foi gravado.';
 
 /** RPC recusando o parâmetro p_nucleo_id é a 0038 ausente neste
  *  ambiente: degrada declarando, nunca finge sucesso nem volta a
@@ -394,7 +394,7 @@ export function financeLeaderOf(
 
 /** Liderança atual de Recursos Humanos (0055, 0076), responsável
  *  pelo NAAB: pessoa ativa, não trainee, com liderança nomeada no
- *  núcleo ou cargo Líder com esse núcleo como principal. Vínculo
+ *  núcleo ou cargo Líder com esse núcleo. Vínculo
  *  secundário não basta, e outro cargo ou selo não entra. Na
  *  demonstração o slug é fictício e o nome oficial decide. */
 export function rhLeaderOf(

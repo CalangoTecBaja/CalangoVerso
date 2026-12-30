@@ -58,7 +58,7 @@ export interface RoleChangeRequest {
   requested_role_slugs: string[];
   requested_subsystem_ids: string[] | null;
   requested_primary_subsystem_id: string | null;
-  /** Núcleo principal de Gestão pedido junto (migration 0038). Ausente
+  /** Núcleo de Gestão pedido junto (migration 0038). Ausente
    *  ou nulo em solicitação antiga ou quando não é exigido. */
   requested_nucleo_id?: string | null;
   justification: string;
@@ -225,7 +225,7 @@ export interface RoleChangeRequestInput {
   /** Nulo ou ausente mantém os subsistemas atuais na aprovação. */
   requestedSubsystemIds?: readonly string[] | null;
   requestedPrimarySubsystemId?: string | null;
-  /** Núcleo principal de Gestão pedido, quando exigido. */
+  /** Núcleo de Gestão pedido, quando exigido. */
   requestedNucleoId?: string | null;
   /** Subsistemas e núcleos para conferir a exigência de núcleo. Sem
    *  subsistemas, a conferência de núcleo fica para o banco. */

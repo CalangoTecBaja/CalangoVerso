@@ -44,7 +44,7 @@ export function useMemberDerived() {
           ...(hasAccumulatedRoles(m.roles)
             ? ['Cargo único (há cargos acumulados)'] : []),
           ...(gestaoNucleoPendency(m, data.subsystems, nucleoMembers)
-            ? ['Núcleo principal de Gestão'] : []),
+            ? ['Núcleo de Gestão'] : []),
         ];
         return {
           ...row,

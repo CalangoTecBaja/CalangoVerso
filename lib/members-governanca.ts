@@ -626,7 +626,7 @@ export interface MemberFormValues {
   blood_type: string; allergy_status: string; allergy_description: string;
   emergency_name: string; emergency_phone: string; emergency_relationship: string;
   roles: RoleSlug[]; subsystem_ids: string[]; primary_subsystem_id: string;
-  /** Núcleo principal de Gestão selecionado na etapa Equipe. Opcional
+  /** Núcleo de Gestão selecionado na etapa Equipe. Opcional
    *  no tipo para não quebrar quem monta valores sem o campo; a ficha
    *  sempre preenche a partir do vínculo principal atual. */
   primary_nucleo_id?: string;

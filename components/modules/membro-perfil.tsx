@@ -65,7 +65,7 @@ const TABS: { slug: ProfileTab; label: string }[] = [
 const ESSENTIAL_PENDING = [
   'Curso', 'Telefone de contato', 'Documentos', 'Saúde',
   'Contato de emergência', 'Cargo', 'Cargo único',
-  'Núcleo principal de Gestão', 'Subsistema', 'Ingresso na equipe',
+  'Núcleo de Gestão', 'Subsistema', 'Ingresso na equipe',
 ] as const;
 
 type EssentialPending = (typeof ESSENTIAL_PENDING)[number];
@@ -82,7 +82,7 @@ function pendingLabel(field: string): EssentialPending | null {
     || /\b(cpf|rg)\b/.test(key)) return 'Documentos';
   if (/saude|sangue|alergia/.test(key)) return 'Saúde';
   if (key.includes('emergencia')) return 'Contato de emergência';
-  if (key.includes('nucleo')) return 'Núcleo principal de Gestão';
+  if (key.includes('nucleo')) return 'Núcleo de Gestão';
   if (key.includes('cargo unico')) return 'Cargo único';
   if (key.includes('cargo')) return 'Cargo';
   if (key.includes('subsistema')) return 'Subsistema';
@@ -342,7 +342,7 @@ export function MembroPerfilModule({ id, voltar }: {
     essentialPendingSet.add('Cargo único');
   }
   if (gestaoNucleoPendency(member, data.subsystems, nucleoMembers)) {
-    essentialPendingSet.add('Núcleo principal de Gestão');
+    essentialPendingSet.add('Núcleo de Gestão');
   }
   const essentialPending = ESSENTIAL_PENDING
     .filter((field) => essentialPendingSet.has(field));
@@ -557,7 +557,6 @@ export function MembroPerfilModule({ id, voltar }: {
               {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).map((row) => (
                 <Pill key={row.nucleo.id}>
                   {row.nucleo.name}
-                  {row.isPrimary ? ' · principal' : ''}
                   {row.isLeader ? ' · liderança' : ''}
                 </Pill>
               ))}
@@ -659,10 +658,10 @@ export function MembroPerfilModule({ id, voltar }: {
                   || isSystemAdmin(member)
                   ? 'Administrador, sem comando nem dado sensível'
                   : 'Sem selo')}
-                {infoRow('Núcleos de Gestão',
+                {infoRow('Núcleo de Gestão',
                   nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).length
                     ? nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
-                      .map((row) => `${row.nucleo.name}${row.isPrimary ? ' (principal)' : ''}${row.isLeader ? ' (liderança)' : ''}`)
+                      .map((row) => `${row.nucleo.name}${row.isLeader ? ' (liderança)' : ''}`)
                       .join(', ')
                     : 'Nenhum vínculo')}
                 {infoRow('Subsistema principal',

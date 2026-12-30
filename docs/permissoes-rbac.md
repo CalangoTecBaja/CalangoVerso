@@ -38,21 +38,20 @@ Gestão tem seis **núcleos** (`gestao_nucleos` + `nucleo_members`):
 Recursos Humanos; Patrocínios e Parcerias; Marketing, Comunicação e
 Eventos; Financeiro, Compras e Logística; Planejamento Estratégico e
 Gestão de Projetos; Qualidade, Processos e Gestão do Conhecimento.
-Uma pessoa fica em apenas um núcleo por vez, sempre principal
-(0079); cada núcleo tem seu líder, sob o Gerente de Gestão. A cerca de escrita por
+Uma pessoa fica em apenas um núcleo por vez (0079); cada núcleo tem seu líder, sob o Gerente de Gestão. A cerca de escrita por
 subsistema e por núcleo é a onda H3 e ainda não vale: por enquanto
 vale a permissão do cargo, sem escopo.
 
 Desde a 0038, pessoa de Gestão cujo cargo não é gerente, capitania
-nem vice-capitania precisa de um **núcleo principal** ativo; os três
-cargos são isentos. Quem já estava em Gestão sem núcleo principal
+nem vice-capitania precisa de um **núcleo** ativo; os três
+cargos são isentos. Quem já estava em Gestão sem núcleo
 não tem o acesso travado, mas aparece como pendência na view
 `member_nucleo_pendency`, e novas gravações pelas RPCs que coloquem
-ou mantenham a pessoa em Gestão exigem o núcleo principal
+ou mantenham a pessoa em Gestão exigem o núcleo
 (`p_nucleo_id` opcional no fim de `approve_registration`,
 `assign_member_roles_subsystems` e `request_role_change`; na
 solicitação, o núcleo fica guardado e só é gravado na aprovação).
-Remover ou desmarcar o último núcleo principal de quem precisa dele
+Remover ou desmarcar o último núcleo de quem precisa dele
 é recusado; sair de Gestão ou virar cargo isento libera.
 
 São 66 permissões no formato `modulo.acao`: 44 na 0002, +9 de membros

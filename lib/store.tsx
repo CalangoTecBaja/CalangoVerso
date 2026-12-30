@@ -2739,7 +2739,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       actorIsSystemAdmin: actorIsAdmin,
     });
     if (governanceError) { toast(governanceError, 'erro'); return false; }
-    // Núcleo principal de Gestão: exigido de quem é de Gestão sem ser
+    // Núcleo de Gestão: exigido de quem é de Gestão sem ser
     // Gerente, Capitania ou Vice-capitania. Sem seleção nova, o
     // vínculo principal atual conta; seleção nova precisa ser um dos
     // seis núcleos ativos do banco.
@@ -2810,7 +2810,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
           .find((n) => n.id === effectiveNucleoId)?.name ?? effectiveNucleoId;
         history.push(memberHistoryRecord(
           memberId, 'subsistema',
-          `Núcleo principal de Gestão: ${nucleoName}.`, userRef.current));
+          `Núcleo de Gestão: ${nucleoName}.`, userRef.current));
       }
       const subName = (id: string) =>
         dataRef.current.subsystems.find((x) => x.id === id)?.name ?? id;
@@ -3075,7 +3075,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
             ?? requestedNucleoId;
           history.push(memberHistoryRecord(
             target.id, 'subsistema',
-            `Núcleo principal de Gestão: ${nucleoName}.`, actor!.id));
+            `Núcleo de Gestão: ${nucleoName}.`, actor!.id));
           applyHierarchy({
             ...hierarchyRef.current,
             nucleoMembers: replacePrimaryNucleoLinks(

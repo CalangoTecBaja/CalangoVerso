@@ -707,7 +707,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
       if (nucleoError && !partialAdmin) {
         e.primary_nucleo_id = gestaoNucleos.length
           ? nucleoError
-          : 'Núcleo principal de Gestão obrigatório, mas os seis núcleos ainda não estão disponíveis neste ambiente. Falta aplicar as migrations da hierarquia e a 0038. Nada foi fingido.';
+          : 'Núcleo de Gestão é obrigatório, mas os seis núcleos ainda não estão disponíveis neste ambiente. Falta aplicar as migrations da hierarquia e a 0038. Nada foi fingido.';
       }
       if (roleChangeMode() === 'solicitacao'
         && !roleJustification.trim()) {
@@ -1249,7 +1249,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
             values.primary_subsystem_id || null,
             values.primary_nucleo_id);
           if (!linked) {
-            setSaveError('Cadastro criado, mas o núcleo principal de Gestão não foi vinculado. Confira a etapa Equipe e tente salvar de novo.');
+            setSaveError('Cadastro criado, mas o núcleo de Gestão não foi vinculado. Confira a etapa Equipe e tente salvar de novo.');
             return;
           }
         }
@@ -1413,10 +1413,10 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
           ? [{ label: 'Cargo', value: values.roles[0] ? ROLE_LABELS[values.roles[0]] : 'Sem cargo' }] : []),
         ...(changedSinceOpen.has('primary_nucleo_id')
           ? [{
-            label: 'Núcleo principal de Gestão',
+            label: 'Núcleo de Gestão',
             value: gestaoNucleos.find(
               (n) => n.id === values.primary_nucleo_id)?.name
-              || 'Sem núcleo principal',
+              || 'Sem núcleo',
           }] : []),
         ...(changedSinceOpen.has('subsystem_ids')
           || changedSinceOpen.has('primary_subsystem_id')
@@ -2120,8 +2120,8 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
               return (
                 <div className="sm:max-w-md">
                   <Field label={needsNucleo
-                    ? 'Núcleo principal de Gestão *'
-                    : 'Núcleo principal de Gestão'}>
+                    ? 'Núcleo de Gestão *'
+                    : 'Núcleo de Gestão'}>
                     <select className={inputCls}
                       value={values.primary_nucleo_id ?? ''}
                       disabled={!canEditTeamPatch && !canRequestCargo}
@@ -2130,7 +2130,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                       <option value="">
                         {needsNucleo
                           ? 'Selecione um dos seis núcleos'
-                          : 'Sem núcleo principal'}
+                          : 'Sem núcleo'}
                       </option>
                       {gestaoNucleos
                         .filter((nucleo) => nucleo.is_active !== false)
@@ -2143,8 +2143,8 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                   </Field>
                   {fieldError('primary_nucleo_id')}
                   {hint(needsNucleo
-                    ? 'Obrigatório para quem é de Gestão e não é Gerente, Capitania ou Vice-capitania. Um núcleo principal entre os seis.'
-                    : 'Gerente, Capitania e Vice-capitania são isentos do núcleo principal obrigatório. A seleção é opcional para este cargo.')}
+                    ? 'Obrigatório para quem é de Gestão e não é Gerente, Capitania ou Vice-capitania. Um núcleo entre os seis.'
+                    : 'Gerente, Capitania e Vice-capitania são isentos da exigência de núcleo. A seleção é opcional para este cargo.')}
                   {gestaoNucleos.length === 0 && (
                     <p role="status" className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
                       Os seis núcleos ainda não estão disponíveis neste

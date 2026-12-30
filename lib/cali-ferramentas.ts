@@ -1512,7 +1512,7 @@ function toolMembros(
       .find((row) => row.member_id === member.id);
     let line = `- **${entry.display_name}**: ${entry.roles.join(', ') || 'sem cargo'}`
       + `${entry.subsystems.length ? ` · ${entry.subsystems.join(', ')}` : ' · sem subsistema'}`
-      + `${nucleos.length ? ` · núcleo ${nucleos.map((n) => `${n.name}${n.leader ? ' (liderança)' : ''}${n.primary ? ' (principal)' : ''}`).join(', ')}` : ''}`
+      + `${nucleos.length ? ` · núcleo ${nucleos.map((n) => `${n.name}${n.leader ? ' (liderança)' : ''}`).join(', ')}` : ''}`
       + `${entry.skills.length ? ` · competências: ${entry.skills.join(', ')}` : ''}`
       + `${birthday ? ` · aniversário ${String(birthday.birth_day).padStart(2, '0')}/${String(birthday.birth_month).padStart(2, '0')}` : ''}`
       + `${entryYear ? ` · ingresso ${entryYear}` : ''}`

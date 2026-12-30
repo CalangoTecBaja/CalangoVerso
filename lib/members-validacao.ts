@@ -578,7 +578,7 @@ export function computeCompleteness(
         category: 'dados da equipe',
       }]
       : []),
-    // Núcleo principal de Gestão: só entra na conta de quem precisa
+    // Núcleo de Gestão: só entra na conta de quem precisa
     // dele (Gestão sem ser Gerente, Capitania ou Vice-capitania) e só
     // quando quem chama informa os subsistemas. Sem contexto, nada é
     // fingido: a pendência aparece onde o contexto existe.
@@ -587,7 +587,7 @@ export function computeCompleteness(
       ? [{
         done: !gestaoNucleoPendency(
           member, context.subsystems, context.nucleoMembers),
-        field: 'Núcleo principal de Gestão',
+        field: 'Núcleo de Gestão',
         category: 'dados da equipe',
       }]
       : []),
