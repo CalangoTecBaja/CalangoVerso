@@ -1,6 +1,7 @@
 'use client';
 
 import { Download } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { DensityControl, useTheme } from '@/components/preferences';
 import { LoadingNotice } from '@/components/brand-loading';
@@ -26,6 +27,8 @@ import {
   roleChangeRequestStatusLabel, roleChangeSummary,
 } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
+import { recentActivity } from '@/lib/dashboard';
+import type { Permission } from '@/lib/types';
 import { downloadCsv } from '@/lib/csv';
 import {
   financialTransactionTypeLabel, isIncomeTransaction,
@@ -584,6 +587,61 @@ function RoleChangeRequestsPanel() {
   );
 }
 
+
+// Atividade recente (movida do Dashboard do Início a pedido de
+// Marcelo, 2026-12-30): mesmo bloco, mesma derivação pura de
+// lib/dashboard.ts, por permissão de quem abre e sem dado sensível.
+// Só existe aqui, sem duplicar no Início.
+function AtividadeRecentePanel() {
+  const { data, currentUser } = useHub();
+  if (!currentUser) return null;
+  const items = recentActivity({
+    data,
+    user: currentUser,
+    has: (permission: Permission) => can(currentUser, permission),
+  });
+  return (
+    <SectionBlock
+      id="atividade-recente"
+      title="Atividade recente"
+      subtitle="Só registros que você já pode abrir; sem dado sensível."
+      className="mt-4"
+    >
+      {items.length === 0 ? (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          Nenhuma atividade registrada ainda.
+        </p>
+      ) : (
+        <ul className="density-list">
+          {items.map((item) => (
+            <li key={item.id}
+              className="flex items-start justify-between gap-3 text-sm">
+              <span className="min-w-0">
+                <Pill>{item.kind}</Pill>{' '}
+                <Link href={item.href}
+                  className="font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
+                  {item.title}
+                </Link>
+                {item.detail && (
+                  <span
+                    className="block truncate text-xs text-neutral-600 dark:text-neutral-400"
+                    title={item.detail}
+                  >
+                    {item.detail}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">
+                {fmtDateTime(item.at)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SectionBlock>
+  );
+}
+
 export function AdministracaoModule() {
   const {
     data, currentUser, mode, addRecord, toast,
@@ -853,6 +911,8 @@ export function AdministracaoModule() {
           <ScopeFencePanel />
         </div>
       )}
+
+      <AtividadeRecentePanel />
 
       <SectionBlock
         id="matriz-cargos"

@@ -37,12 +37,11 @@ import { TASK_STATUS_LABELS } from './types';
 // ---------------------------------------------------------------------------
 
 export type DashboardWidgetId =
-  | 'indicadores' | 'marco' | 'radar' | 'agenda' | 'atividade' | 'financeiro'
+  | 'indicadores' | 'marco' | 'radar' | 'agenda' | 'financeiro'
   | 'aniversarios';
 
 export const DASHBOARD_WIDGETS: DashboardWidgetId[] = [
-  'indicadores', 'marco', 'radar', 'agenda', 'aniversarios', 'atividade',
-  'financeiro',
+  'indicadores', 'marco', 'radar', 'agenda', 'aniversarios', 'financeiro',
 ];
 
 export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
@@ -50,7 +49,6 @@ export const WIDGET_LABELS: Record<DashboardWidgetId, string> = {
   marco: 'Próximo marco / competição',
   radar: 'Radar da equipe',
   agenda: 'Agenda',
-  atividade: 'Atividade recente',
   financeiro: 'Financeiro autorizado',
   aniversarios: 'Aniversariantes do mês',
 };
@@ -60,7 +58,6 @@ export const WIDGET_DESCRIPTIONS: Record<DashboardWidgetId, string> = {
   marco: 'Contagem regressiva do próximo marco ou competição cadastrado.',
   radar: 'Subsistemas, o que está travando, estoque, aprovações e pendências.',
   agenda: 'Próximas datas do Calendário, sem repetir a aba inteira.',
-  atividade: 'Resumo do que mudou nos registros que você pode ver.',
   financeiro: 'Saldo realizado e previstos (só com permissão financeira).',
   aniversarios: 'Quem faz aniversário neste mês, na ordem dos dias (só dia e mês).',
 };
@@ -119,31 +116,31 @@ export interface DashboardPreset {
 const PRESETS: Record<string, DashboardPreset> = {
   capitania: {
     key: 'capitania', label: 'Capitania',
-    order: ['indicadores', 'marco', 'radar', 'financeiro', 'agenda', 'aniversarios', 'atividade'],
+    order: ['indicadores', 'marco', 'radar', 'financeiro', 'agenda', 'aniversarios'],
   },
   'vice-capitania': {
     key: 'vice-capitania', label: 'Vice-capitania',
-    order: ['indicadores', 'radar', 'marco', 'agenda', 'aniversarios', 'financeiro', 'atividade'],
+    order: ['indicadores', 'radar', 'marco', 'agenda', 'aniversarios', 'financeiro'],
   },
   gerente: {
     key: 'gerente', label: 'Gerência',
-    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'financeiro', 'atividade'],
+    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'financeiro'],
   },
   lider_subsistema: {
     key: 'lider_subsistema', label: 'Líder',
-    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'atividade', 'financeiro'],
+    order: ['indicadores', 'radar', 'agenda', 'marco', 'aniversarios', 'financeiro'],
   },
   membro: {
     key: 'membro', label: 'Membro',
-    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar', 'financeiro'],
+    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'radar', 'financeiro'],
   },
   trainee: {
     key: 'trainee', label: 'Trainee',
-    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar', 'financeiro'],
+    order: ['indicadores', 'agenda', 'marco', 'aniversarios', 'radar', 'financeiro'],
   },
   orientador: {
     key: 'orientador', label: 'Orientador',
-    order: ['marco', 'agenda', 'radar', 'indicadores', 'aniversarios', 'financeiro', 'atividade'],
+    order: ['marco', 'agenda', 'radar', 'indicadores', 'aniversarios', 'financeiro'],
   },
 };
 
@@ -170,9 +167,6 @@ export function availableWidgets(has: HasPermission, preset: DashboardPreset): D
       case 'agenda':
         return has('calendar.view') || has('announcements.view')
           || has('competitions.view') || has('projects.view') || has('dashboard.view');
-      case 'atividade':
-        return has('projects.view') || has('inventory.view') || has('announcements.view')
-          || has('knowledge.view') || has('engineering.view') || has('dashboard.view');
       case 'financeiro': return has('finance.view');
       case 'aniversarios': return has('members.view_directory');
       default: return false;
@@ -195,7 +189,7 @@ export function defaultPrefs(available: DashboardWidgetId[]): DashboardPrefs {
   // Atividade recente e Financeiro têm casa própria (registros e
   // aba Financeiro) e nascem ocultos; continuam disponíveis em
   // Personalizar, nada é removido. Preferência já salva não muda.
-  const hidden = (['atividade', 'financeiro'] as DashboardWidgetId[])
+  const hidden = (['financeiro'] as DashboardWidgetId[])
     .filter((id) => available.includes(id));
   return { order: [...available], hidden };
 }
@@ -1589,7 +1583,9 @@ export function financeSummary(input: DashboardInput): FinanceSummary | null {
 }
 
 // ---------------------------------------------------------------------------
-// Bloco F — atividade recente resumida, por permissão e sem dado sensível.
+// Atividade recente resumida, por permissão e sem dado sensível.
+// Mora em Administração (pedido de Marcelo, 2026-12-30): a derivação
+// continua aqui, pura e testada, e a tela de Administração a consome.
 // ---------------------------------------------------------------------------
 
 export interface ActivityItem {

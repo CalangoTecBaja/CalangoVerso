@@ -4,6 +4,9 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (Atividade recente em Administração)
+- O bloco Atividade recente sai do Dashboard do Início e passa a morar na aba Administração, sem duplicar: mesmo conteúdo, mesma derivação por permissão de quem abre e sem dado sensível, com o mesmo estado vazio. O widget some da personalização do dashboard e preferência salva com ele é descartada na leitura, sem quebrar a visão da pessoa. Sem migration, sem push nem deploy nesta entrega.
+
 ## 2026-12-30 (Rótulo principal fora do núcleo)
 - Como cada pessoa fica em apenas um núcleo, a palavra principal sai do núcleo em toda a casa: ficha, card, tabela, organograma, painel de núcleos, pendências, aprovação, importação e CalangoGPT mostram só o nome do núcleo ou Núcleo de Gestão. Subsistema principal e contato principal continuam, porque ali há mais de um.
 - A coluna da planilha de importação vira nucleo_gestao, com a coluna antiga nucleo_principal ainda aceita na leitura. Sem migration, sem push nem deploy nesta entrega.

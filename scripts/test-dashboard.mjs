@@ -136,29 +136,39 @@ check('aniversários só com members.view_directory', () => {
 check('sem permissão nenhuma, nenhum widget; trainee mantém o básico', () => {
   assert.deepEqual(dash.availableWidgets(() => false, dash.presetForRoles(['capitania'])), []);
   const trainee = dash.availableWidgets(hasFor('trainee'), dash.presetForRoles(['trainee']));
-  assert.deepEqual(trainee, ['indicadores', 'agenda', 'marco', 'aniversarios', 'atividade', 'radar']);
+  assert.deepEqual(trainee, ['indicadores', 'agenda', 'marco', 'aniversarios', 'radar']);
+  // Atividade recente saiu do dashboard para Administração (2026-12-30).
+  assert.ok(!dash.DASHBOARD_WIDGETS.includes('atividade'));
 });
 
 // --- Personalização ---------------------------------------------------------
 check('personalização: mover entre visíveis, ocultar, mostrar, restaurar', () => {
-  const available = ['indicadores', 'agenda', 'marco', 'atividade', 'radar'];
+  const available = ['indicadores', 'agenda', 'marco', 'financeiro', 'radar'];
   let prefs = dash.defaultPrefs(available);
-  // OR6: atividade (e financeiro) nascem ocultos, sem repetir aba vizinha.
-  assert.deepEqual(prefs.hidden, ['atividade']);
-  prefs = dash.toggleWidget(prefs, 'atividade');
+  // OR6: financeiro nasce oculto, sem repetir aba vizinha.
+  assert.deepEqual(prefs.hidden, ['financeiro']);
+  prefs = dash.toggleWidget(prefs, 'financeiro');
   prefs = dash.moveWidget(prefs, 'agenda', -1);
   assert.deepEqual(dash.visibleWidgets(prefs),
-    ['agenda', 'indicadores', 'marco', 'atividade', 'radar']);
+    ['agenda', 'indicadores', 'marco', 'financeiro', 'radar']);
   prefs = dash.toggleWidget(prefs, 'indicadores');
-  assert.deepEqual(dash.visibleWidgets(prefs), ['agenda', 'marco', 'atividade', 'radar']);
+  assert.deepEqual(dash.visibleWidgets(prefs), ['agenda', 'marco', 'financeiro', 'radar']);
   // Oculto não é obstáculo: marco sobe direto para antes da agenda.
   prefs = dash.moveWidget(prefs, 'marco', -1);
-  assert.deepEqual(dash.visibleWidgets(prefs), ['marco', 'agenda', 'atividade', 'radar']);
+  assert.deepEqual(dash.visibleWidgets(prefs), ['marco', 'agenda', 'financeiro', 'radar']);
   prefs = dash.toggleWidget(prefs, 'indicadores');
   assert.ok(dash.visibleWidgets(prefs).includes('indicadores'));
   // Extremos não quebram.
   assert.deepEqual(dash.moveWidget(prefs, dash.visibleWidgets(prefs)[0], -1), prefs);
-  assert.deepEqual(dash.defaultPrefs(available), { order: available, hidden: ['atividade'] });
+  assert.deepEqual(dash.defaultPrefs(available), { order: available, hidden: ['financeiro'] });
+  // Preferência salva com o widget antigo de atividade é descartada
+  // na normalização, sem quebrar ordem nem ocultos da pessoa.
+  const antiga = dash.parsePrefs(
+    JSON.stringify({ order: ['atividade', 'marco', 'indicadores'], hidden: ['atividade'] }),
+    ['indicadores', 'marco', 'agenda'],
+  );
+  assert.deepEqual(antiga.order, ['marco', 'indicadores', 'agenda']);
+  assert.deepEqual(antiga.hidden, []);
 });
 
 check('preferência salva normaliza: desconhecido sai, novo entra, lixo vira preset', () => {

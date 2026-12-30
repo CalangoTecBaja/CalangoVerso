@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowDown, ArrowUp, BellRing, Bookmark, Cake, CalendarDays, Check, Eye, EyeOff,
-  Flag, History, LayoutDashboard, Megaphone, Pencil, Pin, Plus, Radar,
+  Flag, LayoutDashboard, Megaphone, Pencil, Pin, Plus, Radar,
   RotateCcw, SlidersHorizontal, Star, Trash2, Trophy, Wallet, X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -12,7 +12,7 @@ import {
   agenda, applyView, availableWidgets, createView, deleteView,
   emptyDashboardState, financeSummary, greetingContext, indicators,
   isActiveViewModified, MAX_DASHBOARD_VIEWS, monthBirthdays, moveWidget, nextMilestone,
-  parseDashboardState, prefsStorageKey, presetForRoles, radar, recentActivity,
+  parseDashboardState, prefsStorageKey, presetForRoles, radar,
   renameView, resolveInitialState, restorePreset, setDefaultView, toggleWidget,
   viewSummary, visibleWidgets, WIDGET_DESCRIPTIONS, WIDGET_LABELS,
   type DashboardInput, type DashboardPrefs, type DashboardState,
@@ -48,7 +48,6 @@ const WIDGET_ICONS: Record<DashboardWidgetId, ReactNode> = {
   marco: <Flag size={17} aria-hidden />,
   radar: <Radar size={17} aria-hidden />,
   agenda: <CalendarDays size={17} aria-hidden />,
-  atividade: <History size={17} aria-hidden />,
   financeiro: <Wallet size={17} aria-hidden />,
   aniversarios: <Cake size={17} aria-hidden />,
 };
@@ -264,7 +263,6 @@ export function DashboardModule() {
       milestone: nextMilestone(input),
       radar: radar(input),
       agenda: agenda(input),
-      activity: recentActivity(input),
       finance: financeSummary(input),
       birthdays: monthBirthdays(input),
     };
@@ -559,37 +557,6 @@ export function DashboardModule() {
                   ))}
                 </ul>
               </div>
-            )}
-          </WidgetShell>
-        );
-      }
-      case 'atividade': {
-        return (
-          <WidgetShell
-            id={id}
-            subtitle="Só registros que você já pode abrir; sem dado sensível."
-          >
-            {derived.activity.length === 0 ? (
-              <EmptyLine>Nenhuma atividade registrada ainda.</EmptyLine>
-            ) : (
-              <ul className="density-list">
-                {derived.activity.map((item) => (
-                  <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
-                    <span className="min-w-0">
-                      <Pill>{item.kind}</Pill>{' '}
-                      <Link href={item.href} className="font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
-                        {item.title}
-                      </Link>
-                      {item.detail && (
-                        <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400" title={item.detail}>
-                          {item.detail}
-                        </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">{fmtDateTime(item.at)}</span>
-                  </li>
-                ))}
-              </ul>
             )}
           </WidgetShell>
         );

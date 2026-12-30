@@ -132,8 +132,10 @@ check('aplicar visão antiga sem permissão: widget some, visão não é apagada
   const back = dash.applyView(applied, 'v1', ALL);
   assert.ok(dash.visibleWidgets(back.current).includes('financeiro'));
   // Resumo derivado avisa o widget sem permissão.
+  // Sem o widget de atividade (mora em Administração), nenhum outro
+  // nasce oculto: só o Financeiro mostrado fica indisponível.
   assert.deepEqual(dash.viewSummary(saved.views[0], SEM_FINANCEIRO),
-    { visible: SEM_FINANCEIRO.length - 1, hidden: 1, unavailable: 1 });
+    { visible: SEM_FINANCEIRO.length, hidden: 0, unavailable: 1 });
   // Visão desconhecida não muda nada.
   assert.equal(dash.applyView(saved, 'nada', ALL), saved);
 });

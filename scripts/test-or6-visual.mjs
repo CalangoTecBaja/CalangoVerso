@@ -133,7 +133,12 @@ check('tabela genérica vira cartão no celular', () => {
 
 check('dashboard enxuto e agenda como recorte do calendário', () => {
   const dashboard = read('lib/dashboard.ts');
-  assert.ok(dashboard.includes("['atividade', 'financeiro']"));
+  assert.ok(dashboard.includes("['financeiro']"));
+  // Atividade recente mora em Administração, sem duplicar no Início.
+  const sistema = read('components/modules/sistema.tsx');
+  assert.ok(sistema.includes('AtividadeRecentePanel'));
+  assert.ok(sistema.includes('recentActivity'));
+  assert.ok(!read('components/modules/inicio-dashboard.tsx').includes('recentActivity'));
   assert.ok(dashboard.includes('items.slice(0, 5)'));
 });
 
