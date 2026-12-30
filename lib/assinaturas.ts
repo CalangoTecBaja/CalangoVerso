@@ -945,17 +945,27 @@ export function normalizeFile(row: Row): SignatureFile {
   };
 }
 
-/** Migration 0073 ou 0074 ausente: declarado, nunca fingido. */
+/**
+ * Migration 0073 ou 0074 ausente: declarado, nunca fingido.
+ * Só tabela, função ou coluna nova da 0074 que não existe prova
+ * ausência. Erro de permissão, de regra ou de coluna antiga com
+ * nome errado na tela não vira aviso de migration faltando.
+ */
 export function isMissingAssinaturas(error: {
   code?: string; message?: string;
 }): boolean {
   const message = error.message ?? '';
-  return error.code === '42P01' || error.code === 'PGRST202'
-    || error.code === 'PGRST205' || error.code === '42703'
-    || /signature_(templates|template_versions|campaigns|participants|participant_responses|signatures|files|events|create_|new_|set_|register_|participant_|campaign_|get_|log_|verify|retention_|close_|list_)/i
-      .test(message)
-    || /relation .*signature.* does not exist/i.test(message)
-    || /column .*signature.* does not exist/i.test(message);
+  if (error.code === '42P01' || error.code === '42883'
+    || error.code === 'PGRST202' || error.code === 'PGRST205') {
+    return true;
+  }
+  if (/(relation|function) .*signature_[a-z_]+.* does not exist/i
+    .test(message)) return true;
+  if (/could not find the (table|function) .*signature_[a-z_]+/i
+    .test(message)) return true;
+  return /(show_signers|refuse_reason_required|is_starter)/i
+    .test(message)
+    && /(does not exist|not found|schema cache)/i.test(message);
 }
 
 export const MISSING_ASSINATURAS =

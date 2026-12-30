@@ -507,7 +507,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       supabase.from('signature_templates').select('*')
         .order('created_at', { ascending: false }).limit(500),
       supabase.from('signature_template_versions').select('*')
-        .order('version_number', { ascending: false }).limit(1000),
+        .order('version', { ascending: false }).limit(1000),
       supabase.from('signature_campaigns').select('*')
         .order('created_at', { ascending: false }).limit(500),
       supabase.from('signature_participants').select('*')

@@ -413,4 +413,36 @@ check('A1 a A4 na tela: enxuta, dois passos, resumo e verificação curta', () =
   assert.ok(pdf.includes('Verificar código'));
 });
 
+check('carga usa a coluna version e aviso só prova migration ausente', () => {
+  const modulo = texto('components/modules/assinaturas.tsx');
+  assert.ok(modulo.includes(".order('version'"),
+    'versões ordenam pela coluna version da 0073');
+  assert.ok(!modulo.includes(".order('version_number'"),
+    'version_number é nome interno, não coluna do banco');
+  assert.equal(assinaturas.isMissingAssinaturas({
+    code: 'PGRST205',
+    message: "Could not find the table 'public.signature_templates' "
+      + 'in the schema cache',
+  }), true, 'tabela ausente declara migration');
+  assert.equal(assinaturas.isMissingAssinaturas({
+    code: 'PGRST202',
+    message: 'Could not find the function '
+      + 'public.signature_close_expired_campaigns in the schema cache',
+  }), true, 'função ausente declara migration');
+  assert.equal(assinaturas.isMissingAssinaturas({
+    code: '42703',
+    message: 'column signature_template_versions.version_number '
+      + 'does not exist',
+  }), false, 'coluna antiga com nome errado não é migration faltando');
+  assert.equal(assinaturas.isMissingAssinaturas({
+    code: '42501',
+    message: 'permission denied for table signature_templates',
+  }), false, 'permissão negada não é migration faltando');
+  assert.equal(assinaturas.isMissingAssinaturas({
+    code: 'PGRST204',
+    message: "Could not find the 'show_signers' column of "
+      + "'signature_templates' in the schema cache",
+  }), true, 'coluna nova da 0074 ausente declara migration');
+});
+
 console.log(`test-assinaturas: ${passed} verificações ok`);

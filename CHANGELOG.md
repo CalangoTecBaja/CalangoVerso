@@ -4,6 +4,10 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (Assinaturas: aviso de migration corrigido)
+- Para assinar ordenava as versões do modelo por version_number, nome interno da tela, mas a coluna da 0073 se chama version. A consulta falhava e a tela concluía que as migrations 0073 e 0074 faltavam, mesmo aplicadas. Ordenação corrigida para a coluna real.
+- O aviso de migration faltando ficou estreito: só tabela, função ou coluna nova da 0074 que não existe prova ausência. Permissão negada, erro de regra e coluna antiga com nome errado mostram o erro real, sem culpar migration aplicada. Sem migration nova.
+
 ## 2026-12-30 (Organograma em faixas O1 a O3)
 - Organograma deixa de ser árvore de vínculos: faixa de comando no topo com Capitania, Vice-capitania e Orientador discreto, um cartão por subsistema com ícone, contagem de pessoas do subsistema principal, linha de liderança com Gerente e Líder e lista de Membros e Trainees nesta ordem. Cada pessoa ativa aparece uma vez e a soma dos cartões, do comando e de quem está sem subsistema fecha com o total de pessoas ativas.
 - Gestão é cartão como os outros, com os núcleos dentro, líder na primeira linha de cada núcleo, vaga declarada e bloco Sem núcleo com a pendência. Vínculo secundário vira texto curto também em na linha da pessoa, com interruptor Mostrar vínculos secundários desligado por padrão listando em cinza quem participa sem ser principal.
