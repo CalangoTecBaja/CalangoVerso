@@ -4,6 +4,9 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (PERMISSOES.md regenerado, CI verde de novo)
+- O CI do push do Início (78bba08) falhou em audit:permissions: o PERMISSOES.md estava divergente da matriz atual depois das ondas I1 a I4. Regenerado com o próprio script da auditoria; só contagens de uso mudaram (calendar.view, prototypes.view, subsystems.view, projects.view, members.approve, members.view_directory, competitions.view), matriz 66 por 7 intacta, nenhuma permissão ou cargo alterado. Audit verde localmente; aguardando aprovação para subir.
+
 ## 2026-12-30 (Dimensionamento de freios enxuto, F1 a F4)
 - F1, entradas diretas: as medições que decidem o veredito ficam em tabela compacta com valor largo e unidade no campo, status como selo clicável só em Conferir ou Medir, referência só fora da faixa com casas por grandeza, explicação atrás do ponto de interrogação e o alerta do Xcg visível enquanto ele estiver a conferir. Critérios, contagens de arquitetura e velocidade máxima recolhem em Critérios e arquitetura com os padrões da planilha. Gravidade sai da tela como constante de 9,81 e continua nos dados e no cenário salvo.
 - F2, veredito único: tabela final projeto contra pista com margem, pedal, pressão necessária por eixo e distância de parada, mais pressão gerada e relação de pressões. Cinco vereditos em linha: trava no projeto, trava na pista, eixo que trava primeiro, força no pedal e margem de segurança, com ação só quando não passa e detalhe recolhido. Pressão no sistema, centro de gravidade e confiabilidade dos dados recolhem em Outras verificações. Diagnóstico, Verificação e Comparativo deixam de ser três seções repetidas na tela.
