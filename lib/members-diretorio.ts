@@ -113,165 +113,172 @@ export function memberStats(members: Member[], subsystems: Subsystem[]) {
 }
 
 // ---------------------------------------------------------------------------
-// Organograma: estrutura real derivada de cargos + subsistemas.
-// Capitania → Gerentes → subsistemas (líder + membros/trainees) e ramos de
-// Orientadores/Conselheiros e de quem está sem subsistema. Quem participa
-// de vários subsistemas aparece em cada um (é a estrutura real), com o
-// principal marcado. Só dado institucional — nada sensível.
+// Organograma em faixas (O1 a O3): comando uma vez no topo, um cartão
+// por subsistema com liderança e membros do subsistema principal, Gestão
+// com núcleos dentro do cartão e bloco final de quem está sem
+// subsistema. Vínculo secundário é texto curto na linha da pessoa e só
+// vira linha cinza no outro cartão com o interruptor ligado. Contagem
+// de cartão é de pessoas colocadas nele, para o total fechar com as
+// pessoas ativas. Só dado institucional, nada sensível.
 // ---------------------------------------------------------------------------
 
-export interface OrgNode {
-  id: string;
-  label: string;
-  kind: 'raiz' | 'grupo' | 'subsistema' | 'nucleo' | 'membro';
-  memberId?: string;
-  roleLabel?: string;
-  subsystemId?: string;
-  color?: string;
-  count?: number;
-  children: OrgNode[];
+export interface OrgPerson {
+  member: Member;
+  /** Outros subsistemas de participação, sem o de colocação. */
+  alsoIn: string[];
+  /** Outros núcleos de Gestão, sem o de colocação. */
+  alsoInNucleos: string[];
+}
+
+export interface OrgNucleo {
+  nucleo: GestaoNucleo;
+  leader: OrgPerson | null;
+  people: OrgPerson[];
+  count: number;
+}
+
+export interface OrgSubsystemCard {
+  subsystem: Subsystem;
+  gerentes: OrgPerson[];
+  lideres: OrgPerson[];
+  people: OrgPerson[];
+  nucleos: OrgNucleo[];
+  semNucleo: OrgPerson[];
+  /** Quem participa sem ser principal, para o interruptor. */
+  secondary: OrgPerson[];
+  count: number;
+}
+
+export interface OrgChart {
+  activeCount: number;
+  capitania: OrgPerson[];
+  viceCapitania: OrgPerson[];
+  orientadores: OrgPerson[];
+  cards: OrgSubsystemCard[];
+  semSubsistema: OrgPerson[];
+  nucleosSemLider: number;
 }
 
 export function buildOrgChart(
   members: Member[], subsystems: Subsystem[],
   gestaoNucleos: GestaoNucleo[] = [], nucleoMembers: NucleoMember[] = [],
-): OrgNode {
+): OrgChart {
   const active = members.filter((m) => m.status === 'ativo');
-  const memberNode = (m: Member, subsystemId?: string): OrgNode => ({
-    id: `m-${m.id}-${subsystemId ?? 'geral'}`,
-    label: displayName(m),
-    kind: 'membro',
-    memberId: m.id,
-    roleLabel: [
-      primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo',
-      // Função e selo somados ao cargo, nunca como cargo.
-      m.is_pilot ? 'Piloto' : '',
-      m.is_system_admin ? 'Administrador (selo técnico)' : '',
-      subsystemId && m.primary_subsystem_id === subsystemId ? 'principal' : '',
-    ].filter(Boolean).join(' · '),
-    subsystemId,
-    children: [],
-  });
+  const activeSubs = [...subsystems].filter((s) => s.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'pt-BR'));
+  const subById = new Map(activeSubs.map((s) => [s.id, s]));
+  const nucleos = [...gestaoNucleos].filter((n) => n.is_active)
+    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'pt-BR'));
+  const nucleoById = new Map(nucleos.map((n) => [n.id, n]));
   const byName = (a: Member, b: Member) =>
     displayName(a).localeCompare(displayName(b), 'pt-BR');
+  const roleOrder = (m: Member) => {
+    const role = primaryRole(m);
+    return role ? ROLE_HIERARCHY.indexOf(role) : 99;
+  };
+  const byRoleThenName = (a: Member, b: Member) =>
+    roleOrder(a) - roleOrder(b) || byName(a, b);
 
-  const capitania = active.filter(
-    (m) => primaryRole(m) === 'capitania').sort(byName);
-  const viceCapitania = active.filter(
-    (m) => primaryRole(m) === 'vice-capitania').sort(byName);
-  const gerentes = active.filter(
-    (m) => primaryRole(m) === 'gerente').sort(byName);
-  const orientadores = active.filter(
-    (m) => primaryRole(m) === 'orientador').sort(byName);
+  // Colocação única: subsistema principal válido, ou o primeiro vínculo
+  // ativo quando o principal não foi marcado. Comando e Orientador
+  // ficam na faixa própria, fora dos cartões.
+  const placementOf = (m: Member): string | null => {
+    if (m.primary_subsystem_id && subById.has(m.primary_subsystem_id)) {
+      return m.primary_subsystem_id;
+    }
+    return m.subsystem_ids.find((id) => subById.has(id)) ?? null;
+  };
+  const isCommandOrOrientador = (m: Member) =>
+    ['capitania', 'vice-capitania', 'orientador'].includes(primaryRole(m) ?? '');
 
-  const subsystemNodes: OrgNode[] = [...subsystems]
-    .filter((s) => s.is_active)
-    .sort((a, b) => a.sort_order - b.sort_order)
-    .map((sub) => {
-      const inSub = active.filter((m) => m.subsystem_ids.includes(sub.id));
-      const leader = inSub.find((m) => m.id === sub.leader_id)
-        ?? inSub.find((m) => primaryRole(m) === 'lider_subsistema');
-      const rest = inSub.filter((m) => m.id !== leader?.id).sort(byName);
-      const isGestao = sub.slug === 'gestao' || sub.name === 'Gestão';
-      // Gestão expandida: gerente de Gestão comanda os seis núcleos e
-      // cada núcleo mostra liderança e membros. Quem é de Gestão e
-      // ainda não tem núcleo aparece direto no subsistema, sem sumir.
-      const nucleoNodes: OrgNode[] = isGestao
-        ? [...gestaoNucleos]
-          .filter((n) => n.is_active)
-          .sort((a, b) => a.sort_order - b.sort_order)
-          .map((nucleo) => {
-            const links = nucleoMembers.filter((l) => l.nucleo_id === nucleo.id);
-            const people = links
-              .map((link) => ({
-                link,
-                member: active.find((m) => m.id === link.user_id),
-              }))
-              .filter((row): row is { link: NucleoMember; member: Member } => Boolean(row.member))
-              .sort((a, b) => Number(b.link.is_leader) - Number(a.link.is_leader)
-                || byName(a.member, b.member));
-            return {
-              id: `nucleo-${nucleo.id}`,
-              label: nucleo.name,
-              kind: 'nucleo' as const,
-              subsystemId: sub.id,
-              color: sub.color,
-              count: people.length,
-              children: people.map(({ link, member }) => ({
-                ...memberNode(member, sub.id),
-                id: `m-${member.id}-nucleo-${nucleo.id}`,
-                roleLabel: [
-                  link.is_leader ? 'Liderança do núcleo' : '',
-                  primaryRole(member) ? ROLE_LABELS[primaryRole(member)!] : 'Sem cargo',
-                  member.is_pilot ? 'Piloto' : '',
-                  member.is_system_admin ? 'Administrador (selo técnico)' : '',
-                  link.is_primary ? 'núcleo principal' : '',
-                ].filter(Boolean).join(' · '),
-              })),
-            };
-          })
-        : [];
-      const inNucleo = new Set(
-        nucleoMembers.map((link) => link.user_id));
-      const semNucleo = isGestao && nucleoNodes.length
-        ? rest.filter((m) => !inNucleo.has(m.id))
-        : rest;
-      return {
-        id: `sub-${sub.id}`,
-        label: sub.name,
-        kind: 'subsistema' as const,
-        subsystemId: sub.id,
-        color: sub.color,
-        count: inSub.length,
-        children: [
-          ...(leader
-            ? [{
-              ...memberNode(leader, sub.id),
-              roleLabel: [
-                primaryRole(leader) ? ROLE_LABELS[primaryRole(leader)!] : 'Sem cargo',
-                leader.is_pilot ? 'Piloto' : '',
-                leader.is_system_admin ? 'Administrador (selo técnico)' : '',
-                'liderança do subsistema',
-                leader.primary_subsystem_id === sub.id ? 'principal' : '',
-              ].filter(Boolean).join(' · '),
-            }]
-            : []),
-          ...nucleoNodes,
-          ...semNucleo.map((m) => memberNode(m, sub.id)),
-        ],
-      };
-    });
+  const linksOf = (memberId: string) => nucleoMembers
+    .filter((l) => l.user_id === memberId && nucleoById.has(l.nucleo_id))
+    .sort((a, b) => (nucleoById.get(a.nucleo_id)?.sort_order ?? 0)
+      - (nucleoById.get(b.nucleo_id)?.sort_order ?? 0));
+  // Núcleo de colocação: o que a pessoa lidera vem primeiro, para a
+  // liderança nunca sumir; depois o principal; depois o primeiro.
+  const nucleoPlacementOf = (m: Member): string | null => {
+    const links = linksOf(m.id);
+    return links.find((l) => l.is_leader)?.nucleo_id
+      ?? links.find((l) => l.is_primary)?.nucleo_id
+      ?? links[0]?.nucleo_id
+      ?? null;
+  };
 
-  const semSubsistema = active.filter(
-    (m) => m.subsystem_ids.length === 0
-      && !['orientador', 'capitania', 'vice-capitania', 'gerente']
-        .includes(primaryRole(m) ?? ''),
-  ).sort(byName);
+  const person = (m: Member): OrgPerson => {
+    const placed = isCommandOrOrientador(m) ? null : placementOf(m);
+    const alsoIds = [...new Set(m.subsystem_ids)]
+      .filter((id) => subById.has(id) && id !== placed);
+    const placedNucleo = nucleoPlacementOf(m);
+    return {
+      member: m,
+      alsoIn: alsoIds.map((id) => subById.get(id)!.name),
+      alsoInNucleos: linksOf(m.id)
+        .filter((l) => l.nucleo_id !== placedNucleo)
+        .map((l) => nucleoById.get(l.nucleo_id)!.name),
+    };
+  };
+  const people = (list: Member[]) => [...list].sort(byRoleThenName).map(person);
 
-  const group = (id: string, label: string, people: Member[]): OrgNode => ({
-    id, label, kind: 'grupo', count: people.length,
-    children: people.map((m) => memberNode(m)),
+  const cards: OrgSubsystemCard[] = activeSubs.map((sub) => {
+    const placedHere = active.filter(
+      (m) => !isCommandOrOrientador(m) && placementOf(m) === sub.id);
+    const isGestao = sub.slug === 'gestao' || sub.name === 'Gestão';
+    const gerentes = placedHere.filter((m) => primaryRole(m) === 'gerente');
+    // Líder do cartão: cargo Líder colocado aqui, ou a pessoa apontada
+    // em leader_id colocada aqui. Na Gestão, quem lidera núcleo fica
+    // no bloco do núcleo, não na linha de liderança do cartão.
+    const lideres = placedHere.filter((m) => !gerentes.includes(m)
+      && (primaryRole(m) === 'lider_subsistema' || sub.leader_id === m.id)
+      && !(isGestao && linksOf(m.id).some((l) => l.is_leader)));
+    const rest = placedHere.filter(
+      (m) => !gerentes.includes(m) && !lideres.includes(m));
+
+    let nucleoBlocks: OrgNucleo[] = [];
+    let semNucleo: Member[] = [];
+    let listed = rest;
+    if (isGestao && nucleos.length) {
+      nucleoBlocks = nucleos.map((nucleo) => {
+        const here = rest.filter((m) => nucleoPlacementOf(m) === nucleo.id);
+        const leaderMember = here.find((m) => linksOf(m.id)
+          .some((l) => l.nucleo_id === nucleo.id && l.is_leader)) ?? null;
+        const others = here.filter((m) => m.id !== leaderMember?.id);
+        return {
+          nucleo,
+          leader: leaderMember ? person(leaderMember) : null,
+          people: people(others),
+          count: here.length,
+        };
+      });
+      semNucleo = rest.filter((m) => nucleoPlacementOf(m) === null);
+      listed = [];
+    }
+
+    const secondary = active.filter((m) => m.subsystem_ids.includes(sub.id)
+      && (isCommandOrOrientador(m) || placementOf(m) !== sub.id));
+
+    return {
+      subsystem: sub,
+      gerentes: people(gerentes),
+      lideres: people(lideres),
+      people: people(listed),
+      nucleos: nucleoBlocks,
+      semNucleo: people(semNucleo),
+      secondary: people(secondary),
+      count: placedHere.length,
+    };
   });
 
   return {
-    id: 'raiz',
-    label: 'CalangoTec Baja',
-    kind: 'raiz',
-    count: active.length,
-    children: [
-      group('capitania', 'Capitania', capitania),
-      group('vice-capitania', 'Vice-capitania', viceCapitania),
-      group('gerentes', 'Gerentes', gerentes),
-      {
-        id: 'subsistemas', label: 'Subsistemas', kind: 'grupo' as const,
-        count: subsystemNodes.reduce((acc, n) => acc + (n.count ?? 0), 0),
-        children: subsystemNodes,
-      },
-      group('orientadores', 'Orientadores', orientadores),
-      ...(semSubsistema.length
-        ? [group('sem-subsistema', 'Sem subsistema', semSubsistema)]
-        : []),
-    ].filter((n) => (n.count ?? 0) > 0 || n.id === 'subsistemas'),
+    activeCount: active.length,
+    capitania: people(active.filter((m) => primaryRole(m) === 'capitania')),
+    viceCapitania: people(active.filter((m) => primaryRole(m) === 'vice-capitania')),
+    orientadores: people(active.filter((m) => primaryRole(m) === 'orientador')),
+    cards,
+    semSubsistema: people(active.filter(
+      (m) => !isCommandOrOrientador(m) && placementOf(m) === null)),
+    nucleosSemLider: cards.reduce(
+      (acc, card) => acc + card.nucleos.filter((n) => !n.leader).length, 0),
   };
 }
 

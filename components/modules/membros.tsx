@@ -7,13 +7,13 @@
 // membros-exportacao.tsx (OR7); este arquivo guarda o diretório e
 // re-exporta o resto para não quebrar imports existentes.
 
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Download, LayoutGrid, List, MoreVertical, Network, Pencil, Plus, Siren, SlidersHorizontal, Upload, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Download, LayoutGrid, List, MoreVertical, Network, Pencil, Plus, Siren, SlidersHorizontal, Upload, X } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fmtDate } from '@/lib/format';
-import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgNode } from '@/lib/members';
+import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgChart, type OrgPerson, type OrgSubsystemCard } from '@/lib/members';
 import { canHierarquia as can, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
@@ -22,6 +22,7 @@ import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedN
 import { HierarchyNoticeBanner, MemberIdentityPills } from './hierarquia-panels';
 import { CompactEmpty, FilterBar, IndicatorStrip, Pill, SubsystemChip } from './shared';
 import { SeasonYearSelect } from '../season-year-select';
+import { SubsystemIcon } from '../subsystem-icon';
 import {
   CompletenessPill, MemberAvatar, useMemberDerived,
 } from './membros-paineis';
@@ -501,9 +502,16 @@ export function MembrosModule() {
               ))}
             </div>
           ) : view === 'organograma' ? (
-            <div className={`${cardCls} p-4`}>
-              <OrgTree node={org} profileHref={profileHref} />
-            </div>
+            <OrgChartView
+              org={org}
+              profileHref={profileHref}
+              subsystemFilter={filters.subsystemId}
+              highlightedIds={new Set(
+                (JSON.stringify(filters) === JSON.stringify(EMPTY_FILTERS)
+                  ? [] : filtered.filter((m) => m.status === 'ativo'))
+                  .map((m) => m.id))}
+              filtering={JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS)}
+            />
           ) : filtered.length === 0 ? (
             <CompactEmpty title="Ninguém por aqui ainda"
               action={(
@@ -815,50 +823,268 @@ export function MembrosModule() {
   );
 }
 
-function OrgTree({ node, profileHref, depth = 0 }: {
-  node: OrgNode;
+function OrgPersonRow({ person, profileHref, highlighted, roleLabel, muted = false }: {
+  person: OrgPerson;
   profileHref: (m: Member) => string;
-  depth?: number;
+  highlighted: boolean;
+  roleLabel?: string;
+  muted?: boolean;
 }) {
-  const [isOpen, setIsOpen] = useState(depth <= 1);
-  const toggle = () => setIsOpen(!isOpen);
-  // Estado por nó: cada filho é um OrgTree próprio (expandir/recolher local).
+  const m = person.member;
+  const also = [
+    person.alsoIn.length ? `também em ${person.alsoIn.join(', ')}` : '',
+    person.alsoInNucleos.length
+      ? `também em ${person.alsoInNucleos.join(', ')}` : '',
+  ].filter(Boolean).join(' · ');
   return (
-    <div className={depth > 0 ? 'ml-4 border-l border-neutral-200 pl-3 dark:border-carbon-700 sm:ml-6 sm:pl-4' : ''}>
-      <div className="flex items-center gap-2 py-1">
-        {node.children.length > 0 && depth > 0 ? (
-          <button type="button" onClick={toggle}
-            aria-expanded={isOpen} aria-label={`${isOpen ? 'Recolher' : 'Expandir'} ${node.label}`}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700">
-            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </button>
-        ) : <span className="w-10 shrink-0" aria-hidden />}
-        {node.kind === 'membro' && node.memberId ? (
-          <Link href={profileHref({ id: node.memberId } as Member)}
-            className="font-semibold hover:text-yellow-800 dark:hover:text-calango">
-            {node.label}
-            {node.roleLabel && (
-              <span className="ml-2 text-xs font-normal text-neutral-600 dark:text-neutral-400">{node.roleLabel}</span>
-            )}
+    <li className={`flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5 ${
+      highlighted
+        ? 'bg-calango/15 ring-1 ring-calango'
+        : ''} ${muted ? 'opacity-60' : ''}`}>
+      <MemberAvatar member={m} size={34} />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <Link href={profileHref(m)}
+            className="break-normal font-semibold leading-snug [hyphens:none] hover:text-yellow-800 dark:hover:text-calango">
+            {displayName(m)}
           </Link>
-        ) : (
-          <span className={`font-title ${depth === 0 ? 'text-3xl leading-tight' : 'text-xl leading-tight'}`}>
-            {node.color && (
-              <span aria-hidden className="mr-2 inline-block h-3 w-3 rounded-full"
-                style={{ backgroundColor: node.color }} />
-            )}
-            {node.label}
-            {typeof node.count === 'number' && (
-              <span className="ml-2 text-sm font-normal normal-case text-neutral-600 dark:text-neutral-400">
-                {node.count} {node.count === 1 ? 'pessoa' : 'pessoas'}
-              </span>
-            )}
+          <MemberIdentityPills member={m} hideRole />
+        </span>
+        {(roleLabel || also) && (
+          <span className="block break-normal text-xs leading-snug text-neutral-600 [hyphens:none] dark:text-neutral-400">
+            {[roleLabel, also].filter(Boolean).join(' · ')}
           </span>
         )}
+      </span>
+    </li>
+  );
+}
+
+function OrgLeadershipLine({ label, people, profileHref, highlightedIds }: {
+  label: string;
+  people: OrgPerson[];
+  profileHref: (m: Member) => string;
+  highlightedIds: Set<string>;
+}) {
+  return (
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+      <span className="pt-2 text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+        {label}
+      </span>
+      {people.length ? (
+        <ul className="min-w-0 flex-1">
+          {people.map((person) => (
+            <OrgPersonRow key={person.member.id} person={person}
+              profileHref={profileHref}
+              highlighted={highlightedIds.has(person.member.id)} />
+          ))}
+        </ul>
+      ) : (
+        <span className="pt-1.5 text-sm font-semibold text-amber-700 dark:text-amber-300">
+          vaga aberta
+        </span>
+      )}
+    </div>
+  );
+}
+
+function OrgSubsystemCardView({ card, profileHref, highlightedIds, showSecondary }: {
+  card: OrgSubsystemCard;
+  profileHref: (m: Member) => string;
+  highlightedIds: Set<string>;
+  showSecondary: boolean;
+}) {
+  const sub = card.subsystem;
+  const isGestao = sub.slug === 'gestao' || sub.name === 'Gestão';
+  const roleOf = (person: OrgPerson) => {
+    const role = primaryRole(person.member);
+    return role ? ROLE_LABELS[role] : 'Sem cargo';
+  };
+  const row = (person: OrgPerson, withRole = true, muted = false) => (
+    <OrgPersonRow key={`${muted ? 'sec-' : ''}${person.member.id}`}
+      person={person} profileHref={profileHref} muted={muted}
+      highlighted={highlightedIds.has(person.member.id)}
+      roleLabel={withRole ? roleOf(person) : undefined} />
+  );
+  return (
+    <article className={`${cardCls} p-4`}>
+      <header className="flex items-center gap-2.5">
+        <SubsystemIcon slug={sub.slug} size={34} color={sub.color} />
+        <h3 className="min-w-0 flex-1 break-normal font-title text-xl leading-tight [hyphens:none]">
+          {sub.name}
+        </h3>
+        <span className="shrink-0 text-sm text-neutral-600 dark:text-neutral-400">
+          {card.count} {card.count === 1 ? 'pessoa' : 'pessoas'}
+        </span>
+      </header>
+      <div className="mt-2 space-y-1 border-b border-neutral-200 pb-2 dark:border-carbon-700">
+        <OrgLeadershipLine label="Gerente" people={card.gerentes}
+          profileHref={profileHref} highlightedIds={highlightedIds} />
+        {!isGestao && (
+          <OrgLeadershipLine label="Líder" people={card.lideres}
+            profileHref={profileHref} highlightedIds={highlightedIds} />
+        )}
       </div>
-      {isOpen && node.children.map((child) => (
-        <OrgTree key={child.id} node={child} profileHref={profileHref} depth={depth + 1} />
-      ))}
+      {card.nucleos.length > 0 ? (
+        <div className="mt-3 space-y-4">
+          {card.nucleos.map(({ nucleo, leader, people, count }) => (
+            <section key={nucleo.id} aria-label={nucleo.name}>
+              <h4 className="flex flex-wrap items-baseline gap-x-2 text-sm font-bold">
+                {nucleo.name}
+                <span className="text-xs font-normal text-neutral-600 dark:text-neutral-400">
+                  {count} {count === 1 ? 'pessoa' : 'pessoas'}
+                </span>
+              </h4>
+              <ul className="mt-1">
+                {leader
+                  ? row(leader, false)
+                  : (
+                    <li className="px-2 py-1 text-sm font-semibold text-amber-700 dark:text-amber-300">
+                      Líder: vaga aberta
+                    </li>
+                  )}
+                {people.map((person) => row(person))}
+              </ul>
+            </section>
+          ))}
+          {card.semNucleo.length > 0 && (
+            <section aria-label="Sem núcleo">
+              <h4 className="text-sm font-bold text-amber-700 dark:text-amber-300">
+                Sem núcleo
+              </h4>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                Pendência: núcleo de Gestão a preencher.
+              </p>
+              <ul className="mt-1">
+                {card.semNucleo.map((person) => row(person))}
+              </ul>
+            </section>
+          )}
+        </div>
+      ) : card.people.length ? (
+        <ul className="mt-2">{card.people.map((person) => row(person))}</ul>
+      ) : (
+        <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+          Nenhum membro ou trainee neste subsistema.
+        </p>
+      )}
+      {showSecondary && card.secondary.length > 0 && (
+        <div className="mt-3 border-t border-dashed border-neutral-300 pt-2 dark:border-carbon-700">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+            Participa também
+          </h4>
+          <ul className="mt-1">
+            {card.secondary.map((person) => row(person, true, true))}
+          </ul>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function OrgChartView({ org, profileHref, subsystemFilter, highlightedIds, filtering }: {
+  org: OrgChart;
+  profileHref: (m: Member) => string;
+  subsystemFilter: string;
+  highlightedIds: Set<string>;
+  filtering: boolean;
+}) {
+  const [showSecondary, setShowSecondary] = useState(false);
+  const cards = subsystemFilter
+    ? org.cards.filter((card) => card.subsystem.id === subsystemFilter)
+    : org.cards;
+  const command: [string, OrgPerson[]][] = [
+    ['Capitania', org.capitania],
+    ['Vice-capitania', org.viceCapitania],
+    ['Orientador', org.orientadores],
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="min-w-0 flex-1 text-sm text-neutral-600 dark:text-neutral-300">
+          <strong className="text-neutral-900 dark:text-neutral-50">
+            {org.activeCount} {org.activeCount === 1 ? 'pessoa ativa' : 'pessoas ativas'}
+          </strong>
+          {' · '}{org.cards.length} {org.cards.length === 1 ? 'subsistema' : 'subsistemas'}
+          {org.nucleosSemLider > 0 && (
+            <> · {org.nucleosSemLider} {org.nucleosSemLider === 1 ? 'núcleo sem líder' : 'núcleos sem líder'}</>
+          )}
+          {org.semSubsistema.length > 0 && (
+            <> · {org.semSubsistema.length} sem subsistema</>
+          )}
+          {filtering && (
+            <> · {highlightedIds.size} {highlightedIds.size === 1 ? 'pessoa destacada' : 'pessoas destacadas'} pela busca e filtros</>
+          )}
+        </p>
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={showSecondary}
+            onChange={(e) => setShowSecondary(e.target.checked)}
+            className="h-5 w-5 accent-yellow-400" />
+          Mostrar vínculos secundários
+        </label>
+      </div>
+
+      {!subsystemFilter && (
+        <section className={`${cardCls} p-4`} aria-label="Comando">
+          <h3 className="font-title text-xl leading-tight">Comando</h3>
+          <div className="mt-2 grid gap-4 sm:grid-cols-3">
+            {command.map(([label, people]) => (
+              <div key={label}>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                  {label}
+                </h4>
+                {people.length ? (
+                  <ul className="mt-1">
+                    {people.map((person) => (
+                      <OrgPersonRow key={person.member.id} person={person}
+                        profileHref={profileHref}
+                        highlighted={highlightedIds.has(person.member.id)} />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 px-2 text-sm font-semibold text-amber-700 dark:text-amber-300">
+                    vaga aberta
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        {cards.map((card) => (
+          <OrgSubsystemCardView key={card.subsystem.id} card={card}
+            profileHref={profileHref} highlightedIds={highlightedIds}
+            showSecondary={showSecondary} />
+        ))}
+      </div>
+      {cards.length === 0 && (
+        <CompactEmpty title="Nenhum subsistema neste filtro" />
+      )}
+
+      {!subsystemFilter && org.semSubsistema.length > 0 && (
+        <section className={`${cardCls} p-4`} aria-label="Sem subsistema">
+          <h3 className="flex flex-wrap items-baseline gap-x-2 font-title text-xl leading-tight">
+            Sem subsistema
+            <span className="text-sm font-normal text-neutral-600 dark:text-neutral-400">
+              {org.semSubsistema.length} {org.semSubsistema.length === 1 ? 'pessoa' : 'pessoas'}
+            </span>
+          </h3>
+          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+            Pendência de vínculo, fora da hierarquia dos cartões.
+          </p>
+          <ul className="mt-2 grid gap-x-4 sm:grid-cols-2">
+            {org.semSubsistema.map((person) => (
+              <OrgPersonRow key={person.member.id} person={person}
+                profileHref={profileHref}
+                highlighted={highlightedIds.has(person.member.id)}
+                roleLabel={primaryRole(person.member)
+                  ? ROLE_LABELS[primaryRole(person.member)!] : 'Sem cargo'} />
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

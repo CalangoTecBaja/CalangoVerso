@@ -190,7 +190,7 @@ check('indicadores derivados do seed demo', () => {
 });
 
 // --- Organograma -----------------------------------------------------------
-check('organograma monta capitania/vice/gerentes/subsistemas/orientadores e Gestão nos núcleos', () => {
+check('organograma em faixas: pessoa uma vez, contagem fecha, Gestão nos núcleos', () => {
   const nucleos = hier.GESTAO_NUCLEO_NAMES.map((name, i) => ({
     id: `nuc-${i + 1}`, slug: `nucleo-${i + 1}`, name,
     sort_order: i, is_active: true,
@@ -201,28 +201,73 @@ check('organograma monta capitania/vice/gerentes/subsistemas/orientadores e Gest
     { user_id: 'm-gerente', nucleo_id: 'nuc-4', is_primary: true, is_leader: true },
   ];
   const org = buildOrgChart(data.members, data.subsystems, nucleos, links);
-  const labels = org.children.map((n) => n.label);
-  assert.deepEqual(labels,
-    ['Capitania', 'Vice-capitania', 'Gerentes', 'Subsistemas', 'Orientadores']);
-  const gestao = org.children.find((n) => n.id === 'subsistemas')
-    .children.find((n) => /Gestão/.test(n.label));
-  const nucleoNodes = gestao.children.filter((n) => n.kind === 'nucleo');
-  assert.equal(nucleoNodes.length, 6);
-  assert.equal(nucleoNodes[0].children[0].memberId, 'm-vice');
-  assert.match(nucleoNodes[0].children[0].roleLabel, /Liderança do núcleo/);
-  const subs = org.children.find((n) => n.id === 'subsistemas');
-  assert.equal(subs.children.length, 7);
-  const estrutura = subs.children.find((n) => n.subsystemId === 'sub-estrutura');
-  assert.equal(estrutura.children[0].memberId, 'm-lider'); // líder primeiro
-  assert.match(estrutura.children[0].roleLabel, /Líder/);
-  const eletronica = subs.children.find((n) => n.subsystemId === 'sub-eletronica');
-  assert.match(eletronica.children[0].roleLabel, /Trainee/);
-  // Pendente/arquivado não entram na estrutura ativa.
-  const allIds = JSON.stringify(org);
-  assert.ok(!allIds.includes('m-pendente'));
-  assert.ok(!allIds.includes('m-arquivado'));
-  // Nada sensível no organograma.
-  assert.ok(!/cpf|00000000|poeira/i.test(allIds));
+  // Comando e Orientador uma vez na faixa própria, fora dos cartões.
+  assert.deepEqual(org.capitania.map((p) => p.member.id), ['m-capitania']);
+  assert.deepEqual(org.viceCapitania.map((p) => p.member.id), ['m-vice']);
+  assert.deepEqual(org.orientadores.map((p) => p.member.id), ['m-orientador']);
+  assert.match(org.capitania[0].alsoIn.join(','), /Gestão/);
+  assert.equal(org.cards.length, 7);
+  const placedIds = [
+    ...org.capitania, ...org.viceCapitania, ...org.orientadores,
+    ...org.semSubsistema,
+  ].map((p) => p.member.id);
+  for (const card of org.cards) {
+    const inCard = [
+      ...card.gerentes, ...card.lideres, ...card.people, ...card.semNucleo,
+      ...card.nucleos.flatMap((n) => [
+        ...(n.leader ? [n.leader] : []), ...n.people,
+      ]),
+    ].map((p) => p.member.id);
+    assert.equal(card.count, inCard.length, card.subsystem.name);
+    placedIds.push(...inCard);
+  }
+  // Cada pessoa ativa aparece uma vez e a soma fecha.
+  assert.equal(new Set(placedIds).size, placedIds.length);
+  assert.equal(placedIds.length, org.activeCount);
+  assert.equal(org.activeCount, 9);
+  const gestao = org.cards.find((c) => /Gestão/.test(c.subsystem.name));
+  assert.deepEqual(gestao.gerentes.map((p) => p.member.id), ['m-gerente']);
+  assert.equal(gestao.nucleos.length, 6);
+  assert.equal(gestao.nucleos[0].leader, null); // vice lidera, mas está no comando
+  assert.deepEqual(
+    gestao.nucleos[0].people.map((p) => p.member.id), ['m-admin']);
+  assert.ok(org.nucleosSemLider >= 5);
+  // Vínculo secundário é texto e linha cinza opcional, sem duplicar a
+  // colocação: gerente também em Powertrain, líder também em Gestão.
+  assert.match(gestao.gerentes[0].alsoIn.join(','), /Powertrain/);
+  const powertrain = org.cards.find((c) => c.subsystem.id === 'sub-powertrain');
+  assert.ok(powertrain.secondary.some((p) => p.member.id === 'm-gerente'));
+  const estrutura = org.cards.find((c) => c.subsystem.id === 'sub-estrutura');
+  assert.deepEqual(estrutura.lideres.map((p) => p.member.id), ['m-lider']);
+  assert.match(estrutura.lideres[0].alsoIn.join(','), /Gestão/);
+  const eletronica = org.cards.find((c) => c.subsystem.id === 'sub-eletronica');
+  assert.deepEqual(eletronica.people.map((p) => p.member.id), ['m-trainee']);
+  // Pendente e arquivado fora; nada sensível na estrutura.
+  const all = JSON.stringify(org);
+  assert.ok(!all.includes('m-pendente'));
+  assert.ok(!all.includes('m-arquivado'));
+  assert.ok(!/cpf|00000000|poeira/i.test(all));
+  assert.ok(!/Administrador \(selo técnico\)|liderança do subsistema|núcleo principal/.test(all));
+});
+check('organograma: sem subsistema, sem núcleo e ordem por cargo', () => {
+  const base = {
+    email: 'x@demo.calangoverso', subsystem_ids: [], status: 'ativo',
+    created_at: '2026-01-01T00:00:00Z',
+  };
+  const members = [
+    { ...base, id: 'a-trainee', full_name: 'Ana Trainee', roles: ['trainee'], subsystem_ids: ['sub-freios'], primary_subsystem_id: 'sub-freios' },
+    { ...base, id: 'b-membro', full_name: 'Bia Membro', roles: ['membro'], subsystem_ids: ['sub-freios'], primary_subsystem_id: 'sub-freios' },
+    { ...base, id: 'c-sem', full_name: 'Caio Sem', roles: ['membro'] },
+    { ...base, id: 'd-gestao', full_name: 'Duda Gestão', roles: ['membro'], subsystem_ids: ['sub-gestao'], primary_subsystem_id: 'sub-gestao' },
+  ];
+  const nucleos = [{ id: 'n1', slug: 'n1', name: 'Núcleo Um', sort_order: 0, is_active: true }];
+  const org = buildOrgChart(members, data.subsystems, nucleos, []);
+  const freios = org.cards.find((c) => c.subsystem.id === 'sub-freios');
+  assert.deepEqual(freios.people.map((p) => p.member.id), ['b-membro', 'a-trainee']);
+  assert.deepEqual(org.semSubsistema.map((p) => p.member.id), ['c-sem']);
+  const gestao = org.cards.find((c) => c.subsystem.id === 'sub-gestao');
+  assert.deepEqual(gestao.semNucleo.map((p) => p.member.id), ['d-gestao']);
+  assert.equal(org.nucleosSemLider, 1);
 });
 
 // --- Permissões: saúde isolada ---------------------------------------------

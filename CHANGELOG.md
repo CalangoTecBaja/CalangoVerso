@@ -4,6 +4,12 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (Organograma em faixas O1 a O3)
+- Organograma deixa de ser árvore de vínculos: faixa de comando no topo com Capitania, Vice-capitania e Orientador discreto, um cartão por subsistema com ícone, contagem de pessoas do subsistema principal, linha de liderança com Gerente e Líder e lista de Membros e Trainees nesta ordem. Cada pessoa ativa aparece uma vez e a soma dos cartões, do comando e de quem está sem subsistema fecha com o total de pessoas ativas.
+- Gestão é cartão como os outros, com os núcleos dentro, líder na primeira linha de cada núcleo, vaga declarada e bloco Sem núcleo com a pendência. Vínculo secundário vira texto curto também em na linha da pessoa, com interruptor Mostrar vínculos secundários desligado por padrão listando em cinza quem participa sem ser principal.
+- Rótulos repetidos saem: cargo não se repete onde o título já diz, principal e liderança do subsistema somem do texto e o selo de administrador é só o distintivo de verificação. Foto pequena em cada pessoa, Piloto como selo e nome sempre ao lado do ícone do subsistema.
+- Busca e filtros passam a agir no organograma: pessoa encontrada fica destacada, filtro de subsistema mostra só aquele cartão e o resumo no topo traz pessoas ativas, subsistemas, núcleos sem líder e pessoas sem subsistema. Sem migration.
+
 ## 2026-12-29 (Ficha alheia parcial por administrador)
 - Administrador preenche a ficha de outra pessoa com os dados que já possui e salva como estiver, sem travar nos obrigatórios: curso, documentos, saúde e emergência parciais gravam campo a campo e a pessoa completa depois o que faltar, com a pendência continuando visível para ela.
 - Regra anterior que muda, declarada: documento, saúde e emergência só a própria pessoa preenchia, com terceiro apenas por permissão da categoria cobrando todos os obrigatórios. Agora o selo grava parcial pela RPC admin_save_member_record_partial, só escrita e só campo editado: campo não enviado não é tocado, mesmo sem a tela ter mostrado o valor.
