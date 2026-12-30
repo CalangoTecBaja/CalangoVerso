@@ -128,7 +128,7 @@ check('migration 0046: modelo, migração sem duplicar, RPC e trava', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0046_patrocinios_gestao.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0077'"));
+    .includes("export const SCHEMA_MIGRATION = '0078'"));
 });
 
 check('navegação: Gestão aberta à equipe, verba no Financeiro restrita', () => {
@@ -234,7 +234,7 @@ check('migration 0051: planos, vínculo, histórico, checklist e valor restrito'
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0051_planos_patrocinio.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0077'"));
+    .includes("export const SCHEMA_MIGRATION = '0078'"));
   const ui = read('components/modules/patrocinios.tsx');
   assert.ok(ui.includes('return planOrder(b) - planOrder(a)'));
   for (const token of [
@@ -310,7 +310,7 @@ check('migration 0057: Platina, tipos migrados e fonte única intacta', () => {
   assert.ok(read('supabase/baseline/0000_baseline.sql')
     .includes('0057_platina_tipos_patrocinio.sql'));
   assert.ok(read('lib/platform-status.ts')
-    .includes("export const SCHEMA_MIGRATION = '0077'"));
+    .includes("export const SCHEMA_MIGRATION = '0078'"));
   const ui = read('components/modules/patrocinios.tsx');
   for (const token of [
     'Tipos de patrocínio fornecidos', 'aria-pressed={active}',

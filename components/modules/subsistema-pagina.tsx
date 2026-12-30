@@ -20,6 +20,7 @@ import { TravandoTravadoPor } from './mapa-resumo';
 import {
   GuidedScheduleImport, LibraryPendingAction, ManualUploadButton,
 } from './pt2-subsistema';
+import { FreiosDimensionamento } from './freios-dimensionamento';
 
 // PT1 + modelo comum de página de subsistema: oito blocos fixos para
 // os sete subsistemas e página de processo por núcleo em Gestão.
@@ -250,6 +251,10 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
           </div>
         )}
       </SectionBlock>
+
+      {subsystem.slug === 'freios' && (
+        <FreiosDimensionamento subsystem={subsystem} />
+      )}
 
       <TravandoTravadoPor
         kind="subsistema" id={subsystem.id} label={subsystem.name} />

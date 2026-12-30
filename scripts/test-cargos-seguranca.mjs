@@ -286,7 +286,7 @@ check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a versão do código', () 
   assert.match(baseline, /profiles_last_governance_guard/);
   // A constante declara a versão do código, sem prometer aplicação em produção.
   assert.match(status, /Última migration VERSIONADA no repositório, não medição do banco/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0077';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0078';/);
 });
 
 check('cliente: assignRoles e temporada só pela RPC, sem fallback', () => {

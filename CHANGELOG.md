@@ -4,6 +4,11 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (Dimensionamento de freios no espaço de Freios)
+- A planilha Dimensionamento_Freio_Baja.xlsx vira calculadora dentro da página do subsistema Freios: 22 entradas agrupadas com unidade, referência, avaliação e status conferir ou medir, resultado imediato, diagnóstico em 10 perguntas, verificação em 6 critérios, comparativo em 11 indicadores e os 61 passos de cálculo das partes A a D, com as fórmulas e hipóteses da planilha declaradas.
+- Cenário nomeado salvo no banco com entradas e status de cada dado, para reabrir, comparar contra o atual e exportar o resumo completo. Leitura com engineering.view e escrita com engineering.manage, sem permissão nova. No demo, cenário fica no navegador e identificado.
+- Migration 0078 aditiva e idempotente, para Marcelo rodar antes do deploy. Sem push nem deploy nesta entrega.
+
 ## 2026-12-30 (Troca de núcleo principal e organograma de Gestão)
 - Causas: trocar o núcleo principal só desmarcava o anterior, que ficava como vínculo secundário no perfil e no card; e o organograma excluía Líder de Gestão dos blocos de núcleo quando não havia liderança nomeada separada, deixando Gestão com pessoas no cartão e todos os núcleos com zero pessoas e vaga aberta.
 - Correção: trocar o principal substitui o vínculo principal anterior sem liderança nomeada, preserva secundários legítimos e mantém liderança nomeada do anterior como secundária, no banco e no espelho local da ficha, da solicitação aprovada e do vínculo explícito. Cargo não muda.
