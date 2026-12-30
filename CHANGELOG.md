@@ -4,6 +4,12 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (NAAB: liderança de RH reconhecida)
+- Causa: ajustar o perfil para Líder de Recursos Humanos gravava cargo Líder com o núcleo como principal, mas o NAAB só reconhecia a nomeação separada de liderança do núcleo. A ficha dizia uma coisa e a aba outra, então publicar horário, Caixa do RH e resposta não apareciam.
+- Correção numa definição só, tela e servidor: liderança atual de RH é pessoa ativa e não trainee com liderança nomeada no núcleo ou cargo Líder com esse núcleo como principal. Vínculo secundário não basta. Na tela do NAAB, quem decide é a resposta de naab_status, a mesma função que libera leitura, resposta, publicação e reserva no servidor.
+- Privacidade intacta: registro continua visível só para quem enviou e para a liderança atual de RH. Capitania, Vice, Gerente, Orientador e selo de administrador não leem sem essa liderança.
+- Migration 0076 aditiva e idempotente, para Marcelo rodar antes do deploy. Sem push nem deploy nesta entrega.
+
 ## 2026-12-30 (Assinaturas: aviso de migration corrigido)
 - Para assinar ordenava as versões do modelo por version_number, nome interno da tela, mas a coluna da 0073 se chama version. A consulta falhava e a tela concluía que as migrations 0073 e 0074 faltavam, mesmo aplicadas. Ordenação corrigida para a coluna real.
 - O aviso de migration faltando ficou estreito: só tabela, função ou coluna nova da 0074 que não existe prova ausência. Permissão negada, erro de regra e coluna antiga com nome errado mostram o erro real, sem culpar migration aplicada. Sem migration nova.

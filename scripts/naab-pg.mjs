@@ -47,6 +47,8 @@ const U = {
   selo: ['66666666-6666-4666-8666-666666666666', 'membro'],
   liderRh: ['77777777-7777-4777-8777-777777777777', 'lider_subsistema'],
   orientador: ['88888888-8888-4888-8888-888888888888', 'orientador'],
+  liderSecundario: ['99999999-9999-4999-8999-999999999999', 'lider_subsistema'],
+  membroRh: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'membro'],
 };
 for (const [key, [id, role]] of Object.entries(U)) {
   await db.exec(`
@@ -62,7 +64,20 @@ await db.exec(
   `insert into public.system_admins (user_id) values ('${U.selo[0]}')`);
 await db.exec(`
   insert into public.nucleo_members (user_id, nucleo_id, is_primary, is_leader)
-  select '${U.liderRh[0]}', id, true, true
+  select '${U.liderRh[0]}', id, true, false
+  from public.gestao_nucleos where slug = 'recursos-humanos';
+  insert into public.nucleo_members (user_id, nucleo_id, is_primary, is_leader)
+  select '${U.liderSecundario[0]}', id, true, false
+  from public.gestao_nucleos
+  where slug = 'qualidade-processos-gestao-conhecimento';
+  insert into public.nucleo_members (user_id, nucleo_id, is_primary, is_leader)
+  select '${U.liderSecundario[0]}', id, false, false
+  from public.gestao_nucleos where slug = 'recursos-humanos';
+  insert into public.nucleo_members (user_id, nucleo_id, is_primary, is_leader)
+  select '${U.membroRh[0]}', id, true, false
+  from public.gestao_nucleos where slug = 'recursos-humanos';
+  insert into public.nucleo_members (user_id, nucleo_id, is_primary, is_leader)
+  select '${U.capitania[0]}', id, true, false
   from public.gestao_nucleos where slug = 'recursos-humanos';
   insert into public.nucleo_members (user_id, nucleo_id, is_primary, is_leader)
   select '${U.gerente[0]}', id, true, false
@@ -74,6 +89,11 @@ const migration = readFileSync(
 await db.exec(migration);
 await db.exec(migration);
 console.log('0055 aplicada duas vezes');
+const migration76 = readFileSync(
+  `${root}/supabase/migrations/0076_naab_lideranca_rh.sql`, 'utf8');
+await db.exec(migration76);
+await db.exec(migration76);
+console.log('0076 aplicada duas vezes');
 
 async function asUser(id, sql) {
   await db.exec(
@@ -105,7 +125,7 @@ const titlesOf = async (id) => (await asUser(id,
 assert.deepEqual(await titlesOf(U.autora[0]), ['Registro de teste']);
 assert.deepEqual(await titlesOf(U.liderRh[0]), ['Registro de teste']);
 for (const key of ['capitania', 'vice', 'gerente', 'selo', 'outro',
-  'orientador']) {
+  'orientador', 'liderSecundario', 'membroRh']) {
   assert.deepEqual(await titlesOf(U[key][0]), [],
     `${key} não lê registro alheio do NAAB`);
 }
@@ -158,10 +178,13 @@ console.log('encaminhamento só com consentimento, sem liberar leitura');
 
 // Horário: só liderança publica; local e link escondidos de quem
 // não reservou; reserva atômica; segunda reserva recusada.
-await failsAs(U.gerente[0], `
-  select public.naab_publish_slot(
-    now() + interval '2 days', now() + interval '2 days 1 hour',
-    'ambos', 'Sala')`, /NAAB/);
+for (const key of ['gerente', 'capitania', 'selo', 'liderSecundario',
+  'membroRh']) {
+  await failsAs(U[key][0], `
+    select public.naab_publish_slot(
+      now() + interval '2 days', now() + interval '2 days 1 hour',
+      'ambos', 'Sala')`, /NAAB/);
+}
 const slot = await asUser(U.liderRh[0], `
   select public.naab_publish_slot(
     now() + interval '2 days', now() + interval '2 days 1 hour',
@@ -216,4 +239,4 @@ const audit = await db.query(`
 assert.equal(audit.rows[0].total, 0,
   'sem log genérico do NAAB legível por selo');
 console.log('estados, indicador agregado e ausência de log conferidos');
-console.log('0055 provada em Postgres descartável.');
+console.log('0055 e 0076 provadas em Postgres descartável.');

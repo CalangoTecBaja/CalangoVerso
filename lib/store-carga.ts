@@ -13,7 +13,7 @@ import { mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
 import { TASK_STATUS_LABELS, type Collection, type HubData, type Member, type MemberHistoryEvent, type RoleSlug, type SensitiveAccessLog, type TaskHistoryEvent } from './types';
 import {
   DIRECTORY_COLUMNS, EMPTY, MANAGER_ROLES,
-  ROLE_CHANGE_REQUESTS_MISSING_NOTICE, TABLE_OF, uid,
+  ROLE_CHANGE_REQUESTS_MISSING_NOTICE, TABLE_OF, rhLeaderOf, uid,
   type HierarchyState, type Rec, type RoleChangeRequestsState,
   type SensitiveCategoryInput,
   type SupabaseBrowserClient,
@@ -209,9 +209,11 @@ export function buildMembersFromRows(input: {
       finance_leader: links.some((link) => link.is_leader
         && input.nucleoRows.some((row) => row.id === link.nucleo_id
           && row.slug === 'financeiro-compras-logistica')),
-      rh_leader: links.some((link) => link.is_leader
-        && input.nucleoRows.some((row) => row.id === link.nucleo_id
-          && row.slug === 'recursos-humanos')),
+      rh_leader: rhLeaderOf({
+        id: p.id as string,
+        roles: rolesByUser.get(p.id as string) ?? [],
+        status: p.status as Member['status'],
+      }, input.hierarchy),
     } as Member;
   });
 }

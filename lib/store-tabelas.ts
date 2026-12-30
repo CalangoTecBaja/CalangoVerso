@@ -393,17 +393,28 @@ export function financeLeaderOf(
       && link.nucleo_id === nucleo.id && link.is_leader));
 }
 
-/** Liderança do núcleo Recursos Humanos (0055), responsável pelo
- *  NAAB. Na demonstração o slug é fictício e o nome oficial decide. */
+/** Liderança atual de Recursos Humanos (0055, 0076), responsável
+ *  pelo NAAB: pessoa ativa, não trainee, com liderança nomeada no
+ *  núcleo ou cargo Líder com esse núcleo como principal. Vínculo
+ *  secundário não basta, e outro cargo ou selo não entra. Na
+ *  demonstração o slug é fictício e o nome oficial decide. */
 export function rhLeaderOf(
-  memberId: string, hierarchy: HierarchyState,
+  member: Pick<Member, 'id' | 'roles' | 'status'>,
+  hierarchy: HierarchyState,
 ): boolean {
+  if (member.status !== 'ativo' || member.roles.includes('trainee')) {
+    return false;
+  }
   const nucleo = hierarchy.gestaoNucleos.find(
     (n) => n.slug === 'recursos-humanos'
       || n.name === 'Recursos Humanos');
-  return Boolean(nucleo && hierarchy.nucleoMembers.some(
-    (link) => link.user_id === memberId
-      && link.nucleo_id === nucleo.id && link.is_leader));
+  if (!nucleo || nucleo.is_active === false) return false;
+  return hierarchy.nucleoMembers.some(
+    (link) => link.user_id === member.id
+      && link.nucleo_id === nucleo.id
+      && (link.is_leader
+        || (link.is_primary
+          && member.roles.includes('lider_subsistema'))));
 }
 
 export const EMPTY_HIERARCHY: HierarchyState = {

@@ -76,7 +76,13 @@ export function NaabModule() {
   const { mode, data, currentUser, gestaoNucleos, nucleoMembers, toast } =
     useHub();
   const userId = currentUser?.id ?? null;
-  const isLeader = Boolean(currentUser?.rh_leader);
+  const localIsLeader = Boolean(currentUser?.rh_leader);
+  // No Supabase quem decide é naab_status, a mesma função do
+  // servidor que libera leitura, resposta e publicação. O cálculo
+  // local só vale na demonstração, sem servidor para confirmar.
+  const [serverIsLeader, setServerIsLeader] = useState<boolean | null>(null);
+  const isLeader = mode === 'demo'
+    ? localIsLeader : serverIsLeader === true;
   const [view, setView] = useState<View>('meus');
   const [cases, setCases] = useState<NaabCase[]>([]);
   const [messages, setMessages] = useState<NaabMessage[]>([]);
@@ -117,10 +123,14 @@ export function NaabModule() {
     const nucleo = gestaoNucleos.find(
       (n) => n.slug === 'recursos-humanos' || n.name === 'Recursos Humanos');
     if (!nucleo) return [];
-    return nucleoMembers
-      .filter((link) => link.nucleo_id === nucleo.id && link.is_leader)
-      .map((link) => memberName(link.user_id));
-  }, [gestaoNucleos, nucleoMembers, memberName]);
+    const ids = new Set([
+      ...nucleoMembers
+        .filter((link) => link.nucleo_id === nucleo.id && link.is_leader)
+        .map((link) => link.user_id),
+      ...data.members.filter((m) => m.rh_leader).map((m) => m.id),
+    ]);
+    return [...ids].map((id) => memberName(id));
+  }, [gestaoNucleos, nucleoMembers, memberName, data.members]);
 
   const loadDemo = useCallback((): NaabDemoState => {
     try {
@@ -187,12 +197,16 @@ export function NaabModule() {
         ? MISSING_0055
         : `Erro ao carregar o NAAB: ${firstError.message}`);
       setCases([]); setMessages([]); setSlots([]); setSummary(null);
+      setServerIsLeader(null);
       setLoading(false);
       return;
     }
     const status = statusRes.data as {
+      is_leader?: boolean;
       leaders?: { id: string; name: string }[];
     } | null;
+    const leaderNow = status?.is_leader === true;
+    setServerIsLeader(leaderNow);
     setLeaderNames((status?.leaders ?? []).map((l) => l.name));
     const loadedCases = sortNaabCases(
       (casesRes.data ?? []) as NaabCase[]);
@@ -212,7 +226,7 @@ export function NaabModule() {
     } else {
       setMessages([]);
     }
-    if (isLeader) {
+    if (leaderNow) {
       const summaryRes = await supabase.rpc('naab_leader_summary');
       setSummary(summaryRes.error
         ? null : summaryRes.data as NaabLeaderSummary);
@@ -220,7 +234,7 @@ export function NaabModule() {
       setSummary(null);
     }
     setLoading(false);
-  }, [mode, userId, isLeader, applyDemo, loadDemo]);
+  }, [mode, userId, applyDemo, loadDemo]);
 
   // Troca de conta limpa o recorte antes de ler de novo: registro
   // de outra sessão nunca fica na tela.
@@ -228,6 +242,7 @@ export function NaabModule() {
     if (ownerRef.current !== userId) {
       ownerRef.current = userId;
       setCases([]); setMessages([]); setSlots([]); setSummary(null);
+      setServerIsLeader(null);
       setSelectedId(null); setView('meus'); setReply('');
     }
     void load();

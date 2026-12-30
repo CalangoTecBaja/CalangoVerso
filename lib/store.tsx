@@ -1202,7 +1202,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       ...member,
       is_pilot: isPilot(member),
       finance_leader: financeLeaderOf(member.id, hierarchy),
-      rh_leader: rhLeaderOf(member.id, hierarchy),
+      rh_leader: rhLeaderOf(member, hierarchy),
       is_system_admin: hierarchy.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
       isSystemAdmin: hierarchy.systemAdminIds.includes(member.id)
@@ -1219,7 +1219,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       ...member,
       is_pilot: isPilot(member),
       finance_leader: financeLeaderOf(member.id, hierarchyRef.current),
-      rh_leader: rhLeaderOf(member.id, hierarchyRef.current),
+      rh_leader: rhLeaderOf(member, hierarchyRef.current),
       is_system_admin: hierarchyRef.current.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
       isSystemAdmin: hierarchyRef.current.systemAdminIds.includes(member.id)
