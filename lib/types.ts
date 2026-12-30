@@ -217,9 +217,10 @@ export interface MemberHealthData {
 export interface MemberEmergencyContact {
   id: string;
   member_id: string;
-  name: string;
-  phone: string;
-  relationship: string;
+  /** Parcial desde a 0075: administrador pode gravar só o que tem. */
+  name?: string;
+  phone?: string;
+  relationship?: string;
   is_primary: boolean;
   sort_order: number;
   updated_at?: string;
@@ -285,6 +286,8 @@ export interface SensitiveAccessLog {
   category: SensitiveCategory;
   action: SensitiveAction;
   purpose?: string;
+  /** Nomes dos campos alterados (0075), nunca valor sensível. */
+  changed_fields?: string[];
   created_at: string;
 }
 

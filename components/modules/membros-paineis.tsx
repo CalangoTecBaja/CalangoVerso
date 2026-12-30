@@ -60,7 +60,10 @@ export function useMemberDerived() {
         m, personalBy.get(m.id), healthBy.get(m.id),
         emergencyBy.get(m.id)?.length ?? 0,
         Date.now(),
-        { subsystems: data.subsystems, nucleoMembers },
+        { subsystems: data.subsystems, nucleoMembers,
+          emergencyComplete: (emergencyBy.get(m.id) ?? [])
+            .some((x) => x.name?.trim() && x.phone?.trim()
+              && x.relationship?.trim()) },
       );
     };
     return {

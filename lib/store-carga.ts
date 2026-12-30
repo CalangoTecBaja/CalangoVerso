@@ -410,7 +410,10 @@ export function normalizeData(input: HubData): HubData {
         (input.member_health_data ?? []).find((x) => x.member_id === m.id),
         (input.member_emergency_contacts ?? []).filter((x) => x.member_id === m.id).length,
         Date.now(),
-        { subsystems: input.subsystems ?? [] },
+        { subsystems: input.subsystems ?? [],
+          emergencyComplete: (input.member_emergency_contacts ?? [])
+            .some((x) => x.member_id === m.id && x.name?.trim()
+              && x.phone?.trim() && x.relationship?.trim()) },
       ))),
   };
 }

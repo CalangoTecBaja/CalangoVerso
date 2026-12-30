@@ -552,11 +552,14 @@ export function computeCompleteness(
   context: {
     subsystems?: Subsystem[];
     nucleoMembers?: NucleoMember[];
+    /** Contato completo (nome, telefone e vínculo). Sem isto, conta
+     *  qualquer contato, como antes da ficha parcial (0075). */
+    emergencyComplete?: boolean;
   } = {},
 ): CompletenessDetail {
   const items: { done: boolean; field: string; category: string }[] = [
     { done: Boolean(personal?.phone), field: 'Telefone de contato', category: 'contato' },
-    { done: emergencyCount > 0, field: 'Contato de emergência', category: 'contato de emergência' },
+    { done: context.emergencyComplete ?? emergencyCount > 0, field: 'Contato de emergência', category: 'contato de emergência' },
     { done: member.roles.length > 0, field: 'Cargo', category: 'dados da equipe' },
     { done: member.subsystem_ids.length > 0, field: 'Subsistema', category: 'dados da equipe' },
     {

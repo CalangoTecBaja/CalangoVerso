@@ -789,6 +789,9 @@ export function validateMemberFormField(
     requireCourse?: boolean;
     requireDocuments?: boolean;
     requireHealth?: boolean;
+    /** Ficha parcial por administrador (0075): vazio não trava,
+     *  formato errado continua erro. */
+    partialAdmin?: boolean;
   } = {},
 ): string | null {
   switch (field) {
@@ -865,10 +868,71 @@ export function validateMemberFormField(
       return !values.emergency_phone || isValidPhoneBR(values.emergency_phone)
         ? null : 'Telefone de emergência inválido.';
     case 'allergy_description':
-      return values.allergy_status !== 'possui'
+      return opts.partialAdmin
+        || values.allergy_status !== 'possui'
         || values.allergy_description.trim()
         ? null : 'Descreva as alergias.';
     default:
       return null;
   }
+}
+
+/** Ficha parcial por administrador (0075): selo ativo editando outra
+ *  pessoa salva como estiver, só com o que já possui. A própria
+ *  pessoa continua cobrada dos obrigatórios. Leitura sensível não
+ *  muda: selo sozinho não vê documento, saúde nem emergência. */
+export function isAdminPartialRecord(input: {
+  actorIsAdmin: boolean;
+  isSelf: boolean;
+  hasMember: boolean;
+}): boolean {
+  return input.actorIsAdmin && input.hasMember && !input.isSelf;
+}
+
+export const ADMIN_PARTIAL_FIELDS: MemberFormField[] = [
+  ...INSTITUTIONAL_FORM_FIELDS,
+  ...PERSONAL_FORM_FIELDS,
+  ...HEALTH_FORM_FIELDS,
+  ...EMERGENCY_FORM_FIELDS,
+];
+
+/** Patch da RPC admin_save_member_record_partial: só campo editado
+ *  nesta sessão, já em formato de banco, com null explícito para
+ *  limpar. Campo não editado fica fora e o gravado não é tocado,
+ *  mesmo quando a tela nunca mostrou o valor. Modelo de identidade
+ *  só entra se a caixa mudou: inferência da abertura nunca
+ *  sobrescreve declaração que o administrador não viu. */
+export function buildAdminPartialPatch(
+  persisted: MemberFormValues,
+  values: MemberFormValues,
+  fields: MemberFormField[] = ADMIN_PARTIAL_FIELDS,
+): Record<string, unknown> {
+  const changed = changedFormFields(persisted, values, fields);
+  const dbValue: Partial<Record<MemberFormField, unknown>> = {
+    full_name: values.full_name.trim(),
+    display_name: values.display_name.trim() || null,
+    photo_url: values.photo_url || null,
+    course: normalizeCourse(values.course)
+      ?? (values.course.trim() || null),
+    skills: values.skills.split(',').map((x) => x.trim()).filter(Boolean),
+    phone: values.phone ? normalizePhoneBR(values.phone) : null,
+    cpf: values.cpf ? normalizeCpf(values.cpf) : null,
+    rg: values.rg.trim() || null,
+    rg_issuer: values.rg_issuer.trim() || null,
+    rg_uf: values.rg_uf.trim().toUpperCase() || null,
+    identity_model: values.identity_model || null,
+    birth_date: values.birth_date || null,
+    contact_email: values.contact_email.trim() || null,
+    blood_type: values.blood_type || null,
+    allergy_status: values.allergy_status || null,
+    allergy_description: values.allergy_status === 'possui'
+      ? values.allergy_description.trim() || null : null,
+    emergency_name: values.emergency_name.trim() || null,
+    emergency_phone: values.emergency_phone
+      ? normalizePhoneBR(values.emergency_phone) : null,
+    emergency_relationship: values.emergency_relationship.trim() || null,
+  };
+  const patch: Record<string, unknown> = {};
+  for (const field of changed) patch[field] = dbValue[field] ?? null;
+  return patch;
 }

@@ -435,7 +435,7 @@ export function MembroPerfilModule({ id, voltar }: {
         { is_primary: true, member_id: member.id });
       if (ok) {
         await reloadEmergency();
-        toast(`${contact.name} agora é o contato principal.`);
+        toast(`${contact.name?.trim() || 'Contato'} agora é o contato principal.`);
       }
     } finally {
       setContactSaving(false);
@@ -851,17 +851,24 @@ export function MembroPerfilModule({ id, voltar }: {
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                       <div className="min-w-0">
                         <p className="flex flex-wrap items-center gap-2 font-bold">
-                          <span className="break-words">{contact.name}</span>
+                          <span className="break-words">{contact.name?.trim() || 'Nome a completar'}</span>
                           {contact.is_primary && <Pill tone="yellow">principal</Pill>}
                         </p>
                         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                          {contact.relationship}
+                          {contact.relationship?.trim()
+                            || 'Vínculo a completar'}
                         </p>
                       </div>
-                      <a href={`tel:${contact.phone}`}
-                        className="inline-flex min-h-11 items-center break-all font-display text-xl font-bold text-yellow-800 underline dark:text-calango sm:text-2xl">
-                        {formatPhoneBR(contact.phone)}
-                      </a>
+                      {contact.phone?.trim() ? (
+                        <a href={`tel:${contact.phone}`}
+                          className="inline-flex min-h-11 items-center break-all font-display text-xl font-bold text-yellow-800 underline dark:text-calango sm:text-2xl">
+                          {formatPhoneBR(contact.phone)}
+                        </a>
+                      ) : (
+                        <span className="text-sm font-bold">
+                          Telefone a completar
+                        </span>
+                      )}
                     </div>
                     {canEditEmergency && (
                       <div className="mt-1 flex flex-wrap gap-1">
@@ -870,9 +877,9 @@ export function MembroPerfilModule({ id, voltar }: {
                           onClick={() => {
                             setContactError('');
                             setContactDraft({
-                              id: contact.id, name: contact.name,
-                              phone: phoneInputMask(contact.phone),
-                              relationship: contact.relationship,
+                              id: contact.id, name: contact.name ?? '',
+                              phone: phoneInputMask(contact.phone ?? ''),
+                              relationship: contact.relationship ?? '',
                               is_primary: contact.is_primary,
                             });
                           }}>

@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 73 arquivos: 0001–0074, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0073, rodadas por Marcelo; a 0074 é a próxima, antes do deploy do código que depende dela.
+Editor do Supabase. São 74 arquivos: 0001–0075, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0074, rodadas por Marcelo; a 0075 é a próxima, antes do deploy do código que depende dela.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -93,7 +93,9 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 | 0072 | `0072_ric_classificacao_completa.sql` | Classificação completa do RIC aprovada por Marcelo: preenche benefício esperado e subsistema das 53 ideias pelo número oficial, tipo mantido e nenhum status muda. Benefício só entra onde está vazio e subsistema só onde está nulo, sem sobrescrever preenchimento humano posterior, com evento `classificacao` declarando o preenchido e o preservado. Idempotente. Pendente de aplicação por Marcelo |
 | 0073 | `0073_documentos_assinaturas.sql` | Documentos e assinaturas (ondas D1 a D5): hub próprio com Para assinar, Meus documentos, Coletas e Modelos; tabelas `signature_templates`, `signature_template_versions`, `signature_campaigns`, `signature_participants`, `signature_participant_responses`, `signature_signatures`, `signature_files` e `signature_events`; bucket privado `assinaturas`; permissões `signatures.create` (comando, gerente e líder), `signatures.manage_all` e `signatures.export` (só comando), selo sem nenhuma; RPCs `signature_*` de modelo, coleta, participação, lembrete, exportação, verificação e retenção; PDF final gerado no servidor. Assinatura eletrônica interna, sem certificado ICP-Brasil. Aplicada em produção por Marcelo |
 
-| 0074 | `0074_assinaturas_melhorias.sql` | Melhorias de documentos e assinaturas (ondas A1 a A4): interruptores do modelo `show_signers` (desligado por padrão) e `refuse_reason_required` no modelo e congelados na coleta, instrução congelada na coleta, retenção padrão por categoria gravada com preenchimento do vazio (Termo, Autorização, Ciência e Declaração 1825 dias, Presença 730, Ata 3650, Outro 1095), fechamento automático da regra por prazo com evento `encerrada_prazo` na trilha e agendamento no pg_cron quando disponível, assinatura tardia recusada no servidor, lista de signatários só com interruptor ligado (`signature_list_signers`, sem respostas nem motivos), verificação por código com versão, prazo e contagem, e seis modelos de partida em rascunho marcados `is_starter`. E-mail de aviso segue desligado, com desenho declarado. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
+| 0074 | `0074_assinaturas_melhorias.sql` | Melhorias de documentos e assinaturas (ondas A1 a A4): interruptores do modelo `show_signers` (desligado por padrão) e `refuse_reason_required` no modelo e congelados na coleta, instrução congelada na coleta, retenção padrão por categoria gravada com preenchimento do vazio (Termo, Autorização, Ciência e Declaração 1825 dias, Presença 730, Ata 3650, Outro 1095), fechamento automático da regra por prazo com evento `encerrada_prazo` na trilha e agendamento no pg_cron quando disponível, assinatura tardia recusada no servidor, lista de signatários só com interruptor ligado (`signature_list_signers`, sem respostas nem motivos), verificação por código com versão, prazo e contagem, e seis modelos de partida em rascunho marcados `is_starter`. E-mail de aviso segue desligado, com desenho declarado. Aditiva e idempotente. Aplicada em produção por Marcelo |
+
+| 0075 | `0075_ficha_parcial_administrador.sql` | Ficha alheia parcial por administrador: RPC `admin_save_member_record_partial` só escrita e só campo enviado, sem devolver valor sensível e sem leitura nova para o selo; emergência parcial com nome, telefone e vínculo anuláveis; descrição de alergia pode faltar com estado possui enquanto parcial; auditoria sensível ganha `changed_fields` com nomes dos campos, nunca valor; completude só conta emergência completa e saúde com descrição quando possui. Regra anterior declarada: documento, saúde e emergência só a própria pessoa preenchia, com terceiro apenas por permissão da categoria cobrando obrigatórios. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -101,8 +103,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 73 migrations
-versionadas até 0074. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 74 migrations
+versionadas até 0075. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 
@@ -119,7 +121,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0074)**, não o estado real
+a última migration **versionada no código (0075)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.

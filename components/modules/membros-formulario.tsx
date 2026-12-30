@@ -10,7 +10,7 @@ import { createMemberAccount, inviteMember } from '@/app/actions';
 import { SENHA_PADRAO_INICIAL, validarDadosContaCriada } from '@/lib/conta-criada';
 import { ageLabel } from '@/lib/birthdays';
 import { fmtDate } from '@/lib/format';
-import { EMERGENCY_FORM_FIELDS, HEALTH_FORM_FIELDS, INSTITUTIONAL_FORM_FIELDS, MEMBER_COURSES, MEMBER_FORM_STEPS, NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES, SITUATION_LABELS, TEAM_FORM_FIELDS, buildInstitutionalMemberPatch, buildTeamMemberPatch, canAccessCategory, canGrantRole, categoryPatchFields, changedFormFields, cpfInputMask, dataRequestPatch, diffAssignment, displayName, emergencySaveAction, formatPhoneBR, friendlyMemberSaveError, inferIdentityModel, isDataRequestOpen, maskCpf, normalizeCpf, normalizePhoneBR, phoneInputMask, shouldSaveCategory, grantableRoles, validateMemberFormField, validateRoleGovernance, type MemberDataRequestDetail, type MemberFormField, type MemberFormValues } from '@/lib/members';
+import { EMERGENCY_FORM_FIELDS, HEALTH_FORM_FIELDS, INSTITUTIONAL_FORM_FIELDS, MEMBER_COURSES, MEMBER_FORM_STEPS, NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES, SITUATION_LABELS, TEAM_FORM_FIELDS, buildAdminPartialPatch, buildInstitutionalMemberPatch, buildTeamMemberPatch, canAccessCategory, isAdminPartialRecord, canGrantRole, categoryPatchFields, changedFormFields, cpfInputMask, dataRequestPatch, diffAssignment, displayName, emergencySaveAction, formatPhoneBR, friendlyMemberSaveError, inferIdentityModel, isDataRequestOpen, maskCpf, normalizeCpf, normalizePhoneBR, phoneInputMask, shouldSaveCategory, grantableRoles, validateMemberFormField, validateRoleGovernance, type MemberDataRequestDetail, type MemberFormField, type MemberFormValues } from '@/lib/members';
 import { canHierarquia as can, gestaoNucleoPendency, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, hasAccumulatedRoles, isSystemAdmin, memberRoleSummary, needsGestaoNucleo, nucleosOfMember, singleRoleOf, validateGestaoNucleoSelection } from '@/lib/hierarquia';
 import { canRequestRoleChange, hasDirectRoleAuthority, isActiveSystemAdmin, roleChangeRequestStatusLabel, roleChangeSummary } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
@@ -74,19 +74,22 @@ function suggestedSeasonId(entryDate: string, seasons: Season[]): string {
 function validateFormFieldLocal(
   field: MemberFormField,
   values: MemberFormValues,
-  opts: { authEmailRequired?: boolean } = {},
+  opts: { authEmailRequired?: boolean; partialAdmin?: boolean } = {},
 ): string | null {
   if (field === 'course') {
-    if (!values.course.trim()) return 'Selecione o curso.';
+    if (!values.course.trim()) {
+      return opts.partialAdmin ? null : 'Selecione o curso.';
+    }
     return (MEMBER_COURSES as readonly string[]).includes(values.course)
       ? null
       : 'Selecione um curso da lista. O valor atual foi mantido até você escolher.';
   }
   return validateMemberFormField(field, values, {
     authEmailRequired: opts.authEmailRequired,
-    requireCourse: true,
-    requireDocuments: true,
-    requireHealth: true,
+    requireCourse: !opts.partialAdmin,
+    requireDocuments: !opts.partialAdmin,
+    requireHealth: !opts.partialAdmin,
+    partialAdmin: opts.partialAdmin,
   });
 }
 
@@ -367,7 +370,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
 }) {
   const {
     data, mode, currentUser, addRecord, updateRecord, removeRecord,
-    assignRoles, loadMemberSensitive, toast,
+    assignRoles, loadMemberSensitive, saveMemberRecordPartial, toast,
     gestaoNucleos, nucleoMembers, systemAdminIds,
     roleChangeRequests, roleChangeRequestsAvailable,
     roleChangeRequestsNotice, requestRoleChange,
@@ -393,8 +396,13 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
   // Situação e ingresso não fazem parte da solicitação: só comando ou
   // administrador mexem neles nesta etapa.
   const canEditTeamPatch = canManage || actorIsAdmin;
+  // Ficha alheia parcial (0075): selo ativo salva como estiver, sem
+  // travar nos obrigatorios. Leitura sensivel nao muda.
+  const partialAdmin = isAdminPartialRecord({
+    actorIsAdmin, isSelf, hasMember: member !== null,
+  });
   const canEditInstitutional = isSelf || canManage || gerenteDoSubsistema
-    || member === null;
+    || partialAdmin || member === null;
   const managerRoles = (Object.keys(ROLE_PERMISSIONS) as RoleSlug[])
     .filter((slug) => ROLE_PERMISSIONS[slug].includes('members.manage'));
   const grantable = actorIsAdmin || canRequestCargo
@@ -403,7 +411,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
       currentUser?.roles ?? [], Object.keys(ROLE_LABELS) as RoleSlug[]);
   const perms = memberPermissions(currentUser);
   const canEditCategory = (category: 'dados_pessoais' | 'saude' | 'emergencia') =>
-    canAccessCategory(perms, category, isSelf, 'edit');
+    partialAdmin || canAccessCategory(perms, category, isSelf, 'edit');
   // Autocomplete só com dado da própria pessoa; editando terceiro, o
   // navegador não pode sugerir dado de quem está no teclado.
   const ownData = isSelf || member === null;
@@ -644,7 +652,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
 
   const blurField = (field: MemberFormField) => {
     const error = validateFormFieldLocal(field, values, {
-      authEmailRequired: member === null,
+      authEmailRequired: member === null, partialAdmin,
     });
     setErrors((e) => ({ ...e, [field]: error ?? '' }));
   };
@@ -653,7 +661,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
     const e: Record<string, string> = {};
     const check = (field: MemberFormField) => {
       const error = validateFormFieldLocal(field, values, {
-        authEmailRequired: member === null,
+        authEmailRequired: member === null, partialAdmin,
       });
       if (error) e[field] = error;
     };
@@ -673,7 +681,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
     if (index === 3 && canEditCategory('emergencia')) {
       const parts = [values.emergency_name, values.emergency_phone,
         values.emergency_relationship].filter((x) => x.trim());
-      if (parts.length > 0 && parts.length < 3) {
+      if (!partialAdmin && parts.length > 0 && parts.length < 3) {
         e.emergency_name = 'Preencha nome, telefone e vínculo (ou deixe tudo vazio).';
       }
       check('emergency_phone');
@@ -683,7 +691,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
         && !values.subsystem_ids.includes(values.primary_subsystem_id)) {
         e.primary_subsystem_id = 'O subsistema principal precisa estar entre os selecionados.';
       }
-      if (values.situation === 'ativo' && values.roles.length === 0) {
+      if (!partialAdmin && values.situation === 'ativo' && values.roles.length === 0) {
         e.roles = 'Membro ativo precisa de um cargo. Selecione o cargo.';
       }
       if (values.roles.length > 1) {
@@ -696,7 +704,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
         nucleoId: values.primary_nucleo_id || null,
         nucleos: gestaoNucleos.length ? gestaoNucleos : undefined,
       });
-      if (nucleoError) {
+      if (nucleoError && !partialAdmin) {
         e.primary_nucleo_id = gestaoNucleos.length
           ? nucleoError
           : 'Núcleo principal de Gestão obrigatório, mas os seis núcleos ainda não estão disponíveis neste ambiente. Falta aplicar as migrations da hierarquia e a 0038. Nada foi fingido.';
@@ -723,6 +731,20 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
   type BlockOutcome = { label: string; ok: boolean; saved: boolean };
   const skipped = (label: string): BlockOutcome => ({ label, ok: true, saved: false });
   const done = (label: string, ok: boolean): BlockOutcome => ({ label, ok, saved: ok });
+
+
+  // Ficha parcial (0075): um patch so com campo editado vai para a
+  // RPC do selo. Campo nao editado nao viaja e o gravado fica, mesmo
+  // sem a tela ter mostrado o valor.
+  const savePartial = async (
+    id: string, fields: MemberFormField[], label: string,
+  ): Promise<BlockOutcome> => {
+    const patch = buildAdminPartialPatch(persistedRef.current, values, fields);
+    if (Object.keys(patch).length === 0) return skipped(label);
+    const ok = await saveMemberRecordPartial(id, patch);
+    if (ok) markPersisted(fields);
+    return done(label, ok);
+  };
 
   const saveInstitutional = async (id: string): Promise<BlockOutcome> => {
     const label = 'dados institucionais';
@@ -1082,19 +1104,31 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
   // pessoa abandonasse o formulário.
   const saveStep = async (index: number): Promise<boolean> => {
     if (!memberId) return true;
-    const blocks: Record<number, (() => Promise<BlockOutcome>)[]> = {
-      0: [
-        () => saveInstitutional(memberId),
-        () => savePersonal(memberId, ['phone'], 'telefone'),
-      ],
-      1: [() => savePersonal(
-        memberId,
-        PERSONAL_FORM_FIELDS.filter((f) => f !== 'phone'),
-        'documentos')],
-      2: [() => saveHealth(memberId)],
-      3: [() => saveEmergency(memberId)],
-      4: [() => saveTeam(memberId)],
-    };
+    const blocks: Record<number, (() => Promise<BlockOutcome>)[]> =
+      partialAdmin ? {
+        0: [() => savePartial(memberId,
+          [...INSTITUTIONAL_FORM_FIELDS, 'phone'], 'dados parciais')],
+        1: [() => savePartial(memberId,
+          PERSONAL_FORM_FIELDS.filter((f) => f !== 'phone'),
+          'documentos parciais')],
+        2: [() => savePartial(memberId, HEALTH_FORM_FIELDS,
+          'saúde parcial')],
+        3: [() => savePartial(memberId, EMERGENCY_FORM_FIELDS,
+          'emergência parcial')],
+        4: [() => saveTeam(memberId)],
+      } : {
+        0: [
+          () => saveInstitutional(memberId),
+          () => savePersonal(memberId, ['phone'], 'telefone'),
+        ],
+        1: [() => savePersonal(
+          memberId,
+          PERSONAL_FORM_FIELDS.filter((f) => f !== 'phone'),
+          'documentos')],
+        2: [() => saveHealth(memberId)],
+        3: [() => saveEmergency(memberId)],
+        4: [() => saveTeam(memberId)],
+      };
     const { saved, failed } = await runBlocks(blocks[index] ?? []);
     if (failed) {
       setSaveError(partialMessage(saved, failed));
@@ -1225,13 +1259,20 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
         ]);
       }
       const memberIdNow = id;
-      const { saved: blockSaved, failed } = await runBlocks([
-        () => saveInstitutional(memberIdNow),
-        () => savePersonal(memberIdNow, PERSONAL_FORM_FIELDS, 'dados pessoais'),
-        () => saveHealth(memberIdNow),
-        () => saveEmergency(memberIdNow),
-        () => saveTeam(memberIdNow),
-      ]);
+      const { saved: blockSaved, failed } = await runBlocks(
+        partialAdmin ? [
+          () => savePartial(memberIdNow, [
+            ...INSTITUTIONAL_FORM_FIELDS, ...PERSONAL_FORM_FIELDS,
+            ...HEALTH_FORM_FIELDS, ...EMERGENCY_FORM_FIELDS,
+          ], 'ficha parcial'),
+          () => saveTeam(memberIdNow),
+        ] : [
+          () => saveInstitutional(memberIdNow),
+          () => savePersonal(memberIdNow, PERSONAL_FORM_FIELDS, 'dados pessoais'),
+          () => saveHealth(memberIdNow),
+          () => saveEmergency(memberIdNow),
+          () => saveTeam(memberIdNow),
+        ]);
       saved.push(...blockSaved);
       if (failed) {
         setSaveError(partialMessage(saved, failed));
@@ -1443,8 +1484,14 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
       <div className="mb-4 flex min-h-5 flex-wrap items-center gap-x-3 text-xs">
         {memberId
           ? <span className="text-neutral-600 dark:text-neutral-400">
-              Clique em qualquer etapa para navegar. Ao sair de uma etapa
-              editada, ela valida e salva. Campos com * são obrigatórios.
+              {partialAdmin
+                ? 'Ficha parcial de outra pessoa: salve com os dados que '
+                  + 'você já tem, sem travar nos obrigatórios. Ela completa '
+                  + 'depois o que faltar. Categoria que você não pode ler '
+                  + 'abre vazia e só grava o campo que você preencher.'
+                : 'Clique em qualquer etapa para navegar. Ao sair de uma '
+                  + 'etapa editada, ela valida e salva. Campos com * são '
+                  + 'obrigatórios.'}
             </span>
           : <span className="text-neutral-600 dark:text-neutral-400">
               Clique em qualquer etapa para navegar. Cadastro novo grava
@@ -1630,7 +1677,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
               {blockTitle('Curso e competências')}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <Field label="Curso *">
+                  <Field label={partialAdmin ? 'Curso' : 'Curso *'}>
                     <select className={inputCls}
                       value={(MEMBER_COURSES as readonly string[])
                         .includes(values.course) ? values.course : ''}
@@ -1699,7 +1746,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
             </label>
             <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-6">
               <div className="col-span-2 sm:col-span-3">
-                <Field label="CPF *">
+                <Field label={partialAdmin ? 'CPF' : 'CPF *'}>
                   <input className={inputCls} inputMode="numeric" value={values.cpf}
                     placeholder="000.000.000-00" autoComplete="off"
                     onChange={(e) => setCpf(e.target.value)}
@@ -1708,7 +1755,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                 {fieldError('cpf')}
               </div>
               <div className="col-span-2 sm:col-span-3">
-                <Field label={identityModel === 'novo' ? 'RG * (igual ao CPF)' : 'RG *'}>
+                <Field label={partialAdmin ? (identityModel === 'novo' ? 'RG (igual ao CPF)' : 'RG') : (identityModel === 'novo' ? 'RG * (igual ao CPF)' : 'RG *')}>
                   <input className={inputCls} autoComplete="off"
                     value={identityModel === 'novo'
                       ? cpfInputMask(values.rg) : values.rg}
@@ -1722,7 +1769,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                 {fieldError('rg')}
               </div>
               <div className="sm:col-span-2">
-                <Field label="Órgão emissor *">
+                <Field label={partialAdmin ? 'Órgão emissor' : 'Órgão emissor *'}>
                   <input className={inputCls} value={values.rg_issuer}
                     placeholder={identityModel === 'novo' ? 'CIN' : 'SSP'}
                     autoComplete="off"
@@ -1732,7 +1779,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                 {fieldError('rg_issuer')}
               </div>
               <div>
-                <Field label="UF *">
+                <Field label={partialAdmin ? 'UF' : 'UF *'}>
                   <input className={`${inputCls} uppercase`} maxLength={2}
                     value={values.rg_uf} placeholder="BA" autoComplete="off"
                     onChange={(e) => set('rg_uf', e.target.value.toUpperCase())}
@@ -1741,7 +1788,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                 {fieldError('rg_uf')}
               </div>
               <div className="col-span-2 sm:col-span-3">
-                <Field label="Data de nascimento *">
+                <Field label={partialAdmin ? 'Data de nascimento' : 'Data de nascimento *'}>
                   <div className="flex items-center gap-2">
                     <input type="date" className={inputCls} value={values.birth_date}
                       max={new Date().toISOString().slice(0, 10)}
@@ -1758,7 +1805,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                 {fieldError('birth_date')}
               </div>
               <div className="col-span-2 sm:col-span-3">
-                <Field label="E-mail de contato *">
+                <Field label={partialAdmin ? 'E-mail de contato' : 'E-mail de contato *'}>
                   <input className={inputCls} type="email" value={values.contact_email}
                     placeholder="contato@exemplo.com"
                     autoComplete={sensitiveAutoComplete('email')}
@@ -1793,7 +1840,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
               </p>
             )}
             <fieldset>
-              <legend className={labelCls}>Tipo sanguíneo *</legend>
+              <legend className={labelCls}>Tipo sanguíneo{partialAdmin ? '' : ' *'}</legend>
               <div className="flex flex-wrap gap-1.5">
                 {REQUIRED_BLOOD_TYPES.map((b) => (
                   <label key={b.value}
@@ -1809,7 +1856,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
               {fieldError('blood_type')}
             </fieldset>
             <fieldset>
-              <legend className={labelCls}>Alergias *</legend>
+              <legend className={labelCls}>Alergias{partialAdmin ? '' : ' *'}</legend>
               <div className="grid gap-1.5 sm:grid-cols-3">
                 {ALLERGY_OPTIONS.map((a) => (
                   <label key={a.value}
@@ -1826,7 +1873,7 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
               {fieldError('allergy_status')}
             </fieldset>
             {values.allergy_status === 'possui' && (
-              <Field label="Quais alergias? *">
+              <Field label={partialAdmin ? 'Quais alergias?' : 'Quais alergias? *'}>
                 <textarea rows={2} className={inputCls}
                   value={values.allergy_description} autoComplete="off"
                   placeholder="Ex.: poeira, látex, medicamento…"

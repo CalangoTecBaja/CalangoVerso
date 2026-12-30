@@ -4,6 +4,12 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-29 (Ficha alheia parcial por administrador)
+- Administrador preenche a ficha de outra pessoa com os dados que já possui e salva como estiver, sem travar nos obrigatórios: curso, documentos, saúde e emergência parciais gravam campo a campo e a pessoa completa depois o que faltar, com a pendência continuando visível para ela.
+- Regra anterior que muda, declarada: documento, saúde e emergência só a própria pessoa preenchia, com terceiro apenas por permissão da categoria cobrando todos os obrigatórios. Agora o selo grava parcial pela RPC admin_save_member_record_partial, só escrita e só campo editado: campo não enviado não é tocado, mesmo sem a tela ter mostrado o valor.
+- Leitura sensível não muda: continua restrita a Capitania, Vice e Orientador pelas permissões da categoria e o selo sozinho não ganha leitura nova. Toda escrita em ficha alheia fica auditada com autor e nomes dos campos alterados, nunca com valor sensível no log. Formato errado continua recusado.
+- Migration 0075 aditiva e idempotente, provada em Postgres descartável aplicada duas vezes, para Marcelo rodar antes do deploy. Sem push nem deploy nesta entrega.
+
 ## 2026-12-29 (Membros: fim do diretório enxuto)
 - Saem do fim de Equipe, Membros os quadros Solicitações de dados da equipe, Auditoria de exportações e Privacidade e retenção.
 - Proteção intacta: solicitação de correção ou exclusão, decisão registrada e política gravada continuam no perfil, em Configurações, com edição da política só pela Capitania. Log de exportação continua gravado no servidor, sem quadro de leitura geral. Sem migration.

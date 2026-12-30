@@ -258,6 +258,13 @@ interface HubContextValue {
    *  log_sensitive_access (confere permissão no servidor); demo: log local.
    *  sensitiveExport distingue exportação com campo sensível (só
    *  Capitania ou ficha própria) da institucional (Capitania e Vice). */
+  /** Ficha alheia parcial por administrador (0075): só campo
+   *  editado, salva como estiver, sem leitura sensível nova.
+   *  Supabase: RPC admin_save_member_record_partial, que confere o
+   *  selo e audita autor e campos. Demo: espelho local. */
+  saveMemberRecordPartial: (
+    memberId: string, patch: Record<string, unknown>,
+  ) => Promise<boolean>;
   logSensitiveAccess: (input: {
     targetMemberId?: string;
     category: SensitiveAccessLog['category'];
@@ -3180,6 +3187,112 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return true;
   }, [mode, toast, refreshCollections, applyRoleChangeRequests]);
 
+
+  // ---- ficha alheia parcial por administrador (0075) ----------------------
+  const saveMemberRecordPartial = useCallback<
+    HubContextValue['saveMemberRecordPartial']>(
+    async (memberId, patch) => {
+      const actor = actorMember();
+      if (!actor || !isActiveSystemAdmin(actor)
+        || actor.id === memberId) {
+        toast('Só administrador preenche ficha alheia parcial.', 'erro');
+        return false;
+      }
+      if (Object.keys(patch).length === 0) return true;
+      if (mode === 'supabase') {
+        const supabase = getSupabaseBrowserClient()!;
+        const { error } = await supabase.rpc(
+          'admin_save_member_record_partial',
+          { p_member: memberId, p_patch: patch });
+        if (error) {
+          toast(/admin_save_member_record_partial|PGRST202/i
+            .test(`${error.code ?? ''} ${error.message}`)
+            ? 'Ficha parcial indisponível: falta aplicar a migration '
+              + '0075 no Supabase. Nada foi gravado.'
+            : error.message, 'erro');
+          return false;
+        }
+        // Institucional aparece na hora; sensível nunca entra no
+        // estado global por esta escrita.
+        const institutional = ['full_name', 'display_name', 'photo_url',
+          'course', 'skills'];
+        applyData({
+          ...dataRef.current,
+          members: dataRef.current.members.map((m) => m.id === memberId
+            ? { ...m, ...Object.fromEntries(Object.entries(patch)
+              .filter(([k]) => institutional.includes(k))) }
+            : m),
+        });
+        return true;
+      }
+      // Demo: mesmo desenho, com auditoria local por campo.
+      const now = new Date().toISOString();
+      const pick = (keys: string[]) => Object.fromEntries(
+        Object.entries(patch).filter(([k]) => keys.includes(k)));
+      const personalPatch = pick(['phone', 'cpf', 'rg', 'rg_issuer',
+        'rg_uf', 'identity_model', 'birth_date', 'contact_email']);
+      const healthPatch = pick(['blood_type', 'allergy_status',
+        'allergy_description']);
+      const emergencyPatch = pick(['emergency_name', 'emergency_phone',
+        'emergency_relationship']);
+      const upsert = <T extends { member_id: string }>(
+        rows: T[], part: Record<string, unknown>, make: () => T,
+      ): T[] => Object.keys(part).length === 0 ? rows
+        : rows.some((r) => r.member_id === memberId)
+          ? rows.map((r) => r.member_id === memberId
+            ? { ...r, ...part } : r)
+          : [...rows, { ...make(), ...part }];
+      const logs = ([
+        ['dados_pessoais', personalPatch],
+        ['saude', healthPatch],
+        ['emergencia', emergencyPatch],
+      ] as const).filter(([, part]) => Object.keys(part).length > 0)
+        .map(([category, part]) => ({
+          ...sensitiveLogRecord(actor.id, memberId, category, 'alteracao'),
+          changed_fields: Object.keys(part).sort(),
+        }));
+      const emergencyRows = dataRef.current.member_emergency_contacts;
+      const primary = emergencyRows.find(
+        (r) => r.member_id === memberId && r.is_primary);
+      applyData({
+        ...dataRef.current,
+        members: dataRef.current.members.map((m) => m.id === memberId
+          ? { ...m, ...pick(['full_name', 'display_name', 'photo_url',
+            'course', 'skills']) } : m),
+        member_personal_data: upsert(
+          dataRef.current.member_personal_data, personalPatch,
+          () => ({ id: `mpd-${memberId}`, member_id: memberId,
+            created_at: now })),
+        member_health_data: upsert(
+          dataRef.current.member_health_data, healthPatch,
+          () => ({ id: `mhd-${memberId}`, member_id: memberId,
+            created_at: now })),
+        member_emergency_contacts:
+          Object.keys(emergencyPatch).length === 0 ? emergencyRows
+            : primary
+              ? emergencyRows.map((r) => r.id === primary.id ? {
+                ...r,
+                ...('emergency_name' in emergencyPatch
+                  ? { name: emergencyPatch.emergency_name } : {}),
+                ...('emergency_phone' in emergencyPatch
+                  ? { phone: emergencyPatch.emergency_phone } : {}),
+                ...('emergency_relationship' in emergencyPatch
+                  ? { relationship: emergencyPatch.emergency_relationship }
+                  : {}),
+              } : r)
+              : [...emergencyRows, {
+                id: `mec-${memberId}`, member_id: memberId,
+                name: emergencyPatch.emergency_name,
+                phone: emergencyPatch.emergency_phone,
+                relationship: emergencyPatch.emergency_relationship,
+                is_primary: true, sort_order: 0, created_at: now,
+              }],
+        sensitive_access_logs: [
+          ...logs, ...dataRef.current.sensitive_access_logs],
+      } as HubData);
+      return true;
+    }, [mode, actorMember, toast, applyData]);
+
   // ---- auditoria de acesso sensível -----------------------------------------
   const logSensitiveAccess = useCallback<HubContextValue['logSensitiveAccess']>(
     async ({ targetMemberId, category, action, purpose, sensitiveExport }) => {
@@ -4098,6 +4211,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     setSelectedSeasonId, setSelectedPrototypeId,
     selectDemoProfile, signOut, resetDemo,
     addRecord, addRecordReturning, updateRecord, removeRecord, inventoryMove, deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, createProjectFromIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
+    saveMemberRecordPartial,
     logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates,
@@ -4114,7 +4228,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     selectDemoProfile, signOut, resetDemo, addRecord,
     addRecordReturning, updateRecord, removeRecord, inventoryMove,
     deleteInventoryItem, adoptIdea, importRicIdeas, recordRicDecision, scheduleRicPresentation, addRicFeedback, createProjectFromIdea, assignRoles, saveSeason, mergeSeasons, saveTrajectoryEntry, deleteTrajectoryEntry,
-    logSensitiveAccess, loadMemberSensitive,
+    saveMemberRecordPartial, logSensitiveAccess, loadMemberSensitive,
     loadMembersSensitiveForExport, loadSensitiveAccessLogs,
     checkImportDuplicates, toast, loadSupabase, refreshCollections,
     loadedCollections, ensureCollections, collectionLoadState,
