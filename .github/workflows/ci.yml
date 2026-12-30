@@ -207,6 +207,8 @@ jobs:
         run: npm run test:ficha-navegacao
       - name: "Testes — Ficha: parcial por administrador (0075)"
         run: npm run test:ficha-parcial
+      - name: "Testes: dimensionamento de freios contra a planilha"
+        run: npm run test:freios-dimensionamento
       - name: Testes — Foto de perfil
         run: npm run test:foto-perfil
       - name: Testes — Hierarquia
@@ -325,3 +327,5 @@ jobs:
         run: npm run test:pg-ficha-parcial
       - name: "Testes — Postgres: troca de núcleo principal (0077)"
         run: npm run test:pg-nucleo-troca
+      - name: "Testes: Postgres: cenarios de freios (0078)"
+        run: npm run test:pg-freios-dimensionamento
