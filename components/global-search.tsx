@@ -22,6 +22,7 @@ import {
   type AbrirAssistenteDetail,
 } from '@/lib/mascote-prefs';
 import { prepareSearchQuery, scoreSearchHit } from '@/lib/global-search-score';
+import { subsystemSectionHref } from '@/lib/subsistema-secoes';
 import { hubEntryHref, searchableTabs, visibleHubs } from '@/lib/nav';
 import {
   canHierarquia as can, memberRoleSummary, nucleosOfMember,
@@ -203,6 +204,14 @@ export function GlobalSearch() {
         for (const s of data.subsystems) {
           push('Subsistemas', s.id, s.name, `/subsistemas/${s.id}`,
             s.is_active ? undefined : 'Inativo', s.description ?? '', s.id);
+          // S3: a função própria de Freios cai na aba dona, não no topo.
+          if (s.slug === 'freios' && s.is_active) {
+            push('Subsistemas', 'freios-dimensionamento',
+              'Dimensionamento de freios',
+              subsystemSectionHref(s.id, 'dimensionamento'),
+              'Freios · margem, pressão, pedal e vereditos',
+              'calculadora dimensionamento freio', s.id);
+          }
         }
       }
       if (has('inventory.view')) {

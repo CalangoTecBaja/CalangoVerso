@@ -1,7 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  useEffect, useMemo, useRef, useState, type KeyboardEvent,
+} from 'react';
 import {
   canHierarquia as can, isNucleoLeader, subsystemGerentesOf,
   subsystemLeadersOf,
@@ -19,7 +22,15 @@ import { btnGhost, btnPrimary, chipCls, Field, inputCls, Modal } from '../ui';
 import { CompactEmpty, Pill, SectionBlock, SubsystemDot } from './shared';
 import { ScopeNotice } from './escopo';
 import { useScreenEntityReference } from '../contexto-entidade';
-import { TravandoTravadoPor } from './mapa-resumo';
+import {
+  TravandoTravadoPor, useEmbeddedWaitingSummary,
+} from './mapa-resumo';
+import { hasWaitingResidual } from '@/lib/graph';
+import {
+  resolveSubsystemSection, subsystemSections,
+  type SubsystemSectionId,
+} from '@/lib/subsistema-secoes';
+import { NAV_ICONS } from '../nav-icons';
 import {
   GuidedScheduleImport, LibraryPendingAction, ManualUploadButton,
 } from './pt2-subsistema';
@@ -27,9 +38,14 @@ import { FreiosDimensionamento } from './freios-dimensionamento';
 
 // PT1 + modelo comum de página de subsistema: oito blocos fixos para
 // os sete subsistemas e página de processo por núcleo em Gestão.
-// Leitura livre da equipe; escrita segue permissão do cargo e cerca
-// H3 no servidor. Conteúdo de acervo nasce declarado a confirmar,
-// nunca como especificação oficial.
+// S1 a S3 (2026-12-31): os blocos ganharam abas no padrão do Início,
+// Visão geral, Dimensionamento só em Freios, Trabalho, Conhecimento
+// e Oficina, com a aba ativa em ?secao=. Todas as seções ficam
+// montadas e ocultas, então trocar de aba não perde o digitado na
+// calculadora nem na busca da biblioteca. Leitura livre da equipe;
+// escrita segue permissão do cargo e cerca H3 no servidor. Conteúdo
+// de acervo nasce declarado a confirmar, nunca como especificação
+// oficial.
 
 const linkCls =
   'font-bold text-yellow-800 hover:underline dark:text-calango';
@@ -51,6 +67,61 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
     data, currentUser, addRecord, updateRecord, toast,
     gestaoNucleos, nucleoMembers,
   } = useHub();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const rawSection = searchParams.get('secao');
+  const section = resolveSubsystemSection(subsystem.slug, rawSection);
+  const sections = subsystemSections(subsystem.slug);
+  // URL inválida ou de outro subsistema canonicaliza para Visão
+  // geral preservando os demais parâmetros, ponto fixo sem laço.
+  useEffect(() => {
+    if (rawSection === null || rawSection === section) return;
+    const params = new URLSearchParams(window.location.search);
+    if (section === 'visao-geral') params.delete('secao');
+    else params.set('secao', section);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname,
+      { scroll: false });
+  }, [rawSection, section, pathname, router]);
+  const sectionHref = (id: SubsystemSectionId) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (id === 'visao-geral') params.delete('secao');
+    else params.set('secao', id);
+    const query = params.toString();
+    return query ? `${pathname}?${query}` : pathname;
+  };
+  const barRef = useRef<HTMLUListElement>(null);
+  const sectionLinkRefs = useRef(new Map<string, HTMLAnchorElement>());
+  // Aba ativa sempre visível na barra rolável do celular, sem
+  // arrastar a rolagem da página junto.
+  useEffect(() => {
+    const bar = barRef.current;
+    const link = sectionLinkRefs.current.get(section);
+    if (!bar || !link) return;
+    const left = link.offsetLeft - (bar.clientWidth - link.clientWidth) / 2;
+    bar.scrollLeft = Math.max(0, left);
+  }, [section]);
+  const onBarKeyDown = (event: KeyboardEvent) => {
+    const order = sections.map((item) => item.id);
+    const current = order.find(
+      (id) => sectionLinkRefs.current.get(id) === document.activeElement);
+    if (!current) return;
+    const index = order.indexOf(current);
+    const focusAt = (id: SubsystemSectionId | undefined) => {
+      if (!id) return;
+      event.preventDefault();
+      sectionLinkRefs.current.get(id)?.focus();
+    };
+    if (event.key === 'ArrowRight') {
+      focusAt(order[Math.min(index + 1, order.length - 1)]);
+    } else if (event.key === 'ArrowLeft') {
+      focusAt(order[Math.max(index - 1, 0)]);
+    } else if (event.key === 'Home') focusAt(order[0]);
+    else if (event.key === 'End') focusAt(order[order.length - 1]);
+  };
+  const waitingSummary = useEmbeddedWaitingSummary(
+    'subsistema', subsystem.id);
   const template = subsystemPageTemplate(subsystem);
   const isGestao = subsystem.slug === 'gestao';
   const [libraryQuery, setLibraryQuery] = useState('');
@@ -89,6 +160,39 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
       (registered) => registered.name.toLowerCase() === s.name.toLowerCase()));
   const validations = data.validation_records.filter(
     (v) => v.subsystem_id === subsystem.id);
+  // Selo só na exceção: atraso em Trabalho, estoque baixo em Oficina.
+  const overdueCount = openTasks.filter((t) => isTaskOverdue(t)).length;
+  const lowStockCount = items.filter(
+    (i) => i.is_active && i.quantity <= i.min_quantity).length;
+  const sectionBadge = (id: SubsystemSectionId) => {
+    if (id === 'trabalho' && overdueCount > 0) {
+      return {
+        count: overdueCount, tone: 'red' as const,
+        label: `${overdueCount} em atraso`,
+      };
+    }
+    if (id === 'oficina' && lowStockCount > 0) {
+      return {
+        count: lowStockCount, tone: 'yellow' as const,
+        label: `${lowStockCount} no mínimo ou abaixo`,
+      };
+    }
+    return null;
+  };
+  // Linha de trabalho da Visão geral: o resumo que abria o bloco
+  // Projetos e tarefas, agora com link para a aba dona da lista.
+  const week = weekSummary({
+    tasks: data.tasks, settings: data.schedule_settings,
+    wipLimits: data.subsystem_wip_limits,
+  });
+  const doingCount = tasks.filter((t) => t.status === 'em_andamento').length;
+  const wipLimit = subsystemWipLimit(subsystem.id, data.subsystem_wip_limits);
+  const nextMilestone = tasks
+    .filter((t) => t.is_milestone && t.status !== 'concluido' && t.due_at)
+    .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)))[0];
+  const frontsCount = projects.filter((p) => p.prototype_id).length;
+  const weekCount = week.committed.filter(
+    (t) => t.subsystem_id === subsystem.id).length;
 
   const libraryEntries = useMemo(
     () => searchLibrary(template.library, libraryQuery, libraryCategory || undefined),
@@ -178,6 +282,54 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
 
   return (
     <div className="mt-4 space-y-4">
+      <nav aria-label={`Seções de ${subsystem.name}`}>
+        <ul
+          ref={barRef} onKeyDown={onBarKeyDown}
+          className="flex items-center gap-1.5 overflow-x-auto border-b border-neutral-200 pb-2 dark:border-carbon-700"
+        >
+          {sections.map((item) => {
+            const Icon = NAV_ICONS[item.icon];
+            const active = item.id === section;
+            const badge = sectionBadge(item.id);
+            return (
+              <li key={item.id} className="shrink-0">
+                <Link
+                  ref={(el) => {
+                    if (el) sectionLinkRefs.current.set(item.id, el);
+                    else sectionLinkRefs.current.delete(item.id);
+                  }}
+                  href={sectionHref(item.id)} scroll={false}
+                  aria-current={active ? 'page' : undefined}
+                  aria-label={badge
+                    ? `${item.label}, ${badge.label}` : item.label}
+                  className={`flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition ${
+                    active
+                      ? 'bg-neutral-900 font-bold text-white dark:bg-neutral-100 dark:text-black'
+                      : 'font-medium text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-carbon-800 dark:hover:text-white'
+                  }`}
+                >
+                  {Icon && <Icon size={16} className="shrink-0" aria-hidden />}
+                  {item.label}
+                  {badge && (
+                    <span
+                      aria-hidden
+                      className={`rounded-full px-1.5 text-[11px] font-bold ${
+                        badge.tone === 'red'
+                          ? 'bg-red-500/20 text-red-700 dark:text-red-300'
+                          : 'bg-yellow-500/25 text-yellow-800 dark:text-yellow-300'
+                      }`}
+                    >
+                      {badge.count}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <div hidden={section !== 'visao-geral'} className="space-y-4">
       <SectionBlock
         title="Apresentação"
         subtitle="Gerente é dono da página, líder mantém. Os dois valem no subsistema principal; secundário é participação. Leitura livre, escrita cercada ao subsistema."
@@ -256,16 +408,86 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
             )}
           </div>
         )}
-      </SectionBlock>
+          </SectionBlock>
+
+        {hasWaitingResidual(waitingSummary) && (
+          <TravandoTravadoPor
+            kind="subsistema" id={subsystem.id} label={subsystem.name}
+            summary={waitingSummary} />
+        )}
+
+        <SectionBlock
+          title="Trabalho"
+          action={(
+            <Link href={sectionHref('trabalho')} scroll={false} className={linkCls}>
+              Abrir Trabalho
+            </Link>
+          )}
+        >
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {frontsCount} frente(s) no macro · {doingCount} de {wipLimit} em andamento
+            {doingCount > wipLimit ? ' (acima do WIP, aviso sem trava)' : ''}
+            {' · '}{weekCount} no compromisso da semana
+            {nextMilestone
+              ? ` · próximo marco: ${nextMilestone.title} em ${fmtDate(nextMilestone.due_at)}`
+              : ' · sem próximo marco datado'}
+          </p>
+        </SectionBlock>
+      </div>
 
       {subsystem.slug === 'freios' && (
-        <FreiosDimensionamento subsystem={subsystem} />
+        <div hidden={section !== 'dimensionamento'}>
+          <FreiosDimensionamento subsystem={subsystem} />
+        </div>
       )}
 
-      <TravandoTravadoPor
-        kind="subsistema" id={subsystem.id} label={subsystem.name} />
+      <div hidden={section !== 'trabalho'} className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-2">
+        <SectionBlock
+          title={`Projetos e tarefas (${projects.length + tasks.length})`}
+          action={<Link href="/projetos" className={linkCls}>Abrir Projetos</Link>}
+        >
+          {projects.length === 0 && tasks.length === 0 ? (
+            <CompactEmpty title="Nada cadastrado ainda" />
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {projects.map((project) => (
+                <li key={project.id} className="flex flex-wrap items-center gap-1.5">
+                  <Pill tone="yellow">Projeto</Pill>
+                  <Link href={`/projetos/${project.id}`} className="break-words font-medium hover:underline">
+                    {project.name}
+                  </Link>
+                </li>
+              ))}
+              {openTasks.slice(0, 8).map((task) => (
+                <li key={task.id} className="flex flex-wrap items-center gap-1.5">
+                  <SubsystemDot subsystemId={task.subsystem_id} />
+                  <Pill>{TASK_STATUS_LABELS[task.status]}</Pill>
+                  <Link href={`/projetos?tarefa=${task.id}`} className="break-words hover:underline">
+                    {task.title}
+                  </Link>
+                  {task.is_milestone && <Pill tone="yellow">Marco</Pill>}
+                  {isTaskOverdue(task) && <Pill tone="red">Em atraso</Pill>}
+                  {dependencyState(task, data.tasks).blocked && (
+                    <Pill tone="yellow">Bloqueada</Pill>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs">
+            <Link href="/projetos?visao=semana" className={linkCls}>
+              Quadro da semana
+            </Link>
+          </p>
+        </SectionBlock>
+        <GuidedScheduleImport subsystem={subsystem} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+        </div>
+      </div>
+
+      <div hidden={section !== 'conhecimento'} className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-2">
         <SectionBlock
           title={template.fichaTitle}
           subtitle="Acervo a confirmar pelo gerente. Nada aqui é especificação oficial sem confirmação."
@@ -380,82 +602,113 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
           </p>
         </SectionBlock>
 
+          <div className="lg:col-span-2">
         <SectionBlock
-          title="Biblioteca"
-          subtitle={template.library.length
-            ? `${template.library.length} referências do acervo, ${template.library.filter((entry) => !entry.exactFileLink).length} destinos a extrair. Livro comercial só como referência.`
-            : 'Biblioteca a levantar pelo gerente do subsistema.'}
-          action={canKnowledge ? (
-            <button
-              type="button" className={btnGhost}
-              onClick={() => setArticleForm({
-                title: '', category: 'Biblioteca', body: '',
-                external_url: '', publish: true,
-              })}
-            >
-              Indexar referência
-            </button>
-          ) : undefined}
-        >
-          {template.library.some((entry) => !entry.exactFileLink) && (
-            <p className="mb-3 text-xs">
-              <ExternalLink href={POWERTRAIN_LIBRARY_URL}>
-                Abrir acervo da biblioteca
-              </ExternalLink>
-            </p>
-          )}
-          {(template.library.length > 0 || libraryArticles.length > 0) && (
-            <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_auto]">
-              <input
-                className={inputCls} value={libraryQuery}
-                aria-label="Buscar na biblioteca do subsistema"
-                placeholder="Buscar título ou tema"
-                onChange={(event) => setLibraryQuery(event.target.value)}
-              />
-              <select
-                className={inputCls} value={libraryCategory}
-                aria-label="Filtrar tema da biblioteca"
-                onChange={(event) => setLibraryCategory(event.target.value)}
+            title="Biblioteca"
+            subtitle={template.library.length
+              ? `${template.library.length} referências do acervo, ${template.library.filter((entry) => !entry.exactFileLink).length} destinos a extrair. Livro comercial só como referência.`
+              : 'Biblioteca a levantar pelo gerente do subsistema.'}
+            action={canKnowledge ? (
+              <button
+                type="button" className={btnGhost}
+                onClick={() => setArticleForm({
+                  title: '', category: 'Biblioteca', body: '',
+                  external_url: '', publish: true,
+                })}
               >
-                <option value="">Todos os temas</option>
-                {libraryCategories.map((category) => (
-                  <option key={category} value={category}>{category}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          {template.library.length === 0 && libraryArticles.length === 0 ? (
-            <CompactEmpty title="Nenhuma referência indexada ainda" />
-          ) : (
-            <ul className="max-h-96 space-y-2 overflow-y-auto pr-1 text-sm">
-              {libraryArticles
-                .filter((article) => !libraryQuery
-                  || article.title.toLowerCase().includes(libraryQuery.toLowerCase()))
-                .map((article) => (
-                  <li key={article.id} className="min-w-0">
-                    {article.external_url ? (
-                      <ExternalLink href={article.external_url}>{article.title}</ExternalLink>
-                    ) : (
-                      <span className="break-words font-medium">{article.title}</span>
+                Indexar referência
+              </button>
+            ) : undefined}
+          >
+            {template.library.some((entry) => !entry.exactFileLink) && (
+              <p className="mb-3 text-xs">
+                <ExternalLink href={POWERTRAIN_LIBRARY_URL}>
+                  Abrir acervo da biblioteca
+                </ExternalLink>
+              </p>
+            )}
+            {(template.library.length > 0 || libraryArticles.length > 0) && (
+              <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+                <input
+                  className={inputCls} value={libraryQuery}
+                  aria-label="Buscar na biblioteca do subsistema"
+                  placeholder="Buscar título ou tema"
+                  onChange={(event) => setLibraryQuery(event.target.value)}
+                />
+                <select
+                  className={inputCls} value={libraryCategory}
+                  aria-label="Filtrar tema da biblioteca"
+                  onChange={(event) => setLibraryCategory(event.target.value)}
+                >
+                  <option value="">Todos os temas</option>
+                  {libraryCategories.map((category) => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {template.library.length === 0 && libraryArticles.length === 0 ? (
+              <CompactEmpty title="Nenhuma referência indexada ainda" />
+            ) : (
+              <ul className="max-h-96 space-y-2 overflow-y-auto pr-1 text-sm">
+                {libraryArticles
+                  .filter((article) => !libraryQuery
+                    || article.title.toLowerCase().includes(libraryQuery.toLowerCase()))
+                  .map((article) => (
+                    <li key={article.id} className="min-w-0">
+                      {article.external_url ? (
+                        <ExternalLink href={article.external_url}>{article.title}</ExternalLink>
+                      ) : (
+                        <span className="break-words font-medium">{article.title}</span>
+                      )}
+                      <span className="ml-2"><Pill>{article.category}</Pill></span>
+                    </li>
+                  ))}
+                {libraryEntries.map((entry) => (
+                  <li key={`${entry.category}-${entry.title}`} className="min-w-0">
+                    <ExternalLink href={entry.href}>{entry.title}</ExternalLink>
+                    <span className="ml-2"><Pill>{entry.category}</Pill></span>
+                    {entry.kind === 'livro-referencia' && (
+                      <span className="ml-1.5"><Pill tone="yellow">só referência</Pill></span>
                     )}
-                    <span className="ml-2"><Pill>{article.category}</Pill></span>
+                    <LibraryPendingAction subsystem={subsystem} entry={entry} />
                   </li>
                 ))}
-              {libraryEntries.map((entry) => (
-                <li key={`${entry.category}-${entry.title}`} className="min-w-0">
-                  <ExternalLink href={entry.href}>{entry.title}</ExternalLink>
-                  <span className="ml-2"><Pill>{entry.category}</Pill></span>
-                  {entry.kind === 'livro-referencia' && (
-                    <span className="ml-1.5"><Pill tone="yellow">só referência</Pill></span>
-                  )}
-                  <LibraryPendingAction subsystem={subsystem} entry={entry} />
+                {libraryEntries.length === 0 && libraryArticles.length === 0 && (
+                  <li className="text-sm text-neutral-600 dark:text-neutral-400">
+                    Nenhuma referência nesta busca.
+                  </li>
+                )}
+              </ul>
+            )}
+          </SectionBlock>
+
+          </div>
+        </div>
+      </div>
+
+      <div hidden={section !== 'oficina'} className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-2">
+        <SectionBlock
+          title="Estoque do subsistema"
+          action={(
+            <Link href="/oficina-e-estoque?aba=estoque" className={linkCls}>
+              Abrir estoque
+            </Link>
+          )}
+        >
+          {items.length === 0 ? (
+            <CompactEmpty title="Nenhum item ligado" />
+          ) : (
+            <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
+              {items.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="break-words font-medium">{item.name}</span>
+                  <span className="text-neutral-600 dark:text-neutral-400">
+                    {item.quantity} {item.unit} · {item.location}
+                  </span>
                 </li>
               ))}
-              {libraryEntries.length === 0 && libraryArticles.length === 0 && (
-                <li className="text-sm text-neutral-600 dark:text-neutral-400">
-                  Nenhuma referência nesta busca.
-                </li>
-              )}
             </ul>
           )}
         </SectionBlock>
@@ -517,95 +770,6 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
           )}
         </SectionBlock>
 
-        <SectionBlock
-          title={`Projetos e tarefas (${projects.length + tasks.length})`}
-          action={<Link href="/projetos" className={linkCls}>Abrir Projetos</Link>}
-        >
-          {(() => {
-            const week = weekSummary({
-              tasks: data.tasks, settings: data.schedule_settings,
-              wipLimits: data.subsystem_wip_limits,
-            });
-            const doing = tasks.filter(
-              (t) => t.status === 'em_andamento').length;
-            const limit = subsystemWipLimit(
-              subsystem.id, data.subsystem_wip_limits);
-            const nextMilestone = tasks
-              .filter((t) => t.is_milestone && t.status !== 'concluido' && t.due_at)
-              .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)))[0];
-            const fronts = projects.filter((p) => p.prototype_id).length;
-            return (
-              <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">
-                {fronts} frente(s) no macro · {doing} de {limit} em andamento
-                {doing > limit ? ' (acima do WIP, aviso sem trava)' : ''}
-                {' · '}{week.committed.filter(
-                  (t) => t.subsystem_id === subsystem.id).length} no compromisso da semana
-                {nextMilestone
-                  ? ` · próximo marco: ${nextMilestone.title} em ${fmtDate(nextMilestone.due_at)}`
-                  : ' · sem próximo marco datado'}
-                {' · '}
-                <Link href="/projetos?visao=semana" className={linkCls}>
-                  Quadro da semana
-                </Link>
-              </p>
-            );
-          })()}
-          {projects.length === 0 && tasks.length === 0 ? (
-            <CompactEmpty title="Nada cadastrado ainda" />
-          ) : (
-            <ul className="space-y-2 text-sm">
-              {projects.map((project) => (
-                <li key={project.id} className="flex flex-wrap items-center gap-1.5">
-                  <Pill tone="yellow">Projeto</Pill>
-                  <Link href={`/projetos/${project.id}`} className="break-words font-medium hover:underline">
-                    {project.name}
-                  </Link>
-                </li>
-              ))}
-              {openTasks.slice(0, 8).map((task) => (
-                <li key={task.id} className="flex flex-wrap items-center gap-1.5">
-                  <SubsystemDot subsystemId={task.subsystem_id} />
-                  <Pill>{TASK_STATUS_LABELS[task.status]}</Pill>
-                  <Link href={`/projetos?tarefa=${task.id}`} className="break-words hover:underline">
-                    {task.title}
-                  </Link>
-                  {task.is_milestone && <Pill tone="yellow">Marco</Pill>}
-                  {isTaskOverdue(task) && <Pill tone="red">Em atraso</Pill>}
-                  {dependencyState(task, data.tasks).blocked && (
-                    <Pill tone="yellow">Bloqueada</Pill>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionBlock>
-
-        <GuidedScheduleImport subsystem={subsystem} />
-
-        <SectionBlock
-          title="Estoque do subsistema"
-          action={(
-            <Link href="/oficina-e-estoque?aba=estoque" className={linkCls}>
-              Abrir estoque
-            </Link>
-          )}
-        >
-          {items.length === 0 ? (
-            <CompactEmpty title="Nenhum item ligado" />
-          ) : (
-            <ul className="divide-y divide-neutral-100 text-sm dark:divide-carbon-800">
-              {items.map((item) => (
-                <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <span className="break-words font-medium">{item.name}</span>
-                  <span className="text-neutral-600 dark:text-neutral-400">
-                    {item.quantity} {item.unit} · {item.location}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionBlock>
-
         {(template.optionalBlocks.length > 0 || validations.length > 0) && (
           <SectionBlock
             title="Plano de testes e indicadores"
@@ -637,6 +801,7 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
             </p>
           </SectionBlock>
         )}
+        </div>
       </div>
 
       <Modal

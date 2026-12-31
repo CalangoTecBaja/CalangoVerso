@@ -1,4 +1,5 @@
 import { observedBirthday } from './birthdays';
+import { subsystemSectionHref } from './subsistema-secoes';
 import { screenContext } from './contexto-tela';
 import { calendarDaysUntil, nextMilestone, ownProfilePending } from './dashboard';
 import { fmtDate } from './format';
@@ -589,7 +590,7 @@ function tipMySubsystem(ctx: Ctx): MascotTip | null {
     importance: first.overdue > 0 ? 'importante' : 'normal',
     title: `${first.subsystem.name} pede atenção`,
     detail: `${parts.join(' · ')} de ${first.total} ${plural(first.total, 'atividade', 'atividades')} do subsistema.`,
-    href: `/subsistemas/${first.subsystem.id}`,
+    href: subsystemSectionHref(first.subsystem.id, 'trabalho'),
     actionLabel: 'Abrir subsistema',
   };
 }

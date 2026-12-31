@@ -1,4 +1,5 @@
 import { birthdayOccurrencesInYear, type BirthdayOccurrence } from './birthdays';
+import { subsystemSectionHref } from './subsistema-secoes';
 import { civilTimeOf, civilToday, fmtMonthYear } from './format';
 import { isOwnReminder, ownReminders } from './lembretes';
 import {
@@ -942,7 +943,7 @@ export function radar(input: DashboardInput): Radar {
     subsystems = progress.map((row) => ({
       id: row.subsystem.id,
       name: row.subsystem.name,
-      href: `/subsistemas/${row.subsystem.id}`,
+      href: subsystemSectionHref(row.subsystem.id, 'trabalho'),
       mine: mySubsystemIds.has(row.subsystem.id),
       done: row.done,
       total: row.total,

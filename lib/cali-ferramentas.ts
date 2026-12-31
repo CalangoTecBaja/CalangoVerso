@@ -7,6 +7,7 @@ import {
   resolveFinanceDashboard,
 } from './financeiro';
 import { civilToday, fmtDate, fmtMoney } from './format';
+import { subsystemSectionHref } from './subsistema-secoes';
 import { cadIdentificationSummary, isGenericCadPartName, CAD_UNNAMED_PART_LABEL, type CadPartNameStatus } from './cad';
 import { ownReminders, reminderState, sortReminders, REMINDER_STATE_LABEL } from './lembretes';
 import { regulationSource } from './regulamento';
@@ -2289,7 +2290,15 @@ function toolPrototipos(
                 : 'sem líder cadastrado'}.`;
           }).join('\n'));
     }
-    citations.push(cite('Subsistemas', '/subsistemas'));
+    // S3: citação cai na janela do subsistema; Freios ganha também
+    // a aba Dimensionamento, dona da calculadora.
+    citations.push(...subsystems.slice(0, 4).map((sub) =>
+      cite(sub.name, subsystemSectionHref(sub.id, 'visao-geral'))));
+    const freios = subsystems.find((sub) => sub.slug === 'freios');
+    if (freios) {
+      citations.push(cite('Dimensionamento de freios',
+        subsystemSectionHref(freios.id, 'dimensionamento')));
+    }
   } else {
     parts.push('Subsistemas não foram lidos: sem subsystems.view.');
   }

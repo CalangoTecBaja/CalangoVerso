@@ -130,6 +130,7 @@ export const seasonStatus = () => 'planejada';
 export const SEASON_STATUS_LABELS = {};
 export const sortSeasons = (rows) => rows;
 export const SUBSYSTEM_PAGE_TEMPLATES = {};
+export const subsystemSectionHref = (id, secao) => secao === 'visao-geral' ? '/subsistemas/' + id : '/subsistemas/' + id + '?secao=' + secao;
 export const baselineExpected = () => null;
 export const baselineStatus = () => ({ status: 'sem-base', slippageDays: null, expected: null, actual: null, detail: '' });
 export const BASELINE_READING_LABELS = {};
