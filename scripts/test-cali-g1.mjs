@@ -254,7 +254,11 @@ check('conversa valida especialidade, não autoenvia link e lê movimento', () =
   assert.match(chat, /useMascotePrefs\(currentUser\?\.id\)/);
   assert.match(chat, /updateAssistentePrefs\(\{\s*\n?\s*reducedMotion/);
   assert.doesNotMatch(chat, /aria-live="polite"/);
-  assert.match(chat, /showHistoryMobile/);
+  // L1 (2026-12-31): histórico mora na coluna lateral, gaveta no
+  // celular, sem empurrar a conversa para baixo.
+  const sidebar = read('components/cali/cali-sidebar.tsx');
+  assert.match(sidebar, /drawerOpen/);
+  assert.match(sidebar, /Abrir conversas/);
 });
 
 check('status falho é modo não verificado, nunca local presumido', () => {

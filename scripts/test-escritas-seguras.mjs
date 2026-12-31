@@ -199,10 +199,12 @@ check('rota reconcilia sem reexecutar e grava targetId intermediário', () => {
   assert.match(route, /validateConfirmation\(/);
   assert.match(route, /guard\.hasPermission\(def\.permission\)/);
   assert.match(route, /\.eq\('status', 'previa'\)/);
-  const chat = read('components/cali/cali-chat.tsx');
-  assert.match(chat, /Confirmações aguardando fechamento/);
-  assert.match(chat, /Conferir estado sem reexecutar/);
-  assert.match(chat, /reconcileStuckRun/);
+  // L1 (2026-12-31): confirmações aguardando fechamento moram na
+  // coluna lateral, aviso curto acima do rodapé com o mesmo detalhe.
+  const sidebar = read('components/cali/cali-sidebar.tsx');
+  assert.match(sidebar, /Confirmações aguardando fechamento/);
+  assert.match(sidebar, /Conferir estado sem reexecutar/);
+  assert.match(sidebar, /reconcileStuckRun/);
 });
 
 // 5. Exclusões com confirmação nomeada.
@@ -214,10 +216,11 @@ check('exclusões imediatas ganharam confirmação nomeando o registro', () => {
   assert.match(central, /confirmDeleteEvent\.title/);
   assert.ok(!/removeRecord\('announcements', a\.id\)/.test(central));
   assert.ok(!/removeRecord\('events', item\.id\)/.test(central));
-  const chat = read('components/cali/cali-chat.tsx');
-  assert.match(chat, /Excluir conversa\?/);
-  assert.match(chat, /confirmDeleteConversation\.title/);
-  assert.match(chat, /todas\s*\n?\s*as mensagens dela/);
+  // L1 (2026-12-31): excluir conversa mora no menu da coluna lateral.
+  const sidebar = read('components/cali/cali-sidebar.tsx');
+  assert.match(sidebar, /Excluir conversa\?/);
+  assert.match(sidebar, /confirmDeleteConversation\.title/);
+  assert.match(sidebar, /todas\s*\n?\s*as mensagens dela/);
   const panels = read('components/cali/cali-panels.tsx');
   assert.match(panels, /Excluir memória\?/);
   assert.match(panels, /confirmDeleteMemory\.content/);

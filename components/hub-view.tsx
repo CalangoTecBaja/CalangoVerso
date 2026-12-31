@@ -35,10 +35,15 @@ import { EmptyState, RestrictedNotice } from './ui';
  * nem é renderizado quando a URL é aberta direto.
  */
 export function HubView({
-  hubSlug, aba, children,
+  hubSlug, aba, children, hideTabBar = false,
 }: {
   hubSlug: string;
   aba?: string | null;
+  // CalangoGPT (L1, 2026-12-31): as áreas secundárias moram no rodapé
+  // da coluna lateral de conversas, no padrão das outras IA, e a
+  // barra de abas do topo sai só neste hub. URLs ?aba=, permissão por
+  // aba e canonicalização seguem iguais.
+  hideTabBar?: boolean;
   // Hub com abas passa uma função aba -> módulo; hub de aba única passa
   // o módulo direto (só renderiza se a aba for permitida).
   children: ReactNode | ((activeTab: HubTab) => ReactNode);
@@ -113,7 +118,7 @@ export function HubView({
 
   return (
     <div>
-      {hub.tabs.length > 1 && (
+      {hub.tabs.length > 1 && !hideTabBar && (
         <TabBar hub={hub} permitted={permitted}
           activeSlug={resolution.state === 'ok' ? resolution.active.slug : null} />
       )}
@@ -148,7 +153,7 @@ export function HubView({
         <div>
           <EmptyState
             title="Aba não encontrada"
-            hint={`Aba “${resolution.requestedSlug}” não existe em ${hub.label}. Escolha uma acima.`}
+            hint={`Aba “${resolution.requestedSlug}” não existe em ${hub.label}. ${hideTabBar ? 'Volte para a conversa e escolha uma área na coluna lateral.' : 'Escolha uma acima.'}`}
           />
           {safeExit}
         </div>

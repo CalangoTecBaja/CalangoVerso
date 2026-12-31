@@ -67,7 +67,7 @@ Total: **66 permissões × 7 cargos**
 | ai.use | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 17 | 64 |
 | ai.use_internal_tools | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 8 | 10 |
 | ai.use_external_search | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 5 | 6 |
-| ai.execute_actions | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 7 | 11 |
+| ai.execute_actions | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 8 | 11 |
 | ai.manage_knowledge | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 5 | 18 |
 | ai.approve_memories | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 6 | 42 |
 | ai.manage_models | 1/7 | capitania | 2 | 3 |

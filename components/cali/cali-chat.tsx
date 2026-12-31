@@ -1,14 +1,17 @@
 'use client';
 
-// Tela principal do CalangoGPT (/cali): início com mascote/sugestões/contexto e
-// chat com histórico, especialidade, anexo de texto, cards/citações,
-// streaming de provedor quando houver e modo local identificado quando
-// não houver. Escrita só por prévia → confirmação → idempotência →
-// auditoria → resultado real.
+// Centro do CalangoGPT (/cali), L2 e L3 (2026-12-31): coluna de
+// leitura no padrão das outras IA, abertura com mascote, saudação
+// curta e sugestões em linha, pergunta em bolha, resposta em texto
+// corrido e campo em pílula com menu de mais e especialidade dentro
+// dele. A coluna lateral de conversas e áreas mora em cali-sidebar.
+// Anexo de texto, cards/citações, streaming de provedor quando houver
+// e modo local identificado quando não houver. Escrita só por prévia,
+// confirmação, idempotência, auditoria e resultado real.
 
 import {
-  Archive, Copy, Download, Globe, Paperclip, Pencil, Plus, RefreshCw,
-  Search, Send, Sparkles, Square, Star, ThumbsDown, ThumbsUp, Trash2,
+  Brain, Copy, Download, Globe, Layers, Paperclip, Plus, RefreshCw,
+  Send, SlidersHorizontal, Sparkles, Square, ThumbsDown, ThumbsUp,
   Wand2, X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,14 +30,9 @@ import {
   type WritePreview,
 } from '@/lib/cali';
 import {
-  confirmadaIndeterminadaMessage, confirmadaState, resultTargetId,
-} from '@/lib/escritas-seguras';
-import {
   caliQuestionError, requestCaliAnswer,
 } from '@/lib/cali-client';
 import { downloadText } from '@/lib/download';
-import { fmtDateTime } from '@/lib/format';
-import { displayName } from '@/lib/members';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import {
@@ -44,7 +42,7 @@ import {
 } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
 import { useMascotePrefs } from '../mascote-prefs';
-import { btnGhost, btnPrimary, cardCls, ConfirmDeleteModal, inputCls, labelCls, Modal, TYPE_SCALE } from '../ui';
+import { btnGhost, btnPrimary, cardCls, inputCls, labelCls } from '../ui';
 import { CompactEmpty } from '../modules/shared';
 import {
   CaliCards, CaliCitations, CaliLimitsStrip, CaliMascot, CaliModeBadge,
@@ -71,11 +69,16 @@ function parseJson<T>(raw: string | undefined, fallback: T): T {
 }
 
 export function CaliChat({
-  initialContext, initialQuestion, initialSpecialty,
+  initialContext, initialQuestion, initialSpecialty, selection,
+  onActiveConversationChange,
 }: {
   initialContext?: string | null;
   initialQuestion?: string | null;
   initialSpecialty?: string | null;
+  // Seleção vinda da coluna lateral (cali-sidebar): tick muda a cada
+  // clique, conversa nula é Nova conversa.
+  selection: { conversation: AiConversation | null; tick: number };
+  onActiveConversationChange: (id: string | null) => void;
 }) {
   const {
     data, currentUser, mode, loading, addRecord, addRecordReturning,
@@ -97,14 +100,17 @@ export function CaliChat({
   const invalidInitialSpecialty = Boolean(initialSpecialty)
     && !SPECIALTIES.some((s) => s.slug === initialSpecialty);
   const [specialty, setSpecialty] = useState<AiSpecialty>(
-    validSpecialty(initialSpecialty));
+    selection.conversation
+      ? validSpecialty(selection.conversation.specialty)
+      : validSpecialty(initialSpecialty));
   const [contextRefs, setContextRefs] = useState<CaliContextRef[]>(
-    () => parseContext(initialContext));
+    () => selection.conversation
+      ? parseContext(selection.conversation.context)
+      : parseContext(initialContext));
   const [question, setQuestion] = useState('');
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [historyQuery, setHistoryQuery] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(
+    selection.conversation?.id ?? null);
   const [mascot, setMascot] = useState<MascotState>('greeting');
   const [busy, setBusy] = useState(false);
   const [streamText, setStreamText] = useState('');
@@ -112,42 +118,23 @@ export function CaliChat({
   const [previewRunId, setPreviewRunId] = useState<string | null>(null);
   const [useProvider, setUseProvider] = useState(true);
   const [useExternal, setUseExternal] = useState(false);
-  const [showHistoryMobile, setShowHistoryMobile] = useState(false);
   const [actionTool, setActionTool] = useState<string>('');
   const [actionForm, setActionForm] = useState<WritePayload>({});
-  const [renameTarget, setRenameTarget] = useState<AiConversation | null>(null);
-  const [confirmDeleteConversation, setConfirmDeleteConversation] =
-    useState<AiConversation | null>(null);
-  const [reconcilingRunId, setReconcilingRunId] = useState<string | null>(null);
-  const [renameTitle, setRenameTitle] = useState('');
   const [memorySuggestion, setMemorySuggestion] = useState('');
   const [memoryScope, setMemoryScope] = useState<AiMemoryScope>('individual');
   const [readyNotice, setReadyNotice] = useState<string | null>(null);
-  const [actionOpen, setActionOpen] = useState(false);
+  // Painel aberto sobre o campo ou atrás do selo de modo (L3): um por
+  // vez, sem segunda cópia de formulário.
+  const [openPanel, setOpenPanel] = useState<
+    null | 'mais' | 'contexto' | 'especialidade' | 'acao' | 'memoria'
+    | 'modo'>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const rateRef = useRef<number[]>([]);
   const askedInitial = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const settings = data.ai_settings[0];
-
-  const myConversations = useMemo(() => data.ai_conversations
-    .filter((c) => c.owner_id === currentUser?.id)
-    .filter((c) => showArchived || !c.is_archived)
-    .filter((c) => !historyQuery
-      || c.title.toLowerCase().includes(historyQuery.toLowerCase()))
-    .sort((a, b) => Number(b.is_favorite) - Number(a.is_favorite)
-      || String(b.updated_at ?? b.created_at).localeCompare(String(a.updated_at ?? a.created_at))),
-  [data.ai_conversations, currentUser, showArchived, historyQuery]);
-
-  // Prévias presas em "confirmada" (claim sem fechamento): listadas
-  // para reconciliação segura. Conferir nunca reexecuta: o servidor
-  // procura a evidência da execução ou declara indeterminado.
-  const stuckRuns = useMemo(() => data.ai_action_runs
-    .filter((r) => r.owner_id === currentUser?.id && r.status === 'confirmada')
-    .sort((a, b) => String(b.updated_at ?? b.created_at)
-      .localeCompare(String(a.updated_at ?? a.created_at))),
-  [data.ai_action_runs, currentUser]);
 
   const messages = useMemo(() => data.ai_messages
     .filter((m) => m.conversation_id === conversationId)
@@ -226,7 +213,7 @@ export function CaliChat({
       ) => {
         setActionTool(writeIntent.tool);
         setActionForm(form);
-        setActionOpen(true);
+        setOpenPanel('acao');
         await addRecord('ai_messages', {
           conversation_id: convId, owner_id: currentUser?.id ?? null,
           role: 'assistant', mode: 'local', specialty: askSpecialty,
@@ -697,67 +684,6 @@ export function CaliChat({
     setMascot('idle');
   }
 
-  /** Reconcilia prévia presa em "confirmada" sem reexecutar. No
-   *  Supabase quem decide é a rota de confirmação (mesma allowlist,
-   *  hash e permissão): evidência única fecha como executada, sem
-   *  evidência declara indeterminado com caminho manual. No demo, a
-   *  evidência é o targetId gravado no resultado. */
-  async function reconcileStuckRun(runId: string) {
-    const run = data.ai_action_runs.find((r) => r.id === runId);
-    if (!run || reconcilingRunId) return;
-    setReconcilingRunId(runId);
-    try {
-      if (mode === 'supabase') {
-        const res = await fetch('/api/cali/actions/confirm', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ runId }),
-        });
-        const json = await res.json().catch(() => ({})) as {
-          ok?: boolean; summary?: string; error?: string;
-          result?: { summary?: string } | null;
-        };
-        if (res.ok && json.ok) {
-          toast(json.summary ?? json.result?.summary
-            ?? 'Confirmação reconciliada, sem duplicar.');
-        } else {
-          toast(json.error ?? 'Estado indeterminado: confira o registro '
-            + 'no módulo antes de qualquer nova ação.', 'erro');
-        }
-        void refreshCollections([
-          'ai_action_runs', 'ai_audit_logs',
-        ]);
-        return;
-      }
-      const targetId = resultTargetId(run.result);
-      const descriptor = (() => {
-        try {
-          return describeWrite(
-            run.tool, JSON.parse(run.payload) as WritePayload, actor);
-        } catch { return null; }
-      })();
-      const found = Boolean(targetId && descriptor
-        && (data[descriptor.collection] as { id: string }[])
-          .some((row) => row.id === targetId));
-      if (found && descriptor) {
-        const closed = await updateRecord('ai_action_runs', runId, {
-          status: 'executada',
-        });
-        toast(closed
-          ? 'Confirmação reconciliada, sem duplicar.'
-          : 'Evidência encontrada, mas o fechamento não gravou.',
-        closed ? 'ok' : 'erro');
-      } else {
-        toast(confirmadaIndeterminadaMessage(descriptor?.href ?? '/cali'),
-          'erro');
-      }
-    } catch {
-      toast('Falha ao conferir o estado da prévia. Nada foi reexecutado.',
-        'erro');
-    } finally {
-      setReconcilingRunId(null);
-    }
-  }
-
   function contextOptions(kind: CaliContextKind): { id: string; label: string }[] {
     // Só registro que a pessoa pode abrir vira referência de contexto.
     switch (kind) {
@@ -856,770 +782,797 @@ export function CaliChat({
   const lastUserQuestion = [...messages].reverse()
     .find((m) => m.role === 'user')?.content;
 
+  // Seleção da coluna lateral: aplicar conversa escolhida ou Nova
+  // conversa. Tick zero é a montagem, já refletida no estado inicial.
+  const appliedSelectionTick = useRef(selection.tick);
+  useEffect(() => {
+    if (selection.tick === appliedSelectionTick.current) return;
+    appliedSelectionTick.current = selection.tick;
+    const chosen = selection.conversation;
+    setConversationId(chosen?.id ?? null);
+    if (chosen) {
+      setSpecialty(validSpecialty(chosen.specialty));
+      setContextRefs(parseContext(chosen.context));
+    } else {
+      setMascot('greeting');
+    }
+    // validSpecialty é função pura do catálogo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection]);
+
+  // Destaque da conversa aberta na coluna lateral.
+  useEffect(() => {
+    onActiveConversationChange(conversationId);
+  }, [conversationId, onActiveConversationChange]);
+
+  // Campo em pílula cresce com o texto, com teto e rolagem própria.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [question]);
+
+  // Menu e painel fecham ao clicar fora ou com Esc.
+  useEffect(() => {
+    if (!openPanel) return;
+    const onClick = (e: MouseEvent) => {
+      if (!(e.target as Element).closest('[data-cali-menu]')) {
+        setOpenPanel(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenPanel(null);
+    };
+    document.addEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openPanel]);
+
+  const specialtyLabel = (SPECIALTIES.find((s) => s.slug === specialty)
+    ?.label ?? 'Automático').replace('CalangoGPT ', '');
+  const opening = !conversationId && messages.length === 0;
+
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
-      {/* Mobile: histórico recolhido atrás de botão, sem rolar a
-          conversa inteira para trocar de conversa (G1). */}
-      <button type="button" className={`${btnGhost} order-1 lg:hidden`}
-        aria-expanded={showHistoryMobile}
-        onClick={() => setShowHistoryMobile((v) => !v)}>
-        {showHistoryMobile ? 'Ocultar conversas' : `Conversas (${myConversations.length})`}
-      </button>
-      {/* Histórico */}
-      <aside className={`${cardCls} order-2 p-3 lg:order-1 ${showHistoryMobile ? '' : 'hidden'} lg:block`}>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="font-title text-xl">Conversas</p>
-          <button type="button" className={btnGhost}
-            onClick={() => { setConversationId(null); setMascot('greeting'); }}>
-            <Plus size={15} /> Nova
-          </button>
-        </div>
-        <label className="relative mb-2 block">
-          <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-          <input value={historyQuery} onChange={(e) => setHistoryQuery(e.target.value)}
-            placeholder="Buscar conversa…" aria-label="Buscar conversa"
-            className={`${inputCls} pl-8`} />
-        </label>
-        <label className="mb-2 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-          <input type="checkbox" checked={showArchived}
-            onChange={(e) => setShowArchived(e.target.checked)} />
-          Mostrar arquivadas
-        </label>
-        <ul className="max-h-[46vh] space-y-1 overflow-y-auto">
-          {myConversations.map((c) => (
-            <li key={c.id} className={`rounded-lg border px-2 py-1.5 ${
-              c.id === conversationId
-                ? 'border-neutral-900 bg-neutral-900/5 dark:border-neutral-100 dark:bg-neutral-100/10'
-                : 'border-transparent hover:bg-neutral-100 dark:hover:bg-carbon-800'}`}>
-              <button type="button" title={c.title} className="block w-full break-words text-left text-sm font-medium leading-snug"
-                onClick={() => {
-                  setConversationId(c.id);
-                  setSpecialty(validSpecialty(c.specialty));
-                  setContextRefs(parseContext(c.context));
-                  setShowHistoryMobile(false);
-                }}>
-                {c.is_favorite ? '★ ' : ''}{c.title}
-                {c.is_archived ? ' (arquivada)' : ''}
-              </button>
-              <span className="mt-1 flex gap-1">
-                <button type="button" aria-label="Favoritar" title="Favoritar"
-                  className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-600"
-                  onClick={() => void updateRecord('ai_conversations', c.id, { is_favorite: !c.is_favorite })}>
-                  <Star size={13} />
-                </button>
-                <button type="button" aria-label="Renomear" title="Renomear"
-                  className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-600"
-                  onClick={() => { setRenameTarget(c); setRenameTitle(c.title); }}>
-                  <Pencil size={13} />
-                </button>
-                <button type="button" aria-label="Arquivar" title="Arquivar/desarquivar"
-                  className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-600"
-                  onClick={() => void updateRecord('ai_conversations', c.id, { is_archived: !c.is_archived })}>
-                  <Archive size={13} />
-                </button>
-                <button type="button" aria-label="Excluir conversa" title="Excluir (LGPD)"
-                  className="grid h-10 w-10 place-items-center rounded-lg border border-red-400/50 text-red-600 dark:text-red-300"
-                  onClick={() => setConfirmDeleteConversation(c)}>
-                  <Trash2 size={13} />
-                </button>
-              </span>
-            </li>
-          ))}
-          {!myConversations.length && (
-            <li>
-              <CompactEmpty
-                title={historyQuery ? 'Nenhuma conversa nesta busca' : 'Nenhuma conversa ainda'}
-              />
-            </li>
-          )}
-        </ul>
-        {stuckRuns.length > 0 && (
-          <div className="mt-4 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3">
-            <h3 className="break-words text-sm font-bold">
-              Confirmações aguardando fechamento
-            </h3>
-            <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
-              Prévia confirmada sem fechamento gravado. Conferir o
-              estado nunca reexecuta a ação: ou a evidência fecha a
-              prévia, ou o estado é declarado indeterminado com o
-              caminho manual.
-            </p>
-            <ul className="mt-2 space-y-2">
-              {stuckRuns.map((run) => {
-                const label = WRITE_TOOLS.find(
-                  (t) => t.name === run.tool)?.label ?? run.tool;
-                const antiga = confirmadaState(
-                  run.updated_at ?? run.created_at) === 'antiga';
-                return (
-                  <li key={run.id} className="break-words text-xs leading-relaxed">
-                    <span className="font-semibold">{label}</span>
-                    {' · confirmada em '}
-                    {fmtDateTime(run.updated_at ?? run.created_at)}
-                    {antiga ? ' · fechamento perdido' : ' · em andamento'}
-                    <button type="button" className={`${btnGhost} mt-1`}
-                      disabled={reconcilingRunId !== null}
-                      onClick={() => void reconcileStuckRun(run.id)}>
-                      {reconcilingRunId === run.id
-                        ? 'Conferindo…'
-                        : 'Conferir estado sem reexecutar'}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+    <section aria-label="Conversa do CalangoGPT"
+      className="mx-auto w-full max-w-[760px]">
+      <h1 className="sr-only">{tabHeader('cali', 'conversa').title}</h1>
+
+      {/* Topo discreto (L2/L3): selo de modo à direita, aviso de
+          processamento, limites e caixas recolhidos atrás dele,
+          declarados como antes sem ocupar a primeira tela. */}
+      <div className="relative flex items-center justify-end" data-cali-menu>
+        <button type="button" aria-expanded={openPanel === 'modo'}
+          aria-label="Modo, aviso e limites do CalangoGPT"
+          className="max-w-full rounded-full"
+          onClick={() => setOpenPanel(openPanel === 'modo' ? null : 'modo')}>
+          <CaliModeBadge status={status} />
+        </button>
+        {openPanel === 'modo' && (
+          <div className="absolute right-0 top-full z-40 mt-2 w-96 max-w-[92vw] rounded-xl border border-neutral-200 bg-white p-3 shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                <input type="checkbox" checked={reducedMotion}
+                  onChange={(e) => updateAssistentePrefs({
+                    reducedMotion: e.target.checked,
+                  })} />
+                Movimento reduzido
+              </label>
+              {status?.mode === 'provedor' && (
+                <label className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                  <input type="checkbox" checked={useProvider}
+                    onChange={(e) => setUseProvider(e.target.checked)} />
+                  Usar provedor
+                </label>
+              )}
+            </div>
+            {mode === 'demo' && (
+              <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Ambiente de demonstração: dados [DEMO].
+              </p>
+            )}
+            {status?.mode === 'provedor' ? (
+              <p className="mt-2 break-words rounded-lg border border-calango/40 bg-calango/10 px-3 py-2 text-xs leading-relaxed">
+                {useProvider
+                  ? EXTERNAL_PROCESSING_NOTICE
+                  : 'Provedor configurado, mas desligado por você nesta '
+                    + 'tela: a próxima pergunta fica local e nada sai.'}
+              </p>
+            ) : status?.mode === 'local' ? (
+              <p className="mt-2 break-words rounded-lg border border-neutral-300 px-3 py-2 text-xs leading-relaxed dark:border-carbon-700">
+                {LOCAL_PROCESSING_NOTICE}
+              </p>
+            ) : null}
+            {status == null ? (
+              <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                Verificando modo no servidor…
+              </p>
+            ) : status.mode === 'nao-verificado' ? (
+              <p className="mt-2 break-words text-xs text-red-700 dark:text-red-300">
+                Não foi possível verificar o modo no servidor. Isso não
+                confirma modo local nem custo zero: a resposta declara a
+                origem real quando chegar.
+              </p>
+            ) : status.mode === 'provedor' ? (
+              <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
+                {useProvider
+                  ? 'Se o provedor falhar, a resposta local vem identificada.'
+                  : 'Modo local por sua escolha: nenhum dado sai.'}
+              </p>
+            ) : null}
+            <div className="mt-2">
+              <CaliLimitsStrip status={status} />
+            </div>
           </div>
         )}
-      </aside>
+      </div>
 
-      {/* Conversa */}
-      <section className="order-3 lg:order-2">
-        <div className={`${cardCls} p-4`}>
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-            <CaliMascot state={mascot} size={72} reducedMotion={reducedMotion} />
-            <div className="min-w-0 flex-1 basis-56">
-              {/* Título igual à aba (C2); o modo (local ou provedor)
-                  é declarado no selo logo abaixo, não no título. */}
-              <h1 className={TYPE_SCALE.pagina}>
-                {tabHeader('cali', 'conversa').title}
-              </h1>
-              <p className="mt-0.5 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                Olá{currentUser ? `, ${displayName(currentUser)}` : ''}.{' '}
-                {tabHeader('cali', 'conversa').description}
-                {mode === 'demo' ? ' Dados [DEMO].' : ''}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <CaliModeBadge status={status} />
-                <label className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                  <input type="checkbox" checked={reducedMotion}
-                    onChange={(e) => updateAssistentePrefs({
-                      reducedMotion: e.target.checked,
-                    })} />
-                  Movimento reduzido
-                </label>
-                {status?.mode === 'provedor' && (
-                  <label className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                    <input type="checkbox" checked={useProvider}
-                      onChange={(e) => setUseProvider(e.target.checked)} />
-                    Usar provedor
-                  </label>
-                )}
-              </div>
-            </div>
-          </div>
-          {status?.mode === 'provedor' ? (
-            <p className="mt-3 break-words rounded-lg border border-calango/40 bg-calango/10 px-3 py-2 text-xs leading-relaxed">
-              {useProvider
-                ? EXTERNAL_PROCESSING_NOTICE
-                : 'Provedor configurado, mas desligado por você nesta '
-                  + 'tela: a próxima pergunta fica local e nada sai.'}
-            </p>
-          ) : status?.mode === 'local' ? (
-            <p className="mt-3 break-words rounded-lg border border-neutral-300 px-3 py-2 text-xs leading-relaxed dark:border-carbon-700">
-              {LOCAL_PROCESSING_NOTICE}
-            </p>
-          ) : null}
-          {status == null ? (
-            <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
-              Verificando modo no servidor…
-            </p>
-          ) : status.mode === 'nao-verificado' ? (
-            <p className="mt-3 break-words text-xs text-red-700 dark:text-red-300">
-              Não foi possível verificar o modo no servidor. Isso não
-              confirma modo local nem custo zero: a resposta declara a
-              origem real quando chegar.
-            </p>
-          ) : status.mode === 'provedor' ? (
-            <p className="mt-3 break-words text-xs text-neutral-600 dark:text-neutral-400">
-              {useProvider
-                ? 'Se o provedor falhar, a resposta local vem identificada.'
-                : 'Modo local por sua escolha: nenhum dado sai.'}
-            </p>
-          ) : null}
-          <div className="mt-2">
-            <CaliLimitsStrip status={status} />
-          </div>
-
-          {!conversationId && (
-            <div className="mt-4">
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-                Sugestões
-              </p>
-              {suggestions.length === 0 ? (
-                <CompactEmpty title="Sem sugestões para o seu cargo" />
-              ) : (
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {suggestions.map((s) => (
-                  <button key={s} type="button"
-                    className="flex min-h-10 min-w-0 items-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 text-left text-sm font-medium leading-snug text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
-                    onClick={() => void ask(s)}>
-                    <Sparkles size={14} aria-hidden className="shrink-0" />
-                    <span className="min-w-0 break-words">{s}</span>
-                  </button>
-                ))}
-              </div>
-              )}
-            </div>
-          )}
-
-          {/* Especialidade + contexto */}
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            <label className="block">
-              <span className={labelCls}>Especialidade</span>
-              <select value={specialty} aria-label="Especialidade do CalangoGPT"
-                onChange={(e) => setSpecialty(e.target.value as AiSpecialty)}
-                className={inputCls}>
-                {SPECIALTIES.map((s) => (
-                  <option key={s.slug} value={s.slug}>
-                    {s.label.replace('CalangoGPT ', '')}
-                  </option>
-                ))}
-              </select>
-              <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                {SPECIALTIES.find((s) => s.slug === specialty)?.description}{' '}
-                Fontes: {SPECIALTIES.find((s) => s.slug === specialty)?.sources.join(', ')}.
-                Não amplia seu acesso.
-                {invalidInitialSpecialty && (
-                  <> A especialidade do link não existe no catálogo e
-                    foi trocada por Automático.</>
-                )}
-              </span>
-            </label>
-            <div>
-              <span className={labelCls} title="Referências autorizadas">Contexto</span>
-              <div className="flex flex-wrap gap-1.5">
-                <select value={contextKind} aria-label="Tipo de contexto"
-                  onChange={(e) => { setContextKind(e.target.value as CaliContextKind); setContextEntity(''); }}
-                  className={`${inputCls} min-w-40 flex-1`}>
-                  {CONTEXT_KINDS.map((k) => <option key={k.slug} value={k.slug}>{k.label}</option>)}
-                </select>
-                {contextOptions(contextKind).length > 0 && (
-                  <select value={contextEntity} aria-label="Registro do contexto"
-                    onChange={(e) => setContextEntity(e.target.value)} className={`${inputCls} min-w-40 flex-1`}>
-                    <option value="">Escolher…</option>
-                    {contextOptions(contextKind).map((o) => (
-                      <option key={o.id} value={o.id}>{o.label}</option>
-                    ))}
-                  </select>
-                )}
-                <button type="button" className={btnGhost} onClick={addContext}>Adicionar</button>
-              </div>
-              {contextKind === 'atividade'
-                && can(currentUser, 'projects.view')
-                && data.tasks.length > 60 && (
-                <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  Seletor cortado: mostrando 60 de {data.tasks.length}{' '}
-                  atividades. A referência de tela do launcher não tem
-                  esse corte.
-                </p>
-              )}
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {contextRefs.map((ref, i) => (
-                  <span key={`${ref.kind}-${ref.id ?? i}`}
-                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-2 py-0.5 text-xs leading-snug">
-                    <span className="min-w-0 break-words">{ref.label}</span>
-                    <button type="button" aria-label={`Remover contexto ${ref.label}`}
-                      className="grid h-6 w-6 shrink-0 place-items-center"
-                      onClick={() => setContextRefs((refs) => refs.filter((_, j) => j !== i))}>
-                      <X size={12} aria-hidden />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
+      {/* Estado de abertura (L2): mascote, saudação curta sem nome, a
+          regra em uma linha, campo logo abaixo e sugestões em linha. */}
+      {opening && (
+        <div className="flex flex-col items-center px-2 pb-2 pt-8 text-center sm:pt-14">
+          <CaliMascot state={mascot} size={88} reducedMotion={reducedMotion} />
+          <p className="mt-4 font-title text-2xl leading-tight">
+            Por onde começamos?
+          </p>
+          <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            {tabHeader('cali', 'conversa').description}
+            {mode === 'demo' ? ' Dados [DEMO].' : ''}
+          </p>
         </div>
+      )}
 
-        {/* Mensagens: sem região viva na conversa inteira (leitura
-            excessiva); só anúncio curto de estado para leitor de tela. */}
-        <p className="sr-only" role="status">
-          {busy ? 'CalangoGPT consultando e escrevendo a resposta.'
-            : messages.length ? 'Resposta pronta na conversa.' : ''}
-        </p>
-        <div className="mt-4 space-y-3">
+      {/* Mensagens: sem região viva na conversa inteira (leitura
+          excessiva); só anúncio curto de estado para leitor de tela. */}
+      <p className="sr-only" role="status">
+        {busy ? 'CalangoGPT consultando e escrevendo a resposta.'
+          : messages.length ? 'Resposta pronta na conversa.' : ''}
+      </p>
+      {!opening && (
+        <div className="mt-2 space-y-6">
           {messages.map((m) => (
             <MessageBubble key={m.id} message={m}
+              reducedMotion={reducedMotion}
               onFeedback={(feedback) => void updateRecord('ai_messages', m.id, { feedback })} />
           ))}
           {busy && streamText && (
-            <div className={`${cardCls} p-4`}>
-              <p className="mb-1 break-words text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
-                Escrevendo…
-              </p>
-              <CaliMarkdown text={streamText} />
+            <div className="flex min-w-0 gap-3">
+              <CaliMascot state={mascot} size={32} reducedMotion={reducedMotion} />
+              <div className="min-w-0 flex-1 pt-1">
+                <p className="mb-1 break-words text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+                  Escrevendo…
+                </p>
+                <CaliMarkdown text={streamText} />
+              </div>
             </div>
           )}
           {busy && !streamText && (
-            <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">Consultando…</p>
+            <div className="flex min-w-0 items-center gap-3">
+              <CaliMascot state={mascot} size={32} reducedMotion={reducedMotion} />
+              <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
+                Consultando…
+              </p>
+            </div>
           )}
           <div ref={bottomRef} />
         </div>
+      )}
 
-        {/* Prévia de escrita */}
-        {preview && (
-          <section className="mt-4 rounded-xl border-2 border-calango bg-calango/10 p-4" role="alertdialog" aria-label="Prévia da ação">
-            <h3 className="font-title text-lg leading-tight ">
-              Prévia: {preview.label}
-            </h3>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
-              {preview.summaryLines.map((line) => <li key={line} className="break-words">{line}</li>)}
-            </ul>
-            <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Válida por {CALI_LIMITS.previewTtlMinutes} min. Confirmar
-              executa exatamente esta ação, com auditoria e sem duplicar.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className={btnPrimary} disabled={busy}
-                onClick={() => void confirmPreview()}>
-                Confirmar e executar
-              </button>
-              <button type="button" className={btnGhost} onClick={() => void cancelPreview()}>
-                Recusar
-              </button>
-            </div>
-          </section>
-        )}
+      {/* Prévia de escrita: único cartão do centro, porque é decisão */}
+      {preview && (
+        <section className="mt-4 rounded-xl border-2 border-calango bg-calango/10 p-4" role="alertdialog" aria-label="Prévia da ação">
+          <h3 className="font-title text-lg leading-tight">
+            Prévia: {preview.label}
+          </h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed">
+            {preview.summaryLines.map((line) => <li key={line} className="break-words">{line}</li>)}
+          </ul>
+          <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+            Válida por {CALI_LIMITS.previewTtlMinutes} min. Confirmar
+            executa exatamente esta ação, com auditoria e sem duplicar.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={btnPrimary} disabled={busy}
+              onClick={() => void confirmPreview()}>
+              Confirmar e executar
+            </button>
+            <button type="button" className={btnGhost} onClick={() => void cancelPreview()}>
+              Recusar
+            </button>
+          </div>
+        </section>
+      )}
 
-        {/* Ação estruturada */}
-        {can(currentUser, 'ai.execute_actions') && (
-          <details className={`${cardCls} mt-4 p-4`} open={actionOpen}
-            onToggle={(e) => setActionOpen(
-              (e.target as HTMLDetailsElement).open)}>
-            <summary className="cursor-pointer font-display text-lg font-bold uppercase tracking-wide">
-              <Wand2 size={16} className="mr-1 inline" /> Pedir ação (com prévia)
-            </summary>
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
+      {/* Painéis do menu de mais e da especialidade, sobre o campo */}
+      {openPanel === 'especialidade' && (
+        <div data-cali-menu className={`${cardCls} mt-3 p-4`}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
               <label className="block">
-                <span className={labelCls}>Ação</span>
-                <select value={actionTool} aria-label="Ação do CalangoGPT"
-                  onChange={(e) => setActionTool(e.target.value)} className={inputCls}>
-                  <option value="">Escolher…</option>
-                  {WRITE_TOOLS.filter((t) => can(currentUser, t.permission)).map((t) => (
-                    <option key={t.name} value={t.name} title={t.description}>{t.label}</option>
+                <span className={labelCls}>Especialidade</span>
+                <select value={specialty} aria-label="Especialidade do CalangoGPT"
+                  onChange={(e) => setSpecialty(e.target.value as AiSpecialty)}
+                  className={inputCls}>
+                  {SPECIALTIES.map((s) => (
+                    <option key={s.slug} value={s.slug}>
+                      {s.label.replace('CalangoGPT ', '')}
+                    </option>
                   ))}
                 </select>
+                <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {SPECIALTIES.find((s) => s.slug === specialty)?.description}{' '}
+                  Fontes: {SPECIALTIES.find((s) => s.slug === specialty)?.sources.join(', ')}.
+                  Não amplia seu acesso.
+                  {invalidInitialSpecialty && (
+                    <> A especialidade do link não existe no catálogo e
+                      foi trocada por Automático.</>
+                  )}
+                </span>
               </label>
-              {actionTool === 'atualizar_atividade' ? (
-                <>
-                  <label className="block">
-                    <span className={labelCls}>Atividade</span>
-                    <select className={inputCls} aria-label="Atividade"
-                      value={String(actionForm.task_id ?? '')}
-                      onChange={(e) => setActionForm((f) => ({ ...f, task_id: e.target.value }))}>
+            </div>
+            <button type="button" aria-label="Fechar especialidade"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-900/5 dark:text-neutral-400 dark:hover:bg-neutral-100/5"
+              onClick={() => setOpenPanel(null)}>
+              <X size={16} aria-hidden />
+            </button>
+          </div>
+        </div>
+      )}
+      {openPanel === 'contexto' && (
+        <div data-cali-menu className={`${cardCls} mt-3 p-4`}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div>
+                <span className={labelCls} title="Referências autorizadas">Contexto</span>
+                <div className="flex flex-wrap gap-1.5">
+                  <select value={contextKind} aria-label="Tipo de contexto"
+                    onChange={(e) => { setContextKind(e.target.value as CaliContextKind); setContextEntity(''); }}
+                    className={`${inputCls} min-w-40 flex-1`}>
+                    {CONTEXT_KINDS.map((k) => <option key={k.slug} value={k.slug}>{k.label}</option>)}
+                  </select>
+                  {contextOptions(contextKind).length > 0 && (
+                    <select value={contextEntity} aria-label="Registro do contexto"
+                      onChange={(e) => setContextEntity(e.target.value)} className={`${inputCls} min-w-40 flex-1`}>
                       <option value="">Escolher…</option>
-                      {data.tasks.slice(0, 60)
-                        .map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.title} ({TASK_STATUS_LABELS[t.status]})
-                          </option>
-                        ))}
+                      {contextOptions(contextKind).map((o) => (
+                        <option key={o.id} value={o.id}>{o.label}</option>
+                      ))}
                     </select>
-                    {data.tasks.length > 60 && (
-                      <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                        Seletor cortado: mostrando 60 de{' '}
-                        {data.tasks.length} atividades, na ordem
-                        carregada. Atividade fora da lista se atualiza
-                        na aba Projetos ou por frase com o título exato.
-                      </span>
-                    )}
-                  </label>
-                  <label className="block">
-                    <span className={labelCls}>Novo status</span>
-                    <select className={inputCls} aria-label="Novo status"
-                      onChange={(e) => setActionForm((f) => ({ ...f, status: e.target.value }))}>
-                      <option value="">Manter</option>
-                      <option value="backlog">Backlog</option>
-                      <option value="a_fazer">A fazer</option>
-                      <option value="em_andamento">Em andamento</option>
-                      <option value="em_revisao">Em revisão</option>
-                      <option value="bloqueado">Bloqueado</option>
-                      <option value="concluido">Concluído</option>
-                    </select>
+                  )}
+                  <button type="button" className={btnGhost} onClick={addContext}>Adicionar</button>
+                </div>
+                {contextKind === 'atividade'
+                  && can(currentUser, 'projects.view')
+                  && data.tasks.length > 60 && (
+                  <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Seletor cortado: mostrando 60 de {data.tasks.length}{' '}
+                    atividades. A referência de tela do launcher não tem
+                    esse corte.
+                  </p>
+                )}
+              </div>
+            </div>
+            <button type="button" aria-label="Fechar contexto"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-900/5 dark:text-neutral-400 dark:hover:bg-neutral-100/5"
+              onClick={() => setOpenPanel(null)}>
+              <X size={16} aria-hidden />
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Ação estruturada */}
+      {can(currentUser, 'ai.execute_actions') && openPanel === 'acao' && (
+        <div data-cali-menu className={`${cardCls} mt-3 p-4`}>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+              <Wand2 size={16} className="mr-1 inline" aria-hidden /> Pedir ação (com prévia)
+            </h3>
+            <button type="button" aria-label="Fechar pedir ação" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-900/5 dark:text-neutral-400 dark:hover:bg-neutral-100/5" onClick={() => setOpenPanel(null)}>
+              <X size={16} aria-hidden />
+            </button>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <label className="block">
+              <span className={labelCls}>Ação</span>
+              <select value={actionTool} aria-label="Ação do CalangoGPT"
+                onChange={(e) => setActionTool(e.target.value)} className={inputCls}>
+                <option value="">Escolher…</option>
+                {WRITE_TOOLS.filter((t) => can(currentUser, t.permission)).map((t) => (
+                  <option key={t.name} value={t.name} title={t.description}>{t.label}</option>
+                ))}
+              </select>
+            </label>
+            {actionTool === 'atualizar_atividade' ? (
+              <>
+                <label className="block">
+                  <span className={labelCls}>Atividade</span>
+                  <select className={inputCls} aria-label="Atividade"
+                    value={String(actionForm.task_id ?? '')}
+                    onChange={(e) => setActionForm((f) => ({ ...f, task_id: e.target.value }))}>
+                    <option value="">Escolher…</option>
+                    {data.tasks.slice(0, 60)
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.title} ({TASK_STATUS_LABELS[t.status]})
+                        </option>
+                      ))}
+                  </select>
+                  {data.tasks.length > 60 && (
                     <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                      Concluir com predecessora aberta é recusado na
-                      prévia. Reabrir limpa a conclusão anterior.
+                      Seletor cortado: mostrando 60 de{' '}
+                      {data.tasks.length} atividades, na ordem
+                      carregada. Atividade fora da lista se atualiza
+                      na aba Projetos ou por frase com o título exato.
                     </span>
+                  )}
+                </label>
+                <label className="block">
+                  <span className={labelCls}>Novo status</span>
+                  <select className={inputCls} aria-label="Novo status"
+                    onChange={(e) => setActionForm((f) => ({ ...f, status: e.target.value }))}>
+                    <option value="">Manter</option>
+                    <option value="backlog">Backlog</option>
+                    <option value="a_fazer">A fazer</option>
+                    <option value="em_andamento">Em andamento</option>
+                    <option value="em_revisao">Em revisão</option>
+                    <option value="bloqueado">Bloqueado</option>
+                    <option value="concluido">Concluído</option>
+                  </select>
+                  <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    Concluir com predecessora aberta é recusado na
+                    prévia. Reabrir limpa a conclusão anterior.
+                  </span>
+                </label>
+                <label className="block">
+                  <span className={labelCls}>Nova prioridade</span>
+                  <select className={inputCls} aria-label="Nova prioridade"
+                    onChange={(e) => setActionForm((f) => ({ ...f, priority: e.target.value }))}>
+                    <option value="">Manter</option>
+                    <option value="baixa">Baixa</option>
+                    <option value="media">Média</option>
+                    <option value="alta">Alta</option>
+                    <option value="critica">Crítica</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className={labelCls}>Novo prazo</span>
+                  <input type="datetime-local" className={inputCls}
+                    aria-label="Novo prazo"
+                    onChange={(e) => setActionForm((f) => ({
+                      ...f,
+                      due_at: e.target.value
+                        ? new Date(e.target.value).toISOString() : undefined,
+                    }))} />
+                  <label className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                    <input type="checkbox"
+                      checked={actionForm.due_at === null}
+                      onChange={(e) => setActionForm((f) => ({
+                        ...f, due_at: e.target.checked ? null : undefined,
+                      }))} />
+                    Remover o prazo
                   </label>
+                </label>
+              </>
+            ) : actionTool === 'sugerir_relacao_mapa' ? (
+              <>
+                {(['source', 'target'] as const).map((side) => {
+                  const typeField = side === 'source'
+                    ? 'source_type' : 'target_type';
+                  const idField = side === 'source'
+                    ? 'source_id' : 'target_id';
+                  const type = String(
+                    actionForm[typeField] ?? 'tarefa');
+                  const options = relationOptions(type);
+                  return (
+                    <div key={side} className="grid gap-3">
+                      <label className="block">
+                        <span className={labelCls}>
+                          {side === 'source' ? 'De (tipo)' : 'Para (tipo)'}
+                        </span>
+                        <select className={inputCls}
+                          aria-label={side === 'source'
+                            ? 'Tipo da entidade de origem'
+                            : 'Tipo da entidade de destino'}
+                          value={type}
+                          onChange={(e) => setActionForm((f) => ({
+                            ...f,
+                            [typeField]: e.target.value,
+                            [idField]: '',
+                          }))}>
+                          {RELATION_ENTITY_TYPES
+                            .filter((def) => can(
+                              currentUser, def.permission))
+                            .map((def) => (
+                              <option key={def.type} value={def.type}>
+                                {def.label}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className={labelCls}>
+                          {side === 'source' ? 'De (registro)' : 'Para (registro)'}
+                        </span>
+                        <select className={inputCls}
+                          aria-label={side === 'source'
+                            ? 'Entidade de origem'
+                            : 'Entidade de destino'}
+                          value={String(actionForm[idField] ?? '')}
+                          onChange={(e) => setActionForm((f) => ({
+                            ...f,
+                            [typeField]: type,
+                            [idField]: e.target.value,
+                          }))}>
+                          <option value="">Escolher…</option>
+                          {options.slice(0, 60).map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        {options.length > 60 && (
+                          <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            Seletor cortado: mostrando 60 de{' '}
+                            {options.length} registros deste tipo, em
+                            ordem alfabética.
+                          </span>
+                        )}
+                        {options.length === 0 && (
+                          <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                            Nenhum registro deste tipo que você pode
+                            abrir.
+                          </span>
+                        )}
+                      </label>
+                    </div>
+                  );
+                })}
+                <label className="block">
+                  <span className={labelCls}>Tipo da relação</span>
+                  <select className={inputCls}
+                    aria-label="Tipo da relação"
+                    value={String(
+                      actionForm.relation_type ?? 'RELACIONADO_A')}
+                    onChange={(e) => setActionForm((f) => ({
+                      ...f, relation_type: e.target.value,
+                    }))}>
+                    {['RELACIONADO_A', 'PERTENCE_A', 'CONTEM',
+                      'DEPENDE_DE', 'BLOQUEIA', 'UTILIZA', 'REQUER',
+                      'DOCUMENTADO_POR', 'VALIDADO_POR',
+                      'RESPONSAVEL_POR', 'FORNECIDO_POR',
+                      'FINANCIADO_POR', 'SUBSTITUI', 'REVISA',
+                      'ASSOCIADO_A', 'AFETADO_POR'].map((type) => (
+                      <option key={type} value={type}>{type}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="block">
+                  <span className={labelCls}>Título</span>
+                  <input className={inputCls} value={String(actionForm.title ?? '')}
+                    onChange={(e) => setActionForm((f) => ({ ...f, title: e.target.value }))} />
+                </label>
+                {actionTool !== 'criar_lembrete' && (
+                <label className="block">
+                  <span className={labelCls}>Subsistema</span>
+                  <select className={inputCls} aria-label="Subsistema da ação"
+                    onChange={(e) => setActionForm((f) => ({
+                      ...f, subsystem_id: e.target.value || null,
+                    }))}>
+                    <option value="">Geral</option>
+                    {data.subsystems.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>))}
+                  </select>
+                </label>
+                )}
+                {['criar_atividade', 'solicitar_compra', 'documento_rascunho']
+                  .includes(actionTool) && (
                   <label className="block">
-                    <span className={labelCls}>Nova prioridade</span>
-                    <select className={inputCls} aria-label="Nova prioridade"
-                      onChange={(e) => setActionForm((f) => ({ ...f, priority: e.target.value }))}>
-                      <option value="">Manter</option>
+                    <span className={labelCls}>Projeto vinculado</span>
+                    <select className={inputCls} aria-label="Projeto vinculado"
+                      onChange={(e) => setActionForm((f) => ({
+                        ...f, project_id: e.target.value || null,
+                      }))}>
+                      <option value="">Nenhum</option>
+                      {data.projects.map((x) => (
+                        <option key={x.id} value={x.id}>{x.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {actionTool === 'criar_atividade' && (
+                  <label className="block">
+                    <span className={labelCls}>Prioridade</span>
+                    <select className={inputCls} aria-label="Prioridade"
+                      onChange={(e) => setActionForm((f) => ({
+                        ...f, priority: e.target.value,
+                      }))}>
+                      <option value="">Média (padrão declarado na prévia)</option>
                       <option value="baixa">Baixa</option>
                       <option value="media">Média</option>
                       <option value="alta">Alta</option>
                       <option value="critica">Crítica</option>
                     </select>
                   </label>
+                )}
+                {['criar_evento', 'documento_rascunho', 'artigo_base']
+                  .includes(actionTool) && (
                   <label className="block">
-                    <span className={labelCls}>Novo prazo</span>
+                    <span className={labelCls}>
+                      {actionTool === 'documento_rascunho' ? 'Tipo' : 'Categoria'}
+                    </span>
+                    <input className={inputCls}
+                      value={String(actionForm.category ?? '')}
+                      placeholder={actionTool === 'criar_evento'
+                        ? 'Reunião (padrão)'
+                        : actionTool === 'artigo_base'
+                          ? 'Procedimentos (padrão)' : 'Relatório (padrão)'}
+                      onChange={(e) => setActionForm((f) => ({
+                        ...f, category: e.target.value,
+                      }))} />
+                  </label>
+                )}
+                {actionTool === 'comunicado_rascunho' && (
+                  <label className="block">
+                    <span className={labelCls}>Audiência</span>
+                    <input className={inputCls}
+                      value={String(actionForm.audience ?? '')}
+                      placeholder="Toda a equipe (padrão)"
+                      onChange={(e) => setActionForm((f) => ({
+                        ...f, audience: e.target.value,
+                      }))} />
+                  </label>
+                )}
+                <label className="block md:col-span-2">
+                  <span className={labelCls}>
+                    {['comunicado_rascunho', 'artigo_base'].includes(actionTool)
+                      ? 'Corpo do texto' : 'Descrição'}
+                  </span>
+                  <textarea className={inputCls} rows={3}
+                    value={String(actionForm.description ?? '')}
+                    onChange={(e) => setActionForm((f) => ({
+                      ...f, description: e.target.value, body: e.target.value,
+                    }))} />
+                </label>
+                {actionTool === 'solicitar_compra' && (
+                  <label className="block">
+                    <span className={labelCls}>Valor estimado (R$)</span>
+                    <input type="number" min="0" step="0.01" className={inputCls}
+                      onChange={(e) => setActionForm((f) => ({
+                        ...f, estimated_value: Number(e.target.value),
+                      }))} />
+                  </label>
+                )}
+                {(actionTool === 'criar_atividade' || actionTool === 'criar_evento'
+                  || actionTool === 'criar_projeto'
+                  || actionTool === 'criar_lembrete') && (
+                  <label className="block">
+                    <span className={labelCls}>
+                      {actionTool === 'criar_evento'
+                        || actionTool === 'criar_lembrete'
+                        ? 'Data e hora (obrigatória)'
+                        : actionTool === 'criar_projeto'
+                          ? 'Término previsto' : 'Prazo'}
+                    </span>
                     <input type="datetime-local" className={inputCls}
-                      aria-label="Novo prazo"
+                      aria-label={actionTool === 'criar_evento'
+                        ? 'Data e hora do evento' : 'Prazo'}
                       onChange={(e) => setActionForm((f) => ({
                         ...f,
-                        due_at: e.target.value
-                          ? new Date(e.target.value).toISOString() : undefined,
+                        ...(actionTool === 'criar_evento'
+                          ? {
+                            starts_at: e.target.value
+                              ? new Date(e.target.value).toISOString()
+                              : undefined,
+                          }
+                          : {
+                            due_at: e.target.value
+                              ? new Date(e.target.value).toISOString()
+                              : undefined,
+                          }),
                       }))} />
-                    <label className="mt-1 flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                      <input type="checkbox"
-                        checked={actionForm.due_at === null}
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f, due_at: e.target.checked ? null : undefined,
-                        }))} />
-                      Remover o prazo
-                    </label>
-                  </label>
-                </>
-              ) : actionTool === 'sugerir_relacao_mapa' ? (
-                <>
-                  {(['source', 'target'] as const).map((side) => {
-                    const typeField = side === 'source'
-                      ? 'source_type' : 'target_type';
-                    const idField = side === 'source'
-                      ? 'source_id' : 'target_id';
-                    const type = String(
-                      actionForm[typeField] ?? 'tarefa');
-                    const options = relationOptions(type);
-                    return (
-                      <div key={side} className="grid gap-3">
-                        <label className="block">
-                          <span className={labelCls}>
-                            {side === 'source' ? 'De (tipo)' : 'Para (tipo)'}
-                          </span>
-                          <select className={inputCls}
-                            aria-label={side === 'source'
-                              ? 'Tipo da entidade de origem'
-                              : 'Tipo da entidade de destino'}
-                            value={type}
-                            onChange={(e) => setActionForm((f) => ({
-                              ...f,
-                              [typeField]: e.target.value,
-                              [idField]: '',
-                            }))}>
-                            {RELATION_ENTITY_TYPES
-                              .filter((def) => can(
-                                currentUser, def.permission))
-                              .map((def) => (
-                                <option key={def.type} value={def.type}>
-                                  {def.label}
-                                </option>
-                              ))}
-                          </select>
-                        </label>
-                        <label className="block">
-                          <span className={labelCls}>
-                            {side === 'source' ? 'De (registro)' : 'Para (registro)'}
-                          </span>
-                          <select className={inputCls}
-                            aria-label={side === 'source'
-                              ? 'Entidade de origem'
-                              : 'Entidade de destino'}
-                            value={String(actionForm[idField] ?? '')}
-                            onChange={(e) => setActionForm((f) => ({
-                              ...f,
-                              [typeField]: type,
-                              [idField]: e.target.value,
-                            }))}>
-                            <option value="">Escolher…</option>
-                            {options.slice(0, 60).map((o) => (
-                              <option key={o.id} value={o.id}>
-                                {o.label}
-                              </option>
-                            ))}
-                          </select>
-                          {options.length > 60 && (
-                            <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                              Seletor cortado: mostrando 60 de{' '}
-                              {options.length} registros deste tipo, em
-                              ordem alfabética.
-                            </span>
-                          )}
-                          {options.length === 0 && (
-                            <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                              Nenhum registro deste tipo que você pode
-                              abrir.
-                            </span>
-                          )}
-                        </label>
-                      </div>
-                    );
-                  })}
-                  <label className="block">
-                    <span className={labelCls}>Tipo da relação</span>
-                    <select className={inputCls}
-                      aria-label="Tipo da relação"
-                      value={String(
-                        actionForm.relation_type ?? 'RELACIONADO_A')}
-                      onChange={(e) => setActionForm((f) => ({
-                        ...f, relation_type: e.target.value,
-                      }))}>
-                      {['RELACIONADO_A', 'PERTENCE_A', 'CONTEM',
-                        'DEPENDE_DE', 'BLOQUEIA', 'UTILIZA', 'REQUER',
-                        'DOCUMENTADO_POR', 'VALIDADO_POR',
-                        'RESPONSAVEL_POR', 'FORNECIDO_POR',
-                        'FINANCIADO_POR', 'SUBSTITUI', 'REVISA',
-                        'ASSOCIADO_A', 'AFETADO_POR'].map((type) => (
-                        <option key={type} value={type}>{type}</option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              ) : (
-                <>
-                  <label className="block">
-                    <span className={labelCls}>Título</span>
-                    <input className={inputCls} value={String(actionForm.title ?? '')}
-                      onChange={(e) => setActionForm((f) => ({ ...f, title: e.target.value }))} />
-                  </label>
-                  {actionTool !== 'criar_lembrete' && (
-                  <label className="block">
-                    <span className={labelCls}>Subsistema</span>
-                    <select className={inputCls} aria-label="Subsistema da ação"
-                      onChange={(e) => setActionForm((f) => ({
-                        ...f, subsystem_id: e.target.value || null,
-                      }))}>
-                      <option value="">Geral</option>
-                      {data.subsystems.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>))}
-                    </select>
-                  </label>
-                  )}
-                  {['criar_atividade', 'solicitar_compra', 'documento_rascunho']
-                    .includes(actionTool) && (
-                    <label className="block">
-                      <span className={labelCls}>Projeto vinculado</span>
-                      <select className={inputCls} aria-label="Projeto vinculado"
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f, project_id: e.target.value || null,
-                        }))}>
-                        <option value="">Nenhum</option>
-                        {data.projects.map((x) => (
-                          <option key={x.id} value={x.id}>{x.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {actionTool === 'criar_atividade' && (
-                    <label className="block">
-                      <span className={labelCls}>Prioridade</span>
-                      <select className={inputCls} aria-label="Prioridade"
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f, priority: e.target.value,
-                        }))}>
-                        <option value="">Média (padrão declarado na prévia)</option>
-                        <option value="baixa">Baixa</option>
-                        <option value="media">Média</option>
-                        <option value="alta">Alta</option>
-                        <option value="critica">Crítica</option>
-                      </select>
-                    </label>
-                  )}
-                  {['criar_evento', 'documento_rascunho', 'artigo_base']
-                    .includes(actionTool) && (
-                    <label className="block">
-                      <span className={labelCls}>
-                        {actionTool === 'documento_rascunho' ? 'Tipo' : 'Categoria'}
+                    {(actionTool === 'criar_evento'
+                      || actionTool === 'criar_lembrete') && (
+                      <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                        Sem data, nada é criado: não nasce hoje
+                        automaticamente.
+                        {actionTool === 'criar_lembrete'
+                          ? ' Lembrete é só seu: ninguém mais lê.'
+                          : ''}
                       </span>
-                      <input className={inputCls}
-                        value={String(actionForm.category ?? '')}
-                        placeholder={actionTool === 'criar_evento'
-                          ? 'Reunião (padrão)'
-                          : actionTool === 'artigo_base'
-                            ? 'Procedimentos (padrão)' : 'Relatório (padrão)'}
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f, category: e.target.value,
-                        }))} />
-                    </label>
-                  )}
-                  {actionTool === 'comunicado_rascunho' && (
-                    <label className="block">
-                      <span className={labelCls}>Audiência</span>
-                      <input className={inputCls}
-                        value={String(actionForm.audience ?? '')}
-                        placeholder="Toda a equipe (padrão)"
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f, audience: e.target.value,
-                        }))} />
-                    </label>
-                  )}
-                  <label className="block md:col-span-2">
-                    <span className={labelCls}>
-                      {['comunicado_rascunho', 'artigo_base'].includes(actionTool)
-                        ? 'Corpo do texto' : 'Descrição'}
-                    </span>
-                    <textarea className={inputCls} rows={3}
-                      value={String(actionForm.description ?? '')}
+                    )}
+                  </label>
+                )}
+                {actionTool === 'criar_atividade' && (
+                  <label className="block">
+                    <span className={labelCls}>Início</span>
+                    <input type="datetime-local" className={inputCls}
+                      aria-label="Início da atividade"
                       onChange={(e) => setActionForm((f) => ({
-                        ...f, description: e.target.value, body: e.target.value,
+                        ...f,
+                        starts_at: e.target.value
+                          ? new Date(e.target.value).toISOString()
+                          : undefined,
                       }))} />
                   </label>
-                  {actionTool === 'solicitar_compra' && (
-                    <label className="block">
-                      <span className={labelCls}>Valor estimado (R$)</span>
-                      <input type="number" min="0" step="0.01" className={inputCls}
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f, estimated_value: Number(e.target.value),
-                        }))} />
-                    </label>
-                  )}
-                  {(actionTool === 'criar_atividade' || actionTool === 'criar_evento'
-                    || actionTool === 'criar_projeto'
-                    || actionTool === 'criar_lembrete') && (
-                    <label className="block">
-                      <span className={labelCls}>
-                        {actionTool === 'criar_evento'
-                          || actionTool === 'criar_lembrete'
-                          ? 'Data e hora (obrigatória)'
-                          : actionTool === 'criar_projeto'
-                            ? 'Término previsto' : 'Prazo'}
-                      </span>
-                      <input type="datetime-local" className={inputCls}
-                        aria-label={actionTool === 'criar_evento'
-                          ? 'Data e hora do evento' : 'Prazo'}
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f,
-                          ...(actionTool === 'criar_evento'
-                            ? {
-                              starts_at: e.target.value
-                                ? new Date(e.target.value).toISOString()
-                                : undefined,
-                            }
-                            : {
-                              due_at: e.target.value
-                                ? new Date(e.target.value).toISOString()
-                                : undefined,
-                            }),
-                        }))} />
-                      {(actionTool === 'criar_evento'
-                        || actionTool === 'criar_lembrete') && (
-                        <span className="mt-1 block break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                          Sem data, nada é criado: não nasce hoje
-                          automaticamente.
-                          {actionTool === 'criar_lembrete'
-                            ? ' Lembrete é só seu: ninguém mais lê.'
-                            : ''}
-                        </span>
-                      )}
-                    </label>
-                  )}
-                  {actionTool === 'criar_atividade' && (
-                    <label className="block">
-                      <span className={labelCls}>Início</span>
-                      <input type="datetime-local" className={inputCls}
-                        aria-label="Início da atividade"
-                        onChange={(e) => setActionForm((f) => ({
-                          ...f,
-                          starts_at: e.target.value
-                            ? new Date(e.target.value).toISOString()
-                            : undefined,
-                        }))} />
-                    </label>
-                  )}
-                </>
-              )}
-            </div>
-            <button type="button" className={`${btnPrimary} mt-3`} disabled={!actionTool}
-              onClick={async () => {
-                const convId = await ensureConversation(
-                  WRITE_TOOLS.find((t) => t.name === actionTool)?.label ?? 'Ação CalangoGPT');
-                await openPreview(actionTool, actionForm, convId ?? undefined);
-              }}>
-              Gerar prévia
-            </button>
-            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-              Nunca altera cargo, privilégio, credencial, segurança ou pagamento.
-            </p>
-          </details>
-        )}
-
-        {/* Sugerir memória */}
-        <details className={`${cardCls} mt-4 p-4`}>
-          <summary className="cursor-pointer font-display text-lg font-bold uppercase tracking-wide">
-            Sugerir memória (aprovação humana)
-          </summary>
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <input value={memorySuggestion} className={inputCls}
-              placeholder="Ex.: mutirão de oficina é aos sábados de manhã"
-              aria-label="Texto da memória sugerida"
-              onChange={(e) => setMemorySuggestion(e.target.value)} />
-            <select value={memoryScope} className={`${inputCls} sm:w-52`}
-              aria-label="Escopo da memória sugerida"
-              onChange={(e) => setMemoryScope(e.target.value as AiMemoryScope)}>
-              <option value="individual">Individual</option>
-              <option value="institucional">Institucional (equipe)</option>
-            </select>
-            <button type="button" className={btnGhost}
-              onClick={async () => {
-                const error = validateMemoryProposal(memorySuggestion, memoryScope);
-                if (error) { toast(error, 'erro'); return; }
-                const ok = await addRecord('ai_memories', {
-                  scope: memoryScope, content: memorySuggestion.trim(),
-                  status: 'pendente', origin: 'sugestão na conversa',
-                  owner_id: currentUser?.id ?? null,
-                  proposed_by: currentUser?.id ?? null,
-                });
-                if (ok) {
-                  setMemorySuggestion('');
-                  toast(memoryScope === 'individual'
-                    ? 'Memória individual sugerida, aguardando aprovação de outra pessoa.'
-                    : 'Memória sugerida, aguardando aprovação de outra pessoa.');
-                }
-              }}>
-              Sugerir
+                )}
+              </>
+            )}
+          </div>
+          <button type="button" className={`${btnPrimary} mt-3`} disabled={!actionTool}
+            onClick={async () => {
+              const convId = await ensureConversation(
+                WRITE_TOOLS.find((t) => t.name === actionTool)?.label ?? 'Ação CalangoGPT');
+              await openPreview(actionTool, actionForm, convId ?? undefined);
+            }}>
+            Gerar prévia
+          </button>
+          <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+            Nunca altera cargo, privilégio, credencial, segurança ou pagamento.
+          </p>
+        </div>
+      )}
+      {/* Sugerir memória */}
+      {openPanel === 'memoria' && (
+        <div data-cali-menu className={`${cardCls} mt-3 p-4`}>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-bold uppercase tracking-wide">
+              Sugerir memória (aprovação humana)
+            </h3>
+            <button type="button" aria-label="Fechar sugerir memória" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-900/5 dark:text-neutral-400 dark:hover:bg-neutral-100/5" onClick={() => setOpenPanel(null)}>
+              <X size={16} aria-hidden />
             </button>
           </div>
-          <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-            Ninguém aprova a própria memória. Individual nasce pendente,
-            visível para quem aprova até a decisão, e aprovada entra nas
-            suas respostas. Institucional é
-            aprovada por Capitania ou Administrador com
-            ai.approve_memories. Outros escopos coletivos ficam na aba
-            Memória. Dado sensível nunca entra.
-          </p>
-        </details>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <input value={memorySuggestion} className={inputCls}
+            placeholder="Ex.: mutirão de oficina é aos sábados de manhã"
+            aria-label="Texto da memória sugerida"
+            onChange={(e) => setMemorySuggestion(e.target.value)} />
+          <select value={memoryScope} className={`${inputCls} sm:w-52`}
+            aria-label="Escopo da memória sugerida"
+            onChange={(e) => setMemoryScope(e.target.value as AiMemoryScope)}>
+            <option value="individual">Individual</option>
+            <option value="institucional">Institucional (equipe)</option>
+          </select>
+          <button type="button" className={btnGhost}
+            onClick={async () => {
+              const error = validateMemoryProposal(memorySuggestion, memoryScope);
+              if (error) { toast(error, 'erro'); return; }
+              const ok = await addRecord('ai_memories', {
+                scope: memoryScope, content: memorySuggestion.trim(),
+                status: 'pendente', origin: 'sugestão na conversa',
+                owner_id: currentUser?.id ?? null,
+                proposed_by: currentUser?.id ?? null,
+              });
+              if (ok) {
+                setMemorySuggestion('');
+                toast(memoryScope === 'individual'
+                  ? 'Memória individual sugerida, aguardando aprovação de outra pessoa.'
+                  : 'Memória sugerida, aguardando aprovação de outra pessoa.');
+              }
+            }}>
+            Sugerir
+          </button>
+        </div>
+        <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Ninguém aprova a própria memória. Individual nasce pendente,
+          visível para quem aprova até a decisão, e aprovada entra nas
+          suas respostas. Institucional é
+          aprovada por Capitania ou Administrador com
+          ai.approve_memories. Outros escopos coletivos ficam na aba
+          Memória. Dado sensível nunca entra.
+        </p>
+      </div>
+        )}
 
-        {/* Campo de pergunta */}
-        <div className={`${cardCls} sticky bottom-20 mt-4 p-3 lg:bottom-4`}>
-          {readyNotice && (
-            <p className="mb-2 flex flex-wrap items-center gap-2 break-words rounded-lg border border-amber-500/70 bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs leading-relaxed"
-              role="status">
-              <span className="min-w-0 flex-1">{readyNotice}</span>
-              <button type="button" aria-label="Fechar aviso da pergunta pronta"
-                className="grid h-8 w-8 shrink-0 place-items-center"
-                onClick={() => setReadyNotice(null)}>
-                <X size={14} aria-hidden />
-              </button>
-            </p>
+      {/* Campo de pergunta em pílula (L3) */}
+      <div className="sticky bottom-20 z-20 mt-4 lg:bottom-4">
+        {readyNotice && (
+          <p className="mb-2 flex flex-wrap items-center gap-2 break-words rounded-lg border border-amber-500/70 bg-amber-50 px-3 py-2 text-xs leading-relaxed dark:bg-amber-950"
+            role="status">
+            <span className="min-w-0 flex-1">{readyNotice}</span>
+            <button type="button" aria-label="Fechar aviso da pergunta pronta"
+              className="grid h-8 w-8 shrink-0 place-items-center"
+              onClick={() => setReadyNotice(null)}>
+              <X size={14} aria-hidden />
+            </button>
+          </p>
+        )}
+        {attachment && (
+          <p className="mb-2 flex flex-wrap items-center gap-2 px-2 text-xs">
+            <Paperclip size={14} aria-hidden className="shrink-0" />
+            <span className="min-w-0 break-all">
+              {attachment.name} ({attachment.text.length} de{' '}
+              {CALI_LIMITS.maxAttachmentChars} caracteres, como dado)
+            </span>
+            <button type="button" aria-label="Remover anexo"
+              className="grid h-8 w-8 shrink-0 place-items-center"
+              onClick={() => setAttachment(null)}>
+              <X size={14} aria-hidden />
+            </button>
+          </p>
+        )}
+        <div data-cali-menu
+          className="relative rounded-[28px] border border-neutral-300 bg-white p-2 shadow-sm dark:border-carbon-700 dark:bg-carbon-850">
+          {contextRefs.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 px-2 pb-1.5">
+              {contextRefs.map((ref, i) => (
+                <span key={`${ref.kind}-${ref.id ?? i}`}
+                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-amber-500/70 bg-amber-50 px-2 py-0.5 text-xs leading-snug dark:bg-amber-950">
+                  <span className="min-w-0 break-words">{ref.label}</span>
+                  <button type="button" aria-label={`Remover contexto ${ref.label}`}
+                    className="grid h-6 w-6 shrink-0 place-items-center"
+                    onClick={() => setContextRefs((refs) => refs.filter((_, j) => j !== i))}>
+                    <X size={12} aria-hidden />
+                  </button>
+                </span>
+              ))}
+            </div>
           )}
-          {attachment && (
-            <p className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-              <Paperclip size={14} aria-hidden className="shrink-0" />
-              <span className="min-w-0 break-all">{attachment.name} ({attachment.text.length} caracteres, como dado)</span>
-              <button type="button" aria-label="Remover anexo" className="grid h-8 w-8 shrink-0 place-items-center" onClick={() => setAttachment(null)}>
-                <X size={14} aria-hidden />
+          <div className="flex items-end gap-1">
+            <div className="relative shrink-0">
+              <button type="button" aria-label="Mais opções da pergunta"
+                aria-haspopup="menu" aria-expanded={openPanel === 'mais'}
+                className="grid h-10 w-10 place-items-center rounded-full text-neutral-700 transition hover:bg-neutral-900/5 dark:text-neutral-300 dark:hover:bg-neutral-100/10"
+                onClick={() => setOpenPanel(openPanel === 'mais' ? null : 'mais')}>
+                <Plus size={20} aria-hidden />
               </button>
-            </p>
-          )}
-          <div className="flex items-end gap-2">
-            <label className={`${btnGhost} cursor-pointer`} title="Anexar texto (.txt/.md/.csv)">
-              <Paperclip size={16} />
-              <input type="file" accept=".txt,.md,.markdown,.csv" className="hidden"
-                aria-label="Anexar arquivo de texto"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const text = await file.text();
-                  const error = validateAttachment(file.name, text);
-                  if (error) { toast(error, 'erro'); return; }
-                  setAttachment({ name: file.name, text });
-                }} />
-            </label>
+              {openPanel === 'mais' && (
+                <div role="menu" aria-label="Opções da pergunta"
+                  className="absolute bottom-full left-0 z-40 mb-2 w-64 max-w-[90vw] rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl dark:border-carbon-700 dark:bg-carbon-850">
+                  <label role="menuitem"
+                    className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800">
+                    <Paperclip size={16} aria-hidden className="shrink-0" />
+                    Anexar texto (.txt/.md/.csv)
+                    <input type="file" accept=".txt,.md,.markdown,.csv"
+                      className="hidden" aria-label="Anexar arquivo de texto"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        setOpenPanel(null);
+                        if (!file) return;
+                        const text = await file.text();
+                        const error = validateAttachment(file.name, text);
+                        if (error) { toast(error, 'erro'); return; }
+                        setAttachment({ name: file.name, text });
+                      }} />
+                  </label>
+                  <button type="button" role="menuitem"
+                    className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                    onClick={() => setOpenPanel('contexto')}>
+                    <Layers size={16} aria-hidden className="shrink-0" />
+                    Adicionar contexto
+                  </button>
+                  {can(currentUser, 'ai.execute_actions') && (
+                    <button type="button" role="menuitem"
+                      className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                      onClick={() => setOpenPanel('acao')}>
+                      <Wand2 size={16} aria-hidden className="shrink-0" />
+                      Pedir ação (com prévia)
+                    </button>
+                  )}
+                  <button type="button" role="menuitem"
+                    className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                    onClick={() => setOpenPanel('memoria')}>
+                    <Brain size={16} aria-hidden className="shrink-0" />
+                    Sugerir memória
+                  </button>
+                </div>
+              )}
+            </div>
             <textarea
+              ref={textareaRef}
               value={question}
-              rows={2}
+              rows={1}
               maxLength={CALI_LIMITS.maxQuestionChars}
-              placeholder="Pergunte ao CalangoGPT… (ex.: o que está bloqueado?)"
+              placeholder="Pergunte ao CalangoGPT"
               aria-label="Pergunta para o CalangoGPT"
-              className={`${inputCls} resize-none`}
+              className="max-h-40 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-600 dark:text-neutral-100 dark:placeholder:text-neutral-400"
               onChange={(e) => {
                 setQuestion(e.target.value);
                 setMascot(e.target.value ? 'listening' : 'idle');
@@ -1631,148 +1584,156 @@ export function CaliChat({
                 }
               }}
             />
+            <button type="button"
+              aria-label={`Especialidade: ${specialtyLabel}. Trocar especialidade`}
+              aria-expanded={openPanel === 'especialidade'}
+              title="Especialidade: não amplia seu acesso"
+              className="flex h-10 max-w-36 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-900/5 dark:text-neutral-300 dark:hover:bg-neutral-100/10"
+              onClick={() => setOpenPanel(
+                openPanel === 'especialidade' ? null : 'especialidade')}>
+              <SlidersHorizontal size={15} aria-hidden className="shrink-0" />
+              <span className="hidden min-w-0 truncate sm:block">
+                {specialtyLabel}
+              </span>
+            </button>
             {busy ? (
-              <button type="button" className={btnGhost} aria-label="Interromper resposta"
+              <button type="button" aria-label="Interromper resposta"
+                title="Parar"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-neutral-300 text-neutral-700 transition hover:border-calango-dark dark:border-carbon-600 dark:text-neutral-300"
                 onClick={() => abortRef.current?.abort()}>
-                <Square size={16} /> Parar
+                <Square size={15} aria-hidden />
               </button>
             ) : (
-              <button type="button" className={btnPrimary} disabled={!question.trim()}
+              <button type="button" aria-label="Perguntar" title="Perguntar"
+                disabled={!question.trim()}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-calango text-black transition hover:bg-calango-light disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => void ask(question)}>
-                <Send size={16} /> Perguntar
+                <Send size={16} aria-hidden />
               </button>
             )}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-neutral-600 dark:text-neutral-400">
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={useExternal}
-                onChange={(e) => setUseExternal(e.target.checked)} />
-              <Globe size={13} /> Pesquisa externa
-              {(!settings?.external_search_enabled || !status?.externalSearchConfigured)
-                && ' (indisponível)'}
-            </label>
-            {lastUserQuestion && !busy && (
-              <button type="button" className="inline-flex items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
-                onClick={() => void ask(lastUserQuestion)}>
-                <RefreshCw size={13} /> Regenerar
-              </button>
-            )}
-            {conversationId && (
-              <button type="button" className="inline-flex items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
-                onClick={exportConversation}>
-                <Download size={13} /> Exportar (.md)
-              </button>
-            )}
-            <span className="break-words">
-              Anexo até {CALI_LIMITS.maxAttachmentChars} caracteres ·{' '}
-              {status?.mode === 'provedor' && useProvider
-                ? 'próxima: provedor'
-                : 'próxima: local'}
-            </span>
-          </div>
         </div>
-      </section>
-
-      <ConfirmDeleteModal
-        open={confirmDeleteConversation !== null}
-        title="Excluir conversa?"
-        body={confirmDeleteConversation ? (
-          <p>
-            Exclui a conversa{' '}
-            <strong>{confirmDeleteConversation.title}</strong> com todas
-            as mensagens dela, de forma definitiva (LGPD). Memórias e
-            rascunhos salvos não apagam junto. Não há desfazer.
-          </p>
-        ) : null}
-        onClose={() => setConfirmDeleteConversation(null)}
-        onConfirm={async () => {
-          if (!confirmDeleteConversation) return false;
-          const ok = await removeRecord(
-            'ai_conversations', confirmDeleteConversation.id);
-          if (ok) {
-            if (conversationId === confirmDeleteConversation.id) {
-              setConversationId(null);
-            }
-            toast('Conversa excluída.');
-          }
-          return ok;
-        }}
-      />
-
-      <Modal open={Boolean(renameTarget)} onClose={() => setRenameTarget(null)}
-        title="Renomear conversa">
-        <label className="block">
-          <span className={labelCls}>Título</span>
-          <input value={renameTitle} className={inputCls} autoFocus
-            onChange={(e) => setRenameTitle(e.target.value)} />
-        </label>
-        <div className="mt-4 flex gap-2">
-          <button type="button" className={btnPrimary}
-            onClick={async () => {
-              if (renameTarget && renameTitle.trim()) {
-                await updateRecord('ai_conversations', renameTarget.id, {
-                  title: renameTitle.trim(),
-                });
-              }
-              setRenameTarget(null);
-            }}>
-            Salvar
-          </button>
-          <button type="button" className={btnGhost} onClick={() => setRenameTarget(null)}>
-            Cancelar
-          </button>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs text-neutral-600 dark:text-neutral-400">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={useExternal}
+              onChange={(e) => setUseExternal(e.target.checked)} />
+            <Globe size={13} aria-hidden /> Pesquisa externa
+            {(!settings?.external_search_enabled || !status?.externalSearchConfigured)
+              && ' (indisponível)'}
+          </label>
+          {lastUserQuestion && !busy && (
+            <button type="button"
+              className="inline-flex min-h-8 items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
+              onClick={() => void ask(lastUserQuestion)}>
+              <RefreshCw size={13} aria-hidden /> Regenerar
+            </button>
+          )}
+          {conversationId && (
+            <button type="button"
+              className="inline-flex min-h-8 items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
+              onClick={exportConversation}>
+              <Download size={13} aria-hidden /> Exportar (.md)
+            </button>
+          )}
+          <span className="break-words">
+            {status?.mode === 'provedor' && useProvider
+              ? 'Próxima pergunta: provedor'
+              : 'Próxima pergunta: local'}
+          </span>
         </div>
-      </Modal>
-    </div>
+      </div>
+
+      {/* Sugestões em linhas de texto, abaixo do campo (L2) */}
+      {opening && (
+        <div className="mx-auto mt-2 w-full max-w-xl">
+          {suggestions.length === 0 ? (
+            <CompactEmpty title="Sem sugestões para o seu cargo" />
+          ) : (
+            <ul>
+              {suggestions.map((s) => (
+                <li key={s}>
+                  <button type="button"
+                    className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium leading-snug text-neutral-700 transition hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-100/5 dark:hover:text-white"
+                    onClick={() => void ask(s)}>
+                    <Sparkles size={15} aria-hidden className="shrink-0" />
+                    <span className="min-w-0 break-words">{s}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
 function MessageBubble({
-  message, onFeedback,
+  message, reducedMotion, onFeedback,
 }: {
   message: AiMessage;
+  reducedMotion: boolean;
   onFeedback: (feedback: 'util' | 'nao_util') => void;
 }) {
   const isUser = message.role === 'user';
   const citations = parseJson<AiCitation[]>(message.citations, []);
   const cards = parseJson<AiCard[]>(message.cards, []);
   const tools = parseJson<string[]>(message.tools_used, []);
+  if (isUser) {
+    return (
+      <article className="flex justify-end" aria-label="Sua pergunta">
+        <div className="min-w-0 max-w-[85%] rounded-3xl bg-neutral-200/80 px-4 py-2.5 dark:bg-carbon-800">
+          <CaliMarkdown text={message.content} citations={citations} />
+        </div>
+      </article>
+    );
+  }
   return (
-    <article className={`${cardCls} min-w-0 p-4 ${isUser ? 'border-calango/40 bg-calango/5' : ''}`}>
-      <header className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase leading-snug tracking-widest text-neutral-600 dark:text-neutral-400">
-        {isUser && <span>Você</span>}
-        {!isUser && (
+    <article className="group flex min-w-0 gap-3" aria-label="Resposta do CalangoGPT">
+      <CaliMascot state="idle" size={32} reducedMotion={reducedMotion} />
+      <div className="min-w-0 flex-1 pt-1">
+        <CaliMarkdown text={message.content} citations={citations} />
+        <CaliCards cards={cards} />
+        <CaliCitations citations={citations} />
+        <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
           <span className={message.mode === 'provedor'
-            ? 'text-emerald-600 dark:text-emerald-300' : 'text-yellow-800 dark:text-calango'}>
+            ? 'font-semibold text-emerald-700 dark:text-emerald-300'
+            : 'font-semibold text-yellow-800 dark:text-calango'}>
             {message.mode === 'provedor'
               ? `Provedor ${message.provider ?? '(nome não registrado)'}`
                 + `${message.model ? ` · ${message.model}` : ''}`
               : 'Local · custo zero'}
           </span>
-        )}
-        {tools.length > 0 && <span className="min-w-0 break-all">{tools.join(', ')}</span>}
-      </header>
-      <CaliMarkdown text={message.content} citations={citations} />
-      {!isUser && <CaliCards cards={cards} />}
-      {!isUser && <CaliCitations citations={citations} />}
-      {!isUser && (
-        <footer className="mt-3 flex flex-wrap gap-1.5">
-          <button type="button" className={btnGhost} aria-label="Copiar resposta"
+          {tools.length > 0 && (
+            <span className="break-all"> · {tools.join(', ')}</span>
+          )}
+        </p>
+        <footer className="mt-1 flex flex-wrap gap-1 transition lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+          <button type="button" aria-label="Copiar resposta" title="Copiar"
+            className="grid h-9 w-9 place-items-center rounded-lg text-neutral-600 transition hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-100/10 dark:hover:text-white"
             onClick={() => void navigator.clipboard?.writeText(message.content)}>
-            <Copy size={14} /> Copiar
+            <Copy size={15} aria-hidden />
           </button>
-          <button type="button" className={btnGhost} aria-label="Resposta útil"
+          <button type="button" aria-label="Resposta útil" title="Útil"
             aria-pressed={message.feedback === 'util'}
+            className={`grid h-9 w-9 place-items-center rounded-lg transition hover:bg-neutral-900/5 dark:hover:bg-neutral-100/10 ${
+              message.feedback === 'util'
+                ? 'text-yellow-800 dark:text-calango'
+                : 'text-neutral-600 dark:text-neutral-400'}`}
             onClick={() => onFeedback('util')}>
-            <ThumbsUp size={14} />
+            <ThumbsUp size={15} aria-hidden />
           </button>
-          <button type="button" className={btnGhost} aria-label="Resposta não útil"
+          <button type="button" aria-label="Resposta não útil" title="Não útil"
             aria-pressed={message.feedback === 'nao_util'}
+            className={`grid h-9 w-9 place-items-center rounded-lg transition hover:bg-neutral-900/5 dark:hover:bg-neutral-100/10 ${
+              message.feedback === 'nao_util'
+                ? 'text-yellow-800 dark:text-calango'
+                : 'text-neutral-600 dark:text-neutral-400'}`}
             onClick={() => onFeedback('nao_util')}>
-            <ThumbsDown size={14} />
+            <ThumbsDown size={15} aria-hidden />
           </button>
         </footer>
-      )}
+      </div>
     </article>
   );
 }

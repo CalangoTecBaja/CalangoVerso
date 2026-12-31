@@ -61,6 +61,7 @@
     "test:prototipos": "node scripts/test-prototipos.mjs",
     "test:subsistemas-pagina": "node scripts/test-subsistemas-pagina.mjs",
     "test:abas-subsistema": "node scripts/test-abas-subsistema.mjs",
+    "test:cali-layout": "node scripts/test-cali-layout.mjs",
     "test:legado": "node scripts/test-legado.mjs",
     "test:provas": "node scripts/test-provas.mjs",
     "test:historia": "node scripts/test-historia.mjs",
