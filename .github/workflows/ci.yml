@@ -225,6 +225,8 @@ jobs:
         run: npm run test:cargo-unico
       - name: Testes — Liderança só no subsistema principal
         run: npm run test:lideranca-principal
+      - name: Testes — Acessos da equipe na Administração
+        run: npm run test:acessos-equipe
 
       # Operação Refinamento
       - name: Testes — Datas civis America/Bahia e next validado
@@ -337,3 +339,5 @@ jobs:
         run: npm run test:pg-freios-dimensionamento
       - name: "Testes — Postgres: liderança no principal (0081)"
         run: npm run test:pg-lideranca-principal
+      - name: "Testes — Postgres: acessos da equipe (0083)"
+        run: npm run test:pg-acessos-equipe
