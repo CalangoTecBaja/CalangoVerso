@@ -32,6 +32,7 @@ import {
 } from './cali';
 import { normalizeFinanceDashboard } from './financeiro';
 import { ownReminders } from './lembretes';
+import { visibleMembers } from './conta-oculta';
 import { nucleoLeaderIdsOf, singleNucleoLinks } from './hierarquia';
 import {
   fetchPagedRows, stableOrderColumns,
@@ -442,7 +443,7 @@ export async function recordCaliAudit(
 // selecionados para o contexto do CalangoGPT.
 const PROFILE_COLUMNS = 'id, full_name, display_name, status, skills, '
   + 'primary_subsystem_id, is_pilot, entry_year, entry_date, '
-  + 'entry_season_id, created_at';
+  + 'entry_season_id, created_at, is_hidden';
 
 /** Página genérica do servidor (OR3): range com ordem estável e
  *  contagem exata, até esgotar ou bater no teto de segurança. */
@@ -504,6 +505,7 @@ async function loadMembers(
     status: (p.status as Member['status']) ?? 'pendente',
     skills: Array.isArray(p.skills) ? p.skills as string[] : [],
     is_pilot: Boolean(p.is_pilot),
+    is_hidden: Boolean(p.is_hidden),
     entry_year: typeof p.entry_year === 'number' ? p.entry_year : undefined,
     entry_date: (p.entry_date as string) ?? undefined,
     entry_season_id: (p.entry_season_id as string) ?? undefined,
@@ -548,6 +550,7 @@ export async function loadCaliMember(
     status: (p.status as Member['status']) ?? 'pendente',
     skills: Array.isArray(p.skills) ? p.skills as string[] : [],
     is_pilot: Boolean(p.is_pilot),
+    is_hidden: Boolean(p.is_hidden),
     entry_year: typeof p.entry_year === 'number' ? p.entry_year : undefined,
     entry_date: (p.entry_date as string) ?? undefined,
     entry_season_id: (p.entry_season_id as string) ?? undefined,
@@ -821,7 +824,11 @@ export async function loadCaliToolDataWithMeta(
   if (needsMembers) {
     jobs.push((async () => {
       const loaded = await loadMembers(supabase);
-      data.members = loaded.members;
+      // Conta oculta (0084) não entra nas listas do CalangoGPT para
+      // os outros, nem para quem abre a Administração: lá ela só
+      // aparece no bloco Contas ocultas. A própria pessoa continua.
+      data.members = visibleMembers(
+        loaded.members, scope.actor?.member?.id ?? null);
       if (loaded.truncated) truncatedTables.push('profiles');
     })());
   }

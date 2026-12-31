@@ -13,6 +13,7 @@ import { currentSeasonResolution, seasonLabel } from './seasons';
 import { isGenericCadPartName, CAD_UNNAMED_PART_LABEL } from './cad';
 import { blockedTaskIds, isTaskOverdue, subsystemProgress } from './schedule';
 import { subsystemLeadersOf } from './hierarquia';
+import { visibleMembers } from './conta-oculta';
 import type { Collection, HubData, Member, Permission, Task } from './types';
 
 // ---------------------------------------------------------------------------
@@ -598,7 +599,8 @@ function tipMySubsystem(ctx: Ctx): MascotTip | null {
 function tipSubsystemsWithoutLeader(ctx: Ctx): MascotTip | null {
   if (!ctx.has('subsystems.view')) return null;
   const without = ctx.data.subsystems.filter(
-    (s) => s.is_active && !subsystemLeadersOf(s, ctx.data.members).length,
+    (s) => s.is_active && !subsystemLeadersOf(
+      s, visibleMembers(ctx.data.members, ctx.user.id)).length,
   );
   if (!without.length) return null;
   return {
@@ -963,7 +965,8 @@ function tipSponsors(ctx: Ctx): MascotTip | null {
 
 function tipMembers(ctx: Ctx): MascotTip | null {
   if (!ctx.has('members.view_directory')) return null;
-  const active = ctx.data.members.filter((m) => m.status === 'ativo');
+  const active = visibleMembers(ctx.data.members, ctx.user.id)
+    .filter((m) => m.status === 'ativo');
   const withoutSubsystem = active.filter((m) => !m.subsystem_ids.length);
   if (withoutSubsystem.length && ctx.has('members.manage')) {
     return {
@@ -1138,7 +1141,8 @@ function birthdayPeople(ctx: Ctx): BirthdayPerson[] {
   if (!ctx.has('members.view_directory')) return [];
   const today = new Date(ctx.now);
   const startToday = startOfDay(ctx.now);
-  const membersById = new Map(ctx.data.members.map((m) => [m.id, m]));
+  const membersById = new Map(
+    visibleMembers(ctx.data.members, ctx.user.id).map((m) => [m.id, m]));
   const people: BirthdayPerson[] = [];
   for (const birthday of ctx.data.member_birthdays ?? []) {
     const member = membersById.get(birthday.member_id);

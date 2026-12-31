@@ -12,6 +12,7 @@ import {
   canHierarquia as can, isSubsystemLeader, subsystemLeadersOf,
 } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal, PageHeader } from '../ui';
@@ -414,7 +415,7 @@ export function SubsistemasModule() {
   const openEdit = (id: string) => {
     const s = data.subsystems.find((x) => x.id === id);
     if (!s) return;
-    setForm({ name: s.name, description: s.description ?? '', leader_id: subsystemLeadersOf(s, data.members)[0]?.id ?? '', color: subsystemColor(s) });
+    setForm({ name: s.name, description: s.description ?? '', leader_id: subsystemLeadersOf(s, visibleMembers(data.members, currentUser?.id))[0]?.id ?? '', color: subsystemColor(s) });
     setEditing(id);
   };
 
@@ -424,14 +425,14 @@ export function SubsistemasModule() {
   );
   const q = query.trim().toLowerCase();
   const visible = q
-    ? sorted.filter((s) => [s.name, s.description ?? '', subsystemLeadersOf(s, data.members)[0]?.full_name]
+    ? sorted.filter((s) => [s.name, s.description ?? '', subsystemLeadersOf(s, visibleMembers(data.members, currentUser?.id))[0]?.full_name]
       .some((text) => text.toLowerCase().includes(q)))
     : sorted;
 
   const openTasks = data.tasks.filter((t) => t.status !== 'concluido');
   const overdue = openTasks.filter((t) => isTaskOverdue(t)).length;
   const blocked = openTasks.filter((t) => (dependencyState(t, data.tasks).blocked || t.status === 'bloqueado')).length;
-  const activeMembers = data.members.filter(
+  const activeMembers = visibleMembers(data.members, currentUser?.id).filter(
     (m) => m.status === 'ativo' && m.subsystem_ids.length > 0,
   ).length;
 
@@ -499,7 +500,7 @@ export function SubsistemasModule() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((s) => {
-            const members = data.members.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id));
+            const members = visibleMembers(data.members, currentUser?.id).filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id));
             const tasks = data.tasks.filter((t) => t.subsystem_id === s.id);
             const open = tasks.filter((t) => t.status !== 'concluido');
             const done = tasks.length - open.length;
@@ -532,7 +533,7 @@ export function SubsistemasModule() {
                   }} />
                 </div>
                 <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {done}/{tasks.length} concluídas · Líder: {subsystemLeadersOf(s, data.members).map((m) => m.display_name || m.full_name).join(', ') || 'a definir'}
+                  {done}/{tasks.length} concluídas · Líder: {subsystemLeadersOf(s, visibleMembers(data.members, currentUser?.id)).map((m) => m.display_name || m.full_name).join(', ') || 'a definir'}
                 </p>
                 {(subOverdue > 0 || subBlocked > 0) && (
                   <p className="mt-1.5 flex flex-wrap gap-1.5">
@@ -570,7 +571,7 @@ export function SubsistemasModule() {
           <Field label="Líder">
             <select className={inputCls} value={form.leader_id} onChange={(e) => setForm({ ...form, leader_id: e.target.value })}>
               <option value="">Sem líder definido</option>
-              {data.members.filter((m) => editing
+              {visibleMembers(data.members, currentUser?.id).filter((m) => editing
                 && isSubsystemLeader(m, editing)).map((m) => (
                 <option key={m.id} value={m.id}>{m.full_name}</option>
               ))}
@@ -597,7 +598,7 @@ export function SubsistemasModule() {
 }
 
 export function SubsistemaDetalheModule({ id }: { id: string }) {
-  const { data } = useHub();
+  const { data, currentUser } = useHub();
   const names = useNames();
   const s = data.subsystems.find((x) => x.id === id);
   if (!s) {
@@ -611,7 +612,7 @@ export function SubsistemaDetalheModule({ id }: { id: string }) {
       </div>
     );
   }
-  const members = data.members.filter((m) => m.subsystem_ids.includes(s.id));
+  const members = visibleMembers(data.members, currentUser?.id).filter((m) => m.subsystem_ids.includes(s.id));
   const projects = data.projects.filter((p) => p.subsystem_id === s.id);
   const tasks = data.tasks.filter((t) => t.subsystem_id === s.id);
   const openTasks = tasks.filter((t) => t.status !== 'concluido');

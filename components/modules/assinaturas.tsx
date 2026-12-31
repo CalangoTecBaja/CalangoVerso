@@ -61,6 +61,7 @@ import { fmtDateTime } from '@/lib/format';
 import { canHierarquia as can, roleLabel, singleNucleoLink } from '@/lib/hierarquia';
 import { tabHeader } from '@/lib/nav';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Member } from '@/lib/types';
 import {
@@ -339,7 +340,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     (id?: string | null) => memberDisplay(id ? membersById.get(id) : null),
     [membersById]);
   const activeMembers = useMemo(
-    () => data.members.filter((m) => m.status === 'ativo'), [data.members]);
+    () => visibleMembers(data.members, currentUser?.id)
+      .filter((m) => m.status === 'ativo'),
+    [data.members, currentUser?.id]);
 
   const profileSuggestion = useMemo(() => {
     if (!currentUser) return {};

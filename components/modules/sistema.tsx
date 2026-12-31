@@ -33,6 +33,10 @@ import {
   isMissingMemberLoginsRpc, summarizeMemberLogins,
   type MemberLoginGroup, type MemberLoginRow,
 } from '@/lib/acessos-equipe';
+import {
+  filterAccountsByName, hiddenAccounts, isHiddenAccount,
+  visibleMembers,
+} from '@/lib/conta-oculta';
 import type { Permission } from '@/lib/types';
 import { downloadCsv } from '@/lib/csv';
 import {
@@ -85,10 +89,10 @@ export function RelatoriosModule() {
       // vive em Equipe › Membros › Exportar (0012).
       label: 'Membros: institucional',
       collection: 'members',
-      count: data.members.length,
+      count: visibleMembers(data.members, currentUser?.id).length,
       run: () => downloadCsv('calangoverso-membros.csv',
         ['nome', 'status', 'cargo'],
-        data.members.map((m) => [
+        visibleMembers(data.members, currentUser?.id).map((m) => [
           m.display_name ?? m.full_name, m.status, memberRoleSummary(m),
         ])),
     },
@@ -798,6 +802,9 @@ function AcessosEquipePanel({ className = '' }: { className?: string }) {
                               {row.account_state === 'aguardando_aprovacao' && (
                                 <Pill tone="yellow">aguardando aprovação</Pill>
                               )}
+                              {row.is_hidden && (
+                                <Pill tone="neutral">conta oculta</Pill>
+                              )}
                               {row.must_change_password
                                 && row.last_sign_in_at && (
                                 <span className="block text-xs text-neutral-600 dark:text-neutral-400">
@@ -830,6 +837,116 @@ function AcessosEquipePanel({ className = '' }: { className?: string }) {
     </SectionBlock>
   );
 }
+
+// Contas ocultas (0084, pedido de Marcelo em 2026-12-31): a
+// Administração pode ocultar uma conta das listas da equipe. A
+// pessoa continua acessando normalmente, com cargo e dados intactos;
+// ela some de Equipe, cards, tabela, organograma, busca e demais
+// listas para os outros. Este bloco é onde a Administração continua
+// vendo a conta oculta, para mostrar de novo quando quiser. Registros
+// já ligados à pessoa, como tarefas e histórico, continuam existindo.
+function ContasOcultasPanel({ className = '' }: { className?: string }) {
+  const { data, currentUser, setMemberHidden } = useHub();
+  const [query, setQuery] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmHide, setConfirmHide] = useState<
+    { id: string; label: string } | null>(null);
+
+  if (!currentUser) return null;
+  const active = data.members.filter((m) => m.status === 'ativo');
+  const hidden = hiddenAccounts(active);
+  const found = filterAccountsByName(active, query)
+    .sort((a, b) => Number(isHiddenAccount(b)) - Number(isHiddenAccount(a))
+      || (a.display_name?.trim() || a.full_name)
+        .localeCompare(b.display_name?.trim() || b.full_name, 'pt-BR'));
+
+  const toggle = async (memberId: string, hide: boolean) => {
+    setBusyId(memberId);
+    try {
+      return await setMemberHidden(memberId, hide);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <SectionBlock
+      id="contas-ocultas"
+      title={`Contas ocultas (${hidden.length})`}
+      subtitle="Conta oculta some de Equipe, cards, tabela, organograma, busca e demais listas para os outros, mas continua acessando normalmente, com cargo e dados intactos. Só este bloco, na Administração, continua vendo a conta oculta para mostrar de novo."
+      className={className}
+    >
+      <ConfirmModal
+        open={confirmHide !== null}
+        title="Ocultar esta conta?"
+        body={confirmHide
+          ? `${confirmHide.label} some das listas da equipe para os outros, mas continua acessando normalmente, com cargo e dados intactos. A Administração continua vendo aqui, neste bloco, para mostrar de novo.`
+          : ''}
+        confirmLabel="Ocultar conta"
+        danger={false}
+        busyLabel="Ocultando…"
+        onClose={() => setConfirmHide(null)}
+        onConfirm={async () => {
+          if (!confirmHide) return false;
+          return toggle(confirmHide.id, true);
+        }}
+      />
+      <div className="mb-3 min-w-52">
+        <label htmlFor="contas-ocultas-busca" className="sr-only">
+          Buscar conta pelo nome
+        </label>
+        <input id="contas-ocultas-busca" className={inputCls} value={query}
+          aria-label="Buscar conta pelo nome"
+          placeholder="Buscar pelo nome"
+          onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      {found.length === 0 ? (
+        <CompactEmpty title="Nenhuma conta ativa encontrada" />
+      ) : (
+        <ul className="density-list">
+          {found.map((member) => {
+            const isHidden = isHiddenAccount(member);
+            const label = member.display_name?.trim() || member.full_name;
+            return (
+              <li key={member.id}
+                className="flex items-start justify-between gap-3 text-sm">
+                <span className="min-w-0">
+                  <Link href={`/equipe/membros/${member.id}`}
+                    className="font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
+                    {label}
+                  </Link>{' '}
+                  {isHidden && <Pill tone="neutral">conta oculta</Pill>}
+                  {member.id === currentUser.id && (
+                    <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                      {' '}você
+                    </span>
+                  )}
+                  <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                    {memberRoleSummary(member)}
+                    {isHidden
+                      ? '. Fora das listas da equipe para os outros.'
+                      : '. Visível nas listas da equipe.'}
+                  </span>
+                </span>
+                <button type="button" className={btnGhost}
+                  disabled={busyId === member.id}
+                  onClick={() => {
+                    if (isHidden) void toggle(member.id, false);
+                    else setConfirmHide({ id: member.id, label });
+                  }}>
+                  {busyId === member.id
+                    ? 'Gravando…'
+                    : isHidden ? 'Mostrar de novo' : 'Ocultar'}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </SectionBlock>
+  );
+}
+
 
 export function AdministracaoModule() {
   const {
@@ -1064,6 +1181,8 @@ export function AdministracaoModule() {
       )}
 
       <AcessosEquipePanel className={isCommandUser ? 'mt-4' : ''} />
+
+      <ContasOcultasPanel className="mt-4" />
 
       {isSeloUser && (
         <div className="mt-4">

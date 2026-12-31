@@ -13,6 +13,9 @@ export interface MemberLoginRow {
   account_state: 'ativo' | 'aguardando_aprovacao';
   last_sign_in_at: string | null;
   must_change_password: boolean;
+  /** Conta oculta das listas da equipe (0084). Este bloco é da
+   *  Administração, então ela continua aparecendo aqui, marcada. */
+  is_hidden?: boolean;
 }
 
 export type MemberLoginGroup =

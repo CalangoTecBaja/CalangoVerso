@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { civilDateOf, civilDateTimeToIso } from '@/lib/format';
 import { dependencyCandidates, derivedProjectStatus, PRIORITY_LABELS, searchMembers, TASK_COLUMNS, taskStatusPatch, validateProjectDates, validateTaskDates } from '@/lib/projects';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { TASK_STATUS_LABELS, type Project, type Task, type TaskStatus } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal } from '../ui';
 import { SubsystemDot } from './shared';
@@ -51,7 +52,7 @@ export function TaskFormModal({ request, actions, onClose }: {
   const selectedDeps = form.depends_on_ids
     .map((id) => data.tasks.find((t) => t.id === id))
     .filter((t): t is Task => Boolean(t));
-  const memberOptions = searchMembers(data.members, memberQuery);
+  const memberOptions = searchMembers(visibleMembers(data.members, currentUser?.id), memberQuery);
   const selectedMembers = form.assignee_ids
     .map((id) => data.members.find((m) => m.id === id))
     .filter(Boolean);
@@ -432,7 +433,7 @@ export function ProjectFormModal({ editing, onClose, onDeleteRequest }: {
             <select className={inputCls} value={form.owner_id}
               onChange={(e) => setForm({ ...form, owner_id: e.target.value })}>
               <option value="">Sem responsável definido</option>
-              {data.members.filter((m) => m.status === 'ativo').map((m) => (
+              {visibleMembers(data.members, currentUser?.id).filter((m) => m.status === 'ativo').map((m) => (
                 <option key={m.id} value={m.id}>{m.full_name}</option>
               ))}
             </select>

@@ -3,6 +3,7 @@
 
 import { derivedProjectStatus, PRIORITY_LABELS } from './projects';
 import { subsystemLeadersOf } from './hierarquia';
+import { visibleMembers } from './conta-oculta';
 import { dependencyState, isTaskOverdue, subsystemColor } from './schedule';
 import { TASK_STATUS_LABELS, type GraphEntityType, type HubData, type RelationType, type Task, type TaskDependency } from './types';
 import { ENTITY_COLORS, ENTITY_ICONS, ENTITY_LABELS, Graph, GraphContext, GraphEdge, GraphNode, RELATION_CATEGORY, RELATION_LABELS, canViewEntityType, entityHref, fmtDay, isDemo, nodeId } from './graph-base';
@@ -20,8 +21,11 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
   const canSubsystems = canViewEntityType('subsistema', has);
   const canPrototypes = canViewEntityType('prototipo', has);
   const canProjects = canViewEntityType('projeto', has);
+  // Conta oculta (0084) fora do mapa para os outros: sem nó, sem
+  // nome e sem contagem. A própria pessoa continua no mapa dela.
+  const teamMembers = visibleMembers(data.members, ctx.userId);
   const memberName = (id?: string | null) => (canMembers
-    ? data.members.find((m) => m.id === id)?.full_name ?? '–'
+    ? teamMembers.find((m) => m.id === id)?.full_name ?? '–'
     : '–');
   const assigneeLabel = (ids: string[]) => {
     if (!ids.length) return 'Sem responsável';
@@ -78,7 +82,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
   if (canViewEntityType('subsistema', has)) {
     for (const s of data.subsystems) {
       const open = data.tasks.filter((t) => t.subsystem_id === s.id && t.status !== 'concluido').length;
-      const leaders = subsystemLeadersOf(s, data.members);
+      const leaders = subsystemLeadersOf(s, teamMembers);
       addNode({
         ...base('subsistema', s.id, s.name, s.is_active ? 'Ativo' : 'Inativo'),
         color: subsystemColor(s), subsystemId: s.id, subsystemIds: [s.id],
@@ -89,7 +93,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
         details: [
           { label: 'Líder', value: leaders.length ? leaders.map((m) => memberName(m.id)).join(', ') : '–' },
           ...(canMembers
-            ? [{ label: 'Membros ativos', value: String(data.members.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id)).length) }]
+            ? [{ label: 'Membros ativos', value: String(teamMembers.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id)).length) }]
             : []),
           ...(canProjects
             ? [{ label: 'Tarefas abertas', value: String(open) }]
@@ -233,7 +237,7 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
   }
 
   if (canViewEntityType('membro', has)) {
-    for (const m of data.members) {
+    for (const m of teamMembers) {
       if (m.status !== 'ativo') continue;
       const open = data.tasks.filter(
         (t) => t.assignee_ids.includes(m.id) && t.status !== 'concluido').length;
@@ -326,11 +330,11 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
     if (p.owner_id) derived(nodeId('membro', p.owner_id), nodeId('projeto', p.id), 'RESPONSAVEL_POR');
   }
   for (const s of data.subsystems) {
-    for (const leader of subsystemLeadersOf(s, data.members)) {
+    for (const leader of subsystemLeadersOf(s, teamMembers)) {
       derived(nodeId('membro', leader.id), nodeId('subsistema', s.id), 'RESPONSAVEL_POR', 'Líder de');
     }
   }
-  for (const m of data.members) {
+  for (const m of teamMembers) {
     for (const sid of m.subsystem_ids) {
       derived(nodeId('subsistema', sid), nodeId('membro', m.id), 'CONTEM', 'Tem como membro');
     }

@@ -16,6 +16,7 @@ import { downloadCsvText } from '@/lib/csv';
 import { downloadUrl } from '@/lib/download';
 import { currentSeasonResolution } from '@/lib/seasons';
 import { useHub, type MemberSensitiveData } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { ROLE_LABELS, type AllergyStatus, type BloodType, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls, Modal, RestrictedNotice } from '../ui';
 import { MemberAvatar, useMemberDerived } from './membros-paineis';
@@ -504,11 +505,11 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
   // com campo sensível. Sem participante, vazio declarado.
   const competitionExport = useMemo(
     () => membersForCompetitionExport({
-      members: data.members,
+      members: visibleMembers(data.members, currentUser?.id),
       participants: data.competition_participants ?? [],
       competitionId,
     }),
-    [data.members, data.competition_participants, competitionId],
+    [data.members, currentUser?.id, data.competition_participants, competitionId],
   );
   const competition = data.competitions
     .find((c) => c.id === competitionId) ?? null;
@@ -524,15 +525,17 @@ export function ExportMembersModal({ scope: initialScope, memberId, selectedIds,
       case 'selecionados':
         return data.members.filter((m) => selectedIds?.has(m.id));
       case 'subsistema':
-        return data.members.filter((m) => m.subsystem_ids.includes(subsystemId));
+        return visibleMembers(data.members, currentUser?.id)
+          .filter((m) => m.subsystem_ids.includes(subsystemId));
       case 'ativos':
-        return data.members.filter((m) => m.status === 'ativo');
+        return visibleMembers(data.members, currentUser?.id)
+          .filter((m) => m.status === 'ativo');
       case 'competicao':
         return competitionExport.members;
-      default: return data.members;
+      default: return visibleMembers(data.members, currentUser?.id);
     }
-  }, [scope, data.members, memberId, selectedIds, subsystemId,
-    competitionExport]);
+  }, [scope, data.members, currentUser?.id, memberId, selectedIds,
+    subsystemId, competitionExport]);
 
   const sensitiveSelected = EXPORT_FIELDS
     .filter((f) => f.sensitive && fields.has(f.key));
@@ -1065,7 +1068,7 @@ export function EmergencyModal({ member: initial, onClose }: {
                   onChange={(e) => setQuery(e.target.value)} />
               </Field>
               <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
-                {emergencyQuickList(data.members, query, data.subsystems)
+                {emergencyQuickList(visibleMembers(data.members, currentUser?.id), query, data.subsystems)
                   .slice(0, 20).map((m) => (
                     <li key={m.id}>
                       <button type="button"
@@ -1086,7 +1089,7 @@ export function EmergencyModal({ member: initial, onClose }: {
                     </li>
                   ))}
               </ul>
-              {emergencyQuickList(data.members, query, data.subsystems).length === 0 && (
+              {emergencyQuickList(visibleMembers(data.members, currentUser?.id), query, data.subsystems).length === 0 && (
                 <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
                   Nenhuma pessoa ativa encontrada para “{query}”.
                 </p>

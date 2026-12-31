@@ -1,4 +1,5 @@
 import { birthdayOccurrencesInYear, type BirthdayOccurrence } from './birthdays';
+import { visibleMembers } from './conta-oculta';
 import { subsystemSectionHref } from './subsistema-secoes';
 import { civilTimeOf, civilToday, fmtMonthYear } from './format';
 import { isOwnReminder, ownReminders } from './lembretes';
@@ -1577,11 +1578,13 @@ export function birthdayStrip(input: DashboardInput): BirthdayStrip {
   const { data } = input;
   // Janela de sete dias pode virar o mês e até o ano: ocorrências dos
   // dois anos, deduplicadas por pessoa e data.
+  // Conta oculta (0084) fora da faixa de aniversários para os outros.
+  const teamMembers = visibleMembers(data.members, input.user.id);
   const occurrences = [
     ...birthdayOccurrencesInYear(
-      data.member_birthdays, data.members, now.getFullYear(), now),
+      data.member_birthdays, teamMembers, now.getFullYear(), now),
     ...birthdayOccurrencesInYear(
-      data.member_birthdays, data.members, now.getFullYear() + 1, now),
+      data.member_birthdays, teamMembers, now.getFullYear() + 1, now),
   ];
   const seen = new Set<string>();
   const unique = occurrences.filter((item) => {

@@ -107,6 +107,13 @@ export interface Member {
   must_change_password?: boolean;
   /** Administrador que criou a conta (0069), quando foi esse o caminho. */
   account_created_by?: string | null;
+  /** Conta oculta das listas da equipe (0084): a pessoa acessa
+   *  normalmente, com cargo e dados intactos, mas some de Equipe,
+   *  cards, tabela, organograma, busca e demais listas para os
+   *  outros. Só a própria pessoa e a Administração (bloco Contas
+   *  ocultas) continuam vendo. Vem do diretório; para quem não abre
+   *  a Administração, o servidor nem entrega a linha oculta. */
+  is_hidden?: boolean;
   subsystem_ids: string[];
   /** Núcleo de Gestão da pessoa (public.nucleo_members): um por
    *  pessoa, sempre principal. Lista de um item ou vazia. */

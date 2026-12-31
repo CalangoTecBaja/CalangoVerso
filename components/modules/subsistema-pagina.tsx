@@ -13,6 +13,7 @@ import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { subsystemWipLimit, weekSummary } from '@/lib/cronogramas';
 import { fmtDate } from '@/lib/format';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import {
   GESTAO_NUCLEO_PAGE_TEMPLATES, POWERTRAIN_LIBRARY_URL,
   searchLibrary, subsystemPageTemplate,
@@ -138,12 +139,14 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
     name: string; segment: string; website_url: string; notes: string;
   }>(null);
 
-  const members = data.members.filter(
+  // Conta oculta (0084) fora da apresentação para os outros.
+  const teamMembers = visibleMembers(data.members, currentUser?.id);
+  const members = teamMembers.filter(
     (m) => m.status === 'ativo' && m.subsystem_ids.includes(subsystem.id));
   // Gerente e Líder valem só no subsistema principal. Quem participa
   // deste como secundário continua na lista de membros, sem liderança.
-  const managers = subsystemGerentesOf(subsystem.id, data.members);
-  const leaders = subsystemLeadersOf(subsystem, data.members);
+  const managers = subsystemGerentesOf(subsystem.id, teamMembers);
+  const leaders = subsystemLeadersOf(subsystem, teamMembers);
   const projects = data.projects.filter((p) => p.subsystem_id === subsystem.id);
   const tasks = data.tasks.filter((t) => t.subsystem_id === subsystem.id);
   const openTasks = tasks.filter((t) => t.status !== 'concluido');
@@ -220,7 +223,7 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
   const nucleoPeople = nucleoLinks
     .map((link) => ({
       link,
-      member: data.members.find((m) => m.id === link.user_id),
+      member: teamMembers.find((m) => m.id === link.user_id),
     }))
     .filter((row) => row.member && row.member.status === 'ativo');
 

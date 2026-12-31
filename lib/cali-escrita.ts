@@ -5,6 +5,7 @@
 import { resolveFinanceDashboard } from './financeiro';
 import { fmtDate, fmtDateTime, fmtMoney } from './format';
 import { displayName } from './members';
+import { visibleMembers } from './conta-oculta';
 import { singleRoleSlug } from './permissions';
 import { derivedProjectStatus, projectProgress } from './projects';
 import { groupEntryResults } from './provas-competicao';
@@ -1190,7 +1191,8 @@ function draftSections(
   }));
   sections.push(gatedSection(
     actor, missing, 'Membros', 'members.view_directory', () => {
-      const active = data.members.filter((m) => m.status === 'ativo'
+      const active = visibleMembers(data.members, actor.member?.id)
+        .filter((m) => m.status === 'ativo'
         && (!scope.subIds
           || m.subsystem_ids.some((id) => scope.subIds!.includes(id))));
       return `- Membros ativos${scope.subIds ? ' no subsistema' : ''}: `
@@ -1364,7 +1366,7 @@ export function generateDraft(
           () => `- Projetos cadastrados: ${data.projects.length}`)
         + '\n\n'
         + gatedSection(actor, missing, 'Membros', 'members.view_directory',
-          () => `- Membros ativos: ${data.members
+          () => `- Membros ativos: ${visibleMembers(data.members, actor.member?.id)
             .filter((m) => m.status === 'ativo').length} (só contagem)`)
         + '\n\n## Contrapartidas e valores\n'
         + '- (definir com a capitania; valores e prazos não são inventados aqui).';

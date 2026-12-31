@@ -29,6 +29,7 @@ import {
 } from '@/lib/hierarquia';
 import { effectiveRicStatus, RIC_STATUS_LABELS } from '@/lib/ric';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { subsystemColor } from '@/lib/schedule';
 import { SubsystemIcon } from './subsystem-icon';
@@ -247,7 +248,8 @@ export function GlobalSearch() {
           if (existing) existing.push(link);
           else linksByMember.set(link.user_id, [link]);
         }
-        for (const m of data.members) {
+        // Conta oculta (0084) fora da busca para os outros.
+        for (const m of visibleMembers(data.members, currentUser?.id)) {
           // Diretório apenas: nome de exibição, cargos e subsistemas.
           // E-mail/CPF/RG/saúde/emergência nunca entram na busca.
           const label = m.display_name?.trim() || m.full_name;

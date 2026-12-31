@@ -24,6 +24,10 @@ import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { LoadGuard } from './load-guard';
 import { authEventAction, ReturnRefreshGate, shouldRevalidateOnReturn } from './session-refresh';
 import { exactlyOneAffected } from './escritas-seguras';
+import {
+  MISSING_HIDDEN_ACCOUNT, isMissingHiddenAccountRpc,
+  validateHiddenChange,
+} from './conta-oculta';
 import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isGestaoSubsystem, isNucleoLeader, isPilot, isPrimarySubsystem, isSystemAdmin, primarySubsystemIdOf, normalizeRoleSlug, nucleoLeaderIdsOf, replacePrimaryNucleoLinks, roleLabel, singleNucleoLinks, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence, evaluateScope, scopeFenceErrorText, scopeFenceToggleRefusal, scopeRefusalText, type ScopeArea, type ScopeFenceMode, type ScopeFenceState, type ScopeTarget } from './escopo';
@@ -166,6 +170,10 @@ interface HubContextValue {
   setSystemAdmin: (memberId: string, grant: boolean) => Promise<boolean>;
   /** Concede ou remove a função Piloto. Só Capitania e Vice-capitania. */
   setPilotFunction: (memberId: string, grant: boolean) => Promise<boolean>;
+  /** Oculta ou mostra a conta nas listas da equipe (0084). Só quem
+   *  abre a Administração, Capitania, Vice-capitania ou selo técnico.
+   *  A pessoa continua acessando normalmente, com cargo e dados. */
+  setMemberHidden: (memberId: string, hidden: boolean) => Promise<boolean>;
   /** Vincula pessoa ao núcleo único dela, trocando o anterior, ou
    *  desvincula. Capitania, Vice ou Gerente de Gestão. */
   setNucleoMembership: (
@@ -3664,6 +3672,36 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return true;
   }, [mode, actorMember, toast, enrichMember, hierarchyWriteError]);
 
+
+  const setMemberHidden = useCallback(async (
+    memberId: string, hidden: boolean,
+  ): Promise<boolean> => {
+    const target = dataRef.current.members.find((m) => m.id === memberId);
+    const refusal = validateHiddenChange({
+      actor: actorMember(), target, hidden,
+    });
+    if (refusal) { toast(refusal, 'erro'); return false; }
+    if (mode === 'supabase') {
+      const supabase = getSupabaseBrowserClient()!;
+      // RPC auditada da 0084: quem abre a Administração oculta ou
+      // mostra, com histórico; acesso, cargo e dados não mudam.
+      const { error } = await supabase.rpc('set_member_hidden', {
+        p_user_id: memberId, p_hidden: hidden,
+      });
+      if (error) {
+        toast(isMissingHiddenAccountRpc(error.message)
+          ? MISSING_HIDDEN_ACCOUNT
+          : friendlyMemberSaveError(error.message), 'erro');
+        return false;
+      }
+    }
+    enrichMember(memberId, { is_hidden: hidden });
+    toast(hidden
+      ? 'Conta oculta das listas da equipe. A pessoa continua acessando normalmente e a Administração continua vendo no bloco Contas ocultas.'
+      : 'Conta visível de novo nas listas da equipe.');
+    return true;
+  }, [mode, actorMember, toast, enrichMember]);
+
   const setNucleoMembership = useCallback(async (
     memberId: string, nucleoId: string,
     patch: { member: boolean; isPrimary?: boolean; isLeader?: boolean },
@@ -4234,7 +4272,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     roleChangeRequestsAvailable: roleChangeRequestsState.available,
     roleChangeRequestsNotice: roleChangeRequestsState.notice,
     requestRoleChange, decideRoleChangeRequest, cancelRoleChangeRequest,
-    setSystemAdmin, setPilotFunction, setNucleoMembership, setNucleoLeader,
+    setSystemAdmin, setPilotFunction, setMemberHidden, setNucleoMembership, setNucleoLeader,
     authUserId: mode === 'supabase' ? currentUserId : null,
     pendingRegistrations, approveRegistration, rejectRegistration,
     selectedSeasonId, selectedPrototypeId,
@@ -4252,7 +4290,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     mode, data, loading, loadError, currentUser, hierarchy, scopeFence,
     setScopeFenceMode, roleChangeRequestsState, requestRoleChange,
     decideRoleChangeRequest, cancelRoleChangeRequest, setSystemAdmin,
-    setPilotFunction, setNucleoMembership, setNucleoLeader,
+    setPilotFunction, setMemberHidden, setNucleoMembership, setNucleoLeader,
     currentUserId, pendingRegistrations, approveRegistration,
     rejectRegistration, selectedSeasonId, selectedPrototypeId,
     selectDemoProfile, signOut, resetDemo, addRecord,

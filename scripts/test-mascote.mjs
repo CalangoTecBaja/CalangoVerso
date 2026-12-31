@@ -22,7 +22,7 @@ const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'permissions',
   'hierarquia', 'nav', 'birthdays', 'seasons', 'lembretes',
   'subsistema-secoes', 'dashboard', 'cad', 'subsystem-pages', 'regulamento', 'mascote-prefs',
-  'contexto-tela',
+  'contexto-tela', 'conta-oculta', 'text',
   'mascote',
 ];
 

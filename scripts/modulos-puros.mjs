@@ -22,6 +22,7 @@ const MODULOS = [
   'birthdays', 'dashboard', 'patrocinios',
   'documento-patrocinador', 'mascote-prefs', 'contexto-tela', 'nav',
   'assinaturas', 'assinaturas-pdf', 'subsistema-secoes', 'acessos-equipe',
+  'conta-oculta',
 ];
 
 export function prepararModulosPuros(root, tmp) {

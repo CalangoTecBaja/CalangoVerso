@@ -151,7 +151,7 @@ prepararModulosPuros(root, tmp);
 const MODULES = [
   'types', 'preferences', 'schedule', 'ric', 'format', 'nav', 'birthdays',
   'permissions', 'hierarquia', 'seasons', 'lembretes', 'subsistema-secoes', 'dashboard', 'cad',
-  'subsystem-pages', 'regulamento', 'mascote-prefs', 'contexto-tela', 'mascote',
+  'subsystem-pages', 'regulamento', 'mascote-prefs', 'contexto-tela', 'mascote', 'conta-oculta', 'text',
 ];
 async function loadTs(name) {
   let source = readFileSync(join(root, 'lib', `${name}.ts`), 'utf8');

@@ -129,7 +129,7 @@ export const SENSITIVE_VIEW_PERMISSION: Record<string, Permission> = {
 // para profiles usa a mesma lista, nunca select('*').
 export const DIRECTORY_COLUMNS = 'id, full_name, display_name, photo_url, status, '
   + 'course, entry_year, entry_date, entry_season_id, '
-  + 'primary_subsystem_id, skills, is_pilot, created_at, updated_at';
+  + 'primary_subsystem_id, skills, is_pilot, created_at, updated_at, is_hidden';
 
 export const EMPTY: HubData = {
   seasons: [], members: [], prototypes: [], subsystems: [], projects: [], tasks: [],

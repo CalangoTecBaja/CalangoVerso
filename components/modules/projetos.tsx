@@ -16,6 +16,7 @@ import { adjacentTaskStatus, canEditTask, derivedProjectStatus, EMPTY_TASK_FILTE
 import { blockedTaskIds, colorForSubsystemId, isTaskOverdue, nextDeadline } from '@/lib/schedule';
 import { taskDeleteBlocker, taskDeleteSummary } from '@/lib/integracao-operacional';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { TASK_STATUS_LABELS, type Project, type Task, type TaskStatus } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
 import { btnGhost, btnPrimary, cardCls, ConfirmModal, EmptyState, inputCls, PageHeader } from '../ui';
@@ -490,7 +491,7 @@ export function ProjetosModule() {
               value={filters.assigneeId}
               onChange={(e) => setFilter('assigneeId', e.target.value)}>
               <option value="">Todos</option>
-              {data.members.filter((m) => m.status === 'ativo').map((m) => (
+              {visibleMembers(data.members, currentUser?.id).filter((m) => m.status === 'ativo').map((m) => (
                 <option key={m.id} value={m.id}>{m.full_name}</option>
               ))}
             </select>

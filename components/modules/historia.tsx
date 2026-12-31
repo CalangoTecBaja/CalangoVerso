@@ -20,6 +20,7 @@ import { catalogResultInputs, groupEntryResults } from '@/lib/provas-competicao'
 import { RESULT_STATUSES } from '@/lib/prototypes';
 import { currentSeasonResolution, seasonLabel } from '@/lib/seasons';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import type { Competition, CompetitionEntry, Prototype } from '@/lib/types';
 import { btnGhost, btnPrimary, Field, inputCls } from '../ui';
 import { SPONSOR_DOCUMENT_CLOSING } from '@/lib/documento-patrocinador';
@@ -534,7 +535,7 @@ export function CompetitionParticipantsPanel({
     .filter((item) => item.competition_id === competition.id)
     .sort((a, b) => a.role.localeCompare(b.role, 'pt-BR')
       || names.member(a.member_id).localeCompare(names.member(b.member_id), 'pt-BR'));
-  const available = data.members.filter((member) =>
+  const available = visibleMembers(data.members, currentUser?.id).filter((member) =>
     member.status !== 'pendente'
     && !participants.some((item) => item.member_id === member.id));
   const add = async () => {

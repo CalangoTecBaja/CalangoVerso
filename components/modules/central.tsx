@@ -14,6 +14,7 @@ import {
 import { normalizeText, parseMyTaskFilter, type MyTaskFilter } from '@/lib/projects';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { btnGhost, btnPrimary, ConfirmDeleteModal, Field, inputCls, PageHeader, Modal } from '../ui';
 import {
@@ -285,7 +286,7 @@ export function CalendarioModule() {
   ])];
   const birthdayItems: CalendarItem[] = canSeeBirthdays
     ? birthdayYears.flatMap((y) =>
-      birthdayOccurrencesInYear(data.member_birthdays, data.members, y)
+      birthdayOccurrencesInYear(data.member_birthdays, visibleMembers(data.members, currentUser?.id), y)
         .map((o) => ({
           kind: 'aniversario' as const,
           id: `aniv-${o.member_id}-${o.year}`,

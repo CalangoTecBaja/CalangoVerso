@@ -35,6 +35,7 @@ import {
 import { downloadText } from '@/lib/download';
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import {
   TASK_STATUS_LABELS,
   type AiCard, type AiCitation, type AiConversation, type AiMessage,
@@ -284,7 +285,7 @@ export function CaliChat({
             marco: data.tasks.filter((t) => t.is_milestone),
             item_estoque: data.inventory_items,
             documento: data.documents, compra: data.purchase_requests,
-            membro: data.members, competicao: data.competitions,
+            membro: visibleMembers(data.members, currentUser?.id), competicao: data.competitions,
             validacao: data.validation_records,
           };
           for (const def of RELATION_ENTITY_TYPES) {
@@ -716,7 +717,7 @@ export function CaliChat({
       projeto: data.projects, tarefa: data.tasks,
       marco: data.tasks.filter((t) => t.is_milestone),
       item_estoque: data.inventory_items, documento: data.documents,
-      compra: data.purchase_requests, membro: data.members,
+      compra: data.purchase_requests, membro: visibleMembers(data.members, currentUser?.id),
       competicao: data.competitions,
       validacao: data.validation_records,
     };

@@ -31,8 +31,15 @@ const baseline = readFileSync(`${root}/supabase/baseline/0000_baseline.sql`, 'ut
 await db.exec(baseline);
 const mig = readFileSync(
   `${root}/supabase/migrations/0083_acessos_equipe.sql`, 'utf8');
+// A baseline já traz a 0084, que estende o retorno da RPC com
+// is_hidden: reaplicar a 0083 por cima mudaria o tipo de retorno.
+// Na ordem real a 0083 roda antes da 0084, então a prova derruba a
+// função, reaplica a 0083 duas vezes e reaplica a 0084 no fim.
+await db.exec('drop function if exists public.admin_member_logins()');
 await db.exec(mig);
 await db.exec(mig);
+await db.exec(readFileSync(
+  `${root}/supabase/migrations/0084_conta_oculta.sql`, 'utf8'));
 console.log('baseline com 0083 aplicada e 0083 reaplicada duas vezes');
 
 const CAPITANIA = '11111111-1111-1111-1111-111111111111';

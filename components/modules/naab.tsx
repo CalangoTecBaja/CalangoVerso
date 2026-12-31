@@ -36,6 +36,7 @@ import {
 } from '@/lib/naab';
 import { isNucleoLeader } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
   btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal,
@@ -125,13 +126,13 @@ export function NaabModule() {
       (n) => n.slug === 'recursos-humanos' || n.name === 'Recursos Humanos');
     if (!nucleo) return [];
     const ids = new Set([
-      ...data.members
+      ...visibleMembers(data.members, currentUser?.id)
         .filter((m) => m.rh_leader || isNucleoLeader(
           m, nucleo.id, nucleoMembers, data.subsystems))
         .map((m) => m.id),
     ]);
     return [...ids].map((id) => memberName(id));
-  }, [gestaoNucleos, nucleoMembers, memberName, data.members, data.subsystems]);
+    }, [gestaoNucleos, nucleoMembers, memberName, data.members, data.subsystems, currentUser?.id]);
 
   const loadDemo = useCallback((): NaabDemoState => {
     try {

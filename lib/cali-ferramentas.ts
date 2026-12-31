@@ -19,6 +19,7 @@ import { currentSeasonResolution, seasonLabel, seasonPeriod, seasonStatus, SEASO
 import { SUBSYSTEM_PAGE_TEMPLATES } from './subsystem-pages';
 import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, getGraph, impactAnalysis, nodeId } from './graph';
 import { displayName } from './members';
+import { visibleMembers } from './conta-oculta';
 import { contributionStatusLabel, planOfSponsor, sponsorStatus, sponsorStatusLabel, sponsorTypeLabel, sponsorTypes, sponsorshipKindLabel, sponsorshipPlanSummaries, sponsorshipSummary } from './patrocinios';
 import { derivedProjectStatus, projectProgress } from './projects';
 import { baselineExpected, baselineStatus, BASELINE_READING_LABELS, macroSummary, purchaseRisk, scheduleConfig, subsystemWipLimit, weekSummary } from './cronogramas';
@@ -2752,6 +2753,10 @@ export function runReadTools(
   question: string, refs: CaliContextRef[],
 ): ToolResult[] {
   const q = normalizeText(question);
+  // Conta oculta (0084) não aparece para os outros nem no
+  // CalangoGPT, inclusive comando e selo: as ferramentas leem a
+  // equipe visível para quem pergunta, a própria pessoa incluída.
+  data = { ...data, members: visibleMembers(data.members, actor.member?.id) };
   const results: ToolResult[] = [];
   for (const name of toolNames.slice(0, CALI_LIMITS.maxToolCallsPerAnswer)) {
     const def = READ_TOOLS.find((t) => t.name === name);

@@ -112,6 +112,7 @@ export const detectInjection = () => false;
 export const directoryEntry = () => ({});
 export const normalizeText = (v) => String(v).toLowerCase();
 export const redactSensitive = (v) => v;
+export const visibleMembers = (members, viewerId) => (members ?? []).filter((m) => !m.is_hidden || m.id === viewerId);
 export const specialtyDef = () => ({ label: 'CalangoGPT' });
 export const ANNOUNCEMENT_DRAFT_CATEGORY = 'Rascunho CalangoGPT';
 export const DOCUMENT_PUBLISHED_STATUS = 'Aprovado';
@@ -500,7 +501,7 @@ check('migration 0049 aditiva, baseline anexada, versão do esquema no código',
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0083';/);
+    /export const SCHEMA_MIGRATION = '0084';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

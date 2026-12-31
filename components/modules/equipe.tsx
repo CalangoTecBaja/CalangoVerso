@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { civilDateOf, daysUntil, fmtDate } from '@/lib/format';
 import { canHierarquia as can, isPilot } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
+import { visibleMembers } from '@/lib/conta-oculta';
 
 import { tabHeader } from '@/lib/nav';
 import {
@@ -181,7 +182,7 @@ export function PilotosModule() {
                       onChange={(e) => setFunctionMemberId(e.target.value)}
                     >
                       <option value="">Escolha a pessoa</option>
-                      {data.members
+                      {visibleMembers(data.members, currentUser?.id)
                         .filter((m) => m.status === 'ativo')
                         .map((m) => (
                           <option key={m.id} value={m.id}>
@@ -226,7 +227,7 @@ export function PilotosModule() {
                 { key: 'name', label: 'Nome do piloto', required: true },
                 {
                   key: 'member_id', label: 'Pessoa com a função Piloto', type: 'select',
-                  options: data.members
+                  options: visibleMembers(data.members, currentUser?.id)
                     .filter((m) => m.status === 'ativo' && isPilot(m))
                     .map((m) => ({ value: m.id, label: m.display_name?.trim() || m.full_name })),
                 },

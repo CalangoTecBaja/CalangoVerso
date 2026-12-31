@@ -209,6 +209,7 @@ export function buildMembersFromRows(input: {
       primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
         ?? primaryByUser.get(p.id as string),
       is_pilot: Boolean(p.is_pilot),
+      is_hidden: Boolean(p.is_hidden),
       is_system_admin: input.hierarchy.systemAdminIds.includes(
         p.id as string),
       isSystemAdmin: input.hierarchy.systemAdminIds.includes(

@@ -28,6 +28,9 @@ import {
 } from '@/lib/hierarquia';
 import { useHub, type MemberSensitiveData } from '@/lib/store';
 import {
+  canManageHiddenAccounts, isHiddenAccount,
+} from '@/lib/conta-oculta';
+import {
   ROLE_LABELS, type Member, type MemberEmergencyContact,
   type SensitiveAccessLog,
 } from '@/lib/types';
@@ -303,7 +306,12 @@ export function MembroPerfilModule({ id, voltar }: {
   if (!can(currentUser, 'members.view_directory')) {
     return <RestrictedNotice what="ver perfis de membros" />;
   }
-  if (!member) {
+  // Conta oculta (0084) por link direto: só a própria pessoa e quem
+  // abre a Administração abrem a ficha. Para os outros, é como se
+  // não estivesse no hall, igual ao servidor, que nem entrega a
+  // linha no diretório.
+  if (!member || (isHiddenAccount(member) && !isSelf
+    && !canManageHiddenAccounts(currentUser))) {
     return (
       <CompactEmpty title="Membro não encontrado"
         action={(
@@ -548,6 +556,9 @@ export function MembroPerfilModule({ id, voltar }: {
               <Pill tone={member.status === 'ativo' ? 'green' : member.status === 'pendente' ? 'yellow' : 'neutral'}>
                 {SITUATION_LABELS[member.status]}
               </Pill>
+              {isHiddenAccount(member) && (
+                <Pill tone="neutral">conta oculta</Pill>
+              )}
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-1.5 sm:justify-start">
               {member.subsystem_ids.map((sid) => (

@@ -17,6 +17,7 @@ import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, di
 import { canHierarquia as can, isSubsystemGerente, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, primarySubsystemIdOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
+import { visibleMembers } from '@/lib/conta-oculta';
 import { subsystemColor } from '@/lib/schedule';
 import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice, TYPE_SCALE, useFocusTrap } from '../ui';
@@ -142,20 +143,27 @@ export function MembrosModule() {
 
   useEffect(() => { setPage(1); }, [filters, pageSize]);
 
+  // Conta oculta (0084) fora do hall para os outros, inclusive
+  // comando e selo: ela só aparece no bloco Contas ocultas da
+  // Administração. A própria pessoa continua vendo a si mesma.
+  const hallMembers = useMemo(
+    () => visibleMembers(data.members, currentUser?.id),
+    [data.members, currentUser?.id]);
   const stats = useMemo(
-    () => memberStats(data.members, data.subsystems), [data]);
+    () => memberStats(hallMembers, data.subsystems),
+    [hallMembers, data.subsystems]);
   // Modo real: pendentes são cadastros sem perfil (fila da Administração).
   const pendentesCount = pendingRegistrationsCount({
     mode, currentUser, pendingRegistrations, members: data.members,
   });
   const canSeeCompleteness = (m: Member) => canManage || currentUser?.id === m.id;
-  const filtered = useMemo(() => filterMembers(data.members, filters, {
+  const filtered = useMemo(() => filterMembers(hallMembers, filters, {
     subsystems: data.subsystems,
     // Diretório sem e-mail de login de terceiro (0048): busca só
     // encontra o próprio e-mail, que vem da sessão.
     canSeeEmail: (m) => currentUser?.id === m.id,
     completenessOf: (m) => derived.detailOf(m).status,
-  }), [data, filters, currentUser, derived]);
+  }), [data, hallMembers, filters, currentUser, derived]);
   const sorted = useMemo(() => sortMembers(filtered, sortKey, sortDir, {
     subsystems: data.subsystems,
     completenessOf: (m) => derived.detailOf(m).percent,
@@ -163,8 +171,8 @@ export function MembrosModule() {
   const pageRows = sorted.slice((page - 1) * pageSize, page * pageSize);
   const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
   const org = useMemo(
-    () => buildOrgChart(data.members, data.subsystems, gestaoNucleos, nucleoMembers),
-    [data, gestaoNucleos, nucleoMembers]);
+    () => buildOrgChart(hallMembers, data.subsystems, gestaoNucleos, nucleoMembers),
+    [data, hallMembers, gestaoNucleos, nucleoMembers]);
   const ownDetail = currentUser ? derived.detailOf(currentUser) : null;
   const profileHref = (m: Member) =>
     `/equipe/membros/${m.id}?voltar=${encodeURIComponent(queryString)}`;
