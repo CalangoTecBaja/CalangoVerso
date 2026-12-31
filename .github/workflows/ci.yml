@@ -139,7 +139,7 @@ jobs:
         run: npm run test:textos
       - name: Testes — Mascote companheiro
         run: npm run test:mascote
-      - name: Testes — Personalização (visões, densidade, contraste)
+      - name: Testes — Personalização (migração, densidade, contraste)
         run: npm run test:personalizacao
       - name: Testes — Preferências do assistente
         run: npm run test:assistente-prefs
@@ -185,6 +185,10 @@ jobs:
         run: npm run test:prototipos
       - name: Testes — Página de subsistemas
         run: npm run test:subsistemas-pagina
+      - name: Testes — Abas de subsistema
+        run: npm run test:abas-subsistema
+      - name: Testes — Layout do CalangoGPT
+        run: npm run test:cali-layout
       - name: Testes — Patrocínios na Gestão
         run: npm run test:patrocinios
       - name: Testes — Documento para patrocinador
@@ -219,6 +223,8 @@ jobs:
         run: npm run test:cargo-solicitacoes
       - name: Testes — Cargo único e núcleo
         run: npm run test:cargo-unico
+      - name: Testes — Liderança só no subsistema principal
+        run: npm run test:lideranca-principal
 
       # Operação Refinamento
       - name: Testes — Datas civis America/Bahia e next validado
@@ -307,7 +313,7 @@ jobs:
         run: npm run test:pg-lembretes
       - name: "Testes — Postgres: NAAB (0055)"
         run: npm run test:pg-naab
-      - name: "Testes — Postgres: documentos e assinaturas (0073 e 0074)"
+      - name: "Testes — Postgres: documentos e assinaturas (0073, 0074 e 0080)"
         run: npm run test:pg-assinaturas
       - name: "Testes — Postgres: trajetória na equipe (0056 e 0059)"
         run: npm run test:pg-trajetoria
@@ -329,3 +335,5 @@ jobs:
         run: npm run test:pg-nucleo-troca
       - name: "Testes: Postgres: cenarios de freios (0078)"
         run: npm run test:pg-freios-dimensionamento
+      - name: "Testes — Postgres: liderança no principal (0081)"
+        run: npm run test:pg-lideranca-principal
