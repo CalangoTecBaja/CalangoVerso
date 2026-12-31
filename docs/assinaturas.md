@@ -113,10 +113,14 @@ temporada de ingresso, participantes de competição cadastrados e
 equipe toda ativa, esta só para o comando. Responsável acompanha
 quem subiu o assinado, quem baixou e falta subir e quem falta
 baixar, com barra de progresso, busca de pessoas e faltantes
-primeiro; lembra faltantes com trava de um lembrete por dia por
+primeiro, e baixa a versão assinada de cada pessoa na lista de
+pessoas, com evento `assinado_baixado` na trilha. Quem criou a
+coleta e indicou outro responsável acompanha e baixa os assinados
+do mesmo jeito, sem comandar a coleta e sem ler resposta de
+campo (0082); lembra faltantes com trava de um lembrete por dia por
 coleta, prorroga prazo, dispensa com motivo, anula participação,
 adiciona pessoa com registro, encerra, cancela com motivo, baixa o
-PDF de conferência e o arquivo assinado de cada pessoa, exporta CSV
+PDF de conferência exporta CSV
 de estados com baixou em e subiu em, sem respostas, com permissão
 de exportação e log, e registra documento externo assinado com
 upload. Nova coleta nasce de modelo ativo ou de PDF externo para

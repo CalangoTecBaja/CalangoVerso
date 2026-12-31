@@ -1,4 +1,4 @@
-// Documentos e assinaturas (migrations 0073, 0074 e 0080): lógica
+// Documentos e assinaturas (migrations 0073, 0074, 0080 e 0082): lógica
 // pura do hub. A 0074 traz os interruptores do modelo, os seis
 // modelos de partida em rascunho, a retenção padrão por categoria
 // e o fechamento automático da regra por prazo. A 0080 muda o ato:
@@ -1066,7 +1066,7 @@ export function isMissingAssinaturas(error: {
 
 export const MISSING_ASSINATURAS =
   'Documentos e assinaturas indisponível neste ambiente: falta '
-  + 'aplicar as migrations 0073, 0074 e 0080 (assinaturas) no Supabase, '
+  + 'aplicar as migrations 0073, 0074, 0080 e 0082 (assinaturas) no Supabase, '
   + 'nesta ordem, antes do deploy deste código. Nada foi gravado '
   + 'nem fingido.';
 

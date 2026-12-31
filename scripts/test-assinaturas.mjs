@@ -1,4 +1,4 @@
-// Documentos e assinaturas (0073, 0074 e 0080), frente de
+// Documentos e assinaturas (0073, 0074, 0080 e 0082), frente de
 // interface: validação de campos e respostas, público por recorte,
 // progresso com baixados e trava de lembrete, PDF de cópia para
 // assinar no Gov, PDF de conferência com método gov_br e histórico
@@ -519,7 +519,25 @@ check('carga usa a coluna version e aviso só prova migration ausente', () => {
     message: "Could not find the 'downloaded_at' column of "
       + "'signature_participants' in the schema cache",
   }), true, 'coluna nova da 0080 ausente declara migration');
-  assert.ok(assinaturas.MISSING_ASSINATURAS.includes('0080'));
+  assert.ok(assinaturas.MISSING_ASSINATURAS.includes('0082'));
+});
+
+check('0082: criador baixa assinados com trilha, sem comandar', () => {
+  const migration = texto(
+    'supabase/migrations/0082_assinaturas_criador_le_assinados.sql');
+  assert.match(migration, /signature_is_creator/);
+  assert.match(migration, /signature_log_signed_download/);
+  assert.match(migration, /assinado_baixado/);
+  assert.ok(!/create or replace function public\.signature_can_manage_campaign/
+    .test(migration), 'comando da coleta nao muda');
+  const baseline = texto('supabase/baseline/0000_baseline.sql');
+  assert.ok(baseline.includes(
+    '-- 0082_assinaturas_criador_le_assinados.sql (anexada a baseline)'));
+  const tela = texto('components/modules/assinaturas.tsx');
+  assert.match(tela, /signature_log_signed_download/);
+  assert.match(tela, /canManageThis/);
+  assert.ok(tela.includes("setPeopleFilter('todos')"),
+    'lista de pessoas abre em Todos, assinado visivel');
 });
 
 console.log(`test-assinaturas: ${passed} verificações ok`);

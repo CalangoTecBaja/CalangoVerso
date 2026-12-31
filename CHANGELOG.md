@@ -4,6 +4,10 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Quem mandou a coleta baixa os assinados de todos)
+- Pergunta de Marcelo: quem manda um documento para assinatura consegue ver e baixar as versões assinadas de todos. Para responsável, substituto e manage_all já funcionava, com botão por pessoa em Coletas. A lacuna era quem cria a coleta e indica outro responsável: a tela listava pelo criador, mas o servidor não deixava ler coleta, participantes nem arquivos.
+- Migration 0082 aditiva e idempotente, para Marcelo rodar antes do deploy: criador lê coleta, participantes, assinaturas, arquivos e eventos e baixa o assinado de cada pessoa no bucket privado, sem comandar a coleta e sem ler resposta de campo. Baixar a versão assinada registra evento assinado_baixado com quem baixou, sem conteúdo, e a tela só gera a URL depois do registro. Lista de pessoas abre em Todos, faltantes primeiro, para o assinado aparecer com o botão de baixar. Sem push nem deploy nesta entrega.
+
 ## 2026-12-31 (Liderança só no subsistema principal)
 - Correção de Marcelo sobre o print da Apresentação: quem é Líder em um subsistema é líder apenas nesse subsistema e não aparece como líder em subsistema secundário. Apresentação, organograma, card, ficha, busca, gráfico, mascote e CalangoGPT derivam liderança do subsistema principal; secundário é participação sem liderança e nomeação antiga fora da regra fica ignorada na leitura, com a vaga a definir.
 - Declarado: Gerente segue a mesma regra e comanda só o principal. Liderança de núcleo só vale com Gestão como principal; quem lidera subsistema técnico e participa de núcleo continua participando, sem segunda liderança. Financeiro completo e NAAB seguem a liderança válida do núcleo.

@@ -126,7 +126,7 @@ check('migration 0054 aditiva, baseline anexada, schema declarado 0055', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0054_lembretes_individuais.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0081';/);
+    /export const SCHEMA_MIGRATION = '0082';/);
 });
 
 check('demo com dono e regra declarada no nav', () => {

@@ -298,7 +298,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     'abertas' | 'encerradas' | 'todas'>('abertas');
   const [peopleQuery, setPeopleQuery] = useState('');
   const [peopleFilter, setPeopleFilter] = useState<
-    'faltantes' | 'assinados' | 'todos'>('faltantes');
+    'faltantes' | 'assinados' | 'todos'>('todos');
   const [menuCampaignId, setMenuCampaignId] = useState<string | null>(null);
   const [menuTemplateId, setMenuTemplateId] = useState<string | null>(null);
   const [campaignForm, setCampaignForm] = useState<CampaignForm | null>(null);
@@ -947,6 +947,16 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     }
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
+    // Trilha antes da URL: o servidor confere a regra de leitura
+    // do arquivo e registra quem baixou a versao assinada.
+    const logged = await supabase.rpc(
+      'signature_log_signed_download', { p_file_id: file.id });
+    if (logged.error) {
+      toast(isMissingAssinaturas(logged.error) ? MISSING_ASSINATURAS
+        : 'Não foi possível registrar o download do assinado. '
+          + 'Nada foi baixado.', 'erro');
+      return;
+    }
     const signed = await supabase.storage.from(ASSINATURAS_BUCKET)
       .createSignedUrl(file.storage_path, 300, {
         download: file.storage_path.split('/').pop() ?? 'assinado.pdf',
@@ -2008,6 +2018,11 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       ) : (
         <div className="grid gap-3">
           {visibleCampaigns.map((campaign) => {
+            // Quem criou e indicou outro responsavel acompanha e
+            // baixa os assinados, sem comandar a coleta.
+            const canManageThis = canManageAll
+              || campaign.responsible_id === userId
+              || campaign.substitute_id === userId;
             const progress = campaignProgress(participantsOf(campaign.id));
             const reached = completionReached(campaign, progress);
             const percent = progressPercent(progress);
@@ -2026,7 +2041,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   label: `Lembrar faltantes (${progress.pendentes})`,
                   onClick: () => void remind(campaign),
                 };
-            const menuItems = [
+            const menuItems = !canManageThis ? [] : [
               ...(campaign.status === 'aberta' ? [
                 ...(progress.pendentes > 0 && primary.label.startsWith('Encerrar')
                   ? [{
@@ -2132,10 +2147,12 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" className={btnPrimary}
-                      disabled={busy} onClick={primary.onClick}>
-                      {primary.label}
-                    </button>
+                    {canManageThis && (
+                      <button type="button" className={btnPrimary}
+                        disabled={busy} onClick={primary.onClick}>
+                        {primary.label}
+                      </button>
+                    )}
                     <button type="button" className={btnGhost}
                       aria-expanded={selectedCampaignId === campaign.id}
                       onClick={() => {
@@ -2143,17 +2160,19 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                           selectedCampaignId === campaign.id
                             ? null : campaign.id);
                         setPeopleQuery('');
-                        setPeopleFilter('faltantes');
+                        setPeopleFilter('todos');
                       }}>
                       <ClipboardList size={16} aria-hidden />
                       {selectedCampaignId === campaign.id ? 'Fechar' : 'Pessoas'}
                     </button>
+                    {menuItems.length > 0 && (
                     <ActionMenu
                       label={`Mais ações da coleta ${campaign.title}`}
                       open={menuCampaignId === campaign.id}
                       onToggle={() => setMenuCampaignId(
                         menuCampaignId === campaign.id ? null : campaign.id)}
                       items={menuItems} />
+                    )}
                   </div>
                 </div>
                 {selectedCampaign?.id === campaign.id && (
@@ -2188,8 +2207,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
                       Progresso por pessoa mostra quem baixou a cópia,
                       quem subiu o assinado e quem falta, faltantes
-                      primeiro. Resposta de campo pessoal não aparece
-                      nesta lista.
+                      primeiro. Quem já subiu tem o botão para baixar
+                      a versão assinada. Resposta de campo pessoal não
+                      aparece nesta lista.
                     </p>
                     {people.length === 0 ? (
                       <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -2238,7 +2258,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                                   </button>
                                 ) : null;
                               })()}
-                              {campaign.status === 'aberta'
+                              {canManageThis
+                                && campaign.status === 'aberta'
                                 && isPending(participant) && (
                                 <button type="button" className={btnGhost}
                                   onClick={() => setAction({
@@ -2249,7 +2270,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                                   Dispensar
                                 </button>
                               )}
-                              {campaign.status === 'aberta'
+                              {canManageThis
+                                && campaign.status === 'aberta'
                                 && participant.status === 'assinado' && (
                                 <button type="button" className={btnGhost}
                                   onClick={() => setAction({

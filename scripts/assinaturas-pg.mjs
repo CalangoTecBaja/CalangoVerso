@@ -1,4 +1,4 @@
-// Prova das 0073, 0074 e 0080 em Postgres descartavel (PGlite
+// Prova das 0073, 0074, 0080 e 0082 em Postgres descartavel (PGlite
 // WASM): documentos e assinaturas. Modelo versionado, coleta
 // individual e coletiva, assinatura interna antiga desenhada e
 // digitada como historico, fluxo novo baixar copia, assinar no
@@ -894,4 +894,90 @@ const seloGov = (await asUser(U.selo[0],
   .rows;
 assert.deepEqual(seloGov, [], 'selo sem leitura no fluxo Gov');
 console.log('baixar, Gov, subir, recusas e historico provados');
-console.log('0073, 0074 e 0080 provadas em Postgres descartavel.');
+
+// 0082: quem criou a coleta e indicou outro responsavel ve e
+// baixa o assinado de todos, com trilha, sem comandar a coleta.
+const migration0082 = readFileSync(
+  `${root}/supabase/migrations/0082_assinaturas_criador_le_assinados.sql`,
+  'utf8');
+await db.exec(migration0082);
+await db.exec(migration0082);
+console.log('0082 aplicada duas vezes');
+const creatorId = (await one(U.gerente[0], `
+  select public.signature_create_campaign(
+    '${optTemplateId}', 'Criador acompanha', 'coletivo',
+    array['${U.membro[0]}', '${U.trainee[0]}']::uuid[],
+    now() + interval '3 days', 'manual', null, false,
+    '${U.capitania[0]}', null, null, null) as id`)).id;
+const creatorParts = (await db.query(`
+  select id, member_id from public.signature_participants
+  where campaign_id = '${creatorId}'`)).rows;
+const creatorOf = (key) => creatorParts.find(
+  (row) => row.member_id === U[key][0]).id;
+for (const key of ['membro', 'trainee']) {
+  await asUser(U[key][0], `
+    select public.signature_participant_download(
+      '${creatorOf(key)}', '{"nome":"Pessoa Teste"}'::jsonb)`);
+  await asUser(U[key][0], `
+    select public.signature_participant_upload_signed(
+      '${creatorOf(key)}', '${U[key][0]}/assinado-criador.pdf',
+      '${'c'.repeat(64)}', ${govAccept})`);
+  await db.exec(`
+    insert into storage.objects (bucket_id, name)
+    values ('assinaturas', '${U[key][0]}/assinado-criador.pdf')
+    on conflict do nothing`);
+}
+// Criador le coleta, participantes, arquivos e objetos.
+const creatorSeen = (await asUser(U.gerente[0], `
+  select c.id, count(distinct sp.id)::int as pessoas,
+         count(distinct f.id)::int as arquivos
+  from public.signature_campaigns c
+  join public.signature_participants sp on sp.campaign_id = c.id
+  join public.signature_files f
+    on f.campaign_id = c.id and f.kind = 'assinado_gov'
+  where c.id = '${creatorId}' group by c.id`)).rows;
+assert.deepEqual(creatorSeen,
+  [{ id: creatorId, pessoas: 2, arquivos: 2 }],
+  'criador ve a coleta e os dois assinados');
+const creatorObjects = (await asUser(U.gerente[0], `
+  select name from storage.objects
+  where bucket_id = 'assinaturas'
+    and name like '%assinado-criador.pdf' order by name`)).rows;
+assert.equal(creatorObjects.length, 2,
+  'criador baixa o objeto assinado de cada pessoa');
+// Trilha do download, sem conteudo.
+const creatorFiles = (await asUser(U.gerente[0], `
+  select id from public.signature_files
+  where campaign_id = '${creatorId}' and kind = 'assinado_gov'
+  order by created_at`)).rows;
+for (const file of creatorFiles) {
+  await asUser(U.gerente[0], `
+    select public.signature_log_signed_download('${file.id}')`);
+}
+const downloadTrail = await scalar(`
+  select count(*)::int as total from public.signature_events
+  where campaign_id = '${creatorId}'
+    and event_type = 'assinado_baixado'
+    and actor_id = '${U.gerente[0]}'`);
+assert.equal(downloadTrail.total, 2, 'download do assinado com trilha');
+// Responsavel continua vendo e baixando; fora da coleta, nao.
+const responsibleFiles = (await asUser(U.capitania[0], `
+  select id from public.signature_files
+  where campaign_id = '${creatorId}' and kind = 'assinado_gov'`)).rows;
+assert.equal(responsibleFiles.length, 2,
+  'responsavel ve os assinados de todos');
+for (const key of ['outro', 'selo']) {
+  const hidden = (await asUser(U[key][0], `
+    select id from public.signature_files
+    where campaign_id = '${creatorId}'`)).rows;
+  assert.deepEqual(hidden, [], `${key} nao le arquivo da coleta`);
+  await failsAs(U[key][0], `
+    select public.signature_log_signed_download(
+      '${creatorFiles[0].id}')`, /sem permissao/);
+}
+// Criador nao comanda: lembrar e encerrar seguem do responsavel.
+await failsAs(U.gerente[0], `
+  select public.signature_campaign_remind('${creatorId}')`,
+  /sem permissao|responsavel/i);
+console.log('criador ve e baixa assinados com trilha, sem comandar');
+console.log('0073, 0074, 0080 e 0082 provadas em Postgres descartavel.');
