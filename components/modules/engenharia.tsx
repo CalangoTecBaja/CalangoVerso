@@ -8,7 +8,9 @@ import {
   blockedSubsystemHref, subsystemAttentionHref,
 } from '@/lib/graph';
 import { subsystemEditPatch, toolStatusPatch } from '@/lib/escritas-seguras';
-import { canHierarquia as can } from '@/lib/hierarquia';
+import {
+  canHierarquia as can, isSubsystemLeader, subsystemLeadersOf,
+} from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
@@ -412,7 +414,7 @@ export function SubsistemasModule() {
   const openEdit = (id: string) => {
     const s = data.subsystems.find((x) => x.id === id);
     if (!s) return;
-    setForm({ name: s.name, description: s.description ?? '', leader_id: s.leader_id ?? '', color: subsystemColor(s) });
+    setForm({ name: s.name, description: s.description ?? '', leader_id: subsystemLeadersOf(s, data.members)[0]?.id ?? '', color: subsystemColor(s) });
     setEditing(id);
   };
 
@@ -422,7 +424,7 @@ export function SubsistemasModule() {
   );
   const q = query.trim().toLowerCase();
   const visible = q
-    ? sorted.filter((s) => [s.name, s.description ?? '', names.member(s.leader_id)]
+    ? sorted.filter((s) => [s.name, s.description ?? '', subsystemLeadersOf(s, data.members)[0]?.full_name]
       .some((text) => text.toLowerCase().includes(q)))
     : sorted;
 
@@ -530,7 +532,7 @@ export function SubsistemasModule() {
                   }} />
                 </div>
                 <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {done}/{tasks.length} concluídas · Líder: {names.member(s.leader_id)}
+                  {done}/{tasks.length} concluídas · Líder: {subsystemLeadersOf(s, data.members).map((m) => m.display_name || m.full_name).join(', ') || 'a definir'}
                 </p>
                 {(subOverdue > 0 || subBlocked > 0) && (
                   <p className="mt-1.5 flex flex-wrap gap-1.5">
@@ -568,7 +570,8 @@ export function SubsistemasModule() {
           <Field label="Líder">
             <select className={inputCls} value={form.leader_id} onChange={(e) => setForm({ ...form, leader_id: e.target.value })}>
               <option value="">Sem líder definido</option>
-              {data.members.filter((m) => m.status === 'ativo').map((m) => (
+              {data.members.filter((m) => editing
+                && isSubsystemLeader(m, editing)).map((m) => (
                 <option key={m.id} value={m.id}>{m.full_name}</option>
               ))}
             </select>

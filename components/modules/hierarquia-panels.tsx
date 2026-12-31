@@ -9,7 +9,7 @@ import { BadgeCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   NUCLEO_SCOPE_NOTICE, canManageNucleos, isCommand, isGestaoSubsystem,
-  isPilot, isSystemAdmin, memberBadges, memberRoleSummary, nucleosOfMember,
+  isNucleoLeader, isPilot, isPrimarySubsystem, isSystemAdmin, memberBadges, memberRoleSummary, nucleosOfMember,
   singleRoleOf,
 } from '@/lib/hierarquia';
 import { displayName } from '@/lib/members';
@@ -289,9 +289,8 @@ export function NucleosGestaoPanel() {
                     : 'pessoas vinculadas'}
                   {' · '}
                   {(() => {
-                    const leader = nucleoMembers.find(
-                      (l) => l.nucleo_id === nucleo.id && l.is_leader);
-                    const person = data.members.find((m) => m.id === leader?.user_id);
+                    const person = data.members.find((m) => isNucleoLeader(
+                      m, nucleo.id, nucleoMembers, data.subsystems));
                     return person
                       ? `liderança: ${displayName(person)}`
                       : 'sem liderança nomeada';
@@ -312,7 +311,7 @@ export function NucleosGestaoPanel() {
               {people.map((member) => {
                 const link = nucleoMembers.find(
                   (l) => l.user_id === member.id && l.nucleo_id === activeNucleoId);
-                const mine = nucleosOfMember(member.id, gestaoNucleos, nucleoMembers);
+                const mine = nucleosOfMember(member, gestaoNucleos, nucleoMembers, data.subsystems);
                 return (
                   <li
                     key={member.id}
@@ -331,7 +330,7 @@ export function NucleosGestaoPanel() {
                           )}
                         </span>
                       </span>
-                      {link?.is_leader && <Pill tone="yellow">Liderança do núcleo</Pill>}
+                      {mine[0]?.isLeader && mine[0].nucleo.id === activeNucleoId && <Pill tone="yellow">Liderança do núcleo</Pill>}
                     </div>
                     {canManage && nucleo && (
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -349,7 +348,11 @@ export function NucleosGestaoPanel() {
                         >
                           {link ? 'Desvincular' : mine.length ? 'Trocar para este núcleo' : 'Vincular ao núcleo'}
                         </button>
-                        {!link?.is_leader && (
+                        {!(mine[0]?.isLeader
+                            && mine[0].nucleo.id === activeNucleoId)
+                          && gestao
+                          && isPrimarySubsystem(member, gestao.id)
+                          && singleRoleOf(member) !== 'trainee' && (
                           <button
                             type="button"
                             className={btnGhost}

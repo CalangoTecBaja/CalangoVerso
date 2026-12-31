@@ -10,7 +10,10 @@ import { civilToday, fmtDate, fmtMoney } from './format';
 import { cadIdentificationSummary, isGenericCadPartName, CAD_UNNAMED_PART_LABEL, type CadPartNameStatus } from './cad';
 import { ownReminders, reminderState, sortReminders, REMINDER_STATE_LABEL } from './lembretes';
 import { regulationSource } from './regulamento';
-import { singleNucleoLink, singleNucleoLinks } from './hierarquia';
+import {
+  isNucleoLeader, singleNucleoLink, singleNucleoLinks,
+  subsystemLeadersOf,
+} from './hierarquia';
 import { currentSeasonResolution, seasonLabel, seasonPeriod, seasonStatus, SEASON_STATUS_LABELS, sortSeasons } from './seasons';
 import { SUBSYSTEM_PAGE_TEMPLATES } from './subsystem-pages';
 import { blockedNodes, bottleneckRadar, criticalPath, dependencies, dependents, getGraph, impactAnalysis, nodeId } from './graph';
@@ -258,24 +261,33 @@ function nucleoName(data: HubData, id?: string | null): string | null {
 function memberNucleos(
   data: HubData, memberId: string,
 ): { name: string; leader: boolean; primary: boolean }[] {
+  const member = data.members.find((m) => m.id === memberId);
   const chosen = singleNucleoLink(data.nucleo_members ?? [], memberId);
   const links = chosen ? [chosen] : [];
   if (links.length) {
     return links.flatMap((link) => {
       const name = nucleoName(data, link.nucleo_id);
       return name
-        ? [{ name, leader: link.is_leader, primary: link.is_primary }]
+        ? [{
+          name,
+          leader: Boolean(member && isNucleoLeader(
+            member, link.nucleo_id, data.nucleo_members ?? [],
+            data.subsystems)),
+          primary: link.is_primary,
+        }]
         : [];
     });
   }
-  const member = data.members.find((m) => m.id === memberId);
   const declared = member?.primary_nucleo_id
     ? [member.primary_nucleo_id] : (member?.nucleo_ids ?? []).slice(0, 1);
   return declared.flatMap((id) => {
     const name = nucleoName(data, id);
     return name ? [{
       name,
-      leader: (member?.nucleo_leader_ids ?? []).includes(id),
+      leader: Boolean(member && (data.nucleo_members ?? []).length
+        ? isNucleoLeader(member, id, data.nucleo_members ?? [],
+          data.subsystems)
+        : (member?.nucleo_leader_ids ?? []).includes(id)),
       primary: member?.primary_nucleo_id === id,
     }] : [];
   });
@@ -2234,10 +2246,12 @@ function toolPrototipos(
     const withoutLeader = /sem lider/.test(q);
     const subsystems = data.subsystems.filter((sub) => sub.is_active
       && (!cut.subIds || cut.subIds.includes(sub.id)))
-      .filter((sub) => !withoutLeader || !sub.leader_id)
+      .filter((sub) => !withoutLeader
+        || !subsystemLeadersOf(sub, data.members).length)
       .filter((sub) => !terms.length || matchesTerms(
         `${sub.name} ${sub.description ?? ''} `
-        + `${memberName(data, sub.leader_id) ?? ''}`, terms)
+        + `${subsystemLeadersOf(sub, data.members)
+          .map((m) => memberName(data, m.id) ?? '').join(' ')}`, terms)
         || /lider|subsistema/.test(q));
     const canName = actor.has('members.view_directory');
     parts.push(subsystems.length
@@ -2247,8 +2261,12 @@ function toolPrototipos(
             member.status === 'ativo'
             && member.subsystem_ids.includes(sub.id));
           return `- **${sub.name}**: ${sub.description ? snippet(sub.description, 160) : 'sem descrição cadastrada'}`
-            + `; liderança: ${sub.leader_id
-              ? canName ? memberName(data, sub.leader_id) ?? 'pessoa não encontrada' : 'cadastrada'
+            + `; liderança: ${subsystemLeadersOf(sub, data.members).length
+              ? canName
+                ? subsystemLeadersOf(sub, data.members)
+                  .map((m) => memberName(data, m.id) ?? 'pessoa não encontrada')
+                  .join(', ')
+                : 'cadastrada'
               : 'sem líder cadastrado'}`
             + `; membros ativos ligados: ${members.length}.`;
         }).join('\n')
@@ -2260,11 +2278,13 @@ function toolPrototipos(
           .map((nucleo) => {
             const links = singleNucleoLinks(data.nucleo_members ?? [])
               .filter((link) => link.nucleo_id === nucleo.id);
-            const leaders = links.filter((link) => link.is_leader);
+            const leaders = data.members.filter((member) => isNucleoLeader(
+              member, nucleo.id, data.nucleo_members ?? [],
+              data.subsystems));
             return `- **${nucleo.name}**: ${links.length} vínculo(s)`
               + `; liderança: ${leaders.length
                 ? canName
-                  ? leaders.map((link) => memberName(data, link.user_id) ?? 'pessoa não encontrada').join(', ')
+                  ? leaders.map((member) => memberName(data, member.id) ?? 'pessoa não encontrada').join(', ')
                   : 'cadastrada'
                 : 'sem líder cadastrado'}.`;
           }).join('\n'));

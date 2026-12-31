@@ -156,6 +156,73 @@ export function hasAccumulatedRoles(
   return hierarchyRolesOf(memberOrRoles).length > 1;
 }
 
+/** Subsistema principal da pessoa. Sem o campo resolvido, o primeiro
+ *  vínculo é o principal legado; com o campo, nenhum secundário vira
+ *  principal por proximidade. */
+export function primarySubsystemIdOf(
+  member: MemberLike | null | undefined,
+): string | null {
+  if (!member) return null;
+  return member.primary_subsystem_id ?? member.subsystem_ids?.[0] ?? null;
+}
+
+export function isPrimarySubsystem(
+  member: MemberLike | null | undefined,
+  subsystemId: string | null | undefined,
+): boolean {
+  return Boolean(subsystemId
+    && primarySubsystemIdOf(member) === subsystemId);
+}
+
+/** Cargo de comando do subsistema: Gerente e Líder valem só no
+ *  subsistema principal. Em subsistema secundário a pessoa participa,
+ *  sem aparecer nem agir como liderança dele. */
+export function subsystemCommandRoleOf(
+  member: MemberLike | null | undefined,
+  subsystemId: string | null | undefined,
+): 'gerente' | 'lider_subsistema' | null {
+  if (!member || (member.status && member.status !== 'ativo')) return null;
+  if (!isPrimarySubsystem(member, subsystemId)) return null;
+  const role = singleRoleOf(member);
+  return role === 'gerente' || role === 'lider_subsistema' ? role : null;
+}
+
+export function isSubsystemGerente(
+  member: MemberLike | null | undefined,
+  subsystemId: string | null | undefined,
+): boolean {
+  return subsystemCommandRoleOf(member, subsystemId) === 'gerente';
+}
+
+export function isSubsystemLeader(
+  member: MemberLike | null | undefined,
+  subsystemId: string | null | undefined,
+): boolean {
+  return subsystemCommandRoleOf(member, subsystemId) === 'lider_subsistema';
+}
+
+/** Líderes válidos de um subsistema, com a pessoa nomeada em
+ *  leader_id na frente quando ela também é Líder do principal.
+ *  Nomeação antiga apontando para secundário, outro cargo ou pessoa
+ *  inativa não cria liderança: fica vaga até corrigir o cadastro. */
+export function subsystemLeadersOf<T extends MemberLike & { id: string }>(
+  subsystem: { id: string; leader_id?: string | null },
+  members: readonly T[],
+): T[] {
+  const leaders = members.filter(
+    (member) => isSubsystemLeader(member, subsystem.id));
+  return [...leaders].sort((a, b) =>
+    Number(b.id === subsystem.leader_id) - Number(a.id === subsystem.leader_id));
+}
+
+export function subsystemGerentesOf<T extends MemberLike & { id: string }>(
+  subsystemId: string,
+  members: readonly T[],
+): T[] {
+  return members.filter(
+    (member) => isSubsystemGerente(member, subsystemId));
+}
+
 export function hasRole(
   memberOrRoles: MemberLike | readonly string[] | null | undefined,
   role: string,
@@ -506,17 +573,60 @@ export function singleNucleoLinks(
   });
 }
 
-/** Núcleo da pessoa, no máximo um, com liderança marcada. */
-export function nucleosOfMember(
-  memberId: string,
+/** Liderança de núcleo só existe com Gestão como subsistema
+ *  principal. Quem lidera um subsistema técnico e participa de um
+ *  núcleo continua participando, sem segunda liderança. A definição
+ *  é a mesma do NAAB: nomeação no núcleo ou cargo Líder com esse
+ *  núcleo, pessoa ativa e não trainee. */
+export function isNucleoLeader(
+  member: MemberLike | null | undefined,
+  nucleoId: string | null | undefined,
+  links: readonly NucleoMember[],
+  subsystems: readonly SubsystemLike[],
+): boolean {
+  if (!member?.id || !nucleoId) return false;
+  if (member.status && member.status !== 'ativo') return false;
+  const role = singleRoleOf(member);
+  if (!role || role === 'trainee') return false;
+  const gestao = subsystems.find(isGestaoSubsystem);
+  if (!gestao || !isPrimarySubsystem(member, gestao.id)) return false;
+  const link = singleNucleoLink(links, member.id);
+  return Boolean(link?.nucleo_id === nucleoId
+    && (link.is_leader || role === 'lider_subsistema'));
+}
+
+export function nucleoLeaderIdsOf(
+  member: MemberLike | null | undefined,
   nucleos: readonly GestaoNucleo[],
   links: readonly NucleoMember[],
+  subsystems: readonly SubsystemLike[],
+): string[] {
+  return nucleos
+    .filter((nucleo) => isNucleoLeader(member, nucleo.id, links, subsystems))
+    .map((nucleo) => nucleo.id);
+}
+
+/** Núcleo da pessoa, no máximo um, com liderança marcada só quando
+ *  Gestão é o subsistema principal. A chamada antiga só com id
+ *  continua lendo o vínculo, sem afirmar liderança. */
+export function nucleosOfMember(
+  memberOrId: string | (MemberLike & { id: string }),
+  nucleos: readonly GestaoNucleo[],
+  links: readonly NucleoMember[],
+  subsystems: readonly SubsystemLike[] = [],
 ): MemberNucleo[] {
+  const member = typeof memberOrId === 'string' ? null : memberOrId;
+  const memberId = typeof memberOrId === 'string'
+    ? memberOrId : memberOrId.id;
   const link = singleNucleoLink(links, memberId);
   const nucleo = link
     ? nucleos.find((row) => row.id === link.nucleo_id) : null;
   return link && nucleo ? [{
-    nucleo, isPrimary: true, isLeader: link.is_leader,
+    nucleo,
+    isPrimary: true,
+    isLeader: member
+      ? isNucleoLeader(member, nucleo.id, links, subsystems)
+      : false,
   }] : [];
 }
 
@@ -661,7 +771,7 @@ export function canManageNucleos(
   if (isCommand(actor)) return true;
   if (!actor || singleRoleOf(actor) !== 'gerente') return false;
   const gestao = subsystems.find(isGestaoSubsystem);
-  return Boolean(gestao && (actor.subsystem_ids ?? []).includes(gestao.id));
+  return Boolean(gestao && isSubsystemGerente(actor, gestao.id));
 }
 
 export const NUCLEO_SCOPE_NOTICE =

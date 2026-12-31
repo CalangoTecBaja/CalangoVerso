@@ -10,7 +10,7 @@
 // finance_dashboard (migration 0047), com a mesma derivação.
 
 import { singleRoleSlug } from './permissions';
-import { singleNucleoLink } from './hierarquia';
+import { isNucleoLeader } from './hierarquia';
 import type {
   FinanceDashboard, FinanceGoal, FinancialTransaction,
   FinancialTransactionType, GestaoNucleo,
@@ -83,14 +83,16 @@ export function isFinanceNucleoLeader(
   member: Member | null | undefined,
   nucleos: readonly GestaoNucleo[] = [],
   links: readonly NucleoMember[] = [],
+  subsystems: readonly Subsystem[] = [],
 ): boolean {
   if (!member || member.status !== 'ativo') return false;
   if (singleRoleSlug(member.roles) === 'trainee') return false;
+  // finance_leader já vem resolvido pelo store como liderança
+  // válida, com Gestão principal.
   if (member.finance_leader) return true;
   const nucleo = nucleos.find((n) => n.slug === FINANCE_NUCLEO_SLUG);
   if (!nucleo) return false;
-  const link = singleNucleoLink(links, member.id);
-  return Boolean(link?.nucleo_id === nucleo.id && link.is_leader);
+  return isNucleoLeader(member, nucleo.id, links, subsystems);
 }
 
 /** Acesso completo aos lançamentos. Espelho de has_permission
@@ -99,11 +101,12 @@ export function hasFullFinanceAccess(
   member: Member | null | undefined,
   nucleos: readonly GestaoNucleo[] = [],
   links: readonly NucleoMember[] = [],
+  subsystems: readonly Subsystem[] = [],
 ): boolean {
   if (!member || member.status !== 'ativo') return false;
   const role = singleRoleSlug(member.roles);
   if (role === 'capitania' || role === 'vice-capitania') return true;
-  return isFinanceNucleoLeader(member, nucleos, links);
+  return isFinanceNucleoLeader(member, nucleos, links, subsystems);
 }
 
 export type { FinanceDashboard, SubsystemSpending } from './types';

@@ -38,7 +38,7 @@ Gestão tem seis **núcleos** (`gestao_nucleos` + `nucleo_members`):
 Recursos Humanos; Patrocínios e Parcerias; Marketing, Comunicação e
 Eventos; Financeiro, Compras e Logística; Planejamento Estratégico e
 Gestão de Projetos; Qualidade, Processos e Gestão do Conhecimento.
-Uma pessoa fica em apenas um núcleo por vez (0079); cada núcleo tem seu líder, sob o Gerente de Gestão. A cerca de escrita por
+Uma pessoa fica em apenas um núcleo por vez (0079); cada núcleo tem seu líder, sob o Gerente de Gestão. Liderança vale só no subsistema principal (0081): Gerente e Líder comandam só o principal, secundário é participação, e liderança de núcleo só existe com Gestão como principal. A cerca de escrita por
 subsistema e por núcleo é a onda H3 e ainda não vale: por enquanto
 vale a permissão do cargo, sem escopo.
 
@@ -80,11 +80,11 @@ Resumo por cargo (detalhe exato em `lib/permissions.ts` e em
   sensível, editar saúde/emergência de terceiros e gerenciar
   modelo/limites do CalangoGPT (só leitura de uso). Concede até
   Gerente.
-- **Gerente** (48): autoridade do próprio subsistema (cerca na H3).
+- **Gerente** (48): autoridade só do subsistema principal (cerca na H3, regra do principal na 0081).
   Sem `members.approve`/`members.manage` e sem financeiro global
   (`finance.view`/`finance.manage`); mantém `purchases.approve` do
-  fluxo e documentos/contato do time dele. Concede Líder do próprio
-  subsistema.
+  fluxo e documentos/contato do time dele. Concede Líder só de quem tem o mesmo
+  subsistema principal que ele.
 - **Líder** (38): move tarefa e estoque, pede compra, sem aprovar
   compra/dinheiro/cargo e sem financeiro.
 - **Membro** (22): visualização base + tarefas, movimentar estoque,

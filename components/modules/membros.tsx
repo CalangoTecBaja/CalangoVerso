@@ -14,7 +14,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { fmtDate } from '@/lib/format';
 import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, fullNameWorthShowing, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgChart, type OrgPerson, type OrgSubsystemCard } from '@/lib/members';
-import { canHierarquia as can, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
+import { canHierarquia as can, isSubsystemGerente, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, primarySubsystemIdOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
 import { subsystemColor } from '@/lib/schedule';
@@ -81,9 +81,8 @@ export function MembrosModule() {
   // Gerente edita a ficha institucional do subsistema dele, sem
   // aprovar cadastro nem conceder cargo além de Líder.
   const canEditFicha = (m: Member) => canManage || currentUser?.id === m.id
-    || Boolean(singleRoleOf(currentUser) === 'gerente'
-      && currentUser
-      && m.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
+    || Boolean(currentUser
+      && isSubsystemGerente(currentUser, primarySubsystemIdOf(m)));
   const canEmergency = can(currentUser, 'members.view_health_data')
     && can(currentUser, 'members.view_emergency_contacts');
 
@@ -530,7 +529,7 @@ export function MembrosModule() {
                 const primary = m.primary_subsystem_id ?? m.subsystem_ids[0];
                 const primarySub = data.subsystems.find((sub) => sub.id === primary);
                 const accent = primarySub ? subsystemColor(primarySub) : '#737373';
-                const nucleo = nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)[0];
+                const nucleo = nucleosOfMember(m, gestaoNucleos, nucleoMembers, data.subsystems)[0];
                 const pendency = gestaoNucleoPendency(m, data.subsystems, nucleoMembers);
                 const barColor = detail.status === 'aguardando' ? '#737373' : '#F59E0B';
                 // Ficha completa não avisa: só a incompleta mostra
@@ -732,9 +731,9 @@ export function MembrosModule() {
                         cargo: (
                           <span className="block min-w-36">
                             <MemberIdentityPills member={m} />
-                            {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).length > 0 && (
+                            {nucleosOfMember(m, gestaoNucleos, nucleoMembers, data.subsystems).length > 0 && (
                               <span className="mt-1 block break-words text-xs leading-snug text-neutral-600 dark:text-neutral-400">
-                                {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)
+                                {nucleosOfMember(m, gestaoNucleos, nucleoMembers, data.subsystems)
                                   .map((row) => `${row.nucleo.name}${row.isLeader ? ' (liderança)' : ''}`)
                                   .join(', ')}
                               </span>

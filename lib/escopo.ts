@@ -1,8 +1,9 @@
 // Cerca de escopo da hierarquia (onda H3): lógica pura da interface.
 //
 // A regra espelha a proposta aprovada: Capitania e Vice-capitania
-// escrevem na equipe toda; Gerente e Líder escrevem no próprio
-// subsistema; Membro escreve no próprio subsistema e nas próprias
+// escrevem na equipe toda; Gerente e Líder comandam só o subsistema
+// principal e participam dos secundários sem aprovar nem excluir
+// como liderança; Membro escreve nos subsistemas dele e nas próprias
 // tarefas; os núcleos de Gestão mandam nas áreas fechadas deles
 // (Financeiro, Recursos Humanos, Patrocínios, Marketing, Planejamento
 // e Qualidade); exceções são tarefa atribuída, compra ligada, situação
@@ -30,7 +31,7 @@
 // acima é o que esta frente pede.
 
 import {
-  isCommand, isGestaoSubsystem, normalizedRoles, singleRoleOf,
+  isCommand, isGestaoSubsystem, normalizedRoles, primarySubsystemIdOf, singleRoleOf,
 } from './hierarquia';
 import type { GestaoNucleo, NucleoMember, Subsystem } from './types';
 
@@ -85,6 +86,8 @@ export interface ScopeTarget {
   nucleoId?: string | null;
   /** Subsistemas da pessoa alvo, na área de membros. */
   targetSubsystemIds?: readonly string[];
+  /** Subsistema principal da pessoa alvo, na área de membros. */
+  targetPrimarySubsystemId?: string | null;
   /** Dono do registro: autor, solicitante ou a própria ficha. */
   ownerId?: string | null;
   /** Responsáveis da tarefa ligada ao registro. */
@@ -106,6 +109,7 @@ export interface ScopeContext {
 export type ScopeReason =
   | 'comando'
   | 'proprio_subsistema'
+  | 'participacao_subsistema'
   | 'proprio_nucleo'
   | 'nucleo_da_area'
   | 'gerente_de_gestao'
@@ -271,9 +275,12 @@ export function actorScopeLabel(
   const single = singleRoleOf(actor);
   const roles: string[] = single ? [single] : normalizedRoles(actor);
   if (isCommand(actor)) return 'equipe toda';
-  const names = (actor.subsystem_ids ?? [])
-    .map((id) => subsystemName(id, ctx))
-    .filter((name): name is string => Boolean(name));
+  const primaryId = primarySubsystemIdOf(actor);
+  const names = (actor.subsystem_ids ?? []).map((id) => {
+    const name = subsystemName(id, ctx);
+    if (!name) return null;
+    return id === primaryId ? name : `${name} (participação)`;
+  }).filter((name): name is string => Boolean(name));
   const nucleoNames = actorNucleoKinds(actor, ctx)
     .map((kind) => NUCLEO_KIND_LABELS[kind]);
   const parts = [...new Set([...names, ...nucleoNames])];
@@ -323,6 +330,9 @@ export function evaluateScope(
   const roles: string[] = single ? [single] : normalizedRoles(actor);
   const action = target.action ?? 'editar';
   const ownSubsystems = new Set(actor.subsystem_ids ?? []);
+  const primaryId = primarySubsystemIdOf(actor);
+  const leadershipRole = roles.includes('gerente')
+    || roles.includes('lider_subsistema');
   const gestaoId = gestaoSubsystemId(ctx);
   const isGestaoMember = Boolean(gestaoId && ownSubsystems.has(gestaoId));
   // Trainee nunca escreve por núcleo, mesmo vinculado para treinar,
@@ -393,7 +403,7 @@ export function evaluateScope(
   // Gerente de Gestão comanda os seis núcleos: área fechada de Gestão
   // e registro do subsistema Gestão ou de qualquer núcleo estão no
   // escopo dele. Registro de outro subsistema, não.
-  const isGestaoGerente = roles.includes('gerente') && isGestaoMember;
+  const isGestaoGerente = roles.includes('gerente') && primaryId === gestaoId;
   if (isGestaoGerente && (areaKind
     || (gestaoId && target.subsystemId === gestaoId)
     || target.nucleoId)) {
@@ -448,17 +458,31 @@ export function evaluateScope(
     return done(true, 'equipe');
   }
 
-  // Próprio subsistema: Gerente, Líder e Membro no subsistema deles.
-  // Na área de membros, basta a pessoa alvo ser de um subsistema do
-  // ator (Gerente acompanha o time dele).
+  // Subsistema principal é o único de comando. Secundário é
+  // participação: trabalho comum continua dentro, aprovar e excluir
+  // como Gerente ou Líder ficam fora. Membro participa de todos os
+  // vínculos sem essa distinção de comando.
   if (target.subsystemId && ownSubsystems.has(target.subsystemId)) {
-    // Membro não cria projeto nem cadastra item: isso é permissão do
-    // cargo, e a cerca não amplia. O escopo em si está dentro.
-    return done(true, 'proprio_subsistema');
+    if (target.subsystemId === primaryId || !leadershipRole) {
+      return done(true, 'proprio_subsistema');
+    }
+    if (action === 'aprovar' || action === 'excluir') {
+      return done(false, 'fora_de_escopo');
+    }
+    return done(true, 'participacao_subsistema');
   }
-  if (target.area === 'membros' && target.targetSubsystemIds?.length
-    && target.targetSubsystemIds.some((id) => ownSubsystems.has(id))) {
-    return done(true, 'proprio_subsistema');
+  if (target.area === 'membros') {
+    const targetPrimary = target.targetPrimarySubsystemId
+      ?? target.subsystemId
+      ?? target.targetSubsystemIds?.[0] ?? null;
+    if (leadershipRole) {
+      if (targetPrimary && targetPrimary === primaryId) {
+        return done(true, 'proprio_subsistema');
+      }
+    } else if (target.targetSubsystemIds?.some(
+      (id) => ownSubsystems.has(id))) {
+      return done(true, 'proprio_subsistema');
+    }
   }
 
   return done(false, 'fora_de_escopo');
@@ -467,6 +491,7 @@ export function evaluateScope(
 const REASON_TEXT: Partial<Record<ScopeReason, string>> = {
   comando: 'Capitania e Vice-capitania escrevem na equipe toda.',
   proprio_subsistema: 'Dentro do seu escopo.',
+  participacao_subsistema: 'Participação neste subsistema. Liderança vale só no principal.',
   proprio_nucleo: 'Dentro do seu núcleo.',
   nucleo_da_area: 'Área do seu núcleo de Gestão.',
   gerente_de_gestao: 'Gerente de Gestão comanda os núcleos.',

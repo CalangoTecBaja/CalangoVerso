@@ -4,6 +4,11 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Liderança só no subsistema principal)
+- Correção de Marcelo sobre o print da Apresentação: quem é Líder em um subsistema é líder apenas nesse subsistema e não aparece como líder em subsistema secundário. Apresentação, organograma, card, ficha, busca, gráfico, mascote e CalangoGPT derivam liderança do subsistema principal; secundário é participação sem liderança e nomeação antiga fora da regra fica ignorada na leitura, com a vaga a definir.
+- Declarado: Gerente segue a mesma regra e comanda só o principal. Liderança de núcleo só vale com Gestão como principal; quem lidera subsistema técnico e participa de núcleo continua participando, sem segunda liderança. Financeiro completo e NAAB seguem a liderança válida do núcleo.
+- Escopo: no secundário o trabalho comum continua, aprovar e excluir como Gerente ou Líder ficam fora; ficha de terceiro só no mesmo principal; assinaturas sem vínculo secundário comum ampliando coleta. Migration 0081 aditiva e idempotente, para Marcelo rodar antes do deploy. Sem push nem deploy nesta entrega.
+
 ## 2026-12-31 (Cards de membros apertados, ficha completa sem aviso)
 - Pedido de Marcelo sobre o print dos cards novos: muito espaço vazio e ficha completa não precisa avisar. Sai a faixa de completude do rodapé com barra e texto Ficha completa; só a ficha incompleta mostra barra curta e Ficha em percentual, na linha dos rótulos Ingresso e Curso, sem reservar altura e sem mudar quem pode ver completude.
 - Zonas reservadas apertadas mantendo o alinhamento entre vizinhos: avatar de 56 para 48, nome em duas linhas mais baixo, linha de nome completo mais fina, cargo em uma linha de 20px, identidade de 52 para 40px, rodapé com coluna de ingresso fixa e curso em duas linhas mais baixas, respiros menores entre blocos. Grade com linhas de altura igual continua. Sem migration, sem push nem deploy nesta entrega.
@@ -16,7 +21,7 @@ Migrations citadas em cada item; detalhe em
 ## 2026-12-30 (Assinatura só pelo Gov: baixar, assinar fora e subir)
 - Regra nova de Marcelo: não há assinatura direto no site. A pessoa preenche os campos, baixa uma cópia em PDF, assina na Assinatura Eletrônica gov.br com conta prata ou ouro e sobe a versão assinada. O sistema guarda cópia, arquivo final, resumo SHA-256, estado e trilha; responsável acompanha quem baixou, quem subiu e quem falta. Saem da tela o desenho, a digitada e a confirmação de senha ao assinar.
 - Assinatura interna desenhada ou digitada já feita continua como registro histórico, com PDF de conferência e verificação intactos, sem apagar nem converter. Participação pendente segue o fluxo novo sem perder rascunho; editar campo depois de baixar invalida a cópia e pede baixar de novo; lista coletiva vira cópia comum com subida individual e PDF de conferência.
-- Migration 0080 aditiva e idempotente, para Marcelo rodar antes do deploy: downloaded_at, uploaded_at, download_hash, método gov_br, arquivos copia_para_assinar e assinado_gov, RPCs de baixar e subir e recusa de assinatura interna nova no servidor. Sem push nem deploy nesta entrega.
+- Migration 0080 aditiva e idempotente, rodada por Marcelo em 2026-12-30 antes do deploy: downloaded_at, uploaded_at, download_hash, método gov_br, arquivos copia_para_assinar e assinado_gov, RPCs de baixar e subir e recusa de assinatura interna nova no servidor. Sem push nem deploy nesta entrega.
 
 ## 2026-12-30 (PERMISSOES.md regenerado, CI verde de novo)
 - O CI do push do Início (78bba08) falhou em audit:permissions: o PERMISSOES.md estava divergente da matriz atual depois das ondas I1 a I4. Regenerado com o próprio script da auditoria; só contagens de uso mudaram (calendar.view, prototypes.view, subsystems.view, projects.view, members.approve, members.view_directory, competitions.view), matriz 66 por 7 intacta, nenhuma permissão ou cargo alterado. Audit verde localmente; aguardando aprovação para subir.

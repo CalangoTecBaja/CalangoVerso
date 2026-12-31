@@ -2,6 +2,7 @@
 // reais com permissão aplicada antes, vizinhos e bloqueados.
 
 import { derivedProjectStatus, PRIORITY_LABELS } from './projects';
+import { subsystemLeadersOf } from './hierarquia';
 import { dependencyState, isTaskOverdue, subsystemColor } from './schedule';
 import { TASK_STATUS_LABELS, type GraphEntityType, type HubData, type RelationType, type Task, type TaskDependency } from './types';
 import { ENTITY_COLORS, ENTITY_ICONS, ENTITY_LABELS, Graph, GraphContext, GraphEdge, GraphNode, RELATION_CATEGORY, RELATION_LABELS, canViewEntityType, entityHref, fmtDay, isDemo, nodeId } from './graph-base';
@@ -77,15 +78,16 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
   if (canViewEntityType('subsistema', has)) {
     for (const s of data.subsystems) {
       const open = data.tasks.filter((t) => t.subsystem_id === s.id && t.status !== 'concluido').length;
+      const leaders = subsystemLeadersOf(s, data.members);
       addNode({
         ...base('subsistema', s.id, s.name, s.is_active ? 'Ativo' : 'Inativo'),
         color: subsystemColor(s), subsystemId: s.id, subsystemIds: [s.id],
-        assigneeIds: s.leader_id ? [s.leader_id] : [],
+        assigneeIds: leaders.map((m) => m.id),
         subtitle: canProjects
           ? `Subsistema · ${open} abertas`
           : 'Subsistema',
         details: [
-          { label: 'Líder', value: memberName(s.leader_id) },
+          { label: 'Líder', value: leaders.length ? leaders.map((m) => memberName(m.id)).join(', ') : '–' },
           ...(canMembers
             ? [{ label: 'Membros ativos', value: String(data.members.filter((m) => m.status === 'ativo' && m.subsystem_ids.includes(s.id)).length) }]
             : []),
@@ -324,7 +326,9 @@ export function getGraph(data: HubData, ctx: GraphContext): Graph {
     if (p.owner_id) derived(nodeId('membro', p.owner_id), nodeId('projeto', p.id), 'RESPONSAVEL_POR');
   }
   for (const s of data.subsystems) {
-    if (s.leader_id) derived(nodeId('membro', s.leader_id), nodeId('subsistema', s.id), 'RESPONSAVEL_POR', 'Líder de');
+    for (const leader of subsystemLeadersOf(s, data.members)) {
+      derived(nodeId('membro', leader.id), nodeId('subsistema', s.id), 'RESPONSAVEL_POR', 'Líder de');
+    }
   }
   for (const m of data.members) {
     for (const sid of m.subsystem_ids) {

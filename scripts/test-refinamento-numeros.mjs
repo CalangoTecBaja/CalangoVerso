@@ -55,6 +55,21 @@ export const singleNucleoLinks = (links) => [...new Set(
   const link = singleNucleoLink(links, id);
   return link ? [{ ...link, is_primary: true }] : [];
 });
+
+export const isNucleoLeader = (member, nucleoId, links, subsystems = []) => {
+  if (!member?.id || member.status !== 'ativo') return false;
+  const role = member.roles?.[0];
+  if (!role || role === 'trainee') return false;
+  const gestao = subsystems.find((s) => s.slug === 'gestao');
+  const primary = member.primary_subsystem_id ?? member.subsystem_ids?.[0];
+  if (!gestao || primary !== gestao.id) return false;
+  const link = singleNucleoLink(links, member.id);
+  return Boolean(link?.nucleo_id === nucleoId
+    && (link.is_leader || role === 'lider_subsistema'));
+};
+export const subsystemLeadersOf = (subsystem, members) => members.filter(
+  (m) => m.status === 'ativo' && m.roles?.[0] === 'lider_subsistema'
+    && (m.primary_subsystem_id ?? m.subsystem_ids?.[0]) === subsystem.id);
 export const fmtDate = (v) => v ?? '';
 export const fmtDateTime = (v) => v ?? '';
 export const fmtMoney = (v) => 'R$ ' + Number(v).toFixed(2);
@@ -484,7 +499,7 @@ check('migration 0049 aditiva, baseline anexada, versão do esquema no código',
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0080';/);
+    /export const SCHEMA_MIGRATION = '0081';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

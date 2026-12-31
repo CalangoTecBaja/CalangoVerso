@@ -19,6 +19,11 @@
 // final. Assinatura interna desenhada ou digitada de coleta antiga
 // continua como registro histórico, sem apagar nem converter.
 
+import {
+  isNucleoLeader, primarySubsystemIdOf, singleRoleOf,
+  type GestaoNucleo, type NucleoMember, type SubsystemLike,
+} from './hierarquia';
+
 export const ASSINATURAS_DEMO_KEY = 'calangoverso-assinaturas-demo-v1';
 export const ASSINATURAS_BUCKET = 'assinaturas';
 
@@ -716,6 +721,7 @@ export interface AudienceMemberRef {
   status: string;
   roles: string[];
   subsystem_ids: string[];
+  primary_subsystem_id?: string | null;
   nucleo_ids?: string[];
   entry_season_id?: string | null;
   entry_year?: number | null;
@@ -760,6 +766,40 @@ export function resolveAudience(
       break;
   }
   return [...new Set(ids)];
+}
+
+/** Cerca de criação sem manage_all, espelho de
+ *  signature_shares_scope: Gerente e Líder coletam de quem tem o
+ *  mesmo subsistema principal que eles; liderança válida de núcleo
+ *  coleta de quem participa do núcleo. Vínculo secundário comum e
+ *  participação em núcleo sem liderança não ampliam a coleta. */
+export function signatureSharesScope(
+  actor: {
+    id: string; status?: string; roles?: readonly string[] | null;
+    subsystem_ids?: readonly string[] | null;
+    primary_subsystem_id?: string | null;
+  } | null | undefined,
+  member: AudienceMemberRef,
+  ctx: {
+    nucleos?: readonly GestaoNucleo[];
+    nucleoMembers?: readonly NucleoMember[];
+    subsystems?: readonly SubsystemLike[];
+  } = {},
+): boolean {
+  if (!actor || actor.status !== 'ativo' || member.status !== 'ativo') {
+    return false;
+  }
+  if (actor.id === member.id) return true;
+  const role = singleRoleOf(actor);
+  if ((role === 'gerente' || role === 'lider_subsistema')
+    && primarySubsystemIdOf(actor)
+    && primarySubsystemIdOf(actor) === primarySubsystemIdOf(member)) {
+    return true;
+  }
+  return (ctx.nucleos ?? []).some((nucleo) =>
+    isNucleoLeader(actor, nucleo.id,
+      [...(ctx.nucleoMembers ?? [])], [...(ctx.subsystems ?? [])])
+    && (member.nucleo_ids ?? []).includes(nucleo.id));
 }
 
 // ---------------------------------------------------------------------------

@@ -41,7 +41,7 @@ import {
   normalizeResponse, normalizeSignature, normalizeTemplate,
   normalizeVerification, normalizeVersion, participantDeadline,
   participantFlowLabel,
-  progressPercent, resolveAudience, retentionDefaultDays,
+  progressPercent, resolveAudience, retentionDefaultDays, signatureSharesScope,
   retentionLabel, shortHash, slugifyFieldKey,
   sortParticipantsForProgress, sortPending, suggestedAnswers,
   validateAnswers, validateTemplateInput,
@@ -1227,6 +1227,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   const audienceMembers = useMemo(() => activeMembers.map((member) => ({
     id: member.id, status: member.status, roles: member.roles as string[],
     subsystem_ids: member.subsystem_ids,
+    primary_subsystem_id: member.primary_subsystem_id,
     nucleo_ids: (() => {
       const link = singleNucleoLink(nucleoMembers, member.id);
       return link ? [link.nucleo_id] : [];
@@ -1333,6 +1334,22 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     if (!participantIds.length) {
       toast('O público escolhido não tem nenhuma pessoa ativa.', 'erro');
       return;
+    }
+    if (!canManageAll && currentUser) {
+      const outside = participantIds.some((id) => {
+        const member = audienceMembers.find((m) => m.id === id);
+        return !member || !signatureSharesScope(currentUser, member, {
+          nucleos: gestaoNucleos, nucleoMembers,
+          subsystems: data.subsystems,
+        });
+      });
+      if (outside) {
+        toast('Sem signatures.manage_all, a coleta só alcança quem '
+          + 'tem o mesmo subsistema principal que você ou participa '
+          + 'do núcleo que você lidera. Vínculo secundário não basta.',
+        'erro');
+        return;
+      }
     }
     if (form.audience_kind === 'equipe_toda' && !isCommand) {
       toast('Coleta para a equipe toda é só do comando '

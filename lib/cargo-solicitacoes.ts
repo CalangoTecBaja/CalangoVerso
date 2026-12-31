@@ -18,7 +18,7 @@
 
 import {
   HIERARCHY_ROLES, canGrantHierarchyRole, isCommand,
-  isHierarchyRole, normalizeRoleSlug, normalizedRoles,
+  isHierarchyRole, isSubsystemGerente, normalizeRoleSlug, normalizedRoles, primarySubsystemIdOf,
   roleLabel, singleRoleOf, validateGestaoNucleoSelection,
   type GestaoNucleo, type HierarchyRoleSlug, type MemberLike,
   type SubsystemLike,
@@ -209,9 +209,11 @@ export function hasDirectRoleAuthority(
         && (nextSingle === 'membro' || nextSingle === 'trainee'));
     if (!liderSwap) return false;
     if (subsystemsChanged || primaryChanged) return false;
-    const actorSubsystems = actor.subsystem_ids ?? [];
-    return actorSubsystems.some(
-      (id) => currentSubsystems.includes(id));
+    const targetPrimary = options.currentPrimarySubsystemId
+      ?? primarySubsystemIdOf({
+        ...target, subsystem_ids: currentSubsystems,
+      });
+    return isSubsystemGerente(actor, targetPrimary);
   }
 
   return false;

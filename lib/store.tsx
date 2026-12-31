@@ -24,7 +24,7 @@ import { isLazyCollection, LAZY_COLLECTIONS } from './lazy-collections';
 import { LoadGuard } from './load-guard';
 import { authEventAction, ReturnRefreshGate, shouldRevalidateOnReturn } from './session-refresh';
 import { exactlyOneAffected } from './escritas-seguras';
-import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isPilot, isSystemAdmin, normalizeRoleSlug, replacePrimaryNucleoLinks, roleLabel, singleNucleoLinks, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
+import { HIERARCHY_MIGRATION_NOTICE, canHierarquia as can, canManageNucleos, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, isCommand, isGestaoSubsystem, isNucleoLeader, isPilot, isPrimarySubsystem, isSystemAdmin, primarySubsystemIdOf, normalizeRoleSlug, nucleoLeaderIdsOf, replacePrimaryNucleoLinks, roleLabel, singleNucleoLinks, singleRoleOf, validateGestaoNucleoSelection, validatePilotChange, validateSystemAdminChange, type GestaoNucleo, type NucleoMember } from './hierarquia';
 import { isActiveSystemAdmin, roleChangeSummary, validateRoleChangeRequestInput, type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, canToggleScopeFence, evaluateScope, scopeFenceErrorText, scopeFenceToggleRefusal, scopeRefusalText, type ScopeArea, type ScopeFenceMode, type ScopeFenceState, type ScopeTarget } from './escopo';
 import { adoptRicIdeaPatch, canAdoptRicIdea, nextRicNumber, type RicImportRow } from './ric';
@@ -671,6 +671,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
         subMembers: subMembersResult.rows,
         hierarchy: hierarchyBundle.hierarchy,
         nucleoRows: hierarchyBundle.nucleoRows,
+        subsystems: (collectionResults.find(
+          (row) => row.collection === 'subsystems')?.result.rows
+          ?? []) as never,
         uid: uidAuth,
         authEmail,
       });
@@ -951,7 +954,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
             profiles: profilesResult.rows,
             userRoles: userRolesResult.rows,
             subMembers: subMembersResult.rows,
-            hierarchy, nucleoRows, uid: owner, authEmail: ownEmail,
+            hierarchy, nucleoRows,
+            subsystems: dataRef.current.subsystems,
+            uid: owner, authEmail: ownEmail,
           });
         })());
       } else if (LAZY_SENSITIVE_COLLECTIONS.includes(scope)
@@ -1022,8 +1027,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
             nucleo_ids: links.map((link) => link.nucleo_id),
             primary_nucleo_id:
               links.find((link) => link.is_primary)?.nucleo_id,
-            nucleo_leader_ids: links.filter((link) => link.is_leader)
-              .map((link) => link.nucleo_id),
+            nucleo_leader_ids: nucleoLeaderIdsOf(
+              member, hierarchy.gestaoNucleos, hierarchy.nucleoMembers,
+              dataRef.current.subsystems),
           };
         });
       }
@@ -1204,14 +1210,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return {
       ...member,
       is_pilot: isPilot(member),
-      finance_leader: financeLeaderOf(member.id, hierarchy),
-      rh_leader: rhLeaderOf(member, hierarchy),
+      finance_leader: financeLeaderOf(member, hierarchy, data.subsystems),
+      rh_leader: rhLeaderOf(member, hierarchy, data.subsystems),
       is_system_admin: hierarchy.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
       isSystemAdmin: hierarchy.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
     };
-  }, [data.members, currentUserId, hierarchy]);
+  }, [data.members, data.subsystems, currentUserId, hierarchy]);
 
   // ---- guardas de membros/sensível (mesmas regras da RLS, também no demo) --
   const actorMember = useCallback((): CurrentUser | null => {
@@ -1221,8 +1227,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return {
       ...member,
       is_pilot: isPilot(member),
-      finance_leader: financeLeaderOf(member.id, hierarchyRef.current),
-      rh_leader: rhLeaderOf(member, hierarchyRef.current),
+      finance_leader: financeLeaderOf(member, hierarchyRef.current, dataRef.current.subsystems),
+      rh_leader: rhLeaderOf(member, hierarchyRef.current, dataRef.current.subsystems),
       is_system_admin: hierarchyRef.current.systemAdminIds.includes(member.id)
         || isSystemAdmin(member),
       isSystemAdmin: hierarchyRef.current.systemAdminIds.includes(member.id)
@@ -1295,6 +1301,10 @@ export function HubProvider({ children }: { children: ReactNode }) {
       targetSubsystemIds: targetMember?.subsystem_ids
         ?? (Array.isArray(merged.subsystem_ids)
           ? merged.subsystem_ids as string[] : undefined),
+      targetPrimarySubsystemId: targetMember
+        ? primarySubsystemIdOf(targetMember)
+        : typeof merged.primary_subsystem_id === 'string'
+          ? merged.primary_subsystem_id : null,
       ownerId: (merged.owner_id as string | undefined)
         ?? (merged.author_id as string | undefined)
         ?? (merged.requested_by as string | undefined)
@@ -2728,14 +2738,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
         ...m,
         is_system_admin: hierarchyRef.current.systemAdminIds.includes(m.id)
           || isSystemAdmin(m),
-        nucleo_leader_ids: hierarchyRef.current.nucleoMembers
-          .filter((link) => link.user_id === m.id && link.is_leader)
-          .map((link) => link.nucleo_id),
+        nucleo_leader_ids: nucleoLeaderIdsOf(
+          m, hierarchyRef.current.gestaoNucleos,
+          hierarchyRef.current.nucleoMembers,
+          dataRef.current.subsystems),
       })),
       managerRoles: MANAGER_ROLES,
       actorSubsystemIds: actor?.subsystem_ids ?? [],
       memberSubsystemIds: current.subsystem_ids,
       nextSubsystemIds: subsystemIds,
+      actorPrimarySubsystemId: primarySubsystemIdOf(actor),
+      memberPrimarySubsystemId: primarySubsystemIdOf(current),
+      nextPrimarySubsystemId: primary,
       actorIsSystemAdmin: actorIsAdmin,
     });
     if (governanceError) { toast(governanceError, 'erro'); return false; }
@@ -3047,14 +3061,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
             ...m,
             is_system_admin: hierarchyRef.current.systemAdminIds.includes(m.id)
               || isSystemAdmin(m),
-            nucleo_leader_ids: hierarchyRef.current.nucleoMembers
-              .filter((link) => link.user_id === m.id && link.is_leader)
-              .map((link) => link.nucleo_id),
+            nucleo_leader_ids: nucleoLeaderIdsOf(
+              m, hierarchyRef.current.gestaoNucleos,
+              hierarchyRef.current.nucleoMembers,
+              dataRef.current.subsystems),
           })),
           managerRoles: MANAGER_ROLES,
           actorSubsystemIds: actor!.subsystem_ids,
           memberSubsystemIds: target.subsystem_ids,
           nextSubsystemIds: nextSubsystems,
+          actorPrimarySubsystemId: primarySubsystemIdOf(actor),
+          memberPrimarySubsystemId: primarySubsystemIdOf(target),
+          nextPrimarySubsystemId: nextPrimary,
           actorIsSystemAdmin: true,
         });
         if (governanceError) { toast(governanceError, 'erro'); return false; }
@@ -3661,6 +3679,14 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Núcleo ou pessoa não encontrada. Recarregue a página.', 'erro');
       return false;
     }
+    if (patch.isLeader) {
+      const gestao = dataRef.current.subsystems.find(isGestaoSubsystem);
+      if (!gestao || !isPrimarySubsystem(target, gestao.id)
+        || singleRoleOf(target) === 'trainee') {
+        toast('Liderança de núcleo só para quem tem Gestão como subsistema principal e não é trainee. Participação em núcleo continua permitida.', 'erro');
+        return false;
+      }
+    }
     const links = singleNucleoLinks(hierarchyRef.current.nucleoMembers);
     const existing = links.find(
       (link) => link.user_id === memberId && link.nucleo_id === nucleoId);
@@ -3669,17 +3695,21 @@ export function HubProvider({ children }: { children: ReactNode }) {
     // pessoa é a única liderança do núcleo atual, nomear a próxima
     // antes, para nenhum núcleo ficar sem líder na troca.
     if (patch.member && current && current.nucleo_id !== nucleoId
-      && current.is_leader
-      && links.filter((link) => link.nucleo_id === current.nucleo_id
-        && link.is_leader).length === 1) {
+      && isNucleoLeader(target, current.nucleo_id, links,
+        dataRef.current.subsystems)
+      && !dataRef.current.members.some((m) => m.id !== memberId
+        && isNucleoLeader(m, current.nucleo_id, links,
+          dataRef.current.subsystems))) {
       const currentName = hierarchyRef.current.gestaoNucleos
         .find((n) => n.id === current.nucleo_id)?.name ?? 'atual';
       toast(`O núcleo ${currentName} ficaria sem liderança. Nomeie a próxima pessoa líder antes de trocar ${(target.display_name || target.full_name)} de núcleo.`, 'erro');
       return false;
     }
-    const leaders = links.filter(
-      (link) => link.nucleo_id === nucleoId && link.is_leader);
-    if (existing?.is_leader && leaders.length === 1
+    if (isNucleoLeader(target, nucleoId, links,
+        dataRef.current.subsystems)
+      && !dataRef.current.members.some((m) => m.id !== memberId
+        && isNucleoLeader(m, nucleoId, links,
+          dataRef.current.subsystems))
       && (!patch.member || patch.isLeader === false)) {
       toast(`O núcleo ${nucleo.name} ficaria sem liderança. Nomeie a próxima pessoa líder antes de tirar a atual.`, 'erro');
       return false;
@@ -3731,11 +3761,20 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast('Nomeie uma pessoa ativa da equipe para liderar o núcleo.', 'erro');
       return false;
     }
+    const gestao = dataRef.current.subsystems.find(isGestaoSubsystem);
+    if (!gestao || !isPrimarySubsystem(target, gestao.id)
+      || singleRoleOf(target) === 'trainee') {
+      toast('Liderança de núcleo só para quem tem Gestão como subsistema principal e não é trainee. Participação em núcleo continua permitida.', 'erro');
+      return false;
+    }
     const links = singleNucleoLinks(hierarchyRef.current.nucleoMembers);
     const current = links.find((link) => link.user_id === memberId);
-    if (current && current.nucleo_id !== nucleoId && current.is_leader
-      && links.filter((link) => link.nucleo_id === current.nucleo_id
-        && link.is_leader).length === 1) {
+    if (current && current.nucleo_id !== nucleoId
+      && isNucleoLeader(target, current.nucleo_id, links,
+        dataRef.current.subsystems)
+      && !dataRef.current.members.some((m) => m.id !== memberId
+        && isNucleoLeader(m, current.nucleo_id, links,
+          dataRef.current.subsystems))) {
       const currentName = hierarchyRef.current.gestaoNucleos
         .find((n) => n.id === current.nucleo_id)?.name ?? 'atual';
       toast(`O núcleo ${currentName} ficaria sem liderança. Nomeie a próxima pessoa líder antes de mover ${(target.display_name || target.full_name)}.`, 'erro');

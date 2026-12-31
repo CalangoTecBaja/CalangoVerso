@@ -114,7 +114,9 @@
     "test:pg-ficha-parcial": "node scripts/ficha-parcial-pg.mjs",
     "test:pg-nucleo-troca": "node scripts/nucleo-troca-pg.mjs",
     "test:freios-dimensionamento": "node scripts/test-freios-dimensionamento.mjs",
-    "test:pg-freios-dimensionamento": "node scripts/freios-dimensionamento-pg.mjs"
+    "test:pg-freios-dimensionamento": "node scripts/freios-dimensionamento-pg.mjs",
+    "test:lideranca-principal": "node scripts/test-lideranca-principal.mjs",
+    "test:pg-lideranca-principal": "node scripts/lideranca-principal-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

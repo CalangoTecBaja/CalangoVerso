@@ -117,8 +117,17 @@ check('financeiro liberado para quem tem finance.view (capitania)', () => {
   assert.ok(a.toolsUsed.includes('financeiro'));
   assert.match(a.markdown, /Saldo atual em caixa/);
 });
-check('gerente sem lançamento financeiro na CalangoGPT, só agregado', () => {
-  const a = cali.answerLocal(data, gerente, 'Como está o financeiro realizado?', 'financeiro', geral);
+check('gerente só vê lançamento se liderar o núcleo Financeiro', () => {
+  // Gerente Demo lidera o núcleo Financeiro com Gestão principal:
+  // entra pela liderança válida, nunca pelo cargo.
+  const lider = cali.answerLocal(data, gerente, 'Como está o financeiro realizado?', 'financeiro', geral);
+  assert.ok(lider.toolsUsed.includes('financeiro'));
+  assert.match(lider.markdown, /Material de soldagem/);
+  const semLideranca = cali.caliActor({
+    ...memberById('m-gerente'), finance_leader: false,
+    nucleo_leader_ids: [],
+  });
+  const a = cali.answerLocal(data, semLideranca, 'Como está o financeiro realizado?', 'financeiro', geral);
   assert.ok(a.toolsUsed.includes('financeiro'));
   assert.doesNotMatch(a.markdown, /Patrocínio de Empresa|Material de soldagem/);
 });

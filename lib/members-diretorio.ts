@@ -4,6 +4,10 @@
 
 import { ROLE_LABELS, type CompletenessStatus, type Member, type MemberEmergencyContact, type GestaoNucleo, type MemberHealthData, type NucleoMember, type Permission, type SensitiveCategory, type Subsystem } from './types';
 import { ROLE_HIERARCHY, SITUATION_LABELS, allergyLabel, bloodTypeLabel, displayName, isLeadership, primaryRole } from './members-validacao';
+import {
+  isNucleoLeader, isSubsystemGerente, isSubsystemLeader,
+  primarySubsystemIdOf,
+} from './hierarquia';
 
 export interface DirectoryFilters {
   query: string;
@@ -181,10 +185,8 @@ export function buildOrgChart(
   // ativo quando o principal não foi marcado. Comando e Orientador
   // ficam na faixa própria, fora dos cartões.
   const placementOf = (m: Member): string | null => {
-    if (m.primary_subsystem_id && subById.has(m.primary_subsystem_id)) {
-      return m.primary_subsystem_id;
-    }
-    return m.subsystem_ids.find((id) => subById.has(id)) ?? null;
+    const primary = primarySubsystemIdOf(m);
+    return primary && subById.has(primary) ? primary : null;
   };
   const isCommandOrOrientador = (m: Member) =>
     ['capitania', 'vice-capitania', 'orientador'].includes(primaryRole(m) ?? '');
@@ -218,15 +220,14 @@ export function buildOrgChart(
     const placedHere = active.filter(
       (m) => !isCommandOrOrientador(m) && placementOf(m) === sub.id);
     const isGestao = sub.slug === 'gestao' || sub.name === 'Gestão';
-    const gerentes = placedHere.filter((m) => primaryRole(m) === 'gerente');
-    // Líder do cartão: cargo Líder colocado aqui, ou a pessoa apontada
-    // em leader_id colocada aqui. Na Gestão, quem lidera núcleo fica
-    // no bloco do núcleo, não na linha de liderança do cartão.
-    // Na Gestão, Líder fica no bloco do núcleo, não na
-    // linha do cartão: excluir só quem tinha liderança nomeada
-    // deixava os núcleos com zero pessoas e vaga aberta.
+    const gerentes = placedHere.filter(
+      (m) => isSubsystemGerente(m, sub.id));
+    // Líder do cartão: cargo Líder com este subsistema como principal.
+    // leader_id antigo apontando para secundário ou outro cargo não
+    // cria liderança. Na Gestão, quem lidera núcleo fica no bloco do
+    // núcleo, não na linha de liderança do cartão.
     const lideres = placedHere.filter((m) => !gerentes.includes(m)
-      && (primaryRole(m) === 'lider_subsistema' || sub.leader_id === m.id)
+      && isSubsystemLeader(m, sub.id)
       && !isGestao);
     const rest = placedHere.filter(
       (m) => !gerentes.includes(m) && !lideres.includes(m));
@@ -239,10 +240,8 @@ export function buildOrgChart(
         const here = rest.filter((m) => nucleoPlacementOf(m) === nucleo.id);
         // Líder do núcleo: liderança nomeada ou cargo Líder com
         // este núcleo, a mesma definição do NAAB.
-        const leaderMember = here.find((m) => linksOf(m.id)
-          .some((l) => l.nucleo_id === nucleo.id && (l.is_leader
-            || (l.is_primary
-              && primaryRole(m) === 'lider_subsistema')))) ?? null;
+        const leaderMember = here.find((m) => isNucleoLeader(
+          m, nucleo.id, nucleoMembers, activeSubs)) ?? null;
         const others = here.filter((m) => m.id !== leaderMember?.id);
         return {
           nucleo,

@@ -808,7 +808,7 @@ export function CarteirinhaModal({ member, onClose }: {
   const subsystemName = data.subsystems.find((s) => s.id === primary)?.name
     ?? 'CalangoTec Baja';
   const code = verificationCode(member.id, season?.name ?? '');
-  const nucleoPrincipal = nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
+  const nucleoPrincipal = nucleosOfMember(member, gestaoNucleos, nucleoMembers, data.subsystems)
     .find((row) => row.isPrimary);
   const role = [
     memberRoleSummary(member) || 'Membro',

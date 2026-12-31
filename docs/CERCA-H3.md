@@ -42,11 +42,15 @@ escrita operacional (Orientador publica comunicado e calendário).
 ## Escopo
 
 - Capitania e Vice-capitania: equipe toda.
-- Gerente e Líder: próprio subsistema.
-- Membro: próprio subsistema e próprias tarefas.
+- Gerente e Líder: comando só no subsistema principal (0081).
+  Subsistema secundário é participação: trabalho comum continua,
+  aprovar e excluir como liderança ficam fora, e ficha de terceiro
+  só de quem tem o mesmo principal.
+- Membro: subsistemas dele e próprias tarefas.
 - Gestão: Financeiro e Recursos Humanos fechados, Marketing aberto
   (comunicado e calendário também são de qualquer pessoa de Gestão);
-  líder de núcleo escreve no núcleo, Gerente de Gestão em todos,
+  líder de núcleo escreve no núcleo, Gerente de Gestão (Gestão como
+  principal) em todos,
   membro de Gestão nos núcleos dele. Projeto e tarefa ganham
   `nucleo_id` opcional; ferramenta ganha `subsystem_id` opcional.
 - Como a matriz por cargo não expressa núcleo, a 0035 adiciona

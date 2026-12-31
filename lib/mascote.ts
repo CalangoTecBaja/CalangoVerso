@@ -11,6 +11,7 @@ import { regulationSource } from './regulamento';
 import { currentSeasonResolution, seasonLabel } from './seasons';
 import { isGenericCadPartName, CAD_UNNAMED_PART_LABEL } from './cad';
 import { blockedTaskIds, isTaskOverdue, subsystemProgress } from './schedule';
+import { subsystemLeadersOf } from './hierarquia';
 import type { Collection, HubData, Member, Permission, Task } from './types';
 
 // ---------------------------------------------------------------------------
@@ -596,7 +597,7 @@ function tipMySubsystem(ctx: Ctx): MascotTip | null {
 function tipSubsystemsWithoutLeader(ctx: Ctx): MascotTip | null {
   if (!ctx.has('subsystems.view')) return null;
   const without = ctx.data.subsystems.filter(
-    (s) => s.is_active && !s.leader_id,
+    (s) => s.is_active && !subsystemLeadersOf(s, ctx.data.members).length,
   );
   if (!without.length) return null;
   return {

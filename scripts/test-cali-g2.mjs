@@ -62,6 +62,7 @@ data.member_birthdays = [
 const actorOf = (id) => cali.caliActor(data.members.find((m) => m.id === id));
 const membro = actorOf('m-membro');
 const lider = actorOf('m-lider');
+const gerente = actorOf('m-gerente');
 const capitania = actorOf('m-capitania');
 const trainee = actorOf('m-trainee');
 const geral = [{ kind: 'geral', label: 'Geral' }];
@@ -249,14 +250,17 @@ check('compras com datas, risco, fornecedor, quantidade, vínculo e aprovação'
 });
 
 check('financeiro busca, ano e tipo só com acesso completo', () => {
-  const a = ask(lider, 'Busca lançamentos de despesa com pastilhas no financeiro');
+  // Gerente Demo lidera o núcleo Financeiro com Gestão principal.
+  // Líder Demo participa do núcleo com Estrutura principal: sem
+  // segunda liderança, fica no agregado.
+  const a = ask(gerente, 'Busca lançamentos de despesa com pastilhas no financeiro');
   assert.ok(a.toolsUsed.includes('financeiro'));
   assert.match(a.markdown, /Busca de lançamentos/);
   assert.match(a.markdown, /Pastilhas de freio/);
   const b = ask(membro, 'Busca lançamentos de despesa com pastilhas no financeiro');
   assert.match(b.markdown, /Busca por lançamento.*restrita/);
   assert.doesNotMatch(b.markdown, /Pastilhas de freio \[DEMO\]/);
-  const c = ask(lider, 'Quantos lançamentos previstos estão vencidos?');
+  const c = ask(gerente, 'Quantos lançamentos previstos estão vencidos?');
   assert.match(c.markdown, /previstos vencidos/);
 });
 

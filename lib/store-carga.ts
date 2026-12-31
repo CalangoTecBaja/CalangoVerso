@@ -6,14 +6,14 @@
 import { computeCompleteness } from './members';
 import { birthdayFromBirthDate } from './birthdays';
 import { fetchPagedRows, stableOrderColumns, type CollectionLoadInfo } from './collection-load';
-import { HIERARCHY_MIGRATION_NOTICE, isSystemAdmin, normalizeNucleoMemberRow, normalizeNucleoRow, singleNucleoLinks } from './hierarquia';
+import { HIERARCHY_MIGRATION_NOTICE, isSystemAdmin, normalizeNucleoMemberRow, normalizeNucleoRow, nucleoLeaderIdsOf, singleNucleoLinks, type SubsystemLike } from './hierarquia';
 import { type RoleChangeRequest } from './cargo-solicitacoes';
 import { EMPTY_SCOPE_FENCE, SCOPE_FENCE_MISSING_NOTICE, normalizeScopeFenceSettings, normalizeScopeFenceWarning, type ScopeFenceState } from './escopo';
 import { mapLegacyIdeaStatus, nextRicNumber, RIC_ROLES } from './ric';
 import { TASK_STATUS_LABELS, type Collection, type HubData, type Member, type MemberHistoryEvent, type RoleSlug, type SensitiveAccessLog, type TaskHistoryEvent } from './types';
 import {
   DIRECTORY_COLUMNS, EMPTY, MANAGER_ROLES,
-  ROLE_CHANGE_REQUESTS_MISSING_NOTICE, TABLE_OF, rhLeaderOf, uid,
+  ROLE_CHANGE_REQUESTS_MISSING_NOTICE, TABLE_OF, financeLeaderOf, rhLeaderOf, uid,
   type HierarchyState, type Rec, type RoleChangeRequestsState,
   type SensitiveCategoryInput,
   type SupabaseBrowserClient,
@@ -170,6 +170,7 @@ export function buildMembersFromRows(input: {
   subMembers: Record<string, unknown>[];
   hierarchy: HierarchyState;
   nucleoRows: Record<string, unknown>[];
+  subsystems?: readonly SubsystemLike[];
   uid: string;
   authEmail: string;
 }): Member[] {
@@ -191,6 +192,14 @@ export function buildMembersFromRows(input: {
   const nucleoLinks = singleNucleoLinks(input.hierarchy.nucleoMembers);
   return input.profiles.map((p) => {
     const links = nucleoLinks.filter((link) => link.user_id === p.id);
+    const memberLike = {
+      id: p.id as string,
+      roles: rolesByUser.get(p.id as string) ?? [],
+      status: p.status as Member['status'],
+      subsystem_ids: subsByUser.get(p.id as string) ?? [],
+      primary_subsystem_id: (p.primary_subsystem_id as string | undefined)
+        ?? primaryByUser.get(p.id as string),
+    };
     return {
       ...(p as unknown as Member),
       email: p.id === input.uid ? input.authEmail : '',
@@ -206,16 +215,13 @@ export function buildMembersFromRows(input: {
         p.id as string),
       nucleo_ids: links.map((link) => link.nucleo_id),
       primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id,
-      nucleo_leader_ids: links.filter((link) => link.is_leader)
-        .map((link) => link.nucleo_id),
-      finance_leader: links.some((link) => link.is_leader
-        && input.nucleoRows.some((row) => row.id === link.nucleo_id
-          && row.slug === 'financeiro-compras-logistica')),
-      rh_leader: rhLeaderOf({
-        id: p.id as string,
-        roles: rolesByUser.get(p.id as string) ?? [],
-        status: p.status as Member['status'],
-      }, input.hierarchy),
+      nucleo_leader_ids: nucleoLeaderIdsOf(
+        memberLike, input.hierarchy.gestaoNucleos,
+        input.hierarchy.nucleoMembers, input.subsystems ?? []),
+      finance_leader: financeLeaderOf(
+        memberLike, input.hierarchy, input.subsystems ?? []),
+      rh_leader: rhLeaderOf(
+        memberLike, input.hierarchy, input.subsystems ?? []),
     } as Member;
   });
 }

@@ -11,7 +11,7 @@ import { SENHA_PADRAO_INICIAL, validarDadosContaCriada } from '@/lib/conta-criad
 import { ageLabel } from '@/lib/birthdays';
 import { fmtDate } from '@/lib/format';
 import { EMERGENCY_FORM_FIELDS, HEALTH_FORM_FIELDS, INSTITUTIONAL_FORM_FIELDS, MEMBER_COURSES, MEMBER_FORM_STEPS, NEW_IDENTITY_ISSUER, PERSONAL_FORM_FIELDS, REQUIRED_BLOOD_TYPES, SITUATION_LABELS, TEAM_FORM_FIELDS, buildAdminPartialPatch, buildInstitutionalMemberPatch, buildTeamMemberPatch, canAccessCategory, isAdminPartialRecord, canGrantRole, categoryPatchFields, changedFormFields, cpfInputMask, dataRequestPatch, diffAssignment, displayName, emergencySaveAction, formatPhoneBR, friendlyMemberSaveError, inferIdentityModel, isDataRequestOpen, maskCpf, normalizeCpf, normalizePhoneBR, phoneInputMask, shouldSaveCategory, grantableRoles, validateMemberFormField, validateRoleGovernance, type MemberDataRequestDetail, type MemberFormField, type MemberFormValues } from '@/lib/members';
-import { canHierarquia as can, gestaoNucleoPendency, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, hasAccumulatedRoles, isSystemAdmin, memberRoleSummary, needsGestaoNucleo, nucleosOfMember, singleRoleOf, validateGestaoNucleoSelection } from '@/lib/hierarquia';
+import { canHierarquia as can, gestaoNucleoPendency, effectiveMemberPermissions as memberPermissions, grantRefusalMessage, hasAccumulatedRoles, isSystemAdmin, memberRoleSummary, isSubsystemGerente, needsGestaoNucleo, nucleoLeaderIdsOf, nucleosOfMember, primarySubsystemIdOf, singleRoleOf, validateGestaoNucleoSelection } from '@/lib/hierarquia';
 import { canRequestRoleChange, hasDirectRoleAuthority, isActiveSystemAdmin, roleChangeRequestStatusLabel, roleChangeSummary } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import { PROFILE_PHOTO_ACCEPT, PROFILE_PHOTO_MAX_INPUT_LABEL, formatPhotoBytes, optimizeProfilePhoto } from '@/lib/profile-photo';
@@ -383,8 +383,8 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
   // conceder ou remover Líder; subsistema, situação e ingresso seguem
   // travados para ele.
   const gerenteDoSubsistema = Boolean(member && !isSelf
-    && singleRoleOf(currentUser) === 'gerente' && currentUser
-    && member.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
+    && currentUser
+    && isSubsystemGerente(currentUser, primarySubsystemIdOf(member)));
   // Administrador ativo (selo, 0037) edita o próprio cargo e outros
   // diretamente. Quem não é administrador e não tem autoridade direta
   // H2 solicita na etapa Equipe e aguarda um administrador autorizar.
@@ -997,14 +997,17 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
       members: data.members.map((m) => ({
         ...m,
         is_system_admin: systemAdminIds.includes(m.id) || isSystemAdmin(m),
-        nucleo_leader_ids: nucleoMembers
-          .filter((link) => link.user_id === m.id && link.is_leader)
-          .map((link) => link.nucleo_id),
+        nucleo_leader_ids: nucleoLeaderIdsOf(
+          m, gestaoNucleos, nucleoMembers, data.subsystems),
       })),
       managerRoles,
       actorSubsystemIds: currentUser?.subsystem_ids ?? [],
       memberSubsystemIds: member?.subsystem_ids ?? values.subsystem_ids,
       nextSubsystemIds: values.subsystem_ids,
+      actorPrimarySubsystemId: primarySubsystemIdOf(currentUser),
+      memberPrimarySubsystemId: primarySubsystemIdOf(member),
+      nextPrimarySubsystemId: values.subsystem_ids.length === 1
+        ? values.subsystem_ids[0] : values.primary_subsystem_id || null,
       actorIsSystemAdmin: actorIsAdmin || modeCargo === 'solicitacao',
     });
   };
@@ -1538,6 +1541,8 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
           targetSubsystemIds: values.subsystem_ids.length
             ? values.subsystem_ids
             : member?.subsystem_ids,
+          targetPrimarySubsystemId: values.primary_subsystem_id
+            || member?.primary_subsystem_id || null,
           ownerId: member?.id ?? null,
         }}
       />
@@ -2048,10 +2053,10 @@ function MemberFormModalInner({ member, onClose, initialStep, sensitiveData }: {
                 <div>
                   <PilotFunctionControl member={member} />
                 </div>
-                {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).length > 0 ? (
+                {nucleosOfMember(member, gestaoNucleos, nucleoMembers, data.subsystems).length > 0 ? (
                   <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
                     Núcleo de Gestão:{' '}
-                    {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
+                    {nucleosOfMember(member, gestaoNucleos, nucleoMembers, data.subsystems)
                       .map((row) => `${row.nucleo.name}${row.isLeader ? ' (liderança)' : ''}`)
                       .join(', ')}
                     . Vincular e nomear liderança fica em Administração ou

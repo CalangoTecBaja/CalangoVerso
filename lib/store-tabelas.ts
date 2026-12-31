@@ -3,7 +3,7 @@
 // colunas nomeadas, estado vazio, mensagens de migration ausente e
 // tipos compartilhados entre provider e telas.
 
-import { GESTAO_NUCLEO_NAMES, isSystemAdmin, singleNucleoLink, type GestaoNucleo, type NucleoMember } from './hierarquia';
+import { GESTAO_NUCLEO_NAMES, isNucleoLeader, isSystemAdmin, singleNucleoLink, type GestaoNucleo, type MemberLike, type NucleoMember, type SubsystemLike } from './hierarquia';
 import { type RoleChangeRequest } from './cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from './permissions';
 import { type ScopeFenceState } from './escopo';
@@ -384,12 +384,15 @@ export function isMissingNucleoRpc(
 
 /** Liderança do núcleo Financeiro (0047) a partir dos vínculos. */
 export function financeLeaderOf(
-  memberId: string, hierarchy: HierarchyState,
+  member: MemberLike & { id: string },
+  hierarchy: HierarchyState,
+  subsystems: readonly SubsystemLike[] = [],
 ): boolean {
   const nucleo = hierarchy.gestaoNucleos.find(
-    (n) => n.slug === 'financeiro-compras-logistica');
-  const link = singleNucleoLink(hierarchy.nucleoMembers, memberId);
-  return Boolean(nucleo && link?.nucleo_id === nucleo.id && link.is_leader);
+    (n) => n.slug === 'financeiro-compras-logistica'
+      || n.name === 'Financeiro, Compras e Logística');
+  return Boolean(nucleo && isNucleoLeader(
+    member, nucleo.id, hierarchy.nucleoMembers, subsystems));
 }
 
 /** Liderança atual de Recursos Humanos (0055, 0076), responsável
@@ -398,20 +401,19 @@ export function financeLeaderOf(
  *  secundário não basta, e outro cargo ou selo não entra. Na
  *  demonstração o slug é fictício e o nome oficial decide. */
 export function rhLeaderOf(
-  member: Pick<Member, 'id' | 'roles' | 'status'>,
+  member: MemberLike & { id: string },
   hierarchy: HierarchyState,
+  subsystems: readonly SubsystemLike[] = [],
 ): boolean {
-  if (member.status !== 'ativo' || member.roles.includes('trainee')) {
+  if (member.status !== 'ativo' || member.roles?.includes('trainee')) {
     return false;
   }
   const nucleo = hierarchy.gestaoNucleos.find(
     (n) => n.slug === 'recursos-humanos'
       || n.name === 'Recursos Humanos');
   if (!nucleo || nucleo.is_active === false) return false;
-  const link = singleNucleoLink(hierarchy.nucleoMembers, member.id);
-  return Boolean(link?.nucleo_id === nucleo.id
-    && (link.is_leader
-      || member.roles.includes('lider_subsistema')));
+  return isNucleoLeader(
+    member, nucleo.id, hierarchy.nucleoMembers, subsystems);
 }
 
 export const EMPTY_HIERARCHY: HierarchyState = {
@@ -437,8 +439,8 @@ export function demoHierarchy(): HierarchyState {
     nucleoMembers: [
       link('m-vice', 0, true, true),
       link('m-admin', 2, true, true),
-      link('m-gerente', 3, true),
-      link('m-lider', 3, true, true),
+      link('m-gerente', 3, true, true),
+      link('m-lider', 3, true),
       link('m-capitania', 4, true),
     ],
     systemAdminIds: ['m-admin', 'm-capitania'],

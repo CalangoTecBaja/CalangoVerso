@@ -24,7 +24,7 @@ import {
 import {
   canHierarquia as can, effectiveMemberPermissions as memberPermissions,
   gestaoNucleoPendency, hasAccumulatedRoles, isPilot, isSystemAdmin,
-  memberRoleSummary, nucleosOfMember, singleRoleOf,
+  isSubsystemGerente, memberRoleSummary, nucleosOfMember, primarySubsystemIdOf, singleRoleOf,
 } from '@/lib/hierarquia';
 import { useHub, type MemberSensitiveData } from '@/lib/store';
 import {
@@ -195,8 +195,8 @@ export function MembroPerfilModule({ id, voltar }: {
   const isSelf = currentUser?.id === id;
   const canManage = can(currentUser, 'members.manage');
   const gerenteDoSubsistema = Boolean(member && !isSelf
-    && singleRoleOf(currentUser) === 'gerente' && currentUser
-    && member.subsystem_ids.some((id) => currentUser.subsystem_ids.includes(id)));
+    && currentUser
+    && isSubsystemGerente(currentUser, primarySubsystemIdOf(member)));
   const canEditFicha = canManage || isSelf || gerenteDoSubsistema;
   const perms = memberPermissions(currentUser);
   const canView = (category: 'dados_pessoais' | 'saude' | 'emergencia') =>
@@ -554,7 +554,7 @@ export function MembroPerfilModule({ id, voltar }: {
                 <SubsystemChip key={sid} subsystemId={sid} />
               ))}
               {member.subsystem_ids.length === 0 && <Pill>Sem subsistema</Pill>}
-              {nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).map((row) => (
+              {nucleosOfMember(member, gestaoNucleos, nucleoMembers, data.subsystems).map((row) => (
                 <Pill key={row.nucleo.id}>
                   {row.nucleo.name}
                   {row.isLeader ? ' · liderança' : ''}
@@ -659,8 +659,8 @@ export function MembroPerfilModule({ id, voltar }: {
                   ? 'Administrador, sem comando nem dado sensível'
                   : 'Sem selo')}
                 {infoRow('Núcleo de Gestão',
-                  nucleosOfMember(member.id, gestaoNucleos, nucleoMembers).length
-                    ? nucleosOfMember(member.id, gestaoNucleos, nucleoMembers)
+                  nucleosOfMember(member, gestaoNucleos, nucleoMembers, data.subsystems).length
+                    ? nucleosOfMember(member, gestaoNucleos, nucleoMembers, data.subsystems)
                       .map((row) => `${row.nucleo.name}${row.isLeader ? ' (liderança)' : ''}`)
                       .join(', ')
                     : 'Nenhum vínculo')}

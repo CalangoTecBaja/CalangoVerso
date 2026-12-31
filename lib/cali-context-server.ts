@@ -32,7 +32,7 @@ import {
 } from './cali';
 import { normalizeFinanceDashboard } from './financeiro';
 import { ownReminders } from './lembretes';
-import { singleNucleoLinks } from './hierarquia';
+import { nucleoLeaderIdsOf, singleNucleoLinks } from './hierarquia';
 import {
   fetchPagedRows, stableOrderColumns,
 } from './collection-load';
@@ -864,8 +864,9 @@ export async function loadCaliToolDataWithMeta(
         primary_nucleo_id: links.find((link) => link.is_primary)?.nucleo_id
           ?? member.primary_nucleo_id,
         nucleo_leader_ids: links.length
-          ? links.filter((link) => link.is_leader)
-            .map((link) => link.nucleo_id)
+          ? nucleoLeaderIdsOf(
+            member, data.gestao_nucleos ?? [],
+            data.nucleo_members ?? [], data.subsystems)
           : member.nucleo_leader_ids,
       };
     });

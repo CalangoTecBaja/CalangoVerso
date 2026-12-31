@@ -147,14 +147,25 @@ check('núcleos: seis oficiais, um por pessoa com liderança', () => {
   const nucleos = hier.GESTAO_NUCLEO_NAMES.map((name, i) => ({
     id: `n${i}`, slug: `n${i}`, name, sort_order: i, is_active: true,
   }));
-  const rows = hier.nucleosOfMember('u1', nucleos, [
+  const links = [
     { user_id: 'u1', nucleo_id: 'n0', is_primary: true, is_leader: true },
     { user_id: 'u1', nucleo_id: 'n3', is_primary: false, is_leader: false },
     { user_id: 'u2', nucleo_id: 'n0', is_primary: true, is_leader: false },
-  ]);
+  ];
+  const subsystems = [{
+    id: 'gestao', name: 'Gestão', slug: 'gestao', is_active: true,
+  }];
+  const rows = hier.nucleosOfMember(
+    person({
+      id: 'u1', roles: ['membro'], subsystem_ids: ['gestao'],
+      primary_subsystem_id: 'gestao',
+    }), nucleos, links, subsystems);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].isPrimary, true);
   assert.equal(rows[0].isLeader, true);
+  // Chamada antiga só com id lê o vínculo, sem afirmar liderança.
+  assert.equal(
+    hier.nucleosOfMember('u1', nucleos, links)[0].isLeader, false);
   assert.match(hier.NUCLEO_SCOPE_NOTICE, /ainda não|H3|cerca/i);
 });
 

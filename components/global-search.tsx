@@ -245,7 +245,7 @@ export function GlobalSearch() {
           const subtitle = [
             memberRoleSummary(m),
             m.subsystem_ids.map((id) => subsystemName(id)).filter(Boolean).join(', '),
-            nucleosOfMember(m.id, gestaoNucleos, linksByMember.get(m.id) ?? [])
+            nucleosOfMember(m, gestaoNucleos, linksByMember.get(m.id) ?? [], data.subsystems)
               .map((row) => row.nucleo.name).join(', '),
             m.status !== 'ativo' ? m.status : undefined,
           ].filter(Boolean).join(' · ');

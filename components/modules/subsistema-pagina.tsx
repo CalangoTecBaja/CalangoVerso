@@ -2,7 +2,10 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { canHierarquia as can } from '@/lib/hierarquia';
+import {
+  canHierarquia as can, isNucleoLeader, subsystemGerentesOf,
+  subsystemLeadersOf,
+} from '@/lib/hierarquia';
 import { dependencyState, isTaskOverdue } from '@/lib/schedule';
 import { subsystemWipLimit, weekSummary } from '@/lib/cronogramas';
 import { fmtDate } from '@/lib/format';
@@ -66,8 +69,10 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
 
   const members = data.members.filter(
     (m) => m.status === 'ativo' && m.subsystem_ids.includes(subsystem.id));
-  const managers = members.filter((m) => m.roles.includes('gerente'));
-  const leaders = members.filter((m) => m.roles.includes('lider_subsistema'));
+  // Gerente e Líder valem só no subsistema principal. Quem participa
+  // deste como secundário continua na lista de membros, sem liderança.
+  const managers = subsystemGerentesOf(subsystem.id, data.members);
+  const leaders = subsystemLeadersOf(subsystem, data.members);
   const projects = data.projects.filter((p) => p.subsystem_id === subsystem.id);
   const tasks = data.tasks.filter((t) => t.subsystem_id === subsystem.id);
   const openTasks = tasks.filter((t) => t.status !== 'concluido');
@@ -175,7 +180,7 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
     <div className="mt-4 space-y-4">
       <SectionBlock
         title="Apresentação"
-        subtitle="Gerente é dono da página, líder mantém. Leitura livre, escrita cercada ao subsistema."
+        subtitle="Gerente é dono da página, líder mantém. Os dois valem no subsistema principal; secundário é participação. Leitura livre, escrita cercada ao subsistema."
         action={template.archiveHref ? (
           <ExternalLink href={template.archiveHref}>
             {template.archiveLabel ?? 'Acervo'}
@@ -197,7 +202,6 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
             <dt className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">Líder</dt>
             <dd className="break-words font-medium">
               {leaders.map((m) => m.display_name || m.full_name).join(', ')
-                || data.members.find((m) => m.id === subsystem.leader_id)?.full_name
                 || 'A definir'}
             </dd>
           </div>
@@ -241,7 +245,9 @@ export function SubsistemaPaginaComum({ subsystem }: { subsystem: Subsystem }) {
                 </p>
                 <p className="mt-2 break-words text-xs text-neutral-600 dark:text-neutral-400">
                   Líder do núcleo:{' '}
-                  {nucleoPeople.filter((row) => row.link.is_leader)
+                  {nucleoPeople.filter((row) => row.member
+                      && isNucleoLeader(row.member, selectedNucleo.id,
+                        nucleoMembers, data.subsystems))
                     .map((row) => row.member?.display_name || row.member?.full_name)
                     .join(', ') || 'a definir'}
                   {' · '}Pessoas: {nucleoPeople.length}

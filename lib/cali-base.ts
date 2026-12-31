@@ -8,7 +8,7 @@ import { seasonLabel } from './seasons';
 import { memberPermissions, singleRoleSlug } from './permissions';
 import { ROLE_LABELS, type AiSpecialty, type HubData, type Member, type Permission } from './types';
 import { cite } from './cali-ferramentas';
-import { singleNucleoLink } from './hierarquia';
+import { isNucleoLeader, singleNucleoLink } from './hierarquia';
 
 export const CALI_NAME = 'CalangoGPT';
 export const CALI_SLOGAN = 'A inteligência por trás de cada conquista.';
@@ -147,9 +147,10 @@ export function directoryEntry(
         const name = (data.gestao_nucleos ?? [])
           .find((nucleo) => nucleo.id === id)?.name;
         if (!name) return [];
-        const leader = links.some(
-          (link) => link.nucleo_id === id && link.is_leader)
-          || (member.nucleo_leader_ids ?? []).includes(id);
+        const leader = links.length
+          ? isNucleoLeader(member, id, data.nucleo_members ?? [],
+            data.subsystems)
+          : (member.nucleo_leader_ids ?? []).includes(id);
         return [leader ? `${name} (liderança)` : name];
       });
     })(),

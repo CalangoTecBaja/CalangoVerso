@@ -285,9 +285,9 @@ export function validateRoleAssignment(input: {
 // sendo o banco; isto aqui nunca amplia permissão.
 //   capitania, vice-capitania e orientador: só a Capitania concede/remove.
 //   gerente, membro e trainee: Capitania ou Vice-capitania.
-//   líder: Capitania, Vice ou Gerente do subsistema (subsistema comum
-//     entre gerente e pessoa; sem os subsistemas no input, o espelho
-//     aceita o gerente e o servidor confere o subsistema comum).
+//   líder: Capitania, Vice ou Gerente do subsistema (o mesmo
+//     subsistema principal dos dois; vínculo secundário comum não
+//     basta, porque liderança vale só no principal).
 //   ninguém adiciona cargo a si mesmo (manter os atuais pode) e ninguém
 //     se autoaprova na fila de cadastro.
 //   a troca não pode deixar a equipe sem capitania ativa, sem
@@ -307,6 +307,7 @@ export interface GovernanceMember {
   /** Selo técnico (system_admins); ausente = sem selo conhecido. */
   is_system_admin?: boolean;
   subsystem_ids?: string[];
+  primary_subsystem_id?: string | null;
   nucleo_leader_ids?: string[];
 }
 
@@ -380,6 +381,9 @@ export function validateRoleGovernance(input: {
   actorSubsystemIds?: string[];
   memberSubsystemIds?: string[];
   nextSubsystemIds?: string[];
+  actorPrimarySubsystemId?: string | null;
+  memberPrimarySubsystemId?: string | null;
+  nextPrimarySubsystemId?: string | null;
   /** Administrador do sistema (selo técnico, 0037): edita o próprio
    *  cargo e outros diretamente, sem autoridade por cargo e sem trava
    *  de autoelevação. Últimos protegidos e ativo com cargo continuam. */
@@ -420,10 +424,18 @@ export function validateRoleGovernance(input: {
     if (input.actorId && input.actorId === input.memberId) {
       return 'Você não pode alterar o próprio cargo de Líder. Peça a Capitania ou à Vice-capitania.';
     }
-    if (input.actorSubsystemIds && input.memberSubsystemIds
-      && !input.memberSubsystemIds.some(
-        (id) => input.actorSubsystemIds!.includes(id))) {
-      return 'Gerente só concede ou remove Líder dentro do próprio subsistema.';
+    const actorPrimary = input.actorPrimarySubsystemId
+      ?? input.members.find((m) => m.id === input.actorId)
+        ?.primary_subsystem_id
+      ?? input.actorSubsystemIds?.[0] ?? null;
+    const memberPrimary = input.memberPrimarySubsystemId
+      ?? input.members.find((m) => m.id === input.memberId)
+        ?.primary_subsystem_id
+      ?? input.memberSubsystemIds?.[0] ?? null;
+    if (!actorPrimary || actorPrimary !== memberPrimary
+      || (input.nextPrimarySubsystemId !== undefined
+        && input.nextPrimarySubsystemId !== memberPrimary)) {
+      return 'Gerente só concede ou remove Líder de quem tem o mesmo subsistema principal que ele. Vínculo secundário não basta.';
     }
   }
   for (const role of changed) {
@@ -449,6 +461,8 @@ export function validateRoleGovernance(input: {
       status: input.nextStatus,
       is_system_admin: sealFalls ? false : m.is_system_admin,
       subsystem_ids: input.nextSubsystemIds ?? m.subsystem_ids,
+      primary_subsystem_id: input.nextPrimarySubsystemId
+        ?? m.primary_subsystem_id,
     }
     : m));
   // Alvo fora da lista (cadastro novo no demo): entra no estado resultante.
@@ -456,6 +470,7 @@ export function validateRoleGovernance(input: {
     resulting.push({
       id: input.memberId, status: input.nextStatus, roles: input.nextRoles,
       subsystem_ids: input.nextSubsystemIds,
+      primary_subsystem_id: input.nextPrimarySubsystemId,
     });
   }
   const after = governanceCounts(resulting, input.managerRoles);
@@ -472,17 +487,20 @@ export function validateRoleGovernance(input: {
     return 'A equipe ficaria sem administrador ativo (selo técnico). Aprove o selo de outra pessoa ativa antes.';
   }
   // Último gerente de subsistema que já teve um (só com vínculos no input).
+  const targetPrimary = target?.primary_subsystem_id
+    ?? target?.subsystem_ids?.[0] ?? null;
   if (target?.status === 'ativo' && currentSingle === 'gerente'
-    && target.subsystem_ids?.length) {
-    const nextSubs = input.nextSubsystemIds ?? target.subsystem_ids;
+    && targetPrimary) {
+    const nextPrimary = input.nextPrimarySubsystemId ?? targetPrimary;
     const staysGerente = input.nextStatus === 'ativo'
-      && input.nextRoles.includes('gerente');
-    for (const subId of target.subsystem_ids) {
-      if (staysGerente && nextSubs.includes(subId)) continue;
+      && input.nextRoles.includes('gerente')
+      && nextPrimary === targetPrimary;
+    if (!staysGerente) {
       const other = resulting.some((m) => m.id !== input.memberId
         && m.status === 'ativo'
         && ROLE_HIERARCHY.find((r) => m.roles.includes(r)) === 'gerente'
-        && (m.subsystem_ids ?? []).includes(subId));
+        && (m.primary_subsystem_id ?? m.subsystem_ids?.[0])
+          === targetPrimary);
       if (!other) {
         return 'Um subsistema ativo ficaria sem gerente. Nomeie o próximo gerente do subsistema antes de tirar o atual.';
       }
@@ -492,7 +510,11 @@ export function validateRoleGovernance(input: {
   // não pode deixar núcleo sem líder (troca de liderança é pela RPC de
   // núcleo, nomeando o próximo antes).
   if (target?.status === 'ativo' && target.nucleo_leader_ids?.length
-    && (input.nextStatus !== 'ativo' || nextSingle === 'trainee')) {
+    && (input.nextStatus !== 'ativo' || nextSingle === 'trainee'
+      || (input.nextPrimarySubsystemId !== undefined
+        && input.nextPrimarySubsystemId
+          !== (target.primary_subsystem_id
+            ?? target.subsystem_ids?.[0] ?? null)))) {
     for (const nucleoId of target.nucleo_leader_ids) {
       const other = resulting.some((m) => m.id !== input.memberId
         && m.status === 'ativo'

@@ -215,8 +215,11 @@ RPCs `signature_participant_download` e
 `signature_participant_upload_signed`, invalidação da cópia ao
 editar campo depois do download e recusa de assinatura interna
 nova, preservando o histórico. Sem as migrations, a tela declara a
-falta e nada é fingido. A 0080 precisa rodar antes do deploy do
-código que depende dela.
+falta e nada é fingido. A 0080 foi rodada por Marcelo em 2026-12-30, antes do deploy do
+código que depende dela. A 0081 aperta a cerca de criação: sem
+`signatures.manage_all`, coleta só de quem tem o mesmo subsistema
+principal que Gerente ou Líder, ou de participante do núcleo que
+a pessoa lidera validamente, com Gestão como principal.
 
 ## Roteiro da primeira coleta sem dado sensível
 

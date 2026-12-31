@@ -98,7 +98,7 @@ check('gerente concede Líder do subsistema comum e não de outro', () => {
   assert.match(validate({
     ...ger, memberSubsystemIds: ['sub-b'],
     nextRoles: ['lider_subsistema'],
-  }), /dentro do próprio subsistema/);
+  }), /mesmo subsistema principal/);
   assert.match(validate({ ...ger, nextRoles: ['gerente'] }),
     /só pode ser concedido ou removido/);
 });
@@ -286,7 +286,7 @@ check('baseline anexa a 0029 e SCHEMA_MIGRATION segue a versão do código', () 
   assert.match(baseline, /profiles_last_governance_guard/);
   // A constante declara a versão do código, sem prometer aplicação em produção.
   assert.match(status, /Última migration VERSIONADA no repositório, não medição do banco/);
-  assert.match(status, /export const SCHEMA_MIGRATION = '0080';/);
+  assert.match(status, /export const SCHEMA_MIGRATION = '0081';/);
 });
 
 check('cliente: assignRoles e temporada só pela RPC, sem fallback', () => {
