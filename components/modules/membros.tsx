@@ -11,12 +11,13 @@ import { Archive, ArchiveRestore, Download, LayoutGrid, List, MoreVertical, Netw
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { fmtDate } from '@/lib/format';
-import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgChart, type OrgPerson, type OrgSubsystemCard } from '@/lib/members';
+import { COMPLETENESS_LABELS, EMPTY_FILTERS, SITUATION_LABELS, buildOrgChart, displayName, entryLabel, filterMembers, fullNameWorthShowing, memberStats, primaryRole, sortMembers, type DirectoryFilters, type MemberSortKey, type OrgChart, type OrgPerson, type OrgSubsystemCard } from '@/lib/members';
 import { canHierarquia as can, isSystemAdmin, gestaoNucleoPendency, nucleosOfMember, singleRoleOf } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { pendingRegistrationsCount } from '@/lib/cadastros-pendentes';
+import { subsystemColor } from '@/lib/schedule';
 import { ROLE_LABELS, type Member, type RoleSlug } from '@/lib/types';
 import { btnGhost, btnPrimary, cardCls, Field, inputCls, PageHeader, RestrictedNotice, TYPE_SCALE, useFocusTrap } from '../ui';
 import { HierarchyNoticeBanner, MemberIdentityPills } from './hierarquia-panels';
@@ -285,11 +286,13 @@ export function MembrosModule() {
     </div>
   );
 
-  const memberMenu = (m: Member) => (
+  const memberMenu = (m: Member, frameless = false) => (
     <div className="relative">
       <button type="button" aria-label={`Ações de ${displayName(m)}`}
         aria-expanded={openMenu === m.id}
-        className="grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700"
+        className={frameless
+          ? 'grid h-10 w-10 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-100 hover:text-neutral-800 dark:text-neutral-400 dark:hover:bg-carbon-800 dark:hover:text-neutral-100'
+          : 'grid h-10 w-10 place-items-center rounded-lg border border-neutral-300 dark:border-carbon-700'}
         onClick={() => setOpenMenu(openMenu === m.id ? null : m.id)}>
         <MoreVertical size={16} />
       </button>
@@ -521,30 +524,44 @@ export function MembrosModule() {
                 </button>
               )} />
           ) : view === 'cards' ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid auto-rows-fr gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {filtered.map((m) => {
                 const detail = derived.detailOf(m);
                 const primary = m.primary_subsystem_id ?? m.subsystem_ids[0];
+                const primarySub = data.subsystems.find((sub) => sub.id === primary);
+                const accent = primarySub ? subsystemColor(primarySub) : '#737373';
+                const nucleo = nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)[0];
+                const pendency = gestaoNucleoPendency(m, data.subsystems, nucleoMembers);
+                const barColor = detail.status === 'completo' ? '#22C55E'
+                  : detail.status === 'aguardando' ? '#737373' : '#F59E0B';
                 return (
-                  <article key={m.id} className={`${cardCls} flex h-full flex-col gap-3 p-4`}>
+                  <article key={m.id}
+                    className={`${cardCls} member-card flex h-full flex-col gap-3 p-4 transition-colors`}
+                    style={{
+                      '--member-accent': accent,
+                      borderTop: `4px solid ${accent}`,
+                    } as CSSProperties}>
                     <div className="flex items-start gap-3">
-                      <MemberAvatar member={m} size={56} />
+                      <MemberAvatar member={m} size={56} accentColor={accent} />
                       <div className="min-w-0 flex-1">
-                        <Link href={profileHref(m)}
-                          className="block break-normal font-display text-lg font-bold leading-tight [hyphens:none] hover:text-yellow-800 dark:hover:text-calango">
+                        <Link href={profileHref(m)} title={m.full_name}
+                          className="line-clamp-2 min-h-[2.8125rem] break-normal font-display text-lg font-bold leading-tight [hyphens:none] hover:text-yellow-800 dark:hover:text-calango">
                           {displayName(m)}
                         </Link>
-                        {displayName(m) !== m.full_name && (
-                          <p className="mt-0.5 break-normal text-xs leading-snug text-neutral-600 [hyphens:none] dark:text-neutral-400">{m.full_name}</p>
-                        )}
-                        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="h-4 truncate text-xs leading-4 text-neutral-600 dark:text-neutral-400"
+                          title={fullNameWorthShowing(m) ? m.full_name : undefined}>
+                          {fullNameWorthShowing(m) ? m.full_name : '\u00a0'}
+                        </p>
+                        <p className="mt-1 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="text-sm font-bold text-yellow-800 dark:text-calango">
                             {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
                           </span>
                           <MemberIdentityPills member={m} hideRole />
-                          <Pill tone={m.status === 'ativo' ? 'green' : m.status === 'pendente' ? 'yellow' : 'neutral'}>
-                            {SITUATION_LABELS[m.status]}
-                          </Pill>
+                          {m.status !== 'ativo' && (
+                            <Pill tone={m.status === 'pendente' ? 'yellow' : 'neutral'}>
+                              {SITUATION_LABELS[m.status]}
+                            </Pill>
+                          )}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-start gap-1.5">
@@ -557,34 +574,73 @@ export function MembrosModule() {
                             <Siren size={16} />
                           </button>
                         )}
-                        {memberMenu(m)}
+                        {memberMenu(m, true)}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {primary
-                        ? <SubsystemChip subsystemId={primary} />
-                        : <Pill>Sem subsistema</Pill>}
-                      {m.subsystem_ids.length > 1 && (
-                        <Pill>+{m.subsystem_ids.length - 1} {m.subsystem_ids.length - 1 === 1 ? 'subsistema' : 'subsistemas'}</Pill>
-                      )}
-                      {nucleosOfMember(m.id, gestaoNucleos, nucleoMembers).map((row) => (
-                        <Pill key={row.nucleo.id}>
-                          {row.nucleo.name}
-                                  {row.isLeader ? ' · liderança' : ''}
-                        </Pill>
-                      ))}
+                    <div className="min-h-[3.25rem]">
+                      <p className="flex min-h-6 items-center gap-2">
+                        {primarySub ? (
+                          <>
+                            <SubsystemIcon slug={primarySub.slug} size={20} color={accent} />
+                            <span className="member-accent-text truncate text-sm font-bold"
+                              style={{ '--member-accent': accent } as CSSProperties}>
+                              {primarySub.name}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-sm font-semibold text-neutral-600 dark:text-neutral-400">
+                            Sem subsistema
+                          </span>
+                        )}
+                        {m.subsystem_ids.length > 1 && (
+                          <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">
+                            +{m.subsystem_ids.length - 1} {m.subsystem_ids.length - 1 === 1 ? 'subsistema' : 'subsistemas'}
+                          </span>
+                        )}
+                      </p>
+                      <p className="mt-0.5 h-5 truncate pl-7 text-sm leading-5 text-neutral-600 dark:text-neutral-400"
+                        title={nucleo ? nucleo.nucleo.name : undefined}>
+                        {nucleo
+                          ? `${nucleo.nucleo.name}${nucleo.isLeader ? ' · liderança' : ''}`
+                          : pendency
+                            ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">Pendência: núcleo de Gestão não selecionado.</span>
+                            : '\u00a0'}
+                      </p>
                     </div>
-                    {gestaoNucleoPendency(m, data.subsystems, nucleoMembers) && (
-                      <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                        Pendência: núcleo de Gestão não selecionado.
-                      </p>
-                    )}
-                    <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-neutral-200 pt-3 dark:border-carbon-700">
-                      <p className="min-w-40 flex-1 break-normal text-xs leading-snug text-neutral-600 [hyphens:none] dark:text-neutral-400">
-                        Ingresso: {entryLabel(m, data.seasons)}
-                        {m.course ? ` · ${m.course}` : ''}
-                      </p>
-                      {canSeeCompleteness(m) && <CompletenessPill detail={detail} />}
+                    <div className="mt-auto border-t border-neutral-200 pt-3 dark:border-carbon-700">
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-6">
+                        <div className="min-w-0">
+                          <dt className="text-[11px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">Ingresso</dt>
+                          <dd className="mt-0.5 min-h-10 break-normal text-sm leading-5 [hyphens:none]">
+                            {entryLabel(m, data.seasons)}
+                          </dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-[11px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">Curso</dt>
+                          <dd className={`mt-0.5 line-clamp-2 min-h-10 break-normal text-sm leading-5 [hyphens:none] ${m.course ? '' : 'text-neutral-600 dark:text-neutral-400'}`}
+                            title={m.course ?? undefined}>
+                            {m.course ?? 'Não informado'}
+                          </dd>
+                        </div>
+                      </dl>
+                      <div className="mt-2 flex h-6 items-center gap-2" aria-hidden={!canSeeCompleteness(m)}>
+                        {canSeeCompleteness(m) && (
+                          <>
+                            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
+                              role="img"
+                              aria-label={`Ficha em ${detail.percent}%`}>
+                              <div className="h-full rounded-full" style={{
+                                backgroundColor: barColor,
+                                width: `${detail.percent}%`,
+                              }} />
+                            </div>
+                            <span className="shrink-0 text-xs font-semibold"
+                              style={{ color: barColor }}>
+                              {detail.percent >= 100 ? 'Ficha completa' : `Ficha em ${detail.percent}%`}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </article>
                 );

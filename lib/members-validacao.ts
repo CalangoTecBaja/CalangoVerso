@@ -148,6 +148,20 @@ export function displayName(member: Member): string {
   return member.display_name?.trim() || member.full_name;
 }
 
+const nameTokens = (value: string) => value
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+/** Nome completo só informa no card quando o nome de exibição não é
+ *  formado por partes dele (apelido). "Marcelo Freitas" dentro de
+ *  "Marcelo Luis Freitas Santos Junior" não ganha segunda linha. */
+export function fullNameWorthShowing(member: Member): boolean {
+  const shown = nameTokens(displayName(member));
+  const full = new Set(nameTokens(member.full_name));
+  if (!shown.length || !full.size) return false;
+  return shown.some((token) => !full.has(token));
+}
+
 export function initials(member: Member): string {
   const parts = displayName(member).replace(/\[DEMO\]/g, '').trim().split(/\s+/)
     .filter(Boolean);

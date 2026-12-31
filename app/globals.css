@@ -927,3 +927,21 @@ html.dark .table-cards-mobile tbody tr:hover { background-color: rgb(255 255 255
     grid-template-areas: "numero ideia estado acoes";
   }
 }
+
+/* Card de membro (M1): cor do subsistema legível nos dois temas.
+   No claro, a cor escurece para o texto não sumir, caso da Gestão
+   amarela; no escuro, a cor pura. O nome escrito ao lado garante que
+   a cor nunca é a única informação. */
+.member-accent-text {
+  color: color-mix(in srgb, var(--member-accent, #737373) 55%, black);
+}
+.dark .member-accent-text { color: var(--member-accent, #a3a3a3); }
+.member-accent-bg {
+  background-color: color-mix(in srgb, var(--member-accent, #737373) 16%, transparent);
+  border: 2px solid var(--member-accent, #737373);
+}
+.member-card:hover {
+  border-left-color: var(--member-accent, #737373);
+  border-right-color: var(--member-accent, #737373);
+  border-bottom-color: var(--member-accent, #737373);
+}

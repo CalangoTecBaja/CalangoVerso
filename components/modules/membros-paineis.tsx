@@ -5,7 +5,7 @@
 // solicitações do titular, exibidos no perfil em Configurações.
 
 import { Pencil, ShieldCheck } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { exactlyOneAffected } from '@/lib/escritas-seguras';
 import { COMPLETENESS_LABELS, DATA_REQUEST_KIND_LABELS, DATA_REQUEST_STATUS_LABELS, DEFAULT_PRIVACY_POLICY, canTransitionDataRequest, computeCompleteness, dataRequestPatch, displayName, initials, isDataRequestOpen, privacyPolicyPending, sortDataRequests, validateDataRequestDecision, validatePrivacyPolicy, type CompletenessDetail, type DataRequestStatus, type MemberDataRequestDetail, type MemberPrivacyPolicy } from '@/lib/members';
@@ -75,12 +75,15 @@ export function useMemberDerived() {
   }, [data, mode, currentUser, nucleoMembers]);
 }
 
-export function MemberAvatar({ member, size = 44, variant = 'circle' }: {
+export function MemberAvatar({ member, size = 44, variant = 'circle', accentColor }: {
   member: Member;
   size?: number;
   /** hero: foto grande sem moldura circular, para fundo transparente
    *  aparecer sobre o cartão. circle: avatar redondo do diretório. */
   variant?: 'circle' | 'hero';
+  /** Cor do subsistema principal (card de membro, M1): anel da foto e
+   *  iniciais tingidas nessa cor. Sem cor, amarelo da casa como antes. */
+  accentColor?: string;
 }) {
   if (member.photo_url) {
     return (
@@ -91,16 +94,20 @@ export function MemberAvatar({ member, size = 44, variant = 'circle' }: {
         className={variant === 'hero'
           ? 'relative shrink-0 object-contain object-bottom drop-shadow-[0_10px_24px_rgba(0,0,0,0.55)]'
           : 'shrink-0 rounded-full border-2 border-calango bg-neutral-900 object-cover'}
-        style={{ width: size, height: size }} />
+        style={{ width: size, height: size, ...(accentColor && variant !== 'hero' ? { borderColor: accentColor } : {}) }} />
     );
   }
   return (
     <span aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-full bg-calango font-display font-bold text-black"
+      className={accentColor && variant !== 'hero'
+        ? 'member-accent-bg member-accent-text flex shrink-0 items-center justify-center rounded-full font-display font-bold'
+        : 'flex shrink-0 items-center justify-center rounded-full bg-calango font-display font-bold text-black'}
       style={{
         width: variant === 'hero' ? size * 0.82 : size,
         height: variant === 'hero' ? size * 0.82 : size,
         fontSize: size * 0.36,
+        ...(accentColor && variant !== 'hero'
+          ? { '--member-accent': accentColor } as CSSProperties : {}),
       }}>
       {initials(member)}
     </span>

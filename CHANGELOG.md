@@ -4,6 +4,11 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Cards de membros no desenho dos subsistemas, M1 a M3)
+- M1, identidade: faixa superior de 4px, anel do avatar e iniciais tingidos na cor do subsistema principal, subsistema com ícone de 20px e nome na cor sem pílula, demais subsistemas em texto de apoio e menu sem moldura. Sem subsistema, faixa e iniciais neutras e texto Sem subsistema. No tema claro a cor do texto escurece para continuar legível, caso da Gestão amarela.
+- M2, alinhamento: nome em duas linhas reservadas, identidade em duas linhas com núcleo em linha de apoio ou pendência na mesma linha, rodapé em colunas Ingresso e Curso com curso em até duas linhas e grade com linhas de altura igual. Acaba o vão no meio de quem tem menos informação.
+- M3, repetição fora: Ativo sai do card e situação só aparece na exceção, nome completo só quando o nome de exibição é apelido e completude vira barra fina com Ficha completa ou Ficha em percentual, em zona reservada mesmo sem permissão de leitura. Permissão de completude e emergência não mudam; tabela e organograma fora do escopo. Sem migration, sem push nem deploy nesta entrega.
+
 ## 2026-12-30 (Assinatura só pelo Gov: baixar, assinar fora e subir)
 - Regra nova de Marcelo: não há assinatura direto no site. A pessoa preenche os campos, baixa uma cópia em PDF, assina na Assinatura Eletrônica gov.br com conta prata ou ouro e sobe a versão assinada. O sistema guarda cópia, arquivo final, resumo SHA-256, estado e trilha; responsável acompanha quem baixou, quem subiu e quem falta. Saem da tela o desenho, a digitada e a confirmação de senha ao assinar.
 - Assinatura interna desenhada ou digitada já feita continua como registro histórico, com PDF de conferência e verificação intactos, sem apagar nem converter. Participação pendente segue o fluxo novo sem perder rascunho; editar campo depois de baixar invalida a cópia e pede baixar de novo; lista coletiva vira cópia comum com subida individual e PDF de conferência.

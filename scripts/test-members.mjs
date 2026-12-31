@@ -44,7 +44,7 @@ const {
   filterMembers, directorySearchText, validateImportRows, buildExport,
   DEFAULT_EXPORT_KEYS, EXPORT_FIELDS, canAccessCategory,
   sanitizeSelfMemberPatch, verificationCode, emergencyCardData,
-  allergyLabel, parseCsv, importTemplateCsv, memberStats,
+  allergyLabel, parseCsv, importTemplateCsv, memberStats, fullNameWorthShowing,
   canTransitionDataRequest, validateDataRequestDecision, sortDataRequests,
   isDataRequestOpen, DEFAULT_PRIVACY_POLICY, privacyPolicyPending,
   validatePrivacyPolicy, exportAuditEntries, emergencyQuickList,
@@ -689,6 +689,41 @@ check('migration 0023: decisão registrada, trigger e política só-Capitania', 
   assert.match(sql, /ainda não definida pela equipe/);
   // Nada destrutivo sobre dado existente.
   assert.ok(!/drop table|delete from|truncate/i.test(sql));
+});
+
+check('cards de membros M1 a M3: identidade por cor, zonas e repetição fora', () => {
+  // Nome completo só quando o exibido é apelido.
+  assert.equal(fullNameWorthShowing({
+    display_name: 'Marcelo Freitas',
+    full_name: 'Marcelo Luis Freitas Santos Junior',
+  }), false);
+  assert.equal(fullNameWorthShowing({
+    display_name: 'Luís Eduardo Chaves Sena',
+    full_name: 'Luís Eduardo Chaves Sena',
+  }), false);
+  assert.equal(fullNameWorthShowing({
+    display_name: 'Calango',
+    full_name: 'Marcelo Luis Freitas Santos Junior',
+  }), true);
+  const source = readFileSync(join(root, 'components/modules/membros.tsx'), 'utf8');
+  const cards = source.slice(source.indexOf("view === 'cards'"),
+    source.indexOf('${cardCls} overflow-hidden'));
+  assert.match(cards, /auto-rows-fr/);
+  assert.match(cards, /borderTop: `4px solid/);
+  assert.match(cards, /accentColor=\{accent\}/);
+  assert.match(cards, /SubsystemIcon slug=\{primarySub\.slug\} size=\{20\}/);
+  assert.match(cards, /memberMenu\(m, true\)/);
+  assert.match(cards, /min-h-\[2\.8125rem\]/);
+  assert.match(cards, /min-h-\[3\.25rem\]/);
+  assert.match(cards, />Ingresso</);
+  assert.match(cards, />Curso</);
+  assert.match(cards, /m\.status !== 'ativo'/);
+  assert.match(cards, /Ficha completa/);
+  assert.match(cards, /Ficha em/);
+  assert.ok(!cards.includes('CompletenessPill'));
+  assert.ok(!cards.includes('SubsystemChip'));
+  // Tabela e organograma fora do escopo: pílulas continuam lá.
+  assert.ok(source.includes('CompletenessPill detail={detail}'));
 });
 
 console.log(`\n${passed} testes de membros passaram.`);
