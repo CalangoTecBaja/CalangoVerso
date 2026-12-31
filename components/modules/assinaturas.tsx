@@ -20,9 +20,9 @@
 // notificação interna; e-mail está desenhado e desligado.
 
 import {
-  ChevronDown, ChevronUp, ClipboardList, Download, FileSignature,
-  FileText, GripVertical, MoreVertical, Plus, Search, ShieldCheck,
-  Upload,
+  Check, ChevronDown, ChevronUp, ClipboardList, Download,
+  FileSignature, FileText, GripVertical, MoreVertical, Plus, Search,
+  ShieldCheck, Upload,
 } from 'lucide-react';
 import {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -71,6 +71,10 @@ import { CompactEmpty, Pill } from './shared';
 
 export type AssinaturasTab =
   | 'para-assinar' | 'meus-documentos' | 'coletas' | 'modelos';
+
+const EXTERNAL_PDF_BODY =
+  'Documento externo em PDF. Baixe a cópia, assine no Gov '
+  + 'e suba a versão assinada.';
 
 const uid = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1393,8 +1397,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     const bodySnapshot = form.source === 'modelo'
       ? version!.body
       : (form.body.trim()
-        || 'Documento externo em PDF. Baixe a cópia, assine no Gov '
-          + 'e suba a versão assinada.');
+        || EXTERNAL_PDF_BODY);
     const fieldsSnapshot: SignatureField[] = form.source === 'modelo'
       ? version!.fields
       : [{
@@ -2547,25 +2550,42 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                 {signingRow.campaign.instruction}
               </p>
             )}
-            <div className="whitespace-pre-wrap rounded-lg border border-neutral-200 p-3 text-sm leading-relaxed dark:border-carbon-700">
-              {signingRow.campaign.body_snapshot
-                || 'Documento externo em PDF. Baixe a cópia, assine '
-                  + 'no Gov e suba a versão assinada.'}
-            </div>
-            {signingRow.campaign.external_file_path && (
-              <button type="button" className={btnGhost}
-                onClick={() => void downloadExternalBase(signingRow.campaign)}>
-                <FileText size={16} aria-hidden /> Abrir PDF externo anexado
-              </button>
+            {signingRow.campaign.body_snapshot
+              && !(signingRow.campaign.source_kind === 'pdf_externo'
+                && signingRow.campaign.body_snapshot.trim()
+                  === EXTERNAL_PDF_BODY) ? (
+              <>
+                <div className="whitespace-pre-wrap rounded-lg border border-neutral-200 p-3 text-sm leading-relaxed dark:border-carbon-700">
+                  {signingRow.campaign.body_snapshot}
+                </div>
+                {signingRow.campaign.external_file_path && (
+                  <button type="button" className={`${btnGhost} justify-self-start`}
+                    onClick={() => void downloadExternalBase(
+                      signingRow.campaign)}>
+                    <FileText size={16} aria-hidden /> Abrir PDF anexado
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700 sm:flex-row sm:items-center sm:justify-between">
+                <span>Documento externo em PDF.</span>
+                {signingRow.campaign.external_file_path && (
+                  <button type="button" className={`${btnGhost} w-full sm:w-auto`}
+                    onClick={() => void downloadExternalBase(
+                      signingRow.campaign)}>
+                    <FileText size={16} aria-hidden /> Abrir PDF anexado
+                  </button>
+                )}
+              </div>
             )}
             {signersList && (
-              <div>
-                <h3 className="mb-2 font-semibold">
+              <details className="rounded-lg border border-neutral-200 px-3 py-2 dark:border-carbon-700">
+                <summary className="cursor-pointer text-sm font-semibold">
                   Quem já subiu o assinado ({signersList.filter(
                     (row) => row.status === 'assinado').length} de{' '}
                   {signersList.length})
-                </h3>
-                <ul className="grid gap-1 text-sm">
+                </summary>
+                <ul className="mt-2 grid gap-1 text-sm">
                   {signersList.map((row) => (
                     <li key={row.member_id}
                       className="flex flex-wrap items-center justify-between gap-2">
@@ -2582,7 +2602,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   A lista mostra só nome e estado, porque o modelo
                   ligou mostrar signatários. Respostas não aparecem.
                 </p>
-              </div>
+              </details>
             )}
             {signingRow.campaign.fields_snapshot.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -2599,73 +2619,87 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                 ))}
               </div>
             )}
-            <p className="text-xs text-neutral-600 dark:text-neutral-400"
-              role="status">
-              {draftSaveError
-                ? 'Não foi possível salvar o rascunho agora. Confira a conexão antes de fechar.'
-                : draftSavedAt
-                  ? `Rascunho salvo automaticamente às ${draftSavedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Só você vê o preenchimento parcial e pode fechar e voltar.`
-                  : 'O preenchimento salva sozinho como rascunho privado. Você pode fechar e voltar.'}
-            </p>
-            <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
-              <h3 className="mb-2 font-semibold">
-                Como assinar: baixar, Gov, subir
-              </h3>
-              <ol className="grid list-decimal gap-2 pl-5">
-                <li>
-                  Confira os campos acima e baixe a sua cópia. Se
-                  mudar um campo depois de baixar, baixe de novo,
-                  porque a cópia antiga não vale mais.
-                  {signingRow.participant.downloaded_at && (
-                    <span className="block font-semibold">
-                      Cópia baixada em{' '}
-                      {fmtDateTime(signingRow.participant.downloaded_at)}.
-                      Falta subir a versão assinada.
-                    </span>
-                  )}
-                  <span className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" className={btnPrimary}
-                      disabled={busy}
-                      onClick={() => void downloadCopy()}>
-                      <Download size={16} aria-hidden />
-                      {signingRow.participant.downloaded_at
-                        ? 'Baixar a cópia de novo'
-                        : 'Baixar cópia para assinar'}
-                    </button>
+            {signingRow.campaign.fields_snapshot.length > 0
+              && (draftSaveError || draftSavedAt) && (
+              <p className="text-xs text-neutral-600 dark:text-neutral-400"
+                role="status">
+                {draftSaveError
+                  ? 'Não foi possível salvar o rascunho agora. Confira a conexão antes de fechar.'
+                  : `Rascunho salvo às ${draftSavedAt?.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}
+              </p>
+            )}
+            <ol className="grid gap-2 text-sm">
+              <li className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:flex-row sm:items-center sm:justify-between">
+                <span className="flex min-w-0 items-start gap-3">
+                  <span aria-hidden className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${signingRow.participant.downloaded_at ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-neutral-200 text-neutral-700 dark:bg-carbon-700 dark:text-neutral-200'}`}>
+                    {signingRow.participant.downloaded_at
+                      ? <Check size={15} aria-hidden /> : '1'}
                   </span>
-                </li>
-                <li>
-                  Assine o arquivo baixado na Assinatura Eletrônica
-                  gov.br, com conta prata ou ouro, e baixe de lá o
-                  arquivo assinado.
-                  <span className="mt-2 flex flex-wrap gap-2">
-                    <a className={btnGhost} href={GOV_BR_ASSINADOR_URL}
-                      target="_blank" rel="noopener noreferrer">
-                      <FileSignature size={16} aria-hidden />
-                      Abrir o assinador do Gov
-                    </a>
-                  </span>
-                </li>
-                <li>
-                  Suba aqui o PDF assinado baixado do Gov. É ele que
-                  fica guardado como arquivo final desta coleta.
-                  <span className="mt-2 grid gap-2">
-                    <input className={inputCls} type="file"
-                      accept="application/pdf,.pdf"
-                      aria-label="PDF assinado baixado do Gov"
-                      onChange={(e) => setSignedFile(
-                        e.target.files?.[0] ?? null)} />
-                    {signedFile && (
-                      <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                        Arquivo escolhido: {signedFile.name}
+                  <span className="min-w-0">
+                    <span className="block font-semibold">Baixar a cópia</span>
+                    {signingRow.participant.downloaded_at && (
+                      <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                        Baixada em {fmtDateTime(
+                          signingRow.participant.downloaded_at)}
+                        {signingRow.campaign.fields_snapshot.length > 0
+                          ? '. Se mudar um campo, baixe de novo: a cópia antiga não vale mais.'
+                          : ''}
                       </span>
                     )}
                   </span>
-                </li>
-              </ol>
-              <ul className="mt-3 grid gap-0.5 border-t border-neutral-200 pt-2 text-neutral-700 dark:border-carbon-700 dark:text-neutral-300">
+                </span>
+                <button type="button" className={`${btnPrimary} w-full shrink-0 sm:w-auto`}
+                  disabled={busy}
+                  onClick={() => void downloadCopy()}>
+                  <Download size={16} aria-hidden />
+                  {signingRow.participant.downloaded_at
+                    ? 'Baixar de novo' : 'Baixar cópia'}
+                </button>
+              </li>
+              <li className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:flex-row sm:items-center sm:justify-between">
+                <span className="flex min-w-0 items-start gap-3">
+                  <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-xs font-bold text-neutral-700 dark:bg-carbon-700 dark:text-neutral-200">2</span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">Assinar no Gov</span>
+                    <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                      Conta prata ou ouro
+                    </span>
+                  </span>
+                </span>
+                <a className={`${btnGhost} w-full shrink-0 sm:w-auto`}
+                  href={GOV_BR_ASSINADOR_URL}
+                  target="_blank" rel="noopener noreferrer">
+                  <FileSignature size={16} aria-hidden />
+                  Abrir o assinador do Gov
+                </a>
+              </li>
+              <li className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700 sm:flex-row sm:items-center sm:justify-between">
+                <span className="flex min-w-0 items-start gap-3">
+                  <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-xs font-bold text-neutral-700 dark:bg-carbon-700 dark:text-neutral-200">3</span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">Subir o PDF assinado</span>
+                    <span className="block break-all text-xs text-neutral-600 dark:text-neutral-400">
+                      {signedFile ? signedFile.name
+                        : 'Nenhum arquivo escolhido'}
+                    </span>
+                  </span>
+                </span>
+                <label className={`${btnGhost} w-full shrink-0 cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-calango sm:w-auto`}>
+                  <Upload size={16} aria-hidden /> Escolher arquivo
+                  <input className="sr-only" type="file"
+                    accept="application/pdf,.pdf"
+                    aria-label="PDF assinado baixado do Gov"
+                    onChange={(e) => setSignedFile(
+                      e.target.files?.[0] ?? null)} />
+                </label>
+              </li>
+            </ol>
+            <details className="rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
+              <summary className="cursor-pointer font-semibold">
+                Detalhes da versão
+              </summary>
+              <ul className="mt-2 grid gap-0.5 text-neutral-700 dark:text-neutral-300">
                 <li>Quem assina: {currentUser?.full_name}</li>
-                <li>Documento: {signingRow.campaign.title}</li>
                 <li>
                   Versão:{' '}
                   {state.versions.find(
@@ -2675,58 +2709,55 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     : 'texto congelado na abertura da coleta'}
                   {' '}· resumo {shortHash(signingRow.campaign.content_hash)}
                 </li>
-                <li>Prazo: {fmtDateTime(participantDeadline(
-                  signingRow.participant, signingRow.campaign))}</li>
               </ul>
-            </div>
+              <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                {DECLARACAO_CURTA}
+              </p>
+            </details>
             <label className="flex min-h-10 items-start gap-2 text-sm font-semibold">
               <input type="checkbox" className="mt-1 h-4 w-4 shrink-0"
                 checked={acceptance}
                 onChange={(e) => setAcceptance(e.target.checked)} />
               <span>{ACEITE_TEXTO}</span>
             </label>
-            <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-              {DECLARACAO_CURTA}
-            </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button type="button" className={btnPrimary} disabled={busy}
                 onClick={() => void uploadSigned()}>
                 <Upload size={16} aria-hidden /> Subir versão assinada
               </button>
               <button type="button" className={btnGhost}
                 onClick={() => setSigningId(null)}>
-                Fechar e voltar depois
+                Fechar
               </button>
-            </div>
-            <div className="border-t border-neutral-200 pt-3 dark:border-carbon-700">
-              {!showRefuse ? (
+              {!showRefuse && (
                 <button type="button"
-                  className="text-sm font-semibold text-neutral-600 underline dark:text-neutral-400"
+                  className="ml-auto text-sm font-semibold text-neutral-600 underline dark:text-neutral-400"
                   onClick={() => setShowRefuse(true)}>
-                  Não vou assinar este documento
+                  Não vou assinar
                 </button>
-              ) : (
-                <div className="grid gap-2">
-                  <Field label={signingRow.campaign.refuse_reason_required
-                    ? 'Motivo da recusa (obrigatório neste modelo, fica registrado)'
-                    : 'Motivo da recusa (opcional, fica registrado)'}>
-                    <textarea className={inputCls} rows={2}
-                      value={refuseReason}
-                      onChange={(e) => setRefuseReason(e.target.value)} />
-                  </Field>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className={btnGhost} disabled={busy}
-                      onClick={() => void refuse()}>
-                      Confirmar recusa
-                    </button>
-                    <button type="button" className={btnGhost}
-                      onClick={() => setShowRefuse(false)}>
-                      Voltar
-                    </button>
-                  </div>
-                </div>
               )}
             </div>
+            {showRefuse && (
+              <div className="grid gap-2">
+                <Field label={signingRow.campaign.refuse_reason_required
+                  ? 'Motivo da recusa (obrigatório neste modelo, fica registrado)'
+                  : 'Motivo da recusa (opcional, fica registrado)'}>
+                  <textarea className={inputCls} rows={2}
+                    value={refuseReason}
+                    onChange={(e) => setRefuseReason(e.target.value)} />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btnGhost} disabled={busy}
+                    onClick={() => void refuse()}>
+                    Confirmar recusa
+                  </button>
+                  <button type="button" className={btnGhost}
+                    onClick={() => setShowRefuse(false)}>
+                    Voltar
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>

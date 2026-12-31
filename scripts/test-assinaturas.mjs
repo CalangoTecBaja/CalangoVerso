@@ -463,12 +463,13 @@ check('A1 a A4 na tela: enxuta, dois passos, resumo e verificação curta', () =
   assert.ok(modulo.includes('Prévia de quem assina'));
   assert.ok(modulo.includes('Mostrar signatários na lista coletiva'));
   assert.ok(modulo.includes('Exigir motivo de recusa'));
-  assert.ok(modulo.includes('Baixar cópia para assinar'));
+  assert.ok(modulo.includes('Baixar cópia'));
   assert.ok(modulo.includes('Abrir o assinador do Gov'));
-  assert.ok(modulo.includes('Rascunho salvo automaticamente'));
-  assert.ok(modulo.includes('Como assinar: baixar, Gov, subir'));
-  assert.ok(modulo.includes('Não vou assinar este documento'),
-    'recusa discreta no fim');
+  assert.ok(modulo.includes('Rascunho salvo às'));
+  assert.ok(!modulo.includes('Como assinar: baixar, Gov, subir'),
+    'J1: título da caixa de passos fora, instrução uma vez só');
+  assert.ok(modulo.includes('Não vou assinar'),
+    'recusa discreta no rodapé');
   assert.ok(!modulo.includes('max-h-64 overflow-y-auto'),
     'leitura cheia sem rolagem dupla');
   assert.ok(modulo.includes('Repetir coleta'));
@@ -482,6 +483,38 @@ check('A1 a A4 na tela: enxuta, dois passos, resumo e verificação curta', () =
   assert.ok(pdf.includes('?verificar='),
     'código no PDF aponta para a verificação');
   assert.ok(pdf.includes('Verificar código'));
+});
+
+check('J1 a J3 na janela de assinar: direta, sem perder função', () => {
+  const modulo = texto('components/modules/assinaturas.tsx');
+  assert.ok(modulo.includes('=== EXTERNAL_PDF_BODY'),
+    'J1: snapshot padrão do PDF externo vira uma linha só');
+  assert.ok(modulo.includes('Documento externo em PDF.'));
+  assert.ok(modulo.includes('Abrir PDF anexado'));
+  assert.ok(!modulo.includes('O preenchimento salva sozinho'),
+    'J1: frase de rascunho só com campo e depois de salvar');
+  assert.ok(modulo.includes('fields_snapshot.length > 0\n              && (draftSaveError || draftSavedAt)'),
+    'J1: estado do rascunho só com campo');
+  for (const passo of ['Baixar a cópia', 'Assinar no Gov',
+    'Subir o PDF assinado', 'Conta prata ou ouro',
+    'Baixar de novo', 'Escolher arquivo',
+    'Nenhum arquivo escolhido']) {
+    assert.ok(modulo.includes(passo), `J2: passo ${passo}`);
+  }
+  assert.ok(modulo.includes('href={GOV_BR_ASSINADOR_URL}'),
+    'J2: link do Gov mantido');
+  assert.ok(modulo.includes('className="sr-only" type="file"'),
+    'J2: seletor no padrão da casa, sem controle cru');
+  assert.ok(modulo.includes('Detalhes da versão'),
+    'J3: resumo e declaração recolhidos');
+  assert.ok(!modulo.includes('<li>Documento: {signingRow.campaign.title}</li>'),
+    'J3: documento fora do resumo, já é o título');
+  assert.ok(modulo.includes('Quem já subiu o assinado ('),
+    'J3: signatários recolhidos com contagem');
+  assert.ok(!modulo.includes('Fechar e voltar depois'),
+    'J3: Fechar curto no rodapé');
+  assert.ok(modulo.includes('ACEITE_TEXTO'),
+    'aceite por extenso mantido');
 });
 
 check('carga usa a coluna version e aviso só prova migration ausente', () => {
