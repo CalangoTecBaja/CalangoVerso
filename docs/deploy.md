@@ -27,7 +27,7 @@ Secret, sem prefixo `NEXT_PUBLIC_`.
 1. **Supabase**: crie um projeto vazio de homologação (região São Paulo
    recomendada). Escolha **uma** das opções: aplique
    `supabase/baseline/0000_baseline.sql` uma única vez (já contém as
-   migrations 0001–0079, sem 0022), **ou** aplique as 78 migrations
+   migrations 0001–0080, sem 0022), **ou** aplique as 79 migrations
    individuais em ordem. Não aplique ambas nem repita as migrations
    incorporadas na baseline. Execute as checagens de leitura de
    `supabase/baseline/verificacao.sql` e revise o resultado; consulte

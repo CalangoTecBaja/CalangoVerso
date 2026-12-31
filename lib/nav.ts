@@ -145,7 +145,7 @@ export const HUBS: Hub[] = [
     label: 'Documentos e assinaturas', shortLabel: 'Assinaturas',
     icon: 'FileSignature', group: 'Dia a dia', defaultTab: 'para-assinar',
     tabs: [
-      { slug: 'para-assinar', label: 'Para assinar', icon: 'FileSignature', status: 'completo', permission: 'dashboard.view', description: 'Documentos esperando a sua assinatura, por prazo.', headerRule: 'Assinatura eletrônica interna: comprova quem assinou, quando e qual versão, sem certificado ICP-Brasil.' },
+      { slug: 'para-assinar', label: 'Para assinar', icon: 'FileSignature', status: 'completo', permission: 'dashboard.view', description: 'Documentos para baixar, assinar no Gov e subir, por prazo.', headerRule: 'Baixe a cópia, assine na Assinatura Eletrônica gov.br e suba a versão assinada. Não há assinatura direto no site.' },
       { slug: 'meus-documentos', label: 'Meus documentos', icon: 'FileText', status: 'completo', permission: 'dashboard.view', description: 'Assinados, recusas e dispensas seus, com PDF e verificação por código.' },
       { slug: 'coletas', label: 'Coletas', icon: 'ClipboardList', status: 'completo', permission: ['signatures.create', 'signatures.manage_all'], description: 'Progresso, faltantes, lembrete, prazo e encerramento das coletas que você conduz.' },
       { slug: 'modelos', label: 'Modelos', icon: 'FileCog', status: 'completo', permission: 'signatures.create', description: 'Modelos reutilizáveis com campos e versões congeladas por coleta.' },

@@ -1,4 +1,7 @@
-// PDF final das assinaturas (0073), gerado no servidor.
+// PDF das assinaturas (0073 e 0080), gerado no servidor.
+// purpose copia gera a via da própria pessoa para baixar e
+// assinar no Gov; purpose conferencia gera o retrato da coleta
+// com estado, download, subida do assinado e resumo do arquivo.
 //
 // Autentica pela sessão, lê campanha, participações, respostas e
 // assinaturas permitidas com o cliente do usuário (RLS decide o
@@ -26,6 +29,7 @@ export const runtime = 'nodejs';
 interface PdfRequest {
   campaign_id?: string;
   participant_id?: string | null;
+  purpose?: 'copia' | 'conferencia';
 }
 
 export async function POST(request: Request) {
@@ -81,15 +85,26 @@ export async function POST(request: Request) {
   // PDF individual: a via é da própria pessoa, ou de quem a RLS já
   // deixou ler a participação. Coletivo sem participação pedida é o
   // documento comum com os assinantes visíveis para quem pede.
-  const ownParticipantId = campaign.mode === 'individual'
+  const purpose = body.purpose === 'copia' ? 'copia' : 'conferencia';
+  const ownParticipantId = purpose === 'copia'
     ? requestedParticipantId ?? ownParticipant?.id ?? null
-    : requestedParticipantId;
+    : campaign.mode === 'individual'
+      ? requestedParticipantId ?? ownParticipant?.id ?? null
+      : requestedParticipantId;
+  if (purpose === 'copia'
+    && (!ownParticipantId
+      || !participants.some(
+        (p) => p.id === ownParticipantId && p.member_id === user.id))) {
+    return Response.json(
+      { error: 'A cópia para assinar no Gov é só da própria pessoa.' },
+      { status: 403 });
+  }
   if (campaign.mode === 'individual' && !ownParticipantId) {
     return Response.json(
       { error: 'Você não participa desta coleta individual.' }, { status: 403 });
   }
 
-  const [signaturesRes, profilesRes, versionRes] = await Promise.all([
+  const [signaturesRes, profilesRes, versionRes, filesRes] = await Promise.all([
     supabase.from('signature_signatures').select('*')
       .in('participant_id', participants.map((p) => p.id)).limit(1000),
     supabase.from('profiles').select('id, full_name, display_name')
@@ -99,6 +114,9 @@ export async function POST(request: Request) {
         .select('version').eq('id', campaign.template_version_id)
         .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    supabase.from('signature_files').select('*')
+      .eq('campaign_id', campaignId).eq('kind', 'assinado_gov')
+      .order('created_at', { ascending: false }).limit(1000),
   ]);
   const signatures = (signaturesRes.data ?? []).map(normalizeSignature);
   // Respostas pela RPC auditada, participação a participação: quem
@@ -106,7 +124,10 @@ export async function POST(request: Request) {
   // pessoal, e o PDF sai só com o permitido.
   const answersByParticipant = new Map<string, SignatureAnswers>();
   for (const participant of participants) {
-    if (participant.status !== 'assinado') continue;
+    const wantsAnswers = purpose === 'copia'
+      ? participant.id === ownParticipantId
+      : participant.status === 'assinado';
+    if (!wantsAnswers) continue;
     const responsesRes = await supabase.rpc('signature_get_responses', {
       p_participant_id: participant.id,
     });
@@ -123,12 +144,18 @@ export async function POST(request: Request) {
     names.set(String(row.id),
       String(row.display_name || row.full_name || 'Pessoa da equipe'));
   }
+  const signedFiles = (filesRes.data ?? []) as Record<string, unknown>[];
   const signers: PdfSigner[] = participants.map((participant) => ({
     participant,
     name: names.get(participant.member_id) ?? 'Pessoa da equipe',
     answers: answersByParticipant.get(participant.id),
     signature: signatures.find((s) => s.participant_id === participant.id
       && !s.annulled_at) ?? null,
+    signedFileHash: (() => {
+      const file = signedFiles.find(
+        (f) => f.participant_id === participant.id);
+      return typeof file?.sha256 === 'string' ? file.sha256 : null;
+    })(),
   }));
 
   const pdf = buildSignaturePdf({
@@ -138,9 +165,12 @@ export async function POST(request: Request) {
     versionNumber: (versionRes.data as { version?: number } | null)
       ?.version ?? null,
     inProgress: campaign.status === 'aberta',
+    purpose,
   });
   const contentHash = createHash('sha256').update(pdf).digest('hex');
-  const kind = ownParticipantId ? 'pdf_individual' : 'pdf_coletivo';
+  const kind = purpose === 'copia'
+    ? 'copia_para_assinar'
+    : ownParticipantId ? 'pdf_individual' : 'pdf_coletivo';
   const storagePath = `${user.id}/${campaign.id}/`
     + `${ownParticipantId ?? 'coletivo'}-${contentHash.slice(0, 16)}.pdf`;
 

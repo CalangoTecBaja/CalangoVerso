@@ -4,6 +4,11 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-30 (Assinatura só pelo Gov: baixar, assinar fora e subir)
+- Regra nova de Marcelo: não há assinatura direto no site. A pessoa preenche os campos, baixa uma cópia em PDF, assina na Assinatura Eletrônica gov.br com conta prata ou ouro e sobe a versão assinada. O sistema guarda cópia, arquivo final, resumo SHA-256, estado e trilha; responsável acompanha quem baixou, quem subiu e quem falta. Saem da tela o desenho, a digitada e a confirmação de senha ao assinar.
+- Assinatura interna desenhada ou digitada já feita continua como registro histórico, com PDF de conferência e verificação intactos, sem apagar nem converter. Participação pendente segue o fluxo novo sem perder rascunho; editar campo depois de baixar invalida a cópia e pede baixar de novo; lista coletiva vira cópia comum com subida individual e PDF de conferência.
+- Migration 0080 aditiva e idempotente, para Marcelo rodar antes do deploy: downloaded_at, uploaded_at, download_hash, método gov_br, arquivos copia_para_assinar e assinado_gov, RPCs de baixar e subir e recusa de assinatura interna nova no servidor. Sem push nem deploy nesta entrega.
+
 ## 2026-12-30 (PERMISSOES.md regenerado, CI verde de novo)
 - O CI do push do Início (78bba08) falhou em audit:permissions: o PERMISSOES.md estava divergente da matriz atual depois das ondas I1 a I4. Regenerado com o próprio script da auditoria; só contagens de uso mudaram (calendar.view, prototypes.view, subsystems.view, projects.view, members.approve, members.view_directory, competitions.view), matriz 66 por 7 intacta, nenhuma permissão ou cargo alterado. Audit verde localmente; aguardando aprovação para subir.
 

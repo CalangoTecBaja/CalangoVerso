@@ -1,6 +1,6 @@
 'use client';
 
-// Documentos e assinaturas (0073 e 0074), ondas D1 a D5 e A1 a A4.
+// Documentos e assinaturas (0073, 0074 e 0080).
 //
 // Hub próprio no Dia a dia: Para assinar, Meus documentos, Coletas
 // e Modelos. Estado local por conta, fora das coleções globais, da
@@ -10,10 +10,10 @@
 // mesmo fluxo roda sobre estado local persistido com seed sintético
 // marcado, e o PDF baixa do cliente com a mesma lib do servidor.
 //
-// A assinatura é eletrônica interna, com aceite explícito, versão
-// congelada e trilha de eventos. Não é assinatura qualificada com
-// certificado ICP-Brasil: a declaração completa fica uma vez na
-// aba Para assinar, curta no ato de assinar e inteira no PDF.
+// Não há assinatura direto no site: a pessoa preenche, baixa uma
+// cópia, assina na Assinatura Eletrônica gov.br por fora e sobe a
+// versão assinada. Assinatura interna antiga continua como
+// registro histórico, sem apagar nem converter.
 // Coleta com regra por prazo fecha sozinha: a tela chama a
 // varredura do servidor ao abrir o hub e o pg_cron, quando
 // disponível no Supabase, chama a mesma função. Aviso é só
@@ -22,7 +22,7 @@
 import {
   ChevronDown, ChevronUp, ClipboardList, Download, FileSignature,
   FileText, GripVertical, MoreVertical, Plus, Search, ShieldCheck,
-  Undo2, Upload,
+  Upload,
 } from 'lucide-react';
 import {
   useCallback, useEffect, useMemo, useRef, useState,
@@ -31,7 +31,8 @@ import {
   ACEITE_TEXTO, ASSINATURAS_BUCKET, ASSINATURAS_DEMO_KEY, CATEGORIAS,
   CAMPAIGN_STATUS_LABEL, COMPLETION_RULE_LABEL, DEADLINE_LABEL,
   DECLARACAO_CURTA, FIELD_SOURCE_LABEL, FIELD_TYPE_LABEL,
-  MISSING_ASSINATURAS, MODE_LABEL, PARTICIPANT_STATUS_LABEL,
+  GOV_BR_ASSINADOR_URL, METHOD_LABEL, MISSING_ASSINATURAS, MODE_LABEL,
+  PARTICIPANT_STATUS_LABEL,
   PRIVACY_LABEL, TEMPLATE_STATUS_LABEL, answerText,
   assinaturasDemoSeed, campaignProgress, canRemind,
   completionReached, deadlineState, emptyAssinaturasState,
@@ -39,19 +40,20 @@ import {
   normalizeCampaign, normalizeFile, normalizeParticipant,
   normalizeResponse, normalizeSignature, normalizeTemplate,
   normalizeVerification, normalizeVersion, participantDeadline,
+  participantFlowLabel,
   progressPercent, resolveAudience, retentionDefaultDays,
   retentionLabel, shortHash, slugifyFieldKey,
   sortParticipantsForProgress, sortPending, suggestedAnswers,
   validateAnswers, validateTemplateInput,
   type AssinaturasState, type AudienceKind, type SignatureAnswers,
   type SignatureCampaign, type SignatureCompletionRule, type SignatureField,
-  type SignatureFieldSource, type SignatureFieldType, type SignatureMethod,
-  type SignatureMode, type SignatureParticipant, type SignaturePrivacyClass,
-  type SignatureStrokes, type SignatureTemplate,
+  type SignatureFieldSource, type SignatureFieldType,
+  type SignatureFile, type SignatureMode, type SignatureParticipant,
+  type SignaturePrivacyClass, type SignatureTemplate,
   type SignatureTemplateMode, type VerificationResult,
 } from '@/lib/assinaturas';
 import {
-  buildSignaturePdf, signaturePdfFileName,
+  buildSignaturePdf, signatureCopyFileName, signaturePdfFileName,
 } from '@/lib/assinaturas-pdf';
 import { downloadCsv } from '@/lib/csv';
 import { downloadBlob } from '@/lib/download';
@@ -72,6 +74,13 @@ export type AssinaturasTab =
 
 const uid = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+async function sha256Hex(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256', await file.arrayBuffer());
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 function memberDisplay(member?: Member | null): string {
   return member?.display_name || member?.full_name || 'Pessoa da equipe';
@@ -100,88 +109,6 @@ const STATUS_TONE: Record<string, 'neutral' | 'yellow' | 'green' | 'red'> = {
   aberta: 'yellow', encerrada: 'green', rascunho: 'neutral',
   ativo: 'green', arquivado: 'neutral',
 };
-
-// ---------------------------------------------------------------------------
-// Assinatura desenhada: canvas com traços normalizados de 0 a 1.
-// ---------------------------------------------------------------------------
-
-function SignaturePad({ strokes, onChange }: {
-  strokes: SignatureStrokes;
-  onChange: (strokes: SignatureStrokes) => void;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawingRef = useRef(false);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = '#171717';
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const stroke of strokes) {
-      if (!stroke.length) continue;
-      ctx.beginPath();
-      stroke.forEach((point, index) => {
-        const x = point.x * canvas.width;
-        const y = point.y * canvas.height;
-        if (index === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-    }
-  }, [strokes]);
-
-  const pointFromEvent = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
-      y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
-    };
-  };
-
-  return (
-    <div>
-      <canvas
-        ref={canvasRef}
-        width={560}
-        height={180}
-        aria-label="Área para desenhar a assinatura"
-        className="h-36 w-full touch-none rounded-lg border border-neutral-300 bg-white dark:border-carbon-700"
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drawingRef.current = true;
-          onChange([...strokes, [pointFromEvent(event)]]);
-        }}
-        onPointerMove={(event) => {
-          if (!drawingRef.current || !strokes.length) return;
-          const next = [...strokes];
-          next[next.length - 1] = [...next[next.length - 1], pointFromEvent(event)];
-          onChange(next);
-        }}
-        onPointerUp={() => { drawingRef.current = false; }}
-        onPointerCancel={() => { drawingRef.current = false; }}
-      />
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" className={btnGhost}
-          onClick={() => onChange(strokes.slice(0, -1))}
-          disabled={!strokes.length}>
-          <Undo2 size={15} aria-hidden /> Desfazer último traço
-        </button>
-        <button type="button" className={btnGhost}
-          onClick={() => onChange([])} disabled={!strokes.length}>
-          Limpar desenho
-        </button>
-        <span className="text-xs text-neutral-600 dark:text-neutral-400">
-          Desenhe com dedo, mouse ou caneta. O traço nasce neste ato e
-          não é reutilizado.
-        </span>
-      </div>
-    </div>
-  );
-}
 
 /** Menu de três pontos: uma ação primária fora, o resto aqui. */
 function ActionMenu({ label, open, onToggle, items }: {
@@ -349,10 +276,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   const [signingId, setSigningId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<SignatureAnswers>({});
   const [acceptance, setAcceptance] = useState(false);
-  const [method, setMethod] = useState<SignatureMethod>('desenhada');
-  const [strokes, setStrokes] = useState<SignatureStrokes>([]);
-  const [typedName, setTypedName] = useState('');
-  const [password, setPassword] = useState('');
+  const [signedFile, setSignedFile] = useState<File | null>(null);
   const [refuseReason, setRefuseReason] = useState('');
   const [showRefuse, setShowRefuse] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
@@ -634,10 +558,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     setAnswers(suggestedAnswers(
       row.campaign.fields_snapshot, profileSuggestion, draft?.answers ?? {}));
     setAcceptance(false);
-    setMethod('desenhada');
-    setStrokes([]);
-    setTypedName(currentUser?.full_name ?? '');
-    setPassword('');
+    setSignedFile(null);
     setRefuseReason('');
     setShowRefuse(false);
     answersDirtyRef.current = false;
@@ -699,6 +620,14 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       const participant = draft.participants
         .find((row) => row.id === participantId);
       if (!participant || !isPending(participant)) return false;
+      const previous = draft.responses.find(
+        (r) => r.participant_id === participant.id);
+      if (participant.downloaded_at
+        && JSON.stringify(previous?.answers ?? {})
+          !== JSON.stringify(snapshot)) {
+        participant.downloaded_at = null;
+        participant.download_hash = null;
+      }
       participant.status = 'preenchendo';
       participant.draft_updated_at = new Date().toISOString();
       const existing = draft.responses.find(
@@ -755,85 +684,122 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     }
   }, []);
 
-  const sign = async () => {
+  /** Passo 1 do fluxo Gov: congela respostas e baixa a cópia. */
+  const downloadCopy = async () => {
     if (!signingRow || !userId) return;
     const { campaign, participant } = signingRow;
     const fieldError = validateAnswers(campaign.fields_snapshot, answers);
     if (fieldError) { toast(fieldError, 'erro'); return; }
-    if (!acceptance) {
-      toast('Marque o aceite explícito para assinar.', 'erro');
-      return;
-    }
-    if (method === 'desenhada'
-      && !strokes.some((stroke) => stroke.length > 1)) {
-      toast('Desenhe a assinatura ou escolha a forma digitada.', 'erro');
-      return;
-    }
-    if (method === 'digitada' && typedName.trim().length < 3) {
-      toast('Digite o nome completo para a assinatura digitada.', 'erro');
-      return;
-    }
-    if (campaign.require_password && mode !== 'demo') {
-      if (!password) {
-        toast('Este documento exige confirmar a senha da conta.', 'erro');
-        return;
-      }
-      const supabase = getSupabaseBrowserClient();
-      const email = currentUser?.email;
-      if (!supabase || !email) {
-        toast('Não foi possível conferir a senha nesta sessão.', 'erro');
-        return;
-      }
-      setBusy(true);
-      const { error } = await supabase.auth.signInWithPassword(
-        { email, password });
-      setBusy(false);
-      if (error) {
-        toast('Senha não confere. Nada foi assinado.', 'erro');
-        return;
-      }
-    }
     if (mode === 'demo') {
       const ok = demoMutate((draft) => {
         const row = draft.participants.find((p) => p.id === participant.id);
         if (!row || !isPending(row)) {
-          return 'Participação não está mais aberta para assinatura.';
+          return 'Participação não está mais aberta.';
         }
         const now = new Date().toISOString();
-        row.status = 'assinado';
-        row.signed_at = now;
+        row.status = 'preenchendo';
+        row.downloaded_at = now;
+        row.download_hash = `demo-copia-${now}`;
         draft.responses = draft.responses.filter(
-          (r) => !(r.participant_id === row.id && r.is_draft));
+          (r) => r.participant_id !== row.id);
         draft.responses.push({
           id: uid('resposta'), participant_id: row.id,
           campaign_id: row.campaign_id, member_id: userId, answers,
           is_draft: false, created_at: now, updated_at: now,
         });
-        draft.signatures.push({
-          id: uid('assinatura'), participant_id: row.id,
-          campaign_id: row.campaign_id, member_id: userId, method,
-          typed_name: method === 'digitada' ? typedName.trim() : null,
-          strokes: method === 'desenhada' ? strokes : null,
-          acceptance_text: ACEITE_TEXTO, signed_at: now,
-          content_hash: campaign.content_hash,
-          verification_code: campaign.verification_code,
-        });
-        demoEvent(draft, row.campaign_id, row.id, 'assinado',
-          'Assinatura registrada no modo demonstração.');
+        demoEvent(draft, row.campaign_id, row.id, 'copia_baixada',
+          'Cópia baixada para assinar no Gov, no demo.');
         return null;
-      }, 'Documento assinado. O registro fica em Meus documentos.');
-      if (ok) setSigningId(null);
+      }, 'Cópia pronta. Assine no Gov e volte para subir o assinado.');
+      if (ok) {
+        if (campaign.external_file_path
+          && campaign.source_kind === 'pdf_externo') {
+          await downloadExternalBase(campaign);
+        } else {
+          await downloadPdf(campaign, participant.id, 'copia');
+        }
+      }
       return;
     }
-    const result = await rpc('signature_participant_sign', {
+    const result = await rpc('signature_participant_download', {
       p_participant_id: participant.id,
       p_responses: answers,
-      p_method: method,
-      p_typed_name: method === 'digitada' ? typedName.trim() : null,
-      p_strokes: method === 'desenhada' ? strokes : null,
+    });
+    if (!result.ok) return;
+    if (campaign.external_file_path
+      && campaign.source_kind === 'pdf_externo') {
+      await downloadExternalBase(campaign);
+      toast('Cópia baixada. Assine no Gov e volte para subir o assinado.');
+    } else {
+      await downloadPdf(campaign, participant.id, 'copia');
+    }
+  };
+
+  /** Passo 2: subir a versão assinada no Gov, com resumo do arquivo. */
+  const uploadSigned = async () => {
+    if (!signingRow || !userId) return;
+    const { campaign, participant } = signingRow;
+    if (!participant.downloaded_at) {
+      toast('Baixe a cópia antes de subir a versão assinada.', 'erro');
+      return;
+    }
+    if (!signedFile) {
+      toast('Escolha o PDF assinado baixado do Gov.', 'erro');
+      return;
+    }
+    if (!signedFile.name.toLowerCase().endsWith('.pdf')) {
+      toast('A versão assinada precisa ser o PDF baixado do Gov.', 'erro');
+      return;
+    }
+    if (signedFile.size > 50 * 1024 * 1024) {
+      toast('Arquivo acima de 50 MB, limite do bucket privado.', 'erro');
+      return;
+    }
+    if (!acceptance) {
+      toast('Confirme que o arquivo é a versão assinada no Gov.', 'erro');
+      return;
+    }
+    const hash = await sha256Hex(signedFile);
+    if (mode === 'demo') {
+      const ok = demoMutate((draft) => {
+        const row = draft.participants.find((p) => p.id === participant.id);
+        if (!row || !isPending(row)) return 'Participação já encerrada.';
+        if (!row.downloaded_at) return 'Baixe a cópia antes de subir.';
+        const now = new Date().toISOString();
+        const fileId = uid('arquivo');
+        row.status = 'assinado';
+        row.signed_at = now;
+        row.uploaded_at = now;
+        draft.files.unshift({
+          id: fileId, campaign_id: row.campaign_id,
+          participant_id: row.id, kind: 'assinado_gov',
+          storage_path: `demo/${userId}/${signedFile.name}`,
+          content_hash: hash, created_by: userId, created_at: now,
+        });
+        draft.signatures.push({
+          id: uid('assinatura'), participant_id: row.id,
+          campaign_id: row.campaign_id, member_id: userId,
+          method: 'gov_br', typed_name: null, strokes: null,
+          acceptance_text: ACEITE_TEXTO, file_id: fileId,
+          signed_at: now, content_hash: hash,
+          verification_code: campaign.verification_code,
+        });
+        demoEvent(draft, row.campaign_id, row.id, 'assinado_gov',
+          'Versão assinada no Gov subida no demo.');
+        return null;
+      }, 'Versão assinada registrada. O arquivo fica em Meus documentos.');
+      if (ok) { setSigningId(null); setSignedFile(null); }
+      return;
+    }
+    const path = await uploadExternal(signedFile);
+    if (!path) return;
+    const result = await rpc('signature_participant_upload_signed', {
+      p_participant_id: participant.id,
+      p_storage_path: path,
+      p_sha256: hash,
       p_acceptance_text: ACEITE_TEXTO,
-    }, 'Documento assinado. O registro fica em Meus documentos.');
-    if (result.ok) setSigningId(null);
+    }, 'Versão assinada registrada. O arquivo fica em Meus documentos.');
+    if (result.ok) { setSigningId(null); setSignedFile(null); }
   };
 
   const refuse = async () => {
@@ -869,31 +835,42 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
 
   const downloadPdf = async (
     campaign: SignatureCampaign, participantId?: string | null,
+    purpose: 'copia' | 'conferencia' = 'conferencia',
   ) => {
     if (mode === 'demo') {
       const participants = participantsOf(campaign.id);
       const pdf = buildSignaturePdf({
         campaign,
-        ownParticipantId: campaign.mode === 'individual'
+        ownParticipantId: purpose === 'copia'
+          || campaign.mode === 'individual'
           ? participantId ?? null : null,
         inProgress: campaign.status === 'aberta',
+        purpose,
         signers: participants.map((participant) => ({
           participant,
           name: memberName(participant.member_id),
           roleLabel: membersById.get(participant.member_id)?.roles
             .map((r) => roleLabel(r)).join(', '),
           answers: state.responses.find(
-            (r) => r.participant_id === participant.id && !r.is_draft)?.answers,
+            (r) => r.participant_id === participant.id
+              && (purpose === 'copia' || !r.is_draft))?.answers,
           signature: state.signatures.find(
             (s) => s.participant_id === participant.id && !s.annulled_at)
             ?? null,
+          signedFileHash: state.files.find(
+            (f) => f.participant_id === participant.id
+              && f.kind === 'assinado_gov')?.content_hash ?? null,
         })),
       });
       downloadBlob(new Blob([pdf as BlobPart], { type: 'application/pdf' }),
-        signaturePdfFileName(campaign));
-      toast(campaign.status === 'aberta'
-        ? 'PDF parcial baixado, declarado como coleta em andamento.'
-        : 'PDF baixado.');
+        purpose === 'copia'
+          ? signatureCopyFileName(campaign)
+          : signaturePdfFileName(campaign));
+      toast(purpose === 'copia'
+        ? 'Cópia baixada. Assine no Gov e volte para subir o assinado.'
+        : campaign.status === 'aberta'
+          ? 'PDF de conferência baixado, coleta em andamento.'
+          : 'PDF de conferência baixado.');
       return;
     }
     setBusy(true);
@@ -904,6 +881,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
         body: JSON.stringify({
           campaign_id: campaign.id,
           participant_id: participantId ?? null,
+          purpose,
         }),
       });
       const payload = await response.json() as {
@@ -926,7 +904,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       }
       const signed = await supabase.storage.from(ASSINATURAS_BUCKET)
         .createSignedUrl(payload.storage_path, 300, {
-          download: signaturePdfFileName(campaign),
+          download: purpose === 'copia'
+            ? signatureCopyFileName(campaign)
+            : signaturePdfFileName(campaign),
         });
       if (signed.error || !signed.data?.signedUrl) {
         toast('Não foi possível gerar o link temporário do PDF.', 'erro');
@@ -954,6 +934,25 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       .createSignedUrl(campaign.external_file_path, 300);
     if (signed.error || !signed.data?.signedUrl) {
       toast('Não foi possível abrir o PDF externo.', 'erro');
+      return;
+    }
+    window.open(signed.data.signedUrl, '_blank', 'noopener');
+  };
+
+  const downloadSignedFile = async (file: SignatureFile) => {
+    if (mode === 'demo') {
+      toast('No demo o arquivo assinado é só o registro sintético; '
+        + 'o conteúdo real fica no bucket privado.', 'erro');
+      return;
+    }
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    const signed = await supabase.storage.from(ASSINATURAS_BUCKET)
+      .createSignedUrl(file.storage_path, 300, {
+        download: file.storage_path.split('/').pop() ?? 'assinado.pdf',
+      });
+    if (signed.error || !signed.data?.signedUrl) {
+      toast('Não foi possível abrir o arquivo assinado.', 'erro');
       return;
     }
     window.open(signed.data.signedUrl, '_blank', 'noopener');
@@ -1367,12 +1366,12 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     const bodySnapshot = form.source === 'modelo'
       ? version!.body
       : (form.body.trim()
-        || 'Documento externo em PDF. Leia o arquivo anexado e assine '
-          + 'a ciência nesta plataforma.');
+        || 'Documento externo em PDF. Baixe a cópia, assine no Gov '
+          + 'e suba a versão assinada.');
     const fieldsSnapshot: SignatureField[] = form.source === 'modelo'
       ? version!.fields
       : [{
-        key: 'ciencia_pdf', label: 'Li o PDF externo anexado',
+        key: 'ciencia_pdf', label: 'Confirmo que vou assinar este PDF no Gov',
         type: 'aceite', required: true, personal: false,
         visible_to_responsible: true,
       }];
@@ -1478,13 +1477,20 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     }
     downloadCsv(
       `coleta-${campaign.id.slice(0, 8)}-estados.csv`,
-      ['Pessoa', 'Estado', 'Prazo', 'Aberto em', 'Assinado em',
+      ['Pessoa', 'Estado', 'Fluxo Gov', 'Prazo', 'Aberto em',
+        'Baixou a cópia em', 'Subiu o assinado em', 'Assinado em',
         'Recusado em', 'Dispensado em'],
       participantsOf(campaign.id).map((participant) => [
         memberName(participant.member_id),
         PARTICIPANT_STATUS_LABEL[participant.status],
+        participantFlowLabel(participant, state.signatures.find(
+          (row) => row.participant_id === participant.id)),
         fmtDateTime(participantDeadline(participant, campaign)),
         participant.opened_at ? fmtDateTime(participant.opened_at) : '',
+        participant.downloaded_at
+          ? fmtDateTime(participant.downloaded_at) : '',
+        participant.uploaded_at
+          ? fmtDateTime(participant.uploaded_at) : '',
         participant.signed_at ? fmtDateTime(participant.signed_at) : '',
         participant.refused_at ? fmtDateTime(participant.refused_at) : '',
         participant.dispensed_at ? fmtDateTime(participant.dispensed_at) : '',
@@ -1745,7 +1751,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     <>
       {pendingRows.length === 0 ? (
         <CompactEmpty title="Nada esperando sua assinatura"
-          hint="Quando uma coleta chamar você, o documento aparece aqui por prazo." />
+          hint="Quando uma coleta chamar você, baixe a cópia aqui, assine no Gov e suba a versão assinada." />
       ) : (
         <div className="grid gap-3">
           {pendingRows.map(({ participant, campaign }) => {
@@ -1762,8 +1768,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       {MODE_LABEL[campaign.mode]} · responsável{' '}
                       {memberName(campaign.responsible_id)} · prazo{' '}
                       {fmtDateTime(participantDeadline(participant, campaign))}
-                      {campaign.require_password
-                        ? ' · confirma senha ao assinar' : ''}
+                    </p>
+                    <p className="mt-1 text-sm font-semibold">
+                      {participantFlowLabel(participant)}
                     </p>
                     {(stateOfDeadline === 'atrasado'
                       || stateOfDeadline === 'vence_hoje'
@@ -1776,8 +1783,10 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                             {DEADLINE_LABEL[stateOfDeadline]}
                           </Pill>
                         )}
-                        {participant.status === 'preenchendo' && (
-                          <Pill tone="yellow">Em preenchimento</Pill>
+                        {participant.downloaded_at && (
+                          <Pill tone="yellow">
+                            Baixou, falta subir o assinado
+                          </Pill>
                         )}
                       </div>
                     )}
@@ -1785,8 +1794,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   <button type="button" className={btnPrimary}
                     onClick={() => void openSigning(participant.id)}>
                     <FileSignature size={16} aria-hidden />
-                    {campaign.fields_snapshot.length
-                      ? 'Preencher e assinar' : 'Ler e assinar'}
+                    {participant.downloaded_at
+                      ? 'Subir versão assinada'
+                      : 'Baixar, assinar no Gov e subir'}
                   </button>
                 </div>
               </article>
@@ -1865,7 +1875,26 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     <Pill tone={STATUS_TONE[participant.status]}>
                       {PARTICIPANT_STATUS_LABEL[participant.status]}
                     </Pill>
+                    {(() => {
+                      const signature = state.signatures.find(
+                        (row) => row.participant_id === participant.id);
+                      return signature ? (
+                        <Pill tone="neutral">
+                          {METHOD_LABEL[signature.method]}
+                        </Pill>
+                      ) : null;
+                    })()}
                   </div>
+                  <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+                    {participantFlowLabel(participant, state.signatures.find(
+                      (row) => row.participant_id === participant.id))}
+                    {participant.downloaded_at
+                      ? ` · baixou em ${fmtDateTime(participant.downloaded_at)}`
+                      : ''}
+                    {participant.uploaded_at
+                      ? ` · subiu em ${fmtDateTime(participant.uploaded_at)}`
+                      : ''}
+                  </p>
                   {participant.refusal_reason && (
                     <p className="mt-2 text-sm">Motivo da recusa: {participant.refusal_reason}</p>
                   )}
@@ -1874,17 +1903,29 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {(() => {
+                    const signedFile = state.files.find(
+                      (f) => f.participant_id === participant.id
+                        && f.kind === 'assinado_gov');
+                    return signedFile ? (
+                      <button type="button" className={btnPrimary}
+                        onClick={() => void downloadSignedFile(signedFile)}>
+                        <Download size={16} aria-hidden />
+                        Baixar assinado do Gov
+                      </button>
+                    ) : null;
+                  })()}
                   {(participant.status === 'assinado'
                     || campaign.mode === 'coletivo') && (
                     <button type="button" className={btnGhost} disabled={busy}
                       onClick={() => void downloadPdf(campaign, participant.id)}>
-                      <Download size={16} aria-hidden /> Baixar PDF
+                      <Download size={16} aria-hidden /> PDF de conferência
                     </button>
                   )}
                   {campaign.external_file_path && (
                     <button type="button" className={btnGhost}
                       onClick={() => void downloadExternalBase(campaign)}>
-                      <FileText size={16} aria-hidden /> PDF externo
+                      <FileText size={16} aria-hidden /> Cópia base externa
                     </button>
                   )}
                 </div>
@@ -1955,7 +1996,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             const percent = progressPercent(progress);
             const primary = campaign.status !== 'aberta'
               ? {
-                label: 'Baixar PDF',
+                label: 'PDF de conferência',
                 onClick: () => void downloadPdf(campaign),
               }
               : reached || progress.pendentes === 0
@@ -1998,7 +2039,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     { kind: 'cancelar', campaignId: campaign.id }),
                 },
                 {
-                  label: 'Baixar PDF parcial',
+                  label: 'PDF de conferência parcial',
                   onClick: () => void downloadPdf(campaign),
                 },
               ] : [
@@ -2043,7 +2084,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       {campaign.title}
                     </h2>
                     <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                      {progress.assinados} de {progress.total} assinados ·
+                      {progress.assinados} de {progress.total} subiram o assinado ·
+                      {progress.baixados} baixaram e faltam subir ·
                       faltam {progress.pendentes} · recusas {progress.recusados} ·
                       dispensas {progress.dispensados} · prazo{' '}
                       {fmtDateTime(campaign.deadline_at)} · responsável{' '}
@@ -2127,9 +2169,10 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       </div>
                     </div>
                     <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-                      Progresso por pessoa mostra só estado e horários,
-                      faltantes primeiro. Resposta de campo pessoal não
-                      aparece nesta lista.
+                      Progresso por pessoa mostra quem baixou a cópia,
+                      quem subiu o assinado e quem falta, faltantes
+                      primeiro. Resposta de campo pessoal não aparece
+                      nesta lista.
                     </p>
                     {people.length === 0 ? (
                       <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -2145,17 +2188,39 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                                 {memberName(participant.member_id)}
                               </span>
                               <span className="block text-xs text-neutral-600 dark:text-neutral-400">
-                                {participant.signed_at
-                                  ? `assinado em ${fmtDateTime(participant.signed_at)}`
-                                  : participant.opened_at
-                                    ? `abriu em ${fmtDateTime(participant.opened_at)}`
-                                    : 'ainda não abriu'}
+                                {participantFlowLabel(participant,
+                                  state.signatures.find(
+                                    (row) => row.participant_id
+                                      === participant.id))}
+                                {participant.downloaded_at
+                                  ? ` · baixou em ${fmtDateTime(participant.downloaded_at)}`
+                                  : ''}
+                                {participant.uploaded_at
+                                  ? ` · subiu em ${fmtDateTime(participant.uploaded_at)}`
+                                  : participant.signed_at
+                                    ? ` · assinado em ${fmtDateTime(participant.signed_at)}`
+                                    : participant.opened_at
+                                      ? ` · abriu em ${fmtDateTime(participant.opened_at)}`
+                                      : ''}
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Pill tone={STATUS_TONE[participant.status]}>
                                 {PARTICIPANT_STATUS_LABEL[participant.status]}
                               </Pill>
+                              {(() => {
+                                const signedFile = state.files.find(
+                                  (f) => f.participant_id === participant.id
+                                    && f.kind === 'assinado_gov');
+                                return signedFile ? (
+                                  <button type="button" className={btnGhost}
+                                    onClick={() => void downloadSignedFile(
+                                      signedFile)}>
+                                    <Download size={15} aria-hidden />
+                                    Assinado do Gov
+                                  </button>
+                                ) : null;
+                              })()}
                               {campaign.status === 'aberta'
                                 && isPending(participant) && (
                                 <button type="button" className={btnGhost}
@@ -2422,7 +2487,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           : tab === 'coletas' ? renderColetas()
             : renderModelos()}
 
-      {/* Assinar: leitura cheia, sem rolagem dentro de rolagem */}
+      {/* Baixar cópia, assinar no Gov e subir: leitura cheia */}
       <Modal open={Boolean(signingRow)} wide
         title={signingRow?.campaign.title ?? 'Documento'}
         onClose={() => setSigningId(null)}>
@@ -2445,8 +2510,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             )}
             <div className="whitespace-pre-wrap rounded-lg border border-neutral-200 p-3 text-sm leading-relaxed dark:border-carbon-700">
               {signingRow.campaign.body_snapshot
-                || 'Documento externo em PDF. Leia o arquivo anexado '
-                  + 'e assine a ciência nesta plataforma.'}
+                || 'Documento externo em PDF. Baixe a cópia, assine '
+                  + 'no Gov e suba a versão assinada.'}
             </div>
             {signingRow.campaign.external_file_path && (
               <button type="button" className={btnGhost}
@@ -2457,7 +2522,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             {signersList && (
               <div>
                 <h3 className="mb-2 font-semibold">
-                  Quem já assinou ({signersList.filter(
+                  Quem já subiu o assinado ({signersList.filter(
                     (row) => row.status === 'assinado').length} de{' '}
                   {signersList.length})
                 </h3>
@@ -2503,56 +2568,64 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   ? `Rascunho salvo automaticamente às ${draftSavedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Só você vê o preenchimento parcial e pode fechar e voltar.`
                   : 'O preenchimento salva sozinho como rascunho privado. Você pode fechar e voltar.'}
             </p>
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-                Forma de assinar
-              </p>
-              <div className="mb-3 flex flex-wrap gap-2" role="group"
-                aria-label="Forma de assinar">
-                <button type="button" className={chipCls(method === 'desenhada')}
-                  aria-pressed={method === 'desenhada'}
-                  onClick={() => setMethod('desenhada')}>
-                  Desenhada
-                </button>
-                <button type="button" className={chipCls(method === 'digitada')}
-                  aria-pressed={method === 'digitada'}
-                  onClick={() => setMethod('digitada')}>
-                  Digitada
-                </button>
-              </div>
-              {method === 'desenhada' ? (
-                <SignaturePad strokes={strokes} onChange={setStrokes} />
-              ) : (
-                <Field label="Nome completo da assinatura digitada">
-                  <input className={inputCls} value={typedName}
-                    onChange={(e) => setTypedName(e.target.value)} />
-                  <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                    Pré-preenchido da sua ficha. No PDF ela aparece em
-                    fonte itálica, declarada como assinatura digitada.
-                  </span>
-                </Field>
-              )}
-            </div>
-            {signingRow.campaign.require_password && (
-              <Field label="Senha da conta (documento de maior peso)">
-                <input className={inputCls} type="password" value={password}
-                  autoComplete="current-password"
-                  onChange={(e) => setPassword(e.target.value)} />
-                <span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">
-                  {mode === 'demo'
-                    ? 'No demo a senha não é conferida; no sistema real ela é reautenticada antes de assinar.'
-                    : 'A senha é conferida reautenticando a sua conta antes de assinar.'}
-                </span>
-              </Field>
-            )}
             <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
-              <h3 className="mb-1 font-semibold">
-                Resumo antes de assinar
+              <h3 className="mb-2 font-semibold">
+                Como assinar: baixar, Gov, subir
               </h3>
-              <ul className="grid gap-0.5 text-neutral-700 dark:text-neutral-300">
-                <li>Quem assina: {method === 'digitada'
-                  ? (typedName.trim() || currentUser?.full_name)
-                  : currentUser?.full_name}</li>
+              <ol className="grid list-decimal gap-2 pl-5">
+                <li>
+                  Confira os campos acima e baixe a sua cópia. Se
+                  mudar um campo depois de baixar, baixe de novo,
+                  porque a cópia antiga não vale mais.
+                  {signingRow.participant.downloaded_at && (
+                    <span className="block font-semibold">
+                      Cópia baixada em{' '}
+                      {fmtDateTime(signingRow.participant.downloaded_at)}.
+                      Falta subir a versão assinada.
+                    </span>
+                  )}
+                  <span className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" className={btnPrimary}
+                      disabled={busy}
+                      onClick={() => void downloadCopy()}>
+                      <Download size={16} aria-hidden />
+                      {signingRow.participant.downloaded_at
+                        ? 'Baixar a cópia de novo'
+                        : 'Baixar cópia para assinar'}
+                    </button>
+                  </span>
+                </li>
+                <li>
+                  Assine o arquivo baixado na Assinatura Eletrônica
+                  gov.br, com conta prata ou ouro, e baixe de lá o
+                  arquivo assinado.
+                  <span className="mt-2 flex flex-wrap gap-2">
+                    <a className={btnGhost} href={GOV_BR_ASSINADOR_URL}
+                      target="_blank" rel="noopener noreferrer">
+                      <FileSignature size={16} aria-hidden />
+                      Abrir o assinador do Gov
+                    </a>
+                  </span>
+                </li>
+                <li>
+                  Suba aqui o PDF assinado baixado do Gov. É ele que
+                  fica guardado como arquivo final desta coleta.
+                  <span className="mt-2 grid gap-2">
+                    <input className={inputCls} type="file"
+                      accept="application/pdf,.pdf"
+                      aria-label="PDF assinado baixado do Gov"
+                      onChange={(e) => setSignedFile(
+                        e.target.files?.[0] ?? null)} />
+                    {signedFile && (
+                      <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                        Arquivo escolhido: {signedFile.name}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              </ol>
+              <ul className="mt-3 grid gap-0.5 border-t border-neutral-200 pt-2 text-neutral-700 dark:border-carbon-700 dark:text-neutral-300">
+                <li>Quem assina: {currentUser?.full_name}</li>
                 <li>Documento: {signingRow.campaign.title}</li>
                 <li>
                   Versão:{' '}
@@ -2565,9 +2638,6 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                 </li>
                 <li>Prazo: {fmtDateTime(participantDeadline(
                   signingRow.participant, signingRow.campaign))}</li>
-                <li>Forma: {method === 'desenhada'
-                  ? 'assinatura desenhada neste ato'
-                  : 'assinatura digitada, declarada no PDF'}</li>
               </ul>
             </div>
             <label className="flex min-h-10 items-start gap-2 text-sm font-semibold">
@@ -2581,8 +2651,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={btnPrimary} disabled={busy}
-                onClick={() => void sign()}>
-                <FileSignature size={16} aria-hidden /> Assinar
+                onClick={() => void uploadSigned()}>
+                <Upload size={16} aria-hidden /> Subir versão assinada
               </button>
               <button type="button" className={btnGhost}
                 onClick={() => setSigningId(null)}>
@@ -2679,7 +2749,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     aria-pressed={campaignForm.source === 'pdf_externo'}
                     onClick={() => setCampaignForm(
                       { ...campaignForm, source: 'pdf_externo' })}>
-                    PDF externo para leitura e assinatura interna
+                    PDF externo para baixar e assinar no Gov
                   </button>
                 </div>
                 {campaignForm.source === 'modelo' ? (
@@ -2765,7 +2835,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     <Field label="Texto de ciência exibido na tela">
                       <textarea className={inputCls} rows={3}
                         value={campaignForm.body}
-                        placeholder="Leia o PDF anexado e assine a ciência nesta plataforma."
+                        placeholder="Baixe o PDF anexado, assine no Gov e suba a versão assinada."
                         onChange={(e) => setCampaignForm(
                           { ...campaignForm, body: e.target.value })} />
                     </Field>
@@ -2803,7 +2873,7 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                     <p className="text-sm text-neutral-600 dark:text-neutral-400 sm:col-span-2">
                       No prazo, a coleta fecha sozinha, quem faltava
                       fica como expirado e o fechamento entra na
-                      trilha. Assinatura depois do prazo é recusada.
+                      trilha. Subida do assinado depois do prazo é recusada.
                     </p>
                   )}
                 </div>
@@ -2836,8 +2906,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                         onChange={(e) => setCampaignForm({
                           ...campaignForm, mode: e.target.value as SignatureMode,
                         })}>
-                        <option value="individual">Individual, uma via por pessoa</option>
-                        <option value="coletivo">Lista coletiva, um documento comum</option>
+                        <option value="individual">Individual, uma cópia por pessoa</option>
+                        <option value="coletivo">Lista coletiva, cópia comum e subida individual</option>
                       </select>
                     </Field>
                     <Field label="Classe de privacidade">
@@ -2878,13 +2948,6 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                         ))}
                       </select>
                     </Field>
-                    <label className="flex min-h-10 items-start gap-2 text-sm sm:col-span-2">
-                      <input type="checkbox" className="mt-1 h-4 w-4 shrink-0"
-                        checked={campaignForm.require_password}
-                        onChange={(e) => setCampaignForm(
-                          { ...campaignForm, require_password: e.target.checked })} />
-                      <span>Exigir confirmação de senha ao assinar (documento de maior peso)</span>
-                    </label>
                     {campaignForm.source === 'modelo' && (
                       <p className="text-xs text-neutral-600 dark:text-neutral-400 sm:col-span-2">
                         Categoria e privacidade vêm do modelo e ficam
@@ -3355,7 +3418,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                   </div>
                 ))}
                 <div className="grid h-20 place-items-center rounded-lg border border-dashed border-neutral-300 text-sm text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
-                  Área da assinatura desenhada ou digitada
+                  Cada pessoa baixa esta cópia, assina no Gov e
+                  sobe a versão assinada
                 </div>
                 <p className="text-xs text-neutral-600 dark:text-neutral-400">
                   {DECLARACAO_CURTA}
@@ -3408,15 +3472,16 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             )}
             {action.kind === 'encerrar' && (
               <p className="text-sm">
-                Encerrar fecha a coleta. Quem não assinou fica como
-                expirado e o PDF final declara o resultado.
+                Encerrar fecha a coleta. Quem não subiu o assinado
+                fica como expirado e o PDF de conferência declara
+                o resultado.
               </p>
             )}
             {action.kind === 'anular' && (
               <p className="text-sm">
-                A assinatura anulada continua no histórico interno,
-                marcada como anulada, e uma nova participação abre
-                para a mesma pessoa.
+                A assinatura anulada continua no histórico, marcada
+                como anulada, e uma nova participação abre para a
+                mesma pessoa baixar, assinar no Gov e subir.
               </p>
             )}
             {action.kind !== 'prorrogar' && action.kind !== 'encerrar' && (

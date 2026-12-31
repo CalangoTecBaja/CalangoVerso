@@ -1,15 +1,17 @@
-// Gerador de PDF manual das assinaturas (0073), sem dependência nova.
+// Gerador de PDF manual das assinaturas (0073 e 0080), sem
+// dependência nova.
 //
-// PDF 1.4 simples, fontes padrão (Helvetica, Helvetica-Bold e
-// Times-Italic para assinatura digitada declarada), texto escapado e
-// codificado em WinAnsi, paginação simples, cabeçalho da equipe,
-// respostas, assinantes, assinatura desenhada como vetor a partir
-// dos strokes guardados, código de verificação, resumo curto e a
-// declaração de limite da assinatura interna. A mesma lib roda no
-// servidor (app/api/assinaturas/pdf) e no cliente demo.
+// Dois usos: cópia para a pessoa baixar e assinar na Assinatura
+// Eletrônica gov.br, com campos preenchidos e instrução do fluxo;
+// e PDF de conferência da coleta, com estado, quem baixou, quem
+// subiu o assinado e resumo do arquivo final. Assinatura interna
+// desenhada ou digitada de coleta antiga continua desenhada como
+// vetor ou fonte itálica, declarada como registro histórico.
+// A mesma lib roda no servidor e no cliente demo.
 
 import {
-  ACEITE_TEXTO, DECLARACAO_LIMITE, answerText, shortHash,
+  DECLARACAO_CURTA, DECLARACAO_LIMITE, METHOD_LABEL, answerText,
+  participantFlowLabel, shortHash,
   type SignatureAnswers, type SignatureCampaign, type SignatureField,
   type SignatureParticipant, type SignatureRecord, type SignatureStrokes,
 } from './assinaturas';
@@ -20,6 +22,8 @@ export interface PdfSigner {
   roleLabel?: string;
   answers?: SignatureAnswers;
   signature?: SignatureRecord | null;
+  /** Resumo do arquivo assinado subido, quando houver. */
+  signedFileHash?: string | null;
 }
 
 export interface SignaturePdfInput {
@@ -31,6 +35,11 @@ export interface SignaturePdfInput {
   generatedAt?: Date;
   /** Coleta ainda aberta: o PDF declara coleta em andamento. */
   inProgress?: boolean;
+  /**
+   * copia: arquivo que a pessoa baixa para assinar no Gov.
+   * conferencia: retrato da coleta com estados e arquivos.
+   */
+  purpose?: 'copia' | 'conferencia';
 }
 
 const PAGE_W = 595;
@@ -206,7 +215,7 @@ function fmtDateTime(iso?: string | null): string {
 }
 
 const STATUS_PT: Record<string, string> = {
-  aguardando: 'Aguardando', lido: 'Lido',
+  aguardando: 'Aguardando', lido: 'Lido', preenchendo: 'Em preenchimento',
   em_preenchimento: 'Em preenchimento', assinado: 'Assinado',
   recusado: 'Recusado', dispensado: 'Dispensado', anulado: 'Anulado',
   expirado: 'Expirado', cancelado: 'Cancelado',
@@ -224,28 +233,65 @@ function answersBlock(
   pdf.text('', 6, 'regular', 2);
 }
 
-function signerBlock(pdf: PdfBuilder, signer: PdfSigner, fields: SignatureField[]) {
+function signerBlock(
+  pdf: PdfBuilder, signer: PdfSigner, fields: SignatureField[],
+  purpose: 'copia' | 'conferencia',
+) {
   const { participant, signature } = signer;
   pdf.rule();
   pdf.text(signer.name, 11.5, 'bold', 1);
   const meta = [
     signer.roleLabel,
-    `Estado: ${STATUS_PT[participant.status] ?? participant.status}`,
-    participant.signed_at
+    participantFlowLabel(participant, signature),
+    participant.downloaded_at
+      ? `Baixou a cópia em ${fmtDateTime(participant.downloaded_at)}` : null,
+    participant.uploaded_at
+      ? `Subiu o assinado em ${fmtDateTime(participant.uploaded_at)}` : null,
+    participant.signed_at && !participant.uploaded_at
       ? `Assinado em ${fmtDateTime(participant.signed_at)}` : null,
   ].filter(Boolean).join('  |  ');
   pdf.text(meta, 9.5, 'regular', 3);
   if (signer.answers) answersBlock(pdf, fields, signer.answers);
+  if (purpose === 'copia') {
+    pdf.text('Assinatura', 11, 'bold', 2);
+    pdf.text(
+      'Assine este arquivo na Assinatura Eletrônica gov.br, em '
+      + 'assinador.iti.br, com a sua conta gov.br prata ou ouro. '
+      + 'Depois baixe o arquivo assinado do Gov e suba ele de '
+      + 'volta nesta coleta, em Para assinar. Não use imprimir '
+      + 'para salvar: a cópia impressa não leva a assinatura.',
+      10);
+    return;
+  }
   if (signature && participant.status === 'assinado') {
-    if (signature.method === 'desenhada' && signature.strokes?.length) {
+    pdf.text(METHOD_LABEL[signature.method], 10, 'bold', 2);
+    if (signature.method === 'gov_br') {
+      pdf.text(
+        'O arquivo assinado fica guardado na coleta e pode ser '
+        + 'baixado por quem conduz, pela própria pessoa e por quem '
+        + 'tem permissão de exportação.', 10);
+      const hash = signer.signedFileHash ?? signature.content_hash;
+      if (hash) {
+        pdf.text(`Resumo SHA-256 do arquivo assinado: ${hash}`, 8.5);
+      }
+    } else if (signature.method === 'desenhada'
+      && signature.strokes?.length) {
       pdf.drawnSignature(signature.strokes);
-      pdf.text('Assinatura desenhada no ato, guardada como traço vetorial.', 8.5);
+      pdf.text(
+        'Assinatura interna desenhada antes da mudança para o Gov, '
+        + 'guardada como traço vetorial e mantida como histórico.',
+        8.5);
     } else {
       pdf.typedSignature(signature.typed_name || signer.name);
+      pdf.text(
+        'Assinatura interna digitada antes da mudança para o Gov, '
+        + 'mantida como histórico.', 8.5);
     }
-    pdf.text(`Aceite registrado: ${signature.acceptance_text || ACEITE_TEXTO}`, 9);
+    pdf.text(`Aceite registrado: ${signature.acceptance_text}`, 9);
     if (signature.verification_code) {
-      pdf.text(`Código de verificação da assinatura: ${signature.verification_code}`, 9);
+      pdf.text(
+        `Código de verificação da assinatura: ${signature.verification_code}`,
+        9);
     }
   }
   if (participant.status === 'recusado') {
@@ -263,9 +309,10 @@ function signerBlock(pdf: PdfBuilder, signer: PdfSigner, fields: SignatureField[
 }
 
 /**
- * Monta o PDF final (ou parcial declarado) da coleta. Individual com
- * ownParticipantId traz só a via da pessoa; coletivo traz a tabela de
- * assinantes com as assinaturas válidas.
+ * Monta a cópia para assinar no Gov ou o PDF de conferência da
+ * coleta. Cópia traz só a via da pessoa, com campos preenchidos.
+ * Conferência traz estado, download, subida do assinado e resumo
+ * do arquivo final de cada pessoa visível para quem pede.
  */
 export function buildSignaturePdf(input: SignaturePdfInput): Uint8Array {
   const { campaign } = input;
@@ -281,8 +328,17 @@ export function buildSignaturePdf(input: SignaturePdfInput): Uint8Array {
     + `${input.versionNumber ? `  |  Versão ${input.versionNumber} do modelo` : ''}`
     + `  |  Prazo ${fmtDateTime(campaign.deadline_at)}`,
     9.5, 'regular', 2);
-  if (input.inProgress || campaign.status === 'aberta') {
-    pdf.text('Coleta em andamento: este PDF é parcial e não é o arquivo final.', 10, 'bold', 4);
+  const purpose = input.purpose ?? 'conferencia';
+  if (purpose === 'copia') {
+    pdf.text(
+      'Cópia para assinar fora do site, na Assinatura Eletrônica '
+      + 'gov.br. Depois suba a versão assinada nesta coleta.',
+      10, 'bold', 4);
+  } else if (input.inProgress || campaign.status === 'aberta') {
+    pdf.text(
+      'Coleta em andamento: este PDF é de conferência e não '
+      + 'substitui os arquivos assinados subidos por cada pessoa.',
+      10, 'bold', 4);
   }
   if (campaign.status === 'cancelada') {
     pdf.text(`Coleta cancelada${campaign.cancel_reason ? `: ${campaign.cancel_reason}` : '.'}`, 10, 'bold', 4);
@@ -296,15 +352,17 @@ export function buildSignaturePdf(input: SignaturePdfInput): Uint8Array {
     : input.signers;
   const signed = signers.filter((s) => s.participant.status === 'assinado');
   pdf.text(
-    campaign.mode === 'coletivo' && !input.ownParticipantId
-      ? `Assinantes (${signed.length} de ${signers.length})`
-      : 'Assinatura',
+    purpose === 'copia'
+      ? 'Quem vai assinar no Gov'
+      : campaign.mode === 'coletivo' && !input.ownParticipantId
+        ? `Assinantes (${signed.length} de ${signers.length})`
+        : 'Assinatura',
     12, 'bold', 2);
   if (!signers.length) {
     pdf.text('Nenhuma participação registrada neste recorte.', 10.5);
   }
   for (const signer of signers) {
-    signerBlock(pdf, signer, campaign.fields_snapshot);
+    signerBlock(pdf, signer, campaign.fields_snapshot, purpose);
   }
 
   pdf.rule();
@@ -319,8 +377,9 @@ export function buildSignaturePdf(input: SignaturePdfInput): Uint8Array {
   pdf.text(
     'A verificação mostra título, coleta, versão, estado e resumo, '
     + 'sem mostrar o conteúdo do documento.', 9.5);
-  pdf.text(`Resumo do conteúdo assinado (início): ${shortHash(campaign.content_hash)}`, 10);
+  pdf.text(`Resumo do conteúdo da coleta (início): ${shortHash(campaign.content_hash)}`, 10);
   pdf.text(`Gerado em ${fmtDateTime(generatedAt.toISOString())} (America/Bahia).`, 10);
+  pdf.text(DECLARACAO_CURTA, 9.5);
   pdf.text(DECLARACAO_LIMITE, 9.5);
 
   const pages = pdf.finish();
@@ -367,6 +426,11 @@ function assemblePdf(pages: string[], title: string): Uint8Array {
   const bytes = new Uint8Array(out.length);
   for (let i = 0; i < out.length; i += 1) bytes[i] = out.charCodeAt(i) & 0xff;
   return bytes;
+}
+
+export function signatureCopyFileName(campaign: SignatureCampaign): string {
+  return signaturePdfFileName(campaign).replace(
+    /\.pdf$/, '-para-assinar-no-gov.pdf');
 }
 
 export function signaturePdfFileName(campaign: SignatureCampaign): string {

@@ -1,7 +1,10 @@
-// Documentos e assinaturas (migrations 0073 e 0074): lógica pura
-// do hub. A 0074 traz os interruptores do modelo, os seis modelos
-// de partida em rascunho, a retenção padrão por categoria e o
-// fechamento automático da regra por prazo.
+// Documentos e assinaturas (migrations 0073, 0074 e 0080): lógica
+// pura do hub. A 0074 traz os interruptores do modelo, os seis
+// modelos de partida em rascunho, a retenção padrão por categoria
+// e o fechamento automático da regra por prazo. A 0080 muda o ato:
+// não há assinatura direto no site. A pessoa preenche, baixa uma
+// cópia, assina na Assinatura Eletrônica gov.br por fora e sobe a
+// versão assinada.
 //
 // Modelo, coleta e participação são três coisas separadas. O modelo
 // é reutilizável e versionado; a coleta congela texto, campos,
@@ -12,29 +15,34 @@
 // CalangoGPT não lê documento, resposta nem assinatura, e a busca
 // global não indexa conteúdo de documento.
 //
-// A assinatura registrada é assinatura eletrônica interna: comprova
-// dentro do Calangoverso quem assinou, quando e qual versão. Não é
-// assinatura qualificada com certificado ICP-Brasil.
+// Assinatura nova é a do Gov.br, feita fora e subido o arquivo
+// final. Assinatura interna desenhada ou digitada de coleta antiga
+// continua como registro histórico, sem apagar nem converter.
 
 export const ASSINATURAS_DEMO_KEY = 'calangoverso-assinaturas-demo-v1';
 export const ASSINATURAS_BUCKET = 'assinaturas';
 
 export const DECLARACAO_LIMITE =
-  'A assinatura registrada aqui comprova, dentro do Calangoverso, '
-  + 'quem assinou, quando assinou e qual versão do documento foi '
-  + 'assinada. Ela não é assinatura qualificada com certificado '
-  + 'ICP-Brasil. Documento que exigir esse nível deve ser assinado '
-  + 'no serviço indicado pela instituição responsável e registrado '
-  + 'aqui como documento externo assinado.';
+  'A assinatura é feita fora do Calangoverso, na Assinatura '
+  + 'Eletrônica gov.br. Aqui ficam a cópia baixada, o arquivo '
+  + 'assinado subido pela própria pessoa, o resumo dele, o estado '
+  + 'e a trilha de quem baixou, quem subiu e quem falta. '
+  + 'Assinatura interna desenhada ou digitada de coleta antiga '
+  + 'continua guardada como registro histórico, sem apagar nem '
+  + 'converter.';
 
 export const ACEITE_TEXTO =
-  'Li o documento e concordo em assinar eletronicamente nesta plataforma.';
+  'Confirmo que este arquivo é a versão deste documento assinada '
+  + 'por mim na Assinatura Eletrônica gov.br.';
 
-/** Declaração curta do ato de assinar. A completa fica uma vez na
- *  aba Para assinar e inteira no PDF. */
+/** Declaração curta do fluxo. A completa fica uma vez na aba
+ *  Para assinar e inteira no PDF de conferência. */
 export const DECLARACAO_CURTA =
-  'Assinatura eletrônica interna do Calangoverso: comprova quem '
-  + 'assinou, quando e qual versão, sem certificado ICP-Brasil.';
+  'Baixe a cópia, assine na Assinatura Eletrônica gov.br, em '
+  + 'assinador.iti.br, e suba a versão assinada. Não há '
+  + 'assinatura direto neste site.';
+
+export const GOV_BR_ASSINADOR_URL = 'https://assinador.iti.br/';
 
 export type SignatureMode = 'individual' | 'coletivo';
 export type SignatureTemplateMode = SignatureMode | 'ambos';
@@ -45,7 +53,7 @@ export type SignatureCompletionRule = 'todos' | 'minimo' | 'manual' | 'prazo';
 export type SignatureParticipantStatus =
   | 'aguardando' | 'lido' | 'preenchendo' | 'assinado'
   | 'recusado' | 'dispensado' | 'anulado' | 'expirado' | 'cancelado';
-export type SignatureMethod = 'desenhada' | 'digitada';
+export type SignatureMethod = 'gov_br' | 'desenhada' | 'digitada';
 export type SignatureFieldType =
   | 'texto_curto' | 'texto_longo' | 'numero' | 'data' | 'escolha'
   | 'sim_nao' | 'aceite' | 'calculado';
@@ -149,6 +157,11 @@ export interface SignatureParticipant {
   deadline_at?: string | null;
   opened_at?: string | null;
   draft_updated_at?: string | null;
+  /** Cópia baixada para assinar no Gov. Editar campo limpa. */
+  downloaded_at?: string | null;
+  /** Versão assinada no Gov subida de volta. */
+  uploaded_at?: string | null;
+  download_hash?: string | null;
   signed_at?: string | null;
   refused_at?: string | null;
   refusal_reason?: string | null;
@@ -180,6 +193,7 @@ export interface SignatureRecord {
   typed_name?: string | null;
   strokes?: SignatureStrokes | null;
   acceptance_text: string;
+  file_id?: string | null;
   signed_at: string;
   content_hash?: string | null;
   verification_code?: string | null;
@@ -190,7 +204,9 @@ export interface SignatureFile {
   id: string;
   campaign_id: string;
   participant_id?: string | null;
-  kind: 'pdf_final' | 'pdf_parcial' | 'externo_assinado' | 'pdf_externo_base';
+  kind: 'pdf_final' | 'pdf_parcial' | 'externo_assinado' | 'pdf_externo_base'
+    | 'copia_para_assinar' | 'assinado_gov' | 'pdf_individual'
+    | 'pdf_coletivo' | 'externo';
   storage_path: string;
   content_hash?: string | null;
   verification_code?: string | null;
@@ -334,6 +350,37 @@ export function isPending(participant: SignatureParticipant): boolean {
   return PENDING_STATUSES.includes(participant.status);
 }
 
+/**
+ * Estado do fluxo Gov em linguagem direta: quem falta baixar,
+ * quem baixou e falta subir, quem já subiu o assinado. Assinatura
+ * interna antiga aparece declarada como histórico.
+ */
+export function participantFlowLabel(
+  participant: SignatureParticipant,
+  signature?: SignatureRecord | null,
+): string {
+  if (participant.status === 'assinado') {
+    if (signature && signature.method !== 'gov_br') {
+      return 'Assinado no site antes da mudança, registro histórico';
+    }
+    return participant.uploaded_at
+      ? 'Subiu a versão assinada no Gov'
+      : 'Assinado registrado';
+  }
+  if (isPending(participant)) {
+    return participant.downloaded_at
+      ? 'Baixou a cópia, falta subir o assinado'
+      : 'Falta baixar a cópia';
+  }
+  return PARTICIPANT_STATUS_LABEL[participant.status];
+}
+
+export const METHOD_LABEL: Record<SignatureMethod, string> = {
+  gov_br: 'Assinado no Gov.br e subido aqui',
+  desenhada: 'Assinatura interna desenhada, registro histórico',
+  digitada: 'Assinatura interna digitada, registro histórico',
+};
+
 /** Prazo que vale para a pessoa: o próprio, se houver, senão o da coleta. */
 export function participantDeadline(
   participant: SignatureParticipant, campaign: SignatureCampaign,
@@ -391,6 +438,8 @@ export function dueSoonCount(
 export interface CampaignProgress {
   total: number;
   assinados: number;
+  /** Pendentes que já baixaram a cópia e faltam subir o assinado. */
+  baixados: number;
   pendentes: number;
   recusados: number;
   dispensados: number;
@@ -407,6 +456,8 @@ export function campaignProgress(
   return {
     total: participants.length,
     assinados: count('assinado'),
+    baixados: participants.filter(
+      (p) => isPending(p) && p.downloaded_at).length,
     pendentes: participants.filter(isPending).length,
     recusados: count('recusado'),
     dispensados: count('dispensado'),
@@ -884,6 +935,9 @@ export function normalizeParticipant(row: Row): SignatureParticipant {
     deadline_at: str(row, 'deadline_at', 'due_at') ?? null,
     opened_at: str(row, 'opened_at') ?? null,
     draft_updated_at: str(row, 'draft_updated_at') ?? null,
+    downloaded_at: str(row, 'downloaded_at') ?? null,
+    uploaded_at: str(row, 'uploaded_at') ?? null,
+    download_hash: str(row, 'download_hash') ?? null,
     signed_at: str(row, 'signed_at') ?? null,
     refused_at: str(row, 'refused_at') ?? null,
     refusal_reason: str(row, 'refusal_reason') ?? null,
@@ -919,11 +973,13 @@ export function normalizeSignature(row: Row): SignatureRecord {
     participant_id: String(row.participant_id),
     campaign_id: String(row.campaign_id ?? ''),
     member_id: String(row.member_id ?? ''),
-    method: row.method === 'digitada' ? 'digitada' : 'desenhada',
+    method: row.method === 'gov_br' ? 'gov_br'
+      : row.method === 'digitada' ? 'digitada' : 'desenhada',
     typed_name: str(row, 'typed_name') ?? null,
     strokes: Array.isArray(row.strokes)
       ? row.strokes as SignatureStrokes : null,
     acceptance_text: str(row, 'acceptance_text') ?? ACEITE_TEXTO,
+    file_id: str(row, 'file_id') ?? null,
     signed_at: str(row, 'signed_at', 'created_at') ?? new Date(0).toISOString(),
     content_hash: str(row, 'content_hash') ?? null,
     verification_code: str(row, 'verification_code') ?? null,
@@ -963,14 +1019,14 @@ export function isMissingAssinaturas(error: {
     .test(message)) return true;
   if (/could not find the (table|function) .*signature_[a-z_]+/i
     .test(message)) return true;
-  return /(show_signers|refuse_reason_required|is_starter)/i
+  return /(show_signers|refuse_reason_required|is_starter|downloaded_at|uploaded_at)/i
     .test(message)
     && /(does not exist|not found|schema cache)/i.test(message);
 }
 
 export const MISSING_ASSINATURAS =
   'Documentos e assinaturas indisponível neste ambiente: falta '
-  + 'aplicar as migrations 0073 e 0074 (assinaturas) no Supabase, '
+  + 'aplicar as migrations 0073, 0074 e 0080 (assinaturas) no Supabase, '
   + 'nesta ordem, antes do deploy deste código. Nada foi gravado '
   + 'nem fingido.';
 
@@ -1216,6 +1272,10 @@ export function assinaturasDemoSeed(
       ? 'assinado' : 'aguardando',
     signed_at: index === others.length - 1 && others.length > 2
       ? iso(-1) : null,
+    downloaded_at: index === others.length - 1 && others.length > 2
+      ? iso(-2) : null,
+    uploaded_at: index === others.length - 1 && others.length > 2
+      ? iso(-1) : null,
     created_at: iso(-3), updated_at: iso(-3),
   }));
   const signed = participants.find((p) => p.status === 'assinado');
@@ -1256,11 +1316,19 @@ export function assinaturasDemoSeed(
     signatures: signed ? [{
       id: 'demo-assinatura-1', participant_id: signed.id,
       campaign_id: campaign.id, member_id: signed.member_id,
-      method: 'digitada', typed_name: 'Pessoa de demonstração',
+      method: 'gov_br', typed_name: null,
       strokes: null, acceptance_text: ACEITE_TEXTO, signed_at: iso(-1),
-      content_hash: 'demo-hash-coleta', verification_code: 'DEMO0001',
+      file_id: 'demo-arquivo-assinado',
+      content_hash: 'demo-hash-arquivo-assinado',
+      verification_code: 'DEMO0001',
     }] : [],
-    files: [],
+    files: signed ? [{
+      id: 'demo-arquivo-assinado', campaign_id: campaign.id,
+      participant_id: signed.id, kind: 'assinado_gov',
+      storage_path: 'demo/assinado-gov.pdf',
+      content_hash: 'demo-hash-arquivo-assinado',
+      created_by: signed.member_id, created_at: iso(-1),
+    }] : [],
     events: [{
       id: 'demo-evento-1', campaign_id: campaign.id, actor_id: responsible,
       event_type: 'coleta_aberta', detail: 'Coleta sintética de demonstração.',

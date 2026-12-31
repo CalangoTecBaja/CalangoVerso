@@ -1,7 +1,8 @@
-// Documentos e assinaturas (0073 e 0074), frente de interface:
-// validação de campos e respostas, público por recorte, progresso
-// e trava de lembrete, PDF gerado com assinatura desenhada e
-// digitada e a declaração de limite, navegação 16 hubs/39 abas,
+// Documentos e assinaturas (0073, 0074 e 0080), frente de
+// interface: validação de campos e respostas, público por recorte,
+// progresso com baixados e trava de lembrete, PDF de cópia para
+// assinar no Gov, PDF de conferência com método gov_br e histórico
+// interno desenhado ou digitado preservado, navegação 16 hubs/39 abas,
 // permissões por cargo (comando as três, gerente e líder só
 // create, selo nada), CalangoGPT fora por desenho e busca sem
 // documento. Ondas A1 a A4: superfície enxuta, seis modelos de
@@ -131,11 +132,13 @@ const participant = (id, status) => ({
 
 check('progresso, conclusão e trava de lembrete de um por dia', () => {
   const progress = assinaturas.campaignProgress([
-    participant('a', 'assinado'), participant('b', 'aguardando'),
+    participant('a', 'assinado'),
+    { ...participant('b', 'aguardando'),
+      downloaded_at: '2026-12-29T14:00:00.000Z' },
     participant('c', 'recusado'), participant('d', 'dispensado'),
   ]);
   assert.deepEqual(progress, {
-    total: 4, assinados: 1, pendentes: 1, recusados: 1,
+    total: 4, assinados: 1, baixados: 1, pendentes: 1, recusados: 1,
     dispensados: 1, anulados: 0, expirados: 0, cancelados: 0,
   });
   assert.equal(assinaturas.completionReached(campaign, progress), false);
@@ -151,7 +154,7 @@ check('progresso, conclusão e trava de lembrete de um por dia', () => {
     true);
 });
 
-check('PDF com assinatura desenhada, declaração e verificação', () => {
+check('PDF de conferência preserva histórico desenhado e declaração', () => {
   const pdf = pdfLib.buildSignaturePdf({
     campaign,
     signers: [{
@@ -172,14 +175,15 @@ check('PDF com assinatura desenhada, declaração e verificação', () => {
   assert.ok(text.startsWith('%PDF-1.4'));
   assert.ok(text.includes('%%EOF'));
   assert.ok(text.includes('TESTE001'));
-  assert.ok(text.includes('ICP-Brasil'));
-  assert.ok(text.includes('Coleta em andamento'));
+  assert.ok(text.includes('assinador.iti.br'));
+  assert.ok(text.includes('antes da mudan'));
+  assert.ok(text.includes('confer'));
   assert.ok(text.includes(' m\n') || text.includes(' m '), 'traço vetorial');
   assert.ok(text.includes('\\(teste\\)'), 'texto escapado');
   assert.ok(!text.includes('—'), 'sem travessão no PDF');
 });
 
-check('PDF com assinatura digitada declarada em itálica', () => {
+check('PDF de conferência preserva histórico digitado em itálica', () => {
   const pdf = pdfLib.buildSignaturePdf({
     campaign: { ...campaign, status: 'encerrada' },
     signers: [{
@@ -195,8 +199,66 @@ check('PDF com assinatura digitada declarada em itálica', () => {
   });
   const text = Buffer.from(pdf).toString('latin1');
   assert.ok(text.includes('Times-Italic'));
-  assert.ok(text.includes('Assinatura digitada'));
-  assert.ok(!text.includes('Coleta em andamento'));
+  assert.ok(text.includes('digitada'));
+  assert.ok(text.includes('antes da mudan'));
+});
+
+check('fluxo Gov: rótulo, cópia sem assinatura interna e conferência', () => {
+  assert.equal(assinaturas.GOV_BR_ASSINADOR_URL,
+    'https://assinador.iti.br/');
+  assert.equal(assinaturas.participantFlowLabel(
+    participant('a', 'aguardando')), 'Falta baixar a cópia');
+  assert.equal(assinaturas.participantFlowLabel({
+    ...participant('a', 'preenchendo'),
+    downloaded_at: '2026-12-29T14:00:00.000Z',
+  }), 'Baixou a cópia, falta subir o assinado');
+  assert.equal(assinaturas.participantFlowLabel({
+    ...participant('a', 'assinado'),
+    uploaded_at: '2026-12-29T15:00:00.000Z',
+  }, { method: 'gov_br' }), 'Subiu a versão assinada no Gov');
+  assert.match(assinaturas.participantFlowLabel(
+    participant('a', 'assinado'), { method: 'digitada' }),
+  /registro histórico/);
+  const copia = pdfLib.buildSignaturePdf({
+    campaign, purpose: 'copia', ownParticipantId: 'a',
+    signers: [{
+      participant: { ...participant('a', 'preenchendo'),
+        downloaded_at: '2026-12-29T14:00:00.000Z' },
+      name: 'Pessoa Assinante',
+      answers: { nome: 'Pessoa Assinante', data: '2026-12-29',
+        opcao: 'A', aceite: true },
+      signature: null,
+    }],
+  });
+  const copiaText = Buffer.from(copia).toString('latin1');
+  assert.ok(copiaText.includes('para assinar fora do site'));
+  assert.ok(copiaText.includes('assinador.iti.br'));
+  assert.ok(copiaText.includes('Quem vai assinar no Gov'));
+  assert.ok(!copiaText.includes('Aceite registrado'),
+    'cópia sem ato de assinar no site');
+  assert.match(pdfLib.signatureCopyFileName(campaign),
+    /para-assinar-no-gov\.pdf$/);
+  const conferencia = pdfLib.buildSignaturePdf({
+    campaign: { ...campaign, status: 'encerrada' },
+    signers: [{
+      participant: { ...participant('a', 'assinado'),
+        downloaded_at: '2026-12-29T14:00:00.000Z',
+        uploaded_at: '2026-12-29T15:00:00.000Z' },
+      name: 'Pessoa Assinante',
+      signedFileHash: 'a'.repeat(64),
+      signature: {
+        id: 'sig3', participant_id: 'a', campaign_id: campaign.id,
+        member_id: 'a', method: 'gov_br', typed_name: null,
+        strokes: null, acceptance_text: assinaturas.ACEITE_TEXTO,
+        signed_at: '2026-12-29T15:00:00.000Z',
+        content_hash: 'a'.repeat(64),
+      },
+    }],
+  });
+  const confText = Buffer.from(conferencia).toString('latin1');
+  assert.ok(confText.includes('Gov'));
+  assert.ok(confText.includes('a'.repeat(64)),
+    'resumo do arquivo assinado na conferência');
 });
 
 check('navegação 16 hubs e 39 abas, hub depois de Regulamento', () => {
@@ -276,7 +338,8 @@ check('CalangoGPT fora por desenho e busca sem documento', () => {
     'signature_create_template', 'signature_new_template_version',
     'signature_set_template_status', 'signature_create_campaign',
     'signature_register_external_signed', 'signature_participant_open',
-    'signature_participant_draft', 'signature_participant_sign',
+    'signature_participant_draft', 'signature_participant_download',
+    'signature_participant_upload_signed',
     'signature_participant_refuse', 'signature_campaign_remind',
     'signature_campaign_extend', 'signature_campaign_dispense',
     'signature_campaign_annul', 'signature_campaign_add_participant',
@@ -288,8 +351,15 @@ check('CalangoGPT fora por desenho e busca sem documento', () => {
   ]) {
     assert.ok(modulo.includes(rpc), `RPC ${rpc} chamada na interface`);
   }
+  assert.ok(!modulo.includes('SignaturePad'),
+    'sem canvas de assinatura no site');
+  assert.ok(!modulo.includes('signature_participant_sign'),
+    'interface não chama assinatura interna');
+  assert.ok(modulo.includes('GOV_BR_ASSINADOR_URL'));
+  assert.ok(modulo.includes('Subir versão assinada'));
   const rota = texto('app/api/assinaturas/pdf/route.ts');
   assert.ok(rota.includes('signature_register_file'));
+  assert.ok(rota.includes('copia_para_assinar'));
   assert.ok(rota.includes('SUPABASE_SERVICE_ROLE_KEY'));
 });
 
@@ -393,9 +463,10 @@ check('A1 a A4 na tela: enxuta, dois passos, resumo e verificação curta', () =
   assert.ok(modulo.includes('Prévia de quem assina'));
   assert.ok(modulo.includes('Mostrar signatários na lista coletiva'));
   assert.ok(modulo.includes('Exigir motivo de recusa'));
-  assert.ok(modulo.includes('Desfazer último traço'));
+  assert.ok(modulo.includes('Baixar cópia para assinar'));
+  assert.ok(modulo.includes('Abrir o assinador do Gov'));
   assert.ok(modulo.includes('Rascunho salvo automaticamente'));
-  assert.ok(modulo.includes('Resumo antes de assinar'));
+  assert.ok(modulo.includes('Como assinar: baixar, Gov, subir'));
   assert.ok(modulo.includes('Não vou assinar este documento'),
     'recusa discreta no fim');
   assert.ok(!modulo.includes('max-h-64 overflow-y-auto'),
@@ -443,6 +514,12 @@ check('carga usa a coluna version e aviso só prova migration ausente', () => {
     message: "Could not find the 'show_signers' column of "
       + "'signature_templates' in the schema cache",
   }), true, 'coluna nova da 0074 ausente declara migration');
+  assert.equal(assinaturas.isMissingAssinaturas({
+    code: 'PGRST204',
+    message: "Could not find the 'downloaded_at' column of "
+      + "'signature_participants' in the schema cache",
+  }), true, 'coluna nova da 0080 ausente declara migration');
+  assert.ok(assinaturas.MISSING_ASSINATURAS.includes('0080'));
 });
 
 console.log(`test-assinaturas: ${passed} verificações ok`);

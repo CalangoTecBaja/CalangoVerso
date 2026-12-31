@@ -130,7 +130,7 @@ export const CALI_TAB_COVERAGE: Record<string, CaliTabCoverage> = {
   'documentos-assinaturas/para-assinar': {
     leitura: 'fora', escrita: 'fora', citacao: 'fora',
     sugestao: 'fora', dica: 'pessoais', especialidade: 'geral',
-    nota: 'Documentos e assinaturas fora por desenho: nenhuma ferramenta lê documento, resposta de campo pessoal ou assinatura, e nenhuma dica nasce da pendência. Assinar segue na aba, com aceite explícito da própria pessoa.',
+    nota: 'Documentos e assinaturas fora por desenho: nenhuma ferramenta lê documento, resposta de campo pessoal ou assinatura, e nenhuma dica nasce da pendência. Baixar a cópia, assinar no Gov e subir a versão assinada segue na aba, pela própria pessoa.',
   },
   'documentos-assinaturas/meus-documentos': {
     leitura: 'fora', escrita: 'fora', citacao: 'fora',

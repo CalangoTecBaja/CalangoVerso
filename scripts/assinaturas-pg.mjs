@@ -1,7 +1,8 @@
-// Prova da 0073 em Postgres descartavel (PGlite WASM): documentos
-// e assinaturas, ondas D1 a D5. Modelo versionado, coleta
-// individual e coletiva, assinatura desenhada e digitada
-// idempotente, recusa, dispensa, anulacao com nova participacao,
+// Prova das 0073, 0074 e 0080 em Postgres descartavel (PGlite
+// WASM): documentos e assinaturas. Modelo versionado, coleta
+// individual e coletiva, assinatura interna antiga desenhada e
+// digitada como historico, fluxo novo baixar copia, assinar no
+// Gov e subir o assinado, recusa, dispensa, anulacao,
 // lembrete com trava de um por dia, encerramento manual e
 // automatico, cancelamento, documento externo, verificacao por
 // codigo, exportacao auditada e retencao sem apagar prova.
@@ -756,4 +757,141 @@ assert.equal(verifiedPrazo[0].version_number, 1);
 assert.ok(verifiedPrazo[0].deadline_at);
 assert.equal(verifiedPrazo[0].body_text, undefined);
 console.log('verificacao com versao, prazo e contagem sem conteudo');
-console.log('0073 e 0074 provadas em Postgres descartavel.');
+
+// 0080: assinatura so pelo Gov. Historico interno preservado,
+// baixar copia, subir assinado, recusas e invalidacao ao editar.
+const historyBefore = await scalar(`
+  select count(*)::int as total,
+         count(*) filter (where method in ('desenhada','digitada'))
+           ::int as internas
+  from public.signature_signatures`);
+assert.ok(historyBefore.internas >= 3, 'historico interno existe');
+const migration0080 = readFileSync(
+  `${root}/supabase/migrations/0080_assinatura_gov_br.sql`, 'utf8');
+await db.exec(migration0080);
+await db.exec(migration0080);
+console.log('0080 aplicada duas vezes');
+const historyAfter = await scalar(`
+  select count(*)::int as total,
+         count(*) filter (where method in ('desenhada','digitada'))
+           ::int as internas
+  from public.signature_signatures`);
+assert.deepEqual(historyAfter, historyBefore,
+  '0080 nao apaga nem converte assinatura interna antiga');
+
+const govId = (await one(U.capitania[0], `
+  select public.signature_create_campaign(
+    '${optTemplateId}', 'Fluxo Gov', 'coletivo',
+    array['${U.membro[0]}', '${U.trainee[0]}']::uuid[],
+    now() + interval '3 days', 'manual', null, true, null, null,
+    null, null) as id`)).id;
+const govCampaign = await scalar(`
+  select require_password from public.signature_campaigns
+  where id = '${govId}'`);
+assert.equal(govCampaign.require_password, false,
+  'senha ao assinar nao entra mais');
+const govParts = (await db.query(`
+  select id, member_id from public.signature_participants
+  where campaign_id = '${govId}'`)).rows;
+const govOf = (key) => govParts.find(
+  (p) => p.member_id === U[key][0]).id;
+const govHash = 'b'.repeat(64);
+const govAccept = `'Confirmo que o arquivo enviado e a versao `
+  + `assinada por mim na Assinatura Eletronica gov.br.'`;
+// Subir sem baixar e recusado; assinar no site e recusado.
+await failsAs(U.membro[0], `
+  select public.signature_participant_upload_signed(
+    '${govOf('membro')}', '${U.membro[0]}/assinado.pdf',
+    '${govHash}', ${govAccept})`, /baixe a copia/i);
+await failsAs(U.membro[0], `
+  select public.signature_participant_sign(
+    '${govOf('membro')}', '{"nome":"Membro Teste"}'::jsonb,
+    'digitada', null, 'Membro Teste', ${ACCEPT})`,
+/nao ha mais assinatura direto no site/i);
+// Baixar exige campo obrigatorio e e so da propria pessoa.
+await failsAs(U.membro[0], `
+  select public.signature_participant_download(
+    '${govOf('membro')}', '{}'::jsonb)`, /campo obrigatorio/);
+await failsAs(U.trainee[0], `
+  select public.signature_participant_download(
+    '${govOf('membro')}', '{"nome":"Invasor"}'::jsonb)`,
+/nao encontrada/);
+await asUser(U.membro[0], `
+  select public.signature_participant_download(
+    '${govOf('membro')}', '{"nome":"Membro Teste"}'::jsonb)`);
+let govRow = await scalar(`
+  select status, downloaded_at is not null as baixou,
+         download_hash is not null as resumo
+  from public.signature_participants where id = '${govOf('membro')}'`);
+assert.deepEqual(govRow,
+  { status: 'preenchendo', baixou: true, resumo: true });
+// Editar campo depois de baixar invalida a copia.
+await asUser(U.membro[0], `
+  select public.signature_participant_draft(
+    '${govOf('membro')}', '{"nome":"Nome Corrigido"}'::jsonb)`);
+govRow = await scalar(`
+  select downloaded_at is null as invalidou
+  from public.signature_participants where id = '${govOf('membro')}'`);
+assert.equal(govRow.invalidou, true, 'editar invalida a copia baixada');
+const invalidEvent = await scalar(`
+  select count(*)::int as total from public.signature_events
+  where campaign_id = '${govId}'
+    and event_type = 'copia_invalidada'`);
+assert.equal(invalidEvent.total, 1);
+await asUser(U.membro[0], `
+  select public.signature_participant_download(
+    '${govOf('membro')}', '{"nome":"Nome Corrigido"}'::jsonb)`);
+// Caminho fora do prefixo, nao PDF e resumo invalido recusados.
+await failsAs(U.membro[0], `
+  select public.signature_participant_upload_signed(
+    '${govOf('membro')}', '${U.trainee[0]}/assinado.pdf',
+    '${govHash}', ${govAccept})`, /prefixo da sua conta/);
+await failsAs(U.membro[0], `
+  select public.signature_participant_upload_signed(
+    '${govOf('membro')}', '${U.membro[0]}/assinado.png',
+    '${govHash}', ${govAccept})`, /precisa ser o PDF/);
+await failsAs(U.membro[0], `
+  select public.signature_participant_upload_signed(
+    '${govOf('membro')}', '${U.membro[0]}/assinado.pdf',
+    'xyz', ${govAccept})`, /SHA-256/);
+await failsAs(U.trainee[0], `
+  select public.signature_participant_upload_signed(
+    '${govOf('membro')}', '${U.trainee[0]}/assinado.pdf',
+    '${govHash}', ${govAccept})`, /nao encontrada/);
+const govSignatureId = (await one(U.membro[0], `
+  select public.signature_participant_upload_signed(
+    '${govOf('membro')}', '${U.membro[0]}/assinado-gov.pdf',
+    '${govHash}', ${govAccept}) as id`)).id;
+const govAgainId = (await one(U.membro[0], `
+  select public.signature_participant_upload_signed(
+    '${govOf('membro')}', '${U.membro[0]}/assinado-gov.pdf',
+    '${govHash}', ${govAccept}) as id`)).id;
+assert.equal(govAgainId, govSignatureId, 'subir de novo e idempotente');
+const govProof = await scalar(`
+  select s.method, s.file_id is not null as arquivo,
+         f.kind, f.sha256, sp.status,
+         sp.uploaded_at is not null as subiu
+  from public.signature_signatures s
+  join public.signature_files f on f.id = s.file_id
+  join public.signature_participants sp on sp.id = s.participant_id
+  where s.id = '${govSignatureId}'`);
+assert.deepEqual(govProof, {
+  method: 'gov_br', arquivo: true, kind: 'assinado_gov',
+  sha256: govHash, status: 'assinado', subiu: true,
+});
+// Responsavel acompanha estado e arquivo; selo nao le a coleta.
+const govSeen = (await asUser(U.capitania[0], `
+  select sp.status, sp.downloaded_at, sp.uploaded_at
+  from public.signature_participants sp
+  where sp.campaign_id = '${govId}'`)).rows;
+assert.equal(govSeen.length, 2);
+assert.ok(govSeen.some((r) => r.uploaded_at),
+  'responsavel ve quem subiu');
+assert.ok(govSeen.some((r) => !r.downloaded_at),
+  'responsavel ve quem falta baixar');
+const seloGov = (await asUser(U.selo[0],
+  `select id from public.signature_campaigns where id = '${govId}'`))
+  .rows;
+assert.deepEqual(seloGov, [], 'selo sem leitura no fluxo Gov');
+console.log('baixar, Gov, subir, recusas e historico provados');
+console.log('0073, 0074 e 0080 provadas em Postgres descartavel.');
