@@ -713,13 +713,17 @@ check('cards de membros M1 a M3: identidade por cor, zonas e repetição fora', 
   assert.match(cards, /accentColor=\{accent\}/);
   assert.match(cards, /SubsystemIcon slug=\{primarySub\.slug\} size=\{20\}/);
   assert.match(cards, /memberMenu\(m, true\)/);
-  assert.match(cards, /min-h-\[2\.8125rem\]/);
-  assert.match(cards, /min-h-\[3\.25rem\]/);
+  assert.match(cards, /min-h-\[2\.55rem\]/);
+  assert.match(cards, /min-h-\[2\.5rem\]/);
   assert.match(cards, />Ingresso</);
   assert.match(cards, />Curso</);
   assert.match(cards, /m\.status !== 'ativo'/);
-  assert.match(cards, /Ficha completa/);
+  // Ficha completa não avisa e não reserva faixa: só a incompleta
+  // mostra porcentagem, na linha dos rótulos do rodapé.
+  assert.ok(!cards.includes("'Ficha completa'"));
+  assert.match(cards, /detail\.percent < 100/);
   assert.match(cards, /Ficha em/);
+  assert.ok(!cards.includes('mt-2 flex h-6 items-center'));
   assert.ok(!cards.includes('CompletenessPill'));
   assert.ok(!cards.includes('SubsystemChip'));
   // Tabela e organograma fora do escopo: pílulas continuam lá.

@@ -149,8 +149,8 @@ check('card e banner enxutos: selo de verificação, sem liderança ao lado do c
   assert.match(membros, /nucleo\.isLeader \? ' · liderança' : ''/);
   // Nome sem quebrar palavra por palavra e estado na linha do cargo,
   // fora da fileira de ações que espremia o nome.
-  assert.match(membros, /break-normal font-display text-lg/);
-  assert.match(membros, /flex h-full flex-col gap-3 p-4/);
+  assert.match(membros, /break-normal font-display text-\[17px\]/);
+  assert.match(membros, /flex h-full flex-col gap-2 px-4 py-3\.5/);
   assert.match(src, /break-normal font-title/);
 });
 

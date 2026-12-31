@@ -532,28 +532,30 @@ export function MembrosModule() {
                 const accent = primarySub ? subsystemColor(primarySub) : '#737373';
                 const nucleo = nucleosOfMember(m.id, gestaoNucleos, nucleoMembers)[0];
                 const pendency = gestaoNucleoPendency(m, data.subsystems, nucleoMembers);
-                const barColor = detail.status === 'completo' ? '#22C55E'
-                  : detail.status === 'aguardando' ? '#737373' : '#F59E0B';
+                const barColor = detail.status === 'aguardando' ? '#737373' : '#F59E0B';
+                // Ficha completa não avisa: só a incompleta mostra
+                // porcentagem, e sem reservar faixa no rodapé.
+                const showCompleteness = canSeeCompleteness(m) && detail.percent < 100;
                 return (
                   <article key={m.id}
-                    className={`${cardCls} member-card flex h-full flex-col gap-3 p-4 transition-colors`}
+                    className={`${cardCls} member-card flex h-full flex-col gap-2 px-4 py-3.5 transition-colors`}
                     style={{
                       '--member-accent': accent,
                       borderTop: `4px solid ${accent}`,
                     } as CSSProperties}>
                     <div className="flex items-start gap-3">
-                      <MemberAvatar member={m} size={56} accentColor={accent} />
+                      <MemberAvatar member={m} size={48} accentColor={accent} />
                       <div className="min-w-0 flex-1">
                         <Link href={profileHref(m)} title={m.full_name}
-                          className="line-clamp-2 min-h-[2.8125rem] break-normal font-display text-lg font-bold leading-tight [hyphens:none] hover:text-yellow-800 dark:hover:text-calango">
+                          className="line-clamp-2 min-h-[2.55rem] break-normal font-display text-[17px] font-bold leading-[1.2] [hyphens:none] hover:text-yellow-800 dark:hover:text-calango">
                           {displayName(m)}
                         </Link>
-                        <p className="h-4 truncate text-xs leading-4 text-neutral-600 dark:text-neutral-400"
+                        <p className="h-[0.875rem] truncate text-[11px] leading-[0.875rem] text-neutral-600 dark:text-neutral-400"
                           title={fullNameWorthShowing(m) ? m.full_name : undefined}>
                           {fullNameWorthShowing(m) ? m.full_name : '\u00a0'}
                         </p>
-                        <p className="mt-1 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="text-sm font-bold text-yellow-800 dark:text-calango">
+                        <p className="mt-0.5 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-sm font-bold leading-5 text-yellow-800 dark:text-calango">
                             {primaryRole(m) ? ROLE_LABELS[primaryRole(m)!] : 'Sem cargo'}
                           </span>
                           <MemberIdentityPills member={m} hideRole />
@@ -577,8 +579,8 @@ export function MembrosModule() {
                         {memberMenu(m, true)}
                       </div>
                     </div>
-                    <div className="min-h-[3.25rem]">
-                      <p className="flex min-h-6 items-center gap-2">
+                    <div className="min-h-[2.5rem]">
+                      <p className="flex min-h-5 items-center gap-2">
                         {primarySub ? (
                           <>
                             <SubsystemIcon slug={primarySub.slug} size={20} color={accent} />
@@ -598,7 +600,7 @@ export function MembrosModule() {
                           </span>
                         )}
                       </p>
-                      <p className="mt-0.5 h-5 truncate pl-7 text-sm leading-5 text-neutral-600 dark:text-neutral-400"
+                      <p className="h-5 truncate pl-7 text-sm leading-5 text-neutral-600 dark:text-neutral-400"
                         title={nucleo ? nucleo.nucleo.name : undefined}>
                         {nucleo
                           ? `${nucleo.nucleo.name}${nucleo.isLeader ? ' · liderança' : ''}`
@@ -607,40 +609,38 @@ export function MembrosModule() {
                             : '\u00a0'}
                       </p>
                     </div>
-                    <div className="mt-auto border-t border-neutral-200 pt-3 dark:border-carbon-700">
-                      <dl className="grid grid-cols-[auto_1fr] gap-x-6">
+                    <div className="relative mt-auto border-t border-neutral-200 pt-2.5 dark:border-carbon-700">
+                      {showCompleteness && (
+                        <div className="absolute right-0 top-2.5 flex items-center gap-2">
+                          <div className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-neutral-200 min-[420px]:block dark:bg-carbon-800"
+                            role="img"
+                            aria-label={`Ficha em ${detail.percent}%`}>
+                            <div className="h-full rounded-full" style={{
+                              backgroundColor: barColor,
+                              width: `${detail.percent}%`,
+                            }} />
+                          </div>
+                          <span className="shrink-0 text-xs font-semibold leading-4"
+                            style={{ color: barColor }}>
+                            {`Ficha em ${detail.percent}%`}
+                          </span>
+                        </div>
+                      )}
+                      <dl className="grid grid-cols-[5.25rem_1fr] gap-x-4">
                         <div className="min-w-0">
-                          <dt className="text-[11px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">Ingresso</dt>
-                          <dd className="mt-0.5 min-h-10 break-normal text-sm leading-5 [hyphens:none]">
+                          <dt className="text-[11px] font-bold uppercase leading-4 tracking-wide text-neutral-600 dark:text-neutral-400">Ingresso</dt>
+                          <dd className="mt-0.5 min-h-[2.25rem] break-normal text-sm leading-[1.125rem] [hyphens:none]">
                             {entryLabel(m, data.seasons)}
                           </dd>
                         </div>
                         <div className="min-w-0">
-                          <dt className="text-[11px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">Curso</dt>
-                          <dd className={`mt-0.5 line-clamp-2 min-h-10 break-normal text-sm leading-5 [hyphens:none] ${m.course ? '' : 'text-neutral-600 dark:text-neutral-400'}`}
+                          <dt className="text-[11px] font-bold uppercase leading-4 tracking-wide text-neutral-600 dark:text-neutral-400">Curso</dt>
+                          <dd className={`mt-0.5 line-clamp-2 min-h-[2.25rem] break-normal text-sm leading-[1.125rem] [hyphens:none] ${m.course ? '' : 'text-neutral-600 dark:text-neutral-400'}`}
                             title={m.course ?? undefined}>
                             {m.course ?? 'Não informado'}
                           </dd>
                         </div>
                       </dl>
-                      <div className="mt-2 flex h-6 items-center gap-2" aria-hidden={!canSeeCompleteness(m)}>
-                        {canSeeCompleteness(m) && (
-                          <>
-                            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-carbon-800"
-                              role="img"
-                              aria-label={`Ficha em ${detail.percent}%`}>
-                              <div className="h-full rounded-full" style={{
-                                backgroundColor: barColor,
-                                width: `${detail.percent}%`,
-                              }} />
-                            </div>
-                            <span className="shrink-0 text-xs font-semibold"
-                              style={{ color: barColor }}>
-                              {detail.percent >= 100 ? 'Ficha completa' : `Ficha em ${detail.percent}%`}
-                            </span>
-                          </>
-                        )}
-                      </div>
                     </div>
                   </article>
                 );

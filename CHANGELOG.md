@@ -4,6 +4,10 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Cards de membros apertados, ficha completa sem aviso)
+- Pedido de Marcelo sobre o print dos cards novos: muito espaço vazio e ficha completa não precisa avisar. Sai a faixa de completude do rodapé com barra e texto Ficha completa; só a ficha incompleta mostra barra curta e Ficha em percentual, na linha dos rótulos Ingresso e Curso, sem reservar altura e sem mudar quem pode ver completude.
+- Zonas reservadas apertadas mantendo o alinhamento entre vizinhos: avatar de 56 para 48, nome em duas linhas mais baixo, linha de nome completo mais fina, cargo em uma linha de 20px, identidade de 52 para 40px, rodapé com coluna de ingresso fixa e curso em duas linhas mais baixas, respiros menores entre blocos. Grade com linhas de altura igual continua. Sem migration, sem push nem deploy nesta entrega.
+
 ## 2026-12-31 (Cards de membros no desenho dos subsistemas, M1 a M3)
 - M1, identidade: faixa superior de 4px, anel do avatar e iniciais tingidos na cor do subsistema principal, subsistema com ícone de 20px e nome na cor sem pílula, demais subsistemas em texto de apoio e menu sem moldura. Sem subsistema, faixa e iniciais neutras e texto Sem subsistema. No tema claro a cor do texto escurece para continuar legível, caso da Gestão amarela.
 - M2, alinhamento: nome em duas linhas reservadas, identidade em duas linhas com núcleo em linha de apoio ou pendência na mesma linha, rodapé em colunas Ingresso e Curso com curso em até duas linhas e grade com linhas de altura igual. Acaba o vão no meio de quem tem menos informação.
