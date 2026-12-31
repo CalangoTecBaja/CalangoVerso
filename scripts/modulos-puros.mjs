@@ -21,7 +21,7 @@ const MODULOS = [
   'members-governanca', 'cad', 'regulamento', 'subsystem-pages',
   'birthdays', 'dashboard', 'patrocinios',
   'documento-patrocinador', 'mascote-prefs', 'contexto-tela', 'nav',
-  'assinaturas', 'assinaturas-pdf', 'subsistema-secoes',
+  'assinaturas', 'assinaturas-pdf', 'subsistema-secoes', 'acessos-equipe',
 ];
 
 export function prepararModulosPuros(root, tmp) {

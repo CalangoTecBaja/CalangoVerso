@@ -28,6 +28,11 @@ import {
 } from '@/lib/cargo-solicitacoes';
 import { ROLE_PERMISSIONS } from '@/lib/permissions';
 import { recentActivity } from '@/lib/dashboard';
+import {
+  MISSING_MEMBER_LOGINS, filterMemberLogins, groupMemberLogins,
+  isMissingMemberLoginsRpc, summarizeMemberLogins,
+  type MemberLoginGroup, type MemberLoginRow,
+} from '@/lib/acessos-equipe';
 import type { Permission } from '@/lib/types';
 import { downloadCsv } from '@/lib/csv';
 import {
@@ -40,7 +45,7 @@ import { useHub } from '@/lib/store';
 import { ROLE_LABELS, type RoleSlug } from '@/lib/types';
 import { tabHeader } from '@/lib/nav';
 import {
-  btnGhost, btnPrimary, ConfirmModal, Field, inputCls, labelCls,
+  btnGhost, btnPrimary, chipCls, ConfirmModal, Field, inputCls, labelCls,
   PageHeader, RestrictedNotice, StatusBadge,
 } from '../ui';
 import {
@@ -642,6 +647,190 @@ function AtividadeRecentePanel() {
   );
 }
 
+// Acessos da equipe (0083, pedido de Marcelo ao enviar o link para
+// a equipe): quem já fez login, quem entrou mas falta trocar a
+// senha inicial e quem nunca entrou, com o último acesso de cada
+// um. A fonte é a RPC admin_member_logins, restrita a quem abre a
+// Administração; a resposta não traz e-mail nem dado sensível.
+// Conta arquivada fica fora, cadastro aguardando aprovação entra
+// marcado. No demo não há login real e nada é inventado.
+function AcessosEquipePanel({ className = '' }: { className?: string }) {
+  const { mode, currentUser } = useHub();
+  const [rows, setRows] = useState<MemberLoginRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<MemberLoginGroup | 'todos'>('todos');
+  const [showEntered, setShowEntered] = useState(false);
+
+  const load = async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setError('Cliente Supabase indisponível neste ambiente.');
+      return;
+    }
+    setLoading(true);
+    const { data, error: rpcError } = await supabase
+      .rpc('admin_member_logins');
+    setLoading(false);
+    if (rpcError) {
+      setRows(null);
+      setError(isMissingMemberLoginsRpc(rpcError.message)
+        ? MISSING_MEMBER_LOGINS
+        : `Não foi possível ler os acessos: ${rpcError.message}`);
+      return;
+    }
+    setError(null);
+    setRows((data ?? []) as MemberLoginRow[]);
+  };
+
+  useEffect(() => {
+    if (mode === 'supabase') void load();
+    // Só na abertura da aba; atualizar é pelo botão do bloco.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  if (!currentUser) return null;
+  const summary = rows ? summarizeMemberLogins(rows) : null;
+  const visible = rows ? filterMemberLogins(rows, query) : [];
+  const groups = groupMemberLogins(visible)
+    .filter((g) => filter === 'todos' || g.group === filter);
+  const searching = query.trim() !== '';
+  const chips: { value: MemberLoginGroup | 'todos'; label: string }[] = [
+    { value: 'todos', label: `Todos (${summary?.total ?? 0})` },
+    { value: 'nunca_entrou', label: `Nunca entrou (${summary?.nuncaEntrou ?? 0})` },
+    { value: 'falta_trocar_senha', label: `Falta trocar a senha (${summary?.faltaTrocarSenha ?? 0})` },
+    { value: 'ja_entrou', label: `Já entrou (${summary?.jaEntrou ?? 0})` },
+  ];
+
+  return (
+    <SectionBlock
+      id="acessos-equipe"
+      title="Acessos da equipe"
+      subtitle={summary
+        ? `${summary.jaEntrou} de ${summary.total} já entraram`
+          + (summary.faltaTrocarSenha
+            ? `, ${summary.faltaTrocarSenha} entraram e falta trocar a senha inicial`
+            : '')
+          + (summary.aguardandoAprovacao
+            ? `, ${summary.aguardandoAprovacao} aguardando aprovação`
+            : '')
+          + '. Último login do provedor de autenticação, sem e-mail nem dado sensível.'
+        : 'Quem já fez login, quem falta concluir o primeiro acesso e quem nunca entrou.'}
+      className={className}
+      action={mode === 'supabase' ? (
+        <button type="button" className={btnGhost} disabled={loading}
+          onClick={() => void load()}>
+          {loading ? 'Atualizando…' : 'Atualizar'}
+        </button>
+      ) : undefined}
+    >
+      {mode === 'demo' ? (
+        <p className="break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+          Demo sem login real: a entrada é por perfil fictício, então
+          não há último acesso para mostrar aqui.
+        </p>
+      ) : error ? (
+        <p role="alert" className="break-words text-sm leading-relaxed">
+          {error}
+        </p>
+      ) : rows === null ? (
+        <LoadingNotice message="Carregando acessos da equipe" />
+      ) : rows.length === 0 ? (
+        <CompactEmpty title="Nenhuma conta ativa ou aguardando aprovação" />
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="min-w-52 flex-1">
+              <label htmlFor="acessos-busca" className="sr-only">
+                Buscar pessoa pelo nome
+              </label>
+              <input id="acessos-busca" className={inputCls} value={query}
+                aria-label="Buscar pessoa pelo nome"
+                placeholder="Buscar pelo nome"
+                onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            {chips.map((chip) => (
+              <button key={chip.value} type="button"
+                aria-pressed={filter === chip.value}
+                className={chipCls(filter === chip.value)}
+                onClick={() => setFilter(chip.value)}>
+                {chip.label}
+              </button>
+            ))}
+          </div>
+          {visible.length === 0 ? (
+            <CompactEmpty title="Ninguém encontrado para a busca" />
+          ) : (
+            <div className="space-y-4">
+              {groups.filter((g) => g.rows.length > 0).map((g) => {
+                const collapsed = g.group === 'ja_entrou'
+                  && filter === 'todos' && !searching && !showEntered;
+                return (
+                  <div key={g.group}>
+                    <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                        {g.label} ({g.rows.length})
+                      </h3>
+                      {g.group === 'ja_entrou' && filter === 'todos'
+                        && !searching && (
+                        <button type="button" className={btnGhost}
+                          aria-expanded={showEntered}
+                          onClick={() => setShowEntered(!showEntered)}>
+                          {showEntered ? 'Ocultar' : 'Mostrar'}
+                        </button>
+                      )}
+                    </div>
+                    {!collapsed && (
+                      <ul className="density-list">
+                        {g.rows.map((row) => (
+                          <li key={row.member_id}
+                            className="flex items-start justify-between gap-3 text-sm">
+                            <span className="min-w-0">
+                              {row.account_state === 'ativo' ? (
+                                <Link href={`/equipe/membros/${row.member_id}`}
+                                  className="font-medium hover:text-yellow-800 hover:underline dark:hover:text-calango">
+                                  {row.name}
+                                </Link>
+                              ) : (
+                                <span className="font-medium">{row.name}</span>
+                              )}{' '}
+                              {row.account_state === 'aguardando_aprovacao' && (
+                                <Pill tone="yellow">aguardando aprovação</Pill>
+                              )}
+                              {row.must_change_password
+                                && row.last_sign_in_at && (
+                                <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                                  Falta trocar a senha inicial para usar o sistema.
+                                </span>
+                              )}
+                              {row.must_change_password
+                                && !row.last_sign_in_at && (
+                                <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+                                  Conta criada por administrador, senha inicial ainda não usada.
+                                </span>
+                              )}
+                            </span>
+                            <span className="shrink-0 text-xs text-neutral-600 dark:text-neutral-400">
+                              {row.last_sign_in_at
+                                ? `último login ${fmtDateTime(row.last_sign_in_at)}`
+                                : 'nunca entrou'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </SectionBlock>
+  );
+}
+
 export function AdministracaoModule() {
   const {
     data, currentUser, mode, addRecord, toast,
@@ -873,6 +1062,8 @@ export function AdministracaoModule() {
           )}
         </SectionBlock>
       )}
+
+      <AcessosEquipePanel className={isCommandUser ? 'mt-4' : ''} />
 
       {isSeloUser && (
         <div className="mt-4">

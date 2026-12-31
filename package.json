@@ -118,7 +118,9 @@
     "test:freios-dimensionamento": "node scripts/test-freios-dimensionamento.mjs",
     "test:pg-freios-dimensionamento": "node scripts/freios-dimensionamento-pg.mjs",
     "test:lideranca-principal": "node scripts/test-lideranca-principal.mjs",
-    "test:pg-lideranca-principal": "node scripts/lideranca-principal-pg.mjs"
+    "test:pg-lideranca-principal": "node scripts/lideranca-principal-pg.mjs",
+    "test:acessos-equipe": "node scripts/test-acessos-equipe.mjs",
+    "test:pg-acessos-equipe": "node scripts/acessos-equipe-pg.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",

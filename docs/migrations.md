@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 81 arquivos: 0001–0082, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0081, rodadas por Marcelo (a 0080 em 2026-12-30 e a 0081 em 2026-12-31); a 0082 é a próxima, antes do deploy do código que depende dela.
+Editor do Supabase. São 82 arquivos: 0001–0083, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0082, rodadas por Marcelo (a 0080 em 2026-12-30 e a 0081 e a 0082 em 2026-12-31); a 0083 é a próxima, antes do deploy do código que depende dela.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -104,7 +104,8 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 | 0080 | `0080_assinatura_gov_br.sql` | Assinatura só pelo Gov: baixar cópia, assinar na Assinatura Eletrônica gov.br e subir a versão assinada, com downloaded_at, uploaded_at, download_hash, método gov_br, arquivos copia_para_assinar e assinado_gov, RPCs de baixar e subir, assinatura interna nova recusada e histórico desenhado ou digitado preservado. Aditiva e idempotente. Aplicada em produção por Marcelo em 2026-12-30 |
 | 0081 | `0081_lideranca_subsistema_principal.sql` | Liderança só no subsistema principal: Gerente e Líder comandam só o principal, secundário é participação sem aprovar nem excluir como liderança; liderança de núcleo só com Gestão principal, Financeiro e NAAB pela liderança válida, `leader_id` novo só de Líder ativo do principal, Gerente concede Líder só no mesmo principal, últimos contados pela liderança válida e cerca de assinaturas sem vínculo secundário comum. Nomeação antiga inválida fica gravada e ignorada na leitura. Aditiva e idempotente. Aplicada em produção por Marcelo em 2026-12-31 |
 
-| 0082 | `0082_assinaturas_criador_le_assinados.sql` | Quem criou a coleta e indicou outro responsável lê coleta, participantes, arquivos e eventos e baixa a versão assinada de cada pessoa, sem comandar a coleta e sem ler resposta de campo. Download do assinado registra evento `assinado_baixado` com quem baixou, sem conteúdo. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
+| 0082 | `0082_assinaturas_criador_le_assinados.sql` | Quem criou a coleta e indicou outro responsável lê coleta, participantes, arquivos e eventos e baixa a versão assinada de cada pessoa, sem comandar a coleta e sem ler resposta de campo. Download do assinado registra evento `assinado_baixado` com quem baixou, sem conteúdo. Aditiva e idempotente. Aplicada em produção por Marcelo em 2026-12-31 |
+| 0083 | `0083_acessos_equipe.sql` | Acessos da equipe na Administração: RPC `admin_member_logins` lê o último login do provedor de autenticação (`auth.users.last_sign_in_at`) de contas ativas e cadastros aguardando aprovação, com troca da senha inicial pendente, só para Capitania, Vice-capitania ou selo técnico e sem e-mail nem dado sensível. Conta arquivada fora da lista. Aditiva e idempotente. Pendente de Marcelo rodar, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -112,8 +113,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 81 migrations
-versionadas até 0082. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 82 migrations
+versionadas até 0083. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 
@@ -130,7 +131,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0082)**, não o estado real
+a última migration **versionada no código (0083)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.
