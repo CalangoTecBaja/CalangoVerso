@@ -1,7 +1,9 @@
 // Formulários e pesquisas (revisão de 31/12/2026, ondas 1 a 3,
 // onda M1 de perguntar melhor, onda M2 de caminho, vaga e ritmo,
 // onda M4 de ler com profundidade, onda M3 de resposta virando
-// ação e onda M5 de conferência e trabalho a duas mãos):
+// ação, onda M5 de conferência e trabalho a duas mãos e onda
+// 0092 de imagem em pergunta e bloco e público com vários
+// recortes do mesmo tipo em união):
 // lógica pura do hub. Modelo reutilizável, formulário aberto com
 // público nominal congelado, resposta por pessoa e marca de quem
 // já respondeu são coisas separadas. Na pesquisa anônima a
@@ -15,11 +17,11 @@
 // ficha). CalangoGPT não lê resposta de formulário.
 
 import {
-  deadlineState, retentionLabel, resolveAudience, signatureSharesScope,
-  type DeadlineState,
+  deadlineState, retentionLabel, resolveAudience, resolveAudienceRefs,
+  signatureSharesScope, type DeadlineState,
 } from './assinaturas';
 
-export { resolveAudience, signatureSharesScope };
+export { resolveAudience, resolveAudienceRefs, signatureSharesScope };
 
 export const FORMULARIOS_DEMO_KEY = 'calangoverso-formularios-demo-v1';
 
@@ -38,7 +40,7 @@ export type FormQuestionType =
   | 'texto_curto' | 'texto_longo' | 'escolha_unica' | 'lista_suspensa'
   | 'caixas_selecao' | 'sim_nao' | 'escala' | 'numero' | 'data'
   | 'hora' | 'data_hora' | 'grade' | 'matriz_escala' | 'ordenacao'
-  | 'aceite' | 'secao' | 'texto_apoio';
+  | 'aceite' | 'secao' | 'texto_apoio' | 'imagem';
 
 /** Opções vindas do cadastro vivo. A resposta guarda o texto do
  *  rótulo no momento de responder, congelado: renomear o cadastro
@@ -136,6 +138,40 @@ export interface FormQuestion {
    *  digitadas. Opção fora do mapa não tem limite. Limite zero
    *  fecha a opção: quem marca entra direto na lista de espera. */
   slot_limits?: Record<string, number>;
+  /** 0092: imagem anexada à pergunta ou ao bloco. Caminho no
+   *  bucket privado formularios, no prefixo de quem enviou. No
+   *  demo marcado guarda a data URL otimizada, sem sair do
+   *  aparelho. Vale para pergunta respondível, seção e texto de
+   *  apoio; no bloco do tipo imagem é o próprio conteúdo. */
+  image_path?: string | null;
+  /** 0092: texto alternativo da imagem, para quem não vê a
+   *  imagem. Sem ele a tela usa o rótulo da pergunta ou do
+   *  bloco. */
+  image_alt?: string | null;
+}
+
+/** 0092: bucket privado das imagens de pergunta e de bloco.
+ *  Leitura só de quem já lê o formulário ou o modelo que mostra
+ *  a imagem, de quem enviou e do banco de perguntas do escopo,
+ *  por policy no servidor. Envio otimizado no navegador, lado
+ *  maior até 1600 px e teto gravado abaixo do limite do
+ *  bucket. */
+export const FORM_IMAGE_BUCKET = 'formularios';
+export const FORM_IMAGE_MAX_STORED_BYTES = 800 * 1024;
+export const FORM_IMAGE_ALT_MAX_CHARS = 300;
+const FORM_IMAGE_PATH_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(webp|png|jpg)$/i;
+const FORM_IMAGE_DATA_RE =
+  /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/;
+
+/** Caminho de imagem válido: arquivo do bucket privado ou, só
+ *  no demo marcado, data URL otimizada com teto de tamanho. O
+ *  servidor aceita só o caminho do bucket e recusa data URL,
+ *  para a imagem não inchar o jsonb das perguntas. */
+export function isFormImagePath(value: unknown): value is string {
+  if (typeof value !== 'string' || !value) return false;
+  if (FORM_IMAGE_PATH_RE.test(value)) return true;
+  return value.length <= 1_400_000 && FORM_IMAGE_DATA_RE.test(value);
 }
 
 export type FormAnswerValue =
@@ -417,7 +453,7 @@ export const FORM_QUESTION_TYPES: FormQuestionType[] = [
   'texto_curto', 'texto_longo', 'escolha_unica', 'lista_suspensa',
   'caixas_selecao', 'sim_nao', 'escala', 'numero', 'data', 'hora',
   'data_hora', 'grade', 'matriz_escala', 'ordenacao', 'aceite',
-  'secao', 'texto_apoio',
+  'secao', 'texto_apoio', 'imagem',
 ];
 
 export const QUESTION_TYPE_LABEL: Record<FormQuestionType, string> = {
@@ -438,6 +474,7 @@ export const QUESTION_TYPE_LABEL: Record<FormQuestionType, string> = {
   aceite: 'Aceite',
   secao: 'Seção',
   texto_apoio: 'Texto de apoio',
+  imagem: 'Imagem',
 };
 
 export const FORM_STATUS_LABEL: Record<FormStatus, string> = {
@@ -453,8 +490,15 @@ export const FORM_TEMPLATE_STATUS_LABEL: Record<FormTemplateStatus, string> = {
  *  resposta. Pergunta arquivada não entra em resposta nova. */
 export function isAnswerable(question: FormQuestion): boolean {
   return !question.archived
-    && question.type !== 'secao' && question.type !== 'texto_apoio';
+    && question.type !== 'secao' && question.type !== 'texto_apoio'
+    && question.type !== 'imagem';
 }
+
+/** Bloco que organiza a leitura e não coleta resposta: seção,
+ *  texto de apoio e imagem solta. */
+export const isFormBlock = (question: FormQuestion): boolean =>
+  question.type === 'secao' || question.type === 'texto_apoio'
+  || question.type === 'imagem';
 
 export function activeQuestions(questions: FormQuestion[]): FormQuestion[] {
   return questions.filter((q) => !q.archived);
@@ -875,10 +919,26 @@ export function validateQuestions(questions: FormQuestion[]): string | null {
     }
   });
   for (const [questionIndex, question] of questions.entries()) {
-    if (!question.label.trim()) {
+    if (!question.label.trim() && question.type !== 'imagem') {
       return question.type === 'secao'
         ? 'Toda seção precisa de título.'
         : 'Toda pergunta precisa de rótulo.';
+    }
+    if (question.image_path != null && question.image_path !== ''
+      && !isFormImagePath(question.image_path)) {
+      return `A imagem de ${question.label || 'bloco de imagem'} `
+        + 'não é um arquivo válido do bucket de formulários. '
+        + 'Envie a imagem de novo pelo editor.';
+    }
+    if (question.type === 'imagem' && !question.image_path) {
+      return 'O bloco de imagem precisa de uma imagem enviada. '
+        + 'Anexe a imagem ou tire o bloco.';
+    }
+    if ((question.image_alt ?? '').length
+      > FORM_IMAGE_ALT_MAX_CHARS) {
+      return `O texto alternativo da imagem de `
+        + `${question.label || 'bloco de imagem'} passa de `
+        + `${FORM_IMAGE_ALT_MAX_CHARS} caracteres.`;
     }
     if (!KEY_RE.test(question.key)) {
       return `Chave de pergunta inválida: ${question.key}. Use letras minúsculas, números e sublinhado.`;
@@ -1615,6 +1675,9 @@ export function normalizeQuestion(value: unknown): FormQuestion {
         return value === null ? [] : [[option, value]];
       }))
       : {},
+    image_path: isFormImagePath(row.image_path)
+      ? row.image_path : null,
+    image_alt: str(row, 'image_alt') ?? null,
   };
 }
 
@@ -2078,7 +2141,7 @@ export function summarizeQuestion(
   question: FormQuestion,
   responses: readonly (FormResponseRow | FormAnswers)[],
 ): FormQuestionSummary {
-  if (question.type === 'secao' || question.type === 'texto_apoio') {
+  if (isFormBlock(question)) {
     return { total: 0 };
   }
   const values = answersOf(responses)
@@ -3018,7 +3081,8 @@ export function newQuestion(type: FormQuestionType): FormQuestion {
   const unique = `${Date.now().toString(36)}${questionCounter.toString(36)}`
     + Math.random().toString(36).slice(2, 6);
   const label = type === 'secao' ? 'Nova seção'
-    : type === 'texto_apoio' ? 'Texto de apoio' : 'Nova pergunta';
+    : type === 'texto_apoio' ? 'Texto de apoio'
+      : type === 'imagem' ? '' : 'Nova pergunta';
   const question: FormQuestion = {
     id: `pergunta-${unique}`,
     key: `pergunta_${unique}`.slice(0, 40),

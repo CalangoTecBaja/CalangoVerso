@@ -768,6 +768,31 @@ export function resolveAudience(
   return [...new Set(ids)];
 }
 
+/** União de recortes do mesmo tipo (0092, formulários): marcar
+ *  dois cargos inclui quem estiver em qualquer um dos dois, com
+ *  pessoa contada uma vez. Vale igual para subsistema, núcleo,
+ *  temporada de ingresso e competição. Pessoas nomeadas e equipe
+ *  toda ignoram os recortes e resolvem uma vez, como antes.
+ *  Recorte vazio ou repetido não quebra nem duplica. A lista
+ *  nominal congela na abertura e a cerca confere pessoa a
+ *  pessoa no servidor, sem mudança de RPC. */
+export function resolveAudienceRefs(
+  kind: AudienceKind, refIds: readonly string[],
+  members: AudienceMemberRef[],
+  competitionParticipants: { competition_id: string; member_id: string }[] = [],
+  namedIds: string[] = [],
+): string[] {
+  if (kind === 'pessoas' || kind === 'equipe_toda') {
+    return resolveAudience(kind, null, members,
+      competitionParticipants, namedIds);
+  }
+  const refs = [...new Set(refIds.map((ref) => ref.trim())
+    .filter(Boolean))];
+  return [...new Set(refs.flatMap((ref) =>
+    resolveAudience(kind, ref, members, competitionParticipants,
+      namedIds)))];
+}
+
 /** Cerca de criação sem manage_all, espelho de
  *  signature_shares_scope: Gerente e Líder coletam de quem tem o
  *  mesmo subsistema principal que eles; liderança válida de núcleo

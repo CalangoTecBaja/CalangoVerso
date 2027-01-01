@@ -4,6 +4,26 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-01 (Formulários: imagem e público com vários recortes)
+
+- Imagem anexada a pergunta, seção e texto de apoio e bloco de
+  imagem solto entre perguntas, com legenda opcional e texto
+  alternativo. JPG, PNG ou WebP de até 10 MB, otimizada no
+  navegador mantendo proporção e transparência, em bucket privado
+  com leitura só de quem já lê o formulário ou o modelo que mostra
+  a imagem, de quem enviou e do banco de perguntas do escopo.
+  Envio só de quem cria ou de coeditor convidado, no próprio
+  prefixo; selo sozinho não envia nem lê. Trocar a imagem de
+  pergunta já respondida versiona a pergunta, como trocar o texto.
+- Público com vários recortes do mesmo tipo em união, como Líder e
+  Gerente juntos, valendo para subsistema, núcleo, temporada de
+  ingresso e competição, na abertura, no agendamento, ao adicionar
+  público e ao repetir do modelo. Pessoa contada uma vez, lista
+  nominal congelada e cerca pessoa a pessoa como antes, sem
+  mudança de RPC.
+- Migration 0092 aditiva e idempotente, pendente de Marcelo rodar
+  depois da 0091 e antes do deploy.
+
 ## 2026-12-31 (Formulários, onda M3: resposta virando ação)
 
 - Aba Virar ação nas respostas, sempre proposta editável

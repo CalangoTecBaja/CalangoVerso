@@ -77,7 +77,7 @@ Total: **69 permissões × 7 cargos**
 | signatures.manage_all | 2/7 | capitania, vice-capitania | 2 | 14 |
 | signatures.export | 2/7 | capitania, vice-capitania | 1 | 14 |
 | forms.create | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 7 |
-| forms.manage_all | 2/7 | capitania, vice-capitania | 2 | 33 |
+| forms.manage_all | 2/7 | capitania, vice-capitania | 2 | 35 |
 | forms.export | 2/7 | capitania, vice-capitania | 1 | 6 |
 
 ## Proposta enxuta (~30) — NÃO aplicada, aguarda aprovação item a item

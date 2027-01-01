@@ -35,8 +35,15 @@
 // perguntas do escopo e coeditor e leitor convidados dentro do
 // escopo de quem criou, com leitura e edição em evento e selo
 // sem acesso.
+// Onda 0092: imagem em pergunta e bloco no bucket privado com
+// leitura só de quem já lê o formulário, envio só de quem cria
+// ou coeditor no próprio prefixo, troca de imagem respondida
+// versionando a pergunta e público com vários recortes em
+// união chegando como lista nominal deduplicada, com
+// form_add_audience somando só quem é novo e recusando o todo
+// com alguém fora do escopo.
 // Baseline completa, reaplicação da 0085, da 0087, da 0088, da
-// 0089, da 0090 e da 0091 duas vezes cada, nesta ordem.
+// 0089, da 0090, da 0091 e da 0092 duas vezes cada, nesta ordem.
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readFileSync } from 'node:fs';
@@ -90,7 +97,12 @@ const mig91 = readFileSync(
   'utf8');
 await db.exec(mig91);
 await db.exec(mig91);
-console.log('baseline aplicada, 0085, 0087, 0088, 0089, 0090 e 0091 reaplicadas duas vezes');
+const mig92 = readFileSync(
+  `${root}/supabase/migrations/0092_formularios_imagem_publico_recortes.sql`,
+  'utf8');
+await db.exec(mig92);
+await db.exec(mig92);
+console.log('baseline aplicada, 0085, 0087, 0088, 0089, 0090, 0091 e 0092 reaplicadas duas vezes');
 
 const CAP = '11111111-1111-1111-1111-111111111111';
 const LIDER = '22222222-2222-2222-2222-222222222222';
@@ -1975,6 +1987,147 @@ const leitorDepois = await asUser(LEITOR, `
   select public.form_get_form_responses('${quizId}') as data`);
 check('M5: remover colaborador encerra leitura registrada',
   removeuLeitor.ok && !leitorDepois.ok);
+
+
+
+// 0092: bucket privado, envio no próprio prefixo e leitura só
+// de quem já lê o formulário que mostra a imagem.
+const bucketImg = await q(`
+  select public, file_size_limit, allowed_mime_types
+    from storage.buckets where id = 'formularios'`);
+check('0092: bucket de imagens privado com teto e tipos',
+  bucketImg.length === 1 && bucketImg[0].public === false
+  && Number(bucketImg[0].file_size_limit) === 1048576
+  && bucketImg[0].allowed_mime_types.includes('image/webp'));
+const imgPath = `${LIDER}/99999999-9999-9999-9999-999999999991.webp`;
+const imgPath2 = `${LIDER}/99999999-9999-9999-9999-999999999992.webp`;
+const enviouImg = await asUser(LIDER, `
+  insert into storage.objects (bucket_id, name)
+  values ('formularios', '${imgPath}') returning name`);
+const enviouOutra = await asUser(LIDER, `
+  insert into storage.objects (bucket_id, name)
+  values ('formularios', '${imgPath2}') returning name`);
+const membroEnvia = await asUser(A[0], `
+  insert into storage.objects (bucket_id, name)
+  values ('formularios',
+    '${A[0]}/99999999-9999-9999-9999-999999999993.webp')
+  returning name`);
+const prefixoAlheio = await asUser(LIDER, `
+  insert into storage.objects (bucket_id, name)
+  values ('formularios',
+    '${CAP}/99999999-9999-9999-9999-999999999994.webp')
+  returning name`);
+const seloEnvia = await asUser(SELO, `
+  insert into storage.objects (bucket_id, name)
+  values ('formularios',
+    '${SELO}/99999999-9999-9999-9999-999999999995.webp')
+  returning name`);
+check('0092: envio só de quem cria, no próprio prefixo',
+  enviouImg.ok && enviouOutra.ok && !membroEnvia.ok
+  && !prefixoAlheio.ok && !seloEnvia.ok);
+
+const perguntasImg = [
+  { id: 'qi1', key: 'peca', label: 'Qual peça é esta?',
+    type: 'texto_curto', required: true,
+    image_path: imgPath, image_alt: 'Pinça de freio' },
+  { id: 'bi1', key: 'esquema', label: 'Esquema da oficina',
+    type: 'imagem', required: true, image_path: imgPath },
+];
+const criouImg = await asUser(LIDER, `
+  select public.form_create('Imagem teste', null,
+    ${json(perguntasImg)}, false, false, false, null,
+    '${LIDER}', null, null) as id`);
+const imgFormId = criouImg.rows[0].id;
+// União de dois recortes chega como lista nominal com repetido:
+// o servidor deduplica e grava uma linha por pessoa.
+const abriuImg = await asUser(LIDER, `
+  select public.form_open('${imgFormId}',
+    array['${A[0]}', '${A[1]}', '${A[0]}']::uuid[])`);
+const publicoImg = await q(`
+  select count(*)::int as n from public.form_audience
+   where form_id = '${imgFormId}'`);
+check('0092: pergunta e bloco com imagem, público deduplicado',
+  criouImg.ok && abriuImg.ok && publicoImg[0].n === 2);
+const leImgPublico = await asUser(A[0], `
+  select name from storage.objects
+   where bucket_id = 'formularios' and name = '${imgPath}'`);
+const leImgFora = await asUser(FORA, `
+  select name from storage.objects
+   where bucket_id = 'formularios' and name = '${imgPath}'`);
+const leImgSelo = await asUser(SELO, `
+  select name from storage.objects
+   where bucket_id = 'formularios' and name = '${imgPath}'`);
+const leImgDono = await asUser(LIDER, `
+  select name from storage.objects
+   where bucket_id = 'formularios' and name = '${imgPath}'`);
+check('0092: imagem só para quem já lê o formulário',
+  leImgPublico.rows.length === 1 && leImgFora.rows.length === 0
+  && leImgSelo.rows.length === 0 && leImgDono.rows.length === 1);
+
+// Caminho inválido, data URL e bloco sem imagem recusam.
+const imgInvalida = await asUser(LIDER, `
+  select public.form_create('Imagem invalida', null,
+    ${json([{ ...perguntasImg[0],
+      image_path: 'https://exemplo.com/x.png' }])},
+    false, false, false, null, '${LIDER}', null, null) as id`);
+const imgDataUrl = await asUser(LIDER, `
+  select public.form_create('Imagem data', null,
+    ${json([{ ...perguntasImg[0],
+      image_path: 'data:image/webp;base64,AAAA' }])},
+    false, false, false, null, '${LIDER}', null, null) as id`);
+const blocoSemImg = await asUser(LIDER, `
+  select public.form_create('Bloco sem imagem', null,
+    ${json([perguntasImg[0],
+      { id: 'bi2', key: 'vazio', label: 'Vazio', type: 'imagem',
+        required: false }])},
+    false, false, false, null, '${LIDER}', null, null) as id`);
+check('0092: caminho inválido, data URL e bloco vazio recusam',
+  !imgInvalida.ok && !imgDataUrl.ok && !blocoSemImg.ok
+  && blocoSemImg.message.includes('bloco de imagem'));
+
+// Trocar a imagem de pergunta respondida versiona: a antiga
+// arquiva com a imagem dela e a nova entra no lugar.
+await asUser(A[0], `
+  select public.form_submit('${imgFormId}',
+    '{"peca":"Pinça"}'::jsonb)`);
+const trocouImg = await asUser(LIDER, `
+  select public.form_save_questions('${imgFormId}',
+    ${json([{ ...perguntasImg[0], image_path: imgPath2 },
+      perguntasImg[1]])})`);
+const perguntasDepois = await q(`
+  select questions from public.form_surveys
+   where id = '${imgFormId}'`);
+const versoesPeca = perguntasDepois[0].questions
+  .filter((item) => item.label === 'Qual peça é esta?');
+check('0092: trocar imagem respondida versiona a pergunta',
+  trocouImg.ok && versoesPeca.length === 2
+  && versoesPeca.some((item) => item.archived
+    && item.image_path === imgPath && item.key === 'peca')
+  && versoesPeca.some((item) => !item.archived
+    && item.image_path === imgPath2 && item.key !== 'peca'));
+
+// Adicionar público com sobreposição soma só quem é novo, com
+// motivo dos recortes; com alguém fora do escopo recusa o todo
+// sem gravar ninguém.
+const adicionou = await asUser(LIDER, `
+  select public.form_add_audience('${imgFormId}',
+    array['${A[1]}', '${A[2]}']::uuid[],
+    'Adicionado depois da abertura pelo responsável: '
+    || 'Líder + Gerente.')`);
+const publicoDepois = await q(`
+  select member_id, added_reason from public.form_audience
+   where form_id = '${imgFormId}' order by member_id`);
+const adicionaFora = await asUser(LIDER, `
+  select public.form_add_audience('${imgFormId}',
+    array['${A[3]}', '${FORA}']::uuid[], 'teste')`);
+const publicoFinal = await q(`
+  select count(*)::int as n from public.form_audience
+   where form_id = '${imgFormId}'`);
+check('0092: adicionar público soma só novos e cerca recusa o todo',
+  adicionou.ok && publicoDepois.length === 3
+  && publicoDepois.some((row) => row.member_id === A[2]
+    && row.added_reason.includes('Líder + Gerente'))
+  && !adicionaFora.ok && publicoFinal[0].n === 3);
 
 
 console.log(`formularios-pg: ${passed} verificações verdes`);

@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 90 arquivos: 0001–0091, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0085, rodadas por Marcelo (a 0080 em 2026-12-30 e a 0081 a 0085 em 2026-12-31); a 0086, a 0087, a 0088, a 0089, a 0090 e a 0091 são as próximas, nesta ordem, antes do deploy do código que depende delas.
+Editor do Supabase. São 91 arquivos: 0001–0092, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0091, rodadas por Marcelo (a 0080 em 2026-12-30, a 0081 a 0085 em 2026-12-31 e a 0086 a 0091 entre 2026-12-31 e 2027-01-01); a 0092 é a próxima, antes do deploy do código que depende dela.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -116,6 +116,7 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 
 | 0090 | `0090_formularios_resposta_acao.sql` | Formulários onda M3, resposta virando ação, sempre proposta confirmada por quem comanda o formulário com permissão do módulo destino conferida no servidor: mapa de calor da grade com recorte por subsistema agregado no servidor, evento de disponibilidade no calendário convidando quem marcou o horário, contagem de tamanhos com quem falta contado virando lista de compra em rascunho em revisão antes do pedido, ponto mais fraco de escala ou matriz virando tarefa com título editável, responsável e prazo, e presença com vaga alimentando o evento sem segunda lista, com promoção e desistência refletindo por trigger. Tabela nova `form_action_links` declarando o que já virou ação, `attendance` ganhando convidado, confirmado e espera com uma linha por pessoa e evento, e compra ganhando status rascunho que só vira pedido ou cancela, revisável por quem pediu. Anônima só ação agregada com 5 respostas ou mais, sem convite nominal nem nome, recorte pequeno suprimido; selo sozinho sem leitura nem ação, CalangoGPT fora. Comparar edições do mesmo modelo é leitura da tela sobre o resumo existente. Aditiva e idempotente. Pendente de Marcelo rodar depois da 0089, antes do deploy do código que depende dela |
 | 0091 | `0091_formularios_conferencia_duas_maos.sql` | Formulários onda M5, conferência e trabalho a duas mãos: modo conferência com gabarito, ponto e explicação por pergunta de escolha única, caixas, lista e texto curto, gabarito em tabela própria sem leitura direta de quem responde, pontuação gravada pelo servidor no envio, resultado imediato, depois do fechamento (padrão) ou liberado pelo responsável, média e perguntas mais erradas no resumo, sem nota oficial nem ranking, e embaralhar opções só na conferência. Conferência recusada com resposta anônima e com vaga por opção, de forma declarada. Banco de perguntas reutilizáveis dentro do escopo, coeditor e leitor convidados dentro do escopo de quem criou e com a cerca de criação, leitura e edição do colaborador registradas em evento, leitor sem gabarito, duplicação nem comando, coeditor sem comando, selo sozinho sem acesso. Sexto modelo de partida, conferência de treinamento, em rascunho. Aditiva e idempotente. Pendente de Marcelo rodar depois da 0090, antes do deploy do código que depende dela |
+| 0092 | `0092_formularios_imagem_publico_recortes.sql` | Formulários: imagem anexada a pergunta, seção e texto de apoio e bloco de imagem solto entre perguntas, com legenda opcional e texto alternativo, arquivo no bucket privado `formularios` no prefixo de quem enviou, otimizado no navegador, leitura só de quem já lê o formulário ou o modelo que mostra a imagem, de quem enviou e do banco de perguntas do escopo; envio só de quem cria ou coeditor convidado, selo sozinho sem enviar nem ler; data URL recusada no servidor; trocar imagem de pergunta respondida versiona a pergunta. Público com vários recortes do mesmo tipo em união resolvido na tela, lista nominal congelada e cerca pessoa a pessoa sem mudança de RPC. Aditiva e idempotente. Pendente de Marcelo rodar depois da 0091, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -123,8 +124,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 90 migrations
-versionadas até 0091. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 91 migrations
+versionadas até 0092. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 

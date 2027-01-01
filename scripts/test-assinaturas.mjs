@@ -113,6 +113,46 @@ check('público por recorte vira lista nominal de ativos', () => {
     assinaturas.resolveAudience('pessoas', null, members, [], ['b', 'c']), ['b']);
 });
 
+check('público com vários recortes do mesmo tipo em união (0092)', () => {
+  const members = [
+    { id: 'a', status: 'ativo', roles: ['lider_subsistema'], subsystem_ids: ['s1', 's2'], nucleo_ids: ['n1'], entry_season_id: 't1' },
+    { id: 'b', status: 'ativo', roles: ['gerente'], subsystem_ids: ['s2'], nucleo_ids: ['n2'], entry_season_id: 't2' },
+    { id: 'c', status: 'ativo', roles: ['membro'], subsystem_ids: ['s3'], nucleo_ids: [], entry_season_id: 't1' },
+    { id: 'd', status: 'arquivado', roles: ['gerente'], subsystem_ids: ['s1'], nucleo_ids: ['n1'], entry_season_id: 't2' },
+  ];
+  // Dois cargos: quem estiver em qualquer um entra, uma vez.
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'cargo', ['lider_subsistema', 'gerente'], members), ['a', 'b']);
+  // Dois subsistemas com sobreposição por vínculo secundário.
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'subsistema', ['s1', 's2'], members), ['a', 'b']);
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'nucleo', ['n1', 'n2'], members), ['a', 'b']);
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'temporada_ingresso', ['t1', 't2'], members), ['a', 'c', 'b']);
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'competicao', ['comp1', 'comp2'], members, [
+      { competition_id: 'comp1', member_id: 'a' },
+      { competition_id: 'comp2', member_id: 'a' },
+      { competition_id: 'comp2', member_id: 'c' },
+      { competition_id: 'comp2', member_id: 'd' },
+    ]), ['a', 'c']);
+  // Um recorte só devolve o mesmo que o resolvedor antigo.
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'cargo', ['gerente'], members),
+    assinaturas.resolveAudience('cargo', 'gerente', members));
+  // Vazio, repetido e em branco não quebram nem duplicam.
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'cargo', [], members), []);
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'cargo', ['gerente', 'gerente', ''], members), ['b']);
+  // Pessoas e equipe toda ignoram recortes.
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'pessoas', ['gerente'], members, [], ['c', 'd']), ['c']);
+  assert.deepEqual(assinaturas.resolveAudienceRefs(
+    'equipe_toda', ['gerente'], members), ['a', 'b', 'c']);
+});
+
 const campaign = {
   id: 'coleta1', title: 'Ciência (teste)', category: 'Ciência',
   mode: 'coletivo', privacy_class: 'pessoal', status: 'aberta',

@@ -288,6 +288,77 @@ check('público e cerca reaproveitados das assinaturas por import', () => {
   assert.ok(!fonte.includes('—'), 'sem travessão na biblioteca');
 });
 
+check('imagem em pergunta e bloco de imagem (0092)', () => {
+  const dono = '11111111-1111-1111-1111-111111111111';
+  const arquivo = '22222222-2222-2222-2222-222222222222';
+  const caminho = `${dono}/${arquivo}.webp`;
+  const comImagem = [
+    { id: 'q1', key: 'q1', label: 'Qual peça é esta?',
+      type: 'texto_curto', required: true,
+      image_path: caminho, image_alt: 'Pinça de freio dianteira' },
+    { id: 'b1', key: 'b1', label: 'Esquema da oficina',
+      type: 'imagem', required: true, image_path: caminho },
+    { id: 'b2', key: 'b2', label: '', type: 'imagem',
+      required: false, image_path: caminho },
+  ];
+  assert.equal(formularios.validateQuestions(comImagem), null);
+  assert.equal(formularios.isAnswerable(comImagem[0]), true);
+  assert.equal(formularios.isAnswerable(comImagem[1]), false);
+  assert.equal(formularios.isFormBlock(comImagem[1]), true);
+  assert.deepEqual(
+    formularios.summarizeQuestion(comImagem[1], []), { total: 0 });
+  // Bloco sem imagem, caminho inválido e alt longo recusam.
+  assert.match(formularios.validateQuestions([
+    comImagem[0],
+    { id: 'b3', key: 'b3', label: 'Sem imagem', type: 'imagem',
+      required: false },
+  ]), /bloco de imagem precisa de uma imagem/);
+  assert.match(formularios.validateQuestions([
+    { ...comImagem[0], image_path: 'https://exemplo.com/x.png' },
+  ]), /não é um arquivo válido/);
+  assert.match(formularios.validateQuestions([
+    { ...comImagem[0], image_alt: 'x'.repeat(301) },
+  ]), /texto alternativo/);
+  // Data URL só no demo marcado, com teto.
+  assert.equal(formularios.isFormImagePath(
+    'data:image/webp;base64,AAAA'), true);
+  assert.equal(formularios.isFormImagePath(
+    `data:image/webp;base64,${'A'.repeat(1_500_000)}`), false);
+  assert.equal(formularios.isFormImagePath(caminho), true);
+  assert.equal(formularios.FORM_IMAGE_BUCKET, 'formularios');
+  // Normalização preserva imagem e descarta caminho estranho.
+  const normalizada = formularios.normalizeQuestion(comImagem[0]);
+  assert.equal(normalizada.image_path, caminho);
+  assert.equal(normalizada.image_alt, 'Pinça de freio dianteira');
+  assert.equal(formularios.normalizeQuestion(
+    { ...comImagem[0], image_path: 'x' }).image_path, null);
+  // Responder não exige nada do bloco e a cópia importada
+  // mantém a imagem.
+  assert.equal(formularios.validateAnswers(comImagem,
+    { q1: 'Pinça' }), null);
+  const copia = formularios.copyQuestionForImport(comImagem[0]);
+  assert.equal(copia.image_path, caminho);
+  assert.notEqual(copia.key, comImagem[0].key);
+  const bloco = formularios.newQuestion('imagem');
+  assert.equal(bloco.label, '');
+  assert.equal(bloco.required, false);
+});
+
+check('público com vários recortes reaproveitado (0092)', () => {
+  const members = [
+    { id: 'a', status: 'ativo', roles: ['lider_subsistema'], subsystem_ids: ['s1'] },
+    { id: 'b', status: 'ativo', roles: ['gerente'], subsystem_ids: ['s1'] },
+    { id: 'c', status: 'arquivado', roles: ['gerente'], subsystem_ids: ['s1'] },
+  ];
+  assert.deepEqual(formularios.resolveAudienceRefs(
+    'cargo', ['lider_subsistema', 'gerente'], members), ['a', 'b']);
+  const tela = readFileSync(
+    join(root, 'components/modules/formularios.tsx'), 'utf8');
+  assert.ok(tela.includes('Recortes do público, um ou mais'));
+  assert.ok(tela.includes('Adicionar imagem'));
+  assert.ok(!tela.includes('—'), 'sem travessão na tela');
+});
+
 check('seis modelos de partida em rascunho e válidos', () => {
   const starters = formularios.starterFormTemplates();
   assert.equal(starters.length, 6);

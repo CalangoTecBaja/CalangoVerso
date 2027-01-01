@@ -42,6 +42,11 @@
 // amostra declaradas. Permissão do módulo destino é conferida
 // no servidor; pesquisa anônima só gera ação agregada, sem
 // convite nominal nem nome de quem falta.
+// Onda 0092: imagem anexada a pergunta, seção e texto de apoio e
+// bloco de imagem solto, no bucket privado formularios com
+// leitura só de quem já lê o formulário ou o modelo; público com
+// vários recortes do mesmo tipo em união, pessoa contada uma vez,
+// lista nominal congelada e cerca pessoa a pessoa como antes.
 // Formulário vencendo fecha pela varredura do servidor ao abrir o
 // hub. Pesquisa anônima não substitui o NAAB e formulário não gera
 // documento nem aceite com valor de assinatura.
@@ -49,7 +54,8 @@
 import {
   Archive, ArrowLeft, BarChart3, Bell, Check, ChevronDown,
   ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Download,
-  Eye, GripVertical, ListChecks, Lock, Plus, Printer, RotateCcw,
+  Eye, GripVertical, ImagePlus, ListChecks, Lock, Plus, Printer,
+  RotateCcw,
   Save, Search, Send, Settings, Trash2, UserPlus, Users, X,
 } from 'lucide-react';
 import {
@@ -57,14 +63,19 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  resolveAudience, signatureSharesScope, type AudienceKind,
+  resolveAudienceRefs, signatureSharesScope, type AudienceKind,
 } from '@/lib/assinaturas';
+import {
+  COVER_PHOTO_ACCEPT, optimizeCoverPhoto, storedPhotoUrl,
+  uploadStoredPhoto,
+} from '@/lib/cover-photo';
 import { downloadCsv } from '@/lib/csv';
 import { downloadBlob } from '@/lib/download';
 import {
   ANON_MIN_CELL, ANON_MIN_RESPONSES, DYNAMIC_SOURCE_LABEL,
   FORM_COLLABORATOR_LABEL, FORM_CROSS_DIMENSIONS,
   FORM_CROSS_DIMENSION_LABEL, FORM_QUIZ_RELEASE_LABEL,
+  FORM_IMAGE_BUCKET, FORM_IMAGE_MAX_STORED_BYTES,
   FORMULARIOS_DEMO_KEY, FORM_STATUS_LABEL,
   FORM_TEMPLATE_STATUS_LABEL, OTHER_PREFIX, QUESTION_TYPE_LABEL,
   activeQuestions, answerText, availabilityHeatmap, choiceCounts,
@@ -195,7 +206,7 @@ function deadlineFromInput(value: string): string {
 const MISSING_FORMULARIOS =
   'Formulários e pesquisas indisponível neste ambiente: falta '
   + 'aplicar as migrations de formulários e pesquisas (0085, '
-  + '0087, 0088, 0089, 0090 e 0091) no Supabase antes do '
+  + '0087, 0088, 0089, 0090, 0091 e 0092) no Supabase antes do '
   + 'deploy deste '
   + 'código. '
   + 'Nada foi gravado nem fingido como lista vazia.';
@@ -243,6 +254,8 @@ interface QView {
   dynamicSource: FormDynamicSource | null;
   branchRules: FormBranchRule[];
   slotLimits: Record<string, number>;
+  imagePath: string;
+  imageAlt: string;
   archived: boolean;
   addedAfterOpen: boolean;
   raw: FormQuestion;
@@ -295,6 +308,8 @@ function qView(question: FormQuestion, index: number): QView {
         return value === null ? [] : [[option, value]];
       }))
       : {},
+    imagePath: str(row, 'image_path'),
+    imageAlt: str(row, 'image_alt'),
     archived: bool(row, 'archived', 'is_archived'),
     addedAfterOpen: bool(row, 'added_after_open', 'is_addition',
       'acrescimo'),
@@ -327,6 +342,8 @@ function qRaw(view: QView): FormQuestion {
     dynamic_source: view.dynamicSource,
     branch_rules: view.branchRules,
     slot_limits: view.slotLimits,
+    image_path: view.imagePath || null,
+    image_alt: view.imageAlt.trim() || null,
     archived: view.archived,
     added_after_open: view.addedAfterOpen,
   } as unknown as FormQuestion;
@@ -375,7 +392,9 @@ const quizKeysPayload = (
 const isSection = (q: QView) => /secao|section/.test(q.type);
 const isSupport = (q: QView) =>
   /apoio|support|informativo/.test(q.type);
-const isAnswerableQ = (q: QView) => !isSection(q) && !isSupport(q);
+const isImageBlock = (q: QView) => q.type === 'imagem';
+const isAnswerableQ = (q: QView) =>
+  !isSection(q) && !isSupport(q) && !isImageBlock(q);
 const hasOptions = (q: QView) =>
   q.type === 'escolha_unica' || q.type === 'lista_suspensa'
   || q.type === 'caixas_selecao' || q.type === 'ordenacao';
@@ -441,6 +460,7 @@ function makeQuestion(
   }
   if (isSection(view) && !view.label) view.label = 'Nova seção';
   if (isSupport(view) && !view.label) view.label = 'Texto de apoio';
+  if (isImageBlock(view)) view.required = false;
   return view;
 }
 
@@ -454,6 +474,8 @@ const sectionType = (): FormQuestionType | null =>
   QUESTION_TYPES.find((t) => /secao|section/.test(t)) ?? null;
 const supportType = (): FormQuestionType | null =>
   QUESTION_TYPES.find((t) => /apoio|support/.test(t)) ?? null;
+const imageType = (): FormQuestionType | null =>
+  QUESTION_TYPES.find((t) => t === 'imagem') ?? null;
 
 function errorList(result: unknown): string[] {
   if (!result) return [];
@@ -478,10 +500,14 @@ function questionErrors(views: QView[]): string[] {
     local.push('O formulário precisa de pelo menos uma pergunta.');
   }
   views.forEach((q, i) => {
-    if (!q.label.trim()) {
+    if (!q.label.trim() && !isImageBlock(q)) {
       local.push(isSection(q)
         ? `A seção ${i + 1} está sem título.`
         : `A pergunta ${i + 1} está sem texto.`);
+    }
+    if (isImageBlock(q) && !q.imagePath) {
+      local.push('O bloco de imagem está sem imagem. '
+        + 'Anexe a imagem ou tire o bloco.');
     }
     if (hasOptions(q)
       && q.options.filter((o) => o.trim()).length < 2) {
@@ -1510,6 +1536,71 @@ function AnswerField({ question, value, disabled, onChange,
   );
 }
 
+/** Imagem de pergunta ou bloco (0092). No real é arquivo do
+ *  bucket privado formularios e a exibição usa URL assinada
+ *  curta; a policy só libera para quem já lê o formulário ou o
+ *  modelo que mostra a imagem, quem enviou e o banco do escopo.
+ *  No demo marcado o caminho é a data URL otimizada. Falha de
+ *  leitura declara na tela, sem fingir imagem vazia. */
+function FormImage({ question, className }: {
+  question: QView;
+  className?: string;
+}) {
+  const [url, setUrl] = useState<string | null>(
+    question.imagePath.startsWith('data:')
+      ? question.imagePath : null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    setError('');
+    if (!question.imagePath) {
+      setUrl(null);
+      return undefined;
+    }
+    if (question.imagePath.startsWith('data:')) {
+      setUrl(question.imagePath);
+      return undefined;
+    }
+    setUrl(null);
+    storedPhotoUrl(FORM_IMAGE_BUCKET, question.imagePath)
+      .then((signed) => { if (alive) setUrl(signed); })
+      .catch(() => {
+        if (alive) {
+          setError('Não foi possível carregar esta imagem. '
+            + 'Confira a conexão e recarregue a página.');
+        }
+      });
+    return () => { alive = false; };
+  }, [question.imagePath]);
+  if (!question.imagePath) return null;
+  if (error) {
+    return (
+      <p role="alert"
+        className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:text-red-300">
+        {error}
+      </p>
+    );
+  }
+  if (!url) {
+    return (
+      <p className="rounded-lg border border-neutral-200 px-3 py-6 text-center text-sm text-neutral-600 dark:border-carbon-700 dark:text-neutral-400">
+        Carregando imagem...
+      </p>
+    );
+  }
+  return (
+    // URL assinada curta do bucket privado, sem otimizador de
+    // imagem do Next no caminho.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url}
+      alt={question.imageAlt.trim() || question.label
+        || 'Imagem do formulário'}
+      loading="lazy"
+      className={className
+        ?? 'max-h-[32rem] w-full rounded-lg object-contain'} />
+  );
+}
+
 /** Coluna central de quem responde, com progresso por seção. A
  *  mesma peça serve para pré-visualizar sem gravar. */
 function AnswerForm({ title, description, questions, answers,
@@ -1603,7 +1694,29 @@ function AnswerForm({ title, description, questions, answers,
                     {q.description}
                   </p>
                 )}
+                {q.imagePath && (
+                  <div className="mt-2">
+                    <FormImage question={q} />
+                  </div>
+                )}
               </div>
+            </div>
+          );
+        }
+        if (isImageBlock(q)) {
+          return (
+            <div key={q.key} className={`${cardCls} grid gap-2 p-4`}>
+              <FormImage question={q} />
+              {q.label && (
+                <p className="text-center text-sm text-neutral-600 dark:text-neutral-400">
+                  {q.label}
+                </p>
+              )}
+              {q.description && (
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {q.description}
+                </p>
+              )}
             </div>
           );
         }
@@ -1618,6 +1731,7 @@ function AnswerForm({ title, description, questions, answers,
                   {q.description}
                 </p>
               )}
+              {q.imagePath && <FormImage question={q} />}
             </div>
           );
         }
@@ -1639,6 +1753,7 @@ function AnswerForm({ title, description, questions, answers,
                 {q.description}
               </p>
             )}
+            {q.imagePath && <FormImage question={q} />}
             <AnswerField question={q} value={answers[q.key]}
               disabled={disabled} dynamicOptions={dynamicOptions}
               counts={counts}
@@ -1744,7 +1859,7 @@ export interface ImportSource {
 function QuestionEditor({ questions, onChange, locked,
   answeredKeys, markAdditions, dynamicOptions, importSources,
   anonymous, quizMode, quizKeys, onQuizKeysChange, bankItems,
-  onImportBank, onSaveToBank }: {
+  onImportBank, onSaveToBank, onUploadImage }: {
   questions: QView[];
   onChange: (questions: QView[]) => void;
   /** Vaga não combina com anônima: o editor declara e o
@@ -1765,12 +1880,19 @@ function QuestionEditor({ questions, onChange, locked,
   dynamicOptions?: DynamicOptions;
   /** Modelos e formulários meus para importar pergunta. */
   importSources?: ImportSource[];
+  /** 0092: envia a imagem otimizada e devolve o caminho no
+   *  bucket privado, ou a data URL no demo marcado. Sem isto o
+   *  anexo não é oferecido. */
+  onUploadImage?: (file: File) => Promise<string>;
 }) {
   const [editingKey, setEditingKey] = useState<string | null>(
     questions[0]?.key ?? null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
   const [importQuery, setImportQuery] = useState('');
+  const [uploadingKey, setUploadingKey] = useState<string | null>(
+    null);
+  const [imageError, setImageError] = useState('');
 
   const patch = (index: number, changes: Partial<QView>) =>
     onChange(questions.map((q, i) =>
@@ -1846,9 +1968,15 @@ function QuestionEditor({ questions, onChange, locked,
                   <div className="min-w-0 flex-1 basis-56">
                     <input className={inputCls} value={q.label}
                       aria-label={isSection(q) ? 'Título da seção'
-                        : isSupport(q) ? 'Texto de apoio' : 'Pergunta'}
+                        : isSupport(q) ? 'Texto de apoio'
+                          : isImageBlock(q)
+                            ? 'Legenda da imagem (opcional)'
+                            : 'Pergunta'}
                       placeholder={isSection(q) ? 'Título da seção'
-                        : isSupport(q) ? 'Texto de apoio' : 'Pergunta'}
+                        : isSupport(q) ? 'Texto de apoio'
+                          : isImageBlock(q)
+                            ? 'Legenda da imagem (opcional)'
+                            : 'Pergunta'}
                       onFocus={() => setEditingKey(q.key)}
                       onChange={(e) => patch(index,
                         { label: e.target.value })} />
@@ -1925,6 +2053,81 @@ function QuestionEditor({ questions, onChange, locked,
                       placeholder="Descrição ou ajuda (opcional)"
                       onChange={(e) => patch(index,
                         { description: e.target.value })} />
+                    <div className="grid gap-2 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                        {isImageBlock(q) ? 'Imagem do bloco'
+                          : 'Imagem anexada'}
+                      </p>
+                      {q.imagePath ? (
+                        <FormImage question={q}
+                          className="max-h-64 w-full rounded-lg object-contain" />
+                      ) : (
+                        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                          {isImageBlock(q)
+                            ? 'Anexe a imagem deste bloco. Ela aparece entre as perguntas, sem coletar resposta.'
+                            : 'Opcional. A imagem aparece junto desta pergunta para quem responde.'}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className={`${btnGhost} cursor-pointer`}>
+                          <ImagePlus size={16} aria-hidden />
+                          {uploadingKey === q.key
+                            ? 'Enviando imagem...'
+                            : q.imagePath
+                              ? 'Trocar imagem' : 'Anexar imagem'}
+                          <input type="file" className="sr-only"
+                            accept={COVER_PHOTO_ACCEPT}
+                            aria-label={`Anexar imagem em ${q.label || 'bloco de imagem'}`}
+                            disabled={!onUploadImage
+                              || uploadingKey !== null}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file || !onUploadImage) return;
+                              setUploadingKey(q.key);
+                              setImageError('');
+                              try {
+                                const path = await onUploadImage(file);
+                                patch(index, { imagePath: path });
+                              } catch (error) {
+                                setImageError(error instanceof Error
+                                  ? error.message
+                                  : 'Não foi possível enviar a imagem.');
+                              } finally {
+                                setUploadingKey(null);
+                              }
+                            }} />
+                        </label>
+                        {q.imagePath && (
+                          <button type="button" className={btnGhost}
+                            onClick={() => patch(index,
+                              { imagePath: '', imageAlt: '' })}>
+                            <Trash2 size={16} aria-hidden />
+                            Remover imagem
+                          </button>
+                        )}
+                      </div>
+                      {q.imagePath && (
+                        <Field label="Texto alternativo da imagem">
+                          <input className={inputCls}
+                            value={q.imageAlt} maxLength={300}
+                            placeholder="Descreva a imagem para quem não a vê"
+                            onChange={(e) => patch(index,
+                              { imageAlt: e.target.value })} />
+                        </Field>
+                      )}
+                      {imageError && uploadingKey === null && (
+                        <p role="alert" className="text-sm font-semibold text-red-700 dark:text-red-300">
+                          {imageError}
+                        </p>
+                      )}
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                        JPG, PNG ou WebP de até 10 MB. A imagem é
+                        otimizada no navegador e fica em arquivo
+                        privado, visível só para quem já lê este
+                        formulário ou modelo.
+                      </p>
+                    </div>
                     {hasOptions(q) && (
                       <div className="grid gap-2">
                         <Field label="Fonte das opções">
@@ -2477,6 +2680,13 @@ function QuestionEditor({ questions, onChange, locked,
           <button type="button" className={btnGhost}
             onClick={() => add(supportType() as FormQuestionType)}>
             Adicionar texto de apoio
+          </button>
+        )}
+        {imageType() && (
+          <button type="button" className={btnGhost}
+            onClick={() => add(imageType() as FormQuestionType)}>
+            <ImagePlus size={16} aria-hidden />
+            Adicionar imagem
           </button>
         )}
         {((importSources?.length ?? 0) > 0
@@ -3037,9 +3247,16 @@ function SummaryList({ form, responses, dynamicOptions }: {
 
 interface AudiencePick {
   kind: AudienceKind;
-  ref: string;
+  /** 0092: um ou mais recortes do mesmo tipo, em união. Quem
+   *  estiver em qualquer recorte marcado entra, pessoa contada
+   *  uma vez. */
+  refs: string[];
   namedIds: string[];
 }
+
+const emptyAudiencePick = (): AudiencePick => ({
+  kind: 'pessoas', refs: [], namedIds: [],
+});
 
 function AudienceBuilder({ pick, onChange, canManageAll,
   refOptions, namedMembers, resolvedNames, outsideScopeNames }: {
@@ -3052,14 +3269,20 @@ function AudienceBuilder({ pick, onChange, canManageAll,
   outsideScopeNames: string[];
 }) {
   const [query, setQuery] = useState('');
+  const [refQuery, setRefQuery] = useState('');
   const visibleNamed = namedMembers
     .filter((m) => matches(memberDisplay(m), query));
+  const options = pick.kind === 'pessoas'
+    || pick.kind === 'equipe_toda' ? [] : refOptions(pick.kind);
+  const visibleOptions = options
+    .filter((option) => matches(option.label, refQuery));
   return (
     <div className="grid gap-3">
       <Field label="Público do formulário">
         <select className={inputCls} value={pick.kind}
           onChange={(e) => onChange({
-            kind: e.target.value as AudienceKind, ref: '', namedIds: [],
+            kind: e.target.value as AudienceKind,
+            refs: [], namedIds: [],
           })}>
           <option value="pessoas">Pessoas nomeadas</option>
           <option value="subsistema">Subsistema</option>
@@ -3079,17 +3302,44 @@ function AudienceBuilder({ pick, onChange, canManageAll,
         </select>
       </Field>
       {pick.kind !== 'pessoas' && pick.kind !== 'equipe_toda' && (
-        <Field label="Recorte do público">
-          <select className={inputCls} value={pick.ref}
-            onChange={(e) => onChange({ ...pick, ref: e.target.value })}>
-            <option value="">Escolha</option>
-            {refOptions(pick.kind).map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+            Recortes do público, um ou mais
+          </p>
+          <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
+            Marque quantos precisar: quem estiver em qualquer
+            recorte marcado entra no público, com a pessoa
+            contada uma vez. Por exemplo, Líder e Gerente juntos.
+          </p>
+          {options.length > 8 && (
+            <SearchBox value={refQuery} onChange={setRefQuery}
+              label="Buscar recorte do público" />
+          )}
+          <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto">
+            {visibleOptions.map((option) => (
+              <label key={option.id}
+                className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm dark:border-carbon-700">
+                <input type="checkbox" className="h-4 w-4"
+                  checked={pick.refs.includes(option.id)}
+                  onChange={(e) => onChange({
+                    ...pick,
+                    refs: e.target.checked
+                      ? [...pick.refs, option.id]
+                      : pick.refs.filter((id) => id !== option.id),
+                  })} />
+                <span>{option.label}</span>
+              </label>
             ))}
-          </select>
-        </Field>
+            {visibleOptions.length === 0 && (
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                Nenhum recorte com essa busca.
+              </p>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+            {pick.refs.length} recorte(s) marcado(s).
+          </p>
+        </div>
       )}
       {pick.kind === 'pessoas' && (
         <div>
@@ -3312,6 +3562,41 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const canPurchaseRequest = can(currentUser, 'purchases.request');
   const canTasksManage = can(currentUser, 'tasks.manage');
 
+  /** 0092: imagem de pergunta ou bloco. Otimiza no navegador
+   *  mantendo a proporção e a transparência que já existir, sem
+   *  remover fundo. No demo marcado devolve a data URL; no real
+   *  sobe para o bucket privado no prefixo de quem enviou e
+   *  devolve o caminho, que só quem já lê o formulário ou o
+   *  modelo consegue abrir pela policy. */
+  const uploadFormImage = useCallback(async (
+    file: File,
+  ): Promise<string> => {
+    const photo = await optimizeCoverPhoto(file, {
+      aspect: 'livre',
+      removeBackground: false,
+      maxStoredBytes: FORM_IMAGE_MAX_STORED_BYTES,
+    });
+    if (mode === 'demo') return photo.dataUrl;
+    if (!userId) {
+      throw new Error('Sessão indisponível para enviar a imagem.');
+    }
+    const extension = photo.mime === 'image/png' ? 'png'
+      : photo.mime === 'image/jpeg' ? 'jpg' : 'webp';
+    const path = `${userId}/${crypto.randomUUID()}.${extension}`;
+    try {
+      await uploadStoredPhoto(FORM_IMAGE_BUCKET, path, photo);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/bucket|migration 0039|migration 0041/i.test(message)) {
+        throw new Error('Imagem indisponível neste ambiente: '
+          + 'falta aplicar a migration 0092 no Supabase. '
+          + 'Nada foi gravado.');
+      }
+      throw error;
+    }
+    return path;
+  }, [mode, userId]);
+
   const [state, setState] = useState<FormulariosState>(
     emptyFormulariosState);
   const [loading, setLoading] = useState(true);
@@ -3394,12 +3679,10 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const [previewAnswers, setPreviewAnswers] = useState<FormAnswers>({});
   const [myQuery, setMyQuery] = useState('');
   const [myFilter, setMyFilter] = useState<string>('todos');
-  const [audiencePick, setAudiencePick] = useState<AudiencePick>({
-    kind: 'pessoas', ref: '', namedIds: [],
-  });
-  const [addPick, setAddPick] = useState<AudiencePick>({
-    kind: 'pessoas', ref: '', namedIds: [],
-  });
+  const [audiencePick, setAudiencePick] = useState<AudiencePick>(
+    emptyAudiencePick);
+  const [addPick, setAddPick] = useState<AudiencePick>(
+    emptyAudiencePick);
   const [individualIndex, setIndividualIndex] = useState(0);
   const [quizSummaryByForm, setQuizSummaryByForm] = useState<
     Record<string, FormQuizSummary>>({});
@@ -3435,9 +3718,8 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const [repeatTitle, setRepeatTitle] = useState('');
   const [repeatOpensAt, setRepeatOpensAt] = useState('');
   const [repeatDeadline, setRepeatDeadline] = useState('');
-  const [repeatPick, setRepeatPick] = useState<AudiencePick>({
-    kind: 'pessoas', ref: '', namedIds: [],
-  });
+  const [repeatPick, setRepeatPick] = useState<AudiencePick>(
+    emptyAudiencePick);
   const [repeatWithAudience, setRepeatWithAudience] =
     useState(false);
 
@@ -3465,7 +3747,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   })), [activeMembers, nucleoMembers]);
 
   const resolvePick = useCallback((pick: AudiencePick): string[] =>
-    resolveAudience(pick.kind, pick.ref || null, audienceMembers,
+    resolveAudienceRefs(pick.kind, pick.refs, audienceMembers,
       data.competition_participants, pick.namedIds),
   [audienceMembers, data.competition_participants]);
   const outsideScope = useCallback((ids: string[]): string[] => {
@@ -4497,8 +4779,8 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     setPresenceTitle('');
     setPresenceWhen('');
     setCompareFormId('');
-    setAudiencePick({ kind: 'pessoas', ref: '', namedIds: [] });
-    setAddPick({ kind: 'pessoas', ref: '', namedIds: [] });
+    setAudiencePick(emptyAudiencePick());
+    setAddPick(emptyAudiencePick());
   };
 
   const selectedForm = selectedFormId
@@ -5233,8 +5515,9 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       ? 'Equipe toda ativa'
       : audiencePick.kind === 'pessoas' ? 'Pessoas nomeadas'
         : refOptions(audiencePick.kind)
-          .find((o) => o.id === audiencePick.ref)?.label
-          ?? 'Público definido na abertura';
+          .filter((o) => audiencePick.refs.includes(o.id))
+          .map((o) => o.label).join(' + ')
+          || 'Público definido na abertura';
     if (mode === 'demo') {
       demoMutate((draft) => {
         const target = draft.forms.find((f) => f.id === form.id);
@@ -5320,7 +5603,12 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     }
     await rpc('form_add_audience', {
       p_form_id: form.id, p_audience: ids,
-      p_reason: 'Adicionado depois da abertura pelo responsável.',
+      p_reason: 'Adicionado depois da abertura pelo responsável'
+        + (addPick.kind === 'pessoas'
+          || addPick.kind === 'equipe_toda' ? '.'
+          : `: ${refOptions(addPick.kind)
+            .filter((o) => addPick.refs.includes(o.id))
+            .map((o) => o.label).join(' + ')}.`),
     }, `${ids.length} pessoa(s) adicionada(s) ao público.`);
   };
 
@@ -5938,7 +6226,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     setRepeatTitle(template.title);
     setRepeatOpensAt('');
     setRepeatDeadline('');
-    setRepeatPick({ kind: 'pessoas', ref: '', namedIds: [] });
+    setRepeatPick(emptyAudiencePick());
     setRepeatWithAudience(false);
   };
 
@@ -8444,6 +8732,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
               </div>
               <fieldset disabled={!canEditForm} className="grid gap-3">
                 <QuestionEditor questions={edit.questions}
+                  onUploadImage={uploadFormImage}
                   anonymous={edit.anonymous}
                   quizMode={edit.quizMode}
                   quizKeys={edit.quizKeys}
@@ -9023,6 +9312,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
               </div>
             </div>
             <QuestionEditor questions={edit.questions} locked={false}
+              onUploadImage={uploadFormImage}
               anonymous={edit.anonymous}
               quizMode={edit.quizMode}
               quizKeys={edit.quizKeys}

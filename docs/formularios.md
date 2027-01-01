@@ -21,7 +21,8 @@ cria ou acompanha todos; Modelos, para quem cria.
 
 ## Criar e abrir
 
-Editor em cartões com seções e texto de apoio, tipos de pergunta de
+Editor em cartões com seções, texto de apoio e bloco de imagem,
+tipos de pergunta de
 texto curto e longo, escolha única, lista suspensa, caixas de seleção,
 sim ou não, escala linear, número, data, hora, data com hora, grade
 genérica de dias por turnos configurável, matriz de escala, ordenação
@@ -45,12 +46,25 @@ Quem desiste ou edita para fora libera a vaga e o primeiro da
 espera sobe com aviso interno, declarado. A trava é a linha do
 formulário no envio, então duas pessoas pela última vaga
 serializam: uma confirma, a outra espera. Outro com texto livre e
-opção dinâmica não têm vaga nem caminho. Envio de arquivo fica fora
-desta entrega, nas ondas seguintes da revisão de melhorias.
+opção dinâmica não têm vaga nem caminho. Imagem anexada vale para
+pergunta, seção e texto de apoio, e o bloco de imagem solto entra
+entre perguntas com legenda opcional, sem coletar resposta: JPG, PNG
+ou WebP de até 10 MB, otimizada no navegador mantendo proporção e
+transparência, em bucket privado com leitura só de quem já lê o
+formulário ou o modelo que mostra a imagem, de quem enviou e do
+banco de perguntas do escopo. Envio só de quem cria ou de coeditor
+convidado, no próprio prefixo; selo sozinho não envia nem lê. Trocar
+a imagem de pergunta já respondida versiona a pergunta, como trocar
+o texto. Envio de arquivo como resposta continua fora.
 Quem cria é comando, gerente e líder no próprio escopo, com a mesma
 cerca das assinaturas. Abrir congela a lista nominal do público:
 pessoas, subsistema, núcleo, cargo, temporada de ingresso,
-participantes de competição e equipe toda só do comando. Conta oculta
+participantes de competição e equipe toda só do comando. Recorte do
+mesmo tipo pode marcar vários em união, como Líder e Gerente juntos:
+quem estiver em qualquer recorte marcado entra, pessoa contada uma
+vez, na abertura, no agendamento, ao adicionar público e ao repetir
+do modelo. A cerca continua pessoa a pessoa e recusa o todo com
+alguém fora do escopo, sem gravar parte. Conta oculta
 fica fora do público. A abertura pode ser agendada com o público já
 definido: abre sozinha na varredura ao abrir o hub, com aviso
 interno, e quem ficar oculto ou inativo até lá sai do público na
@@ -200,9 +214,10 @@ semestre em ordenação, tamanho de camisa e uniforme, avaliação de
 treinamento, feedback de competição e conferência de treinamento. A
 onda M1 é a migration 0087, a onda M2, de caminho, vaga e ritmo, é a
 0088, a onda M4, de ler com profundidade, é a 0089, a onda M3, de
-resposta virando ação, é a 0090 e a onda M5, de conferência e
-trabalho a duas mãos, é a 0091, nesta ordem e antes do deploy do
-código que depende delas.
+resposta virando ação, é a 0090, a onda M5, de conferência e
+trabalho a duas mãos, é a 0091 e imagem em pergunta e bloco com
+público de vários recortes é a 0092, nesta ordem e antes do deploy
+do código que depende delas.
 
 ## Conferência e trabalho a duas mãos (M5, 0091)
 
