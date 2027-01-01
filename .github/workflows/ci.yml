@@ -1,15 +1,16 @@
-# Calangoverso — CI (item 41, completada na OR5 da Operação
-# Refinamento). Roda em PRs e em push na main.
+# Calangoverso: CI. Roda em PRs e em push na main.
 # Sem segredos: o build usa apenas variáveis dummy DECLARADAS abaixo
 # (URL/anon key falsas, só para o Next compilar as rotas que leem env);
 # nenhum passo acessa Supabase, Vercel ou provedor de IA de verdade,
 # e nada aqui faz deploy.
 #
-# Cobertura: TODOS os scripts test:*/audit:* do package.json rodam
-# aqui, um passo nomeado por suíte. O teste-guarda test:ci-cobertura
-# (primeiro passo do job principal) falha se uma suíte nova ficar fora
-# deste arquivo, rodar duas vezes, perder o nome ou mascarar erro.
-# As provas de banco (test:pg-*) rodam no job postgres-descartavel.
+# Cobertura por descoberta: TODOS os scripts test:*/audit:* do
+# package.json rodam aqui, sem lista escrita à mão neste arquivo.
+# scripts/suites-ci.mjs parte as suítes em guarda, principal e
+# postgres, e scripts/rodar-suites-ci.mjs executa cada partição.
+# Suíte nova entra só no package.json: este arquivo não muda mais a
+# cada onda. O teste-guarda test:ci-cobertura (primeiro passo do job
+# principal) falha se o contrato de descoberta quebrar.
 name: CI
 
 on:
@@ -48,9 +49,9 @@ jobs:
           node-version: 24
           cache: npm
 
-      # Guarda primeiro, antes de instalar: lê só package.json e este
-      # arquivo, então suíte fora da CI falha em segundos.
-      - name: Testes — Cobertura da CI (guarda de suítes)
+      # Guarda primeiro, antes de instalar: lê só package.json, este
+      # arquivo e a partição, então contrato quebrado falha em segundos.
+      - name: "Testes: cobertura da CI (guarda de descoberta)"
         run: npm run test:ci-cobertura
 
       - name: Instalar dependências (lockfile exato)
@@ -62,179 +63,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # Núcleo e módulos
-      - name: Testes — RIC
-        run: npm run test:ric
-      - name: Testes — Modelo CAD
-        run: npm run test:cad
-      - name: Testes — Árvore do modelo CAD
-        run: npm run test:cad-tree
-      - name: Testes — Navegação
-        run: npm run test:nav
-      - name: Testes — Regulamento
-        run: npm run test:regulamento
-      - name: Testes — Conta criada por administrador
-        run: npm run test:conta-criada
-      - name: Testes — Auditoria ao vivo 2026-12-28
-        run: npm run test:auditoria-2026-12-28
-      - name: Testes — Dashboard
-        run: npm run test:dashboard
-      - name: Testes — Projetos
-        run: npm run test:projects
-      - name: Testes — Cronogramas micro e macro C1 a C5
-        run: npm run test:cronogramas
-      - name: Testes — Mapa de dependências
-        run: npm run test:graph
-      - name: Testes — Presets do mapa
-        run: npm run test:mapa-presets
-      - name: Testes — Uso do mapa
-        run: npm run test:mapa-uso
-      - name: Testes — Membros
-        run: npm run test:members
-      - name: Testes — CalangoGPT
-        run: npm run test:cali
-      - name: Testes — Transparência do CalangoGPT
-        run: npm run test:cali-transparencia
-      - name: Testes — CalangoGPT onda G1
-        run: npm run test:cali-g1
-      - name: CalangoGPT onda G2, cobertura de leitura por área
-        run: npm run test:cali-g2
-      - name: CalangoGPT onda G3, contexto de tela e escrita
-        run: npm run test:cali-g3
-      - name: CalangoGPT onda G4, provedor simulado sem chave real
-        run: npm run test:cali-g4
-      - name: CalangoGPT onda G5, semântica e extração conferida
-        run: npm run test:cali-g5
-      - name: CalangoGPT onda G6, cobertura por aba anti-buraco
-        run: npm run test:cali-g6
-      - name: Testes — Remoção de demo
-        run: npm run test:remove-demo
-
-      # Segurança, permissões e migrations
-      - name: Testes — Segurança
-        run: npm run test:seguranca
-      - name: "Testes — Refinamento: segurança (OR1 e OR2)"
-        run: npm run test:refinamento-seguranca
-      - name: "Testes — Cargos: segurança"
-        run: npm run test:cargos-seguranca
-      - name: Testes — Escritas seguras
-        run: npm run test:escritas-seguras
-      - name: Testes — Travas de integração
-        run: npm run test:integracao-travas
-      - name: Testes — Escopo de escrita
-        run: npm run test:escopo
-      - name: Testes — Cerca H3
-        run: npm run test:cerca-h3
-      - name: "Auditoria de permissões (check: falha se divergir de PERMISSOES.md)"
-        run: npm run audit:permissions
-      - name: Validação de migrations (baseline × migrations)
-        run: npm run audit:baseline
-
-      # Interface e textos
-      - name: Testes — Acessibilidade
-        run: npm run test:a11y
-      - name: Testes — Abas (padrão visual)
-        run: npm run test:abas
-      - name: Testes — Textos da interface sem travessão
-        run: npm run test:textos
-      - name: Testes — Mascote companheiro
-        run: npm run test:mascote
-      - name: Testes — Personalização (migração, densidade, contraste)
-        run: npm run test:personalizacao
-      - name: Testes — Preferências do assistente
-        run: npm run test:assistente-prefs
-      - name: Testes — Status da plataforma
-        run: npm run test:status
-      - name: Testes — Performance
-        run: npm run test:performance
-      - name: "Testes — Refinamento: visual e redundância (OR6)"
-        run: npm run test:or6-visual
-      - name: "Testes — Refinamento: fatiamento e consolidação (OR7)"
-        run: npm run test:or7-consolidacao
-
-      # Operação, competições e financeiro
-      - name: Testes — Integração operacional
-        run: npm run test:integracao
-      - name: Testes — Exclusão de item do estoque
-        run: npm run test:estoque-excluir
-      - name: Testes — Temporadas
-        run: npm run test:temporadas
-      - name: Testes — Cabeçalhos C1 a C4
-        run: npm run test:cabecalhos
-      - name: Testes — Lembretes individuais e cards
-        run: npm run test:lembretes
-      - name: Testes — NAAB, apoio e acolhimento ao bajeiro
-        run: npm run test:naab
-      - name: Testes — Documentos e assinaturas
-        run: npm run test:assinaturas
-      - name: Testes — Trajetória na equipe
-        run: npm run test:trajetoria
-      - name: Testes — Retorno à aba sem refresh
-        run: npm run test:retorno-aba
-      - name: Testes — Aniversários e privacidade do ano
-        run: npm run test:aniversarios
-      - name: Testes — Competições futuras e passadas
-        run: npm run test:competicoes
-      - name: Testes — Catálogo das sete provas
-        run: npm run test:provas
-      - name: Testes — História R3 e R4
-        run: npm run test:historia
-      - name: Testes — Legado PT2 e CP3
-        run: npm run test:legado
-      - name: Testes — Protótipos
-        run: npm run test:prototipos
-      - name: Testes — Página de subsistemas
-        run: npm run test:subsistemas-pagina
-      - name: Testes — Abas de subsistema
-        run: npm run test:abas-subsistema
-      - name: Testes — Layout do CalangoGPT
-        run: npm run test:cali-layout
-      - name: Testes — Patrocínios na Gestão
-        run: npm run test:patrocinios
-      - name: Testes — Documento para patrocinador
-        run: npm run test:documento-patrocinador
-      - name: Testes — Financeiro restrito e dashboard agregado
-        run: npm run test:financeiro
-
-      # Ficha, cargos e hierarquia
-      - name: "Testes — Ficha: cargos"
-        run: npm run test:ficha-cargos
-      - name: "Testes — Ficha: perfil"
-        run: npm run test:ficha-perfil
-      - name: "Testes — Ficha: entrada"
-        run: npm run test:ficha-entrada
-      - name: "Testes — Ficha: formulário"
-        run: npm run test:ficha-formulario
-      - name: "Testes — Ficha: obrigatórios"
-        run: npm run test:ficha-obrigatorios
-      - name: "Testes — Ficha: navegação"
-        run: npm run test:ficha-navegacao
-      - name: "Testes — Ficha: parcial por administrador (0075)"
-        run: npm run test:ficha-parcial
-      - name: "Testes: dimensionamento de freios contra a planilha"
-        run: npm run test:freios-dimensionamento
-      - name: Testes — Foto de perfil
-        run: npm run test:foto-perfil
-      - name: Testes — Hierarquia
-        run: npm run test:hierarquia
-      - name: "Testes — Hierarquia: interface"
-        run: npm run test:hierarquia-interface
-      - name: Testes — Solicitações de cargo
-        run: npm run test:cargo-solicitacoes
-      - name: Testes — Cargo único e núcleo
-        run: npm run test:cargo-unico
-      - name: Testes — Liderança só no subsistema principal
-        run: npm run test:lideranca-principal
-      - name: Testes — Acessos da equipe na Administração
-        run: npm run test:acessos-equipe
-
-      # Operação Refinamento
-      - name: Testes — Datas civis America/Bahia e next validado
-        run: npm run test:next-datas
-      - name: "Testes — Refinamento: verdade dos números (OR3)"
-        run: npm run test:refinamento-numeros
-      - name: "Testes — Refinamento: orçamento do CalangoGPT (OR4)"
-        run: npm run test:refinamento-calangogpt
+      # Todas as suítes test:*/audit:* sem Postgres, descobertas do
+      # package.json na ordem declarada lá, uma a uma com a saída
+      # agrupada por suíte. A primeira falha para o job.
+      - name: Testes e auditorias (descobertos do package.json)
+        run: node scripts/rodar-suites-ci.mjs principal
 
       - name: Build de produção (env dummy declarada acima)
         run: npm run build
@@ -257,15 +90,15 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Postgres descartável de verdade para RLS, RPC e migrations críticas:
-  # as provas scripts/*-pg.mjs aplicam a baseline e as migrations num
-  # Postgres real compilado para WASM (PGlite), com stubs mínimos de
-  # auth/storage do Supabase, e exercitam as policies por cargo. O
-  # PGlite é instalado SÓ neste job, pinado e com --no-save: não entra
-  # nas dependências do projeto nem no lockfile, e nada aqui fala com
-  # o Supabase de produção. Limites declarados: a extensão vector é
-  # substituída (embedding vira text), uma conexão só (concorrência de
-  # duas conexões não é provada) e PGlite não é o Supabase real, então
-  # homologação em projeto de teste continua necessária.
+  # as provas test:pg-* aplicam a baseline e as migrations num Postgres
+  # real compilado para WASM (PGlite), com stubs mínimos de auth/storage
+  # do Supabase, e exercitam as policies por cargo. O PGlite é instalado
+  # SÓ neste job, pinado e com --no-save: não entra nas dependências do
+  # projeto nem no lockfile, e nada aqui fala com o Supabase de
+  # produção. Limites declarados: a extensão vector é substituída
+  # (embedding vira text), uma conexão só (concorrência de duas conexões
+  # não é provada) e PGlite não é o Supabase real, então homologação em
+  # projeto de teste continua necessária.
   postgres-descartavel:
     name: Postgres descartável (RLS, RPC e migrations)
     runs-on: ubuntu-latest
@@ -287,57 +120,8 @@ jobs:
 
       - name: Instalar PGlite só neste job (pinado, fora das deps)
         run: npm install --no-save --no-audit --no-fund @electric-sql/pglite@0.6.4
-      - name: "Testes — Postgres: cerca H3 (0035 e 0036)"
-        run: npm run test:pg-cerca-h3
-      - name: "Testes — Postgres: solicitações de cargo e cargo único (0037 e 0038)"
-        run: npm run test:pg-cargo-solicitacoes
-      - name: "Testes — Postgres: policies de fotos (0041)"
-        run: npm run test:pg-fotos-policies
-      - name: "Testes — Postgres: catálogo das sete provas (0044)"
-        run: npm run test:pg-provas-catalogo
-      - name: "Testes — Postgres: financeiro restrito (0047)"
-        run: npm run test:pg-financeiro-restrito
-      - name: "Testes — Postgres: leitura sensível auditada (0048)"
-        run: npm run test:pg-leitura-sensivel
-      - name: "Testes — Postgres: verdade dos números (0049)"
-        run: npm run test:pg-verdade-numeros
-      - name: "Testes — Postgres: orçamento do CalangoGPT (0050)"
-        run: npm run test:pg-orcamento-calangogpt
-      - name: "Testes — Postgres: CalangoGPT G5 vetores e retenção (0065 a 0067)"
-        run: npm run test:pg-calangogpt-g5
-      - name: "Testes — Postgres: planos de patrocínio (0051)"
-        run: npm run test:pg-planos-patrocinio
-      - name: "Testes — Postgres: temporadas (0052)"
-        run: npm run test:pg-temporadas
-      - name: "Testes — Postgres: arrecadação (0053)"
-        run: npm run test:pg-arrecadacao
-      - name: "Testes — Postgres: lembretes individuais (0054)"
-        run: npm run test:pg-lembretes
-      - name: "Testes — Postgres: NAAB (0055)"
-        run: npm run test:pg-naab
-      - name: "Testes — Postgres: documentos e assinaturas (0073, 0074 e 0080)"
-        run: npm run test:pg-assinaturas
-      - name: "Testes — Postgres: trajetória na equipe (0056 e 0059)"
-        run: npm run test:pg-trajetoria
-      - name: "Testes — Postgres: Platina e tipos de patrocínio (0057)"
-        run: npm run test:pg-platina-tipos-patrocinio
-      - name: "Testes — Postgres: RIC fonte única (0058)"
-        run: npm run test:pg-ric
-      - name: "Testes — Postgres: cronogramas C1 a C5 (0060 a 0064)"
-        run: npm run test:pg-cronogramas
-      - name: "Testes — Postgres: regulamento hospedado (0068)"
-        run: npm run test:pg-regulamento
-      - name: "Testes — Postgres: conta criada por administrador (0069)"
-        run: npm run test:pg-conta-criada
-      - name: "Testes — Postgres: auditoria financeiro (0070)"
-        run: npm run test:pg-auditoria-0070
-      - name: "Testes — Postgres: ficha parcial por administrador (0075)"
-        run: npm run test:pg-ficha-parcial
-      - name: "Testes — Postgres: troca de núcleo principal (0077)"
-        run: npm run test:pg-nucleo-troca
-      - name: "Testes: Postgres: cenarios de freios (0078)"
-        run: npm run test:pg-freios-dimensionamento
-      - name: "Testes — Postgres: liderança no principal (0081)"
-        run: npm run test:pg-lideranca-principal
-      - name: "Testes — Postgres: acessos da equipe (0083)"
-        run: npm run test:pg-acessos-equipe
+
+      # Todas as suítes test:pg-* descobertas do package.json, na
+      # ordem declarada lá. A primeira falha para o job.
+      - name: Testes Postgres (descobertos do package.json)
+        run: node scripts/rodar-suites-ci.mjs postgres
