@@ -112,9 +112,13 @@ html.dark :focus-visible {
 .cali-pop { animation: cali-pop 0.6s ease-out; }
 .cali-shake { animation: cali-shake 0.45s ease-in-out 2; }
 .cali-jump { animation: cali-jump 0.9s ease-out 2; }
+/* Cursor de escrita do streaming (V3): pulso discreto no fim do
+   texto, desligado com movimento reduzido do sistema ou da tela. */
+@keyframes cali-cursor { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+.cali-cursor { animation: cali-cursor 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .cali-bob, .cali-tilt, .cali-pulse, .cali-scan,
-  .cali-pop, .cali-shake, .cali-jump { animation: none; }
+  .cali-pop, .cali-shake, .cali-jump, .cali-cursor { animation: none; }
 }
 
 /* ---------------------------------------------------------------------------

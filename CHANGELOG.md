@@ -4,6 +4,46 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-01 (CalangoGPT: forma e fluidez, V1 a V4)
+
+- V1, resposta curta e direta: regra de forma no prompt de sistema
+  ao lado das regras de segurança, sem tocar nelas. Brevidade padrão
+  e detalhe sob pedido, navegação em duas a quatro linhas, dado com
+  número e recorte, falta em uma frase e nome de bloco, ferramenta e
+  tabela fora do texto. Teto de saída proporcional ao tipo da
+  pergunta (navegação 384, dado 640, geral e anexo 1024 tokens),
+  aplicado ao provedor principal e aos fallbacks antes da reserva de
+  orçamento; análise pedida usa o teto configurado inteiro.
+- V2, leitura fluida: texto da resposta em 15 e 16px com respiro,
+  título discreto em caixa normal sem fonte display, cartão de dados
+  em faixa integrada só com item acionável ou número pedido diferente
+  de zero (zero some da faixa e cartão só de zeros não aparece),
+  citação em chip pequeno, origem discreta com provedor e modelo
+  visíveis e áreas consultadas em detalhes recolhido com nome da
+  área, mascote só na primeira resposta e na espera e resposta longa
+  recolhida com Mostrar tudo. A prévia de escrita segue o único
+  cartão destacado do centro.
+- V3, fluidez: espera nomeada por etapa a partir das ferramentas já
+  escolhidas, sem nome interno, cursor de escrita no streaming,
+  rolagem que acompanha só perto do fim, chips de continuação do
+  contexto e do cargo, no máximo três e nunca após prévia ou recusa,
+  rodapé do campo enxuto com pesquisa externa só quando disponível,
+  regenerar e exportar no menu de mais, destino fora do rodapé e
+  sombra suave do campo ao rolar. Enter, Shift mais Enter e Parar
+  como antes, movimento reduzido respeitado.
+- V4, acabamento: conversa ativa com faixa amarela fina na lateral,
+  Recentes sem título quando é o único grupo, busca só com ícone até
+  focar e acessível por teclado e leitor de tela, abertura com
+  sugestões agrupadas em Navegar, Conferir e Pedir, tema claro
+  conferido nas cores novas e celular com chips roláveis, cartão sem
+  estourar a largura e campo acima da navegação inferior sem cobrir
+  a última resposta.
+- Sem migration. Permissão no máximo a de quem pergunta, dado
+  sensível e NAAB fora, escrita só com prévia exata, confirmação,
+  idempotência e auditoria, modo honesto e launcher e URLs como
+  antes. Suíte nova test:cali-visual travando V1 a V4, registrada na
+  CI. Aguardando o "Sobe o código" de Marcelo, sem push nem deploy.
+
 ## 2027-01-01 (Formulários: imagem e público com vários recortes)
 
 - Imagem anexada a pergunta, seção e texto de apoio e bloco de

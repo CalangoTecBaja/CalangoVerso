@@ -61,8 +61,11 @@ check('L3 campo em pílula com menu de mais e especialidade dentro', () => {
   for (const needle of [
     'Anexar texto', 'Adicionar contexto', 'Pedir ação (com prévia)',
     'Sugerir memória', 'Não amplia seu acesso',
-    'Próxima pergunta: provedor', 'Próxima pergunta: local',
+    // V3: regenerar e exportar no menu de mais; destino saiu do
+    // rodapé porque o selo de modo já declara a origem.
+    'Regenerar última resposta', 'Exportar conversa (.md)',
   ]) assert.ok(chat.includes(needle), needle);
+  assert.ok(!chat.includes('Próxima pergunta:'));
   assert.match(chat, /aria-label="Perguntar"/);
   assert.match(chat, /Interromper resposta/);
   // Formulário de especialidade e contexto saiu do cabeçalho: uma

@@ -26,8 +26,10 @@ import {
 } from 'react';
 import {
   CALI_READY_QUESTION_KEY, EXTERNAL_PROCESSING_NOTICE,
-  LOCAL_PROCESSING_NOTICE, answerLocal, caliActor, checkRateLimit,
-  contextualSuggestions, detectWriteIntent, resolveContextRefs,
+  LOCAL_PROCESSING_NOTICE, answerLocal, caliActor, caliToolAreaLabels,
+  caliWaitingLabel, checkRateLimit, contextualSuggestions,
+  detectReadTools, detectWriteIntent, resolveContextRefs,
+  visibleCaliCards,
   specialtyDef, type CaliContextRef,
 } from '@/lib/cali';
 import {
@@ -68,6 +70,9 @@ interface PanelAnswer {
   /** Rótulo honesto da origem: local, provedor ou briefing das dicas. */
   origin: string;
   deniedTools: string[];
+  /** Pergunta que gerou a resposta, para o cartão só aparecer quando
+   *  acionável ou com número pedido diferente de zero (V2). */
+  question?: string;
 }
 
 /** Foco não se perde quando o botão some: vai para o conteúdo principal. */
@@ -379,7 +384,8 @@ export function AssistenteLauncher() {
       markdown: local.markdown,
       cards: local.cards,
       citations: local.citations,
-      origin: `Local · custo zero · ${local.toolsUsed.join(', ') || 'sem ferramentas'}`,
+      origin: `Local · custo zero${caliToolAreaLabels(local.toolsUsed).length ? ` · ${caliToolAreaLabels(local.toolsUsed).join(', ')}` : ''}`,
+      question: text,
       deniedTools: local.deniedTools,
     };
     try {
@@ -400,6 +406,7 @@ export function AssistenteLauncher() {
           citations: local.citations,
           origin: `Provedor: ${currentStatus?.provider} · ${currentStatus?.model} · pergunta avulsa, fora do histórico`,
           deniedTools: local.deniedTools,
+          question: text,
         }),
         local,
       });
@@ -409,8 +416,9 @@ export function AssistenteLauncher() {
         citations: answer.citations,
         origin: answer.answerMode === 'provedor'
           ? `Provedor: ${answer.providerName ?? currentStatus?.provider} · ${answer.modelName ?? currentStatus?.model} · pergunta avulsa, fora do histórico`
-          : `Local · custo zero · ${answer.toolsUsed.join(', ') || 'sem ferramentas'}`,
+          : `Local · custo zero${caliToolAreaLabels(answer.toolsUsed).length ? ` · ${caliToolAreaLabels(answer.toolsUsed).join(', ')}` : ''}`,
         deniedTools: answer.deniedTools,
+        question: text,
       };
       // Demo sem sessão: resposta local do cliente, declarada no selo.
     } catch (err) {
@@ -872,18 +880,20 @@ export function AssistenteLauncher() {
               </p>
               {busy && !answer && (
                 <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
-                  Consultando…
+                  {caliWaitingLabel({
+                    tools: detectReadTools(question, suggestedSpecialty),
+                  })}…
                 </p>
               )}
               {answer && (
                 <div className="mt-3 max-h-[42vh] overflow-y-auto pr-1">
                   <p className="mb-1 break-words text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-calango">
                     {answer.origin}
-                    {answer.deniedTools.length
-                      ? ` · sem acesso: ${answer.deniedTools.join(', ')}` : ''}
+                    {caliToolAreaLabels(answer.deniedTools).length
+                      ? ` · sem acesso: ${caliToolAreaLabels(answer.deniedTools).join(', ')}` : ''}
                   </p>
                   <CaliMarkdown text={answer.markdown} citations={answer.citations} />
-                  <CaliCards cards={answer.cards} />
+                  <CaliCards cards={visibleCaliCards(answer.cards, answer.question ?? '')} />
                   <CaliCitations citations={answer.citations} />
                 </div>
               )}

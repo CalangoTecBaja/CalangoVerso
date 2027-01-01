@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { CALI_LIMITS, sanitizeExternalQuery } from '@/lib/cali';
+import {
+  CALI_LIMITS, caliOutputTokenCap, sanitizeExternalQuery,
+} from '@/lib/cali';
 import { guardCaliRoute, readJsonBody } from '@/lib/cali-api-guard';
 import { parseCaliChatRequest } from '@/lib/cali-contract';
 import {
@@ -112,7 +114,18 @@ export async function POST(request: Request) {
 
   const settings = await loadCaliSettings(guard.supabase);
   const fallbacks = eligibleFallbackConfigs();
-  const configs = [cfg, ...fallbacks];
+  // V1: teto de saída proporcional ao tipo da pergunta, aplicado ao
+  // principal e aos fallbacks antes da reserva. Análise pedida usa o
+  // teto configurado inteiro; o pior caso reservado segue sendo o
+  // pior caso real de quem responder.
+  const configs = [cfg, ...fallbacks].map((config) => ({
+    ...config,
+    maxOutputTokens: caliOutputTokenCap({
+      question: input.question,
+      configuredMax: config.maxOutputTokens,
+      attachmentChars: input.attachmentText?.length ?? 0,
+    }),
+  }));
 
   // Pesquisa externa embutida: permissão, Control Center, config do
   // servidor e preço próprio conferidos antes da reserva. Desligada

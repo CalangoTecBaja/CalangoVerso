@@ -46,6 +46,14 @@ export function CaliSidebar({
     refreshCollections,
   } = useHub();
   const [historyQuery, setHistoryQuery] = useState('');
+  // V4: busca só com ícone até focar; abrir foca o campo e fechar
+  // sem texto volta ao ícone. Teclado e leitor de tela alcançam os
+  // dois estados pelos rótulos.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -164,16 +172,20 @@ export function CaliSidebar({
     const active = c.id === activeConversationId && activeTab === 'conversa';
     return (
       <li key={c.id} className="relative">
-        <div className={`group flex items-center gap-1 rounded-lg pr-1 ${
+        <div className={`group relative flex items-center gap-1 rounded-lg pr-1 ${
           active
             ? 'bg-neutral-900/10 dark:bg-neutral-100/10'
             : 'hover:bg-neutral-900/5 dark:hover:bg-neutral-100/5'}`}>
+          {active && (
+            <span aria-hidden
+              className="absolute bottom-1 left-0 top-1 w-1 rounded-full bg-calango" />
+          )}
           <button
             type="button"
             title={c.title}
             aria-current={active ? 'true' : undefined}
-            className={`min-h-10 min-w-0 flex-1 truncate px-2.5 py-2 text-left text-sm leading-snug ${
-              active ? 'font-bold' : 'font-medium'}`}
+            className={`min-h-10 min-w-0 flex-1 truncate py-2 pr-2.5 text-left text-sm leading-snug ${
+              active ? 'pl-3.5 font-bold' : 'pl-2.5 font-medium'}`}
             onClick={() => {
               setDrawerOpen(false);
               onSelectConversation(c);
@@ -246,12 +258,21 @@ export function CaliSidebar({
     );
   };
 
-  const group = (label: string, rows: AiConversation[]) => rows.length > 0 && (
+  // V4: Recentes sem título quando é o único grupo da coluna.
+  const onlyRecent = pinned.length === 0 && archived.length === 0
+    && recent.length > 0;
+  const group = (
+    label: string, rows: AiConversation[], hideLabel = false,
+  ) => rows.length > 0 && (
     <div className="mt-3">
-      <p className="px-2.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-        {label}
-      </p>
-      <ul className="mt-1 space-y-0.5">{rows.map(conversationRow)}</ul>
+      {!hideLabel && (
+        <p className="px-2.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+          {label}
+        </p>
+      )}
+      <ul className={`${hideLabel ? '' : 'mt-1'} space-y-0.5`}>
+        {rows.map(conversationRow)}
+      </ul>
     </div>
   );
 
@@ -273,18 +294,43 @@ export function CaliSidebar({
         onClick={() => { setDrawerOpen(false); onNewConversation(); }}>
         <Plus size={16} aria-hidden /> Nova conversa
       </button>
-      <label className="relative mt-3 block">
-        <Search size={15} aria-hidden
-          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-        <input value={historyQuery}
-          onChange={(e) => setHistoryQuery(e.target.value)}
-          placeholder="Buscar conversa" aria-label="Buscar conversa"
-          className={`${inputCls} pl-8`} />
-      </label>
+      {searchOpen || historyQuery ? (
+        <label className="relative mt-3 block">
+          <Search size={15} aria-hidden
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-600 dark:text-neutral-400" />
+          <input ref={searchRef} value={historyQuery}
+            onChange={(e) => setHistoryQuery(e.target.value)}
+            onBlur={() => { if (!historyQuery) setSearchOpen(false); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setHistoryQuery('');
+                setSearchOpen(false);
+              }
+            }}
+            placeholder="Buscar conversa" aria-label="Buscar conversa"
+            className={`${inputCls} pl-8 pr-9`} />
+          <button type="button" aria-label="Fechar busca de conversa"
+            className="absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-900/5 dark:text-neutral-400 dark:hover:bg-neutral-100/10"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setHistoryQuery(''); setSearchOpen(false); }}>
+            <X size={14} aria-hidden />
+          </button>
+        </label>
+      ) : (
+        <div className="mt-3 flex justify-end">
+          <button type="button" aria-label="Buscar conversa"
+            aria-expanded={searchOpen}
+            title="Buscar conversa"
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-300 text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-700 dark:text-neutral-300 dark:hover:text-white"
+            onClick={() => setSearchOpen(true)}>
+            <Search size={16} aria-hidden />
+          </button>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         {group('Fixadas', pinned)}
-        {group('Recentes', recent)}
+        {group('Recentes', recent, onlyRecent)}
         {archived.length > 0 && (
           <div className="mt-3">
             <button type="button" aria-expanded={archivedOpen}

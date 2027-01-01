@@ -13,7 +13,6 @@ import {
   describeCaliLimits, type CaliProviderStatus,
 } from '@/lib/cali';
 import type { AiCard, AiCitation } from '@/lib/types';
-import { cardCls } from '../ui';
 
 export type MascotState =
   | 'idle' | 'greeting' | 'listening' | 'thinking' | 'searching'
@@ -183,17 +182,16 @@ const SOURCE_LABELS: Record<AiCitation['kind'], string> = {
   inferencia: 'Inferência',
 };
 
-/** Fontes numeradas e clicáveis: [n] no texto da resposta aponta para o
- *  item [n] daqui, que abre o registro de origem. Link só interno (/) ou
- *  https — href gravado fora disso vira texto, nunca link clicável. */
+/** Fontes numeradas e clicáveis em chip pequeno (V2): [n] no texto da
+ *  resposta aponta para o item [n] daqui, que abre o registro de
+ *  origem. Link só interno (/) ou https; href gravado fora disso vira
+ *  texto, nunca link clicável. */
 export function CaliCitations({ citations }: { citations: AiCitation[] }) {
   if (!citations.length) return null;
   return (
-    <div className="mt-3 border-t border-neutral-200 pt-2 dark:border-carbon-700">
-      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
-        Fontes
-      </p>
-      <ol className="flex flex-wrap gap-1.5">
+    <div className="mt-3">
+      <p className="sr-only">Fontes da resposta</p>
+      <ol className="flex flex-wrap gap-1.5" aria-label="Fontes">
         {citations.map((c, i) => {
           const inner = (
             <>
@@ -202,7 +200,7 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
               {c.detail ? <span className="text-neutral-600 dark:text-neutral-400"> · {c.detail}</span> : null}
             </>
           );
-          const cls = 'inline-flex min-h-10 max-w-full items-center gap-1 rounded-full border border-neutral-300 px-3 py-1.5 text-left text-xs leading-snug dark:border-carbon-600';
+          const cls = 'inline-flex min-h-8 max-w-full items-center gap-1 rounded-full border border-neutral-300 px-2.5 py-1 text-left text-xs leading-snug dark:border-carbon-600';
           return (
             <li key={`${c.label}-${i}`} className="min-w-0 max-w-full">
               {c.href?.startsWith('/') ? (
@@ -225,36 +223,42 @@ export function CaliCitations({ citations }: { citations: AiCitation[] }) {
   );
 }
 
+/** Cartão de dados em faixa integrada ao fluxo (V2): números em linha,
+ *  Abrir à direita, sem moldura pesada nem título repetindo o texto.
+ *  Quem decide se o cartão aparece é visibleCaliCards, na conversa:
+ *  só acionável ou número pedido diferente de zero. A prévia de
+ *  escrita continua o único cartão destacado do centro. */
 export function CaliCards({ cards }: { cards: AiCard[] }) {
   if (!cards.length) return null;
   return (
-    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+    <div className="mt-3 space-y-2">
       {cards.map((card, i) => (
-        <section key={`${card.title}-${i}`} className={`${cardCls} min-w-0 p-3`}>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <h4 className="min-w-0 flex-1 basis-40 break-words text-sm font-bold leading-snug">{card.title}</h4>
+        <section key={`${card.title}-${i}`}
+          aria-label={card.title}
+          className="min-w-0 rounded-xl border-l-4 border-calango bg-neutral-100/80 px-3 py-2.5 dark:bg-carbon-850">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            {card.indicators && card.indicators.length > 0 && (
+              <dl className="flex min-w-0 flex-wrap gap-x-5 gap-y-1.5">
+                {card.indicators.map((ind) => (
+                  <div key={ind.label} className="min-w-0">
+                    <dt className="break-words text-[11px] uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">{ind.label}</dt>
+                    <dd className="break-words text-lg font-bold leading-tight">{ind.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {card.href && (
-              <Link href={card.href} className="inline-flex min-h-10 shrink-0 items-center px-2 text-xs font-semibold text-yellow-800 underline dark:text-calango">
+              <Link href={card.href} className="ml-auto inline-flex min-h-10 shrink-0 items-center px-2 text-sm font-semibold text-yellow-800 underline dark:text-calango">
                 Abrir
               </Link>
             )}
           </div>
-          {card.indicators && (
-            <dl className="mt-2 grid grid-cols-2 gap-2">
-              {card.indicators.map((ind) => (
-                <div key={ind.label} className="min-w-0">
-                  <dt className="break-words text-[11px] uppercase leading-snug tracking-wide text-neutral-600 dark:text-neutral-400">{ind.label}</dt>
-                  <dd className="break-words font-display text-xl font-bold leading-tight">{ind.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {card.lines && (
-            <ul className="mt-1.5 space-y-1 text-sm text-neutral-600 dark:text-neutral-300">
+          {card.lines && card.lines.length > 0 && (
+            <ul className="mt-1.5 space-y-1 text-sm text-neutral-700 dark:text-neutral-300">
               {card.lines.map((line, j) => <li key={j} className="break-words leading-relaxed">{line}</li>)}
             </ul>
           )}
-          {card.bars && (
+          {card.bars && card.bars.length > 0 && (
             <ul className="mt-2 space-y-1.5">
               {card.bars.map((bar) => (
                 <li key={bar.label} className="text-xs">
@@ -279,8 +283,8 @@ export function CaliCards({ cards }: { cards: AiCard[] }) {
             </ul>
           )}
           {card.table && (
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full min-w-[360px] text-left text-xs">
+            <div className="mt-2 max-w-full overflow-x-auto">
+              <table className="w-full min-w-[320px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-neutral-300 text-[10px] uppercase tracking-widest text-neutral-600 dark:text-neutral-400 dark:border-carbon-700">
                     {card.table.headers.map((h) => <th key={h} scope="col" className="min-w-24 break-words py-1 pr-2 leading-snug">{h}</th>)}

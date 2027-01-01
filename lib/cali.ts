@@ -11,3 +11,4 @@ export * from './cali-ferramentas';
 export * from './cali-escrita';
 export * from './cali-apresentacao';
 export * from './cali-cobertura';
+export * from './cali-visual';

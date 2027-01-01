@@ -19,8 +19,10 @@ import {
   CALI_LIMITS, CALI_OPEN_EVENT, CALI_READY_QUESTION_KEY,
   EXTERNAL_PROCESSING_NOTICE, LOCAL_PROCESSING_NOTICE, SPECIALTIES,
   WRITE_PAYLOAD_FIELDS, WRITE_TOOLS, answerLocal, buildWritePreview,
-  caliActor, checkRateLimit, describeWrite,
-  detectWriteIntent, externalSearchGate,
+  caliActor, caliContinuationSuggestions, caliOpeningGroups,
+  caliToolAreaLabels, caliWaitingLabel, checkRateLimit, describeWrite,
+  detectWriteIntent, externalSearchGate, isLongCaliAnswer,
+  visibleCaliCards,
   findIdempotentResult, parseContext, parseReadyQuestion,
   normalizeText, relationEntityName, RELATION_ENTITY_TYPES,
   resolveContextRefs, sanitizeExternalQuery,
@@ -115,6 +117,12 @@ export function CaliChat({
   const [mascot, setMascot] = useState<MascotState>('greeting');
   const [busy, setBusy] = useState(false);
   const [streamText, setStreamText] = useState('');
+  // V3: espera nomeada pelas ferramentas já escolhidas e sombra do
+  // campo quando a conversa rolou por baixo dele.
+  const [waitingTools, setWaitingTools] = useState<string[]>([]);
+  const [waitingPhase, setWaitingPhase] = useState<
+    'consultando' | 'escrevendo' | 'externo'>('consultando');
+  const [fieldShadow, setFieldShadow] = useState(false);
   const [preview, setPreview] = useState<WritePreview | null>(null);
   const [previewRunId, setPreviewRunId] = useState<string | null>(null);
   const [useProvider, setUseProvider] = useState(true);
@@ -134,6 +142,9 @@ export function CaliChat({
   const rateRef = useRef<number[]>([]);
   const askedInitial = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // V3: rolagem acompanha o streaming só perto do fim. Quem subiu
+  // para reler não é puxado de volta a cada trecho.
+  const nearBottomRef = useRef(true);
 
   const settings = data.ai_settings[0];
 
@@ -154,8 +165,27 @@ export function CaliChat({
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+    const onScroll = () => {
+      const el = document.scrollingElement;
+      if (!el) return;
+      nearBottomRef.current = el.scrollHeight - el.scrollTop
+        - el.clientHeight < 280;
+      setFieldShadow(el.scrollTop > 8);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (!nearBottomRef.current) return;
+    bottomRef.current?.scrollIntoView({
+      behavior: reducedMotion ? 'auto' : 'smooth',
+    });
   }, [messages.length, streamText, reducedMotion]);
+
+  // Trocar de conversa abre no fim dela, como antes.
+  useEffect(() => { nearBottomRef.current = true; }, [conversationId]);
 
   async function ensureConversation(
     title: string,
@@ -199,8 +229,11 @@ export function CaliChat({
       role: 'user', content: text, specialty: askSpecialty,
     });
     setQuestion('');
+    nearBottomRef.current = true;
     setBusy(true);
     setStreamText('');
+    setWaitingTools([]);
+    setWaitingPhase('consultando');
 
     // Escrita detectada na frase: vira PRÉVIA, nunca execução direta.
     // Cobre as 11 ferramentas (G3): campo obrigatório faltando, alvo
@@ -329,6 +362,9 @@ export function CaliChat({
     setMascot('thinking');
     const local = answerLocal(
       data, actor, text, askSpecialty, askRefs, attachment?.text);
+    // Espera nomeada a partir das ferramentas já escolhidas e já
+    // filtradas pela permissão, sem nome interno (V3).
+    setWaitingTools(local.toolsUsed);
     // Status real do servidor antes de decidir o caminho: pergunta
     // inicial não cai em local só porque o status ainda não chegou.
     const currentStatus = status ?? await refreshStatus();
@@ -349,7 +385,9 @@ export function CaliChat({
         setMascot('warning');
       } else if (willUseProvider) {
         externalForProvider = true;
+        setWaitingPhase('externo');
       } else {
+        setWaitingPhase('externo');
         try {
           const res = await fetch('/api/cali/external-search', {
             method: 'POST', headers: { 'content-type': 'application/json' },
@@ -383,7 +421,10 @@ export function CaliChat({
     let toolsUsed = [...local.toolsUsed];
     const controller = new AbortController();
     abortRef.current = controller;
-    if (willUseProvider) setMascot('writing');
+    if (willUseProvider) {
+      setMascot('writing');
+      setWaitingPhase('escrevendo');
+    }
     try {
       const answer = await requestCaliAnswer({
         mode,
@@ -836,6 +877,32 @@ export function CaliChat({
   const specialtyLabel = (SPECIALTIES.find((s) => s.slug === specialty)
     ?.label ?? 'Automático').replace('CalangoGPT ', '');
   const opening = !conversationId && messages.length === 0;
+  // V2: mascote só na primeira resposta da conversa e na espera.
+  const firstAssistantId = messages.find((m) => m.role === 'assistant')?.id;
+  // V3: chips de continuação depois da última resposta, no máximo
+  // três, nunca com prévia aberta nem após recusa.
+  const lastMessage = messages[messages.length - 1];
+  const lastQuestion = [...messages].reverse()
+    .find((m) => m.role === 'user')?.content ?? '';
+  const continuation = !busy && !preview
+    && lastMessage?.role === 'assistant'
+    ? caliContinuationSuggestions({
+      question: lastQuestion,
+      answer: lastMessage.content,
+      tools: parseJson<string[]>(lastMessage.tools_used, []),
+      pool: suggestions,
+      canWrite: can(currentUser, 'ai.execute_actions'),
+      previewOpen: Boolean(preview),
+    })
+    : [];
+  const openingGroups = caliOpeningGroups({
+    pool: suggestions,
+    canWrite: can(currentUser, 'ai.execute_actions'),
+  });
+  // V3: pesquisa externa só aparece quando disponível de verdade.
+  const externalAvailable = Boolean(settings?.external_search_enabled)
+    && Boolean(status?.externalSearchConfigured)
+    && can(currentUser, 'ai.use_external_search');
 
 
   return (
@@ -934,9 +1001,12 @@ export function CaliChat({
           : messages.length ? 'Resposta pronta na conversa.' : ''}
       </p>
       {!opening && (
-        <div className="mt-2 space-y-6">
-          {messages.map((m) => (
+        <div className="mt-2 space-y-6 pb-2">
+          {messages.map((m, index) => (
             <MessageBubble key={m.id} message={m}
+              question={[...messages.slice(0, index)].reverse()
+                .find((x) => x.role === 'user')?.content ?? ''}
+              showMascot={m.id === firstAssistantId}
               reducedMotion={reducedMotion}
               onFeedback={(feedback) => void updateRecord('ai_messages', m.id, { feedback })} />
           ))}
@@ -945,9 +1015,12 @@ export function CaliChat({
               <CaliMascot state={mascot} size={32} reducedMotion={reducedMotion} />
               <div className="min-w-0 flex-1 pt-1">
                 <p className="mb-1 break-words text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                  Escrevendo…
+                  {caliWaitingLabel({ phase: 'escrevendo' })}…
                 </p>
                 <CaliMarkdown text={streamText} />
+                <span aria-hidden
+                  className={`mt-1 inline-block h-4 w-2 rounded-sm bg-calango align-text-bottom ${
+                    reducedMotion ? '' : 'cali-cursor'}`} />
               </div>
             </div>
           )}
@@ -955,11 +1028,29 @@ export function CaliChat({
             <div className="flex min-w-0 items-center gap-3">
               <CaliMascot state={mascot} size={32} reducedMotion={reducedMotion} />
               <p className="break-words text-sm text-neutral-600 dark:text-neutral-400">
-                Consultando…
+                {caliWaitingLabel({
+                  tools: waitingTools, phase: waitingPhase,
+                })}…
               </p>
             </div>
           )}
-          <div ref={bottomRef} />
+          {continuation.length > 0 && (
+            <nav aria-label="Sugestões de continuação"
+              className="sm:pl-11">
+              <ul className="flex gap-2 overflow-x-auto pb-1">
+                {continuation.map((chip) => (
+                  <li key={chip} className="shrink-0">
+                    <button type="button"
+                      className="inline-flex min-h-10 max-w-[80vw] items-center rounded-full border border-neutral-300 px-3.5 py-2 text-left text-sm font-medium leading-snug text-neutral-700 transition hover:border-calango-dark hover:text-neutral-900 dark:border-carbon-600 dark:text-neutral-300 dark:hover:text-white"
+                      onClick={() => void ask(chip)}>
+                      <span className="min-w-0 break-words">{chip}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+          <div ref={bottomRef} className="scroll-mb-44" />
         </div>
       )}
 
@@ -1473,7 +1564,7 @@ export function CaliChat({
         )}
 
       {/* Campo de pergunta em pílula (L3) */}
-      <div className="sticky bottom-20 z-20 mt-4 lg:bottom-4">
+      <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 mt-4 lg:bottom-4">
         {readyNotice && (
           <p className="mb-2 flex flex-wrap items-center gap-2 break-words rounded-lg border border-amber-500/70 bg-amber-50 px-3 py-2 text-xs leading-relaxed dark:bg-amber-950"
             role="status">
@@ -1500,7 +1591,8 @@ export function CaliChat({
           </p>
         )}
         <div data-cali-menu
-          className="relative rounded-[28px] border border-neutral-300 bg-white p-2 shadow-sm dark:border-carbon-700 dark:bg-carbon-850">
+          className={`relative rounded-[28px] border border-neutral-300 bg-white p-2 transition-shadow dark:border-carbon-700 dark:bg-carbon-850 ${
+            fieldShadow ? 'shadow-lg' : 'shadow-sm'}`}>
           {contextRefs.length > 0 && (
             <div className="flex flex-wrap gap-1.5 px-2 pb-1.5">
               {contextRefs.map((ref, i) => (
@@ -1563,6 +1655,28 @@ export function CaliChat({
                     <Brain size={16} aria-hidden className="shrink-0" />
                     Sugerir memória
                   </button>
+                  {lastUserQuestion && !busy && (
+                    <button type="button" role="menuitem"
+                      className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                      onClick={() => {
+                        setOpenPanel(null);
+                        void ask(lastUserQuestion);
+                      }}>
+                      <RefreshCw size={16} aria-hidden className="shrink-0" />
+                      Regenerar última resposta
+                    </button>
+                  )}
+                  {conversationId && (
+                    <button type="button" role="menuitem"
+                      className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-neutral-100 dark:hover:bg-carbon-800"
+                      onClick={() => {
+                        setOpenPanel(null);
+                        exportConversation();
+                      }}>
+                      <Download size={16} aria-hidden className="shrink-0" />
+                      Exportar conversa (.md)
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1614,55 +1728,41 @@ export function CaliChat({
             )}
           </div>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs text-neutral-600 dark:text-neutral-400">
-          <label className="flex items-center gap-1.5">
-            <input type="checkbox" checked={useExternal}
-              onChange={(e) => setUseExternal(e.target.checked)} />
-            <Globe size={13} aria-hidden /> Pesquisa externa
-            {(!settings?.external_search_enabled || !status?.externalSearchConfigured)
-              && ' (indisponível)'}
-          </label>
-          {lastUserQuestion && !busy && (
-            <button type="button"
-              className="inline-flex min-h-8 items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
-              onClick={() => void ask(lastUserQuestion)}>
-              <RefreshCw size={13} aria-hidden /> Regenerar
-            </button>
-          )}
-          {conversationId && (
-            <button type="button"
-              className="inline-flex min-h-8 items-center gap-1 hover:text-yellow-800 dark:hover:text-calango"
-              onClick={exportConversation}>
-              <Download size={13} aria-hidden /> Exportar (.md)
-            </button>
-          )}
-          <span className="break-words">
-            {status?.mode === 'provedor' && useProvider
-              ? 'Próxima pergunta: provedor'
-              : 'Próxima pergunta: local'}
-          </span>
-        </div>
+        {externalAvailable && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs text-neutral-600 dark:text-neutral-400">
+            <label className="flex min-h-8 items-center gap-1.5">
+              <input type="checkbox" checked={useExternal}
+                onChange={(e) => setUseExternal(e.target.checked)} />
+              <Globe size={13} aria-hidden /> Pesquisa externa
+            </label>
+          </div>
+        )}
       </div>
 
-      {/* Sugestões em linhas de texto, abaixo do campo (L2) */}
+      {/* Abertura agrupada por intenção (V4): Navegar, Conferir, Pedir */}
       {opening && (
         <div className="mx-auto mt-2 w-full max-w-xl">
-          {suggestions.length === 0 ? (
+          {openingGroups.length === 0 ? (
             <CompactEmpty title="Sem sugestões para o seu cargo" />
-          ) : (
-            <ul>
-              {suggestions.map((s) => (
-                <li key={s}>
-                  <button type="button"
-                    className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium leading-snug text-neutral-700 transition hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-100/5 dark:hover:text-white"
-                    onClick={() => void ask(s)}>
-                    <Sparkles size={15} aria-hidden className="shrink-0" />
-                    <span className="min-w-0 break-words">{s}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          ) : openingGroups.map((group) => (
+            <div key={group.label} className="mt-3 first:mt-0">
+              <p className="px-2.5 text-[11px] font-bold uppercase tracking-widest text-neutral-600 dark:text-neutral-400">
+                {group.label}
+              </p>
+              <ul>
+                {group.items.map((s) => (
+                  <li key={s}>
+                    <button type="button"
+                      className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium leading-snug text-neutral-700 transition hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-100/5 dark:hover:text-white"
+                      onClick={() => void ask(s)}>
+                      <Sparkles size={15} aria-hidden className="shrink-0" />
+                      <span className="min-w-0 break-words">{s}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       )}
     </section>
@@ -1670,12 +1770,17 @@ export function CaliChat({
 }
 
 function MessageBubble({
-  message, reducedMotion, onFeedback,
+  message, question, showMascot, reducedMotion, onFeedback,
 }: {
   message: AiMessage;
+  /** Pergunta que gerou a resposta: decide o cartão (V2). */
+  question: string;
+  /** Mascote só na primeira resposta e na espera (V2). */
+  showMascot: boolean;
   reducedMotion: boolean;
   onFeedback: (feedback: 'util' | 'nao_util') => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const isUser = message.role === 'user';
   const citations = parseJson<AiCitation[]>(message.citations, []);
   const cards = parseJson<AiCard[]>(message.cards, []);
@@ -1689,14 +1794,32 @@ function MessageBubble({
       </article>
     );
   }
+  const areas = caliToolAreaLabels(tools);
+  const long = isLongCaliAnswer(message.content);
   return (
     <article className="group flex min-w-0 gap-3" aria-label="Resposta do CalangoGPT">
-      <CaliMascot state="idle" size={32} reducedMotion={reducedMotion} />
+      {showMascot
+        ? <CaliMascot state="idle" size={32} reducedMotion={reducedMotion} />
+        : <span aria-hidden className="hidden w-8 shrink-0 sm:block" />}
       <div className="min-w-0 flex-1 pt-1">
-        <CaliMarkdown text={message.content} citations={citations} />
-        <CaliCards cards={cards} />
+        <div className={long && !expanded
+          ? 'relative max-h-[420px] overflow-hidden' : undefined}>
+          <CaliMarkdown text={message.content} citations={citations} />
+          {long && !expanded && (
+            <span aria-hidden
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent to-neutral-100 dark:to-carbon-950" />
+          )}
+        </div>
+        {long && (
+          <button type="button" aria-expanded={expanded}
+            className="mt-1 inline-flex min-h-10 items-center text-sm font-semibold text-yellow-800 underline dark:text-calango"
+            onClick={() => setExpanded((v) => !v)}>
+            {expanded ? 'Recolher' : 'Mostrar tudo'}
+          </button>
+        )}
+        <CaliCards cards={visibleCaliCards(cards, question)} />
         <CaliCitations citations={citations} />
-        <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
           <span className={message.mode === 'provedor'
             ? 'font-semibold text-emerald-700 dark:text-emerald-300'
             : 'font-semibold text-yellow-800 dark:text-calango'}>
@@ -1705,10 +1828,15 @@ function MessageBubble({
                 + `${message.model ? ` · ${message.model}` : ''}`
               : 'Local · custo zero'}
           </span>
-          {tools.length > 0 && (
-            <span className="break-all"> · {tools.join(', ')}</span>
+          {areas.length > 0 && (
+            <details className="min-w-0">
+              <summary className="cursor-pointer break-words">
+                Áreas consultadas
+              </summary>
+              <span className="break-words">{areas.join(', ')}</span>
+            </details>
           )}
-        </p>
+        </div>
         <footer className="mt-1 flex flex-wrap gap-1 transition lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
           <button type="button" aria-label="Copiar resposta" title="Copiar"
             className="grid h-9 w-9 place-items-center rounded-lg text-neutral-600 transition hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-100/10 dark:hover:text-white"

@@ -16,7 +16,7 @@ const MODULOS = [
   'graph-base', 'graph-montagem', 'graph-espera', 'graph-analise',
   'graph-layout', 'graph-entrada', 'graph-portas',
   'cali-base', 'cali-ferramentas', 'cali-escrita', 'cali-apresentacao',
-  'cali-cobertura', 'mascote', 'lazy-collections',
+  'cali-cobertura', 'cali-visual', 'mascote', 'lazy-collections',
   'members-validacao', 'members-diretorio', 'members-exportacao',
   'members-governanca', 'cad', 'regulamento', 'subsystem-pages',
   'birthdays', 'dashboard', 'patrocinios',
@@ -88,7 +88,7 @@ const PARTES = {
   'lib/cali.ts': [
     'lib/cali.ts', 'lib/cali-base.ts', 'lib/cali-ferramentas.ts',
     'lib/cali-escrita.ts', 'lib/cali-apresentacao.ts',
-    'lib/cali-cobertura.ts',
+    'lib/cali-cobertura.ts', 'lib/cali-visual.ts',
   ],
   'lib/members.ts': [
     'lib/members.ts', 'lib/members-validacao.ts',

@@ -15,6 +15,7 @@ import {
   CALI_LIMITS, CALI_NAME, CALI_SLOGAN, WRITE_PAYLOAD_FIELDS,
   redactSensitive, specialtyDef, type WritePayload,
 } from './cali';
+import { CALI_FORM_RULES } from './cali-visual';
 import type { AiCard, AiCitation, AiSpecialty } from './types';
 
 export const CALI_SPECIALTIES = [
@@ -204,6 +205,9 @@ export function buildCaliSystemPrompt(
       + 'sangue, alergias, emergência, credenciais).',
     '- Você não executa escrita: se pedirem uma ação, explique que ela nasce '
       + 'como prévia para confirmação humana na interface.',
+    // V1: forma ao lado da segurança, sem tocar nela. Brevidade
+    // padrão, detalhe sob pedido e nome interno fora do texto.
+    ...CALI_FORM_RULES,
   ].join('\n');
 }
 

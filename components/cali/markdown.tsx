@@ -90,23 +90,25 @@ export function CaliMarkdown({
 }) {
   const blocks = parseMarkdownSafe(text);
   return (
-    <div className="space-y-2.5 text-sm leading-relaxed">
+    <div className="space-y-3 text-[15px] leading-[1.7] sm:text-base">
       {blocks.map((block, i) => {
         const key = `b-${i}`;
         switch (block.type) {
           case 'heading': {
             // Título semântico para leitor de tela (G1): a resposta
             // vive dentro da página, então o topo vira h3 e o resto h4.
+            // V2: título discreto em caixa normal, sem fonte display.
+            // Display fica na marca e no estado de abertura.
             const cls = block.level <= 2
-              ? 'font-display text-lg font-bold uppercase tracking-wide'
-              : 'font-bold';
+              ? 'pt-1 text-base font-bold leading-snug sm:text-lg'
+              : 'pt-0.5 font-bold leading-snug';
             const Tag = block.level <= 2 ? 'h3' : 'h4';
             return <Tag key={key} className={cls}>{inline(block.text, key, citations)}</Tag>;
           }
           case 'list': {
             const Tag = block.ordered ? 'ol' : 'ul';
             const cls = block.ordered
-              ? 'list-decimal space-y-1 pl-5' : 'list-disc space-y-1 pl-5';
+              ? 'list-decimal space-y-1.5 pl-5' : 'list-disc space-y-1.5 pl-5';
             // Lista aninhada de verdade: item de nível maior entra
             // como sublista do item anterior.
             const renderItems = (
