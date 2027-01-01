@@ -165,8 +165,8 @@ export const HUBS: Hub[] = [
     label: 'Formulários e pesquisas', shortLabel: 'Formulários',
     icon: 'ListChecks', group: 'Dia a dia', defaultTab: 'para-responder',
     tabs: [
-      { slug: 'para-responder', label: 'Para responder', icon: 'ListChecks', status: 'completo', permission: 'dashboard.view', description: 'Formulários abertos para você, por prazo, com rascunho salvo.', headerRule: 'Pesquisa anônima grava a resposta sem vínculo com você. Em grupo pequeno, horário e ordem ainda podem sugerir quem respondeu.' },
-      { slug: 'meus-formularios', label: 'Meus formulários', icon: 'ClipboardList', status: 'completo', permission: ['forms.create', 'forms.manage_all'], description: 'Criar, abrir, acompanhar respostas e faltantes, exportar.' },
+      { slug: 'para-responder', label: 'Para responder', icon: 'ListChecks', status: 'completo', permission: 'dashboard.view', description: 'Formulários abertos para você na janela do seu grupo, com rascunho salvo.', headerRule: 'Pesquisa anônima grava a resposta sem vínculo com você. Em grupo pequeno, horário e ordem ainda podem sugerir quem respondeu.' },
+      { slug: 'meus-formularios', label: 'Meus formulários', icon: 'ClipboardList', status: 'completo', permission: ['forms.create', 'forms.manage_all'], description: 'Criar, abrir, gerir público e grupos, acompanhar respostas e faltantes, exportar.' },
       { slug: 'modelos', label: 'Modelos', icon: 'FileCog', status: 'completo', permission: 'forms.create', description: 'Modelos reutilizáveis de formulário, em rascunho até ativar.' },
     ],
   },

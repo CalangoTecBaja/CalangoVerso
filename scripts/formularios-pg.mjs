@@ -42,8 +42,18 @@
 // união chegando como lista nominal deduplicada, com
 // form_add_audience somando só quem é novo e recusando o todo
 // com alguém fora do escopo.
+// Onda 0094: público editável e janelas por grupo de acesso
+// (P1 a P4): grupo padrão, adicionar, mover, retirar e
+// readmitir com resposta e rascunho preservados, janela no
+// servidor para ler, rascunhar, enviar, editar, progresso,
+// vaga e imagem, anúncio mínimo, aviso de abertura uma vez,
+// lembrete pelo fechamento da pessoa, prorrogar faltantes,
+// fechar e reabrir grupo, leitura por grupo com célula
+// mínima de 5 na anônima e modelo com divisão em dias
+// relativos repetindo com deslocamento.
 // Baseline completa, reaplicação da 0085, da 0087, da 0088, da
-// 0089, da 0090, da 0091 e da 0092 duas vezes cada, nesta ordem.
+// 0089, da 0090, da 0091, da 0092 e da 0094 duas vezes cada,
+// nesta ordem.
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readFileSync } from 'node:fs';
@@ -102,7 +112,12 @@ const mig92 = readFileSync(
   'utf8');
 await db.exec(mig92);
 await db.exec(mig92);
-console.log('baseline aplicada, 0085, 0087, 0088, 0089, 0090, 0091 e 0092 reaplicadas duas vezes');
+const mig94 = readFileSync(
+  `${root}/supabase/migrations/0094_formularios_publico_janelas.sql`,
+  'utf8');
+await db.exec(mig94);
+await db.exec(mig94);
+console.log('baseline aplicada, 0085, 0087, 0088, 0089, 0090, 0091, 0092 e 0094 reaplicadas duas vezes');
 
 const CAP = '11111111-1111-1111-1111-111111111111';
 const LIDER = '22222222-2222-2222-2222-222222222222';
@@ -945,14 +960,15 @@ const abriuAgendado = await q(`
   select status, opens_at, opened_at from public.form_surveys
    where id = '${agendadoId}'`);
 const publicoAgendado = await q(`
-  select member_id from public.form_audience
+  select member_id, removed_at from public.form_audience
    where form_id = '${agendadoId}' order by member_id`);
-check('M2: varredura abre agendado e tira conta oculta do público',
+check('M2: varredura abre agendado e retira conta oculta do público',
   abriuAgendado[0].status === 'aberto'
   && abriuAgendado[0].opens_at === null
   && Boolean(abriuAgendado[0].opened_at)
-  && publicoAgendado.length === 2
-  && !publicoAgendado.some((r) => r.member_id === A[2]));
+  && publicoAgendado.filter((r) => r.removed_at === null).length === 2
+  && publicoAgendado.some(
+    (r) => r.member_id === A[2] && r.removed_at !== null));
 await asUser(CAP,
   `select public.set_member_hidden('${A[2]}', false) as ok`);
 
@@ -2128,6 +2144,828 @@ check('0092: adicionar público soma só novos e cerca recusa o todo',
   && publicoDepois.some((row) => row.member_id === A[2]
     && row.added_reason.includes('Líder + Gerente'))
   && !adicionaFora.ok && publicoFinal[0].n === 3);
+
+
+
+// ---- 0094: público editável e janelas por grupo (P1 a P4) -----------
+
+const notifCount = async (user, title, like) => (await q(`
+  select count(*)::int as n from public.notifications
+   where user_id = '${user}' and title = '${title}'
+     and body like '%${like}%'`))[0].n;
+
+// Grupo padrão nasce com o formulário e recebe o público sem
+// divisão, com janela herdada do teto geral.
+const imgJanela = `${CAP}/99999999-9999-9999-9999-999999999996.webp`;
+await asUser(CAP, `
+  insert into storage.objects (bucket_id, name)
+  values ('formularios', '${imgJanela}') returning name`);
+const perguntasJanela = [
+  { id: 'j1', key: 'camisa', label: 'Tamanho da camisa', type: 'escolha_unica', required: true, options: ['P', 'M', 'G'] },
+  { id: 'j2', key: 'peca', label: 'Qual peça é esta?', type: 'texto_curto', required: false, image_path: imgJanela, image_alt: 'Peça da oficina' },
+];
+const criouJanela = await asUser(CAP, `
+  select public.form_create('Janelas teste', null,
+    ${json(perguntasJanela)}, false, true, true, null, null,
+    now() + interval '10 days', null, null, true, true) as id`);
+const janelaId = criouJanela.rows[0].id;
+const grupoPadrao = await q(`
+  select id, name, is_default from public.form_audience_groups
+   where form_id = '${janelaId}'`);
+await asUser(CAP, `
+  select public.form_open('${janelaId}',
+    ${audienciaSql([A[0], A[1], A[2], A[3]])})`);
+const publicoPadrao = await q(`
+  select group_id, removed_at from public.form_audience
+   where form_id = '${janelaId}'`);
+const janelaA0 = await asUser(A[0], `
+  select public.form_audience_window('${janelaId}', '${A[0]}') as w,
+         public.form_person_closes_at('${janelaId}', '${A[0]}')
+           > now() + interval '9 days' as teto`);
+check('0094: grupo padrão Público geral recebe quem não dividiu',
+  criouJanela.ok && grupoPadrao.length === 1
+  && grupoPadrao[0].name === 'Público geral'
+  && grupoPadrao[0].is_default === true
+  && publicoPadrao.length === 4
+  && publicoPadrao.every(
+    (r) => r.group_id === grupoPadrao[0].id && r.removed_at === null)
+  && janelaA0.rows[0].w === 'aberto'
+  && janelaA0.rows[0].teto === true);
+const padraoId = grupoPadrao[0].id;
+
+// Liderança responde antes, restante só depois, uma pessoa em
+// um grupo só e conferência de quem já está em outro grupo.
+const criouLideranca = await asUser(CAP, `
+  select public.form_group_create('${janelaId}', 'Liderança',
+    ${audienciaSql([A[0], A[1]])}, 'Cargo Líder + Gerente',
+    '{"type":"cargo","values":["lider","gerente"]}'::jsonb,
+    null, now() + interval '2 days', false, true) as r`);
+const liderancaId = criouLideranca.rows[0].r.group_id;
+const criouRestante = await asUser(CAP, `
+  select public.form_group_create('${janelaId}',
+    'Restante da equipe', ${audienciaSql([A[2], A[3]])},
+    'Equipe toda menos liderança',
+    '{"type":"equipe"}'::jsonb,
+    now() + interval '3 days', now() + interval '9 days',
+    true, true) as r`);
+const restanteId = criouRestante.rows[0].r.group_id;
+const jaEmOutro = await asUser(CAP, `
+  select public.form_group_add_people('${liderancaId}',
+    array['${A[2]}']::uuid[], null, null, false) as r`);
+const moveuA2 = await asUser(CAP, `
+  select public.form_group_move_people('${janelaId}',
+    array['${A[2]}']::uuid[], '${liderancaId}') as r`);
+const voltouA2 = await asUser(CAP, `
+  select public.form_group_move_people('${janelaId}',
+    array['${A[2]}']::uuid[], '${restanteId}') as r`);
+check('0094: grupos com janela própria e uma pessoa em um grupo',
+  criouLideranca.ok && criouLideranca.rows[0].r.moved === 2
+  && criouRestante.ok && criouRestante.rows[0].r.moved === 2
+  && jaEmOutro.rows[0].r.already_elsewhere === 1
+  && jaEmOutro.rows[0].r.added === 0
+  && moveuA2.rows[0].r.moved === 1
+  && voltouA2.rows[0].r.moved === 1);
+const janelaPassaTeto = await asUser(CAP, `
+  select public.form_group_create('${janelaId}', 'Tardia demais',
+    null, null, null, null, now() + interval '20 days',
+    false, false) as r`);
+const janelaInvertida = await asUser(CAP, `
+  select public.form_group_update_window('${restanteId}', null,
+    now() + interval '5 days', now() + interval '4 days',
+    null) as r`);
+check('0094: janela fora do teto ou invertida recusada',
+  !janelaPassaTeto.ok && !janelaInvertida.ok);
+
+// Quem comanda é responsável ou manage_all: líder sem ser
+// responsável, coeditor e selo não mexem em público.
+await asUser(CAP, `
+  select public.form_collaborator_invite(
+    '${janelaId}', '${COED}', 'coeditor')`);
+const liderMexe = await asUser(LIDER, `
+  select public.form_group_create('${janelaId}', 'X', null,
+    null, null, null, null, false, false) as r`);
+const coedMexe = await asUser(COED, `
+  select public.form_remove_audience('${janelaId}',
+    array['${A[0]}']::uuid[], null, false) as r`);
+const seloMexe = await asUser(SELO, `
+  select public.form_group_close_now('${liderancaId}') as r`);
+const coedLeGrupos = await asUser(COED, `
+  select id from public.form_audience_groups
+   where form_id = '${janelaId}'`);
+const a2LeGrupos = await asUser(A[2], `
+  select id, name from public.form_audience_groups
+   where form_id = '${janelaId}'`);
+const seloLeGrupos = await asUser(SELO, `
+  select id from public.form_audience_groups
+   where form_id = '${janelaId}'`);
+check('0094: só comando mexe em público, leitura de grupo estreita',
+  !liderMexe.ok && !coedMexe.ok && !seloMexe.ok
+  && coedLeGrupos.rows.length === 3
+  && a2LeGrupos.rows.length === 1
+  && a2LeGrupos.rows[0].id === restanteId
+  && seloLeGrupos.rows.length === 0);
+
+// Antes da janela não lê formulário, pergunta nem imagem, não
+// rascunha, não envia e não registra progresso. Anúncio ligado
+// entrega só metadados mínimos.
+const a2VeForm = await asUser(A[2], `
+  select id, questions from public.form_surveys
+   where id = '${janelaId}'`);
+const a2EnviaCedo = await asUser(A[2], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"M"}'::jsonb)`);
+const a2RascunhaCedo = await asUser(A[2], `
+  select public.form_save_draft('${janelaId}',
+    '{"camisa":"M"}'::jsonb)`);
+const a2ProgressoCedo = await asUser(A[2], `
+  select public.form_record_progress('${janelaId}', '')`);
+const a2VeImagem = await asUser(A[2], `
+  select name from storage.objects
+   where bucket_id = 'formularios' and name = '${imgJanela}'`);
+const a0VeImagem = await asUser(A[0], `
+  select name from storage.objects
+   where bucket_id = 'formularios' and name = '${imgJanela}'`);
+const anuncioA2 = await asUser(A[2],
+  'select public.form_announced_for_me() as data');
+const anuncioItem = anuncioA2.rows[0].data.find(
+  (item) => item.form_id === janelaId);
+check('0094: aguardando não vê nem responde, anúncio é mínimo',
+  a2VeForm.rows.length === 0 && !a2EnviaCedo.ok
+  && a2EnviaCedo.message.includes('janela')
+  && !a2RascunhaCedo.ok && !a2ProgressoCedo.ok
+  && a2VeImagem.rows.length === 0
+  && a0VeImagem.rows.length === 1
+  && Boolean(anuncioItem)
+  && anuncioItem.title === 'Janelas teste'
+  && anuncioItem.group_name === 'Restante da equipe'
+  && !('questions' in anuncioItem)
+  && !JSON.stringify(anuncioItem).includes('camisa'));
+
+// Responder e editar dentro da janela, com carimbo de grupo.
+const a0Responde = await asUser(A[0], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"M"}'::jsonb)`);
+const a0Edita = await asUser(A[0], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"G"}'::jsonb)`);
+const carimboA0 = await q(`
+  select cross_group from public.form_responses
+   where form_id = '${janelaId}' and member_id = '${A[0]}'`);
+await asUser(A[1], `
+  select public.form_save_draft('${janelaId}',
+    '{"camisa":"P"}'::jsonb)`);
+check('0094: envio e edição na janela, cross_group carimbado',
+  a0Responde.ok && a0Edita.ok
+  && carimboA0[0].cross_group === 'Liderança');
+
+// Retirar sela rascunho e acesso; readmitir devolve os dois.
+const retirouA1 = await asUser(CAP, `
+  select public.form_remove_audience('${janelaId}',
+    array['${A[1]}']::uuid[], 'Saiu da função', false) as r`);
+const a1Janela = await asUser(A[1], `
+  select public.form_audience_window('${janelaId}', '${A[1]}')
+    as w`);
+const a1RascunhoSelado = await asUser(A[1], `
+  select answers from public.form_drafts
+   where form_id = '${janelaId}'`);
+const a1VeForm = await asUser(A[1], `
+  select id from public.form_surveys where id = '${janelaId}'`);
+const readmitiuA1 = await asUser(CAP, `
+  select public.form_readmit_audience('${janelaId}',
+    array['${A[1]}']::uuid[], null) as r`);
+const a1RascunhoVolta = await asUser(A[1], `
+  select answers from public.form_drafts
+   where form_id = '${janelaId}'`);
+check('0094: retirar sela rascunho e readmitir devolve',
+  retirouA1.rows[0].r.removed === 1
+  && a1Janela.rows[0].w === 'retirado'
+  && a1RascunhoSelado.rows.length === 0
+  && a1VeForm.rows.length === 0
+  && readmitiuA1.rows[0].r.readmitted === 1
+  && a1RascunhoVolta.rows.length === 1
+  && a1RascunhoVolta.rows[0].answers.camisa === 'P');
+
+// Retirar quem respondeu mantém resposta e marca contadas,
+// tira o acesso e avisa só porque p_notify ligou.
+const notifRetiradaAntes = await notifCount(
+  A[0], 'Formulário retirado do seu público', 'Janelas teste');
+const retirouA0 = await asUser(CAP, `
+  select public.form_remove_audience('${janelaId}',
+    array['${A[0]}']::uuid[], 'Correção de recorte', true) as r`);
+const respostaA0 = await q(`
+  select count(*)::int as n from public.form_responses
+   where form_id = '${janelaId}' and member_id = '${A[0]}'`);
+const marcaA0 = await q(`
+  select count(*)::int as n from public.form_response_marks
+   where form_id = '${janelaId}' and member_id = '${A[0]}'`);
+const a0LePropria = await asUser(A[0], `
+  select id from public.form_responses
+   where form_id = '${janelaId}'`);
+const funilRetirado = await asUser(CAP, `
+  select public.form_funnel('${janelaId}') as data`);
+const notifRetiradaDepois = await notifCount(
+  A[0], 'Formulário retirado do seu público', 'Janelas teste');
+await asUser(CAP, `
+  select public.form_readmit_audience('${janelaId}',
+    array['${A[0]}']::uuid[], '${liderancaId}')`);
+check('0094: retirado depois de responder mantém resposta contada',
+  retirouA0.rows[0].r.removed === 1
+  && retirouA0.rows[0].r.responded === 1
+  && respostaA0[0].n === 1 && marcaA0[0].n === 1
+  && a0LePropria.rows.length === 0
+  && funilRetirado.rows[0].data.audience === 3
+  && funilRetirado.rows[0].data.removed === 1
+  && funilRetirado.rows[0].data.submitted === 1
+  && notifRetiradaDepois === notifRetiradaAntes + 1);
+
+// Prorrogar só faltantes, dentro do teto, sem tocar em quem
+// já respondeu.
+const prorrogou1 = await asUser(CAP, `
+  select public.form_group_extend_missing(
+    '${liderancaId}', 1) as n`);
+const extensaoA1 = await q(`
+  select extension_closes_at from public.form_audience
+   where form_id = '${janelaId}' and member_id = '${A[1]}'`);
+const extensaoA0 = await q(`
+  select extension_closes_at from public.form_audience
+   where form_id = '${janelaId}' and member_id = '${A[0]}'`);
+check('0094: prorrogar faltantes só alcança quem falta',
+  prorrogou1.rows[0].n === 1
+  && extensaoA1[0].extension_closes_at !== null
+  && extensaoA0[0].extension_closes_at === null);
+
+// Lembrete programado pelo fechamento da pessoa: liderança
+// faltante lembra, restante aguardando não.
+const lembreteA1Antes = await notifCount(
+  A[1], 'Formulário aguardando a sua resposta', 'Janelas teste');
+const lembreteA2Antes = await notifCount(
+  A[2], 'Formulário aguardando a sua resposta', 'Janelas teste');
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const lembreteA1Depois = await notifCount(
+  A[1], 'Formulário aguardando a sua resposta', 'Janelas teste');
+const lembreteA2Depois = await notifCount(
+  A[2], 'Formulário aguardando a sua resposta', 'Janelas teste');
+check('0094: lembrete conta do fechamento da pessoa, não do teto',
+  lembreteA1Depois === lembreteA1Antes + 1
+  && lembreteA2Depois === lembreteA2Antes);
+const prorrogouTeto = await asUser(CAP, `
+  select public.form_group_extend_missing(
+    '${liderancaId}', 30) as n`);
+const fechaA1 = await asUser(CAP, `
+  select public.form_person_closes_at('${janelaId}', '${A[1]}')
+           <= (select deadline_at from public.form_surveys
+                where id = '${janelaId}') as dentro`);
+const prorrogouDeNovo = await asUser(CAP, `
+  select public.form_group_extend_missing(
+    '${liderancaId}', 30) as n`);
+check('0094: extensão individual nunca passa do teto geral',
+  prorrogouTeto.rows[0].n === 1
+  && fechaA1.rows[0].dentro === true
+  && prorrogouDeNovo.rows[0].n === 0);
+
+// Abertura da janela do restante avisa uma vez e o lembrete
+// de 1 dia sai pelo fechamento do grupo, no teto diário.
+await db.exec(`
+  update public.form_audience_groups
+     set opens_at = now() - interval '1 minute',
+         closes_at = (((now() at time zone 'America/Bahia')::date
+                        + 1)::timestamp + interval '23 hours')
+                      at time zone 'America/Bahia'
+   where id = '${restanteId}'`);
+const aberturaA2Antes = await notifCount(
+  A[2], 'Novo formulário para responder', 'Janelas teste');
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const aberturaA2Depois = await notifCount(
+  A[2], 'Novo formulário para responder', 'Janelas teste');
+const lembreteA2Aberto = await notifCount(
+  A[2], 'Formulário aguardando a sua resposta', 'Janelas teste');
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const aberturaA2Repetida = await notifCount(
+  A[2], 'Novo formulário para responder', 'Janelas teste');
+const manualMesmoDia = await asUser(CAP, `
+  select public.form_remind('${janelaId}') as n`);
+check('0094: aviso de abertura uma vez e teto diário do lembrete',
+  aberturaA2Depois === aberturaA2Antes + 1
+  && aberturaA2Repetida === aberturaA2Depois
+  && lembreteA2Aberto === lembreteA2Depois + 1
+  && manualMesmoDia.rows[0].n === 0);
+
+// Fechar um grupo não fecha o formulário; reabrir o grupo
+// devolve a janela sem mexer nos outros.
+const a2Responde = await asUser(A[2], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"P"}'::jsonb)`);
+const fechouRestante = await asUser(CAP, `
+  select public.form_group_close_now('${restanteId}') as r`);
+const a3EnviaFechado = await asUser(A[3], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"M"}'::jsonb)`);
+const formSegueAberto = await q(`
+  select status from public.form_surveys where id = '${janelaId}'`);
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const formSegueAberto2 = await q(`
+  select status from public.form_surveys where id = '${janelaId}'`);
+const reabriuRestante = await asUser(CAP, `
+  select public.form_group_reopen('${restanteId}',
+    now() + interval '5 days') as r`);
+const a3Responde = await asUser(A[3], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"M"}'::jsonb)`);
+check('0094: fechar e reabrir grupo sem fechar o formulário',
+  a2Responde.ok && fechouRestante.rows[0].r.state === 'encerrado'
+  && !a3EnviaFechado.ok
+  && formSegueAberto[0].status === 'aberto'
+  && formSegueAberto2[0].status === 'aberto'
+  && reabriuRestante.rows[0].r.state === 'aberto'
+  && a3Responde.ok);
+
+// Retirar grupo inteiro mantém respostas; readmitir sem grupo
+// cai no padrão porque o anterior foi retirado.
+const retirouRestante = await asUser(CAP, `
+  select public.form_remove_group('${restanteId}',
+    'Recorte errado', false) as r`);
+const respostasRestante = await q(`
+  select count(*)::int as n from public.form_responses
+   where form_id = '${janelaId}'
+     and member_id in ('${A[2]}', '${A[3]}')`);
+await asUser(CAP, `
+  select public.form_readmit_audience('${janelaId}',
+    array['${A[2]}']::uuid[], null)`);
+const grupoA2Depois = await q(`
+  select group_id, removed_at from public.form_audience
+   where form_id = '${janelaId}' and member_id = '${A[2]}'`);
+check('0094: retirar grupo mantém resposta e readmissão cai no padrão',
+  retirouRestante.rows[0].r.removed === 2
+  && retirouRestante.rows[0].r.responded === 2
+  && respostasRestante[0].n === 2
+  && grupoA2Depois[0].group_id === padraoId
+  && grupoA2Depois[0].removed_at === null);
+
+// Editar resposta vale até o fechamento do grupo da pessoa.
+await asUser(CAP, `
+  select public.form_group_close_now('${liderancaId}')`);
+const a0EditaFechado = await asUser(A[0], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"P"}'::jsonb)`);
+await asUser(CAP, `
+  select public.form_group_reopen('${liderancaId}',
+    now() + interval '4 days')`);
+const a0EditaReaberto = await asUser(A[0], `
+  select public.form_submit('${janelaId}',
+    '{"camisa":"P"}'::jsonb)`);
+check('0094: edição da própria resposta segue a janela do grupo',
+  !a0EditaFechado.ok && a0EditaReaberto.ok);
+
+// Resumo liberado só no fechamento inteiro, e a varredura não
+// fecha enquanto houver grupo aguardando.
+const resumoCedo = await asUser(A[0], `
+  select public.form_get_released_responses('${janelaId}')
+    as data`);
+const criouTardia = await asUser(CAP, `
+  select public.form_group_create('${janelaId}', 'Tardia',
+    array['${A[3]}']::uuid[], null, null,
+    now() + interval '2 days', now() + interval '4 days',
+    false, false) as r`);
+const tardiaId = criouTardia.rows[0].r.group_id;
+await db.exec(`
+  update public.form_audience_groups
+     set closes_at = now() - interval '1 hour'
+   where form_id = '${janelaId}' and id <> '${tardiaId}'
+     and removed_at is null;
+  update public.form_audience
+     set extension_closes_at = now() - interval '1 hour'
+   where form_id = '${janelaId}'
+     and extension_closes_at is not null`);
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const formAguardandoTardia = await q(`
+  select status from public.form_surveys where id = '${janelaId}'`);
+await db.exec(`
+  update public.form_audience_groups
+     set opens_at = now() - interval '2 hours',
+         closes_at = now() - interval '1 hour'
+   where id = '${tardiaId}'`);
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const formFechouUltima = await q(`
+  select status from public.form_surveys where id = '${janelaId}'`);
+const resumoDepois = await asUser(A[0], `
+  select public.form_get_released_responses('${janelaId}')
+    as data`);
+check('0094: varredura fecha na última janela e resumo espera o fim',
+  !resumoCedo.ok
+  && criouTardia.rows[0].r.readmitted === 1
+  && formAguardandoTardia[0].status === 'aberto'
+  && formFechouUltima[0].status === 'fechado'
+  && resumoDepois.ok && resumoDepois.rows[0].data.length === 3);
+const eventosJanela = await q(`
+  select event_type, detail from public.form_events
+   where form_id = '${janelaId}'`);
+check('0094: trilha registra atos do público sem guardar resposta',
+  ['grupo_criado', 'grupo_pessoas_adicionadas',
+   'grupo_pessoas_movidas', 'publico_retirado',
+   'publico_readmitido', 'grupo_retirado', 'grupo_fechado',
+   'grupo_reaberto', 'grupo_prorrogado_faltantes',
+   'grupo_aberto'].every(
+     (tipo) => eventosJanela.some((e) => e.event_type === tipo))
+  && !eventosJanela.some(
+    (e) => (e.detail || '').includes('camisa')));
+
+// Cerca de escopo pessoa a pessoa recusa o todo ao criar
+// grupo, e conta oculta não entra.
+const criouEscopo = await asUser(LIDER, `
+  select public.form_create('Escopo grupo', null,
+    ${json(perguntasJanela)}, false, false, false, null,
+    '${LIDER}', null, null) as id`);
+const escopoId = criouEscopo.rows[0].id;
+await asUser(LIDER, `
+  select public.form_open('${escopoId}',
+    array['${A[0]}']::uuid[])`);
+const grupoForaEscopo = await asUser(LIDER, `
+  select public.form_group_create('${escopoId}', 'Fora',
+    array['${A[1]}', '${FORA}']::uuid[], null, null,
+    null, null, false, false) as r`);
+const gruposEscopo = await q(`
+  select count(*)::int as n from public.form_audience_groups
+   where form_id = '${escopoId}' and name = 'Fora'`);
+await asUser(CAP,
+  `select public.set_member_hidden('${OCULTA}', true) as ok`);
+const grupoOculta = await asUser(CAP, `
+  select public.form_group_add_people(
+    (select id from public.form_audience_groups
+      where form_id = '${escopoId}' and is_default),
+    array['${OCULTA}']::uuid[], null, null, false) as r`);
+await asUser(CAP,
+  `select public.set_member_hidden('${OCULTA}', false) as ok`);
+check('0094: cerca de escopo e conta oculta recusam o todo',
+  !grupoForaEscopo.ok && gruposEscopo[0].n === 0
+  && !grupoOculta.ok);
+
+// Criador que indicou outro responsável lê sem comandar
+// público, como nas outras frentes.
+const criouOutroResp = await asUser(LIDER, `
+  select public.form_create('Outro responsável grupo', null,
+    ${json(perguntasJanela)}, false, false, false, null,
+    '${RESP}', null, null) as id`);
+const outroRespId = criouOutroResp.rows[0].id;
+await asUser(RESP, `
+  select public.form_open('${outroRespId}',
+    array['${A[0]}']::uuid[])`);
+const criadorMexeGrupo = await asUser(LIDER, `
+  select public.form_group_create('${outroRespId}', 'X', null,
+    null, null, null, null, false, false) as r`);
+const respMexeGrupo = await asUser(RESP, `
+  select public.form_group_create('${outroRespId}', 'Recorte',
+    array['${A[1]}']::uuid[], null, null, null, null,
+    false, false) as r`);
+check('0094: criador sem ser responsável não comanda público',
+  !criadorMexeGrupo.ok && respMexeGrupo.ok
+  && respMexeGrupo.rows[0].r.added === 1);
+
+// Adicionar público compatível: três argumentos readmite
+// retirado, quarto argumento escolhe o grupo.
+await asUser(RESP, `
+  select public.form_remove_audience('${outroRespId}',
+    array['${A[1]}']::uuid[], null, false)`);
+const adicionouTresArgs = await asUser(RESP, `
+  select public.form_add_audience('${outroRespId}',
+    array['${A[1]}']::uuid[], 'Voltou pelo recorte')`);
+const a1Voltou = await q(`
+  select removed_at, added_reason from public.form_audience
+   where form_id = '${outroRespId}' and member_id = '${A[1]}'`);
+const grupoRecorte = await q(`
+  select id from public.form_audience_groups
+   where form_id = '${outroRespId}' and name = 'Recorte'`);
+const adicionouComGrupo = await asUser(RESP, `
+  select public.form_add_audience('${outroRespId}',
+    array['${A[2]}']::uuid[], 'Entrou no recorte',
+    '${grupoRecorte[0].id}')`);
+const a2NoRecorte = await q(`
+  select group_id from public.form_audience
+   where form_id = '${outroRespId}' and member_id = '${A[2]}'`);
+check('0094: form_add_audience compatível e com grupo opcional',
+  adicionouTresArgs.ok && a1Voltou[0].removed_at === null
+  && adicionouComGrupo.ok
+  && a2NoRecorte[0].group_id === grupoRecorte[0].id);
+
+// Vaga liberada e promovida ao retirar, e volta para a espera
+// ao readmitir se lotou.
+const criouVagaJanela = await asUser(CAP, `
+  select public.form_create('Vaga janela', null,
+    ${json([{ id: 'v1', key: 'turno', label: 'Turno?', type: 'escolha_unica', required: true, options: ['Manhã', 'Tarde'], slot_limits: { 'Manhã': 1 } }])},
+    false, true, false, null, null, null, null) as id`);
+const vagaJanelaId = criouVagaJanela.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${vagaJanelaId}',
+    ${audienciaSql([A[0], A[1]])})`);
+await asUser(A[0], `
+  select public.form_submit('${vagaJanelaId}',
+    '{"turno":"Manhã"}'::jsonb)`);
+await asUser(A[1], `
+  select public.form_submit('${vagaJanelaId}',
+    '{"turno":"Manhã"}'::jsonb)`);
+await asUser(CAP, `
+  select public.form_remove_audience('${vagaJanelaId}',
+    array['${A[0]}']::uuid[], null, false)`);
+const claimsRetirada = await q(`
+  select member_id, status from public.form_slot_claims
+   where form_id = '${vagaJanelaId}' order by id`);
+await asUser(CAP, `
+  select public.form_readmit_audience('${vagaJanelaId}',
+    array['${A[0]}']::uuid[], null)`);
+const claimsReadmissao = await q(`
+  select member_id, status from public.form_slot_claims
+   where form_id = '${vagaJanelaId}' order by id`);
+check('0094: retirar libera vaga, promove espera e readmitir volta à espera',
+  claimsRetirada.length === 1
+  && claimsRetirada[0].member_id === A[1]
+  && claimsRetirada[0].status === 'confirmada'
+  && claimsReadmissao.find((r) => r.member_id === A[0]).status
+     === 'espera');
+
+// Fechar manual fecha todos; reabrir formulário não
+// ressuscita grupo encerrado, reabrir grupo reabre junto.
+const criouManualJanela = await asUser(CAP, `
+  select public.form_create('Fechamento manual janela', null,
+    ${json(perguntasJanela)}, false, false, false, null, null,
+    now() + interval '10 days', null) as id`);
+const manualJanelaId = criouManualJanela.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${manualJanelaId}',
+    ${audienciaSql([A[0], A[1]])})`);
+const grupoManual = await asUser(CAP, `
+  select public.form_group_create('${manualJanelaId}', 'Primeiro',
+    array['${A[0]}']::uuid[], null, null, null,
+    now() + interval '1 day', false, true) as r`);
+await db.exec(`
+  update public.form_audience_groups
+     set closes_at = now() - interval '1 hour'
+   where id = '${grupoManual.rows[0].r.group_id}'`);
+await asUser(CAP, `select public.form_close('${manualJanelaId}')`);
+await asUser(CAP, `
+  select public.form_reopen('${manualJanelaId}',
+    now() + interval '10 days')`);
+const janelaManualA0 = await asUser(A[0], `
+  select public.form_audience_window('${manualJanelaId}', '${A[0]}')
+    as w`);
+const janelaManualA1 = await asUser(A[1], `
+  select public.form_audience_window('${manualJanelaId}', '${A[1]}')
+    as w`);
+await asUser(CAP, `select public.form_close('${manualJanelaId}')`);
+const reabriuGrupoManual = await asUser(CAP, `
+  select public.form_group_reopen(
+    '${grupoManual.rows[0].r.group_id}',
+    now() + interval '3 days') as r`);
+const formManualDepois = await q(`
+  select status from public.form_surveys where id = '${manualJanelaId}'`);
+check('0094: reabrir formulário não ressuscita grupo encerrado',
+  janelaManualA0.rows[0].w === 'encerrado'
+  && janelaManualA1.rows[0].w === 'aberto'
+  && reabriuGrupoManual.rows[0].r.form_reopened === true
+  && formManualDepois[0].status === 'aberto');
+
+// Agendado com grupos montados no rascunho: cancelar mantém
+// público e grupos, varredura abre avisando só janela aberta.
+const criouAgendadoGrupo = await asUser(CAP, `
+  select public.form_create('Agendado com grupo', null,
+    ${json(perguntasJanela)}, false, false, false, null, null,
+    now() + interval '10 days', null) as id`);
+const agendadoGrupoId = criouAgendadoGrupo.rows[0].id;
+const grupoAgendado = await asUser(CAP, `
+  select public.form_group_create('${agendadoGrupoId}',
+    'Depois', array['${A[0]}']::uuid[], null, null,
+    now() + interval '2 days', now() + interval '5 days',
+    true, false) as r`);
+await asUser(CAP, `
+  select public.form_schedule_open('${agendadoGrupoId}',
+    now() + interval '12 hours', array['${A[1]}']::uuid[])`);
+await asUser(CAP, `
+  select public.form_cancel_schedule('${agendadoGrupoId}')`);
+const publicoAgendadoGrupo = await q(`
+  select member_id from public.form_audience
+   where form_id = '${agendadoGrupoId}'
+     and removed_at is null order by member_id`);
+await asUser(CAP, `
+  select public.form_schedule_open('${agendadoGrupoId}',
+    now() + interval '12 hours', array['${A[1]}']::uuid[])`);
+const anuncioAgendado = await asUser(A[0],
+  'select public.form_announced_for_me() as data');
+await db.exec(`
+  update public.form_surveys
+     set opens_at = now() - interval '1 minute'
+   where id = '${agendadoGrupoId}'`);
+const aberturaAgendadoA1Antes = await notifCount(
+  A[1], 'Novo formulário para responder', 'Agendado com grupo');
+const aberturaAgendadoA0Antes = await notifCount(
+  A[0], 'Novo formulário para responder', 'Agendado com grupo');
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const aberturaAgendadoA1Depois = await notifCount(
+  A[1], 'Novo formulário para responder', 'Agendado com grupo');
+const aberturaAgendadoA0Depois = await notifCount(
+  A[0], 'Novo formulário para responder', 'Agendado com grupo');
+check('0094: agendado com grupo abre avisando só janela aberta',
+  grupoAgendado.ok && publicoAgendadoGrupo.length === 2
+  && anuncioAgendado.rows[0].data.some(
+    (item) => item.form_id === agendadoGrupoId)
+  && aberturaAgendadoA1Depois === aberturaAgendadoA1Antes + 1
+  && aberturaAgendadoA0Depois === aberturaAgendadoA0Antes);
+
+// Anônima por grupo com célula mínima de 5 e sem vínculo.
+const criouAnonGrupo = await asUser(CAP, `
+  select public.form_create('Anônima por grupo', null,
+    ${json([{ id: 'g1', key: 'ok', label: 'Ok?', type: 'sim_nao', required: true }])},
+    true, false, false, null, null, null, null) as id`);
+const anonGrupoId = criouAnonGrupo.rows[0].id;
+const publicoAnonGrupo = [...A, RESP, LIDER, SELO, FORA, CAP];
+await asUser(CAP, `
+  select public.form_open('${anonGrupoId}',
+    ${audienciaSql(publicoAnonGrupo)})`);
+await asUser(CAP, `
+  select public.form_group_create('${anonGrupoId}', 'Grupo um',
+    ${audienciaSql(A)}, null, null, null, null, false, true)`);
+await asUser(CAP, `
+  select public.form_group_create('${anonGrupoId}', 'Grupo dois',
+    ${audienciaSql([RESP, LIDER, SELO, FORA, CAP])},
+    null, null, null, null, false, true)`);
+for (const pessoa of publicoAnonGrupo) {
+  await asUser(pessoa, `
+    select public.form_submit('${anonGrupoId}',
+      '{"ok":true}'::jsonb)`);
+}
+const vinculoAnonGrupo = await q(`
+  select count(*)::int as total,
+         count(member_id)::int as com_vinculo,
+         count(cross_group)::int as com_grupo
+    from public.form_responses where form_id = '${anonGrupoId}'`);
+const cruzamentoGrupo = await asUser(CAP, `
+  select public.form_cross_tab('${anonGrupoId}', 'grupo', 'ok')
+    as data`);
+check('0094: cruzamento por grupo na anônima sem vínculo',
+  vinculoAnonGrupo[0].total === 11
+  && vinculoAnonGrupo[0].com_vinculo === 0
+  && vinculoAnonGrupo[0].com_grupo === 11
+  && cruzamentoGrupo.ok
+  && cruzamentoGrupo.rows[0].data.groups.length === 2
+  && cruzamentoGrupo.rows[0].data.groups.every(
+    (g) => g.total >= 5));
+const criouAnonPequena = await asUser(CAP, `
+  select public.form_create('Anônima célula pequena', null,
+    ${json([{ id: 'g1', key: 'ok', label: 'Ok?', type: 'sim_nao', required: true }])},
+    true, false, false, null, null, null, null) as id`);
+const anonPequenaId = criouAnonPequena.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${anonPequenaId}',
+    ${audienciaSql(A)})`);
+await asUser(CAP, `
+  select public.form_group_create('${anonPequenaId}', 'Pequeno',
+    ${audienciaSql(A.slice(0, 3))}, null, null, null, null,
+    false, true)`);
+for (const pessoa of A) {
+  await asUser(pessoa, `
+    select public.form_submit('${anonPequenaId}',
+      '{"ok":true}'::jsonb)`);
+}
+const cruzamentoPequeno = await asUser(CAP, `
+  select public.form_cross_tab('${anonPequenaId}', 'grupo', 'ok')
+    as data`);
+check('0094: célula de grupo abaixo de 5 some na anônima',
+  cruzamentoPequeno.ok
+  && cruzamentoPequeno.rows[0].data.groups.length === 0
+  && cruzamentoPequeno.rows[0].data.suppressed_groups === 2);
+
+// Conferência imediata com janelas escalonadas só libera no
+// fechamento inteiro.
+const criouQuizJanela = await asUser(CAP, `
+  select public.form_create('Conferência janela', null,
+    ${json(perguntasQuiz)}, false, true, false, null, null,
+    null, null) as id`);
+const quizJanelaId = criouQuizJanela.rows[0].id;
+await asUser(CAP, `
+  select public.form_quiz_configure('${quizJanelaId}', true,
+    'imediato', false, ${json(gabaritoQuiz)})`);
+await asUser(CAP, `
+  select public.form_open('${quizJanelaId}',
+    ${audienciaSql([A[0], A[1]])})`);
+await asUser(CAP, `
+  select public.form_group_create('${quizJanelaId}', 'Depois',
+    array['${A[1]}']::uuid[], null, null,
+    now() + interval '2 days', now() + interval '5 days',
+    false, true)`);
+await asUser(A[0], `
+  select public.form_submit('${quizJanelaId}',
+    '{"seguranca":"Conferir EPI","epi":["Óculos","Calçado fechado"],"registro":"No registro","duvida":"pedir ajuda"}'::jsonb)`);
+const resultadoEscalonado = await asUser(A[0], `
+  select public.form_quiz_my_result('${quizJanelaId}') as data`);
+await asUser(CAP, `select public.form_close('${quizJanelaId}')`);
+const resultadoFechado = await asUser(A[0], `
+  select public.form_quiz_my_result('${quizJanelaId}') as data`);
+check('0094: resultado escalonado só no fechamento inteiro',
+  resultadoEscalonado.rows[0].data.released === false
+  && !('score' in resultadoEscalonado.rows[0].data)
+  && resultadoFechado.rows[0].data.released === true
+  && Number(resultadoFechado.rows[0].data.score) === 5);
+
+// Modelo guarda divisão em dias relativos, editar modelo sem
+// o campo preserva, repetir desloca e distribui pela origem
+// nominal sem perder pessoa.
+const divisaoModelo = [
+  { name: 'Liderança', origin_label: 'Cargo', origin: { type: 'cargo', member_ids: [A[0], A[1]] }, open_offset_days: 0, close_offset_days: 2, announce_before: false },
+  { name: 'Restante', origin_label: 'Equipe', origin: { type: 'equipe', member_ids: [A[2], A[3]] }, open_offset_days: 3, close_offset_days: 9, announce_before: true },
+];
+const criouModeloGrupo = await asUser(CAP, `
+  select public.form_create_template('Modelo com grupos', null,
+    ${json(perguntasJanela)}, false, false, false, null, null,
+    false, false, ${json(divisaoModelo)}) as id`);
+const modeloGrupoId = criouModeloGrupo.rows[0].id;
+await asUser(CAP, `
+  select public.form_update_template('${modeloGrupoId}',
+    'Modelo com grupos editado', null, ${json(perguntasJanela)},
+    false, false, false, null, null, false, false)`);
+const modeloPreservado = await q(`
+  select audience_groups from public.form_templates
+   where id = '${modeloGrupoId}'`);
+await asUser(CAP, `
+  select public.form_set_template_status(
+    '${modeloGrupoId}', 'ativo')`);
+const repetiuGrupo = await asUser(CAP, `
+  select public.form_repeat_template('${modeloGrupoId}',
+    'Repetido com grupos', null, now() + interval '12 days',
+    ${audienciaSql([A[0], A[1], A[2], A[3]])}) as id`);
+const repetidoGrupoId = repetiuGrupo.rows[0].id;
+const gruposRepetido = await q(`
+  select g.name, g.opens_at, g.announce_before,
+         count(a.member_id)::int as pessoas
+    from public.form_audience_groups g
+    left join public.form_audience a
+      on a.group_id = g.id and a.removed_at is null
+   where g.form_id = '${repetidoGrupoId}' and not g.is_default
+   group by g.id, g.name, g.opens_at, g.announce_before,
+            g.created_at
+   order by g.created_at`);
+const janelaRepetidoA2 = await asUser(A[2], `
+  select public.form_audience_window(
+    '${repetidoGrupoId}', '${A[2]}') as w`);
+const divisaoDoRepetido = await asUser(CAP, `
+  select public.form_template_groups_from_form(
+    '${repetidoGrupoId}') as data`);
+check('0094: modelo em dias relativos repete com deslocamento',
+  modeloPreservado[0].audience_groups.length === 2
+  && repetiuGrupo.ok && gruposRepetido.length === 2
+  && gruposRepetido[0].name === 'Liderança'
+  && gruposRepetido[0].pessoas === 2
+  && gruposRepetido[1].name === 'Restante'
+  && gruposRepetido[1].pessoas === 2
+  && gruposRepetido[1].announce_before === true
+  && janelaRepetidoA2.rows[0].w === 'aguardando'
+  && divisaoDoRepetido.rows[0].data.length === 2
+  && divisaoDoRepetido.rows[0].data[1].open_offset_days === 3);
+
+// Origem sem lista nominal: grupos nascem declarados e o
+// público cai no primeiro grupo, sem perder pessoa.
+const criouModeloRecorte = await asUser(CAP, `
+  select public.form_create_template('Modelo recorte', null,
+    ${json(perguntasJanela)}, false, false, false, null, null,
+    false, false, ${json([
+      { name: 'Primeiro', origin_label: 'Cargo', origin: { type: 'cargo', values: ['lider'] }, open_offset_days: 0, close_offset_days: 2, announce_before: false },
+      { name: 'Segundo', origin_label: 'Equipe', origin: { type: 'equipe' }, open_offset_days: 3, close_offset_days: 9, announce_before: false },
+    ])}) as id`);
+await asUser(CAP, `
+  select public.form_set_template_status(
+    '${criouModeloRecorte.rows[0].id}', 'ativo')`);
+const repetiuRecorte = await asUser(CAP, `
+  select public.form_repeat_template(
+    '${criouModeloRecorte.rows[0].id}', 'Repetido recorte',
+    now() + interval '1 day', now() + interval '12 days',
+    ${audienciaSql([A[0], A[1]])}) as id`);
+const gruposRecorte = await q(`
+  select g.name, count(a.member_id)::int as pessoas
+    from public.form_audience_groups g
+    left join public.form_audience a
+      on a.group_id = g.id and a.removed_at is null
+   where g.form_id = '${repetiuRecorte.rows[0].id}'
+     and not g.is_default
+   group by g.id, g.name, g.created_at
+   order by g.created_at`);
+check('0094: origem sem nominal cria grupo vazio sem perder pessoa',
+  gruposRecorte.length === 2
+  && gruposRecorte[0].pessoas === 2
+  && gruposRecorte[1].pessoas === 0);
+
+// Duplicar copia estrutura de grupos vazia, sem público.
+const duplicouGrupo = await asUser(CAP, `
+  select public.form_duplicate('${repetidoGrupoId}') as id`);
+const gruposDuplicado = await q(`
+  select g.name, g.opens_at, g.closes_at,
+         count(a.member_id)::int as pessoas
+    from public.form_audience_groups g
+    left join public.form_audience a on a.group_id = g.id
+   where g.form_id = '${duplicouGrupo.rows[0].id}'
+     and not g.is_default
+   group by g.id, g.name, g.opens_at, g.closes_at, g.created_at
+   order by g.created_at`);
+check('0094: duplicar copia grupos vazios sem janela velha',
+  duplicouGrupo.ok && gruposDuplicado.length === 2
+  && gruposDuplicado.every(
+    (g) => g.pessoas === 0 && g.opens_at === null
+      && g.closes_at === null));
 
 
 console.log(`formularios-pg: ${passed} verificações verdes`);

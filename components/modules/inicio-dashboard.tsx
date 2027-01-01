@@ -27,8 +27,9 @@ import {
   normalizeParticipant, type AssinaturasState,
 } from '@/lib/assinaturas';
 import {
-  FORMULARIOS_DEMO_KEY, dueSoonForms, normalizeAudience, normalizeForm,
-  normalizeMark, type FormulariosState,
+  FORMULARIOS_DEMO_KEY, dueSoonForms, normalizeAudience,
+  normalizeAudienceGroup, normalizeForm, normalizeMark,
+  type FormulariosState,
 } from '@/lib/formularios';
 import { useHub } from '@/lib/store';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -166,9 +167,12 @@ function useAssinaturasDueCount(enabled: boolean): number | null {
   return count;
 }
 
-// Contagem de formulários vencendo (0085): mesma leitura por demanda
-// das assinaturas, só os abertos para a pessoa sem resposta vencendo
-// em até 3 dias ou atrasados, sem conteúdo de resposta no Início.
+// Contagem de formulários vencendo (0085 e P2): mesma leitura por
+// demanda das assinaturas, só os com a janela da pessoa aberta, sem
+// resposta dela e fechando para o grupo dela em até 3 dias. Quem
+// aguarda abertura, foi retirado ou já encerrou para o grupo não
+// entra. Sem conteúdo de resposta nem público alheio no Início: só
+// a própria linha e o próprio grupo.
 function useFormulariosDueCount(enabled: boolean): number | null {
   const { mode, currentUser } = useHub();
   const userId = currentUser?.id ?? null;
@@ -180,7 +184,8 @@ function useFormulariosDueCount(enabled: boolean): number | null {
     const compute = (state: FormulariosState) => {
       if (alive) {
         setCount(dueSoonForms(
-          state.forms, state.audience, state.marks, userId, new Date()));
+          state.forms, state.audience, state.marks, userId,
+          new Date(), state.audience_groups ?? []));
       }
     };
     if (mode === 'demo') {
@@ -200,20 +205,32 @@ function useFormulariosDueCount(enabled: boolean): number | null {
       if (!audience.data?.length) { setCount(0); return; }
       const ids = [...new Set(audience.data.map(
         (row) => String((row as Record<string, unknown>).form_id)))];
-      const [forms, marks] = await Promise.all([
+      const [forms, marks, groups] = await Promise.all([
         supabase.from('form_surveys').select('*').in('id', ids).limit(200),
         supabase.from('form_response_marks').select('*')
           .eq('member_id', userId).limit(200),
+        supabase.from('form_audience_groups').select('*')
+          .in('form_id', ids).limit(200),
       ]);
       if (!alive || forms.error || marks.error) return;
+      const ownAudience = audience.data.map(
+        (row) => normalizeAudience(row as Record<string, unknown>));
+      const ownGroupIds = new Set(ownAudience
+        .map((row) => row.group_id).filter(Boolean));
       compute({
         templates: [], responses: [], drafts: [], slot_claims: [],
         progress_events: [], action_links: [], quiz_keys: [],
         collaborators: [], question_bank: [], quiz_scores: [],
         forms: (forms.data ?? []).map(
           (row) => normalizeForm(row as Record<string, unknown>)),
-        audience: audience.data.map(
-          (row) => normalizeAudience(row as Record<string, unknown>)),
+        audience: ownAudience,
+        // Só o próprio grupo: público alheio não entra no Início.
+        // Grupo ilegível cai no ritmo geral, sem inventar janela.
+        audience_groups: groups.error ? []
+          : (groups.data ?? [])
+            .map((row) => normalizeAudienceGroup(
+              row as Record<string, unknown>))
+            .filter((group) => ownGroupIds.has(group.id)),
         marks: (marks.data ?? []).map(
           (row) => normalizeMark(row as Record<string, unknown>)),
       });

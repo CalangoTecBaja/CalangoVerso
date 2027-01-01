@@ -17,7 +17,7 @@ cria ou acompanha todos; Modelos, para quem cria.
   acolhimento.
 - CalangoGPT fica fora por desenho: nenhuma ferramenta lê pergunta,
   resposta ou pendência de formulário. A busca global só encontra o
-  título de formulário aberto para a própria pessoa.
+  título de formulário aberto para a própria pessoa, respeitando a janela do grupo dela.
 
 ## Criar e abrir
 
@@ -80,18 +80,55 @@ o texto ou o caminho de pergunta respondida cria versão nova sem
 mudar o sentido da resposta antiga. Mudar limite de vaga não
 versiona: é capacidade, e aumentar o limite promove a espera.
 
+## Público, grupos e janelas (P1 a P4, 0094)
+
+Depois de publicado, o público continua editável por quem comanda o
+formulário: responsável ou `forms.manage_all`. Criador que indicou
+outro responsável e coeditor leem sem comandar o público; selo
+sozinho não mexe. A visão Público fica entre Perguntas e Respostas,
+com linha do tempo, cartão por grupo, lista de pessoas com origem e
+estado, busca, retirados recolhido e conferência antes de adicionar
+ou mover: entram os novos, quem já está em outro grupo fica onde
+está salvo mover declarado, e alguém fora do escopo recusa o todo.
+Cada pessoa pertence a um grupo só. Formulário sem divisão usa o
+grupo padrão Público geral e se comporta como antes.
+
+Cada grupo pode abrir e fechar na sua janela, dentro do prazo geral,
+que é o teto final: liderança pode responder do dia 2 ao dia 4 e o
+restante só entrar no dia 5, no mesmo formulário, com resumo e
+faltantes únicos. Antes da janela a pessoa não vê o formulário, salvo
+anunciar antes opcional por grupo, que mostra só título e data, sem
+pergunta. A cerca de tempo é do servidor para ver, rascunhar,
+enviar, editar a própria resposta, progresso, imagem e vaga.
+Aviso de abertura sai uma vez por grupo e lembrete programado conta
+do fechamento da pessoa. Faltantes só lista quem já pode responder e
+ainda não respondeu, agrupado por grupo; progresso declara
+respondidos sobre liberados e sobre o total. O formulário fecha na
+última janela ou no teto; fechar manual fecha todos os grupos e
+reabrir pede janela nova para quem volta. Resultado da conferência e
+resumo liberado continuam abrindo só no fechamento inteiro.
+
+Retirar pessoa ou grupo tira o acesso na hora sem apagar linha nem
+resposta: quem já respondeu mantém resposta e marca contadas, com
+selo na lista; rascunho fica guardado e selado e volta ao readicionar;
+vaga confirmada é liberada e a espera promove. Aviso ao retirar é
+opcional e nasce desligado. Complementos: prorrogar só quem falta,
+fechar ou reabrir um grupo agora, modelo guardando a divisão em dias
+relativos para repetir a partir da data de início, leitura e
+cruzamento por grupo de acesso com célula mínima de 5 na anônima.
+Interseção de recortes e entrada automática de quem entra na equipe
+ficam fora: a lista nominal continua congelada e declarada.
+
 ## Responder
 
 Uma resposta por pessoa. Rascunho privado salvo sozinho e declarado
-com a hora. Editar a própria resposta até o prazo é configuração do
+com a hora. Editar a própria resposta até o fechamento do grupo da pessoa é configuração do
 formulário, desligada por padrão. Desistir da resposta identificada
 apaga resposta e marca, libera a vaga para a lista de espera e
 permite responder de novo enquanto estiver aberto. A tela de
 confirmação mostra a mensagem própria do formulário, quando houver,
 a cópia da própria resposta pelo caminho percorrido e a situação da
-vaga, confirmada ou posição na espera. Formulário vencendo ou
-atrasado entra na faixa Precisa de você do Início, na mesma regra
-das assinaturas. Aviso é só notificação interna, sem e-mail.
+vaga, confirmada ou posição na espera. Formulário com a janela da pessoa aberta e vencendo em até 3 dias entra na faixa Precisa de você do Início; aguardando abertura não entra. Aviso é só notificação interna, sem e-mail.
 
 ## Identificada e anônima
 
@@ -107,8 +144,7 @@ vínculo nenhum, e desistir de resposta anônima não existe pelo mesmo
 motivo.
 Resumo anônimo só abre a partir de 5 respostas, sem nome nem horário.
 O envio carimba na resposta o recorte de grupo de quem respondeu
-(subsistema principal, núcleo, cargo e temporada de ingresso no
-momento do envio) para o cruzamento da leitura profunda. É rótulo
+(subsistema principal, núcleo, cargo, temporada de ingresso e grupo de acesso no momento do envio) para o cruzamento da leitura profunda. É rótulo
 de grupo, nunca a pessoa: a resposta anônima continua sem vínculo
 e o carimbo só sai do servidor agregado, com célula mínima.
 Mesmo assim, em grupo pequeno, horário e ordem podem sugerir quem
@@ -136,16 +172,14 @@ quantas; recorte anônimo abaixo de 5 linhas não exporta, para o
 filtro não identificar ninguém. Relatório imprimível do resumo no
 padrão de impressão da casa, sem nome de quem respondeu e sem
 texto bruto individual, para reunião de gestão e para fora só com
-liberação de quem comanda. Faltantes com lembrar faltantes travado
-uma vez por dia, somando manual e programado. Retenção declarada
+liberação de quem comanda. Faltantes agrupado por grupo, só com janela aberta, com lembrar faltantes travado uma vez por dia, somando manual e programado. Resumo e leitura podem filtrar por grupo de acesso. Retenção declarada
 por formulário; arquivar não apaga resposta.
 
 ## Leitura profunda
 
 Aba própria nas respostas de quem lê. Cruzamento de pergunta de
 escolha, lista, caixas, sim ou não, aceite, escala e número por
-subsistema principal, núcleo de Gestão, cargo e temporada de
-ingresso, com o recorte congelado no envio; resposta identificada
+subsistema principal, núcleo de Gestão, cargo, temporada de ingresso e grupo de acesso, com o recorte congelado no envio; resposta identificada
 anterior à leitura profunda usa o cadastro atual e anônima
 anterior cai no recorte sem registro, declarado. Na anônima só
 recorte com célula mínima de 5 respostas na pergunta é detalhado,
@@ -216,8 +250,7 @@ onda M1 é a migration 0087, a onda M2, de caminho, vaga e ritmo, é a
 0088, a onda M4, de ler com profundidade, é a 0089, a onda M3, de
 resposta virando ação, é a 0090, a onda M5, de conferência e
 trabalho a duas mãos, é a 0091 e imagem em pergunta e bloco com
-público de vários recortes é a 0092, nesta ordem e antes do deploy
-do código que depende delas.
+público de vários recortes é a 0092 e público editável com grupos e janelas P1 a P4 é a 0094, nesta ordem e antes do deploy do código que depende delas.
 
 ## Conferência e trabalho a duas mãos (M5, 0091)
 

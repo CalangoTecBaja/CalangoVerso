@@ -4,6 +4,37 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-01 (Formulários: público editável e janelas por grupo, P1 a P4)
+
+- P1, público visível e editável: visão Público entre Perguntas e
+  Respostas, com grupos, lista atual com origem e estado, adicionar,
+  mover, retirar e readicionar pessoa e grupo depois de publicado,
+  retirados recolhido com rastro e faltantes e progresso sem retirado
+  e sem aguardando como faltante. Quem mexe é responsável ou
+  forms.manage_all; criador com outro responsável e coeditor leem sem
+  comandar o público e selo sozinho não mexe.
+- P2, janelas por grupo: abertura e fechamento próprios dentro do
+  prazo geral como teto, linha do tempo, estado por grupo, aviso na
+  abertura, lembrete pelo fechamento da pessoa e cerca de tempo no
+  servidor para ver, rascunhar, enviar, editar, imagem, progresso e
+  vaga. Para responder, Precisa de você e busca global seguem a
+  janela da pessoa; antes dela o formulário não aparece, salvo
+  anúncio opcional só com título e data.
+- P3, reorganização enxuta: cabeçalho com próximo marco e
+  respondidos sobre liberados e total, Configurações em Resposta,
+  Ritmo geral e Pessoas sem campo duplicado, Faltantes agrupado por
+  grupo, conferência antes de adicionar ou mover e celular com
+  marcos em lista, mantendo identidade e todas as funções.
+- P4, complementos: prorrogar só quem falta, fechar ou reabrir um
+  grupo agora, modelo guardando a divisão em dias relativos para
+  repetir da data de início, anunciar antes opcional, aviso opcional
+  ao retirar e leitura e cruzamento por grupo de acesso, com célula
+  mínima de 5 na anônima. Retirar mantém resposta, marca e rascunho
+  selado; readicionar restaura. Interseção de recortes e entrada
+  automática ficam fora.
+- Migration 0094 aditiva e idempotente, pendente de Marcelo rodar
+  depois da 0093 e antes do deploy do código que depende dela.
+
 ## 2027-01-01 (CalangoGPT e CAD: três erros dos prints)
 
 - Saudação sem pedido não vira panorama: um "Oi" caía no fallback

@@ -1,4 +1,5 @@
-// Formulários e pesquisas (ondas 1 a 3, M1, M2, M4, M3 e M5),
+// Formulários e pesquisas (ondas 1 a 3, M1, M2, M4, M3, M5 e
+// P1 a P4 de público com grupos e janelas),
 // biblioteca pura: validação de pergunta e de resposta de cada
 // tipo, resumo por pergunta, progresso e faltantes fechando a
 // conta, mínimo da pesquisa anônima, seis modelos de partida em
@@ -225,13 +226,18 @@ check('progresso e faltantes fechando a conta, pessoa uma vez', () => {
   const audience = ['a', 'b', 'c', 'd', 'a'].map(audienceRow);
   const marks = [mark('a'), mark('b'), mark('fora-do-publico')];
   const progress = formularios.formProgress(form, audience, marks);
-  assert.deepEqual(progress,
-    { audience: 4, responded: 2, missing: 2, percent: 50 });
-  assert.equal(progress.responded + progress.missing, progress.audience);
+  assert.deepEqual(progress, {
+    audience: 4, total: 4, released: 4, waiting: 0, removed: 0,
+    responded: 2, missing: 2, percent: 50, percent_total: 50,
+  });
+  assert.equal(progress.responded + progress.missing,
+    progress.released);
   assert.deepEqual(formularios.missingMembers(form, audience, marks),
     ['c', 'd']);
-  assert.deepEqual(formularios.formProgress(form, [], []),
-    { audience: 0, responded: 0, missing: 0, percent: 0 });
+  assert.deepEqual(formularios.formProgress(form, [], []), {
+    audience: 0, total: 0, released: 0, waiting: 0, removed: 0,
+    responded: 0, missing: 0, percent: 0, percent_total: 0,
+  });
 });
 
 check('anônima: mínimo de respostas para abrir o resumo', () => {
@@ -267,7 +273,8 @@ check('prazo e vencendo para a faixa Precisa de você', () => {
     audience, [], 'a', now), 0, 'longe do prazo');
   assert.equal(formularios.dueSoonForms(
     [{ ...form, deadline_at: '2027-01-08T12:00:00.000Z' }],
-    audience, [], 'a', now), 1, 'atrasado conta');
+    audience, [], 'a', now), 0,
+  'janela já encerrada não cobra quem não pode responder');
   assert.equal(formularios.dueSoonForms(
     [form], audience, [], 'fora', now), 0, 'fora do público');
   assert.equal(formularios.retentionLabelForm(365), 'guarda de 1 ano');
@@ -441,7 +448,8 @@ check('demo marcado: aberto para responder, meu com respostas, modelo', () => {
   assert.equal(formularios.FORMULARIOS_DEMO_KEY,
     'calangoverso-formularios-demo-v1');
   assert.deepEqual(formularios.emptyFormulariosState(), {
-    templates: [], forms: [], audience: [], responses: [], marks: [],
+    templates: [], forms: [], audience: [], audience_groups: [],
+    responses: [], marks: [],
     drafts: [], slot_claims: [], progress_events: [], action_links: [],
     quiz_keys: [], collaborators: [], question_bank: [],
     quiz_scores: [],
@@ -883,6 +891,8 @@ check('consulta do cliente só usa coluna que a migration criou', () => {
     '0089_formularios_ler_profundidade.sql',
     '0090_formularios_resposta_acao.sql',
     '0091_formularios_conferencia_duas_maos.sql',
+    '0092_formularios_imagem_publico_recortes.sql',
+    '0094_formularios_publico_janelas.sql',
   ].map((file) => readFileSync(
     join(root, 'supabase/migrations', file), 'utf8')).join('\n');
   const columns = {};
@@ -914,6 +924,18 @@ check('consulta do cliente só usa coluna que a migration criou', () => {
     'pontuação da 0091 lida');
   assert.ok(columns.form_surveys.has('quiz_mode'),
     'conferência da 0091 lida');
+  assert.ok(columns.form_audience_groups.has('opens_at'),
+    'janela do grupo da 0094 lida');
+  assert.ok(columns.form_audience_groups.has('announce_before'),
+    'anúncio antes da 0094 lido');
+  assert.ok(columns.form_audience.has('group_id'),
+    'grupo da pessoa da 0094 lido');
+  assert.ok(columns.form_audience.has('extension_closes_at'),
+    'prorrogação de faltante da 0094 lida');
+  assert.ok(columns.form_responses.has('cross_group'),
+    'cruzamento por grupo da 0094 lido');
+  assert.ok(columns.form_templates.has('audience_groups'),
+    'divisão do modelo da 0094 lida');
   const sources = [
     'components/modules/formularios.tsx',
     'components/modules/inicio-dashboard.tsx',
@@ -1381,6 +1403,274 @@ check('M5: normalize de gabarito, colaborador, banco e pontuação', () => {
   assert.equal(form.quiz_mode, false);
   assert.equal(form.quiz_release, 'apos_fechamento',
     'padrão depois do fechamento');
+});
+
+
+check('P1 a P4: janela por grupo, teto geral e estado da pessoa', () => {
+  const now = new Date('2027-01-03T12:00:00.000Z');
+  const janelaForm = {
+    ...form, deadline_at: '2027-01-09T23:59:00.000Z',
+    opens_at: null, opened_at: '2027-01-02T08:00:00.000Z',
+  };
+  const lideranca = formularios.normalizeAudienceGroup({
+    id: 'g-lideranca', form_id: 'form1', name: 'Liderança',
+    origin_label: 'Gerente e Líder',
+    origin: { kind: 'cargo', refs: ['gerente', 'lider_subsistema'] },
+    opens_at: '2027-01-02T08:00:00.000Z',
+    closes_at: '2027-01-04T23:59:00.000Z',
+  });
+  const restante = formularios.normalizeAudienceGroup({
+    id: 'g-restante', form_id: 'form1', name: 'Restante da equipe',
+    origin_label: 'Equipe toda',
+    origin: { kind: 'equipe_toda', refs: [] },
+    opens_at: '2027-01-05T08:00:00.000Z',
+    closes_at: '2027-01-20T23:59:00.000Z',
+    announce_before: true,
+  });
+  const groups = [lideranca, restante];
+  assert.equal(
+    formularios.groupWindow(janelaForm, lideranca, now).state,
+    'aberto');
+  const janelaRestante = formularios.groupWindow(
+    janelaForm, restante, now);
+  assert.equal(janelaRestante.state, 'aguardando');
+  assert.equal(janelaRestante.announce_before, true);
+  assert.equal(janelaRestante.closes_at, janelaForm.deadline_at,
+    'prazo geral é o teto do grupo');
+  const rows = [
+    { ...audienceRow('lider'), group_id: 'g-lideranca',
+      origin_label: 'Gerente e Líder' },
+    { ...audienceRow('lider2'), group_id: 'g-lideranca' },
+    { ...audienceRow('restante1'), group_id: 'g-restante' },
+    { ...audienceRow('retirado'), group_id: 'g-lideranca',
+      removed_at: '2027-01-03T10:00:00.000Z',
+      removed_by: 'resp', removed_reason: 'recorte corrigido' },
+    { ...audienceRow('retirado-respondeu'),
+      group_id: 'g-lideranca',
+      removed_at: '2027-01-03T10:00:00.000Z' },
+  ];
+  const marksJanela = [mark('lider'), mark('retirado-respondeu')];
+  assert.equal(formularios.windowForMember(
+    janelaForm, rows, groups, 'restante1', now).state,
+  'aguardando');
+  assert.equal(formularios.windowForMember(
+    janelaForm, rows, groups, 'retirado', now).state, 'retirado');
+  assert.equal(formularios.audiencePersonState(
+    janelaForm, rows[3], lideranca, false, now), 'retirado');
+  assert.equal(formularios.audiencePersonState(
+    janelaForm, rows[1], lideranca, false, now), 'falta');
+  const progress = formularios.formProgress(
+    janelaForm, rows, marksJanela, groups, now);
+  assert.deepEqual(progress, {
+    audience: 3, total: 3, released: 2, waiting: 1, removed: 2,
+    responded: 2, missing: 1, percent: 100, percent_total: 67,
+  }, 'aguardando não é faltante, retirado fora do denominador '
+    + 'e marca de retirado que respondeu continua contada');
+  assert.deepEqual(formularios.missingMembers(
+    janelaForm, rows, marksJanela, groups, now), ['lider2'],
+  'faltante só com janela aberta');
+  assert.deepEqual(formularios.missingByGroup(
+    janelaForm, rows, marksJanela, groups, now)
+    .map((item) => [item.group.name, item.member_ids]),
+  [['Liderança', ['lider2']]]);
+  assert.equal(formularios.groupProgress(
+    janelaForm, restante, rows, marksJanela, groups, now).waiting,
+  1);
+  const marco = formularios.nextFormMilestone(
+    janelaForm, groups, now);
+  assert.deepEqual(
+    [marco.kind, marco.group_name, marco.at],
+    ['fecha', 'Liderança', '2027-01-04T23:59:00.000Z']);
+  // Prorrogação só de faltante estende até o teto.
+  const prorrogado = {
+    ...rows[1], extension_closes_at: '2027-01-30T00:00:00.000Z',
+  };
+  const janelaProrrogada = formularios.personWindow(
+    janelaForm, prorrogado, lideranca,
+    new Date('2027-01-06T12:00:00.000Z'));
+  assert.equal(janelaProrrogada.state, 'aberto');
+  assert.equal(janelaProrrogada.closes_at, janelaForm.deadline_at);
+  // Vencendo pela janela da pessoa, não pelo prazo geral.
+  assert.deepEqual(formularios.dueSoonFormIds(
+    [janelaForm], rows, marksJanela, 'lider2', now, groups),
+  ['form1']);
+  assert.deepEqual(formularios.dueSoonFormIds(
+    [janelaForm], rows, marksJanela, 'restante1', now, groups),
+  [], 'aguardando não entra no Precisa de você');
+  assert.deepEqual(formularios.dueSoonFormIds(
+    [janelaForm], rows, marksJanela, 'retirado', now, groups),
+  [], 'retirado não entra');
+});
+
+check('P3: conferência de adicionar e mover antes de gravar', () => {
+  const rows = [
+    { ...audienceRow('a'), group_id: 'g1' },
+    { ...audienceRow('b'), group_id: 'g2' },
+    { ...audienceRow('c'), group_id: 'g1',
+      removed_at: '2027-01-03T10:00:00.000Z' },
+  ];
+  const conferencia = formularios.audienceConference(
+    form, ['a', 'b', 'c', 'd', 'e', 'd'], rows, 'g1', ['e']);
+  assert.deepEqual(conferencia, {
+    new_ids: ['d'],
+    already_elsewhere_ids: ['b'],
+    already_target_ids: ['a'],
+    removed_ids: ['c'],
+    outside_ids: ['e'],
+  });
+});
+
+check('P4: modelo guarda divisão relativa e repetir usa o início', () => {
+  const template = formularios.normalizeTemplate({
+    id: 't-divisao',
+    audience_groups: [
+      { name: 'Liderança', origin_label: 'Gerente e Líder',
+        origin: { kind: 'cargo', refs: ['gerente', 'lider_subsistema'] },
+        open_offset_days: 0, close_offset_days: 2,
+        announce_before: false },
+      { name: 'Restante', origin_label: 'Equipe toda',
+        origin: { kind: 'equipe_toda' },
+        open_offset_days: 3, close_offset_days: 7,
+        announce_before: true },
+      { name: 'Estranho', open_offset_days: 'cedo',
+        close_offset_days: -4 },
+    ],
+  });
+  assert.equal(template.audience_groups.length, 3);
+  assert.equal(template.audience_groups[2].open_offset_days, null);
+  assert.equal(template.audience_groups[2].close_offset_days, 0);
+  const planned = formularios.planTemplateAudienceGroups(
+    template.audience_groups.slice(0, 2),
+    '2027-02-02T08:00:00.000Z');
+  assert.equal(planned[0].opens_at, '2027-02-02T08:00:00.000Z');
+  assert.equal(planned[0].closes_at, '2027-02-04T08:00:00.000Z');
+  assert.equal(planned[1].opens_at, '2027-02-05T08:00:00.000Z');
+  assert.equal(planned[1].announce_before, true);
+  const fromForm = formularios.templateGroupsFromForm(
+    { ...form, opened_at: '2027-01-02T08:00:00.000Z',
+      deadline_at: '2027-01-09T23:59:00.000Z' },
+    [formularios.normalizeAudienceGroup({
+      id: 'g1', form_id: 'form1', name: 'Liderança',
+      origin_label: 'Gerente e Líder',
+      origin: { kind: 'cargo', refs: ['gerente'] },
+      opens_at: '2027-01-02T08:00:00.000Z',
+      closes_at: '2027-01-04T08:00:00.000Z',
+    }), formularios.normalizeAudienceGroup({
+      id: 'g2', form_id: 'form1', name: 'Restante',
+      opens_at: '2027-01-05T08:00:00.000Z', closes_at: null,
+      announce_before: true,
+    })]);
+  const comPublico = formularios.templateGroupsFromForm(
+    { ...form, opened_at: '2027-01-02T08:00:00.000Z' },
+    [formularios.normalizeAudienceGroup({
+      id: 'g1', form_id: 'form1', name: 'Liderança',
+    })], null, [{ ...audienceRow('a'), group_id: 'g1' },
+      { ...audienceRow('b'), group_id: 'g1',
+        removed_at: '2027-01-03T00:00:00.000Z' }]);
+  assert.deepEqual(comPublico[0].origin.member_ids, ['a'],
+    'divisão guarda lista nominal ativa para repetir');
+  const padraoVazio = formularios.audienceGroupsOf(form, [
+    formularios.normalizeAudienceGroup({
+      id: 'gp', form_id: 'form1', name: 'Público geral',
+      is_default: true,
+    }),
+    formularios.normalizeAudienceGroup({
+      id: 'g1', form_id: 'form1', name: 'Liderança',
+    }),
+  ], [{ ...audienceRow('a'), group_id: 'g1' }]);
+  assert.deepEqual(padraoVazio.map((group) => group.id), ['g1'],
+    'padrão vazio some quando há grupo nomeado');
+  assert.deepEqual(fromForm.map((group) => [
+    group.name, group.open_offset_days, group.close_offset_days,
+    group.announce_before,
+  ]), [
+    ['Liderança', 0, 2, false],
+    ['Restante', 3, null, true],
+  ]);
+});
+
+check('P4: cruzamento por grupo com célula mínima na anônima', () => {
+  assert.ok(formularios.FORM_CROSS_DIMENSIONS.includes('grupo'));
+  assert.equal(
+    formularios.FORM_CROSS_DIMENSION_LABEL.grupo, 'Grupo de acesso');
+  const pergunta = q('turno', 'escolha_unica',
+    { options: ['Manhã', 'Tarde'] });
+  const entries = [
+    ...Array.from({ length: 5 }, () => ({
+      group: 'Liderança', answers: { turno: 'Manhã' },
+    })),
+    ...Array.from({ length: 3 }, () => ({
+      group: 'Restante', answers: { turno: 'Tarde' },
+    })),
+  ];
+  const anonimo = formularios.crossTabQuestion(
+    pergunta, entries, true);
+  assert.deepEqual(anonimo.groups.map((group) => group.label),
+    ['Liderança']);
+  assert.equal(anonimo.suppressed_groups, 1);
+  assert.equal(anonimo.suppressed_responses, 3);
+  const identificado = formularios.crossTabQuestion(
+    pergunta, entries, false);
+  assert.equal(identificado.groups.length, 2);
+  const resposta = formularios.normalizeResponse({
+    id: 'r1', form_id: 'form1', answers: {},
+    cross_group: 'Liderança',
+  });
+  assert.equal(resposta.cross_group, 'Liderança');
+  assert.equal(formularios.crossLabelOf(
+    resposta, 'grupo'), 'Liderança');
+  assert.equal(formularios.crossLabelOf(
+    { ...resposta, cross_group: null }, 'grupo'),
+  'Sem grupo de acesso registrado');
+});
+
+check('P1 a P4: normalize de grupo, linha e demo com janela futura', () => {
+  const grupo = formularios.normalizeAudienceGroup({
+    id: 'g1', form_id: 'form1', name: 'Liderança',
+    origin: { kind: 'cargo', refs: ['gerente', 'gerente', 42],
+      member_ids: ['a'], segredo: 'fora' },
+    announce_before: 'sim', is_default: true,
+  });
+  assert.deepEqual(grupo.origin,
+    { kind: 'cargo', refs: ['gerente'], member_ids: ['a'] });
+  assert.equal(grupo.announce_before, false);
+  const linha = formularios.normalizeAudience({
+    form_id: 'form1', member_id: 'a', group_id: 'g1',
+    removed_at: '2027-01-03T10:00:00.000Z', removed_by: 'resp',
+    extension_closes_at: '2027-01-08T00:00:00.000Z',
+    origin_label: 'Gerente e Líder',
+  });
+  assert.equal(linha.group_id, 'g1');
+  assert.equal(linha.removed_by, 'resp');
+  const seed = formularios.formulariosDemoSeed(
+    'eu', ['b', 'c', 'd', 'e', 'f'],
+    new Date('2027-01-03T12:00:00.000Z'));
+  assert.ok(seed.audience_groups.length >= 5);
+  const meu = seed.forms.find((item) => item.id === 'demo-formulario-meu');
+  const gruposMeu = seed.audience_groups
+    .filter((item) => item.form_id === meu.id);
+  assert.deepEqual(gruposMeu.map((item) => item.name),
+    ['[DEMO] Liderança', '[DEMO] Restante da equipe']);
+  const restante = gruposMeu[1];
+  assert.equal(formularios.groupWindow(
+    meu, restante, new Date('2027-01-03T12:00:00.000Z')).state,
+  'aguardando');
+  assert.equal(restante.announce_before, true);
+  const progress = formularios.formProgress(
+    meu, seed.audience, seed.marks, seed.audience_groups,
+    new Date('2027-01-03T12:00:00.000Z'));
+  assert.ok(progress.waiting > 0, 'demo tem aguardando');
+  assert.ok(progress.missing > 0, 'demo tem faltante liberado');
+  assert.ok(progress.removed > 0, 'demo tem retirado declarado');
+  assert.ok(seed.templates[0].audience_groups.length === 2);
+  const presenca = seed.forms.find(
+    (item) => item.id === 'demo-formulario-presenca');
+  assert.equal(formularios.windowForMember(
+    presenca, seed.audience, seed.audience_groups, 'eu',
+    new Date('2027-01-03T12:00:00.000Z')).state,
+  'aguardando', 'própria pessoa vê só o anúncio no demo');
+  const fonte = readFileSync(join(root, 'lib/formularios.ts'), 'utf8');
+  assert.ok(!fonte.includes('—'), 'sem travessão na biblioteca');
 });
 
 console.log(`test-formularios: ${passed} verificações ok`);

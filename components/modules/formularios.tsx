@@ -47,6 +47,14 @@
 // leitura só de quem já lê o formulário ou o modelo; público com
 // vários recortes do mesmo tipo em união, pessoa contada uma vez,
 // lista nominal congelada e cerca pessoa a pessoa como antes.
+// Ondas P1 a P4: visão Público com grupos de acesso e janela
+// por grupo dentro do prazo teto, adicionar, mover, retirar e
+// readicionar depois de publicado só por quem comanda,
+// faltantes e progresso pela janela da pessoa, anúncio antes
+// opcional sem perguntas, prorrogar só faltantes, fechar e
+// reabrir grupo, modelo com divisão em dias relativos e
+// leitura por grupo com célula mínima na anônima. Antes da
+// janela a pessoa não vê o formulário, salvo o anúncio.
 // Formulário vencendo fecha pela varredura do servidor ao abrir o
 // hub. Pesquisa anônima não substitui o NAAB e formulário não gera
 // documento nem aceite com valor de assinatura.
@@ -74,30 +82,39 @@ import { downloadBlob } from '@/lib/download';
 import {
   ANON_MIN_CELL, ANON_MIN_RESPONSES, DYNAMIC_SOURCE_LABEL,
   FORM_COLLABORATOR_LABEL, FORM_CROSS_DIMENSIONS,
-  FORM_CROSS_DIMENSION_LABEL, FORM_QUIZ_RELEASE_LABEL,
+  FORM_CROSS_DIMENSION_LABEL, FORM_PERSON_STATE_LABEL,
+  FORM_QUIZ_RELEASE_LABEL, FORM_WINDOW_LABEL,
   FORM_IMAGE_BUCKET, FORM_IMAGE_MAX_STORED_BYTES,
   FORMULARIOS_DEMO_KEY, FORM_STATUS_LABEL,
   FORM_TEMPLATE_STATUS_LABEL, OTHER_PREFIX, QUESTION_TYPE_LABEL,
-  activeQuestions, answerText, availabilityHeatmap, choiceCounts,
-  compareEditions, copyQuestionForImport, crossLabelOf,
-  crossTabQuestion, dueSoonForms, emptyFormulariosState,
-  filterTableRows, formComboError, formFunnel, formProgress,
+  activeQuestions, answerText, audienceConference,
+  audienceGroupsOf, audiencePersonState, availabilityHeatmap,
+  choiceCounts, compareEditions, copyQuestionForImport,
+  crossLabelOf, crossTabQuestion, defaultAudienceGroup,
+  dueSoonFormIds, emptyFormulariosState, filterTableRows,
+  formComboError, formFunnel, formProgress,
   formulariosDemoSeed, frequentWords, gridCellRespondents,
-  hasSlotLimits, isAnswerable, isQuizType,
-  isCrossable, isOtherValue, missingMembers, newQuestion,
-  normalizeActionLink, normalizeAudience, normalizeCollaborator,
-  normalizeDraft, normalizeForm, normalizeMark,
-  normalizeProgressEvent, normalizeQuestionBankItem,
-  normalizeQuizKey, normalizeQuizScore, normalizeResponse,
-  normalizeSlotClaim, normalizeTemplate, otherTextOf,
-  parsePastedOptions, pathQuestions, presenceList,
+  groupOfAudienceRow, groupProgress, groupWindow,
+  hasSlotLimits, isAnswerable, isQuizType, isCrossable,
+  isOtherValue, isVirtualAudienceGroup, missingByGroup,
+  missingMembers, newQuestion, nextFormMilestone,
+  normalizeActionLink, normalizeAudience, normalizeAudienceGroup,
+  normalizeCollaborator, normalizeDraft, normalizeForm,
+  normalizeMark, normalizeProgressEvent,
+  normalizeQuestionBankItem, normalizeQuizKey,
+  normalizeQuizScore, normalizeResponse, normalizeSlotClaim,
+  normalizeTemplate, normalizeTemplateAudienceGroups,
+  otherTextOf, parsePastedOptions, pathQuestions,
+  personWindow, planTemplateAudienceGroups, presenceList,
   quizResultReleased, quizSummary, responseEvolution,
   scoreQuizResponse, sectionsReached, shuffledQuizOptions,
-  sortTableRows, starterQuizKeys, validateQuizKeys, weakestPoint,
+  sortTableRows, starterQuizKeys, templateGroupsFromForm,
+  validateQuizKeys, weakestPoint, windowForMember,
   pruneAnswersToPath, reconcileSlotClaims, retentionLabelForm,
   slotCounts, starterFormTemplates, summarizeQuestion,
   validateAnswers, validateQuestions,
   type DynamicOptions, type FormAnswers, type FormAnswerValue,
+  type FormAudienceGroup, type FormAudienceOrigin,
   type FormAudienceRow, type FormBranchAction, type FormBranchRule,
   type FormCrossDimension, type FormCrossResult, type FormDraft,
   type FormDynamicSource, type FormFunnel, type FormMark,
@@ -109,8 +126,9 @@ import {
   type FormResponseRow, type FormTableRow,
   type GridHeatmap,
   type FormSlotClaim, type FormStatus, type FormSurvey,
-  type FormTemplate, type FormTemplateStatus, type FormulariosState,
-  type SlotCount,
+  type FormTemplate, type FormTemplateAudienceGroup,
+  type FormTemplateStatus, type FormWindow, type FormulariosState,
+  type PlannedAudienceGroup, type SlotCount,
 } from '@/lib/formularios';
 import { fmtDateTime } from '@/lib/format';
 import {
@@ -206,7 +224,8 @@ function deadlineFromInput(value: string): string {
 const MISSING_FORMULARIOS =
   'Formulários e pesquisas indisponível neste ambiente: falta '
   + 'aplicar as migrations de formulários e pesquisas (0085, '
-  + '0087, 0088, 0089, 0090, 0091 e 0092) no Supabase antes do '
+  + '0087, 0088, 0089, 0090, 0091, 0092 e 0094) no Supabase '
+  + 'antes do '
   + 'deploy deste '
   + 'código. '
   + 'Nada foi gravado nem fingido como lista vazia.';
@@ -682,6 +701,7 @@ interface TemplateView {
   quizMode: boolean;
   quizRelease: FormQuizRelease;
   quizShuffleOptions: boolean;
+  audienceGroups: FormTemplateAudienceGroup[];
   isStarter: boolean;
   createdBy: string | null;
   createdAt: string;
@@ -709,6 +729,8 @@ function templateView(template: FormTemplate): TemplateView {
       || row.quiz_release === 'manual'
       ? row.quiz_release : 'apos_fechamento') as FormQuizRelease,
     quizShuffleOptions: bool(row, 'quiz_shuffle_options'),
+    audienceGroups: normalizeTemplateAudienceGroups(
+      row.audience_groups),
     isStarter: bool(row, 'is_starter'),
     createdBy: strOrNull(row, 'created_by'),
     createdAt: str(row, 'created_at'),
@@ -719,12 +741,22 @@ function templateView(template: FormTemplate): TemplateView {
 interface AudienceView {
   id: string; formId: string; memberId: string;
   lastRemindedOn: string | null;
+  groupId: string | null;
+  removedAt: string | null;
+  removedBy: string | null;
+  removedReason: string | null;
+  extensionClosesAt: string | null;
+  originLabel: string;
+  origin: FormAudienceOrigin | null;
+  addedReason: string;
+  createdAt: string;
 }
 interface ResponseView {
   id: string; formId: string; memberId: string | null;
   answers: FormAnswers; createdAt: string; updatedAt: string;
   crossSubsystem: string | null; crossNucleo: string | null;
   crossRole: string | null; crossSeason: string | null;
+  crossGroup: string | null;
 }
 interface MarkView { formId: string; memberId: string; at: string }
 interface DraftView {
@@ -750,13 +782,54 @@ const claimRaw = (claim: ClaimView): FormSlotClaim => ({
 });
 
 const audienceView = (row: FormAudienceRow): AudienceView => {
+  const normalized = normalizeAudience(row);
   const r = asRow(row);
   return {
-    id: str(r, 'id'), formId: str(r, 'form_id', 'survey_id'),
-    memberId: str(r, 'member_id'),
-    lastRemindedOn: strOrNull(r, 'last_reminded_on', 'last_reminded_at'),
+    id: str(r, 'id'), formId: normalized.form_id,
+    memberId: normalized.member_id,
+    lastRemindedOn: normalized.last_reminded_on,
+    groupId: normalized.group_id ?? null,
+    removedAt: normalized.removed_at ?? null,
+    removedBy: normalized.removed_by ?? null,
+    removedReason: normalized.removed_reason ?? null,
+    extensionClosesAt: normalized.extension_closes_at ?? null,
+    originLabel: normalized.origin_label ?? '',
+    origin: normalized.origin ?? null,
+    addedReason: normalized.added_reason ?? '',
+    createdAt: normalized.created_at,
   };
 };
+const audienceRaw = (row: AudienceView): FormAudienceRow => ({
+  form_id: row.formId, member_id: row.memberId,
+  added_reason: row.addedReason || null,
+  last_reminded_on: row.lastRemindedOn,
+  created_at: row.createdAt,
+  group_id: row.groupId, removed_at: row.removedAt,
+  removed_by: row.removedBy, removed_reason: row.removedReason,
+  extension_closes_at: row.extensionClosesAt,
+  origin_label: row.originLabel || null, origin: row.origin,
+});
+/** Formulário no contrato da lib, com os campos da tela por
+ *  cima do original: formulário criado no demo nasce sem raw
+ *  completo e a janela precisa de status e datas certos. */
+const surveyRaw = (form: FormView): FormSurvey => ({
+  ...asRow(form.raw),
+  id: form.id, template_id: form.templateId, title: form.title,
+  description: form.description, questions: qRaws(form.questions),
+  status: form.status, anonymous: form.anonymous,
+  allow_edit: form.allowEdit, release_summary: form.releaseSummary,
+  retention_days: form.retentionDays,
+  responsible_id: form.responsibleId, deadline_at: form.deadlineAt,
+  opens_at: form.opensAt, opened_at: form.openedAt,
+  confirmation_message: form.confirmationMessage,
+  remind_3d: form.remind3d, remind_1d: form.remind1d,
+  quiz_mode: form.quizMode, quiz_release: form.quizRelease,
+  quiz_shuffle_options: form.quizShuffleOptions,
+  quiz_released_at: form.quizReleasedAt,
+  created_by: form.createdBy,
+  created_at: form.createdAt || new Date(0).toISOString(),
+  closed_at: form.closedAt,
+} as unknown as FormSurvey);
 const responseView = (row: FormResponseRow): ResponseView => {
   const r = asRow(row);
   return {
@@ -769,6 +842,7 @@ const responseView = (row: FormResponseRow): ResponseView => {
     crossNucleo: strOrNull(r, 'cross_nucleo'),
     crossRole: strOrNull(r, 'cross_role'),
     crossSeason: strOrNull(r, 'cross_season'),
+    crossGroup: strOrNull(r, 'cross_group'),
   };
 };
 const markView = (row: FormMark): MarkView => {
@@ -793,6 +867,7 @@ interface StateView {
   templates: TemplateView[];
   forms: FormView[];
   audience: AudienceView[];
+  groups: FormAudienceGroup[];
   responses: ResponseView[];
   marks: MarkView[];
   drafts: DraftView[];
@@ -807,13 +882,42 @@ interface StateView {
 
 function stateView(state: FormulariosState): StateView {
   const row = asRow(state);
+  const forms = arr(row.forms ?? row.surveys)
+    .map((f) => formView(f as FormSurvey));
+  const audience = arr(row.audience)
+    .map((a) => audienceView(a as FormAudienceRow));
+  const groups = arr(row.audience_groups)
+    .map((g) => normalizeAudienceGroup(g))
+    .filter((g) => g.id && g.form_id);
+  // Linha sem grupo ganha o padrão do formulário; formulário
+  // com público e nenhum grupo lido ganha o Público geral
+  // virtual, para demo antigo e linha anterior à 0094 não
+  // quebrarem a janela. No servidor o grupo padrão é real.
+  for (const form of forms) {
+    const own = groups.filter((g) => g.form_id === form.id);
+    const rows = audience.filter((a) => a.formId === form.id);
+    if (!own.length && rows.length) {
+      const fallback = defaultAudienceGroup({
+        id: form.id,
+        created_at: form.createdAt || new Date(0).toISOString(),
+      });
+      groups.push(fallback);
+      own.push(fallback);
+    }
+    const fallbackGroup = own.find(
+      (g) => g.is_default && !g.removed_at) ?? own[0];
+    for (const item of rows) {
+      if (!item.groupId && fallbackGroup) {
+        item.groupId = fallbackGroup.id;
+      }
+    }
+  }
   return {
     templates: arr(row.templates)
       .map((t) => templateView(t as FormTemplate)),
-    forms: arr(row.forms ?? row.surveys)
-      .map((f) => formView(f as FormSurvey)),
-    audience: arr(row.audience)
-      .map((a) => audienceView(a as FormAudienceRow)),
+    forms,
+    audience,
+    groups,
     responses: arr(row.responses)
       .map((r) => responseView(r as FormResponseRow)),
     marks: arr(row.marks ?? row.response_marks)
@@ -834,71 +938,60 @@ function stateView(state: FormulariosState): StateView {
   };
 }
 
+interface ProgressView {
+  responded: number; total: number; released: number;
+  waiting: number; removed: number; missing: number;
+  percent: number; percentTotal: number;
+}
+
 function progressOf(
   form: FormView, audience: AudienceView[], marks: MarkView[],
-  responses: ResponseView[],
-): { responded: number; total: number; percent: number } {
-  const total = new Set(audience
-    .filter((a) => a.formId === form.id).map((a) => a.memberId)).size;
-  const respondedIds = new Set(marks
-    .filter((m) => m.formId === form.id).map((m) => m.memberId));
+  responses: ResponseView[], groups: FormAudienceGroup[] = [],
+): ProgressView {
+  const result = formProgress(
+    surveyRaw(form),
+    audience.filter((a) => a.formId === form.id).map(audienceRaw),
+    marks.filter((m) => m.formId === form.id)
+      .map((m) => ({ form_id: m.formId, member_id: m.memberId,
+        responded_at: m.at })),
+    groups,
+  );
+  // Anônima: resposta sem vínculo pode ser a contagem maior
+  // quando a marca de outra pessoa não veio para esta tela.
   const responded = form.anonymous
-    ? Math.max(respondedIds.size,
+    ? Math.max(result.responded,
       responses.filter((r) => r.formId === form.id).length)
-    : respondedIds.size || new Set(responses
+    : result.responded || new Set(responses
       .filter((r) => r.formId === form.id && r.memberId)
       .map((r) => r.memberId)).size;
-  try {
-    const result = asRow(formProgress(
-      form.raw,
-      audience.filter((a) => a.formId === form.id)
-        .map((a) => ({ id: a.id, form_id: a.formId,
-          member_id: a.memberId })) as unknown as FormAudienceRow[],
-      marks.filter((m) => m.formId === form.id)
-        .map((m) => ({ form_id: m.formId, member_id: m.memberId,
-          responded_at: m.at })) as unknown as FormMark[],
-    ));
-    const libResponded = numOrNull(result,
-      'responded', 'answered', 'done', 'respondidos');
-    const libTotal = numOrNull(result, 'total', 'audience', 'publico');
-    if (libResponded !== null && libTotal !== null && libTotal > 0) {
-      return {
-        responded: libResponded, total: libTotal,
-        percent: Math.round((libResponded / libTotal) * 100),
-      };
-    }
-  } catch { /* contagem local abaixo */ }
   return {
-    responded, total,
-    percent: total ? Math.round((responded / total) * 100) : 0,
+    responded,
+    total: result.total,
+    released: result.released,
+    waiting: result.waiting,
+    removed: result.removed,
+    missing: result.missing,
+    percent: result.released
+      ? Math.min(100, Math.round((responded / result.released) * 100))
+      : 0,
+    percentTotal: result.total
+      ? Math.min(100, Math.round((responded / result.total) * 100))
+      : 0,
   };
 }
 
 function missingIdsOf(
   form: FormView, audience: AudienceView[], marks: MarkView[],
+  groups: FormAudienceGroup[] = [],
 ): string[] {
-  const responded = new Set(marks
-    .filter((m) => m.formId === form.id).map((m) => m.memberId));
-  const local = [...new Set(audience
-    .filter((a) => a.formId === form.id).map((a) => a.memberId))]
-    .filter((id) => !responded.has(id));
-  try {
-    const result = missingMembers(
-      form.raw,
-      audience.filter((a) => a.formId === form.id)
-        .map((a) => ({ id: a.id, form_id: a.formId,
-          member_id: a.memberId })) as unknown as FormAudienceRow[],
-      marks.filter((m) => m.formId === form.id)
-        .map((m) => ({ form_id: m.formId, member_id: m.memberId,
-          responded_at: m.at })) as unknown as FormMark[],
-    );
-    if (Array.isArray(result) && result.length) {
-      const ids = result.map((item) => typeof item === 'string'
-        ? item : str(asRow(item), 'member_id', 'id')).filter(Boolean);
-      if (ids.length) return [...new Set(ids)];
-    }
-  } catch { /* lista local */ }
-  return local;
+  return missingMembers(
+    surveyRaw(form),
+    audience.filter((a) => a.formId === form.id).map(audienceRaw),
+    marks.filter((m) => m.formId === form.id)
+      .map((m) => ({ form_id: m.formId, member_id: m.memberId,
+        responded_at: m.at })),
+    groups,
+  );
 }
 
 const STATUS_TONE: Record<string, 'neutral' | 'yellow' | 'green' | 'red'> = {
@@ -3258,6 +3351,25 @@ const emptyAudiencePick = (): AudiencePick => ({
   kind: 'pessoas', refs: [], namedIds: [],
 });
 
+const pickOrigin = (
+  pick: AudiencePick, resolvedIds?: string[],
+): FormAudienceOrigin => ({
+  kind: pick.kind, refs: [...pick.refs],
+  // Lista nominal resolvida: é ela que distribui a divisão ao
+  // repetir o modelo, mesmo quando o grupo nasceu de recorte.
+  member_ids: [...new Set(resolvedIds ?? pick.namedIds)],
+});
+const originPick = (
+  origin: FormAudienceOrigin | null | undefined,
+): AudiencePick => ({
+  kind: (['pessoas', 'subsistema', 'nucleo', 'cargo',
+    'temporada_ingresso', 'competicao', 'equipe_toda']
+    .includes(origin?.kind ?? '')
+    ? origin?.kind : 'pessoas') as AudienceKind,
+  refs: [...(origin?.refs ?? [])],
+  namedIds: [...(origin?.member_ids ?? [])],
+});
+
 function AudienceBuilder({ pick, onChange, canManageAll,
   refOptions, namedMembers, resolvedNames, outsideScopeNames }: {
   pick: AudiencePick;
@@ -3456,6 +3568,7 @@ interface TemplateEdit {
   quizMode: boolean;
   quizRelease: FormQuizRelease;
   quizShuffleOptions: boolean;
+  audienceGroups: FormTemplateAudienceGroup[];
   quizKeys: QuizKeysEdit;
 }
 
@@ -3475,6 +3588,14 @@ const editOfTemplate = (
   quizMode: template.quizMode,
   quizRelease: template.quizRelease,
   quizShuffleOptions: template.quizShuffleOptions,
+  audienceGroups: template.audienceGroups.map((group) => ({
+    ...group,
+    origin: group.origin ? {
+      ...group.origin,
+      refs: [...(group.origin.refs ?? [])],
+      member_ids: [...(group.origin.member_ids ?? [])],
+    } : null,
+  })),
   quizKeys: quizKeysEditOf(keys),
 });
 
@@ -3511,16 +3632,14 @@ function serializeState(view: StateView): FormulariosState {
       quiz_mode: template.quizMode,
       quiz_release: template.quizRelease,
       quiz_shuffle_options: template.quizShuffleOptions,
+      audience_groups: template.audienceGroups,
       is_starter: template.isStarter, created_by: template.createdBy,
       created_at: template.createdAt,
     })),
     forms,
     surveys: forms,
-    audience: view.audience.map((a) => ({
-      form_id: a.formId, member_id: a.memberId,
-      added_reason: null, last_reminded_on: a.lastRemindedOn,
-      created_at: new Date(0).toISOString(),
-    })),
+    audience: view.audience.map(audienceRaw),
+    audience_groups: view.groups,
     responses: view.responses.map((r) => ({
       id: r.id, form_id: r.formId, member_id: r.memberId,
       answers: r.answers, submitted_at: r.createdAt,
@@ -3529,6 +3648,7 @@ function serializeState(view: StateView): FormulariosState {
       cross_nucleo: r.crossNucleo,
       cross_role: r.crossRole,
       cross_season: r.crossSeason,
+      cross_group: r.crossGroup,
     })),
     marks: view.marks.map((m) => ({
       form_id: m.formId, member_id: m.memberId, responded_at: m.at,
@@ -3621,7 +3741,48 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const [selectedFormId, setSelectedFormId] = useState<string | null>(
     null);
   const [formViewTab, setFormViewTab] = useState<
-    'perguntas' | 'respostas' | 'configuracoes'>('perguntas');
+    'perguntas' | 'publico' | 'respostas' | 'configuracoes'>(
+    'perguntas');
+  // P1 a P4: visão Público.
+  const [publicoQuery, setPublicoQuery] = useState('');
+  const [expandedGroups, setExpandedGroups] = useState<
+    Record<string, boolean>>({});
+  const [groupMode, setGroupMode] = useState<
+    'novo' | 'existente'>('novo');
+  const [groupTargetId, setGroupTargetId] = useState('');
+  const [groupName, setGroupName] = useState('');
+  const [groupOpensAt, setGroupOpensAt] = useState('');
+  const [groupClosesAt, setGroupClosesAt] = useState('');
+  const [groupAnnounce, setGroupAnnounce] = useState(false);
+  const [groupMoveExisting, setGroupMoveExisting] = useState(false);
+  const [windowEditId, setWindowEditId] = useState<string | null>(
+    null);
+  const [windowEditName, setWindowEditName] = useState('');
+  const [windowEditOpensAt, setWindowEditOpensAt] = useState('');
+  const [windowEditClosesAt, setWindowEditClosesAt] = useState('');
+  const [windowEditAnnounce, setWindowEditAnnounce] =
+    useState(false);
+  const [extendDays, setExtendDays] = useState<
+    Record<string, string>>({});
+  const [reopenClosesAt, setReopenClosesAt] = useState<
+    Record<string, string>>({});
+  const [moveTargetByMember, setMoveTargetByMember] = useState<
+    Record<string, string>>({});
+  const [readmitTargetId, setReadmitTargetId] = useState('');
+  const [removeTarget, setRemoveTarget] = useState<{
+    formId: string; memberIds: string[]; groupId: string | null;
+    label: string;
+  } | null>(null);
+  const [removeReason, setRemoveReason] = useState('');
+  const [removeNotify, setRemoveNotify] = useState(false);
+  const [summaryGroupId, setSummaryGroupId] = useState('');
+  // Anúncio antes da janela no servidor: metadados mínimos por
+  // RPC, porque a linha do formulário carrega as perguntas e
+  // quem aguarda não lê o formulário.
+  const [announcedRpc, setAnnouncedRpc] = useState<{
+    formId: string; title: string; groupName: string;
+    opensAt: string | null; closesAt: string | null;
+  }[]>([]);
   const [responsesTab, setResponsesTab] = useState<
     'resumo' | 'leitura' | 'acoes' | 'comparar' | 'individuais'
     | 'tabela' | 'faltantes'>('resumo');
@@ -3899,6 +4060,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       }
       const demo = serializeState(demoView);
       if (changed) saveDemo(demo);
+      setAnnouncedRpc([]);
       setState(demo);
       setLoading(false);
       return;
@@ -3917,14 +4079,16 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         sweepWarning = MISSING_FORMULARIOS;
       }
     }
-    const [templates, forms, audience, responses, marks, drafts,
-      claims, actionLinks, collaborators, questionBank,
-      quizScores] = await Promise.all([
+    const [templates, forms, audience, audienceGroups, responses,
+      marks, drafts, claims, actionLinks, collaborators,
+      questionBank, quizScores] = await Promise.all([
         supabase.from('form_templates').select('*')
           .order('created_at', { ascending: false }).limit(500),
         supabase.from('form_surveys').select('*')
           .order('created_at', { ascending: false }).limit(500),
         supabase.from('form_audience').select('*').limit(10000),
+        supabase.from('form_audience_groups').select('*')
+          .limit(5000),
         supabase.from('form_responses').select('*')
           .order('submitted_at', { ascending: true }).limit(5000),
         supabase.from('form_response_marks').select('*').limit(10000),
@@ -3944,7 +4108,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           .limit(5000),
       ]);
     const firstError = templates.error ?? forms.error ?? audience.error
-      ?? responses.error ?? marks.error ?? drafts.error
+      ?? audienceGroups.error ?? responses.error ?? marks.error ?? drafts.error
       ?? claims.error ?? actionLinks.error
       ?? collaborators.error ?? questionBank.error
       ?? quizScores.error;
@@ -3958,11 +4122,37 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     }
     const rows = (res: { data: unknown }) =>
       (Array.isArray(res.data) ? res.data : []) as Record<string, unknown>[];
+    const loadedForms = rows(forms).map(normalizeForm);
+    const loadedCollaborators = rows(collaborators)
+      .map(normalizeCollaborator);
+    // Cerca na tela, além da RLS: público alheio só de quem
+    // comanda, criou ou coedita o formulário. Quem só responde
+    // fica com a própria linha e o próprio grupo, o necessário
+    // para a janela dela. Leitor não recebe público alheio.
+    const audienceVisibleForms = new Set(loadedForms
+      .filter((form) => canManageAll
+        || form.responsible_id === userId
+        || form.created_by === userId
+        || loadedCollaborators.some((item) =>
+          item.form_id === form.id && item.member_id === userId
+          && item.role === 'coeditor'))
+      .map((form) => form.id));
+    const loadedAudience = rows(audience).map(normalizeAudience)
+      .filter((row) => row.member_id === userId
+        || audienceVisibleForms.has(row.form_id));
+    const ownGroupIds = new Set(loadedAudience
+      .filter((row) => row.member_id === userId && row.group_id)
+      .map((row) => row.group_id as string));
+    const loadedGroups = rows(audienceGroups)
+      .map(normalizeAudienceGroup)
+      .filter((group) => audienceVisibleForms.has(group.form_id)
+        || ownGroupIds.has(group.id));
     setState({
       templates: rows(templates).map(normalizeTemplate),
-      forms: rows(forms).map(normalizeForm),
-      surveys: rows(forms).map(normalizeForm),
-      audience: rows(audience).map(normalizeAudience),
+      forms: loadedForms,
+      surveys: loadedForms,
+      audience: loadedAudience,
+      audience_groups: loadedGroups,
       responses: rows(responses).map(normalizeResponse),
       marks: rows(marks).map(normalizeMark),
       drafts: rows(drafts).map(normalizeDraft),
@@ -3971,7 +4161,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       // Gabarito nunca entra na carga geral: quem edita busca
       // pela RPC form_quiz_get_keys ao abrir o editor.
       quiz_keys: [],
-      collaborators: rows(collaborators).map(normalizeCollaborator),
+      collaborators: loadedCollaborators,
       question_bank: rows(questionBank)
         .map(normalizeQuestionBankItem),
       quiz_scores: rows(quizScores).map(normalizeQuizScore),
@@ -3979,9 +4169,21 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       // de outra pessoa nunca é lido direto nesta tela.
       progress_events: [],
     } as unknown as FormulariosState);
+    const announced = await supabase.rpc('form_announced_for_me');
+    setAnnouncedRpc(announced.error ? [] : arr(announced.data)
+      .map((item) => {
+        const row = asRow(item);
+        return {
+          formId: str(row, 'form_id'),
+          title: str(row, 'title') || 'Formulário',
+          groupName: str(row, 'group_name'),
+          opensAt: strOrNull(row, 'opens_at'),
+          closesAt: strOrNull(row, 'closes_at'),
+        };
+      }).filter((item) => item.formId));
     if (sweepWarning) setLoadError(sweepWarning);
     setLoading(false);
-  }, [mode, userId, loadDemo, saveDemo]);
+  }, [mode, userId, loadDemo, saveDemo, canManageAll]);
 
   useEffect(() => {
     if (ownerRef.current !== userId) {
@@ -4063,8 +4265,43 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const formById = useMemo(
     () => new Map(view.forms.map((f) => [f.id, f])), [view.forms]);
   const myAudienceFormIds = useMemo(() => new Set(view.audience
-    .filter((a) => a.memberId === userId).map((a) => a.formId)),
+    .filter((a) => a.memberId === userId && !a.removedAt)
+    .map((a) => a.formId)),
   [view.audience, userId]);
+  const myAudienceRow = useCallback((formId: string) =>
+    view.audience.find((a) => a.formId === formId
+      && a.memberId === userId) ?? null,
+  [view.audience, userId]);
+  const groupsOfForm = useCallback((form: FormView) =>
+    audienceGroupsOf(surveyRaw(form), view.groups,
+      view.audience.filter((a) => a.formId === form.id)
+        .map(audienceRaw)),
+  [view.groups, view.audience]);
+  /** Janela da própria pessoa neste formulário. */
+  const myWindow = useCallback((form: FormView): FormWindow =>
+    userId
+      ? windowForMember(surveyRaw(form),
+        view.audience.filter((a) => a.formId === form.id)
+          .map(audienceRaw),
+        view.groups, userId)
+      : { state: 'retirado', opens_at: null, closes_at: null,
+        announce_before: false },
+  [view.audience, view.groups, userId]);
+  const formAnswerableForMe = useCallback((form: FormView) =>
+    myWindow(form).state === 'aberto', [myWindow]);
+  /** Nome do grupo de acesso de uma pessoa, para leitura por
+   *  grupo de resposta identificada sem carimbo. */
+  const groupNameOfMember = useCallback((
+    form: FormView, memberId: string | null,
+  ): string | null => {
+    if (!memberId) return null;
+    const row = view.audience.find((a) => a.formId === form.id
+      && a.memberId === memberId);
+    if (!row) return null;
+    return groupOfAudienceRow(audienceRaw(row), groupsOfForm(form))
+      ?.name ?? null;
+  }, [view.audience, groupsOfForm]);
+
   const myMark = useCallback((formId: string) => view.marks
     .find((m) => m.formId === formId && m.memberId === userId),
   [view.marks, userId]);
@@ -4157,6 +4394,13 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const canCommand = useCallback((form: FormView) =>
     canManageAll || form.responsibleId === userId,
   [canManageAll, userId]);
+  /** P1: quem mexe no público é responsável ou forms.manage_all.
+   *  Criador com outro responsável e coeditor leem sem comandar
+   *  o público; leitor e quem só responde não veem a visão. */
+  const canSeePublico = useCallback((form: FormView) =>
+    canCommand(form) || form.createdBy === userId
+    || collaboratorRoleOf(form) === 'coeditor',
+  [canCommand, collaboratorRoleOf, userId]);
   /** M5: coeditor edita; leitor só lê. Comandar continua do
    *  responsável ou do comando. */
   const canEditFormOf = useCallback((form: FormView) =>
@@ -4369,29 +4613,15 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     })),
   ], [view.templates, managedForms]);
 
-  const dueSoonIds = useMemo(() => {
-    const local = new Set(view.forms
-      .filter((form) => myAudienceFormIds.has(form.id)
-        && isOpenStatus(form.status) && form.deadlineAt
-        && new Date(form.deadlineAt).getTime() - Date.now()
-          < 3 * 24 * 60 * 60 * 1000)
-      .map((form) => form.id));
-    try {
-      const count = dueSoonForms(
-        view.forms.map((f) => f.raw),
-        view.audience.map((a) => ({
-          id: a.id, form_id: a.formId, member_id: a.memberId,
-        })) as unknown as FormAudienceRow[],
-        view.marks.map((m) => ({
-          form_id: m.formId, member_id: m.memberId,
-          responded_at: m.at,
-        })) as unknown as FormMark[],
-        userId as string,
-      );
-      void count;
-    } catch { /* recorte local */ }
-    return local;
-  }, [view, myAudienceFormIds, userId]);
+  const dueSoonIds = useMemo(() => new Set(userId
+    ? dueSoonFormIds(
+      view.forms.map(surveyRaw),
+      view.audience.map(audienceRaw),
+      view.marks.map((m) => ({ form_id: m.formId,
+        member_id: m.memberId, responded_at: m.at })),
+      userId, new Date(), view.groups)
+    : []),
+  [view, userId]);
 
   // ---- responder -------------------------------------------------------------
 
@@ -4436,7 +4666,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const recordProgress = useCallback((
     form: FormView, sectionKeys: string[],
   ) => {
-    if (!userId || !formAnswerable(form)) return;
+    if (!userId || !formAnswerableForMe(form)) return;
     const fresh = sectionKeys.filter((key) => {
       const id = `${form.id}:${key}`;
       if (progressSentRef.current.has(id)) return false;
@@ -4469,9 +4699,17 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         p_form_id: form.id, p_section_key: key,
       });
     }
-  }, [userId, mode, demoMutate]);
+  }, [userId, mode, demoMutate, formAnswerableForMe]);
 
   const openAnswer = (form: FormView) => {
+    if (!formAnswerableForMe(form) && !myMark(form.id)) {
+      const window = myWindow(form);
+      toast(window.state === 'aguardando' && window.opens_at
+        ? `Este formulário abre para você em ${fmtDateTime(window.opens_at)}.`
+        : 'Este formulário não está aberto para você agora.',
+      'erro');
+      return;
+    }
     const draft = myDraft(form.id);
     const own = !form.anonymous ? myResponse(form.id) : undefined;
     setAnswers(draft?.answers ?? own?.answers ?? {});
@@ -4549,9 +4787,25 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     if (mode === 'demo') {
       const ok = demoMutate((draft) => {
         const form = draft.forms.find((f) => f.id === answerForm.id);
-        if (!form || !formAnswerable(form)) {
-          return 'Este formulário não está aberto para resposta.';
+        if (!form) return 'Formulário não encontrado no demo.';
+        const ownRow = draft.audience.find(
+          (a) => a.formId === form.id && a.memberId === userId);
+        const ownGroup = ownRow
+          ? groupOfAudienceRow(audienceRaw(ownRow), draft.groups)
+          : null;
+        if (!ownRow || personWindow(
+          surveyRaw(form), audienceRaw(ownRow), ownGroup,
+        ).state !== 'aberto') {
+          return 'Este formulário não está aberto para você '
+            + 'agora: confira a janela do seu grupo.';
         }
+        if (form.anonymous && draft.marks.some(
+          (m) => m.formId === form.id && m.memberId === userId)) {
+          return 'Você já respondeu esta pesquisa anônima. '
+            + 'A marca impede responder de novo, mesmo depois '
+            + 'de readicionado ao público.';
+        }
+        const crossGroup = ownGroup?.name ?? null;
         if (form.anonymous) {
           draft.responses.push({
             id: uid('resposta'), formId: form.id, memberId: null,
@@ -4561,6 +4815,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
             crossNucleo: memberCrossLabel(userId, 'nucleo'),
             crossRole: memberCrossLabel(userId, 'cargo'),
             crossSeason: memberCrossLabel(userId, 'temporada'),
+            crossGroup,
           });
         } else {
           const existing = draft.responses.find(
@@ -4574,6 +4829,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
             crossNucleo: memberCrossLabel(userId, 'nucleo'),
             crossRole: memberCrossLabel(userId, 'cargo'),
             crossSeason: memberCrossLabel(userId, 'temporada'),
+            crossGroup,
           };
           if (existing) {
             existing.answers = answers;
@@ -4781,6 +5037,18 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     setCompareFormId('');
     setAudiencePick(emptyAudiencePick());
     setAddPick(emptyAudiencePick());
+    setPublicoQuery('');
+    setExpandedGroups({});
+    setGroupMode('novo');
+    setGroupTargetId('');
+    setGroupName('');
+    setGroupOpensAt('');
+    setGroupClosesAt('');
+    setGroupAnnounce(false);
+    setGroupMoveExisting(false);
+    setWindowEditId(null);
+    setRemoveTarget(null);
+    setSummaryGroupId('');
   };
 
   const selectedForm = selectedFormId
@@ -4876,15 +5144,18 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           cross_nucleo: response.crossNucleo,
           cross_role: response.crossRole,
           cross_season: response.crossSeason,
+          cross_group: response.crossGroup,
         } as FormResponseRow, crossDimension,
-        memberCrossLabel(response.memberId, crossDimension)),
+        crossDimension === 'grupo'
+          ? groupNameOfMember(form, response.memberId)
+          : memberCrossLabel(response.memberId, crossDimension)),
         answers: response.answers,
       })), form.anonymous);
   };
 
   const demoFunnel = (form: FormView): FormFunnel => formFunnel(
     qRaws(form.questions),
-    view.audience.filter((a) => a.formId === form.id)
+    view.audience.filter((a) => a.formId === form.id && !a.removedAt)
       .map((a) => a.memberId),
     view.progressEvents.filter((e) => e.form_id === form.id),
     view.marks.filter((m) => m.formId === form.id)
@@ -4909,6 +5180,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         cross_nucleo: response.crossNucleo,
         cross_role: response.crossRole,
         cross_season: response.crossSeason,
+        cross_group: response.crossGroup,
       })),
     [responsesOf]);
 
@@ -5470,15 +5742,45 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     return updated.ok;
   };
 
+  const pickDescription = useCallback((pick: AudiencePick): string =>
+    pick.kind === 'equipe_toda' ? 'Equipe toda ativa'
+      : pick.kind === 'pessoas' ? 'Pessoas nomeadas'
+        : refOptions(pick.kind)
+          .filter((o) => pick.refs.includes(o.id))
+          .map((o) => o.label).join(' + ')
+          || 'Público definido na abertura',
+  [refOptions]);
+
+  const newAudienceView = (
+    formId: string, memberId: string, groupId: string | null,
+    originLabel: string, origin: FormAudienceOrigin | null,
+  ): AudienceView => ({
+    id: uid('publico'), formId, memberId, lastRemindedOn: null,
+    groupId, removedAt: null, removedBy: null, removedReason: null,
+    extensionClosesAt: null, originLabel, origin,
+    addedReason: originLabel, createdAt: new Date().toISOString(),
+  });
+
   const openForm = async (
     form: FormView, edit: FormEdit, schedule = false,
   ) => {
-    const ids = resolvePick(audiencePick);
+    // Público já montado na visão Público, com grupos e
+    // janelas: abrir publica esse público, sem remontar.
+    const existingRows = view.audience.filter(
+      (a) => a.formId === form.id && !a.removedAt);
+    const existingGroups = groupsOfForm(form)
+      .filter((group) => !group.removed_at);
+    const hasExisting = existingRows.length > 0;
+    const ids = hasExisting
+      ? existingRows.map((a) => a.memberId)
+      : resolvePick(audiencePick);
     if (!ids.length) {
-      toast('Escolha o público antes de abrir.', 'erro');
+      toast('Escolha o público antes de abrir, aqui ou na '
+        + 'visão Público.', 'erro');
       return;
     }
-    if (audiencePick.kind === 'equipe_toda' && !canManageAll) {
+    if (!hasExisting && audiencePick.kind === 'equipe_toda'
+      && !canManageAll) {
       toast('Formulário para a equipe toda é só do comando '
         + '(Capitania e Vice-capitania).', 'erro');
       return;
@@ -5511,24 +5813,39 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       return;
     }
     if (!(await saveForm(form, edit, true))) return;
-    const description = audiencePick.kind === 'equipe_toda'
-      ? 'Equipe toda ativa'
-      : audiencePick.kind === 'pessoas' ? 'Pessoas nomeadas'
-        : refOptions(audiencePick.kind)
-          .filter((o) => audiencePick.refs.includes(o.id))
-          .map((o) => o.label).join(' + ')
-          || 'Público definido na abertura';
+    const description = hasExisting
+      ? existingGroups.map((group) => group.name).join(' + ')
+        || 'Público definido na visão Público'
+      : pickDescription(audiencePick);
     if (mode === 'demo') {
       demoMutate((draft) => {
         const target = draft.forms.find((f) => f.id === form.id);
         if (!target) return 'Formulário não encontrado no demo.';
         target.audienceDescription = description;
-        draft.audience = draft.audience
-          .filter((a) => a.formId !== form.id);
-        ids.forEach((memberId) => draft.audience.push({
-          id: uid('publico'), formId: form.id, memberId,
-          lastRemindedOn: null,
-        }));
+        if (!hasExisting) {
+          draft.audience = draft.audience
+            .filter((a) => a.formId !== form.id);
+          draft.groups = draft.groups
+            .filter((g) => g.form_id !== form.id);
+          const groupId = uid('grupo');
+          draft.groups.push({
+            id: groupId, form_id: form.id, name: 'Público geral',
+            origin_label: description,
+            origin: pickOrigin(audiencePick, ids),
+            opens_at: null, closes_at: null,
+            announce_before: false, is_default: true,
+            opened_notified_at: schedule
+              ? null : new Date().toISOString(),
+            created_by: userId,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            removed_at: null, removed_by: null,
+            removed_reason: null,
+          });
+          ids.forEach((memberId) => draft.audience.push(
+            newAudienceView(form.id, memberId, groupId,
+              description, pickOrigin(audiencePick, ids))));
+        }
         if (schedule) {
           target.opensAt = deadlineFromInput(edit.opensAt);
         } else {
@@ -5564,6 +5881,8 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         target.opensAt = null;
         draft.audience = draft.audience
           .filter((a) => a.formId !== form.id);
+        draft.groups = draft.groups
+          .filter((g) => g.form_id !== form.id);
         return null;
       }, 'Agendamento cancelado no demo.');
       return;
@@ -5572,44 +5891,565 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       'Agendamento cancelado.');
   };
 
-  const addAudience = async (form: FormView) => {
-    const existing = new Set(view.audience
-      .filter((a) => a.formId === form.id).map((a) => a.memberId));
-    const ids = resolvePick(addPick).filter((id) => !existing.has(id));
-    if (!ids.length) {
-      toast('Ninguém novo neste recorte: quem já está no público '
-        + 'não entra de novo.', 'erro');
+  // ---- P1 a P4: público, grupos e janelas -------------------------------
+  // Quem mexe é responsável ou forms.manage_all, conferido de
+  // novo no servidor. No demo marcado, a mesma regra roda sobre
+  // o estado local, sem fingir servidor nem aviso real.
+
+  const windowError = (
+    form: FormView, opensAt: string | null,
+    closesAt: string | null,
+  ): string | null => {
+    if (opensAt && closesAt && closesAt <= opensAt) {
+      return 'O fechamento do grupo precisa ser depois da '
+        + 'abertura dele.';
+    }
+    if (closesAt && form.deadlineAt && closesAt > form.deadlineAt) {
+      return 'O grupo fecha no máximo no prazo geral, que é o '
+        + `teto: ${fmtDateTime(form.deadlineAt)}.`;
+    }
+    return null;
+  };
+
+  const conferenceOf = (
+    form: FormView, pick: AudiencePick, targetGroupId: string | null,
+  ) => {
+    const ids = resolvePick(pick);
+    return {
+      ids,
+      conference: audienceConference(
+        { id: form.id }, ids,
+        view.audience.filter((a) => a.formId === form.id)
+          .map(audienceRaw),
+        targetGroupId, outsideScope(ids)),
+    };
+  };
+
+  /** Libera vaga de quem sai do público no demo, promovendo a
+   *  espera como desistir já faz. Resposta e marca ficam. */
+  const releaseClaimsDemo = (
+    draft: StateView, form: FormView, memberIds: string[],
+  ) => {
+    for (const memberId of memberIds) {
+      const reconciled = reconcileSlotClaims(
+        form.id, qRaws(form.questions),
+        draft.claims.filter((c) => c.formId === form.id)
+          .map(claimRaw),
+        memberId, null, new Date().toISOString());
+      draft.claims = [
+        ...draft.claims.filter((c) => c.formId !== form.id),
+        ...reconciled.claims.map((c) => claimView(c)),
+      ];
+    }
+  };
+
+  const submitGroupAudience = async (form: FormView) => {
+    if (!canCommand(form)) {
+      toast('Mexer no público é de quem comanda: responsável '
+        + 'ou forms.manage_all.', 'erro');
+      return;
+    }
+    const groups = groupsOfForm(form)
+      .filter((group) => !group.removed_at);
+    const target = groupMode === 'existente'
+      ? groups.find((group) => group.id === groupTargetId)
+        ?? groups[0] ?? null
+      : null;
+    if (groupMode === 'existente' && !target) {
+      toast('Escolha o grupo de destino.', 'erro');
+      return;
+    }
+    if (groupMode === 'novo' && !groupName.trim()) {
+      toast('Dê um nome ao grupo, como Liderança ou Restante '
+        + 'da equipe.', 'erro');
       return;
     }
     if (addPick.kind === 'equipe_toda' && !canManageAll) {
-      toast('Formulário para a equipe toda é só do comando.', 'erro');
+      toast('Público para a equipe toda é só do comando.', 'erro');
       return;
     }
-    const outside = outsideScope(ids);
-    if (outside.length) {
-      toast('Público fora do seu escopo: '
-        + outside.map((id) => memberName(id)).join(', ') + '.', 'erro');
+    const opensAt = groupMode === 'novo' && groupOpensAt
+      ? deadlineFromInput(groupOpensAt) : null;
+    const closesAt = groupMode === 'novo' && groupClosesAt
+      ? deadlineFromInput(groupClosesAt) : null;
+    const badWindow = windowError(form, opensAt, closesAt);
+    if (badWindow) { toast(badWindow, 'erro'); return; }
+    const { ids, conference } = conferenceOf(
+      form, addPick, target?.id ?? null);
+    if (!ids.length) {
+      toast('Escolha o recorte do grupo antes de gravar.', 'erro');
+      return;
+    }
+    if (conference.outside_ids.length) {
+      toast('Fora do seu escopo: '
+        + conference.outside_ids.map((id) => memberName(id))
+          .join(', ')
+        + '. A conferência recusa o todo, sem gravar parte.',
+      'erro');
+      return;
+    }
+    const moving = groupMoveExisting
+      ? conference.already_elsewhere_ids : [];
+    const entering = [...conference.new_ids, ...moving];
+    if (!entering.length && !conference.removed_ids.length) {
+      toast('Ninguém novo neste recorte: quem já está em outro '
+        + 'grupo fica onde está, salvo marcar mover.', 'erro');
+      return;
+    }
+    const originLabel = pickDescription(addPick);
+    const origin = pickOrigin(addPick, resolvePick(addPick));
+    const summary = `${conference.new_ids.length} novo(s)`
+      + (moving.length ? `, ${moving.length} movido(s)` : '')
+      + (conference.removed_ids.length
+        ? `, ${conference.removed_ids.length} readicionado(s)` : '')
+      + (conference.already_elsewhere_ids.length && !moving.length
+        ? `, ${conference.already_elsewhere_ids.length} já em `
+          + 'outro grupo e ficam onde estão' : '');
+    if (mode === 'demo') {
+      const ok = demoMutate((draft) => {
+        let groupId = target?.id ?? null;
+        if (groupMode === 'novo') {
+          groupId = uid('grupo');
+          draft.groups.push({
+            id: groupId, form_id: form.id,
+            name: groupName.trim(), origin_label: originLabel,
+            origin, opens_at: opensAt, closes_at: closesAt,
+            announce_before: groupAnnounce, is_default: false,
+            opened_notified_at: null, created_by: userId,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            removed_at: null, removed_by: null,
+            removed_reason: null,
+          });
+        }
+        for (const memberId of conference.new_ids) {
+          draft.audience.push(newAudienceView(
+            form.id, memberId, groupId, originLabel, origin));
+        }
+        for (const memberId of [...moving,
+          ...conference.removed_ids]) {
+          const row = draft.audience.find((a) =>
+            a.formId === form.id && a.memberId === memberId);
+          if (!row) continue;
+          row.groupId = groupId;
+          row.removedAt = null;
+          row.removedBy = null;
+          row.removedReason = null;
+          row.extensionClosesAt = null;
+          row.originLabel = originLabel;
+          row.origin = origin;
+        }
+        return null;
+      }, groupMode === 'novo'
+        ? `Grupo ${groupName.trim()} criado no demo: ${summary}.`
+        : `Público atualizado no demo: ${summary}.`);
+      if (ok) {
+        setGroupName('');
+        setGroupOpensAt('');
+        setGroupClosesAt('');
+        setGroupAnnounce(false);
+        setGroupMoveExisting(false);
+        setAddPick(emptyAudiencePick());
+      }
+      return;
+    }
+    // Grupo padrão virtual ainda não materializado no servidor:
+    // adicionar gente nova usa a RPC compatível de sempre.
+    if (target && isVirtualAudienceGroup(target)) {
+      if (moving.length) {
+        toast('O grupo padrão ainda não existe no servidor '
+          + 'neste ambiente. Confira a migration 0094 antes de '
+          + 'mover pessoas.', 'erro');
+        return;
+      }
+      if (conference.new_ids.length) {
+        const added = await rpc('form_add_audience', {
+          p_form_id: form.id, p_audience: conference.new_ids,
+          p_reason: `Adicionado depois da abertura: ${originLabel}.`,
+        }, undefined, { reload: false });
+        if (!added.ok) return;
+      }
+      if (conference.removed_ids.length) {
+        const readmitted = await rpc('form_readmit_audience', {
+          p_form_id: form.id,
+          p_members: conference.removed_ids, p_group_id: null,
+        }, undefined, { reload: false });
+        if (!readmitted.ok) return;
+      }
+      toast(`Público atualizado: ${summary}.`);
+      await load();
+      return;
+    }
+    let groupId = target?.id ?? null;
+    if (groupMode === 'novo') {
+      const created = await rpc('form_group_create', {
+        p_form_id: form.id, p_name: groupName.trim(),
+        p_members: entering, p_origin_label: originLabel,
+        p_origin: origin, p_opens_at: opensAt,
+        p_closes_at: closesAt, p_announce_before: groupAnnounce,
+        p_move_existing: groupMoveExisting,
+      }, undefined, { reload: false });
+      if (!created.ok) return;
+      const row = asRow(Array.isArray(created.data)
+        ? created.data[0] : created.data);
+      groupId = str(row, 'group_id', 'id') || null;
+      if (conference.removed_ids.length && groupId) {
+        const readmitted = await rpc('form_readmit_audience', {
+          p_form_id: form.id,
+          p_members: conference.removed_ids, p_group_id: groupId,
+        }, undefined, { reload: false });
+        if (!readmitted.ok) return;
+      }
+      toast(`Grupo ${groupName.trim()} criado: ${summary}.`);
+    } else if (target) {
+      if (entering.length) {
+        const added = await rpc('form_group_add_people', {
+          p_group_id: target.id, p_members: entering,
+          p_origin_label: originLabel, p_origin: origin,
+          p_move_existing: groupMoveExisting,
+        }, undefined, { reload: false });
+        if (!added.ok) return;
+      }
+      if (conference.removed_ids.length) {
+        const readmitted = await rpc('form_readmit_audience', {
+          p_form_id: form.id,
+          p_members: conference.removed_ids,
+          p_group_id: target.id,
+        }, undefined, { reload: false });
+        if (!readmitted.ok) return;
+      }
+      toast(`Público de ${target.name} atualizado: ${summary}.`);
+    }
+    setGroupName('');
+    setGroupOpensAt('');
+    setGroupClosesAt('');
+    setGroupAnnounce(false);
+    setGroupMoveExisting(false);
+    setAddPick(emptyAudiencePick());
+    await load();
+  };
+
+  const movePeople = async (
+    form: FormView, memberIds: string[], targetGroupId: string,
+  ) => {
+    const target = groupsOfForm(form)
+      .find((group) => group.id === targetGroupId);
+    if (!target || target.removed_at) {
+      toast('Escolha o grupo de destino.', 'erro');
       return;
     }
     if (mode === 'demo') {
       demoMutate((draft) => {
-        ids.forEach((memberId) => draft.audience.push({
-          id: uid('publico'), formId: form.id, memberId,
-          lastRemindedOn: null,
-        }));
+        for (const memberId of memberIds) {
+          const row = draft.audience.find((a) =>
+            a.formId === form.id && a.memberId === memberId);
+          if (row && !row.removedAt) {
+            row.groupId = target.id;
+            row.extensionClosesAt = null;
+          }
+        }
         return null;
-      }, `${ids.length} pessoa(s) adicionada(s) ao público.`);
+      }, `${memberIds.length} pessoa(s) movida(s) para `
+        + `${target.name} no demo. A janela passa a ser a do `
+        + 'novo grupo.');
       return;
     }
-    await rpc('form_add_audience', {
-      p_form_id: form.id, p_audience: ids,
-      p_reason: 'Adicionado depois da abertura pelo responsável'
-        + (addPick.kind === 'pessoas'
-          || addPick.kind === 'equipe_toda' ? '.'
-          : `: ${refOptions(addPick.kind)
-            .filter((o) => addPick.refs.includes(o.id))
-            .map((o) => o.label).join(' + ')}.`),
-    }, `${ids.length} pessoa(s) adicionada(s) ao público.`);
+    await rpc('form_group_move_people', {
+      p_form_id: form.id, p_members: memberIds,
+      p_target_group_id: target.id,
+    }, `${memberIds.length} pessoa(s) movida(s) para `
+      + `${target.name}. A janela passa a ser a do novo grupo.`);
+  };
+
+  const confirmRemove = async (form: FormView) => {
+    if (!removeTarget || removeTarget.formId !== form.id) return;
+    const { memberIds, groupId, label } = removeTarget;
+    const reason = removeReason.trim() || null;
+    if (mode === 'demo') {
+      const ok = demoMutate((draft) => {
+        const nowIso = new Date().toISOString();
+        if (groupId) {
+          const group = draft.groups.find((g) => g.id === groupId);
+          if (group) {
+            group.removed_at = nowIso;
+            group.removed_by = userId;
+            group.removed_reason = reason;
+            group.updated_at = nowIso;
+          }
+        }
+        for (const row of draft.audience.filter((a) =>
+          a.formId === form.id
+          && (groupId ? a.groupId === groupId
+            : memberIds.includes(a.memberId))
+          && !a.removedAt)) {
+          row.removedAt = nowIso;
+          row.removedBy = userId;
+          row.removedReason = reason;
+        }
+        releaseClaimsDemo(draft, form, memberIds);
+        return null;
+      }, `${label} retirado do público no demo. Resposta, `
+        + 'marca e rascunho ficam guardados e selados'
+        + (removeNotify
+          ? '. No demo nenhum aviso real é enviado.' : '.'));
+      if (ok) {
+        setRemoveTarget(null);
+        setRemoveReason('');
+        setRemoveNotify(false);
+      }
+      return;
+    }
+    const result = groupId
+      ? await rpc('form_remove_group', {
+        p_group_id: groupId, p_reason: reason,
+        p_notify: removeNotify,
+      }, `${label} retirado do público. Resposta, marca e `
+        + 'rascunho ficam guardados e selados.')
+      : await rpc('form_remove_audience', {
+        p_form_id: form.id, p_members: memberIds,
+        p_reason: reason, p_notify: removeNotify,
+      }, `${label} retirado do público. Resposta, marca e `
+        + 'rascunho ficam guardados e selados.');
+    if (result.ok) {
+      setRemoveTarget(null);
+      setRemoveReason('');
+      setRemoveNotify(false);
+    }
+  };
+
+  const readmitPeople = async (
+    form: FormView, memberIds: string[], groupId: string | null,
+  ) => {
+    const target = groupId
+      ? groupsOfForm(form).find((group) => group.id === groupId)
+      : null;
+    if (groupId && (!target || target.removed_at)) {
+      toast('Escolha um grupo ativo para readicionar.', 'erro');
+      return;
+    }
+    if (mode === 'demo') {
+      demoMutate((draft) => {
+        for (const memberId of memberIds) {
+          const row = draft.audience.find((a) =>
+            a.formId === form.id && a.memberId === memberId);
+          if (!row) continue;
+          row.removedAt = null;
+          row.removedBy = null;
+          row.removedReason = null;
+          if (target) row.groupId = target.id;
+        }
+        return null;
+      }, `${memberIds.length} pessoa(s) readicionada(s) no `
+        + 'demo, com o rascunho guardado de volta.');
+      return;
+    }
+    await rpc('form_readmit_audience', {
+      p_form_id: form.id, p_members: memberIds,
+      p_group_id: target && !isVirtualAudienceGroup(target)
+        ? target.id : null,
+    }, `${memberIds.length} pessoa(s) readicionada(s), com o `
+      + 'rascunho guardado de volta.');
+  };
+
+  const saveGroupWindow = async (
+    form: FormView, group: FormAudienceGroup,
+  ) => {
+    const opensAt = windowEditOpensAt
+      ? deadlineFromInput(windowEditOpensAt) : null;
+    const closesAt = windowEditClosesAt
+      ? deadlineFromInput(windowEditClosesAt) : null;
+    const badWindow = windowError(form, opensAt, closesAt);
+    if (badWindow) { toast(badWindow, 'erro'); return; }
+    if (!windowEditName.trim()) {
+      toast('O grupo precisa de nome.', 'erro');
+      return;
+    }
+    if (mode === 'demo') {
+      const ok = demoMutate((draft) => {
+        const target = draft.groups.find((g) => g.id === group.id);
+        if (!target) return 'Grupo não encontrado no demo.';
+        target.name = windowEditName.trim();
+        target.opens_at = opensAt;
+        target.closes_at = closesAt;
+        target.announce_before = windowEditAnnounce;
+        target.updated_at = new Date().toISOString();
+        return null;
+      }, `Janela de ${windowEditName.trim()} atualizada no demo.`);
+      if (ok) setWindowEditId(null);
+      return;
+    }
+    if (isVirtualAudienceGroup(group)) {
+      toast('O grupo padrão ainda não existe no servidor neste '
+        + 'ambiente. Confira a migration 0094.', 'erro');
+      return;
+    }
+    const result = await rpc('form_group_update_window', {
+      p_group_id: group.id, p_name: windowEditName.trim(),
+      p_opens_at: opensAt, p_closes_at: closesAt,
+      p_announce_before: windowEditAnnounce,
+    }, `Janela de ${windowEditName.trim()} atualizada.`);
+    if (result.ok) setWindowEditId(null);
+  };
+
+  const closeGroupNow = async (
+    form: FormView, group: FormAudienceGroup,
+  ) => {
+    if (mode === 'demo') {
+      demoMutate((draft) => {
+        const target = draft.groups.find((g) => g.id === group.id);
+        if (!target) return 'Grupo não encontrado no demo.';
+        target.closes_at = new Date().toISOString();
+        target.updated_at = new Date().toISOString();
+        return null;
+      }, `${group.name} fechado agora no demo. Os outros `
+        + 'grupos seguem na janela deles.');
+      return;
+    }
+    await rpc('form_group_close_now', { p_group_id: group.id },
+      `${group.name} fechado agora. Os outros grupos seguem `
+      + 'na janela deles.');
+  };
+
+  const reopenGroup = async (
+    form: FormView, group: FormAudienceGroup,
+  ) => {
+    const value = reopenClosesAt[group.id] ?? '';
+    if (!value) {
+      toast('Escolha o novo fechamento para reabrir o grupo.',
+        'erro');
+      return;
+    }
+    const closesAt = deadlineFromInput(value);
+    if (closesAt <= new Date().toISOString()) {
+      toast('O novo fechamento precisa ser futuro.', 'erro');
+      return;
+    }
+    const badWindow = windowError(form, group.opens_at, closesAt);
+    if (badWindow) { toast(badWindow, 'erro'); return; }
+    if (mode === 'demo') {
+      demoMutate((draft) => {
+        const target = draft.groups.find((g) => g.id === group.id);
+        if (!target) return 'Grupo não encontrado no demo.';
+        target.closes_at = closesAt;
+        if (target.opens_at
+          && target.opens_at > new Date().toISOString()) {
+          target.opens_at = new Date().toISOString();
+        }
+        target.updated_at = new Date().toISOString();
+        return null;
+      }, `${group.name} reaberto no demo até `
+        + `${fmtDateTime(closesAt)}.`);
+      return;
+    }
+    await rpc('form_group_reopen', {
+      p_group_id: group.id, p_closes_at: closesAt,
+    }, `${group.name} reaberto até ${fmtDateTime(closesAt)}.`);
+  };
+
+  const extendMissing = async (
+    form: FormView, group: FormAudienceGroup,
+  ) => {
+    const days = Number(extendDays[group.id] ?? '2');
+    if (!Number.isInteger(days) || days < 1 || days > 60) {
+      toast('Prorrogação em dias inteiros, de 1 a 60.', 'erro');
+      return;
+    }
+    const missing = missingByGroup(
+      surveyRaw(form),
+      view.audience.filter((a) => a.formId === form.id)
+        .map(audienceRaw),
+      view.marks.filter((m) => m.formId === form.id)
+        .map((m) => ({ form_id: m.formId, member_id: m.memberId,
+          responded_at: m.at })),
+      view.groups,
+    ).find((item) => item.group.id === group.id)?.member_ids ?? [];
+    // Grupo encerrado com faltante também prorroga: a janela
+    // estendida reabre só para quem falta.
+    const responded = new Set(view.marks
+      .filter((m) => m.formId === form.id).map((m) => m.memberId));
+    const candidates = missing.length ? missing
+      : view.audience
+        .filter((a) => a.formId === form.id
+          && a.groupId === group.id && !a.removedAt
+          && !responded.has(a.memberId))
+        .map((a) => a.memberId);
+    if (!candidates.length) {
+      toast('Ninguém faltando neste grupo para prorrogar.');
+      return;
+    }
+    if (mode === 'demo') {
+      const ok = demoMutate((draft) => {
+        const window = groupWindow(surveyRaw(form), group);
+        const base = Math.max(Date.now(),
+          window.closes_at
+            ? new Date(window.closes_at).getTime() : Date.now());
+        let extended = new Date(
+          base + days * 24 * 60 * 60 * 1000).toISOString();
+        if (form.deadlineAt && extended > form.deadlineAt) {
+          extended = form.deadlineAt;
+        }
+        if (extended <= new Date().toISOString()) {
+          return 'O prazo geral já é o teto e venceu: não há '
+            + 'como prorrogar sem mover o teto em '
+            + 'Configurações.';
+        }
+        for (const memberId of candidates) {
+          const row = draft.audience.find((a) =>
+            a.formId === form.id && a.memberId === memberId);
+          if (row) row.extensionClosesAt = extended;
+        }
+        return null;
+      }, `Prorrogado só para ${candidates.length} faltante(s) `
+        + `de ${group.name} no demo, mais ${days} dia(s) dentro `
+        + 'do prazo teto. Quem já respondeu não reabre.');
+      void ok;
+      return;
+    }
+    await rpc('form_group_extend_missing', {
+      p_group_id: group.id, p_days: days,
+    }, `Prorrogado só para quem falta em ${group.name}, mais `
+      + `${days} dia(s) dentro do prazo teto. Quem já `
+      + 'respondeu não reabre.');
+  };
+
+  /** P4: guardar a divisão atual no modelo de origem, em dias
+   *  relativos ao início deste formulário. */
+  const saveDivisionToTemplate = async (form: FormView) => {
+    const template = view.templates.find(
+      (item) => item.id === form.templateId);
+    if (!template) {
+      toast('Este formulário não tem modelo de origem para '
+        + 'guardar a divisão.', 'erro');
+      return;
+    }
+    const division = templateGroupsFromForm(
+      surveyRaw(form), groupsOfForm(form), null,
+      view.audience.filter((row) => row.formId === form.id)
+        .map(audienceRaw));
+    if (!division.length) {
+      toast('Nenhum grupo ativo para guardar no modelo.', 'erro');
+      return;
+    }
+    if (mode === 'demo') {
+      demoMutate((draft) => {
+        const target = draft.templates.find(
+          (item) => item.id === template.id);
+        if (!target) return 'Modelo não encontrado no demo.';
+        target.audienceGroups = division;
+        return null;
+      }, `Divisão guardada no modelo ${template.title} no `
+        + 'demo, em dias relativos ao início.');
+      return;
+    }
+    const fromForm = await rpc('form_template_groups_from_form', {
+      p_form_id: form.id,
+    }, undefined, { reload: false });
+    if (!fromForm.ok) return;
+    await rpc('form_template_set_audience_groups', {
+      p_template_id: template.id,
+      p_audience_groups: fromForm.data ?? division,
+    }, `Divisão guardada no modelo ${template.title}, em dias `
+      + 'relativos ao início.');
   };
 
   const formAction = async (
@@ -5705,7 +6545,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   };
 
   const remind = async (form: FormView) => {
-    const missing = missingIdsOf(form, view.audience, view.marks);
+    const missing = missingIdsOf(form, view.audience, view.marks, view.groups);
     if (!missing.length) {
       toast('Ninguém faltando: todo o público já respondeu.');
       return;
@@ -6038,6 +6878,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           quizRelease: starter?.quizRelease
             ?? 'apos_fechamento' as FormQuizRelease,
           quizShuffleOptions: starter?.quizShuffleOptions ?? false,
+          audienceGroups: starter?.audienceGroups ?? [],
           isStarter: Boolean(starter?.isStarter),
           createdBy: userId, createdAt: new Date().toISOString(),
           raw: {} as FormTemplate,
@@ -6081,6 +6922,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       p_confirmation_message: starter?.confirmationMessage ?? '',
       p_remind_3d: starter?.remind3d ?? false,
       p_remind_1d: starter?.remind1d ?? false,
+      p_audience_groups: starter?.audienceGroups ?? [],
     }, 'Modelo rascunho criado. Revise antes de ativar.');
     const id = resultId(result.data);
     if (result.ok && id && starter?.quizMode) {
@@ -6154,6 +6996,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         target.quizRelease = edit.quizRelease;
         target.quizShuffleOptions = edit.quizMode
           && edit.quizShuffleOptions;
+        target.audienceGroups = edit.audienceGroups;
         if (edit.quizMode) {
           draft.quizKeys = [
             ...draft.quizKeys
@@ -6192,6 +7035,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       p_confirmation_message: edit.confirmationMessage,
       p_remind_3d: edit.remind3d,
       p_remind_1d: edit.remind1d,
+      p_audience_groups: edit.audienceGroups,
     }, undefined, { reload: false });
     if (!result.ok) return false;
     if (edit.quizMode && !(await configureQuiz())) return false;
@@ -6227,7 +7071,9 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     setRepeatOpensAt('');
     setRepeatDeadline('');
     setRepeatPick(emptyAudiencePick());
-    setRepeatWithAudience(false);
+    // Modelo com divisão: repetir já pede a data de início e
+    // usa a divisão guardada, sem remontar o público.
+    setRepeatWithAudience(template.audienceGroups.length > 0);
   };
 
   const repeatTemplate = async (template: TemplateView) => {
@@ -6236,9 +7082,30 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       toast('Dê um título novo para a repetição.', 'erro');
       return;
     }
-    const ids = repeatWithAudience ? resolvePick(repeatPick) : [];
+    const hasDivision = template.audienceGroups.length > 0;
+    const useDivision = hasDivision && repeatWithAudience;
+    if (useDivision && !repeatOpensAt) {
+      toast('A divisão do modelo pede a data de início da '
+        + 'nova edição.', 'erro');
+      return;
+    }
+    const startIso = repeatOpensAt
+      ? deadlineFromInput(repeatOpensAt) : null;
+    const planned = useDivision && startIso
+      ? planTemplateAudienceGroups(
+        template.audienceGroups, startIso)
+      : [];
+    const resolved = planned.map((group) => ({
+      group, ids: resolvePick(originPick(group.origin)),
+    }));
+    const ids = useDivision
+      ? [...new Set(resolved.flatMap((item) => item.ids))]
+      : repeatWithAudience ? resolvePick(repeatPick) : [];
     if (repeatWithAudience && !ids.length) {
-      toast('Escolha o público da repetição.', 'erro');
+      toast(useDivision
+        ? 'A divisão do modelo não resolveu ninguém neste '
+          + 'cadastro. Confira os recortes guardados no modelo.'
+        : 'Escolha o público da repetição.', 'erro');
       return;
     }
     if (repeatOpensAt && !repeatWithAudience) {
@@ -6253,10 +7120,18 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         'erro');
       return;
     }
+    const plannedCloses = planned.map((g) => g.closes_at)
+      .filter((item): item is string => Boolean(item)).sort();
+    const deadlineIso = repeatDeadline
+      ? deadlineFromInput(repeatDeadline)
+      : plannedCloses.length
+        ? plannedCloses[plannedCloses.length - 1] : null;
     if (mode === 'demo') {
       const id = uid('formulario');
       const keyMap = new Map(template.questions.map(
         (q) => [q.key, newQuestionKey()]));
+      const opensNow = ids.length > 0 && (!startIso
+        || startIso <= new Date().toISOString());
       const ok = demoMutate((draft) => {
         draft.forms.unshift({
           id, templateId: template.id, title: repeatTitle.trim(),
@@ -6272,8 +7147,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                 : rule.target,
             })),
           })),
-          status: (ids.length && !repeatOpensAt
-            ? 'aberto' : 'rascunho') as FormStatus,
+          status: (opensNow ? 'aberto' : 'rascunho') as FormStatus,
           anonymous: template.anonymous,
           allowEdit: template.allowEdit,
           releaseSummary: template.releaseSummary,
@@ -6286,21 +7160,62 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           quizShuffleOptions: template.quizShuffleOptions,
           quizReleasedAt: null,
           responsibleId: userId,
-          deadlineAt: repeatDeadline
-            ? deadlineFromInput(repeatDeadline) : null,
-          opensAt: repeatOpensAt
-            ? deadlineFromInput(repeatOpensAt) : null,
-          openedAt: ids.length && !repeatOpensAt
-            ? new Date().toISOString() : null,
+          deadlineAt: deadlineIso,
+          opensAt: opensNow ? null : startIso,
+          openedAt: opensNow ? new Date().toISOString() : null,
           createdBy: userId, createdAt: new Date().toISOString(),
           closedAt: null, lastRemindedAt: null,
-          audienceDescription: '', isDemo: true,
+          audienceDescription: useDivision
+            ? planned.map((g) => g.name).join(' + ') : '',
+          isDemo: true,
           raw: {} as FormSurvey,
         });
-        ids.forEach((memberId) => draft.audience.push({
-          id: uid('publico'), formId: id, memberId,
-          lastRemindedOn: null,
-        }));
+        if (useDivision) {
+          const placed = new Set<string>();
+          for (const { group, ids: groupIds } of resolved) {
+            const groupId = uid('grupo');
+            draft.groups.push({
+              id: groupId, form_id: id, name: group.name,
+              origin_label: group.origin_label,
+              origin: group.origin, opens_at: group.opens_at,
+              closes_at: group.closes_at,
+              announce_before: group.announce_before,
+              is_default: false, opened_notified_at: null,
+              created_by: userId,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+              removed_at: null, removed_by: null,
+              removed_reason: null,
+            });
+            for (const memberId of groupIds) {
+              if (placed.has(memberId)) continue;
+              placed.add(memberId);
+              draft.audience.push(newAudienceView(
+                id, memberId, groupId,
+                group.origin_label, group.origin));
+            }
+          }
+        } else if (ids.length) {
+          const groupId = uid('grupo');
+          draft.groups.push({
+            id: groupId, form_id: id, name: 'Público geral',
+            origin_label: pickDescription(repeatPick),
+            origin: pickOrigin(repeatPick, ids),
+            opens_at: null, closes_at: null,
+            announce_before: false, is_default: true,
+            opened_notified_at: opensNow
+              ? new Date().toISOString() : null,
+            created_by: userId,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            removed_at: null, removed_by: null,
+            removed_reason: null,
+          });
+          ids.forEach((memberId) => draft.audience.push(
+            newAudienceView(id, memberId, groupId,
+              pickDescription(repeatPick),
+              pickOrigin(repeatPick, ids))));
+        }
         if (template.quizMode) {
           const sourceKeys = draft.quizKeys.filter(
             (k) => k.template_id === template.id);
@@ -6316,7 +7231,11 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           }
         }
         return null;
-      }, 'Repetição criada com vínculo com o modelo. Ela está em Meus formulários.');
+      }, useDivision
+        ? 'Repetição criada no demo com a divisão do modelo e '
+          + 'a data de início virando a janela de cada grupo.'
+        : 'Repetição criada com vínculo com o modelo. Ela está '
+          + 'em Meus formulários.');
       if (ok) {
         setRepeatTemplateId(null);
         setSelectedFormId(id);
@@ -6326,12 +7245,14 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     const result = await rpc('form_repeat_template', {
       p_template_id: template.id,
       p_title: repeatTitle.trim(),
-      p_opens_at: repeatOpensAt
-        ? deadlineFromInput(repeatOpensAt) : null,
-      p_deadline_at: repeatDeadline
-        ? deadlineFromInput(repeatDeadline) : null,
+      p_opens_at: startIso,
+      p_deadline_at: deadlineIso,
       p_audience: ids.length ? ids : null,
-    }, 'Repetição criada com vínculo com o modelo. Ela está em Meus formulários.');
+    }, useDivision
+      ? 'Repetição criada com a divisão do modelo e a data de '
+        + 'início virando a janela de cada grupo.'
+      : 'Repetição criada com vínculo com o modelo. Ela está '
+        + 'em Meus formulários.');
     if (result.ok) {
       setRepeatTemplateId(null);
       const id = resultId(result.data);
@@ -6363,18 +7284,43 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     .filter((form) => myAudienceFormIds.has(form.id)
       && !isDraftStatus(form.status) && !isArchivedStatus(form.status)),
   [view.forms, myAudienceFormIds]);
+  // P2: Para responder lê a janela da pessoa. Antes da janela
+  // não aparece, salvo anúncio opcional com cartão mínimo sem
+  // perguntas. Fechado para o grupo sem resposta é encerrado.
   const pendingForms = myForms
-    .filter((form) => isOpenStatus(form.status) && !myMark(form.id))
+    .filter((form) => myWindow(form).state === 'aberto'
+      && !myMark(form.id))
     .filter((form) => matches(form.title, answerQuery))
-    .sort((a, b) => (a.deadlineAt ?? '9999')
-      .localeCompare(b.deadlineAt ?? '9999'));
+    .sort((a, b) => (myWindow(a).closes_at ?? '9999')
+      .localeCompare(myWindow(b).closes_at ?? '9999'));
+  const announcedForms = myForms
+    .filter((form) => {
+      const window = myWindow(form);
+      return window.state === 'aguardando'
+        && window.announce_before && !myMark(form.id);
+    })
+    .filter((form) => matches(form.title, answerQuery))
+    .sort((a, b) => (myWindow(a).opens_at ?? '9999')
+      .localeCompare(myWindow(b).opens_at ?? '9999'));
+  const announcedCards = mode === 'demo'
+    ? announcedForms.map((form) => ({
+      formId: form.id, title: form.title,
+      groupName: groupNameOfMember(form, userId) ?? '',
+      opensAt: myWindow(form).opens_at,
+      closesAt: myWindow(form).closes_at,
+      responsibleId: form.responsibleId as string | null,
+    }))
+    : announcedRpc.map((item) => ({
+      ...item, responsibleId: null as string | null,
+    }));
   const answeredForms = myForms
     .filter((form) => Boolean(myMark(form.id)))
     .filter((form) => matches(form.title, answerQuery))
     .sort((a, b) => (myMark(b.id)?.at ?? '')
       .localeCompare(myMark(a.id)?.at ?? ''));
   const closedUnanswered = myForms
-    .filter((form) => isClosedStatus(form.status) && !myMark(form.id))
+    .filter((form) => myWindow(form).state === 'encerrado'
+      && !myMark(form.id))
     .filter((form) => matches(form.title, answerQuery));
 
   const releasedForm = releasedSummaryId
@@ -6507,7 +7453,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       status: form.status,
     });
     const canEdit = Boolean(mark) && form.allowEdit && !form.anonymous
-      && formAnswerable(form) && !quizReleased;
+      && formAnswerableForMe(form) && !quizReleased;
     const locked = Boolean(mark) && !canEdit;
     if (submittedFormId === form.id) {
       return (
@@ -6524,8 +7470,8 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   ? ' A resposta gravou sem vínculo com você; só a '
                     + 'marca de já respondeu fica registrada, em '
                     + 'registro separado.'
-                  : form.allowEdit && form.deadlineAt
-                    ? ` Você pode editar a resposta até ${fmtDateTime(form.deadlineAt)}.`
+                  : form.allowEdit && myWindow(form).closes_at
+                    ? ` Você pode editar a resposta até ${fmtDateTime(myWindow(form).closes_at as string)}, fechamento do seu grupo.`
                     : form.allowEdit
                       ? ' Você pode editar a resposta enquanto o '
                         + 'formulário estiver aberto.'
@@ -6578,7 +7524,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   }}>
                   Voltar para a lista
                 </button>
-                {!form.anonymous && formAnswerable(form)
+                {!form.anonymous && formAnswerableForMe(form)
                   && !(form.quizMode && quizResultReleased({
                     quiz_mode: form.quizMode,
                     quiz_release: form.quizRelease,
@@ -6613,7 +7559,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           description={form.description}
           questions={form.questions}
           answers={answers}
-          disabled={locked || !formAnswerable(form)}
+          disabled={locked || !formAnswerableForMe(form)}
           onChange={(next) => {
             answersDirtyRef.current = true;
             setAnswers(next);
@@ -6622,9 +7568,9 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
             <div className="grid gap-2">
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 Responsável {memberName(form.responsibleId)}
-                {form.deadlineAt
-                  ? ` · prazo ${fmtDateTime(form.deadlineAt)}`
-                  : ' · sem prazo, fechamento manual'}
+                {myWindow(form).closes_at
+                  ? ` · fecha para você em ${fmtDateTime(myWindow(form).closes_at as string)}`
+                  : ' · sem fechamento para o seu grupo'}
                 {form.anonymous ? ' · resposta anônima' : ''}
               </p>
               {form.anonymous && (
@@ -6672,12 +7618,14 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                         + 'neste formulário.'}
                 </p>
               )}
-              {!formAnswerable(form) && !mark && (
+              {!formAnswerableForMe(form) && !mark && (
                 <p className="text-sm font-semibold">
-                  {formOverdue(form)
-                    ? 'Prazo vencido: este formulário não aceita '
-                      + 'mais resposta.'
-                    : 'Este formulário está fechado para resposta.'}
+                  {myWindow(form).state === 'aguardando'
+                    && myWindow(form).opens_at
+                    ? 'Este formulário abre para você em '
+                      + `${fmtDateTime(myWindow(form).opens_at as string)}.`
+                    : 'Este formulário está fechado para o seu '
+                      + 'grupo e não aceita mais resposta.'}
                 </p>
               )}
               {draftSaveError ? (
@@ -6700,7 +7648,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
               ) : null}
             </div>
           )} />
-        {!locked && formAnswerable(form) && (
+        {!locked && formAnswerableForMe(form) && (
           <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-2">
             <button type="button" className={btnPrimary} disabled={busy}
               onClick={() => {
@@ -6725,7 +7673,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           </div>
         )}
         {locked && mark && !form.anonymous
-          && formAnswerable(form) && (
+          && formAnswerableForMe(form) && (
           <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-2">
             <button type="button" className={btnGhost}
               disabled={busy}
@@ -6748,8 +7696,8 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   + 'ser editada depois.'
                 : form.allowEdit
                   ? 'Depois de enviar, você pode editar a resposta '
-                    + (form.deadlineAt
-                      ? `até ${fmtDateTime(form.deadlineAt)}.`
+                    + (myWindow(form).closes_at
+                      ? `até ${fmtDateTime(myWindow(form).closes_at as string)}, fechamento do seu grupo.`
                       : 'enquanto o formulário estiver aberto.')
                   : 'Depois de enviar, não dá para editar a resposta '
                     + 'neste formulário.'}
@@ -6796,12 +7744,12 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         </div>
         {pendingForms.length === 0 ? (
           <CompactEmpty title="Nada para responder agora"
-            hint="Formulário aberto para você aparece aqui, por prazo. Respondido fica recolhido no fim desta aba." />
+            hint="Formulário com a janela aberta para você aparece aqui, pelo fechamento do seu grupo. Respondido fica recolhido no fim desta aba." />
         ) : (
           <div className="grid gap-3">
             {pendingForms.map((form) => {
               const draft = myDraft(form.id);
-              const overdue = formOverdue(form);
+              const window = myWindow(form);
               return (
                 <article key={form.id}
                   className={`${cardCls} flex flex-wrap items-start gap-3 p-4`}>
@@ -6817,15 +7765,13 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     )}
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-neutral-600 dark:text-neutral-400">
                       <Clock size={14} aria-hidden />
-                      {form.deadlineAt
-                        ? `Prazo ${fmtDateTime(form.deadlineAt)}`
-                        : 'Sem prazo'}
+                      {window.closes_at
+                        ? `Fecha para você em ${fmtDateTime(window.closes_at)}`
+                        : 'Sem fechamento para o seu grupo'}
                       {' · '}responsável {memberName(form.responsibleId)}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {overdue ? (
-                        <Pill tone="red">vencido</Pill>
-                      ) : dueSoonIds.has(form.id) ? (
+                      {dueSoonIds.has(form.id) ? (
                         <Pill tone="yellow">vence em breve</Pill>
                       ) : (
                         <Pill tone="yellow">para responder</Pill>
@@ -6845,13 +7791,42 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     </div>
                   </div>
                   <button type="button" className={btnPrimary}
-                    disabled={overdue}
                     onClick={() => openAnswer(form)}>
                     {draft ? 'Continuar resposta' : 'Responder'}
                   </button>
                 </article>
               );
             })}
+          </div>
+        )}
+        {announcedCards.length > 0 && (
+          <div className="grid gap-3">
+            <h3 className="font-title text-lg">Abre em breve para você</h3>
+            {announcedCards.map((card) => (
+              <article key={card.formId}
+                className={`${cardCls} flex flex-wrap items-start gap-3 p-4`}>
+                <div className="min-w-0 flex-1 basis-64">
+                  <h4 className="font-title text-lg leading-tight">
+                    {card.title}
+                  </h4>
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-neutral-600 dark:text-neutral-400">
+                    <Clock size={14} aria-hidden />
+                    {card.opensAt
+                      ? `Abre para você em ${fmtDateTime(card.opensAt)}`
+                      : 'Abertura do seu grupo a definir'}
+                    {card.groupName ? ` · ${card.groupName}` : ''}
+                    {card.responsibleId
+                      ? ` · responsável ${memberName(card.responsibleId)}`
+                      : ''}
+                  </p>
+                  <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                    Anúncio antecipado do seu grupo: as perguntas
+                    só aparecem quando a janela abrir.
+                  </p>
+                </div>
+                <Pill tone="neutral">aguardando abertura</Pill>
+              </article>
+            ))}
           </div>
         )}
         {(answeredForms.length > 0 || closedUnanswered.length > 0) && (
@@ -6871,7 +7846,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     status: form.status,
                   });
                 const canEdit = form.allowEdit && !form.anonymous
-                  && formAnswerable(form) && !quizReleased;
+                  && formAnswerableForMe(form) && !quizReleased;
                 const canSeeSummary = form.releaseSummary
                   && isClosedStatus(form.status);
                 return (
@@ -6922,9 +7897,9 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="text-sm font-semibold">{form.title}</p>
                     <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                      Fechou sem a sua resposta
-                      {form.deadlineAt
-                        ? ` · prazo era ${fmtDateTime(form.deadlineAt)}`
+                      Fechou para o seu grupo sem a sua resposta
+                      {myWindow(form).closes_at
+                        ? ` · fechou em ${fmtDateTime(myWindow(form).closes_at as string)}`
                         : ''}
                     </p>
                   </div>
@@ -6975,9 +7950,10 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           <h3 className="font-title text-lg">Cruzamento</h3>
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
             Recorte congelado no momento do envio: subsistema
-            principal, núcleo de Gestão, cargo e temporada de
-            ingresso de quem respondeu. Resposta identificada
-            anterior a esta leitura usa o cadastro atual.
+            principal, núcleo de Gestão, cargo, temporada de
+            ingresso e grupo de acesso de quem respondeu.
+            Resposta identificada anterior a esta leitura usa o
+            cadastro atual.
             {form.anonymous
               ? ` Na anônima, só recorte com ${ANON_MIN_CELL} `
                 + 'respostas ou mais na pergunta é detalhado, '
@@ -7905,16 +8881,759 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     );
   };
 
+  // ---- P1 a P4: visão Público ------------------------------------------
+  const windowText = (window: FormWindow): string => {
+    const opens = window.opens_at
+      ? `abre ${fmtDateTime(window.opens_at)}` : 'abertura geral';
+    const closes = window.closes_at
+      ? `fecha ${fmtDateTime(window.closes_at)}`
+      : 'sem fechamento próprio';
+    return `${opens} · ${closes}`;
+  };
+  const windowTone = (state: FormWindow['state']) =>
+    state === 'aberto' ? 'yellow' as const
+      : state === 'aguardando' ? 'neutral' as const
+        : state === 'retirado' ? 'red' as const : 'green' as const;
+
+  const renderPublico = (form: FormView) => {
+    const command = canCommand(form);
+    // Fechado só reabre grupo, edita janela para reabrir e
+    // prorroga faltantes. Arquivado não mexe em nada.
+    const canChangeAudience = command
+      && (isDraftStatus(form.status) || isOpenStatus(form.status));
+    const canAdjustWindow = command
+      && !isArchivedStatus(form.status);
+    const groups = groupsOfForm(form);
+    const activeGroups = groups.filter((group) => !group.removed_at);
+    const removedGroups = groups.filter((group) => group.removed_at);
+    const rows = view.audience.filter((a) => a.formId === form.id);
+    const responded = new Set(view.marks
+      .filter((m) => m.formId === form.id).map((m) => m.memberId));
+    const progress = progressOf(form, view.audience, view.marks,
+      view.responses, view.groups);
+    const removedRows = rows.filter((row) => row.removedAt);
+    const target = groupMode === 'existente'
+      ? activeGroups.find((group) => group.id === groupTargetId)
+        ?? activeGroups[0] ?? null
+      : null;
+    const { conference } = conferenceOf(
+      form, addPick, target?.id ?? null);
+    const template = view.templates.find(
+      (item) => item.id === form.templateId);
+    // Linha do tempo: domínio do primeiro marco ao teto.
+    const stamps = [
+      form.openedAt, form.opensAt, form.createdAt,
+      form.deadlineAt, new Date().toISOString(),
+      ...activeGroups.flatMap((group) => {
+        const window = groupWindow(surveyRaw(form), group);
+        return [window.opens_at, window.closes_at];
+      }),
+    ].filter((item): item is string => Boolean(item))
+      .map((item) => new Date(item).getTime())
+      .filter((item) => !Number.isNaN(item));
+    const domainStart = Math.min(...stamps);
+    const domainEnd = Math.max(...stamps, domainStart + 86400000);
+    const pct = (iso: string | null, fallback: number) => {
+      if (!iso) return fallback;
+      const time = new Date(iso).getTime();
+      if (Number.isNaN(time)) return fallback;
+      return Math.min(100, Math.max(0,
+        ((time - domainStart) / (domainEnd - domainStart)) * 100));
+    };
+    const todayPct = pct(new Date().toISOString(), 0);
+    const milestones = activeGroups.flatMap((group) => {
+      const window = groupWindow(surveyRaw(form), group);
+      return [
+        ...(window.opens_at ? [{
+          at: window.opens_at, label: `Abre ${group.name}`,
+        }] : []),
+        ...(window.closes_at ? [{
+          at: window.closes_at, label: `Fecha ${group.name}`,
+        }] : []),
+      ];
+    }).sort((a, b) => a.at.localeCompare(b.at));
+    const personRow = (row: AudienceView) => {
+      const group = groupOfAudienceRow(audienceRaw(row), groups);
+      const state = audiencePersonState(
+        surveyRaw(form), audienceRaw(row), group,
+        responded.has(row.memberId));
+      const moveTarget = moveTargetByMember[row.memberId]
+        ?? activeGroups.find((item) => item.id !== row.groupId)?.id
+        ?? '';
+      return (
+        <li key={row.memberId}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
+          <span className="min-w-0 flex-1 basis-48">
+            <span className="font-semibold">
+              {memberName(row.memberId)}
+            </span>
+            <span className="block text-xs text-neutral-600 dark:text-neutral-400">
+              {row.originLabel || row.addedReason
+                || 'Origem não registrada'}
+              {row.extensionClosesAt && !row.removedAt
+                ? ` · prorrogado até ${fmtDateTime(row.extensionClosesAt)}`
+                : ''}
+              {row.removedAt
+                ? ` · retirado em ${fmtDateTime(row.removedAt)}`
+                  + (row.removedBy
+                    ? ` por ${memberName(row.removedBy)}` : '')
+                  + (row.removedReason
+                    ? `: ${row.removedReason}` : '')
+                : ''}
+            </span>
+          </span>
+          <Pill tone={state === 'respondeu' ? 'green'
+            : state === 'falta' ? 'yellow'
+              : state === 'retirado' ? 'red' : 'neutral'}>
+            {state === 'retirado' && responded.has(row.memberId)
+              ? 'retirado depois de responder'
+              : FORM_PERSON_STATE_LABEL[state].toLowerCase()}
+          </Pill>
+          {canChangeAudience && !row.removedAt && (
+            <span className="flex flex-wrap items-center gap-1.5">
+              {activeGroups.length > 1 && (
+                <>
+                  <select className={inputCls} value={moveTarget}
+                    aria-label={`Mover ${memberName(row.memberId)} para o grupo`}
+                    onChange={(e) => setMoveTargetByMember({
+                      ...moveTargetByMember,
+                      [row.memberId]: e.target.value,
+                    })}>
+                    {activeGroups
+                      .filter((item) => item.id !== row.groupId)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button type="button" className={btnGhost}
+                    disabled={busy || !moveTarget}
+                    onClick={() => void movePeople(
+                      form, [row.memberId], moveTarget)}>
+                    Mover
+                  </button>
+                </>
+              )}
+              <button type="button" className={btnGhost}
+                disabled={busy}
+                onClick={() => {
+                  setRemoveTarget({
+                    formId: form.id, memberIds: [row.memberId],
+                    groupId: null, label: memberName(row.memberId),
+                  });
+                  setRemoveReason('');
+                  setRemoveNotify(false);
+                }}>
+                Retirar
+              </button>
+            </span>
+          )}
+          {canChangeAudience && row.removedAt && (
+            <button type="button" className={btnGhost}
+              disabled={busy}
+              onClick={() => void readmitPeople(
+                form, [row.memberId],
+                readmitTargetId || (group && !group.removed_at
+                  ? group.id : null))}>
+              <RotateCcw size={16} aria-hidden /> Readicionar
+            </button>
+          )}
+        </li>
+      );
+    };
+    return (
+      <div className="grid gap-3">
+        <div className={`${cardCls} grid gap-2 p-4`}>
+          <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            <Users size={16} aria-hidden />
+            {progress.responded} de {progress.released} liberado(s)
+            responderam · {progress.total} no público
+            {progress.waiting
+              ? ` · ${progress.waiting} aguardando abertura` : ''}
+            {progress.removed
+              ? ` · ${progress.removed} retirado(s)` : ''}
+          </p>
+          <ProgressBar percent={progress.percent} />
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Uma pessoa em um grupo. O prazo geral é o teto
+            {form.deadlineAt
+              ? `: ${fmtDateTime(form.deadlineAt)}` : ' e este '
+                + 'formulário não tem teto declarado'}.
+            Aguardando não é faltante e retirado sai do
+            denominador, mantendo resposta, marca e rascunho
+            selados.
+            {!command
+              ? ' Você lê o público sem comandar: mexer é do '
+                + 'responsável ou de forms.manage_all.'
+              : ''}
+          </p>
+          <SearchBox value={publicoQuery}
+            onChange={setPublicoQuery}
+            label="Buscar pessoa no público" />
+        </div>
+
+        {activeGroups.length > 0 && (
+          <div className={`${cardCls} grid gap-3 p-4`}>
+            <h3 className="font-title text-lg">
+              Janelas dos grupos
+            </h3>
+            <div className="hidden gap-2 sm:grid">
+              {activeGroups.map((group) => {
+                const window = groupWindow(surveyRaw(form), group);
+                const left = pct(window.opens_at, 0);
+                const right = pct(window.closes_at, 100);
+                return (
+                  <div key={group.id}
+                    className="grid grid-cols-[10rem_1fr] items-center gap-3">
+                    <span className="truncate text-sm font-semibold">
+                      {group.name}
+                    </span>
+                    <span className="relative block h-5 rounded-full bg-neutral-100 dark:bg-carbon-700">
+                      <span aria-hidden
+                        className={window.state === 'aberto'
+                          ? 'absolute top-0 h-5 rounded-full bg-calango'
+                          : window.state === 'aguardando'
+                            ? 'absolute top-0 h-5 rounded-full border-2 border-yellow-500 bg-transparent'
+                            : 'absolute top-0 h-5 rounded-full bg-neutral-300 dark:bg-carbon-600'}
+                        style={{
+                          left: `${left}%`,
+                          width: `${Math.max(2, right - left)}%`,
+                        }} />
+                      <span aria-hidden
+                        className="absolute top-[-2px] h-6 w-0.5 bg-black dark:bg-white"
+                        style={{ left: `${todayPct}%` }} />
+                    </span>
+                    <span className="col-start-2 text-xs text-neutral-600 dark:text-neutral-400">
+                      {FORM_WINDOW_LABEL[window.state]} ·{' '}
+                      {windowText(window)}
+                    </span>
+                  </div>
+                );
+              })}
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                Faixa amarela é janela aberta, contorno é
+                aguardando e cinza é encerrado. O traço marca
+                hoje.
+              </p>
+            </div>
+            <ol className="grid gap-1.5 sm:hidden">
+              {milestones.map((milestone, index) => (
+                <li key={`${milestone.at}-${index}`}
+                  className="flex flex-wrap justify-between gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
+                  <span className="font-semibold">
+                    {milestone.label}
+                  </span>
+                  <span className="text-neutral-600 dark:text-neutral-400">
+                    {fmtDateTime(milestone.at)}
+                  </span>
+                </li>
+              ))}
+              {milestones.length === 0 && (
+                <li className="text-sm text-neutral-600 dark:text-neutral-400">
+                  Sem marco de janela: vale o ritmo geral.
+                </li>
+              )}
+            </ol>
+          </div>
+        )}
+
+        {activeGroups.length === 0 && (
+          <CompactEmpty title="Público ainda não montado"
+            hint={command
+              ? 'Monte os grupos aqui antes de abrir, ou escolha o público no cartão de abertura em Perguntas. Abrir publica o público montado.'
+              : 'Quem comanda ainda não montou o público deste formulário.'} />
+        )}
+
+        {activeGroups.map((group) => {
+          const window = groupWindow(surveyRaw(form), group);
+          const groupRows = rows.filter(
+            (row) => row.groupId === group.id && !row.removedAt);
+          const visibleRows = groupRows.filter((row) =>
+            matches(memberName(row.memberId), publicoQuery));
+          const groupProg = groupProgress(
+            surveyRaw(form), group,
+            rows.map(audienceRaw),
+            view.marks.filter((m) => m.formId === form.id)
+              .map((m) => ({ form_id: m.formId,
+                member_id: m.memberId, responded_at: m.at })),
+            view.groups);
+          const expanded = expandedGroups[group.id]
+            ?? Boolean(publicoQuery);
+          const editingWindow = windowEditId === group.id;
+          return (
+            <section key={group.id}
+              className={`${cardCls} grid gap-3 p-4`}>
+              <div className="flex flex-wrap items-start gap-2">
+                <div className="min-w-0 flex-1 basis-64">
+                  <h3 className="font-title text-lg leading-tight">
+                    {group.name}
+                    {group.is_default ? ' · padrão' : ''}
+                  </h3>
+                  <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
+                    {group.origin_label || 'Origem não registrada'}
+                    {' · '}{groupRows.length} pessoa(s)
+                    {' · '}{windowText(window)}
+                    {group.announce_before
+                      ? ' · anuncia antes da janela' : ''}
+                  </p>
+                  <div className="mt-2 grid max-w-md gap-1">
+                    <ProgressBar percent={groupProg.percent} />
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                      {groupProg.responded} de {groupProg.released}{' '}
+                      liberado(s) responderam
+                      {groupProg.waiting
+                        ? ` · ${groupProg.waiting} aguardando` : ''}
+                      {groupProg.missing
+                        ? ` · ${groupProg.missing} faltante(s)` : ''}
+                    </p>
+                  </div>
+                </div>
+                <Pill tone={windowTone(window.state)}>
+                  {FORM_WINDOW_LABEL[window.state].toLowerCase()}
+                </Pill>
+                <button type="button" className={btnGhost}
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedGroups({
+                    ...expandedGroups, [group.id]: !expanded,
+                  })}>
+                  {expanded
+                    ? <ChevronUp size={16} aria-hidden />
+                    : <ChevronDown size={16} aria-hidden />}
+                  Pessoas ({groupRows.length})
+                </button>
+              </div>
+              {canAdjustWindow && (
+                <div className="flex flex-wrap items-end gap-2">
+                  {canChangeAudience && (
+                  <button type="button" className={btnGhost}
+                    disabled={busy}
+                    onClick={() => {
+                      setGroupMode('existente');
+                      setGroupTargetId(group.id);
+                    }}>
+                    <UserPlus size={16} aria-hidden />
+                    Adicionar pessoas
+                  </button>
+                  )}
+                  <button type="button" className={btnGhost}
+                    disabled={busy}
+                    onClick={() => {
+                      setWindowEditId(editingWindow
+                        ? null : group.id);
+                      setWindowEditName(group.name);
+                      setWindowEditOpensAt(
+                        deadlineInputValue(group.opens_at));
+                      setWindowEditClosesAt(
+                        deadlineInputValue(group.closes_at));
+                      setWindowEditAnnounce(group.announce_before);
+                    }}>
+                    <Clock size={16} aria-hidden /> Editar janela
+                  </button>
+                  {window.state === 'aberto' && (
+                    <button type="button" className={btnGhost}
+                      disabled={busy}
+                      onClick={() => void closeGroupNow(form, group)}>
+                      <Lock size={16} aria-hidden /> Fechar agora
+                    </button>
+                  )}
+                  {window.state === 'encerrado'
+                    && (isOpenStatus(form.status)
+                      || isClosedStatus(form.status)) && (
+                    <span className="flex flex-wrap items-end gap-1.5">
+                      <Field label="Reabrir até">
+                        <input className={inputCls}
+                          type="datetime-local"
+                          value={reopenClosesAt[group.id] ?? ''}
+                          onChange={(e) => setReopenClosesAt({
+                            ...reopenClosesAt,
+                            [group.id]: e.target.value,
+                          })} />
+                      </Field>
+                      <button type="button" className={btnGhost}
+                        disabled={busy}
+                        onClick={() => void reopenGroup(form, group)}>
+                        <RotateCcw size={16} aria-hidden /> Reabrir
+                      </button>
+                    </span>
+                  )}
+                  {(window.state === 'aberto'
+                    || window.state === 'encerrado')
+                    && (isOpenStatus(form.status)
+                      || isClosedStatus(form.status)) && (
+                    <span className="flex flex-wrap items-end gap-1.5">
+                      <Field label="Prorrogar faltantes (dias)">
+                        <input className={inputCls} type="number"
+                          min={1} max={60}
+                          value={extendDays[group.id] ?? '2'}
+                          onChange={(e) => setExtendDays({
+                            ...extendDays,
+                            [group.id]: e.target.value,
+                          })} />
+                      </Field>
+                      <button type="button" className={btnGhost}
+                        disabled={busy}
+                        onClick={() => void extendMissing(
+                          form, group)}>
+                        Prorrogar só faltantes
+                      </button>
+                    </span>
+                  )}
+                  {canChangeAudience && (
+                  <button type="button" className={btnGhost}
+                    disabled={busy}
+                    onClick={() => {
+                      setRemoveTarget({
+                        formId: form.id,
+                        memberIds: groupRows.map(
+                          (row) => row.memberId),
+                        groupId: group.id, label: group.name,
+                      });
+                      setRemoveReason('');
+                      setRemoveNotify(false);
+                    }}>
+                    <Trash2 size={16} aria-hidden /> Retirar grupo
+                  </button>
+                  )}
+                </div>
+              )}
+              {canAdjustWindow && editingWindow && (
+                <div className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Field label="Nome do grupo">
+                      <input className={inputCls}
+                        value={windowEditName}
+                        onChange={(e) => setWindowEditName(
+                          e.target.value)} />
+                    </Field>
+                    <Field label="Abre em (vazio herda o geral)">
+                      <input className={inputCls}
+                        type="datetime-local"
+                        value={windowEditOpensAt}
+                        onChange={(e) => setWindowEditOpensAt(
+                          e.target.value)} />
+                    </Field>
+                    <Field label="Fecha em (vazio herda o teto)">
+                      <input className={inputCls}
+                        type="datetime-local"
+                        value={windowEditClosesAt}
+                        onChange={(e) => setWindowEditClosesAt(
+                          e.target.value)} />
+                    </Field>
+                  </div>
+                  <Switch label="Anunciar antes da janela"
+                    hint="Cartão mínimo em Para responder com título e data de abertura, sem perguntas. Desligado por padrão."
+                    checked={windowEditAnnounce}
+                    onChange={setWindowEditAnnounce} />
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={btnPrimary}
+                      disabled={busy}
+                      onClick={() => void saveGroupWindow(
+                        form, group)}>
+                      <Save size={16} aria-hidden /> Salvar janela
+                    </button>
+                    <button type="button" className={btnGhost}
+                      onClick={() => setWindowEditId(null)}>
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+              {expanded && (
+                visibleRows.length === 0 ? (
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    {groupRows.length === 0
+                      ? 'Ninguém neste grupo ainda.'
+                      : 'Ninguém neste grupo com essa busca.'}
+                  </p>
+                ) : (
+                  <ul className="grid gap-1.5">
+                    {visibleRows.map(personRow)}
+                  </ul>
+                )
+              )}
+            </section>
+          );
+        })}
+
+        {canChangeAudience && (
+          <div className={`${cardCls} grid gap-3 p-4`}>
+            <h3 className="flex items-center gap-2 font-title text-lg">
+              <UserPlus size={18} aria-hidden />
+              Adicionar grupo ou pessoas
+            </h3>
+            <div className="flex flex-wrap gap-1.5" role="group"
+              aria-label="Destino do público">
+              <button type="button"
+                className={chipCls(groupMode === 'novo')}
+                aria-pressed={groupMode === 'novo'}
+                onClick={() => setGroupMode('novo')}>
+                Novo grupo
+              </button>
+              <button type="button"
+                className={chipCls(groupMode === 'existente')}
+                aria-pressed={groupMode === 'existente'}
+                disabled={activeGroups.length === 0}
+                onClick={() => setGroupMode('existente')}>
+                Grupo existente
+              </button>
+            </div>
+            {groupMode === 'novo' ? (
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Nome do grupo">
+                  <input className={inputCls} value={groupName}
+                    placeholder="Ex.: Liderança"
+                    onChange={(e) => setGroupName(e.target.value)} />
+                </Field>
+                <Field label="Abre em (opcional)">
+                  <input className={inputCls} type="datetime-local"
+                    value={groupOpensAt}
+                    onChange={(e) => setGroupOpensAt(e.target.value)} />
+                </Field>
+                <Field label="Fecha em (opcional)">
+                  <input className={inputCls} type="datetime-local"
+                    value={groupClosesAt}
+                    onChange={(e) => setGroupClosesAt(e.target.value)} />
+                </Field>
+              </div>
+            ) : (
+              <Field label="Grupo de destino">
+                <select className={inputCls}
+                  value={target?.id ?? ''}
+                  onChange={(e) => setGroupTargetId(e.target.value)}>
+                  {activeGroups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {groupMode === 'novo' && (
+              <Switch label="Anunciar antes da janela"
+                hint="Cartão mínimo em Para responder com título e data de abertura, sem perguntas. Desligado por padrão."
+                checked={groupAnnounce}
+                onChange={setGroupAnnounce} />
+            )}
+            <AudienceBuilder
+              pick={addPick} onChange={setAddPick}
+              canManageAll={canManageAll} refOptions={refOptions}
+              namedMembers={activeMembers}
+              resolvedNames={resolvePick(addPick)
+                .map((id) => memberName(id))}
+              outsideScopeNames={outsideScope(resolvePick(addPick))
+                .map((id) => memberName(id))} />
+            <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
+              <h4 className="mb-1 font-semibold">
+                Conferência antes de gravar
+              </h4>
+              <ul className="grid gap-0.5">
+                <li>
+                  {conference.new_ids.length} pessoa(s) nova(s)
+                  entram
+                  {groupMode === 'novo'
+                    ? ` no grupo ${groupName.trim() || 'novo'}`
+                    : ` em ${target?.name ?? 'grupo escolhido'}`}.
+                </li>
+                <li>
+                  {conference.already_elsewhere_ids.length} já
+                  estão em outro grupo
+                  {groupMoveExisting
+                    ? ' e serão movidas para cá, com a janela '
+                      + 'nova.'
+                    : ' e ficam onde estão.'}
+                </li>
+                <li>
+                  {conference.already_target_ids.length} já estão
+                  no destino e não duplicam.
+                </li>
+                <li>
+                  {conference.removed_ids.length} retirada(s)
+                  serão readicionadas, com o rascunho guardado.
+                </li>
+                <li className={conference.outside_ids.length
+                  ? 'font-semibold text-red-700 dark:text-red-300'
+                  : ''}>
+                  {conference.outside_ids.length} fora do seu
+                  escopo
+                  {conference.outside_ids.length
+                    ? `: ${conference.outside_ids.map(
+                      (id) => memberName(id)).join(', ')}. `
+                      + 'Fora do escopo recusa o todo, sem gravar '
+                      + 'parte.'
+                    : '.'}
+                </li>
+              </ul>
+              <Switch label="Mover quem já está em outro grupo"
+                hint="Desligado, quem já está em outro grupo fica onde está. Ligado, a pessoa troca de grupo e de janela, declarado."
+                checked={groupMoveExisting}
+                onChange={setGroupMoveExisting} />
+            </div>
+            <button type="button"
+              className={`${btnPrimary} justify-self-start`}
+              disabled={busy
+                || conference.outside_ids.length > 0}
+              onClick={() => void submitGroupAudience(form)}>
+              {groupMode === 'novo'
+                ? 'Criar grupo com este público'
+                : 'Adicionar ao grupo'}
+            </button>
+          </div>
+        )}
+
+        {canAdjustWindow && template && activeGroups.length > 0 && (
+          <div className={`${cardCls} flex flex-wrap items-center gap-2 p-4`}>
+            <p className="min-w-0 flex-1 basis-64 text-sm text-neutral-600 dark:text-neutral-400">
+              Guardar esta divisão no modelo {template.title} em
+              dias relativos ao início, para a próxima edição só
+              pedir a data de início.
+            </p>
+            <button type="button" className={btnGhost}
+              disabled={busy}
+              onClick={() => void saveDivisionToTemplate(form)}>
+              <Save size={16} aria-hidden />
+              Guardar divisão no modelo
+            </button>
+          </div>
+        )}
+
+        {(removedRows.length > 0 || removedGroups.length > 0) && (
+          <details className={`${cardCls} p-4`}>
+            <summary className="cursor-pointer text-sm font-semibold">
+              Retirados ({removedRows.length})
+              {removedGroups.length
+                ? ` · ${removedGroups.length} grupo(s) retirado(s)`
+                : ''}
+            </summary>
+            <div className="mt-3 grid gap-3">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                Nada some sem rastro para quem comanda. Quem já
+                respondeu mantém resposta e marca contadas, com
+                o selo declarado. Readicionar restaura o acesso
+                e o rascunho guardado, sem duplicar resposta.
+              </p>
+              {removedGroups.map((group) => (
+                <p key={group.id} className="text-sm">
+                  <span className="font-semibold">{group.name}</span>
+                  {' '}retirado
+                  {group.removed_at
+                    ? ` em ${fmtDateTime(group.removed_at)}` : ''}
+                  {group.removed_by
+                    ? ` por ${memberName(group.removed_by)}` : ''}
+                  {group.removed_reason
+                    ? `: ${group.removed_reason}` : ''}
+                  . As pessoas voltam readicionando uma a uma
+                  para um grupo ativo.
+                </p>
+              ))}
+              {canChangeAudience && activeGroups.length > 0 && (
+                <Field label="Readicionar para o grupo">
+                  <select className={inputCls}
+                    value={readmitTargetId}
+                    onChange={(e) => setReadmitTargetId(
+                      e.target.value)}>
+                    <option value="">
+                      Grupo de origem, quando ativo
+                    </option>
+                    {activeGroups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              <ul className="grid gap-1.5">
+                {removedRows
+                  .filter((row) => matches(
+                    memberName(row.memberId), publicoQuery))
+                  .map(personRow)}
+              </ul>
+            </div>
+          </details>
+        )}
+
+        <Modal open={Boolean(removeTarget
+          && removeTarget.formId === form.id)}
+          title="Retirar do público"
+          onClose={() => setRemoveTarget(null)}>
+          <div className="grid gap-3">
+            <p className="text-sm leading-relaxed">
+              Retirar {removeTarget?.label} tira o acesso na
+              hora e sai de faltantes e do denominador do
+              progresso. Quem já respondeu mantém a resposta e
+              a marca contadas. O rascunho fica guardado e
+              selado e volta se a pessoa for readicionada. Vaga
+              confirmada é liberada para a lista de espera.
+            </p>
+            <Field label="Motivo (opcional)">
+              <input className={inputCls} value={removeReason}
+                placeholder="Ex.: recorte corrigido"
+                onChange={(e) => setRemoveReason(e.target.value)} />
+            </Field>
+            <Switch label="Avisar quem foi retirado"
+              hint="Desligado por padrão, para correção de recorte não virar notificação. Ligue quando a pessoa merece saber."
+              checked={removeNotify}
+              onChange={setRemoveNotify} />
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={btnPrimary}
+                disabled={busy}
+                onClick={() => void confirmRemove(form)}>
+                Retirar do público
+              </button>
+              <button type="button" className={btnGhost}
+                onClick={() => setRemoveTarget(null)}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </Modal>
+      </div>
+    );
+  };
+
   const renderResponses = (form: FormView) => {
     const responses = responsesOf(form);
     const progress = progressOf(form, view.audience, view.marks,
-      view.responses);
-    const missing = missingIdsOf(form, view.audience, view.marks)
+      view.responses, view.groups);
+    const missing = missingIdsOf(form, view.audience, view.marks, view.groups)
       .filter((id) => activeMembers.some((m) => m.id === id)
         || membersById.has(id));
     const anonCount = Math.max(responses.length, progress.responded,
       anonCountByForm[form.id] ?? 0);
     const anonLocked = form.anonymous && anonCount < ANON_MIN_RESPONSES;
+    // P4: leitura do resumo por grupo de acesso. Na anônima o
+    // recorte vem do carimbo do envio e só abre com a célula
+    // mínima; na identificada, do grupo atual da pessoa ou do
+    // carimbo, o que houver.
+    const summaryGroups = groupsOfForm(form)
+      .filter((group) => !group.removed_at);
+    const summaryGroup = summaryGroups.find(
+      (group) => group.id === summaryGroupId) ?? null;
+    const summaryResponses = summaryGroup
+      ? responses.filter((response) =>
+        response.crossGroup === summaryGroup.name
+        || (!form.anonymous
+          && groupNameOfMember(form, response.memberId)
+            === summaryGroup.name))
+      : responses;
+    const summaryGroupLocked = Boolean(summaryGroup)
+      && form.anonymous
+      && summaryResponses.length < ANON_MIN_CELL;
+    const missingGrouped = missingByGroup(
+      surveyRaw(form),
+      view.audience.filter((a) => a.formId === form.id)
+        .map(audienceRaw),
+      view.marks.filter((m) => m.formId === form.id)
+        .map((m) => ({ form_id: m.formId, member_id: m.memberId,
+          responded_at: m.at })),
+      view.groups,
+    ).map((item) => ({
+      ...item,
+      member_ids: item.member_ids.filter((id) =>
+        activeMembers.some((m) => m.id === id)
+        || membersById.has(id)),
+    })).filter((item) => item.member_ids.length > 0);
     const questions = form.questions.filter(isAnswerableQ);
     const individual = responses[
       Math.min(individualIndex, Math.max(0, responses.length - 1))];
@@ -7957,16 +9676,23 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         <div className={`${cardCls} grid gap-2 p-4`}>
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             <Users size={16} aria-hidden />
-            {progress.responded} de {progress.total} responderam
-            ({progress.percent}%)
+            {progress.responded} de {progress.released} liberado(s)
+            responderam ({progress.percent}%) · {progress.total} no
+            público
             {form.anonymous && <Pill tone="neutral">anônima</Pill>}
           </p>
           <ProgressBar percent={progress.percent} />
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            Pessoa contada uma vez. Público nominal congelado na
-            abertura
+            Pessoa contada uma vez, em um grupo só. Aguardando
+            abertura não é faltante
+            {progress.waiting
+              ? `: ${progress.waiting} aguardando` : ''}
+            {progress.removed
+              ? `. ${progress.removed} retirado(s) fora do `
+                + 'denominador, com resposta e marca mantidas'
+              : ''}
             {form.audienceDescription
-              ? `: ${form.audienceDescription}` : ''}.
+              ? `. Público: ${form.audienceDescription}` : ''}.
           </p>
         </div>
         {form.questions.some(
@@ -8166,8 +9892,47 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                 </div>
               );
             })()}
-            <SummaryList form={form} responses={responses}
-              dynamicOptions={dynamicOptions} />
+            {summaryGroups.length > 1 && (
+              <div className={`${cardCls} grid gap-2 p-4`}>
+                <Field label="Resumo por grupo de acesso">
+                  <select className={inputCls}
+                    value={summaryGroup?.id ?? ''}
+                    onChange={(e) => setSummaryGroupId(
+                      e.target.value)}>
+                    <option value="">Todos os grupos</option>
+                    {summaryGroups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                  {summaryGroup
+                    ? `Recorte de ${summaryGroup.name}: `
+                      + `${summaryResponses.length} resposta(s) `
+                      + 'neste grupo.'
+                      + (form.anonymous
+                        ? ` Na anônima o recorte só abre com `
+                          + `${ANON_MIN_CELL} respostas ou mais.`
+                        : '')
+                    : 'Todos os grupos juntos. O cruzamento por '
+                      + 'grupo fica em Leitura profunda.'}
+                </p>
+              </div>
+            )}
+            {summaryGroupLocked ? (
+              <div className={warnCls} role="status">
+                Recorte anônimo de {summaryGroup?.name} com{' '}
+                {summaryResponses.length} resposta(s): abaixo da
+                célula mínima de {ANON_MIN_CELL}, o resumo do
+                grupo não abre, para não identificar ninguém.
+              </div>
+            ) : (
+              <SummaryList form={form}
+                responses={summaryResponses}
+                dynamicOptions={dynamicOptions} />
+            )}
           </div>
         ) : responsesTab === 'leitura' ? (
           renderReading(form)
@@ -8390,21 +10155,48 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           <div className="grid gap-3">
             <div className={`${cardCls} grid gap-2 p-4`}>
               <p className="text-sm font-semibold">
-                {missing.length} faltante(s)
+                {missing.length} faltante(s) com a janela aberta
+              </p>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                Quem aguarda abertura não é faltante e não recebe
+                lembrete. Retirado também fica fora.
+                {progress.waiting
+                  ? ` ${progress.waiting} pessoa(s) aguardando `
+                    + 'a janela do grupo.'
+                  : ''}
               </p>
               {missing.length === 0 ? (
                 <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                  Todo o público já respondeu.
+                  Ninguém faltando com a janela aberta.
                 </p>
               ) : (
-                <ul className="grid gap-1">
-                  {missing.map((id) => (
-                    <li key={id}
-                      className="rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
-                      {memberName(id)}
-                    </li>
-                  ))}
-                </ul>
+                <div className="grid gap-3">
+                  {missingGrouped.map((item) => {
+                    const window = groupWindow(
+                      surveyRaw(form), item.group);
+                    return (
+                      <div key={item.group.id} className="grid gap-1.5">
+                        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                          {item.group.name}
+                          <span className="font-normal text-neutral-600 dark:text-neutral-400">
+                            {item.member_ids.length} faltante(s)
+                            {window.closes_at
+                              ? ` · fecha ${fmtDateTime(window.closes_at)}`
+                              : ''}
+                          </span>
+                        </p>
+                        <ul className="grid gap-1">
+                          {item.member_ids.map((id) => (
+                            <li key={id}
+                              className="rounded-lg border border-neutral-200 px-3 py-2 text-sm dark:border-carbon-700">
+                              {memberName(id)}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className={btnPrimary}
@@ -8415,40 +10207,22 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   <Bell size={16} aria-hidden />
                   Lembrar faltantes ({missing.length})
                 </button>
+                {canSeePublico(form) && (
+                  <button type="button" className={btnGhost}
+                    onClick={() => setFormViewTab('publico')}>
+                    <Users size={16} aria-hidden />
+                    Mexer no público
+                  </button>
+                )}
                 <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                  Lembrete interno, travado uma vez por dia.
+                  Lembrete interno só para quem está com a janela
+                  aberta, travado uma vez por dia.
                   {form.lastRemindedAt
                     ? ` Último em ${fmtDateTime(form.lastRemindedAt)}.`
                     : ''}
                 </p>
               </div>
             </div>
-            {isOpenStatus(form.status) && canCommand(form) && (
-              <div className={`${cardCls} grid gap-3 p-4`}>
-                <h3 className="flex items-center gap-2 font-title text-lg">
-                  <UserPlus size={18} aria-hidden />
-                  Adicionar pessoas ao público
-                </h3>
-                <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                  Quem entra depois da abertura entra declarado, sem
-                  mexer em quem já respondeu.
-                </p>
-                <AudienceBuilder
-                  pick={addPick} onChange={setAddPick}
-                  canManageAll={canManageAll} refOptions={refOptions}
-                  namedMembers={activeMembers}
-                  resolvedNames={resolvePick(addPick)
-                    .map((id) => memberName(id))}
-                  outsideScopeNames={outsideScope(resolvePick(addPick))
-                    .map((id) => memberName(id))} />
-                <button type="button"
-                  className={`${btnPrimary} justify-self-start`}
-                  disabled={busy}
-                  onClick={() => void addAudience(form)}>
-                  Adicionar ao público
-                </button>
-              </div>
-            )}
           </div>
         )}
         <Modal open={printOpen} wide
@@ -8476,8 +10250,9 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                 </p>
               )}
               <p className="mt-2 text-sm">
-                {progress.responded} de {progress.total}{' '}
-                responderam ({progress.percent}%)
+                {progress.responded} de {progress.released}{' '}
+                liberado(s) responderam ({progress.percent}%)
+                {' · '}{progress.total} no público
                 {form.anonymous ? ' · pesquisa anônima' : ''}
                 {form.deadlineAt
                   ? ` · prazo ${fmtDateTime(form.deadlineAt)}`
@@ -8603,7 +10378,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       && (command || form.createdBy === userId
         || collabRole === 'coeditor');
     const progress = progressOf(form, view.audience, view.marks,
-      view.responses);
+      view.responses, view.groups);
     const answeredKeys = new Set<string>();
     responsesOf(form).forEach((response) => {
       Object.entries(response.answers).forEach(([key, value]) => {
@@ -8611,6 +10386,11 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       });
     });
     const audienceIds = resolvePick(audiencePick);
+    const milestone = nextFormMilestone(
+      surveyRaw(form), groupsOfForm(form));
+    const seePublico = canSeePublico(form);
+    const existingAudienceCount = view.audience.filter(
+      (a) => a.formId === form.id && !a.removedAt).length;
     return (
       <div className="grid gap-3">
         <button type="button" className={`${btnGhost} justify-self-start`}
@@ -8639,20 +10419,28 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                 </Pill>
               )}
               <span className="text-sm text-neutral-600 dark:text-neutral-400">
-                {progress.responded}/{progress.total} responderam
+                {progress.responded}/{progress.released} liberado(s)
+                responderam · {progress.total} no público
+                {progress.waiting
+                  ? ` · ${progress.waiting} aguardando` : ''}
+                {milestone
+                  ? ` · próximo marco: ${milestone.kind} `
+                    + `${milestone.group_name} em `
+                    + fmtDateTime(milestone.at)
+                  : ''}
                 {form.deadlineAt
-                  ? ` · prazo ${fmtDateTime(form.deadlineAt)}`
-                  : ' · sem prazo'}
+                  ? ` · prazo teto ${fmtDateTime(form.deadlineAt)}`
+                  : ' · sem prazo teto'}
                 {' · '}responsável {memberName(form.responsibleId)}
               </span>
             </div>
             {!command && collabRole === 'coeditor' && (
               <p className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm dark:border-yellow-700 dark:bg-carbon-700">
                 Você é coeditor convidado: edita perguntas e
-                configurações e lê as respostas, com leitura e
-                edição registradas. Abrir, fechar, lembrar e
-                convidar continuam de quem criou ou de quem
-                comanda.
+                configurações e lê respostas e público, com
+                leitura e edição registradas. Abrir, fechar,
+                lembrar, convidar e mexer no público continuam
+                de quem comanda.
               </p>
             )}
             {!command && collabRole === 'leitor' && (
@@ -8665,26 +10453,33 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
             {!command && !collabRole && (
               <p className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm dark:border-yellow-700 dark:bg-carbon-700">
                 Você criou este formulário e indicou outro
-                responsável: acompanha e exporta as respostas, sem
-                comandar o formulário.
+                responsável: acompanha, lê o público e exporta as
+                respostas, sem comandar o formulário nem mexer
+                no público.
               </p>
             )}
             <div className="flex flex-wrap gap-1.5" role="group"
               aria-label="Visões do formulário">
               {([
                 ['perguntas', 'Perguntas'],
+                ...(seePublico
+                  ? [['publico', `Público (${progress.total})`]]
+                  : []),
                 ['respostas', `Respostas (${progress.responded})`],
                 ['configuracoes', 'Configurações'],
               ] as const).map(([value, label]) => (
                 <button key={value} type="button"
                   className={chipCls(formViewTab === value)}
                   aria-pressed={formViewTab === value}
-                  onClick={() => setFormViewTab(value)}>
+                  onClick={() => setFormViewTab(
+                    value as typeof formViewTab)}>
                   {value === 'perguntas'
                     ? <ListChecks size={16} aria-hidden />
-                    : value === 'respostas'
-                      ? <BarChart3 size={16} aria-hidden />
-                      : <Settings size={16} aria-hidden />}
+                    : value === 'publico'
+                      ? <Users size={16} aria-hidden />
+                      : value === 'respostas'
+                        ? <BarChart3 size={16} aria-hidden />
+                        : <Settings size={16} aria-hidden />}
                   {label}
                 </button>
               ))}
@@ -8777,35 +10572,52 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   <h3 className="font-title text-lg">
                     Abrir formulário
                   </h3>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Prazo (opcional)">
-                      <input className={inputCls} type="datetime-local"
-                      disabled={isClosedStatus(form.status)}
-                        value={edit.deadline}
-                        onChange={(e) => setFormEdit(
-                          { ...edit, deadline: e.target.value })} />
-                    </Field>
-                    <Field label="Responsável">
-                      <select className={inputCls}
-                        value={edit.responsibleId}
-                        onChange={(e) => setFormEdit(
-                          { ...edit, responsibleId: e.target.value })}>
-                        {activeMembers.map((member) => (
-                          <option key={member.id} value={member.id}>
-                            {memberDisplay(member)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  </div>
-                  <AudienceBuilder
-                    pick={audiencePick} onChange={setAudiencePick}
-                    canManageAll={canManageAll} refOptions={refOptions}
-                    namedMembers={activeMembers}
-                    resolvedNames={audienceIds
-                      .map((id) => memberName(id))}
-                    outsideScopeNames={outsideScope(audienceIds)
-                      .map((id) => memberName(id))} />
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    Prazo teto e responsável ficam em
+                    Configurações, sem campo duplicado aqui.
+                    {edit.deadline
+                      ? ` Prazo teto atual: ${fmtDateTime(deadlineFromInput(edit.deadline))}.`
+                      : ' Sem prazo teto, o fechamento é manual '
+                        + 'ou pela última janela.'}
+                  </p>
+                  {existingAudienceCount > 0 ? (
+                    <div className="grid gap-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
+                      <p>
+                        Público já montado na visão Público:{' '}
+                        {existingAudienceCount} pessoa(s) em{' '}
+                        {groupsOfForm(form)
+                          .filter((group) => !group.removed_at)
+                          .map((group) => group.name)
+                          .join(', ') || 'grupo único'}.
+                        Abrir publica esse público, cada grupo na
+                        sua janela.
+                      </p>
+                      <button type="button"
+                        className={`${btnGhost} justify-self-start`}
+                        onClick={() => setFormViewTab('publico')}>
+                        <Users size={16} aria-hidden />
+                        Conferir público e janelas
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <AudienceBuilder
+                        pick={audiencePick} onChange={setAudiencePick}
+                        canManageAll={canManageAll}
+                        refOptions={refOptions}
+                        namedMembers={activeMembers}
+                        resolvedNames={audienceIds
+                          .map((id) => memberName(id))}
+                        outsideScopeNames={outsideScope(audienceIds)
+                          .map((id) => memberName(id))} />
+                      <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                        Para dividir em grupos com janelas
+                        diferentes, monte o público na visão
+                        Público antes de abrir. Aqui nasce o grupo
+                        Público geral, com o ritmo geral.
+                      </p>
+                    </>
+                  )}
                   {edit.anonymous && (
                     <p className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm dark:border-yellow-700 dark:bg-carbon-700">
                       {ANON_NOTICE} Resumo só com{' '}
@@ -8829,22 +10641,31 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     </p>
                   )}
                   <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                    Aviso interno para o público ao abrir. Sem prazo,
-                    o fechamento é manual. Com prazo, fecha sozinho
-                    no prazo. Agendar guarda o público agora e abre
-                    na data, sem precisar voltar aqui.
+                    Aviso interno para cada grupo quando a janela
+                    dele abrir. Sem prazo teto, o fechamento é
+                    manual ou pela última janela. Com teto, fecha
+                    sozinho nele. Agendar guarda o público agora e
+                    abre na data, sem precisar voltar aqui.
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className={btnPrimary}
-                      disabled={busy || !audienceIds.length
-                        || outsideScope(audienceIds).length > 0}
+                      disabled={busy
+                        || !(existingAudienceCount
+                          || audienceIds.length)
+                        || (!existingAudienceCount
+                          && outsideScope(audienceIds).length > 0)}
                       onClick={() => void openForm(form, edit)}>
-                      Abrir agora para {audienceIds.length} pessoa(s)
+                      Abrir agora para{' '}
+                      {existingAudienceCount || audienceIds.length}{' '}
+                      pessoa(s)
                     </button>
                     <button type="button" className={btnGhost}
-                      disabled={busy || !audienceIds.length
+                      disabled={busy
+                        || !(existingAudienceCount
+                          || audienceIds.length)
                         || !edit.opensAt
-                        || outsideScope(audienceIds).length > 0}
+                        || (!existingAudienceCount
+                          && outsideScope(audienceIds).length > 0)}
                       onClick={() => void openForm(form, edit, true)}>
                       Agendar abertura
                     </button>
@@ -8862,6 +10683,9 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           )
         )}
 
+        {formViewTab === 'publico' && seePublico
+          && renderPublico(form)}
+
         {formViewTab === 'respostas' && renderResponses(form)}
 
         {formViewTab === 'configuracoes' && (
@@ -8878,6 +10702,12 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
               )}
               <fieldset disabled={!canEditForm
                 || isArchivedStatus(form.status)} className="grid gap-3">
+                <details open
+                  className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                  <summary className="cursor-pointer text-base font-semibold">
+                    Resposta
+                  </summary>
+                  <div className="mt-3 grid gap-3">
                 <Switch label="Resposta anônima"
                   hint={isDraftStatus(form.status)
                     ? 'A resposta grava sem vínculo com a pessoa. '
@@ -8902,7 +10732,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     ...edit, ...changes,
                   })} />
                 <Switch label="Editar a própria resposta"
-                  hint="Desligado por padrão. Ligado, quem respondeu edita até o prazo. Na anônima não há edição, porque não há vínculo. Na conferência, editar para quando o resultado libera."
+                  hint="Desligado por padrão. Ligado, quem respondeu edita até o fechamento do grupo dela. Na anônima não há edição, porque não há vínculo. Na conferência, editar para quando o resultado libera."
                   checked={edit.allowEdit}
                   disabled={isClosedStatus(form.status)}
                   onChange={(checked) => setFormEdit(
@@ -8912,18 +10742,6 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   checked={edit.releaseSummary}
                   onChange={(checked) => setFormEdit(
                     { ...edit, releaseSummary: checked })} />
-                <Switch label="Lembrete programado 3 dias antes"
-                  hint="Avisa quem falta 3 dias antes do prazo. Somado ao lembrete manual, trava um por dia por pessoa."
-                  checked={edit.remind3d}
-                  disabled={isClosedStatus(form.status)}
-                  onChange={(checked) => setFormEdit(
-                    { ...edit, remind3d: checked })} />
-                <Switch label="Lembrete programado 1 dia antes"
-                  hint="Avisa quem falta 1 dia antes do prazo, no mesmo teto de um por dia."
-                  checked={edit.remind1d}
-                  disabled={isClosedStatus(form.status)}
-                  onChange={(checked) => setFormEdit(
-                    { ...edit, remind1d: checked })} />
                 <Field label="Mensagem de confirmação (opcional)">
                   <textarea className={inputCls} rows={3}
                     maxLength={1000}
@@ -8938,25 +10756,32 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   Aparece na tela de confirmação, ao lado da cópia
                   da própria resposta de quem enviou.
                 </p>
+                  </div>
+                </details>
+                <details open
+                  className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                  <summary className="cursor-pointer text-base font-semibold">
+                    Ritmo geral
+                  </summary>
+                  <div className="mt-3 grid gap-3">
+                <Switch label="Lembrete programado 3 dias antes"
+                  hint="Avisa quem falta 3 dias antes do fechamento do grupo da pessoa. Somado ao lembrete manual, trava um por dia por pessoa."
+                  checked={edit.remind3d}
+                  disabled={isClosedStatus(form.status)}
+                  onChange={(checked) => setFormEdit(
+                    { ...edit, remind3d: checked })} />
+                <Switch label="Lembrete programado 1 dia antes"
+                  hint="Avisa quem falta 1 dia antes do fechamento do grupo da pessoa, no mesmo teto de um por dia."
+                  checked={edit.remind1d}
+                  disabled={isClosedStatus(form.status)}
+                  onChange={(checked) => setFormEdit(
+                    { ...edit, remind1d: checked })} />
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Prazo (opcional)">
+                  <Field label="Prazo teto (opcional)">
                     <input className={inputCls} type="datetime-local"
                       value={edit.deadline}
                       onChange={(e) => setFormEdit(
                         { ...edit, deadline: e.target.value })} />
-                  </Field>
-                  <Field label="Responsável">
-                    <select className={inputCls}
-                      value={edit.responsibleId}
-                      disabled={isClosedStatus(form.status)}
-                      onChange={(e) => setFormEdit(
-                        { ...edit, responsibleId: e.target.value })}>
-                      {activeMembers.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {memberDisplay(member)}
-                        </option>
-                      ))}
-                    </select>
                   </Field>
                   <Field label={`Retenção (${retentionText(edit.retentionDays)})`}>
                     <select className={inputCls}
@@ -8975,21 +10800,36 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   </Field>
                 </div>
                 <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                  Arquivar não apaga resposta. Exclusão só por decisão
-                  registrada, fora desta tela.
+                  O prazo geral é o teto de todos os grupos: grupo
+                  abre depois e fecha antes, nunca depois do teto.
+                  Janela de cada grupo fica na visão Público.
+                  Arquivar não apaga resposta. Exclusão só por
+                  decisão registrada, fora desta tela.
                 </p>
-                <button type="button"
-                  className={`${btnPrimary} justify-self-start`}
-                  disabled={busy}
-                  onClick={() => void saveForm(form, edit)}>
-                  <Save size={16} aria-hidden /> Salvar configurações
-                </button>
-              </fieldset>
-            </div>
-            <div className={`${cardCls} grid gap-3 p-4`}>
-              <h3 className="font-title text-lg">
-                Trabalho a duas mãos
-              </h3>
+                  </div>
+                </details>
+                <details open
+                  className="rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                  <summary className="cursor-pointer text-base font-semibold">
+                    Pessoas
+                  </summary>
+                  <div className="mt-3 grid gap-3">
+                  <Field label="Responsável">
+                    <select className={inputCls}
+                      value={edit.responsibleId}
+                      disabled={isClosedStatus(form.status)}
+                      onChange={(e) => setFormEdit(
+                        { ...edit, responsibleId: e.target.value })}>
+                      {activeMembers.map((member) => (
+                        <option key={member.id} value={member.id}>
+                          {memberDisplay(member)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                <p className="text-sm font-semibold">
+                  Trabalho a duas mãos
+                </p>
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 Coeditor edita perguntas e configurações e lê as
                 respostas. Leitor só lê as respostas. Os dois
@@ -9073,6 +10913,15 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   </button>
                 </div>
               )}
+                  </div>
+                </details>
+                <button type="button"
+                  className={`${btnPrimary} justify-self-start`}
+                  disabled={busy}
+                  onClick={() => void saveForm(form, edit)}>
+                  <Save size={16} aria-hidden /> Salvar configurações
+                </button>
+              </fieldset>
             </div>
             {command && (
               <div className={`${cardCls} flex flex-wrap gap-2 p-4`}>
@@ -9166,7 +11015,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
           <div className="grid gap-3">
             {visibleManaged.map((form) => {
               const progress = progressOf(form, view.audience,
-                view.marks, view.responses);
+                view.marks, view.responses, view.groups);
               return (
                 <article key={form.id}
                   className={`${cardCls} flex flex-wrap items-start gap-3 p-4`}>
@@ -9178,8 +11027,17 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                       Responsável {memberName(form.responsibleId)}
                       {form.deadlineAt
-                        ? ` · prazo ${fmtDateTime(form.deadlineAt)}`
-                        : ' · sem prazo'}
+                        ? ` · prazo teto ${fmtDateTime(form.deadlineAt)}`
+                        : ' · sem prazo teto'}
+                      {(() => {
+                        const milestone = nextFormMilestone(
+                          surveyRaw(form), groupsOfForm(form));
+                        return milestone
+                          ? ` · ${milestone.kind} `
+                            + `${milestone.group_name} em `
+                            + fmtDateTime(milestone.at)
+                          : '';
+                      })()}
                       {form.audienceDescription
                         ? ` · ${form.audienceDescription}` : ''}
                     </p>
@@ -9213,8 +11071,12 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                       <div className="mt-2 grid max-w-md gap-1">
                         <ProgressBar percent={progress.percent} />
                         <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                          {progress.responded} de {progress.total}{' '}
-                          responderam ({progress.percent}%)
+                          {progress.responded} de {progress.released}{' '}
+                          liberado(s) responderam ({progress.percent}%)
+                          {' · '}{progress.total} no público
+                          {progress.waiting
+                            ? ` · ${progress.waiting} aguardando`
+                            : ''}
                         </p>
                       </div>
                     )}
@@ -9391,6 +11253,125 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   <option value={3650}>Guarda de 10 anos</option>
                 </select>
               </Field>
+            </div>
+            <div className={`${cardCls} grid gap-3 p-4`}>
+              <h3 className="font-title text-lg">
+                Divisão de público do modelo
+              </h3>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                Grupos em dias relativos ao início da nova edição:
+                liderança no dia zero, restante três dias depois,
+                por exemplo. Repetir pede só a data de início e
+                cria os grupos com essas janelas. Sem grupo aqui,
+                o modelo repete sem divisão.
+              </p>
+              {edit.audienceGroups.map((group, index) => {
+                const pick = originPick(group.origin);
+                const update = (
+                  patch: Partial<FormTemplateAudienceGroup>,
+                ) => setTemplateEdit({
+                  ...edit,
+                  audienceGroups: edit.audienceGroups.map(
+                    (item, itemIndex) => itemIndex === index
+                      ? { ...item, ...patch } : item),
+                });
+                return (
+                  <div key={index}
+                    className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <Field label="Nome do grupo">
+                        <input className={inputCls}
+                          value={group.name}
+                          onChange={(e) => update({
+                            name: e.target.value,
+                          })} />
+                      </Field>
+                      <Field label="Abre no dia">
+                        <input className={inputCls} type="number"
+                          min={0} max={3650}
+                          value={group.open_offset_days ?? 0}
+                          onChange={(e) => update({
+                            open_offset_days: e.target.value === ''
+                              ? null : Number(e.target.value),
+                          })} />
+                      </Field>
+                      <Field label="Fecha no dia (vazio herda o teto)">
+                        <input className={inputCls} type="number"
+                          min={0} max={3650}
+                          value={group.close_offset_days ?? ''}
+                          onChange={(e) => update({
+                            close_offset_days: e.target.value === ''
+                              ? null : Number(e.target.value),
+                          })} />
+                      </Field>
+                    </div>
+                    <Field label="Rótulo da origem">
+                      <input className={inputCls}
+                        value={group.origin_label}
+                        placeholder="Ex.: Gerente e Líder"
+                        onChange={(e) => update({
+                          origin_label: e.target.value,
+                        })} />
+                    </Field>
+                    <details>
+                      <summary className="cursor-pointer text-sm font-semibold">
+                        Recorte que origina o grupo
+                      </summary>
+                      <div className="mt-2">
+                        <AudienceBuilder
+                          pick={pick}
+                          onChange={(next) => update({
+                            origin: pickOrigin(next, resolvePick(next)),
+                            origin_label: group.origin_label
+                              || pickDescription(next),
+                          })}
+                          canManageAll={canManageAll}
+                          refOptions={refOptions}
+                          namedMembers={activeMembers}
+                          resolvedNames={resolvePick(pick)
+                            .map((id) => memberName(id))}
+                          outsideScopeNames={outsideScope(
+                            resolvePick(pick))
+                            .map((id) => memberName(id))} />
+                      </div>
+                    </details>
+                    <Switch label="Anunciar antes da janela"
+                      hint="Cartão mínimo em Para responder, sem perguntas. Desligado por padrão."
+                      checked={group.announce_before}
+                      onChange={(checked) => update({
+                        announce_before: checked,
+                      })} />
+                    <button type="button"
+                      className={`${btnGhost} justify-self-start`}
+                      onClick={() => setTemplateEdit({
+                        ...edit,
+                        audienceGroups: edit.audienceGroups
+                          .filter((_, itemIndex) =>
+                            itemIndex !== index),
+                      })}>
+                      <Trash2 size={16} aria-hidden />
+                      Remover grupo da divisão
+                    </button>
+                  </div>
+                );
+              })}
+              <button type="button"
+                className={`${btnGhost} justify-self-start`}
+                onClick={() => setTemplateEdit({
+                  ...edit,
+                  audienceGroups: [...edit.audienceGroups, {
+                    name: edit.audienceGroups.length === 0
+                      ? 'Liderança' : 'Restante da equipe',
+                    origin_label: '',
+                    origin: null,
+                    open_offset_days: edit.audienceGroups.length * 3,
+                    close_offset_days: null,
+                    announce_before: false,
+                  }],
+                })}>
+                <Plus size={16} aria-hidden />
+                Adicionar grupo à divisão
+              </button>
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={btnPrimary}
@@ -9727,28 +11708,49 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   para comparar as edições depois. Sem público,
                   nasce rascunho. Com público e data, agenda a
                   abertura. Com público sem data, abre agora.
+                  {template.audienceGroups.length > 0
+                    ? ' Este modelo guarda divisão de público em '
+                      + 'dias relativos: '
+                      + template.audienceGroups.map((group) =>
+                        `${group.name} abre no dia `
+                        + `${group.open_offset_days ?? 0}`
+                        + (group.close_offset_days !== null
+                          ? ` e fecha no dia `
+                            + `${group.close_offset_days}`
+                          : '')).join('; ')
+                      + '. Com a divisão ligada, a data de início '
+                      + 'vira a janela de cada grupo.'
+                    : ''}
                 </p>
                 <Field label="Título novo">
                   <input className={inputCls} value={repeatTitle}
                     onChange={(e) => setRepeatTitle(e.target.value)} />
                 </Field>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Abertura agendada (opcional)">
+                  <Field label={template.audienceGroups.length
+                    && repeatWithAudience
+                    ? 'Data de início da divisão'
+                    : 'Abertura agendada (opcional)'}>
                     <input className={inputCls} type="datetime-local"
                       value={repeatOpensAt}
                       onChange={(e) => setRepeatOpensAt(e.target.value)} />
                   </Field>
-                  <Field label="Prazo (opcional)">
+                  <Field label="Prazo teto (opcional)">
                     <input className={inputCls} type="datetime-local"
                       value={repeatDeadline}
                       onChange={(e) => setRepeatDeadline(e.target.value)} />
                   </Field>
                 </div>
-                <Switch label="Definir público neste ato"
-                  hint="Com público, a repetição agenda ou abre agora. Sem público, fica rascunho para abrir depois."
+                <Switch label={template.audienceGroups.length
+                  ? 'Usar a divisão de público do modelo'
+                  : 'Definir público neste ato'}
+                  hint={template.audienceGroups.length
+                    ? 'Ligado, os grupos nascem dos recortes guardados com a data de início. Desligado, nasce rascunho sem público para montar depois.'
+                    : 'Com público, a repetição agenda ou abre agora. Sem público, fica rascunho para abrir depois.'}
                   checked={repeatWithAudience}
                   onChange={setRepeatWithAudience} />
-                {repeatWithAudience && (
+                {repeatWithAudience
+                  && template.audienceGroups.length === 0 && (
                   <AudienceBuilder
                     pick={repeatPick} onChange={setRepeatPick}
                     canManageAll={canManageAll}

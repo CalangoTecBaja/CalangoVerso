@@ -2,8 +2,9 @@
 // onda M1 de perguntar melhor, onda M2 de caminho, vaga e ritmo,
 // onda M4 de ler com profundidade, onda M3 de resposta virando
 // ação, onda M5 de conferência e trabalho a duas mãos e onda
-// 0092 de imagem em pergunta e bloco e público com vários
-// recortes do mesmo tipo em união):
+// 0092 de imagem em pergunta e bloco, público com vários
+// recortes do mesmo tipo em união e ondas P1 a P4 de público
+// editável com grupos de acesso e janela por grupo, 0094):
 // lógica pura do hub. Modelo reutilizável, formulário aberto com
 // público nominal congelado, resposta por pessoa e marca de quem
 // já respondeu são coisas separadas. Na pesquisa anônima a
@@ -179,6 +180,28 @@ export type FormAnswerValue =
   | Record<string, string[]> | Record<string, number> | null;
 export type FormAnswers = Record<string, FormAnswerValue>;
 
+/** P1 a P4: origem estruturada de um recorte de público, no
+ *  mesmo desenho do construtor: tipo, recortes em união e
+ *  pessoas nomeadas. É o que permite repetir a divisão sem
+ *  depender só do texto do rótulo. */
+export interface FormAudienceOrigin {
+  kind?: string;
+  refs?: string[];
+  member_ids?: string[];
+}
+
+/** P4: divisão guardada no modelo em dias relativos ao início
+ *  da nova edição. Deslocamento nulo herda o ritmo geral:
+ *  abertura no início e fechamento no prazo teto. */
+export interface FormTemplateAudienceGroup {
+  name: string;
+  origin_label: string;
+  origin: FormAudienceOrigin | null;
+  open_offset_days: number | null;
+  close_offset_days: number | null;
+  announce_before: boolean;
+}
+
 export interface FormTemplate {
   id: string;
   title: string;
@@ -201,6 +224,9 @@ export interface FormTemplate {
   quiz_release: FormQuizRelease;
   /** M5: embaralhar opções só existe dentro da conferência. */
   quiz_shuffle_options: boolean;
+  /** P4: divisão de público em dias relativos, repetida com a
+   *  data de início da nova edição. Vazia é sem divisão. */
+  audience_groups: FormTemplateAudienceGroup[];
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -240,12 +266,50 @@ export interface FormSurvey {
   updated_at: string;
 }
 
+/** P1 a P4: grupo de acesso do público, com janela própria
+ *  dentro do prazo teto do formulário. Sem janela própria,
+ *  herda abertura e prazo gerais: é o grupo Público geral de
+ *  todo formulário sem divisão. Retirar grupo marca, não
+ *  apaga, e o rastro fica para quem comanda. */
+export interface FormAudienceGroup {
+  id: string;
+  form_id: string;
+  name: string;
+  origin_label: string;
+  origin: FormAudienceOrigin | null;
+  opens_at: string | null;
+  closes_at: string | null;
+  /** P4: anunciar antes da janela, cartão mínimo sem
+   *  perguntas em Para responder. Desligado por padrão. */
+  announce_before: boolean;
+  is_default: boolean;
+  opened_notified_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  removed_at: string | null;
+  removed_by: string | null;
+  removed_reason: string | null;
+}
+
 export interface FormAudienceRow {
   form_id: string;
   member_id: string;
   added_reason: string | null;
   last_reminded_on: string | null;
   created_at: string;
+  /** P1: uma pessoa em um grupo. Nulo só em linha anterior à
+   *  0094 ou sem grupo lido: vale o Público geral. */
+  group_id?: string | null;
+  /** P1: retirar marca, não apaga. Resposta, marca e rascunho
+   *  ficam guardados e selados; readicionar restaura. */
+  removed_at?: string | null;
+  removed_by?: string | null;
+  removed_reason?: string | null;
+  /** P4: prorrogação só de quem falta, teto no prazo geral. */
+  extension_closes_at?: string | null;
+  origin_label?: string | null;
+  origin?: FormAudienceOrigin | null;
 }
 
 export interface FormResponseRow {
@@ -266,14 +330,18 @@ export interface FormResponseRow {
   cross_nucleo?: string | null;
   cross_role?: string | null;
   cross_season?: string | null;
+  /** P4: grupo de acesso congelado no envio, rótulo do grupo
+   *  e nunca a pessoa. Na anônima só sai agregado com célula
+   *  mínima, como as outras dimensões. */
+  cross_group?: string | null;
 }
 
-/** M4: dimensões do cruzamento de respostas. */
+/** M4 e P4: dimensões do cruzamento de respostas. */
 export type FormCrossDimension =
-  | 'subsistema' | 'nucleo' | 'cargo' | 'temporada';
+  | 'subsistema' | 'nucleo' | 'cargo' | 'temporada' | 'grupo';
 
 export const FORM_CROSS_DIMENSIONS: FormCrossDimension[] = [
-  'subsistema', 'nucleo', 'cargo', 'temporada',
+  'subsistema', 'nucleo', 'cargo', 'temporada', 'grupo',
 ];
 
 export const FORM_CROSS_DIMENSION_LABEL:
@@ -282,6 +350,7 @@ export const FORM_CROSS_DIMENSION_LABEL:
     nucleo: 'Núcleo de Gestão',
     cargo: 'Cargo',
     temporada: 'Temporada de ingresso',
+    grupo: 'Grupo de acesso',
   };
 
 /** M4: evento mínimo de funil, sem conteúdo de resposta. A chave
@@ -418,6 +487,11 @@ export interface FormulariosState {
   templates: FormTemplate[];
   forms: FormSurvey[];
   audience: FormAudienceRow[];
+  /** P1 a P4: grupos de acesso com janela. Quem só responde
+   *  recebe no máximo o próprio grupo; público alheio é de
+   *  quem comanda ou lê o formulário. Estado demo antigo sem
+   *  o campo é lido como lista vazia pela tela. */
+  audience_groups: FormAudienceGroup[];
   responses: FormResponseRow[];
   marks: FormMark[];
   drafts: FormDraft[];
@@ -443,7 +517,8 @@ export interface FormulariosState {
 }
 
 export const emptyFormulariosState = (): FormulariosState => ({
-  templates: [], forms: [], audience: [], responses: [], marks: [],
+  templates: [], forms: [], audience: [], audience_groups: [],
+  responses: [], marks: [],
   drafts: [], slot_claims: [], progress_events: [], action_links: [],
   quiz_keys: [], collaborators: [], question_bank: [],
   quiz_scores: [],
@@ -1699,6 +1774,61 @@ const quizRelease = (value: unknown): FormQuizRelease =>
   value === 'imediato' || value === 'manual'
     ? value : 'apos_fechamento';
 
+/** Origem estruturada tolerante: só tipo, recortes e pessoas
+ *  nomeadas em texto. Qualquer outra chave do jsonb fica fora,
+ *  para origem estranha não virar dado da tela. */
+export function normalizeAudienceOrigin(
+  value: unknown,
+): FormAudienceOrigin | null {
+  const row = asRow(value);
+  const kind = str(row, 'kind');
+  const refs = Array.isArray(row.refs)
+    ? row.refs.filter(
+      (item): item is string => typeof item === 'string' && !!item)
+    : [];
+  const namedSource = [row.member_ids, row.members, row.audience,
+    row.people, row.ids, row.named_ids]
+    .find((item) => Array.isArray(item));
+  const named = Array.isArray(namedSource)
+    ? namedSource.filter(
+      (item): item is string => typeof item === 'string' && !!item)
+    : [];
+  if (!kind && !refs.length && !named.length) return null;
+  return {
+    ...(kind ? { kind } : {}),
+    refs: [...new Set(refs)],
+    member_ids: [...new Set(named)],
+  };
+}
+
+const offsetDays = (value: unknown): number | null => {
+  const number = numOrNull(value);
+  return number === null ? null
+    : Math.min(3650, Math.max(0, Math.round(number)));
+};
+
+/** P4: divisão do modelo em dias relativos. Item sem nome
+ *  ganha nome declarado pela posição; deslocamento estranho
+ *  vira nulo, que herda o ritmo geral. */
+export function normalizeTemplateAudienceGroups(
+  value: unknown,
+): FormTemplateAudienceGroup[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => item && typeof item === 'object')
+    .map((item, index) => {
+      const row = asRow(item);
+      return {
+        name: str(row, 'name') ?? `Grupo ${index + 1}`,
+        origin_label: str(row, 'origin_label') ?? '',
+        origin: normalizeAudienceOrigin(row.origin),
+        open_offset_days: offsetDays(row.open_offset_days),
+        close_offset_days: offsetDays(row.close_offset_days),
+        announce_before: bool(row, 'announce_before'),
+      };
+    });
+}
+
 export function normalizeTemplate(value: unknown): FormTemplate {
   const row = asRow(value);
   const createdAt = str(row, 'created_at') ?? EPOCH;
@@ -1718,6 +1848,8 @@ export function normalizeTemplate(value: unknown): FormTemplate {
     quiz_mode: bool(row, 'quiz_mode'),
     quiz_release: quizRelease(row.quiz_release),
     quiz_shuffle_options: bool(row, 'quiz_shuffle_options'),
+    audience_groups: normalizeTemplateAudienceGroups(
+      row.audience_groups),
     created_by: str(row, 'created_by') ?? null,
     created_at: createdAt,
     updated_at: str(row, 'updated_at') ?? createdAt,
@@ -1756,6 +1888,31 @@ export function normalizeForm(value: unknown): FormSurvey {
   };
 }
 
+export function normalizeAudienceGroup(
+  value: unknown,
+): FormAudienceGroup {
+  const row = asRow(value);
+  const createdAt = str(row, 'created_at') ?? EPOCH;
+  return {
+    id: str(row, 'id') ?? String(row.id ?? ''),
+    form_id: str(row, 'form_id') ?? '',
+    name: str(row, 'name') ?? 'Público geral',
+    origin_label: str(row, 'origin_label') ?? '',
+    origin: normalizeAudienceOrigin(row.origin),
+    opens_at: str(row, 'opens_at') ?? null,
+    closes_at: str(row, 'closes_at') ?? null,
+    announce_before: bool(row, 'announce_before'),
+    is_default: bool(row, 'is_default'),
+    opened_notified_at: str(row, 'opened_notified_at') ?? null,
+    created_by: str(row, 'created_by') ?? null,
+    created_at: createdAt,
+    updated_at: str(row, 'updated_at') ?? createdAt,
+    removed_at: str(row, 'removed_at') ?? null,
+    removed_by: str(row, 'removed_by') ?? null,
+    removed_reason: str(row, 'removed_reason') ?? null,
+  };
+}
+
 export function normalizeAudience(value: unknown): FormAudienceRow {
   const row = asRow(value);
   return {
@@ -1765,6 +1922,13 @@ export function normalizeAudience(value: unknown): FormAudienceRow {
     last_reminded_on: str(row, 'last_reminded_on', 'last_reminded_at')
       ?? null,
     created_at: str(row, 'created_at') ?? EPOCH,
+    group_id: str(row, 'group_id') ?? null,
+    removed_at: str(row, 'removed_at') ?? null,
+    removed_by: str(row, 'removed_by') ?? null,
+    removed_reason: str(row, 'removed_reason') ?? null,
+    extension_closes_at: str(row, 'extension_closes_at') ?? null,
+    origin_label: str(row, 'origin_label') ?? null,
+    origin: normalizeAudienceOrigin(row.origin),
   };
 }
 
@@ -1782,6 +1946,7 @@ export function normalizeResponse(value: unknown): FormResponseRow {
     cross_nucleo: str(row, 'cross_nucleo') ?? null,
     cross_role: str(row, 'cross_role') ?? null,
     cross_season: str(row, 'cross_season') ?? null,
+    cross_group: str(row, 'cross_group') ?? null,
   };
 }
 
@@ -2322,19 +2487,436 @@ export function anonSummaryAvailable(
   return count >= ANON_MIN_RESPONSES;
 }
 
+// ---------------------------------------------------------------------------
+// P1 a P4: grupo de acesso, janela da pessoa e próximo marco.
+// O prazo geral é o teto: grupo abre depois e fecha antes,
+// nunca depois do teto. Antes da janela a pessoa não vê o
+// formulário, salvo anúncio opcional com cartão mínimo.
+// Retirado sai de faltantes e do denominador, mantendo
+// resposta, marca e rascunho selados. A cerca de verdade é do
+// servidor; aqui a mesma regra sustenta tela e demo marcado.
+// ---------------------------------------------------------------------------
+
+export type FormWindowState =
+  | 'aguardando' | 'aberto' | 'encerrado' | 'retirado';
+
+export const FORM_WINDOW_LABEL: Record<FormWindowState, string> = {
+  aguardando: 'Aguardando abertura',
+  aberto: 'Aberto',
+  encerrado: 'Encerrado',
+  retirado: 'Retirado',
+};
+
+export interface FormWindow {
+  state: FormWindowState;
+  opens_at: string | null;
+  closes_at: string | null;
+  announce_before: boolean;
+}
+
+const timeOf = (iso: string | null | undefined): number | null => {
+  if (!iso) return null;
+  const time = new Date(iso).getTime();
+  return Number.isNaN(time) ? null : time;
+};
+const laterIso = (
+  a: string | null, b: string | null,
+): string | null => {
+  const ta = timeOf(a);
+  const tb = timeOf(b);
+  if (ta === null) return b;
+  if (tb === null) return a;
+  return ta >= tb ? a : b;
+};
+const earlierIso = (
+  a: string | null, b: string | null,
+): string | null => {
+  const ta = timeOf(a);
+  const tb = timeOf(b);
+  if (ta === null) return b;
+  if (tb === null) return a;
+  return ta <= tb ? a : b;
+};
+
+/** Grupo Público geral virtual, para formulário sem grupo
+ *  lido: linha anterior à 0094, estado demo antigo ou só a
+ *  própria linha de quem responde. Herda o ritmo geral. */
+export function defaultAudienceGroup(
+  form: Pick<FormSurvey, 'id' | 'created_at'>,
+): FormAudienceGroup {
+  return {
+    id: `padrao:${form.id}`,
+    form_id: form.id,
+    name: 'Público geral',
+    origin_label: 'Público definido na abertura',
+    origin: null,
+    opens_at: null,
+    closes_at: null,
+    announce_before: false,
+    is_default: true,
+    opened_notified_at: null,
+    created_by: null,
+    created_at: form.created_at,
+    updated_at: form.created_at,
+    removed_at: null,
+    removed_by: null,
+    removed_reason: null,
+  };
+}
+
+export const isVirtualAudienceGroup = (
+  group: Pick<FormAudienceGroup, 'id'>,
+): boolean => group.id.startsWith('padrao:');
+
+/** Grupos do formulário, com o Público geral virtual quando
+ *  nenhum grupo foi lido e já há público. Sem público e sem
+ *  grupo, lista vazia: rascunho ainda montando. */
+export function audienceGroupsOf(
+  form: FormSurvey,
+  groups: readonly FormAudienceGroup[],
+  audience: readonly FormAudienceRow[] = [],
+): FormAudienceGroup[] {
+  const own = groups.filter((group) => group.form_id === form.id);
+  if (own.length) {
+    const hasNamed = own.some(
+      (group) => !group.is_default && !group.removed_at);
+    const visible = hasNamed
+      ? own.filter((group) => !group.is_default
+        || group.removed_at
+        || audience.some((row) => row.form_id === form.id
+          && row.group_id === group.id && !row.removed_at))
+      : own;
+    return [...visible].sort((a, b) =>
+      Number(b.is_default) - Number(a.is_default)
+      || a.created_at.localeCompare(b.created_at)
+      || a.name.localeCompare(b.name, 'pt-BR'));
+  }
+  return audience.some((row) => row.form_id === form.id)
+    ? [defaultAudienceGroup(form)] : [];
+}
+
+/** Grupo de uma linha do público: o gravado, ou o padrão do
+ *  formulário quando a linha é anterior à divisão. */
+export function groupOfAudienceRow(
+  row: FormAudienceRow,
+  groups: readonly FormAudienceGroup[],
+): FormAudienceGroup | null {
+  const own = groups.filter((group) => group.form_id === row.form_id);
+  return own.find((group) => group.id === row.group_id)
+    ?? own.find((group) => group.is_default && !group.removed_at)
+    ?? own[0]
+    ?? null;
+}
+
+function windowState(
+  form: FormSurvey, opensAt: string | null,
+  closesAt: string | null, removed: boolean, now: Date,
+): FormWindowState {
+  if (removed) return 'retirado';
+  if (form.status === 'fechado' || form.status === 'arquivado') {
+    return 'encerrado';
+  }
+  const opens = timeOf(opensAt);
+  const closes = timeOf(closesAt);
+  if (closes !== null && now.getTime() >= closes) return 'encerrado';
+  if (form.status !== 'aberto') return 'aguardando';
+  if (opens !== null && now.getTime() < opens) return 'aguardando';
+  return 'aberto';
+}
+
+/** Janela efetiva do grupo: abertura própria ou a geral,
+ *  fechamento próprio ou o prazo teto, o que vier primeiro. */
+export function groupWindow(
+  form: FormSurvey, group: FormAudienceGroup | null,
+  now: Date = new Date(),
+): FormWindow {
+  const opensAt = laterIso(
+    group?.opens_at ?? null, form.opens_at ?? form.opened_at);
+  const closesAt = earlierIso(
+    group?.closes_at ?? null, form.deadline_at);
+  return {
+    state: windowState(
+      form, opensAt, closesAt, Boolean(group?.removed_at), now),
+    opens_at: opensAt,
+    closes_at: closesAt,
+    announce_before: Boolean(group?.announce_before),
+  };
+}
+
+/** Janela da pessoa: a do grupo dela, com a prorrogação só de
+ *  quem falta estendendo o fechamento até o teto geral.
+ *  Retirada da pessoa ou do grupo fecha o acesso na hora. */
+export function personWindow(
+  form: FormSurvey, row: FormAudienceRow | null,
+  group: FormAudienceGroup | null, now: Date = new Date(),
+): FormWindow {
+  if (!row) {
+    return {
+      state: 'retirado', opens_at: null, closes_at: null,
+      announce_before: false,
+    };
+  }
+  const base = groupWindow(form, group, now);
+  const extended = row.extension_closes_at
+    ? earlierIso(
+      laterIso(base.closes_at, row.extension_closes_at),
+      form.deadline_at)
+    : base.closes_at;
+  return {
+    ...base,
+    closes_at: extended,
+    state: windowState(
+      form, base.opens_at, extended,
+      Boolean(row.removed_at || group?.removed_at), now),
+  };
+}
+
+/** Janela de uma pessoa pelo id, resolvendo linha e grupo. */
+export function windowForMember(
+  form: FormSurvey, audience: readonly FormAudienceRow[],
+  groups: readonly FormAudienceGroup[], memberId: string,
+  now: Date = new Date(),
+): FormWindow {
+  const row = audience.find((item) =>
+    item.form_id === form.id && item.member_id === memberId) ?? null;
+  const group = row
+    ? groupOfAudienceRow(row, audienceGroupsOf(form, groups, audience))
+    : null;
+  return personWindow(form, row, group, now);
+}
+
+export type FormPersonState =
+  | 'respondeu' | 'falta' | 'aguardando' | 'encerrado' | 'retirado';
+
+export const FORM_PERSON_STATE_LABEL:
+  Record<FormPersonState, string> = {
+    respondeu: 'Respondeu',
+    falta: 'Falta responder',
+    aguardando: 'Aguardando abertura',
+    encerrado: 'Encerrado sem resposta',
+    retirado: 'Retirado',
+  };
+
+/** Estado de uma pessoa na lista do público. Retirado depois
+ *  de responder é retirado aqui e a tela declara a resposta
+ *  mantida ao lado, sem apagar a marca. */
+export function audiencePersonState(
+  form: FormSurvey, row: FormAudienceRow,
+  group: FormAudienceGroup | null, responded: boolean,
+  now: Date = new Date(),
+): FormPersonState {
+  const window = personWindow(form, row, group, now);
+  if (window.state === 'retirado') return 'retirado';
+  if (responded) return 'respondeu';
+  if (window.state === 'aberto') return 'falta';
+  return window.state;
+}
+
+export interface FormNextMilestone {
+  kind: 'abre' | 'fecha';
+  group_id: string | null;
+  group_name: string;
+  at: string;
+}
+
+/** Próximo marco do cabeçalho: a abertura ou o fechamento de
+ *  grupo mais perto no futuro, ou o prazo teto quando nenhum
+ *  grupo tem marco próprio antes dele. */
+export function nextFormMilestone(
+  form: FormSurvey, groups: readonly FormAudienceGroup[],
+  now: Date = new Date(),
+): FormNextMilestone | null {
+  if (form.status === 'fechado' || form.status === 'arquivado') {
+    return null;
+  }
+  const milestones: FormNextMilestone[] = [];
+  for (const group of groups) {
+    if (group.form_id !== form.id || group.removed_at) continue;
+    const window = groupWindow(form, group, now);
+    if (window.state === 'aguardando' && window.opens_at
+      && timeOf(window.opens_at) !== null
+      && (timeOf(window.opens_at) as number) > now.getTime()) {
+      milestones.push({
+        kind: 'abre', group_id: group.id,
+        group_name: group.name, at: window.opens_at,
+      });
+    }
+    if (window.state !== 'encerrado' && window.closes_at
+      && timeOf(window.closes_at) !== null
+      && (timeOf(window.closes_at) as number) > now.getTime()) {
+      milestones.push({
+        kind: 'fecha', group_id: group.id,
+        group_name: group.name, at: window.closes_at,
+      });
+    }
+  }
+  if (form.deadline_at && timeOf(form.deadline_at) !== null
+    && (timeOf(form.deadline_at) as number) > now.getTime()
+    && !milestones.some((item) => item.at === form.deadline_at)) {
+    milestones.push({
+      kind: 'fecha', group_id: null,
+      group_name: 'Prazo geral', at: form.deadline_at,
+    });
+  }
+  milestones.sort((a, b) => a.at.localeCompare(b.at)
+    || a.kind.localeCompare(b.kind));
+  return milestones[0] ?? null;
+}
+
+/** Conferência antes de adicionar ou mover: quem é novo, quem
+ *  já está em outro grupo, quem já está no destino, quem está
+ *  retirado e quem está fora do escopo, que recusa o todo. */
+export interface AudienceConference {
+  new_ids: string[];
+  already_elsewhere_ids: string[];
+  already_target_ids: string[];
+  removed_ids: string[];
+  outside_ids: string[];
+}
+
+export function audienceConference(
+  form: Pick<FormSurvey, 'id'>,
+  candidateIds: readonly string[],
+  audience: readonly FormAudienceRow[],
+  targetGroupId: string | null,
+  outsideIds: readonly string[] = [],
+): AudienceConference {
+  const rows = new Map(audience
+    .filter((row) => row.form_id === form.id)
+    .map((row) => [row.member_id, row]));
+  const outside = new Set(outsideIds);
+  const conference: AudienceConference = {
+    new_ids: [], already_elsewhere_ids: [],
+    already_target_ids: [], removed_ids: [],
+    outside_ids: [],
+  };
+  for (const id of [...new Set(candidateIds)]) {
+    if (outside.has(id)) {
+      conference.outside_ids.push(id);
+      continue;
+    }
+    const row = rows.get(id);
+    if (!row) conference.new_ids.push(id);
+    else if (row.removed_at) conference.removed_ids.push(id);
+    else if (targetGroupId && row.group_id === targetGroupId) {
+      conference.already_target_ids.push(id);
+    } else if (!targetGroupId && !row.group_id) {
+      conference.already_target_ids.push(id);
+    } else conference.already_elsewhere_ids.push(id);
+  }
+  return conference;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** P4: divisão de um formulário virando modelo, em dias
+ *  relativos ao início. Abertura no início ou antes vira
+ *  deslocamento zero; sem fechamento próprio, nulo herda o
+ *  prazo teto da nova edição. */
+export function templateGroupsFromForm(
+  form: FormSurvey, groups: readonly FormAudienceGroup[],
+  startIso?: string | null,
+  audience: readonly FormAudienceRow[] = [],
+): FormTemplateAudienceGroup[] {
+  const start = timeOf(startIso ?? form.opens_at ?? form.opened_at
+    ?? form.created_at) ?? Date.now();
+  const offset = (iso: string | null): number | null => {
+    const time = timeOf(iso);
+    return time === null ? null
+      : Math.max(0, Math.round((time - start) / DAY_MS));
+  };
+  return groups
+    .filter((group) => group.form_id === form.id && !group.removed_at)
+    .map((group) => ({
+      name: group.name,
+      origin_label: group.origin_label,
+      origin: {
+        ...(group.origin ?? {}),
+        member_ids: audience
+          .filter((row) => row.form_id === form.id
+            && row.group_id === group.id && !row.removed_at)
+          .map((row) => row.member_id),
+      },
+      open_offset_days: offset(group.opens_at) ?? 0,
+      close_offset_days: offset(group.closes_at),
+      announce_before: group.announce_before,
+    }));
+}
+
+export interface PlannedAudienceGroup {
+  name: string;
+  origin_label: string;
+  origin: FormAudienceOrigin | null;
+  opens_at: string | null;
+  closes_at: string | null;
+  announce_before: boolean;
+}
+
+/** P4: divisão do modelo com a data de início da nova edição
+ *  virando janela de cada grupo. Fechamento nunca antes da
+ *  abertura do próprio grupo. */
+export function planTemplateAudienceGroups(
+  templateGroups: readonly FormTemplateAudienceGroup[],
+  startIso: string,
+): PlannedAudienceGroup[] {
+  const start = timeOf(startIso) ?? Date.now();
+  const at = (days: number | null): string | null =>
+    days === null ? null
+      : new Date(start + days * DAY_MS).toISOString();
+  return templateGroups.map((group) => {
+    const opensAt = at(group.open_offset_days ?? 0);
+    let closesAt = at(group.close_offset_days);
+    if (opensAt && closesAt && closesAt <= opensAt) {
+      closesAt = new Date(
+        (timeOf(opensAt) as number) + DAY_MS).toISOString();
+    }
+    return {
+      name: group.name,
+      origin_label: group.origin_label,
+      origin: group.origin,
+      opens_at: opensAt,
+      closes_at: closesAt,
+      announce_before: group.announce_before,
+    };
+  });
+}
+
 export interface FormProgress {
+  /** Total do público sem retirado, pessoa contada uma vez. */
   audience: number;
+  total: number;
+  /** Já liberados para responder, aberto ou encerrado. */
+  released: number;
+  waiting: number;
+  removed: number;
   responded: number;
+  /** Faltantes só com a janela aberta. */
   missing: number;
+  /** Respondidos sobre liberados. */
   percent: number;
+  percent_total: number;
+}
+
+/** Linhas do público do formulário, pessoa uma vez. Linha
+ *  repetida fica com a primeira, como a chave do servidor. */
+function audienceRowsOf(
+  form: Pick<FormSurvey, 'id'>, audience: readonly FormAudienceRow[],
+): FormAudienceRow[] {
+  const seen = new Set<string>();
+  return audience.filter((row) => {
+    if (row.form_id !== form.id || !row.member_id
+      || seen.has(row.member_id)) return false;
+    seen.add(row.member_id);
+    return true;
+  });
 }
 
 function audienceIds(
   form: Pick<FormSurvey, 'id'>, audience: readonly FormAudienceRow[],
 ): string[] {
-  return [...new Set(audience
-    .filter((row) => row.form_id === form.id && row.member_id)
-    .map((row) => row.member_id))];
+  return audienceRowsOf(form, audience)
+    .filter((row) => !row.removed_at)
+    .map((row) => row.member_id);
 }
 
 function respondedIds(
@@ -2345,32 +2927,116 @@ function respondedIds(
     .map((mark) => mark.member_id));
 }
 
+/**
+ * Progresso pela janela de cada pessoa: respondidos sobre
+ * liberados e sobre o total sem retirado. Aguardando não é
+ * faltante e retirado sai do denominador; quem respondeu e
+ * depois foi retirado mantém a marca contada em responded,
+ * com o percentual travado em 100. Faltante é só quem está
+ * com a janela aberta e ainda não respondeu.
+ */
 export function formProgress(
   form: FormSurvey,
   audience: readonly FormAudienceRow[],
   marks: readonly FormMark[],
+  groups: readonly FormAudienceGroup[] = [],
+  now: Date = new Date(),
 ): FormProgress {
-  const ids = audienceIds(form, audience);
+  const rows = audienceRowsOf(form, audience);
   const responded = respondedIds(form, marks);
-  const done = ids.filter((id) => responded.has(id)).length;
+  const resolvedGroups = audienceGroupsOf(form, groups, audience);
+  let released = 0;
+  let waiting = 0;
+  let removed = 0;
+  let done = 0;
+  let missing = 0;
+  for (const row of rows) {
+    const group = groupOfAudienceRow(row, resolvedGroups);
+    const window = personWindow(form, row, group, now);
+    if (window.state === 'retirado') {
+      removed += 1;
+      if (responded.has(row.member_id)) done += 1;
+      continue;
+    }
+    if (window.state === 'aguardando') {
+      waiting += 1;
+      continue;
+    }
+    released += 1;
+    if (responded.has(row.member_id)) done += 1;
+    else if (window.state === 'aberto') missing += 1;
+  }
+  const total = released + waiting;
   return {
-    audience: ids.length,
+    audience: total,
+    total,
+    released,
+    waiting,
+    removed,
     responded: done,
-    missing: ids.length - done,
-    percent: percentOf(done, ids.length),
+    missing,
+    percent: Math.min(100, percentOf(done, released)),
+    percent_total: Math.min(100, percentOf(done, total)),
   };
 }
 
-/** Quem está no público nominal e ainda não respondeu, na ordem
- *  do público e sem repetir pessoa. */
+/** Progresso de um grupo só, na mesma regra do formulário. */
+export function groupProgress(
+  form: FormSurvey, group: FormAudienceGroup,
+  audience: readonly FormAudienceRow[],
+  marks: readonly FormMark[],
+  groups: readonly FormAudienceGroup[] = [],
+  now: Date = new Date(),
+): FormProgress {
+  const resolvedGroups = audienceGroupsOf(form, groups, audience);
+  const own = audience.filter((row) =>
+    row.form_id === form.id
+    && groupOfAudienceRow(row, resolvedGroups)?.id === group.id);
+  return formProgress(form, own, marks, resolvedGroups, now);
+}
+
+/** Faltantes: público sem retirado, com a janela da pessoa
+ *  aberta e ainda sem resposta, na ordem do público. Quem
+ *  aguarda abertura não é faltante e não recebe lembrete. */
 export function missingMembers(
   form: FormSurvey,
   audience: readonly FormAudienceRow[],
   marks: readonly FormMark[],
+  groups: readonly FormAudienceGroup[] = [],
+  now: Date = new Date(),
 ): string[] {
   const responded = respondedIds(form, marks);
-  return audienceIds(form, audience)
-    .filter((id) => !responded.has(id));
+  const resolvedGroups = audienceGroupsOf(form, groups, audience);
+  return audienceRowsOf(form, audience)
+    .filter((row) => !responded.has(row.member_id)
+      && personWindow(
+        form, row, groupOfAudienceRow(row, resolvedGroups), now,
+      ).state === 'aberto')
+    .map((row) => row.member_id);
+}
+
+/** Faltantes agrupados por grupo de acesso, só grupo com
+ *  faltante, na ordem dos grupos do formulário. */
+export function missingByGroup(
+  form: FormSurvey,
+  audience: readonly FormAudienceRow[],
+  marks: readonly FormMark[],
+  groups: readonly FormAudienceGroup[] = [],
+  now: Date = new Date(),
+): { group: FormAudienceGroup; member_ids: string[] }[] {
+  const missing = new Set(
+    missingMembers(form, audience, marks, groups, now));
+  const resolvedGroups = audienceGroupsOf(form, groups, audience);
+  return resolvedGroups
+    .filter((group) => !group.removed_at)
+    .map((group) => ({
+      group,
+      member_ids: audienceRowsOf(form, audience)
+        .filter((row) => missing.has(row.member_id)
+          && groupOfAudienceRow(row, resolvedGroups)?.id === group.id)
+        .map((row) => row.member_id),
+    }))
+    .filter((item) => item.member_ids.length > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -2420,6 +3086,7 @@ const CROSS_FIELD: Record<FormCrossDimension, keyof FormResponseRow> = {
   nucleo: 'cross_nucleo',
   cargo: 'cross_role',
   temporada: 'cross_season',
+  grupo: 'cross_group',
 };
 
 export const CROSS_MISSING_LABEL: Record<FormCrossDimension, string> = {
@@ -2427,6 +3094,7 @@ export const CROSS_MISSING_LABEL: Record<FormCrossDimension, string> = {
   nucleo: 'Sem núcleo de Gestão registrado',
   cargo: 'Sem cargo registrado',
   temporada: 'Sem temporada de ingresso registrada',
+  grupo: 'Sem grupo de acesso registrado',
 };
 
 /** Rótulo do recorte de uma resposta: carimbo do envio quando
@@ -3043,24 +3711,41 @@ export function deadlineStateForm(
 }
 
 /**
- * Quantos formulários abertos para a pessoa, ainda sem resposta
- * dela, vencem em até 3 dias ou já venceram. É a contagem da
- * faixa Precisa de você do Início, na regra das assinaturas.
+ * Formulários com a janela da pessoa aberta, ainda sem
+ * resposta dela, fechando para ela em até 3 dias. Quem
+ * aguarda abertura, foi retirado ou já encerrou para o grupo
+ * não entra: Precisa de você lê a janela da pessoa, não o
+ * prazo geral.
  */
+export function dueSoonFormIds(
+  forms: readonly FormSurvey[],
+  audience: readonly FormAudienceRow[],
+  marks: readonly FormMark[],
+  userId: string,
+  now: Date = new Date(),
+  groups: readonly FormAudienceGroup[] = [],
+): string[] {
+  const limit = now.getTime() + 3 * DAY_MS;
+  return forms.filter((form) => {
+    if (respondedIds(form, marks).has(userId)) return false;
+    const window = windowForMember(form, audience, groups, userId, now);
+    if (window.state !== 'aberto' || !window.closes_at) return false;
+    const closes = timeOf(window.closes_at);
+    return closes !== null && closes <= limit;
+  }).map((form) => form.id);
+}
+
+/** Contagem da faixa Precisa de você do Início. */
 export function dueSoonForms(
   forms: readonly FormSurvey[],
   audience: readonly FormAudienceRow[],
   marks: readonly FormMark[],
   userId: string,
   now: Date = new Date(),
+  groups: readonly FormAudienceGroup[] = [],
 ): number {
-  const limit = now.getTime() + 3 * 24 * 60 * 60 * 1000;
-  return forms.filter((form) => {
-    if (form.status !== 'aberto' || !form.deadline_at) return false;
-    if (new Date(form.deadline_at).getTime() > limit) return false;
-    if (!audienceIds(form, audience).includes(userId)) return false;
-    return !respondedIds(form, marks).has(userId);
-  }).length;
+  return dueSoonFormIds(forms, audience, marks, userId, now, groups)
+    .length;
 }
 
 /** Retenção declarada em linguagem curta, como nas assinaturas. */
@@ -3181,6 +3866,7 @@ export function starterFormTemplates(): FormTemplate[] {
     quiz_mode: false,
     quiz_release: 'apos_fechamento' as FormQuizRelease,
     quiz_shuffle_options: false,
+    audience_groups: [] as FormTemplateAudienceGroup[],
     created_by: null,
     created_at: now,
     updated_at: now,
@@ -3491,11 +4177,19 @@ export function formulariosDemoSeed(
       required: false,
     },
   ];
+  // P1 a P4 no demo: meu formulário dividido em Liderança já
+  // aberta e Restante da equipe aguardando janela futura com
+  // anúncio, tudo sintético e marcado. Quem respondeu está só
+  // na Liderança, para a janela futura ficar coerente.
+  const leadershipIds = audienceIdsList.slice(
+    0, Math.max(1, Math.ceil(audienceIdsList.length / 2)));
+  const restIds = audienceIdsList.slice(leadershipIds.length);
   const mineForm: FormSurvey = {
     id: 'demo-formulario-meu',
     title: '[DEMO] Tamanhos de camisa da temporada',
     description: '[DEMO] Formulário sintético de demonstração com '
-      + 'respostas, resumo e faltantes para acompanhar.',
+      + 'grupos de acesso, respostas, resumo e faltantes para '
+      + 'acompanhar.',
     status: 'aberto',
     questions: mineQuestions,
     anonymous: false,
@@ -3505,7 +4199,7 @@ export function formulariosDemoSeed(
     responsible_id: currentUserId,
     created_by: currentUserId,
     template_id: 'demo-modelo-camisa',
-    deadline_at: iso(5),
+    deadline_at: iso(7),
     opens_at: null,
     opened_at: iso(-4),
     confirmation_message: '',
@@ -3537,19 +4231,93 @@ export function formulariosDemoSeed(
     quiz_mode: false,
     quiz_release: 'apos_fechamento',
     quiz_shuffle_options: false,
+    audience_groups: [
+      {
+        name: '[DEMO] Liderança',
+        origin_label: '[DEMO] Liderança sintética',
+        origin: { kind: 'pessoas', refs: [], member_ids: leadershipIds },
+        open_offset_days: 0,
+        close_offset_days: 6,
+        announce_before: false,
+      },
+      {
+        name: '[DEMO] Restante da equipe',
+        origin_label: '[DEMO] Restante sintético',
+        origin: { kind: 'pessoas', refs: [], member_ids: restIds },
+        open_offset_days: 7,
+        close_offset_days: 11,
+        announce_before: true,
+      },
+    ],
     created_by: currentUserId,
     created_at: iso(-10),
     updated_at: iso(-10),
   };
 
-  const audience: FormAudienceRow[] = [openForm, mineForm].flatMap((form) =>
-    audienceIdsList.map((memberId) => ({
-      form_id: form.id,
+  const demoGroup = (
+    id: string, formId: string, name: string,
+    extra: Partial<FormAudienceGroup> = {},
+  ): FormAudienceGroup => ({
+    id, form_id: formId, name,
+    origin_label: '[DEMO] Público sintético de demonstração',
+    origin: { kind: 'pessoas', refs: [], member_ids: [] },
+    opens_at: null, closes_at: null, announce_before: false,
+    is_default: false, opened_notified_at: null,
+    created_by: currentUserId, created_at: iso(-4),
+    updated_at: iso(-4), removed_at: null, removed_by: null,
+    removed_reason: null, ...extra,
+  });
+  const audienceGroups: FormAudienceGroup[] = [
+    demoGroup('demo-grupo-aberto-geral', openForm.id,
+      '[DEMO] Público geral', { is_default: true }),
+    demoGroup('demo-grupo-lideranca', mineForm.id,
+      '[DEMO] Liderança', {
+        origin_label: '[DEMO] Liderança sintética',
+        origin: { kind: 'pessoas', refs: [], member_ids: leadershipIds },
+        opens_at: iso(-4), closes_at: iso(2),
+        opened_notified_at: iso(-4),
+      }),
+    demoGroup('demo-grupo-restante', mineForm.id,
+      '[DEMO] Restante da equipe', {
+        origin_label: '[DEMO] Restante sintético',
+        origin: { kind: 'pessoas', refs: [], member_ids: restIds },
+        opens_at: iso(3), closes_at: iso(7),
+        announce_before: true,
+      }),
+  ];
+  const removedDemoId = restIds.length >= 2
+    ? restIds[restIds.length - 1] : null;
+  const audience: FormAudienceRow[] = [
+    ...audienceIdsList.map((memberId) => ({
+      form_id: openForm.id,
       member_id: memberId,
       added_reason: '[DEMO] Público sintético de demonstração',
       last_reminded_on: null,
-      created_at: form.created_at,
-    })));
+      created_at: openForm.created_at,
+      group_id: 'demo-grupo-aberto-geral',
+      origin_label: '[DEMO] Público sintético de demonstração',
+    })),
+    ...audienceIdsList.map((memberId) => {
+      const leadership = leadershipIds.includes(memberId);
+      const removed = memberId === removedDemoId;
+      return {
+        form_id: mineForm.id,
+        member_id: memberId,
+        added_reason: '[DEMO] Público sintético de demonstração',
+        last_reminded_on: null,
+        created_at: mineForm.created_at,
+        group_id: leadership
+          ? 'demo-grupo-lideranca' : 'demo-grupo-restante',
+        origin_label: leadership
+          ? '[DEMO] Liderança sintética'
+          : '[DEMO] Restante sintético',
+        removed_at: removed ? iso(-1) : null,
+        removed_by: removed ? currentUserId : null,
+        removed_reason: removed
+          ? '[DEMO] Retirada sintética de demonstração' : null,
+      };
+    }),
+  ];
 
   const demoAnswers: FormAnswers[] = [
     { tamanho_camisa: 'M', satisfacao_uniforme: 4 },
@@ -3559,9 +4327,9 @@ export function formulariosDemoSeed(
     { tamanho_camisa: 'GG', satisfacao_uniforme: 2 },
     { tamanho_camisa: 'G', satisfacao_uniforme: 5 },
   ];
-  const responders = audienceIdsList.length > 1
-    ? audienceIdsList.slice(0, audienceIdsList.length - 1)
-    : audienceIdsList;
+  const responders = leadershipIds.length > 1
+    ? leadershipIds.slice(0, leadershipIds.length - 1)
+    : leadershipIds;
   const responses: FormResponseRow[] = responders.map((memberId, index) => ({
     id: `demo-resposta-${index + 1}`,
     form_id: mineForm.id,
@@ -3569,6 +4337,7 @@ export function formulariosDemoSeed(
     answers: demoAnswers[index % demoAnswers.length],
     submitted_at: iso(-1),
     updated_at: iso(-1),
+    cross_group: '[DEMO] Liderança',
   }));
   const marks: FormMark[] = responders.map((memberId) => ({
     form_id: mineForm.id,
@@ -3595,10 +4364,10 @@ export function formulariosDemoSeed(
         created_at: iso(-1),
       },
     ]),
-    ...(audienceIdsList.length > responders.length
+    ...(leadershipIds.length > responders.length
       ? [{
         form_id: mineForm.id,
-        member_id: audienceIdsList[audienceIdsList.length - 1],
+        member_id: leadershipIds[leadershipIds.length - 1],
         section_key: '',
         created_at: iso(0),
       }]
@@ -3682,6 +4451,18 @@ export function formulariosDemoSeed(
     created_at: iso(-1),
     updated_at: iso(-1),
   };
+  // Anúncio antes da janela no demo: a própria pessoa aguarda
+  // o grupo futuro da presença e vê só o cartão mínimo, sem
+  // perguntas, enquanto o Público geral já responde.
+  audienceGroups.push(
+    demoGroup('demo-grupo-presenca-geral', presenceForm.id,
+      '[DEMO] Público geral', { is_default: true }),
+    demoGroup('demo-grupo-presenca-futuro', presenceForm.id,
+      '[DEMO] Entrada seguinte', {
+        opens_at: iso(2), closes_at: iso(3),
+        announce_before: true,
+      }),
+  );
   const presenceAudience: FormAudienceRow[] = audienceIdsList
     .map((memberId) => ({
       form_id: presenceForm.id,
@@ -3689,6 +4470,10 @@ export function formulariosDemoSeed(
       added_reason: '[DEMO] Público sintético de demonstração',
       last_reminded_on: null,
       created_at: presenceForm.created_at,
+      group_id: memberId === currentUserId
+        ? 'demo-grupo-presenca-futuro'
+        : 'demo-grupo-presenca-geral',
+      origin_label: '[DEMO] Público sintético de demonstração',
     }));
   const presenceClaims: FormSlotClaim[] = gradeResponders
     .slice(0, 3).map((memberId, index) => ({
@@ -3860,6 +4645,12 @@ export function formulariosDemoSeed(
     }]
     : [];
 
+  audienceGroups.push(
+    demoGroup('demo-grupo-anterior-geral', previousForm.id,
+      '[DEMO] Público geral', { is_default: true }),
+    demoGroup('demo-grupo-conferencia-geral', quizForm.id,
+      '[DEMO] Público geral', { is_default: true }),
+  );
   return {
     templates: [template],
     forms: [openForm, mineForm, previousForm, presenceForm,
@@ -3872,6 +4663,8 @@ export function formulariosDemoSeed(
         added_reason: '[DEMO] Público sintético de demonstração',
         last_reminded_on: null,
         created_at: previousForm.created_at,
+        group_id: 'demo-grupo-anterior-geral',
+        origin_label: '[DEMO] Público sintético de demonstração',
       })),
       ...presenceAudience,
       ...audienceIdsList.map((memberId) => ({
@@ -3880,8 +4673,11 @@ export function formulariosDemoSeed(
         added_reason: '[DEMO] Público sintético de demonstração',
         last_reminded_on: null,
         created_at: quizForm.created_at,
+        group_id: 'demo-grupo-conferencia-geral',
+        origin_label: '[DEMO] Público sintético de demonstração',
       })),
     ],
+    audience_groups: audienceGroups,
     responses: [
       ...responses, ...previousResponses, ...gradeResponses,
       ...presenceResponses, ...quizResponses,

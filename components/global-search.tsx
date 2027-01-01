@@ -2,7 +2,7 @@
 
 /**
  * Busca global (P1, seção 10): Ctrl/Cmd+K, agrupada por categoria e
- * filtrada pelas permissões de quem busca — categoria sem permissão nem
+ * filtrada pelas permissões de quem busca: categoria sem permissão nem
  * aparece (Financeiro/Pilotos não vazam pelo título). Só campos de
  * diretório/registro operacional: nunca CPF/RG/saúde/emergência, nunca
  * e-mail de membro, nunca valor financeiro. O link cai no hub+aba exatos
@@ -30,7 +30,10 @@ import {
 import { effectiveRicStatus, RIC_STATUS_LABELS } from '@/lib/ric';
 import { useHub } from '@/lib/store';
 import { visibleMembers } from '@/lib/conta-oculta';
-import { FORMULARIOS_DEMO_KEY, type FormulariosState } from '@/lib/formularios';
+import {
+  FORMULARIOS_DEMO_KEY, normalizeAudience, normalizeAudienceGroup,
+  normalizeForm, windowForMember, type FormulariosState,
+} from '@/lib/formularios';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { subsystemColor } from '@/lib/schedule';
@@ -69,9 +72,12 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
-  // Formulários (0085): busca só pelo título de formulário aberto
-  // para a pessoa. Leitura por demanda ao abrir o painel, fora do
-  // store global; resposta nunca entra na busca.
+  // Formulários (0085 e P2): busca só pelo título de formulário
+  // com a janela aberta para a pessoa. Antes da janela não
+  // aparece, nem com anúncio antecipado. Leitura por demanda ao
+  // abrir o painel, fora do store global; resposta nunca entra
+  // na busca e público alheio também não: só a própria linha e
+  // o próprio grupo.
   const [formTitles, setFormTitles] = useState<{ id: string; title: string }[]>([]);
   useEffect(() => {
     if (!open || !currentUser?.id) return;
@@ -81,12 +87,12 @@ export function GlobalSearch() {
       try {
         const raw = window.localStorage.getItem(FORMULARIOS_DEMO_KEY);
         const state = raw ? JSON.parse(raw) as FormulariosState : null;
-        const mine = new Set((state?.audience ?? [])
-          .filter((row) => row.member_id === userId)
-          .map((row) => row.form_id));
         if (alive) {
           setFormTitles((state?.forms ?? [])
-            .filter((form) => form.status === 'aberto' && mine.has(form.id))
+            .filter((form) => windowForMember(
+              form, state?.audience ?? [],
+              state?.audience_groups ?? [], userId,
+            ).state === 'aberto')
             .map((form) => ({ id: form.id, title: form.title })));
         }
       } catch { if (alive) setFormTitles([]); }
@@ -96,17 +102,31 @@ export function GlobalSearch() {
     if (!supabase) return;
     void (async () => {
       const audience = await supabase.from('form_audience')
-        .select('form_id').eq('member_id', userId).limit(200);
+        .select('*').eq('member_id', userId).limit(200);
       if (!alive || audience.error || !audience.data?.length) return;
-      const ids = [...new Set(audience.data.map(
-        (row) => String((row as Record<string, unknown>).form_id)))];
-      const forms = await supabase.from('form_surveys')
-        .select('id,title').in('id', ids).eq('status', 'aberto').limit(200);
+      const ownAudience = audience.data.map(
+        (row) => normalizeAudience(row as Record<string, unknown>));
+      const ids = [...new Set(ownAudience.map((row) => row.form_id))];
+      const [forms, groups] = await Promise.all([
+        supabase.from('form_surveys').select('*')
+          .in('id', ids).eq('status', 'aberto').limit(200),
+        supabase.from('form_audience_groups').select('*')
+          .in('form_id', ids).limit(200),
+      ]);
       if (!alive || forms.error) return;
-      setFormTitles((forms.data ?? []).map((row) => {
-        const record = row as Record<string, unknown>;
-        return { id: String(record.id), title: String(record.title) };
-      }));
+      const ownGroupIds = new Set(ownAudience
+        .map((row) => row.group_id).filter(Boolean));
+      const ownGroups = groups.error ? []
+        : (groups.data ?? [])
+          .map((row) => normalizeAudienceGroup(
+            row as Record<string, unknown>))
+          .filter((group) => ownGroupIds.has(group.id));
+      setFormTitles((forms.data ?? [])
+        .map((row) => normalizeForm(row as Record<string, unknown>))
+        .filter((form) => windowForMember(
+          form, ownAudience, ownGroups, userId,
+        ).state === 'aberto')
+        .map((form) => ({ id: form.id, title: form.title })));
     })();
     return () => { alive = false; };
   }, [open, mode, currentUser?.id]);
@@ -116,7 +136,7 @@ export function GlobalSearch() {
   const has = (p: Parameters<typeof can>[1]) => can(currentUser, p);
 
   // Ctrl/Cmd+K de qualquer tela (sem roubar de campo de texto alheio:
-  // se o foco já está num input/textarea diferente, ainda assim abre —
+  // se o foco já está num input/textarea diferente, ainda assim abre:
   // é o atalho esperado de busca global).
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {

@@ -35,7 +35,7 @@ Total: **69 permissões × 7 cargos**
 | tools.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 5 | 17 |
 | tools.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 4 | 11 |
 | purchases.view | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, orientador | 20 | 18 |
-| purchases.request | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 23 | 20 |
+| purchases.request | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 23 | 21 |
 | purchases.approve | 3/7 | capitania, vice-capitania, gerente | 25 | 26 |
 | finance.view | 2/7 | capitania, vice-capitania | 17 | 31 |
 | finance.manage | 2/7 | capitania, vice-capitania | 2 | 20 |
@@ -77,7 +77,7 @@ Total: **69 permissões × 7 cargos**
 | signatures.manage_all | 2/7 | capitania, vice-capitania | 2 | 14 |
 | signatures.export | 2/7 | capitania, vice-capitania | 1 | 14 |
 | forms.create | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 7 |
-| forms.manage_all | 2/7 | capitania, vice-capitania | 2 | 35 |
+| forms.manage_all | 2/7 | capitania, vice-capitania | 2 | 39 |
 | forms.export | 2/7 | capitania, vice-capitania | 1 | 6 |
 
 ## Proposta enxuta (~30) — NÃO aplicada, aguarda aprovação item a item
