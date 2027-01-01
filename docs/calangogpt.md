@@ -96,9 +96,14 @@ numeradas clicáveis:
   checklist do avaliador, pauta no Calendário, decisão e feedback,
   histórico, materiais sem caminho interno, votos, projeto de
   execução, importação conferida e exportação declarada na aba.
-- Modelo CAD: metadados e versões, unidade declarada, peças
-  associadas nomeadas, genéricas e sem nome e associações. O total
-  de peças do arquivo não é persistido e o limite é declarado.
+- Modelo CAD: metadados e versões, unidade declarada, peças na
+  cena do arquivo com nomeadas, genéricas e sem nome, caixa
+  envolvente e associações. A contagem da cena grava no registro
+  ao abrir a prévia (0093); modelo ainda não contado declara a
+  falta e peça associada nunca se passa pelo total.
+- Conversa social sem pedido, como saudação, agradecimento ou
+  despedida, recebe resposta curta sem ferramenta, sem panorama
+  da equipe e sem citação. Pedido junto segue o caminho normal.
 - Oficina e ferramentas: situação, responsável, localização,
   manutenção e ferramentas com quem pergunta.
 - Testes e validações: validações e não conformidades por

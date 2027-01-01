@@ -23,6 +23,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   ANNOUNCEMENT_DRAFT_CATEGORY, CALI_LIMITS, CALI_LIMITS_UNAVAILABLE,
   READ_TOOLS, WRITE_TOOLS, annotateCitations, classifySpecialty,
+  conversationalCaliReply,
   computeCaliLimits, contextCutNote, detectInjection, detectMissingAreas,
   detectReadTools, directoryEntry, estimateCostUsd, missingAreasMarkdown,
   normalizeText, numberCitations, redactSensitive, resolveContextRefs,
@@ -1028,6 +1029,18 @@ export async function buildCaliChatContext(input: {
 
   const refs: CaliContextRef[] = request.contextRefs ?? [];
 
+  // Conversa social sem anexo não consulta registro, memória,
+  // histórico nem busca: um "Oi" recebe resposta social curta, sem
+  // panorama e sem citação que ninguém pediu.
+  const social = !request.attachmentText
+    && conversationalCaliReply(request.question);
+  if (social) {
+    notes.push('Conversa social sem pedido de dado. Responda curto e '
+      + 'social, sem panorama da equipe, sem número, sem citação e '
+      + 'sem apresentar registros. Convide a pessoa a perguntar o '
+      + 'que ela quer conferir.');
+  }
+
   // Área sem ferramenta (G1): o provedor declara a falta com estas
   // palavras do servidor, sem responder outra área com cara de
   // completa e sem inventar o conteúdo que não foi lido.
@@ -1039,7 +1052,7 @@ export async function buildCaliChatContext(input: {
       + missingAreasMarkdown(missingAreas));
   }
 
-  if (supabase && userId) {
+  if (supabase && userId && !social) {
     const internalAllowed = await input.hasPermission('ai.use_internal_tools');
     if (!internalAllowed) {
       notes.push('Contexto interno não incluído: seu cargo não tem '
@@ -1139,7 +1152,7 @@ export async function buildCaliChatContext(input: {
         toolsUsed = [...toolsUsed, 'busca_semantica'];
       }
     }
-  } else {
+  } else if (!social) {
     notes.push('Modo demonstração sem sessão de servidor: nenhum registro '
       + 'interno, histórico ou memória foi consultado. Responda só com a '
       + 'pergunta/anexo e declare essa limitação; não invente dado da equipe.');
@@ -1149,7 +1162,7 @@ export async function buildCaliChatContext(input: {
     blocks.push(dataBlock(marker, 'anexo_da_pessoa',
       truncate(request.attachmentText, 6000)));
   }
-  if (input.externalResults?.length) {
+  if (!social && input.externalResults?.length) {
     blocks.push(dataBlock(marker, 'fontes_externas',
       truncate(input.externalResults
         .map((r) => `- ${r.title} (${r.url}): ${r.snippet}`).join('\n'),
@@ -1159,7 +1172,7 @@ export async function buildCaliChatContext(input: {
   // Fontes numeradas: o provedor cita [n] e a UI linka [n] para o
   // registro. A lista vai como dado delimitado (rótulo é do registro);
   // a instrução de citar vai nas notas do servidor, fora do bloco.
-  const citations = numberCitations([
+  const citations = social ? [] : numberCitations([
     ...toolCitations,
     ...(input.externalResults ?? []).map((r) => ({
       kind: 'externo' as const, label: r.title, href: r.url,
@@ -1237,6 +1250,25 @@ export async function buildCaliLocalAnswer(input: {
     if (error || !conversation) {
       return { error: 'Conversa não encontrada.', status: 404 };
     }
+  }
+
+  // Conversa social sem anexo: resposta curta, sem ferramenta,
+  // memória, cartão ou citação.
+  const social = request.attachmentText
+    ? null : conversationalCaliReply(request.question);
+  if (social) {
+    return {
+      mode: 'local',
+      markdown: social,
+      cards: [],
+      citations: [],
+      toolsUsed: [],
+      deniedTools: [],
+      specialtyUsed,
+      memoriesUsed: 0,
+      internalContextIncluded: false,
+      estimatedCostUsd: 0,
+    };
   }
 
   const parts: string[] = [];

@@ -480,7 +480,7 @@ export function buildDemoData(): HubData {
     // executar no demo igual ao servidor. Peça genérica e sem nome
     // entram de propósito para a contagem declarada.
     cad_models: [
-      { id: 'cad-demo-1', name: 'Modelo completo 4x4 [DEMO]', original_filename: 'modelo-4x4-demo.glb', format: 'glb', size_bytes: 5242880, prototype_id: 'proto-4x4', is_current: true, uploaded_by: 'm-lider', unit: 'mm', notes: 'Versão fictícia de demonstração [DEMO].', created_at: iso(-5), updated_at: iso(-5) },
+      { id: 'cad-demo-1', name: 'Modelo completo 4x4 [DEMO]', original_filename: 'modelo-4x4-demo.glb', format: 'glb', size_bytes: 5242880, prototype_id: 'proto-4x4', is_current: true, uploaded_by: 'm-lider', unit: 'mm', part_count: 42, parts_named: 30, parts_generic: 7, parts_unnamed: 5, bbox_width: 1400, bbox_height: 1100, bbox_length: 2400, scene_counted_at: iso(-5), notes: 'Versão fictícia de demonstração [DEMO].', created_at: iso(-5), updated_at: iso(-5) },
       { id: 'cad-demo-0', name: 'Modelo anterior [DEMO]', original_filename: 'modelo-anterior-demo.stl', format: 'stl', size_bytes: 1048576, prototype_id: 'proto-anterior', is_current: false, uploaded_by: 'm-gerente', unit: 'desconhecida', created_at: iso(-90), updated_at: iso(-90) },
     ],
     cad_component_links: [

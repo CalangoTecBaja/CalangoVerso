@@ -79,7 +79,7 @@ check('roteiro de instalação não reaplica migrations e diferencia cargo de se
   const deploy = readFileSync(join(root, 'docs/deploy.md'), 'utf8');
   const migrations = readFileSync(join(root, 'docs/migrations.md'), 'utf8');
   assert.ok(deploy.includes('Não aplique ambas'));
-  assert.ok(deploy.includes('0001–0092'));
+  assert.ok(deploy.includes('0001–0093'));
   assert.ok(deploy.includes('um único vínculo de cargo'));
   assert.ok(deploy.includes('selo em `system_admins`'));
   assert.ok(!deploy.includes("r.slug in ('administrador', 'capitania')"));

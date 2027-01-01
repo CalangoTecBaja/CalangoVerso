@@ -35,7 +35,7 @@ import {
   CAD_SUBSYSTEM_BY_SLUG, CAD_UNGROUPED, CAD_UNGROUPED_COLOR,
   CAD_UNGROUPED_LABEL, CAD_UNITS, cadDimensionReadings, cadFileFormat,
   cadFormatKind, cadUnitLabel, cadViewDimensions, formatCadBytes,
-  formatCadMeasure, isCadQualityProfile, isValidCadExternalUrl,
+  formatCadDimension, formatCadMeasure, isCadQualityProfile, isValidCadExternalUrl,
   normalizeCadUnit,
   type CadGroupKey, type CadQualityProfile, type CadSubsystemSlug,
   type CadUnit, type CadView,
@@ -84,6 +84,16 @@ interface CadVersion {
   originalSizeBytes: number | null;
   /** Unidade original declarada (0019); desconhecida = sem medida confiável. */
   unit: CadUnit;
+  /** Contagem da cena gravada no registro (0093); null = ainda não
+   *  contada, nunca zero. Grava ao abrir a prévia com
+   *  engineering.manage e no envio otimizado. */
+  partCount: number | null;
+  partsNamed: number | null;
+  partsGeneric: number | null;
+  partsUnnamed: number | null;
+  bboxWidth: number | null;
+  bboxHeight: number | null;
+  bboxLength: number | null;
 }
 
 const DEMO_VERSION: CadVersion = {
@@ -105,6 +115,13 @@ const DEMO_VERSION: CadVersion = {
   originalSizeBytes: null,
   // Demo esquemático: nenhuma unidade física é declarada para ele.
   unit: 'desconhecida',
+  partCount: null,
+  partsNamed: null,
+  partsGeneric: null,
+  partsUnnamed: null,
+  bboxWidth: null,
+  bboxHeight: null,
+  bboxLength: null,
 };
 
 const VIEW_LABELS: { view: CadView; label: string }[] = [
@@ -210,6 +227,15 @@ export function ModeloCadModule() {
           ? row.original_size_bytes : null,
         // Coluna da 0019: ausente/null = desconhecida declarada, sem quebrar.
         unit: normalizeCadUnit(row.unit),
+        // Colunas da 0093: ausente/null = cena ainda não contada.
+        // numeric pode vir como texto: converte sem inventar zero.
+        partCount: row.part_count == null ? null : Number(row.part_count),
+        partsNamed: row.parts_named == null ? null : Number(row.parts_named),
+        partsGeneric: row.parts_generic == null ? null : Number(row.parts_generic),
+        partsUnnamed: row.parts_unnamed == null ? null : Number(row.parts_unnamed),
+        bboxWidth: row.bbox_width == null ? null : Number(row.bbox_width),
+        bboxHeight: row.bbox_height == null ? null : Number(row.bbox_height),
+        bboxLength: row.bbox_length == null ? null : Number(row.bbox_length),
       };
     }));
     // data.subsystems entra só para mapear o slug; recarregar quando mudar.
@@ -263,10 +289,68 @@ export function ModeloCadModule() {
   const onSelect = useCallback((selection: CadPartSelection | null) => {
     setSelected(selection);
   }, []);
+  const sceneSavedRef = useRef<string | null>(null);
   const onModelInfo = useCallback((info: CadModelInfo) => {
     setViewerError(null);
     setModelInfo(info);
-  }, []);
+    // Contagem da cena grava no registro (0093) para o CalangoGPT
+    // responder o total sem abrir o arquivo. Só quem gerencia o
+    // modelo grava, uma vez por versão e contagem, e falha declara
+    // sem fingir que gravou. Sem isso, a leitura só tinha as peças
+    // associadas e zero virava total falso.
+    if (mode !== 'supabase' || !canManage
+      || previewVersion.kind !== 'upload') return;
+    const dims = info.dimensions;
+    const already = previewVersion.partCount === info.partCount
+      && previewVersion.partsNamed === info.identification.named
+      && previewVersion.bboxLength === (dims?.length ?? null);
+    const key = `${previewVersion.id}:${info.partCount}:`
+      + `${dims?.length ?? 'sem-caixa'}`;
+    if (already || sceneSavedRef.current === key) return;
+    sceneSavedRef.current = key;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    const versionId = previewVersion.id;
+    void supabase
+      .from('cad_models')
+      .update({
+        part_count: info.partCount,
+        parts_named: info.identification.named,
+        parts_generic: info.identification.generic,
+        parts_unnamed: info.identification.unnamed,
+        bbox_width: dims?.width ?? null,
+        bbox_height: dims?.height ?? null,
+        bbox_length: dims?.length ?? null,
+        scene_counted_at: new Date().toISOString(),
+      })
+      .eq('id', versionId)
+      .select('id')
+      .then(({ data: rows, error }) => {
+        const zeroError = error ? null : exactlyOneAffected(rows, 'salvar');
+        if (error || zeroError) {
+          toast(
+            error && /part_count|parts_|bbox_|scene_counted/.test(error.message)
+              ? 'Contagem da cena não gravou: rode a migration '
+                + '0093_cad_contagem_cena.sql. A prévia segue certa.'
+              : `Contagem da cena não gravou: ${error?.message ?? zeroError}`,
+            'erro',
+          );
+          return;
+        }
+        setVersions((prev) => prev.map((v) => (v.id === versionId
+          ? {
+            ...v,
+            partCount: info.partCount,
+            partsNamed: info.identification.named,
+            partsGeneric: info.identification.generic,
+            partsUnnamed: info.identification.unnamed,
+            bboxWidth: dims?.width ?? null,
+            bboxHeight: dims?.height ?? null,
+            bboxLength: dims?.length ?? null,
+          }
+          : v)));
+      });
+  }, [mode, canManage, previewVersion, toast]);
   const onViewerError = useCallback((message: string) => {
     setViewerError(message);
     setModelInfo(null);
@@ -427,6 +511,9 @@ export function ModeloCadModule() {
       let uploadFile: Blob = file;
       let uploadFormat = format;
       let originalSizeBytes: number | null = null;
+      let sceneCounts: {
+        total: number; named: number; generic: number; unnamed: number;
+      } | null = null;
       if (format === 'glb' || format === 'gltf') {
         setUploadStage('Otimizando modelo…');
         const { optimizeCadGlb } = await import('@/lib/cad-optimize');
@@ -441,6 +528,7 @@ export function ModeloCadModule() {
           + '. Completo segue no Drive/CAD.',
         );
         const report = optimized.identification;
+        sceneCounts = report.optimized;
         toast(
           `Identificação: ${report.optimized.named} nomeadas, `
           + `${report.optimized.generic} com nome genérico e `
@@ -474,6 +562,13 @@ export function ModeloCadModule() {
           externalUrl: externalUrl || null,
           originalSizeBytes,
           unit: uploadUnit,
+          partCount: sceneCounts?.total ?? null,
+          partsNamed: sceneCounts?.named ?? null,
+          partsGeneric: sceneCounts?.generic ?? null,
+          partsUnnamed: sceneCounts?.unnamed ?? null,
+          bboxWidth: null,
+          bboxHeight: null,
+          bboxLength: null,
         };
         setVersions((prev) => [
           version,
@@ -528,6 +623,15 @@ export function ModeloCadModule() {
         external_url: externalUrl || null,
         original_size_bytes: originalSizeBytes,
         unit: uploadUnit,
+        // Contagem da cena da prévia otimizada (0093). STL, OBJ e
+        // só-download nascem sem contagem e gravam ao abrir a prévia.
+        ...(sceneCounts ? {
+          part_count: sceneCounts.total,
+          parts_named: sceneCounts.named,
+          parts_generic: sceneCounts.generic,
+          parts_unnamed: sceneCounts.unnamed,
+          scene_counted_at: new Date().toISOString(),
+        } : {}),
       };
       const dropped: string[] = [];
       let inserted: unknown = null;
@@ -551,7 +655,11 @@ export function ModeloCadModule() {
       if (!insertError && dropped.length > 0) {
         const migrations = [
           ...(dropped.includes('unit') ? ['0019_cad_unidade.sql (unidade)'] : []),
-          ...(dropped.some((f) => f !== 'unit')
+          ...(dropped.some((f) => ['part_count', 'parts_named',
+            'parts_generic', 'parts_unnamed', 'scene_counted_at'].includes(f))
+            ? ['0093_cad_contagem_cena.sql (contagem da cena)'] : []),
+          ...(dropped.some((f) => !['unit', 'part_count', 'parts_named',
+            'parts_generic', 'parts_unnamed', 'scene_counted_at'].includes(f))
             ? ['0017_cad_link_drive.sql (link do Drive/tamanho original)'] : []),
         ];
         toast(
@@ -659,7 +767,9 @@ export function ModeloCadModule() {
             label: 'Comprimento',
             value: readings
               ? (readings.unitUnknown
-                ? String(readings.original.length)
+                // Coordenada do arquivo formatada como toda cota:
+                // numero cru com quinze casas nao e medida.
+                ? formatCadDimension(readings.original.length)
                 : formatCadMeasure(readings.original.length, readings.original.unit))
               : '–',
             hint: readings

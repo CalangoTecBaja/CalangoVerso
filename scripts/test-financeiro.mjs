@@ -116,7 +116,10 @@ export const macroSummary = () => ({
   openWorkEnd: null, slackDays: null, undatedFronts: 0,
 });
 export const civilToday = () => '2026-12-27';
-export const cadIdentificationSummary = () => ({ named: 0, generic: 0, unnamed: 0 });
+export const cadIdentificationSummary = () => ({ total: 0, named: 0, generic: 0, unnamed: 0, withoutName: 0 });
+export const formatCadMeasure = (value) => String(value);
+export const normalizeCadUnit = () => 'desconhecida';
+export const conversationalCaliReply = () => null;
 export const isGenericCadPartName = () => false;
 export const CAD_UNNAMED_PART_LABEL = 'Peça sem nome no arquivo';
 export const ownReminders = (rows, ownerId) => rows.filter((r) => r.owner_id === ownerId);
@@ -557,7 +560,7 @@ check('migration 0053 aditiva, baseline anexada, versão do esquema no código',
     '-- 0053_arrecadacao_financeiro.sql (anexada a baseline)'));
   assert.ok(baseline.includes(sql.trim()));
   assert.match(read('lib/platform-status.ts'),
-    /SCHEMA_MIGRATION = '0092'/);
+    /SCHEMA_MIGRATION = '0093'/);
 });
 
 check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', () => {
@@ -572,7 +575,7 @@ check('migration 0047 fecha RLS e expõe só agregado e meta com histórico', ()
     sql.slice(sql.indexOf('finance_dashboard('))));
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0047_financeiro_restrito_dashboard.sql'));
-  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0092'/);
+  assert.match(read('lib/platform-status.ts'), /SCHEMA_MIGRATION = '0093'/);
 });
 
 console.log(`${passed} verificações de financeiro aprovadas.`);

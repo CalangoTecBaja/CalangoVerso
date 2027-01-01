@@ -4,6 +4,29 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-01 (CalangoGPT e CAD: três erros dos prints)
+
+- Saudação sem pedido não vira panorama: um "Oi" caía no fallback
+  da especialidade, rodava as ferramentas do panorama e respondia
+  com contagem de membros e citações do diretório. Conversa social
+  sem anexo agora recebe resposta curta sem ferramenta, sem leitura
+  de registro, sem memória, sem busca semântica ou externa e sem
+  citação, no provedor, no local do servidor, no local do cliente e
+  no lançador. Pedido junto com a saudação segue o caminho normal.
+- Peças do CAD: a contagem da cena vivia só na tela e o assistente
+  lia apenas as peças associadas a registros, respondendo zero
+  como se fosse o total do modelo. Migration 0093 grava no
+  registro peças na cena, nomeadas, genéricas e sem nome, caixa
+  envolvente e quando contou, ao abrir a prévia com
+  engineering.manage e no envio otimizado. A ferramenta responde o
+  total da cena primeiro, separado das associadas; modelo ainda
+  não contado declara a falta, nunca zero. Trava de contagem
+  negativa no banco, aditiva e idempotente.
+- Comprimento do CAD formatado: o cartão mostrava a coordenada crua
+  do arquivo com quinze casas quando a unidade era desconhecida.
+  Agora sai como toda cota, com até três casas e vírgula decimal,
+  e a unidade desconhecida segue declarada sem fingir medida.
+
 ## 2027-01-01 (CalangoGPT: forma e fluidez, V1 a V4)
 
 - V1, resposta curta e direta: regra de forma no prompt de sistema

@@ -8,7 +8,7 @@ import {
 } from './financeiro';
 import { civilToday, fmtDate, fmtMoney } from './format';
 import { subsystemSectionHref } from './subsistema-secoes';
-import { cadIdentificationSummary, isGenericCadPartName, CAD_UNNAMED_PART_LABEL, type CadPartNameStatus } from './cad';
+import { cadIdentificationSummary, formatCadMeasure, isGenericCadPartName, normalizeCadUnit, CAD_UNNAMED_PART_LABEL, type CadPartNameStatus } from './cad';
 import { ownReminders, reminderState, sortReminders, REMINDER_STATE_LABEL } from './lembretes';
 import { regulationSource } from './regulamento';
 import {
@@ -29,6 +29,7 @@ import { dependencyState, isTaskOverdue } from './schedule';
 import { TASK_STATUS_LABELS, type AiCard, type AiCitation, type AiKnowledgeChunk, type AiSpecialty, type HubData, type Permission, type Task } from './types';
 import { CALI_LIMITS, CaliActor, CaliContextRef, classifySpecialty, contextCutNote, contextProjectIds, contextPrototypeIds, contextSeasonIds, contextSubsystemIds, detectInjection, directoryEntry, normalizeText, redactSensitive, resolveContextRefs, specialtyDef } from './cali-base';
 import { ANNOUNCEMENT_DRAFT_CATEGORY, DOCUMENT_PUBLISHED_STATUS, annotateCitations, knowledgeSourceHref, numberCitations } from './cali-apresentacao';
+import { conversationalCaliReply } from './cali-visual';
 
 export interface ToolDef {
   name: string;
@@ -59,7 +60,7 @@ export const READ_TOOLS: ToolDef[] = [
   { name: 'lembretes', label: 'Meus lembretes', kind: 'leitura', permission: 'dashboard.view', specialties: ['geral', 'gestao'], description: 'Só os lembretes de quem pergunta: vencidos, de hoje, futuros e feitos. Lembrete alheio nunca entra.' },
   { name: 'regulamento', label: 'Regulamento', kind: 'leitura', permission: 'dashboard.view', specialties: ['geral', 'competicao', 'engenharia'], description: 'Metadados, versão, tópicos por subsistema e trecho só de extração conferida do PDF, para todo membro aprovado. Sem extração conferida, declara a falta e nunca inventa regra.' },
   { name: 'temporadas', label: 'Temporadas e ano', kind: 'leitura', permission: 'dashboard.view', specialties: ['geral', 'gestao', 'competicao'], description: 'Temporada atual, período, próxima, última, pendência de datas e carros por ano.' },
-  { name: 'cad', label: 'Modelo CAD', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados'], description: 'Metadados e versões do modelo, unidade, peças associadas nomeadas, genéricas e sem nome, e associações. Total de peças do arquivo não é persistido e é declarado.' },
+  { name: 'cad', label: 'Modelo CAD', kind: 'leitura', permission: 'engineering.view', specialties: ['engenharia', 'dados'], description: 'Metadados e versões do modelo, unidade, peças na cena do arquivo com nomeadas, genéricas e sem nome, peças associadas a registros e associações. Cena ainda não contada é declarada, nunca zero.' },
   { name: 'oficina', label: 'Oficina e ferramentas', kind: 'leitura', permission: 'workshop.view', specialties: ['engenharia', 'geral'], description: 'Ferramental: situação, responsável, localização, manutenção e ferramentas com quem pergunta.' },
   { name: 'testes', label: 'Testes e validações', kind: 'leitura', permission: 'quality.view', specialties: ['engenharia', 'competicao'], description: 'Validações e não conformidades por subsistema, protótipo, resultado e gravidade. Requisitos sem coleção são declarados.' },
   { name: 'prototipos', label: 'Protótipos e subsistemas', kind: 'leitura', permission: 'subsystems.view', specialties: ['engenharia', 'gestao', 'geral'], description: 'Carro como entidade: status, temporada, especificações do legado, fotos e participações. Subsistema: descrição, liderança, núcleos de Gestão e membros.' },
@@ -108,7 +109,7 @@ export const WRITE_PAYLOAD_FIELDS: Record<string, string[]> = {
  *  fora por desenho, em qualquer onda. */
 export const PENDING_SOURCES = [
   'Texto do PDF do Regulamento: só trecho de extração cadastrada e conferida por outra pessoa entra na base. Sem extração conferida sobre o tema, o assistente lê metadados, versão e tópicos cadastrados e declara a falta, nunca resume regra que não leu.',
-  'Peças do arquivo CAD: o total de peças e a contagem nomeadas, genéricas e sem nome do arquivo inteiro não são persistidos; a leitura conta as peças associadas e declara o limite.',
+  'Peças do arquivo CAD: a contagem da cena grava no registro quando quem gerencia abre a prévia ou envia o modelo; modelo ainda não contado declara a falta e peça associada nunca se passa pelo total.',
   'Requisitos de testes: sem coleção hoje; validações e não conformidades são lidas, requisito não é inventado.',
   'Cotações comparadas de compra: sem coleção hoje; datas, risco, fornecedor, quantidade, vínculo e aprovação da solicitação são lidos.',
   'Atas de reunião: sem coleção hoje.',
@@ -2004,7 +2005,9 @@ function toolCad(
     'cad', 'modelo', 'modelos', 'peca', 'pecas', 'nome', 'nomeada',
     'nomeadas', 'generica', 'genericas', 'sem', 'arquivo', 'versao',
     'versoes', 'unidade', 'associacao', 'associacoes', 'conjunto',
-    'conjuntos', 'arvore', 'atual',
+    'conjuntos', 'arvore', 'atual', 'quantas', 'quantos', 'total',
+    'cena', 'tem', 'comprimento', 'largura', 'altura', 'medida',
+    'medidas', 'dimensao', 'dimensoes',
   ]);
   const currentLinks = (current
     ? links.filter((link) => link.cad_model_id === current.id) : links)
@@ -2027,6 +2030,7 @@ function toolCad(
     .map((model) => `- **${model.name}**${model.is_current ? ' (atual)' : ''}: `
       + `${model.format.toUpperCase()}`
       + `${model.size_bytes ? `, ${(model.size_bytes / 1048576).toFixed(1)} MB` : ''}`
+      + `${model.part_count != null ? `, ${model.part_count} peças na cena` : ', cena ainda não contada'}`
       + `, unidade ${model.unit && model.unit !== 'desconhecida' ? model.unit : 'desconhecida, medida sem unidade confiável'}`
       + `${subsystemName(data, model.subsystem_id) ? `, subsistema ${subsystemName(data, model.subsystem_id)}` : ', modelo completo ou sem subsistema declarado'}`
       + `${model.prototype_id ? `, protótipo ${data.prototypes.find((proto) => proto.id === model.prototype_id)?.name ?? 'não encontrado'}` : ''}`
@@ -2039,13 +2043,33 @@ function toolCad(
       + (modelLines.length
         ? `Versões cadastradas (${models.length}):\n${modelLines.join('\n')}\n\n`
         : 'Nenhuma versão cadastrada nos metadados carregados.\n\n')
-      + `**Peças associadas ao modelo atual**: ${summary.total} no total, `
+      // Total da cena primeiro e separado das associadas: peça
+      // associada é só a ligada a registro da plataforma e nunca
+      // se passa pelo total do modelo. Cena sem contagem gravada
+      // declara a falta, nunca vira zero.
+      + (current && current.part_count != null
+        ? `**Peças na cena do modelo atual**: ${current.part_count} no total`
+          + (current.parts_named != null
+            ? `, ${current.parts_named} nomeadas, `
+              + `${current.parts_generic ?? 0} genéricas e `
+              + `${current.parts_unnamed ?? 0} sem nome`
+            : '')
+          + (current.bbox_length != null
+            ? `. Caixa envolvente, largura por altura por comprimento: `
+              + `${formatCadMeasure(current.bbox_width ?? 0, normalizeCadUnit(current.unit))} por `
+              + `${formatCadMeasure(current.bbox_height ?? 0, normalizeCadUnit(current.unit))} por `
+              + `${formatCadMeasure(current.bbox_length, normalizeCadUnit(current.unit))}`
+            : '')
+          + '.\n\n'
+        : '**Peças na cena do modelo atual**: ainda não contadas no '
+          + 'registro. Quem gerencia o modelo abre a prévia na aba '
+          + 'Modelo CAD e a contagem grava; até lá, o total do arquivo '
+          + 'não é conhecido aqui e não é zero.\n\n')
+      + `**Peças associadas a registros da plataforma**: ${summary.total}, `
       + `${summary.named} nomeadas, ${summary.generic} genéricas e `
       + `${summary.unnamed} sem nome (${summary.withoutName} sem nome útil). `
-      + 'A contagem é das peças associadas a registros da plataforma: '
-      + 'o total de peças do arquivo e a contagem do arquivo inteiro '
-      + 'não são persistidos no banco e só aparecem ao abrir o '
-      + 'modelo na aba, sem identificação fingida.\n'
+      + 'Associada é só a peça ligada a um registro da plataforma, '
+      + 'não o total de peças do modelo.\n'
       + (byType.size
         ? `\nAssociações por tipo: ${[...byType.entries()].map(([type, count]) => `${type} ${count}`).join(', ')}.\n`
         : '\nNenhuma associação de componente cadastrada para o modelo atual.\n')
@@ -2630,7 +2654,7 @@ const INTENT_RULES: { tool: string; re: RegExp }[] = [
   { tool: 'regulamento', re: /\bregulamento\b/ },
   { tool: 'lembretes', re: /\blembretes?\b/ },
   { tool: 'temporadas', re: /\btemporadas?\b/ },
-  { tool: 'cad', re: /\bcad\b|modelo 3d|pecas? sem nome|pecas? do modelo|arvore do modelo|modelo cad/ },
+  { tool: 'cad', re: /\bcad\b|modelo 3d|pecas? sem nome|pecas? do modelo|pecas? na cena|arvore do modelo|modelo cad/ },
   { tool: 'oficina', re: /\boficina\b|\bferramentas?\b|ferramental/ },
   { tool: 'testes', re: /\btestes\b|validacoes|nao conformidades?|requisitos e conformidade/ },
   { tool: 'administracao', re: /\badministracao\b|cadastros? aguardando|aguardam aprovacao|solicitacoes de cargo|aprovacoes do comando|status da plataforma|logs do sistema/ },
@@ -2664,6 +2688,10 @@ export function hasReadIntent(question: string): boolean {
 export function detectReadTools(
   question: string, specialty: AiSpecialty,
 ): string[] {
+  // Conversa social sem pedido não roda ferramenta: sem isso, um
+  // "Oi" caía no fallback da especialidade e virava panorama da
+  // equipe com citações que ninguém pediu.
+  if (conversationalCaliReply(question)) return [];
   const q = normalizeText(question);
   // Área sem ferramenta (G1): a declaração da falta é a resposta dela.
   // Ferramenta de outra área só entra se outra parte da pergunta, sem
@@ -2685,9 +2713,16 @@ export function detectReadTools(
     }
     return found.slice(0, CALI_LIMITS.maxToolCallsPerAnswer);
   }
-  const found: string[] = [];
+  let found: string[] = [];
   for (const rule of INTENT_RULES) {
     if (rule.re.test(q) && !found.includes(rule.tool)) found.push(rule.tool);
+  }
+  // Peça do CAD não é peça de estoque: "quantas peças tem o CAD"
+  // casava as duas regras e a resposta misturava as contagens.
+  // Estoque só fica com palavra própria de estoque na pergunta.
+  if (found.includes('cad') && found.includes('estoque')
+    && !/(estoque|saldo de|movimentac|retirad|devoluc|disponivel)/.test(q)) {
+    found = found.filter((tool) => tool !== 'estoque');
   }
   if (!found.length) {
     const def = specialtyDef(specialty);
@@ -2804,6 +2839,20 @@ export function answerLocal(
 ): CaliAnswer {
   const specialtyUsed = specialty === 'automatico'
     ? classifySpecialty(question) : specialty;
+  // Conversa social sem anexo: resposta curta, sem ferramenta,
+  // sem cartão e sem citação.
+  const social = attachmentText ? null : conversationalCaliReply(question);
+  if (social) {
+    return {
+      markdown: social,
+      cards: [],
+      citations: [],
+      toolsUsed: [],
+      specialtyUsed,
+      mode: 'local',
+      deniedTools: [],
+    };
+  }
   // Referência resolve contra o registro real: rótulo nasce do dado,
   // fora do acesso ou inexistente cai e é declarado sem confirmar
   // existência (G3). Recorte nunca amplia acesso.

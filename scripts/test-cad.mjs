@@ -240,6 +240,21 @@ check('tamanho de arquivo legível', () => {
   assert.equal(cad.formatCadBytes(5 * 1024 * 1024), '5 MB');
 });
 
+check('cota formatada sem numero cru de quinze casas', () => {
+  assert.equal(cad.formatCadDimension(2.238772109610394), '2,239');
+  assert.equal(
+    cad.formatCadMeasure(2.238772109610394, 'desconhecida'),
+    '2,239 (unidade desconhecida)');
+  const tela = readFileSync(
+    new URL('../components/modules/modelo-cad.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(tela, /String\(readings\.original\.length\)/);
+  assert.match(tela, /formatCadDimension\(readings\.original\.length\)/);
+  // Contagem da cena grava ao abrir a previa e no envio otimizado.
+  assert.match(tela, /part_count: info\.partCount/);
+  assert.match(tela, /part_count: sceneCounts\.total/);
+  assert.match(tela, /0093_cad_contagem_cena\.sql/);
+});
+
 console.log(`\n${passed} verificações do Modelo CAD passaram.`);
 
 // --- link do Drive + otimização automática de GLB ---------------------------

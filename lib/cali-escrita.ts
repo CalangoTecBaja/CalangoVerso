@@ -1319,7 +1319,7 @@ function draftSections(
     return `- Modelos cadastrados: ${data.cad_models.length}; `
       + `atuais: ${current.length}; peças associadas: ${links.length}\n`
       + '- Nomeadas, genéricas e sem nome ficam na ferramenta do '
-      + 'CAD; total de peças do arquivo não é persistido.';
+      + 'CAD; a contagem da cena do modelo atual fica na ferramenta do CAD.';
   }));
   sections.push(pilotsSection(missing));
   return sections;

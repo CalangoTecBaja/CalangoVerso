@@ -176,13 +176,36 @@ check('cronogramas C1 a C5 inteiros', () => {
   }
 });
 
-check('CAD: metadados, contagem nomeadas, genéricas e sem nome, associações', () => {
-  const a = ask(membro, 'Quantas peças associadas do CAD estão nomeadas, genéricas e sem nome?');
+check('CAD: cena contada separada das peças associadas', () => {
+  const a = ask(membro, 'Quantas peças tem o atual CAD?');
   assert.ok(a.toolsUsed.includes('cad'));
-  assert.match(a.markdown, /1 nomeadas, 1 genéricas e 1 sem nome/);
-  assert.match(a.markdown, /total de peças do arquivo/);
+  // Total da cena gravado no registro, nao o zero das associadas.
+  assert.match(a.markdown, /Peças na cena do modelo atual\*\*: 42 no total/);
+  assert.match(a.markdown, /30 nomeadas, 7 genéricas e 5 sem nome/);
+  assert.match(a.markdown,
+    /Peças associadas a registros da plataforma\*\*: 3, 1 nomeadas, 1 genéricas e 1 sem nome/);
+  assert.doesNotMatch(a.markdown, /0 peças/);
+  // Peca do CAD nao e peca de estoque na mesma resposta.
+  assert.ok(!cali.detectReadTools(
+    'Quantas peças tem o atual CAD?', 'geral').includes('estoque'));
+  assert.ok(cali.detectReadTools(
+    'Quantas peças tem em estoque?', 'geral').includes('estoque'));
   assert.match(a.markdown, /unidade mm/);
   assert.match(a.markdown, /Associações por tipo/);
+  // Modelo ainda nao contado declara a falta, nunca zero.
+  const semContagem = {
+    ...data,
+    cad_models: data.cad_models.map((m) => ({
+      ...m, part_count: null, parts_named: null,
+      parts_generic: null, parts_unnamed: null,
+    })),
+    cad_component_links: [],
+  };
+  const b = cali.answerLocal(semContagem, membro,
+    'Quantas peças tem o atual CAD?', 'automatico', geral);
+  assert.match(b.markdown, /ainda não contadas no registro/);
+  assert.match(b.markdown, /não é zero/);
+  assert.doesNotMatch(b.markdown, /\*\*: 0 no total/);
   const negado = ask(trainee, 'Quais peças sem nome existem no CAD?');
   assert.ok(negado.deniedTools.includes('cad'));
   assert.doesNotMatch(negado.markdown, /Tubo principal/);
@@ -380,4 +403,16 @@ check('documento do CalangoGPT declara a cobertura G2 sem travessão novo', () =
   assert.match(doc, /Mapa de Dependências\s*\nmora em Projetos/);
 });
 
+check('Oi responde social, sem ferramenta, cartão ou citação', () => {
+  const a = ask(membro, 'Oi');
+  assert.deepEqual(a.toolsUsed, []);
+  assert.deepEqual(a.citations, []);
+  assert.deepEqual(a.cards, []);
+  assert.doesNotMatch(a.markdown, /Panorama|membros ativos|diretório/);
+  assert.deepEqual(cali.detectReadTools('Oi', 'geral'), []);
+  assert.ok(cali.detectReadTools(
+    'Oi, quantas atividades estão atrasadas?', 'geral').length > 0);
+});
+
 console.log(`\n${passed} verificações da onda G2 do CalangoGPT aprovadas.`);
+

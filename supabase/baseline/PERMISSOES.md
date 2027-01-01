@@ -23,7 +23,7 @@ Total: **69 permissões × 7 cargos**
 | projects.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 13 | 19 |
 | tasks.manage | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 15 | 46 |
 | engineering.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 40 | 48 |
-| engineering.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 12 | 60 |
+| engineering.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 12 | 61 |
 | quality.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 10 | 20 |
 | quality.manage | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 14 |
 | workshop.view | 6/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador | 6 | 17 |
@@ -66,8 +66,8 @@ Total: **69 permissões × 7 cargos**
 | admin.access | 0/7 | — (selo técnico) | 14 | 50 |
 | ai.use | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 17 | 64 |
 | ai.use_internal_tools | 7/7 | capitania, vice-capitania, gerente, lider_subsistema, membro, orientador, trainee | 8 | 10 |
-| ai.use_external_search | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 5 | 6 |
-| ai.execute_actions | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 8 | 11 |
+| ai.use_external_search | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 6 | 6 |
+| ai.execute_actions | 5/7 | capitania, vice-capitania, gerente, lider_subsistema, membro | 10 | 11 |
 | ai.manage_knowledge | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 5 | 18 |
 | ai.approve_memories | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 6 | 42 |
 | ai.manage_models | 1/7 | capitania | 2 | 3 |

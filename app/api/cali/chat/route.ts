@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
-  CALI_LIMITS, caliOutputTokenCap, sanitizeExternalQuery,
+  CALI_LIMITS, caliOutputTokenCap, conversationalCaliReply,
+  sanitizeExternalQuery,
 } from '@/lib/cali';
 import { guardCaliRoute, readJsonBody } from '@/lib/cali-api-guard';
 import { parseCaliChatRequest } from '@/lib/cali-contract';
@@ -130,8 +131,12 @@ export async function POST(request: Request) {
   // Pesquisa externa embutida: permissão, Control Center, config do
   // servidor e preço próprio conferidos antes da reserva. Desligada
   // por padrão; sem preço, desligada declarada.
+  // Conversa social sem anexo não gasta busca externa nem
+  // embeddings: a resposta é social e curta, sem fonte.
+  const social = !input.attachmentText
+    && conversationalCaliReply(input.question);
   let searchPrice: number | null = null;
-  if (input.externalSearch) {
+  if (input.externalSearch && !social) {
     if (!guard.supabase
       || !(await guard.hasPermission('ai.use_external_search'))) {
       return NextResponse.json({
@@ -162,9 +167,10 @@ export async function POST(request: Request) {
   // visível para quem pergunta. Sem vetor, não embedda a pergunta
   // à toa e o estado vai declarado no header.
   let semanticState: 'ativos' | 'sem-vetores' | 'desligado'
-    | 'indisponivel' = embeddingsReady(cfg) ? 'sem-vetores' : 'desligado';
+    | 'indisponivel' = !social && embeddingsReady(cfg)
+      ? 'sem-vetores' : 'desligado';
   let semanticCost: number | null = null;
-  if (embeddingsReady(cfg) && guard.supabase && guard.userId
+  if (!social && embeddingsReady(cfg) && guard.supabase && guard.userId
     && await guard.hasPermission('ai.use_internal_tools')) {
     const { count, error } = await guard.supabase
       .from('ai_knowledge_chunks')

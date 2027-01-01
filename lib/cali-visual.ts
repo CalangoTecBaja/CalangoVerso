@@ -43,7 +43,48 @@ export const CALI_FORM_RULES = [
   '- Análise, comparação, explicação detalhada ou texto pedido recebem '
     + 'resposta completa no tamanho que o pedido exige. Fora isso, '
     + 'calibre o tamanho pelo tipo da pergunta e pare ao responder.',
+  '- Saudação, agradecimento ou despedida sem pedido junto recebe '
+    + 'resposta social curta, sem panorama da equipe, sem dado e sem '
+    + 'citação. Panorama só entra quando a pessoa pede o panorama.',
 ] as const;
+
+/** Conversa social sem pedido: saudação, agradecimento, despedida,
+ *  confirmação curta ou pergunta de identidade, e nada além disso.
+ *  Devolve a resposta curta pronta, ou null quando há pedido de
+ *  verdade junto. Quem chama não roda ferramenta, não lê registro e
+ *  não cita fonte para conversa social: um "Oi" não é pedido de
+ *  panorama da equipe. */
+export function conversationalCaliReply(question: string): string | null {
+  const q = normalizeText(question)
+    .replace(/[!?.…,;:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!q) return null;
+  if (/^(oi|ola|opa|eai|eae|salve|fala|hey|hello|bom dia|boa tarde|boa noite)( calangogpt| calango| pessoal| equipe)?( tudo bem| como vai| como voce esta| beleza)?$/.test(q)) {
+    return 'Oi! Pergunte o que quiser sobre a equipe, ou peça um caminho '
+      + 'no sistema, que eu respondo direto.';
+  }
+  if (/^(tudo bem|como vai|como voce esta|beleza)$/.test(q)) {
+    return 'Tudo bem por aqui. O que você quer conferir?';
+  }
+  if (/^(obrigado|obrigada|valeu|agradeco|muito obrigado|muito obrigada)( calangogpt| calango)?$/.test(q)) {
+    return 'Por nada. Se precisar de outra coisa, é só chamar.';
+  }
+  if (/^(tchau|ate mais|ate logo|fui|falou)( calangogpt| calango)?$/.test(q)) {
+    return 'Até mais!';
+  }
+  if (/^(ok|entendi|perfeito|combinado|certo|show|otimo|boa)$/.test(q)) {
+    return 'Combinado.';
+  }
+  if (/^(quem e voce|o que voce faz|o que voce pode fazer|como voce funciona|para que voce serve)$/.test(q)) {
+    return 'Sou o CalangoGPT, assistente interno da CalangoTec Baja. '
+      + 'Respondo com os registros que você pode abrir, mostro o '
+      + 'caminho nas abas e preparo ações como prévia para você '
+      + 'confirmar. Pergunte, por exemplo, pelas suas atividades '
+      + 'em atraso.';
+  }
+  return null;
+}
 
 export type CaliQuestionKind = 'navegacao' | 'dado' | 'analise' | 'geral';
 
@@ -72,6 +113,11 @@ export function caliOutputTokenCap(input: {
   attachmentChars?: number;
 }): number {
   const configured = Math.max(1, Math.floor(input.configuredMax) || 1);
+  // Conversa social sem anexo: resposta curta, teto curto.
+  if (!(input.attachmentChars ?? 0)
+    && conversationalCaliReply(input.question)) {
+    return Math.min(configured, 160);
+  }
   const kind = classifyCaliQuestion(input.question);
   if (kind === 'analise') return configured;
   if ((input.attachmentChars ?? 0) > 0) {

@@ -1447,11 +1447,14 @@ export interface ScheduleSettings {
   updated_by?: string | null; updated_at?: string;
 }
 
-/** Metadados de uma versão do Modelo CAD (0008, 0017, 0019). A lista
- *  de peças do arquivo não mora no banco: nomeada, genérica e sem
- *  nome só são contáveis nas peças associadas (CadComponentLink) ou
- *  ao abrir o modelo na aba. storage_path nunca é exposto em leitura
- *  do CalangoGPT, só metadado. */
+/** Metadados de uma versão do Modelo CAD (0008, 0017, 0019, 0093).
+ *  A lista de peças do arquivo não mora no banco, mas a contagem da
+ *  cena mora desde a 0093: part_count e a identificação gravam
+ *  quando quem tem engineering.manage abre a prévia ou envia o
+ *  modelo. Null é modelo ainda não contado, nunca zero. Peça
+ *  associada (CadComponentLink) é outra contagem, a das peças
+ *  ligadas a registros da plataforma. storage_path nunca é exposto
+ *  em leitura do CalangoGPT, só metadado. */
 export interface CadModelRecord {
   id: string; name: string; original_filename?: string;
   format: string; size_bytes?: number;
@@ -1459,6 +1462,14 @@ export interface CadModelRecord {
   is_current: boolean; uploaded_by?: string | null;
   notes?: string | null; unit?: string | null;
   external_url?: string | null; original_size_bytes?: number | null;
+  part_count?: number | null;
+  parts_named?: number | null;
+  parts_generic?: number | null;
+  parts_unnamed?: number | null;
+  bbox_width?: number | null;
+  bbox_height?: number | null;
+  bbox_length?: number | null;
+  scene_counted_at?: string | null;
   created_at: string; updated_at?: string;
 }
 

@@ -342,4 +342,26 @@ check('o que não muda: prévia única destacada e escrita intacta', () => {
   }
 });
 
+check('conversa social sem pedido não vira panorama', () => {
+  for (const q of ['Oi', 'oi!', 'Olá, tudo bem?', 'Bom dia',
+    'Obrigado', 'Valeu!', 'Tchau', 'Quem é você?']) {
+    assert.ok(visual.conversationalCaliReply(q), q);
+  }
+  // Pedido junto não é conversa social: ferramenta continua.
+  for (const q of ['Oi, quantas atividades estão atrasadas?',
+    'Obrigado, e o financeiro?', 'Onde vejo os formulários?',
+    'Quantas peças tem o atual CAD?']) {
+    assert.equal(visual.conversationalCaliReply(q), null, q);
+  }
+  assert.equal(visual.caliOutputTokenCap({
+    question: 'Oi', configuredMax: 2048,
+  }), 160);
+  const ferramentas = read('lib/cali-ferramentas.ts');
+  assert.match(ferramentas,
+    /if \(conversationalCaliReply\(question\)\) return \[\];/);
+  const contexto = read('lib/cali-context-server.ts');
+  assert.match(contexto, /Conversa social sem pedido de dado/);
+  assert.match(route, /conversationalCaliReply\(input\.question\)/);
+});
+
 console.log(`\n${passed} verificações V1 a V4 passaram.`);

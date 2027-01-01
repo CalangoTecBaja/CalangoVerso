@@ -131,7 +131,10 @@ export const macroSummary = () => ({
   openWorkEnd: null, slackDays: null, undatedFronts: 0,
 });
 export const civilToday = () => '2026-12-27';
-export const cadIdentificationSummary = () => ({ named: 0, generic: 0, unnamed: 0 });
+export const cadIdentificationSummary = () => ({ total: 0, named: 0, generic: 0, unnamed: 0, withoutName: 0 });
+export const formatCadMeasure = (value) => String(value);
+export const normalizeCadUnit = () => 'desconhecida';
+export const conversationalCaliReply = () => null;
 export const isGenericCadPartName = () => false;
 export const CAD_UNNAMED_PART_LABEL = 'Peça sem nome no arquivo';
 export const ownReminders = (rows, ownerId) => rows.filter((r) => r.owner_id === ownerId);
@@ -501,7 +504,7 @@ check('migration 0049 aditiva, baseline anexada, versão do esquema no código',
   const baseline = read('supabase/baseline/0000_baseline.sql');
   assert.ok(baseline.includes('0049_verdade_dos_numeros.sql (anexada a baseline)'));
   assert.match(read('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0092';/);
+    /export const SCHEMA_MIGRATION = '0093';/);
   assert.ok(read('docs/migrations.md').includes('0049_verdade_dos_numeros.sql'));
 });
 

@@ -181,7 +181,7 @@ export const CALI_TAB_COVERAGE: Record<string, CaliTabCoverage> = {
     escrita: 'fora',
     citacao: 'ferramenta', sugestao: 'cad', dica: 'propria',
     especialidade: 'engenharia',
-    nota: 'Upload e associação de peça seguem na aba; total de peças do arquivo não é persistido e o limite é declarado.',
+    nota: 'Upload e associação de peça seguem na aba; a contagem da cena grava no registro ao abrir a prévia e modelo ainda não contado declara a falta.',
   },
   'engenharia/documentacao': {
     leitura: ['documentos', 'cad'],
