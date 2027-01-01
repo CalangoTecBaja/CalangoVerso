@@ -62,6 +62,9 @@ const KEEP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const DUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
 await db.exec(`
 update public.seasons set is_current = false;
+-- A baseline semeia 'Temporada <ano atual>'; sem renomear, em 2027 ela
+-- colide com a sucessora 'Temporada 2027' criada abaixo (virada de ano).
+update public.seasons set name = 'Temporada semeada';
 insert into public.seasons (id, name, year, is_current) values
   ('${KEEP}', 'Temporada 2026', 2026, true),
   ('${DUP}', ' temporada  2026 ', 2026, false);

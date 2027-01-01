@@ -361,9 +361,18 @@ check('público com vários recortes reaproveitado (0092)', () => {
     'cargo', ['lider_subsistema', 'gerente'], members), ['a', 'b']);
   const tela = readFileSync(
     join(root, 'components/modules/formularios.tsx'), 'utf8');
-  assert.ok(tela.includes('Recortes do público, um ou mais'));
+  // L1 a L3: recortes moram no seletor único compartilhado, com
+  // chips de tipo e união declarada em lib/publico.ts.
+  const seletor = readFileSync(
+    join(root, 'components/publico-seletor.tsx'), 'utf8');
+  const publico = readFileSync(
+    join(root, 'lib/publico.ts'), 'utf8');
+  assert.ok(tela.includes('renderSeletorPublico({'));
+  assert.ok(seletor.includes('Tipo de público'));
+  assert.ok(publico.includes('quem estiver em qualquer um entra'));
   assert.ok(tela.includes('Adicionar imagem'));
   assert.ok(!tela.includes('—'), 'sem travessão na tela');
+  assert.ok(!seletor.includes('—'), 'sem travessão no seletor');
 });
 
 check('seis modelos de partida em rascunho e válidos', () => {

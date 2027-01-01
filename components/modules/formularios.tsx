@@ -58,6 +58,10 @@
 // Formulário vencendo fecha pela varredura do servidor ao abrir o
 // hub. Pesquisa anônima não substitui o NAAB e formulário não gera
 // documento nem aceite com valor de assinatura.
+// Ondas L1 a L3: público montado no seletor único compartilhado
+// (components/publico-seletor.tsx, textos em lib/publico.ts) nos
+// quatro lugares, cascas finas por contexto e conferência única
+// na barra de resumo, sem mudança de comportamento nem de banco.
 
 import {
   Archive, ArrowLeft, BarChart3, Bell, Check, ChevronDown,
@@ -135,6 +139,11 @@ import {
   canHierarquia as can, roleLabel, singleNucleoLink,
 } from '@/lib/hierarquia';
 import { tabHeader } from '@/lib/nav';
+import {
+  PUBLICO_TEXTO, emptyPublicoPick, pessoasTexto,
+  type PublicoPessoa, type PublicoPick, type PublicoResumoLinha,
+} from '@/lib/publico';
+import { subsystemColor } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import { visibleMembers } from '@/lib/conta-oculta';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -145,6 +154,7 @@ import {
   PageHeader, warnCls,
 } from '../ui';
 import { printSponsorDocument } from './documento-patrocinador';
+import { PublicoSeletor } from '../publico-seletor';
 import { CompactEmpty, Pill } from './shared';
 
 export type FormulariosTab =
@@ -3336,20 +3346,14 @@ function SummaryList({ form, responses, dynamicOptions }: {
   );
 }
 
-// ---- público: mesmo desenho das assinaturas --------------------------------
+// ---- público: seletor único compartilhado (L1 a L3) ---------------------
+// A montagem mora em components/publico-seletor.tsx e os textos de
+// regra em lib/publico.ts. Aqui fica só a tradução entre o pick do
+// seletor e a origem guardada no grupo ou no modelo.
 
-interface AudiencePick {
-  kind: AudienceKind;
-  /** 0092: um ou mais recortes do mesmo tipo, em união. Quem
-   *  estiver em qualquer recorte marcado entra, pessoa contada
-   *  uma vez. */
-  refs: string[];
-  namedIds: string[];
-}
+type AudiencePick = PublicoPick;
 
-const emptyAudiencePick = (): AudiencePick => ({
-  kind: 'pessoas', refs: [], namedIds: [],
-});
+const emptyAudiencePick = emptyPublicoPick;
 
 const pickOrigin = (
   pick: AudiencePick, resolvedIds?: string[],
@@ -3369,146 +3373,6 @@ const originPick = (
   refs: [...(origin?.refs ?? [])],
   namedIds: [...(origin?.member_ids ?? [])],
 });
-
-function AudienceBuilder({ pick, onChange, canManageAll,
-  refOptions, namedMembers, resolvedNames, outsideScopeNames }: {
-  pick: AudiencePick;
-  onChange: (pick: AudiencePick) => void;
-  canManageAll: boolean;
-  refOptions: (kind: AudienceKind) => { id: string; label: string }[];
-  namedMembers: Member[];
-  resolvedNames: string[];
-  outsideScopeNames: string[];
-}) {
-  const [query, setQuery] = useState('');
-  const [refQuery, setRefQuery] = useState('');
-  const visibleNamed = namedMembers
-    .filter((m) => matches(memberDisplay(m), query));
-  const options = pick.kind === 'pessoas'
-    || pick.kind === 'equipe_toda' ? [] : refOptions(pick.kind);
-  const visibleOptions = options
-    .filter((option) => matches(option.label, refQuery));
-  return (
-    <div className="grid gap-3">
-      <Field label="Público do formulário">
-        <select className={inputCls} value={pick.kind}
-          onChange={(e) => onChange({
-            kind: e.target.value as AudienceKind,
-            refs: [], namedIds: [],
-          })}>
-          <option value="pessoas">Pessoas nomeadas</option>
-          <option value="subsistema">Subsistema</option>
-          <option value="nucleo">Núcleo de Gestão</option>
-          <option value="cargo">Cargo</option>
-          <option value="temporada_ingresso">
-            Temporada de ingresso
-          </option>
-          <option value="competicao">
-            Participantes de competição
-          </option>
-          {canManageAll && (
-            <option value="equipe_toda">
-              Equipe toda ativa (só comando)
-            </option>
-          )}
-        </select>
-      </Field>
-      {pick.kind !== 'pessoas' && pick.kind !== 'equipe_toda' && (
-        <div>
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-            Recortes do público, um ou mais
-          </p>
-          <p className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-            Marque quantos precisar: quem estiver em qualquer
-            recorte marcado entra no público, com a pessoa
-            contada uma vez. Por exemplo, Líder e Gerente juntos.
-          </p>
-          {options.length > 8 && (
-            <SearchBox value={refQuery} onChange={setRefQuery}
-              label="Buscar recorte do público" />
-          )}
-          <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto">
-            {visibleOptions.map((option) => (
-              <label key={option.id}
-                className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm dark:border-carbon-700">
-                <input type="checkbox" className="h-4 w-4"
-                  checked={pick.refs.includes(option.id)}
-                  onChange={(e) => onChange({
-                    ...pick,
-                    refs: e.target.checked
-                      ? [...pick.refs, option.id]
-                      : pick.refs.filter((id) => id !== option.id),
-                  })} />
-                <span>{option.label}</span>
-              </label>
-            ))}
-            {visibleOptions.length === 0 && (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Nenhum recorte com essa busca.
-              </p>
-            )}
-          </div>
-          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-            {pick.refs.length} recorte(s) marcado(s).
-          </p>
-        </div>
-      )}
-      {pick.kind === 'pessoas' && (
-        <div>
-          <SearchBox value={query} onChange={setQuery}
-            label="Buscar pessoa do público" />
-          <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto">
-            {visibleNamed.map((member) => (
-              <label key={member.id}
-                className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm dark:border-carbon-700">
-                <input type="checkbox" className="h-4 w-4"
-                  checked={pick.namedIds.includes(member.id)}
-                  onChange={(e) => onChange({
-                    ...pick,
-                    namedIds: e.target.checked
-                      ? [...pick.namedIds, member.id]
-                      : pick.namedIds.filter((id) => id !== member.id),
-                  })} />
-                <span>{memberDisplay(member)}</span>
-              </label>
-            ))}
-          </div>
-          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-            {visibleNamed.length} pessoa(s) ativa(s) neste recorte de
-            busca, sem corte. Conta oculta fica fora das listas.
-          </p>
-        </div>
-      )}
-      <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
-        <h3 className="mb-1 font-semibold">Conferência do público</h3>
-        {resolvedNames.length ? (
-          <>
-            <p>
-              {resolvedNames.length} pessoa(s). Ao abrir, vira lista
-              nominal congelada; quem entrar na equipe depois só
-              entra se o responsável adicionar, declarado.
-            </p>
-            <p className="mt-2 max-h-32 overflow-y-auto leading-relaxed">
-              {resolvedNames.join(', ')}
-            </p>
-          </>
-        ) : (
-          <p className="font-semibold">
-            Ninguém neste público ainda. Ajuste o recorte acima.
-          </p>
-        )}
-        {outsideScopeNames.length > 0 && (
-          <p className="mt-2 font-semibold text-red-700 dark:text-red-300">
-            Fora do seu escopo: {outsideScopeNames.join(', ')}. Sem
-            forms.manage_all, o formulário só alcança quem tem o
-            mesmo subsistema principal que você ou participa do
-            núcleo que você lidera. Vínculo secundário não basta.
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
 
 // ---- módulo -----------------------------------------------------------------
 
@@ -3842,6 +3706,10 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
   const [myFilter, setMyFilter] = useState<string>('todos');
   const [audiencePick, setAudiencePick] = useState<AudiencePick>(
     emptyAudiencePick);
+  // Ritmo da abertura: agendar escolhido antes da data, por
+  // formulário, para não vazar para outro rascunho.
+  const [openScheduleFor, setOpenScheduleFor] =
+    useState<string | null>(null);
   const [addPick, setAddPick] = useState<AudiencePick>(
     emptyAudiencePick);
   const [individualIndex, setIndividualIndex] = useState(0);
@@ -3942,6 +3810,59 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
         return [];
     }
   }, [data.subsystems, data.seasons, data.competitions, gestaoNucleos]);
+
+  /** Pessoas nomeáveis do seletor único: nome, cargo e
+   *  subsistema principal em apoio, cor do subsistema principal
+   *  nas iniciais e selo de estado quando o contexto conhece um.
+   *  activeMembers já filtra conta oculta e inativa. */
+  const pessoasPublico = useCallback((
+    estados?: Map<string, PublicoPessoa['estado']>,
+  ): PublicoPessoa[] => activeMembers.map((member) => {
+    const primaryId = member.primary_subsystem_id
+      ?? member.subsystem_ids[0];
+    const primary = data.subsystems.find(
+      (item) => item.id === primaryId);
+    const apoio = [
+      member.roles[0] ? roleLabel(member.roles[0]) : '',
+      primary?.name ?? '',
+    ].filter(Boolean).join(' · ');
+    return {
+      id: member.id, nome: memberDisplay(member),
+      apoio: apoio || undefined,
+      cor: primary ? subsystemColor(primary) : undefined,
+      estado: estados?.get(member.id) ?? null,
+    };
+  }), [activeMembers, data.subsystems]);
+
+  /** Fiação única do seletor nos quatro usos: resolve o público,
+   *  os nomes e quem está fora do escopo do mesmo jeito, com
+   *  título e conferência de cada contexto. */
+  const renderSeletorPublico = (args: {
+    titulo: string;
+    pick: AudiencePick;
+    onChange: (pick: AudiencePick) => void;
+    estados?: Map<string, PublicoPessoa['estado']>;
+    resumo?: PublicoResumoLinha[];
+    resumoExtra?: ReactNode;
+    cabecalhoExtra?: ReactNode;
+  }) => {
+    const ids = resolvePick(args.pick);
+    return (
+      <PublicoSeletor titulo={args.titulo} pick={args.pick}
+        onChange={args.onChange} canManageAll={canManageAll}
+        refOptions={refOptions}
+        pessoas={pessoasPublico(args.estados)}
+        resolvidos={ids.map((id) => ({
+          id, nome: memberName(id),
+        }))}
+        foraEscopoNomes={outsideScope(ids)
+          .map((id) => memberName(id))}
+        resumo={args.resumo} resumoExtra={args.resumoExtra}
+        cabecalhoExtra={args.cabecalhoExtra}
+        comoFuncionaExtra={
+          [...PUBLICO_TEXTO.comoFuncionaFormularios]} />
+    );
+  };
 
   /** Opções dinâmicas do cadastro vivo. Pessoa é só ativa e
    *  visível: activeMembers já filtra conta oculta. O texto
@@ -8918,6 +8839,80 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
       : null;
     const { conference } = conferenceOf(
       form, addPick, target?.id ?? null);
+    // Selo de estado na linha do seletor e conferência fundida na
+    // barra de resumo: linha de zero some, fora do escopo é a
+    // linha vermelha do seletor, sem segunda conferência.
+    const addEstados = new Map<string, PublicoPessoa['estado']>();
+    const foraEscopoIds = new Set(outsideScope(
+      activeMembers.map((member) => member.id)));
+    for (const row of rows) {
+      if (foraEscopoIds.has(row.memberId)) {
+        addEstados.set(row.memberId, {
+          rotulo: 'fora do escopo', tom: 'vermelho',
+        });
+      } else if (row.removedAt) {
+        addEstados.set(row.memberId, {
+          rotulo: 'retirado', tom: 'neutro',
+        });
+      } else if (target && row.groupId === target.id) {
+        addEstados.set(row.memberId, {
+          rotulo: 'já no destino', tom: 'neutro',
+        });
+      } else {
+        const grupo = groups.find((g) => g.id === row.groupId);
+        addEstados.set(row.memberId, {
+          rotulo: grupo ? `em ${grupo.name}` : 'em outro grupo',
+          tom: 'neutro',
+        });
+      }
+    }
+    for (const id of foraEscopoIds) {
+      if (!addEstados.has(id)) {
+        addEstados.set(id, {
+          rotulo: 'fora do escopo', tom: 'vermelho',
+        });
+      }
+    }
+    const nomesDe = (ids: string[]) => ids.map(
+      (id) => memberName(id));
+    const addResumo: PublicoResumoLinha[] = [
+      ...(conference.new_ids.length ? [{
+        chave: 'novos',
+        texto: `${conference.new_ids.length} pessoa(s) `
+          + `nova(s) entram ${groupMode === 'novo'
+            ? `no grupo ${groupName.trim() || 'novo'}`
+            : `em ${target?.name ?? 'grupo escolhido'}`}.`,
+        nomes: nomesDe(conference.new_ids),
+      }] : []),
+      ...(conference.already_elsewhere_ids.length ? [{
+        chave: 'outro-grupo',
+        texto: `${conference.already_elsewhere_ids.length} `
+          + 'já estão '
+          + 'em outro grupo e '
+          + (groupMoveExisting
+            ? 'serão movidas para cá, com a janela nova.'
+            : 'ficam onde estão.'),
+        nomes: nomesDe(conference.already_elsewhere_ids),
+      }] : []),
+      ...(conference.already_target_ids.length ? [{
+        chave: 'destino',
+        texto: `${conference.already_target_ids.length} `
+          + 'já estão no '
+          + 'destino e não duplicam.',
+        nomes: nomesDe(conference.already_target_ids),
+      }] : []),
+      ...(conference.removed_ids.length ? [{
+        chave: 'retirados',
+        texto: `${conference.removed_ids.length} pessoa(s) `
+          + 'retirada(s) serão readicionadas, com o rascunho '
+          + 'guardado.',
+        nomes: nomesDe(conference.removed_ids),
+      }] : []),
+    ];
+    const addEntrando = conference.new_ids.length
+      + conference.removed_ids.length
+      + (groupMoveExisting
+        ? conference.already_elsewhere_ids.length : 0);
     const template = view.templates.find(
       (item) => item.id === form.templateId);
     // Linha do tempo: domínio do primeiro marco ao teto.
@@ -9322,7 +9317,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     </Field>
                   </div>
                   <Switch label="Anunciar antes da janela"
-                    hint="Cartão mínimo em Para responder com título e data de abertura, sem perguntas. Desligado por padrão."
+                    hint={PUBLICO_TEXTO.anunciarAjuda}
                     checked={windowEditAnnounce}
                     onChange={setWindowEditAnnounce} />
                   <div className="flex flex-wrap gap-2">
@@ -9379,7 +9374,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
               </button>
             </div>
             {groupMode === 'novo' ? (
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_auto]">
                 <Field label="Nome do grupo">
                   <input className={inputCls} value={groupName}
                     placeholder="Ex.: Liderança"
@@ -9395,88 +9390,53 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                     value={groupClosesAt}
                     onChange={(e) => setGroupClosesAt(e.target.value)} />
                 </Field>
+                <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
+                  <input type="checkbox" role="switch"
+                    aria-label="Anunciar antes da janela"
+                    className="h-5 w-5 shrink-0 accent-yellow-500"
+                    checked={groupAnnounce}
+                    onChange={(e) => setGroupAnnounce(
+                      e.target.checked)} />
+                  Anunciar antes
+                </label>
               </div>
             ) : (
-              <Field label="Grupo de destino">
-                <select className={inputCls}
-                  value={target?.id ?? ''}
-                  onChange={(e) => setGroupTargetId(e.target.value)}>
-                  {activeGroups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <div className="max-w-sm">
+                <Field label="Grupo de destino">
+                  <select className={inputCls}
+                    value={target?.id ?? ''}
+                    onChange={(e) => setGroupTargetId(
+                      e.target.value)}>
+                    {activeGroups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
             )}
-            {groupMode === 'novo' && (
-              <Switch label="Anunciar antes da janela"
-                hint="Cartão mínimo em Para responder com título e data de abertura, sem perguntas. Desligado por padrão."
-                checked={groupAnnounce}
-                onChange={setGroupAnnounce} />
-            )}
-            <AudienceBuilder
-              pick={addPick} onChange={setAddPick}
-              canManageAll={canManageAll} refOptions={refOptions}
-              namedMembers={activeMembers}
-              resolvedNames={resolvePick(addPick)
-                .map((id) => memberName(id))}
-              outsideScopeNames={outsideScope(resolvePick(addPick))
-                .map((id) => memberName(id))} />
-            <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
-              <h4 className="mb-1 font-semibold">
-                Conferência antes de gravar
-              </h4>
-              <ul className="grid gap-0.5">
-                <li>
-                  {conference.new_ids.length} pessoa(s) nova(s)
-                  entram
-                  {groupMode === 'novo'
-                    ? ` no grupo ${groupName.trim() || 'novo'}`
-                    : ` em ${target?.name ?? 'grupo escolhido'}`}.
-                </li>
-                <li>
-                  {conference.already_elsewhere_ids.length} já
-                  estão em outro grupo
-                  {groupMoveExisting
-                    ? ' e serão movidas para cá, com a janela '
-                      + 'nova.'
-                    : ' e ficam onde estão.'}
-                </li>
-                <li>
-                  {conference.already_target_ids.length} já estão
-                  no destino e não duplicam.
-                </li>
-                <li>
-                  {conference.removed_ids.length} retirada(s)
-                  serão readicionadas, com o rascunho guardado.
-                </li>
-                <li className={conference.outside_ids.length
-                  ? 'font-semibold text-red-700 dark:text-red-300'
-                  : ''}>
-                  {conference.outside_ids.length} fora do seu
-                  escopo
-                  {conference.outside_ids.length
-                    ? `: ${conference.outside_ids.map(
-                      (id) => memberName(id)).join(', ')}. `
-                      + 'Fora do escopo recusa o todo, sem gravar '
-                      + 'parte.'
-                    : '.'}
-                </li>
-              </ul>
-              <Switch label="Mover quem já está em outro grupo"
-                hint="Desligado, quem já está em outro grupo fica onde está. Ligado, a pessoa troca de grupo e de janela, declarado."
-                checked={groupMoveExisting}
-                onChange={setGroupMoveExisting} />
-            </div>
+            {renderSeletorPublico({
+              titulo: groupMode === 'novo'
+                ? 'Quem entra neste grupo'
+                : `Quem entra em ${target?.name ?? 'grupo escolhido'}`,
+              pick: addPick, onChange: setAddPick,
+              estados: addEstados, resumo: addResumo,
+              resumoExtra: conference.already_elsewhere_ids.length
+                ? (
+                  <Switch label="Mover quem já está em outro grupo"
+                    checked={groupMoveExisting}
+                    onChange={setGroupMoveExisting} />
+                ) : undefined,
+            })}
             <button type="button"
               className={`${btnPrimary} justify-self-start`}
               disabled={busy
                 || conference.outside_ids.length > 0}
               onClick={() => void submitGroupAudience(form)}>
               {groupMode === 'novo'
-                ? 'Criar grupo com este público'
-                : 'Adicionar ao grupo'}
+                ? `Criar grupo com ${pessoasTexto(addEntrando)}`
+                : `Adicionar ${pessoasTexto(addEntrando)} ao grupo`}
             </button>
           </div>
         )}
@@ -10391,6 +10351,12 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
     const seePublico = canSeePublico(form);
     const existingAudienceCount = view.audience.filter(
       (a) => a.formId === form.id && !a.removedAt).length;
+    const abrirAgendando = Boolean(edit.opensAt)
+      || openScheduleFor === form.id;
+    const abrirTotal = existingAudienceCount || audienceIds.length;
+    const abrirBloqueado = busy || !abrirTotal
+      || (!existingAudienceCount
+        && outsideScope(audienceIds).length > 0);
     return (
       <div className="grid gap-3">
         <button type="button" className={`${btnGhost} justify-self-start`}
@@ -10569,22 +10535,36 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
               </div>
               {isDraftStatus(form.status) && command && (
                 <div className={`${cardCls} grid gap-3 p-4`}>
-                  <h3 className="font-title text-lg">
-                    Abrir formulário
-                  </h3>
-                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                    Prazo teto e responsável ficam em
-                    Configurações, sem campo duplicado aqui.
-                    {edit.deadline
-                      ? ` Prazo teto atual: ${fmtDateTime(deadlineFromInput(edit.deadline))}.`
-                      : ' Sem prazo teto, o fechamento é manual '
-                        + 'ou pela última janela.'}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-title text-lg">
+                      Abrir formulário
+                    </h3>
+                    {existingAudienceCount === 0 && (
+                      <button type="button"
+                        className="text-xs font-semibold underline underline-offset-2"
+                        onClick={() => setFormViewTab('publico')}>
+                        Dividir em grupos
+                      </button>
+                    )}
+                    <span className="ml-auto inline-flex flex-wrap items-center gap-2">
+                      <Pill tone={edit.deadline ? 'yellow' : 'neutral'}>
+                        {edit.deadline
+                          ? `prazo teto ${fmtDateTime(
+                            deadlineFromInput(edit.deadline))}`
+                          : 'sem prazo teto'}
+                      </Pill>
+                      <button type="button"
+                        className="text-xs font-semibold underline underline-offset-2"
+                        onClick={() => setFormViewTab(
+                          'configuracoes')}>
+                        Configurações
+                      </button>
+                    </span>
+                  </div>
                   {existingAudienceCount > 0 ? (
-                    <div className="grid gap-2 rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
-                      <p>
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <p className="min-w-0 flex-1 basis-64">
                         Público já montado na visão Público:{' '}
-                        {existingAudienceCount} pessoa(s) em{' '}
                         {groupsOfForm(form)
                           .filter((group) => !group.removed_at)
                           .map((group) => group.name)
@@ -10592,82 +10572,63 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                         Abrir publica esse público, cada grupo na
                         sua janela.
                       </p>
-                      <button type="button"
-                        className={`${btnGhost} justify-self-start`}
+                      <button type="button" className={btnGhost}
                         onClick={() => setFormViewTab('publico')}>
                         <Users size={16} aria-hidden />
                         Conferir público e janelas
                       </button>
                     </div>
-                  ) : (
-                    <>
-                      <AudienceBuilder
-                        pick={audiencePick} onChange={setAudiencePick}
-                        canManageAll={canManageAll}
-                        refOptions={refOptions}
-                        namedMembers={activeMembers}
-                        resolvedNames={audienceIds
-                          .map((id) => memberName(id))}
-                        outsideScopeNames={outsideScope(audienceIds)
-                          .map((id) => memberName(id))} />
-                      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                        Para dividir em grupos com janelas
-                        diferentes, monte o público na visão
-                        Público antes de abrir. Aqui nasce o grupo
-                        Público geral, com o ritmo geral.
-                      </p>
-                    </>
-                  )}
+                  ) : renderSeletorPublico({
+                    titulo: 'Público da abertura',
+                    pick: audiencePick, onChange: setAudiencePick,
+                  })}
                   {edit.anonymous && (
                     <p className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm dark:border-yellow-700 dark:bg-carbon-700">
                       {ANON_NOTICE} Resumo só com{' '}
                       {ANON_MIN_RESPONSES} respostas.
                     </p>
                   )}
-                  <Field label="Abertura agendada (opcional)">
-                    <input className={inputCls} type="datetime-local"
-                      value={edit.opensAt}
-                      onChange={(e) => setFormEdit(
-                        { ...edit, opensAt: e.target.value })} />
-                  </Field>
-                  {form.opensAt && (
-                    <p className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm dark:border-yellow-700 dark:bg-carbon-700">
-                      Abertura agendada para{' '}
-                      {fmtDateTime(form.opensAt)} com o público já
-                      definido. Abre sozinho na varredura ao abrir
-                      o hub, com aviso interno. Conta que ficar
-                      oculta ou inativa até lá sai do público na
-                      abertura.
-                    </p>
-                  )}
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                    Aviso interno para cada grupo quando a janela
-                    dele abrir. Sem prazo teto, o fechamento é
-                    manual ou pela última janela. Com teto, fecha
-                    sozinho nele. Agendar guarda o público agora e
-                    abre na data, sem precisar voltar aqui.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="flex flex-wrap gap-1.5"
+                      role="group" aria-label="Ritmo da abertura">
+                      <button type="button"
+                        className={chipCls(!abrirAgendando)}
+                        aria-pressed={!abrirAgendando}
+                        onClick={() => {
+                          setOpenScheduleFor(null);
+                          if (edit.opensAt) {
+                            setFormEdit({ ...edit, opensAt: '' });
+                          }
+                        }}>
+                        Abre agora
+                      </button>
+                      <button type="button"
+                        className={chipCls(abrirAgendando)}
+                        aria-pressed={abrirAgendando}
+                        onClick={() => setOpenScheduleFor(form.id)}>
+                        Agendar
+                      </button>
+                    </div>
+                    {abrirAgendando && (
+                      <div className="min-w-56 flex-1 sm:max-w-xs">
+                        <Field label="Abre em">
+                          <input className={inputCls}
+                            type="datetime-local"
+                            value={edit.opensAt}
+                            onChange={(e) => setFormEdit(
+                              { ...edit, opensAt: e.target.value })} />
+                        </Field>
+                      </div>
+                    )}
                     <button type="button" className={btnPrimary}
-                      disabled={busy
-                        || !(existingAudienceCount
-                          || audienceIds.length)
-                        || (!existingAudienceCount
-                          && outsideScope(audienceIds).length > 0)}
-                      onClick={() => void openForm(form, edit)}>
-                      Abrir agora para{' '}
-                      {existingAudienceCount || audienceIds.length}{' '}
-                      pessoa(s)
-                    </button>
-                    <button type="button" className={btnGhost}
-                      disabled={busy
-                        || !(existingAudienceCount
-                          || audienceIds.length)
-                        || !edit.opensAt
-                        || (!existingAudienceCount
-                          && outsideScope(audienceIds).length > 0)}
-                      onClick={() => void openForm(form, edit, true)}>
-                      Agendar abertura
+                      disabled={abrirBloqueado
+                        || (abrirAgendando && !edit.opensAt)}
+                      onClick={() => void openForm(
+                        form, edit, abrirAgendando)}>
+                      {abrirAgendando
+                        ? `Agendar abertura para ${pessoasTexto(
+                          abrirTotal)}`
+                        : `Abrir para ${pessoasTexto(abrirTotal)}`}
                     </button>
                     {form.opensAt && (
                       <button type="button" className={btnGhost}
@@ -10677,6 +10638,15 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                       </button>
                     )}
                   </div>
+                  {form.opensAt && (
+                    <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                      Abertura agendada para{' '}
+                      {fmtDateTime(form.opensAt)} com o público já
+                      definido. Abre sozinho na varredura ao abrir
+                      o hub. Conta que ficar oculta ou inativa até
+                      lá sai do público na abertura.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -11259,14 +11229,12 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                 Divisão de público do modelo
               </h3>
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                Grupos em dias relativos ao início da nova edição:
-                liderança no dia zero, restante três dias depois,
-                por exemplo. Repetir pede só a data de início e
-                cria os grupos com essas janelas. Sem grupo aqui,
-                o modelo repete sem divisão.
+                Grupos em dias relativos ao início da nova edição.
+                Sem grupo aqui, o modelo repete sem divisão.
               </p>
               {edit.audienceGroups.map((group, index) => {
                 const pick = originPick(group.origin);
+                const resolved = resolvePick(pick);
                 const update = (
                   patch: Partial<FormTemplateAudienceGroup>,
                 ) => setTemplateEdit({
@@ -11277,8 +11245,8 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                 });
                 return (
                   <div key={index}
-                    className="grid gap-3 rounded-lg border border-neutral-200 p-3 dark:border-carbon-700">
-                    <div className="grid gap-3 sm:grid-cols-3">
+                    className="grid gap-3 border-t border-neutral-200 pt-3 dark:border-carbon-700">
+                    <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
                       <Field label="Nome do grupo">
                         <input className={inputCls}
                           value={group.name}
@@ -11305,42 +11273,48 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                           })} />
                       </Field>
                     </div>
-                    <Field label="Rótulo da origem">
-                      <input className={inputCls}
-                        value={group.origin_label}
-                        placeholder="Ex.: Gerente e Líder"
-                        onChange={(e) => update({
-                          origin_label: e.target.value,
-                        })} />
-                    </Field>
                     <details>
                       <summary className="cursor-pointer text-sm font-semibold">
-                        Recorte que origina o grupo
+                        {group.name || 'Grupo'}:{' '}
+                        {group.origin_label
+                          || pickDescription(pick)},{' '}
+                        {pessoasTexto(resolved.length)}, abre no
+                        dia {group.open_offset_days ?? 0}
                       </summary>
-                      <div className="mt-2">
-                        <AudienceBuilder
-                          pick={pick}
-                          onChange={(next) => update({
-                            origin: pickOrigin(next, resolvePick(next)),
+                      <div className="mt-3 grid gap-3">
+                        {renderSeletorPublico({
+                          titulo: `Quem entra em ${group.name
+                            || 'novo grupo'}`,
+                          pick,
+                          onChange: (next) => update({
+                            origin: pickOrigin(
+                              next, resolvePick(next)),
                             origin_label: group.origin_label
                               || pickDescription(next),
-                          })}
-                          canManageAll={canManageAll}
-                          refOptions={refOptions}
-                          namedMembers={activeMembers}
-                          resolvedNames={resolvePick(pick)
-                            .map((id) => memberName(id))}
-                          outsideScopeNames={outsideScope(
-                            resolvePick(pick))
-                            .map((id) => memberName(id))} />
+                          }),
+                        })}
+                        <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+                          <Field label="Rótulo da origem">
+                            <input className={inputCls}
+                              value={group.origin_label}
+                              placeholder="Ex.: Gerente e Líder"
+                              onChange={(e) => update({
+                                origin_label: e.target.value,
+                              })} />
+                          </Field>
+                          <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
+                            <input type="checkbox" role="switch"
+                              aria-label="Anunciar antes da janela"
+                              className="h-5 w-5 shrink-0 accent-yellow-500"
+                              checked={group.announce_before}
+                              onChange={(e) => update({
+                                announce_before: e.target.checked,
+                              })} />
+                            Anunciar antes
+                          </label>
+                        </div>
                       </div>
                     </details>
-                    <Switch label="Anunciar antes da janela"
-                      hint="Cartão mínimo em Para responder, sem perguntas. Desligado por padrão."
-                      checked={group.announce_before}
-                      onChange={(checked) => update({
-                        announce_before: checked,
-                      })} />
                     <button type="button"
                       className={`${btnGhost} justify-self-start`}
                       onClick={() => setTemplateEdit({
@@ -11703,14 +11677,10 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
               onClose={() => setRepeatTemplateId(null)}>
               <div className="grid gap-3">
                 <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  Título e datas novos em um ato, perguntas e
-                  padrões do modelo, vínculo com o modelo mantido
-                  para comparar as edições depois. Sem público,
-                  nasce rascunho. Com público e data, agenda a
-                  abertura. Com público sem data, abre agora.
+                  Título e datas novos, perguntas e padrões do
+                  modelo, vínculo mantido para comparar as edições.
                   {template.audienceGroups.length > 0
-                    ? ' Este modelo guarda divisão de público em '
-                      + 'dias relativos: '
+                    ? ' Divisão guardada: '
                       + template.audienceGroups.map((group) =>
                         `${group.name} abre no dia `
                         + `${group.open_offset_days ?? 0}`
@@ -11718,8 +11688,7 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                           ? ` e fecha no dia `
                             + `${group.close_offset_days}`
                           : '')).join('; ')
-                      + '. Com a divisão ligada, a data de início '
-                      + 'vira a janela de cada grupo.'
+                      + '.'
                     : ''}
                 </p>
                 <Field label="Título novo">
@@ -11750,23 +11719,20 @@ export function FormulariosModule({ tab }: { tab: FormulariosTab }) {
                   checked={repeatWithAudience}
                   onChange={setRepeatWithAudience} />
                 {repeatWithAudience
-                  && template.audienceGroups.length === 0 && (
-                  <AudienceBuilder
-                    pick={repeatPick} onChange={setRepeatPick}
-                    canManageAll={canManageAll}
-                    refOptions={refOptions}
-                    namedMembers={activeMembers}
-                    resolvedNames={resolvePick(repeatPick)
-                      .map((id) => memberName(id))}
-                    outsideScopeNames={outsideScope(
-                      resolvePick(repeatPick))
-                      .map((id) => memberName(id))} />
-                )}
+                  && template.audienceGroups.length === 0
+                  && renderSeletorPublico({
+                    titulo: 'Público da repetição',
+                    pick: repeatPick, onChange: setRepeatPick,
+                  })}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btnPrimary}
                     disabled={busy}
                     onClick={() => void repeatTemplate(template)}>
-                    Criar repetição
+                    {repeatWithAudience
+                      && template.audienceGroups.length === 0
+                      ? `Criar repetição para ${pessoasTexto(
+                        resolvePick(repeatPick).length)}`
+                      : 'Criar repetição'}
                   </button>
                   <button type="button" className={btnGhost}
                     onClick={() => setRepeatTemplateId(null)}>

@@ -141,6 +141,11 @@ export interface SignatureCampaign {
   verification_code?: string | null;
   source_kind: 'modelo' | 'pdf_externo';
   external_file_path?: string | null;
+  /** Origem do público gravada na abertura (0095): tipo e
+   *  recortes em união. Coleta antiga lê null e lista vazia,
+   *  com a mesma lista nominal congelada de sempre. */
+  audience_kind?: AudienceKind | null;
+  audience_refs?: string[];
   audience_description?: string | null;
   /** Instrução curta congelada do modelo, exibida ao assinar. */
   instruction?: string | null;
@@ -768,7 +773,8 @@ export function resolveAudience(
   return [...new Set(ids)];
 }
 
-/** União de recortes do mesmo tipo (0092, formulários): marcar
+/** União de recortes do mesmo tipo (0092 em Formulários, 0095
+ *  na coleta de Assinaturas): marcar
  *  dois cargos inclui quem estiver em qualquer um dos dois, com
  *  pessoa contada uma vez. Vale igual para subsistema, núcleo,
  *  temporada de ingresso e competição. Pessoas nomeadas e equipe
@@ -979,6 +985,12 @@ export function normalizeCampaign(row: Row): SignatureCampaign {
       || (!row.template_id && row.external_file_path)
       ? 'pdf_externo' : 'modelo',
     external_file_path: str(row, 'external_file_path') ?? null,
+    audience_kind: (str(row, 'audience_kind') as AudienceKind)
+      ?? null,
+    audience_refs: Array.isArray(row.audience_refs)
+      ? row.audience_refs.filter(
+        (ref): ref is string => typeof ref === 'string')
+      : [],
     audience_description: str(row, 'audience_description') ?? null,
     instruction: str(row, 'instruction') ?? null,
     retention_until: str(row, 'retention_until') ?? null,
@@ -1091,7 +1103,7 @@ export function isMissingAssinaturas(error: {
 
 export const MISSING_ASSINATURAS =
   'Documentos e assinaturas indisponível neste ambiente: falta '
-  + 'aplicar as migrations 0073, 0074, 0080 e 0082 (assinaturas) no Supabase, '
+  + 'aplicar as migrations 0073, 0074, 0080, 0082 e 0095 (assinaturas) no Supabase, '
   + 'nesta ordem, antes do deploy deste código. Nada foi gravado '
   + 'nem fingido.';
 

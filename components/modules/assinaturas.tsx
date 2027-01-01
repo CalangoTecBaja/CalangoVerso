@@ -1,6 +1,10 @@
 'use client';
 
-// Documentos e assinaturas (0073, 0074 e 0080).
+// Documentos e assinaturas (0073, 0074, 0080 e 0095).
+// Onda L4: nova coleta monta o público no seletor único
+// compartilhado (components/publico-seletor.tsx, textos em
+// lib/publico.ts), com união de recortes do mesmo tipo gravada
+// como origem na 0095 e lista nominal congelada igual.
 //
 // Hub próprio no Dia a dia: Para assinar, Meus documentos, Coletas
 // e Modelos. Estado local por conta, fora das coleções globais, da
@@ -41,7 +45,8 @@ import {
   normalizeResponse, normalizeSignature, normalizeTemplate,
   normalizeVerification, normalizeVersion, participantDeadline,
   participantFlowLabel,
-  progressPercent, resolveAudience, retentionDefaultDays, signatureSharesScope,
+  progressPercent, resolveAudienceRefs, retentionDefaultDays,
+  signatureSharesScope,
   retentionLabel, shortHash, slugifyFieldKey,
   sortParticipantsForProgress, sortPending, suggestedAnswers,
   validateAnswers, validateTemplateInput,
@@ -60,6 +65,11 @@ import { downloadBlob } from '@/lib/download';
 import { fmtDateTime } from '@/lib/format';
 import { canHierarquia as can, roleLabel, singleNucleoLink } from '@/lib/hierarquia';
 import { tabHeader } from '@/lib/nav';
+import {
+  PUBLICO_TEXTO, emptyPublicoPick, pessoasTexto,
+  type PublicoPessoa, type PublicoPick,
+} from '@/lib/publico';
+import { subsystemColor } from '@/lib/schedule';
 import { useHub } from '@/lib/store';
 import { visibleMembers } from '@/lib/conta-oculta';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -68,6 +78,7 @@ import {
   btnGhost, btnPrimary, cardCls, chipCls, Field, inputCls, Modal,
   PageHeader, warnCls,
 } from '../ui';
+import { PublicoSeletor } from '../publico-seletor';
 import { CompactEmpty, Pill } from './shared';
 
 export type AssinaturasTab =
@@ -252,8 +263,10 @@ interface CampaignForm {
   mode: SignatureMode; privacy_class: SignaturePrivacyClass;
   body: string; deadline: string; completion_rule: SignatureCompletionRule;
   minimum_signatures: string; responsible_id: string; substitute_id: string;
-  require_password: boolean; audience_kind: AudienceKind;
-  audience_ref: string; named_ids: string[]; external_file_path: string;
+  require_password: boolean; 
+  /** Público em montagem no seletor único: tipo, recortes em
+   *  união ou pessoas nomeadas. Congela nominal ao abrir. */
+  audience: PublicoPick; external_file_path: string;
   external_file_name: string;
   /** Coleta encerrada que está sendo repetida, quando houver. */
   repeat_of_title?: string;
@@ -309,7 +322,6 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
   const [campaignForm, setCampaignForm] = useState<CampaignForm | null>(null);
   const [campaignStep, setCampaignStep] = useState<1 | 2>(1);
   const [showAdjustments, setShowAdjustments] = useState(false);
-  const [audienceQuery, setAudienceQuery] = useState('');
   const [action, setAction] = useState<{
     kind: ActionKind; campaignId: string; participantId?: string;
   } | null>(null);
@@ -1268,10 +1280,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       completion_rule: 'todos', minimum_signatures: '',
       responsible_id: userId ?? '', substitute_id: '',
       require_password: false,
-      audience_kind: 'pessoas', audience_ref: '', named_ids: [],
+      audience: emptyPublicoPick(),
       external_file_path: '', external_file_name: '',
     });
-    setAudienceQuery('');
   };
 
   /** Repetir coleta encerrada: mesmo modelo na versão atual,
@@ -1308,30 +1319,109 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       responsible_id: userId ?? '',
       substitute_id: campaign.substitute_id ?? '',
       require_password: campaign.require_password,
-      audience_kind: 'pessoas', audience_ref: '',
-      named_ids: previousIds,
+      audience: {
+        kind: 'pessoas', refs: [], namedIds: previousIds,
+      },
       external_file_path: '', external_file_name: '',
       repeat_of_title: campaign.title,
     });
-    setAudienceQuery('');
   };
 
-  const campaignAudienceIds = (form: CampaignForm): string[] =>
-    resolveAudience(form.audience_kind, form.audience_ref || null,
-      audienceMembers, data.competition_participants, form.named_ids);
+  /** Recortes marcáveis de cada tipo, como em Formulários. */
+  const audienceRefOptions = (kind: AudienceKind) => {
+    switch (kind) {
+      case 'subsistema':
+        return data.subsystems.map((item) => ({
+          id: item.id, label: item.name,
+        }));
+      case 'nucleo':
+        return gestaoNucleos.map((item) => ({
+          id: item.id, label: item.name,
+        }));
+      case 'cargo':
+        return ['capitania', 'vice-capitania', 'gerente',
+          'lider_subsistema', 'membro', 'trainee', 'orientador']
+          .map((role) => ({ id: role, label: roleLabel(role) }));
+      case 'temporada_ingresso':
+        return data.seasons.map((item) => ({
+          id: item.id, label: `${item.name} (${item.year})`,
+        }));
+      case 'competicao':
+        return data.competitions.map((item) => ({
+          id: item.id, label: item.name,
+        }));
+      default:
+        return [];
+    }
+  };
 
+  /** União de recortes: quem estiver em qualquer um entra, com
+   *  a pessoa contada uma vez. A lista nominal congela ao abrir
+   *  e a cerca confere pessoa a pessoa, aqui e no servidor. */
+  const campaignAudienceIds = (form: CampaignForm): string[] =>
+    resolveAudienceRefs(form.audience.kind, form.audience.refs,
+      audienceMembers, data.competition_participants,
+      form.audience.namedIds);
+
+  /** Quem está fora do escopo de quem monta, para a linha
+   *  vermelha do seletor e o botão travado. Comando não tem
+   *  fora do escopo; o servidor recusa o todo do mesmo jeito. */
+  const outsideScopeIds = (ids: string[]): string[] => {
+    if (canManageAll || !currentUser) return [];
+    return ids.filter((id) => {
+      const member = audienceMembers.find((m) => m.id === id);
+      return !member || !signatureSharesScope(currentUser, member, {
+        nucleos: gestaoNucleos, nucleoMembers,
+        subsystems: data.subsystems,
+      });
+    });
+  };
+
+  /** Pessoas nomeáveis do seletor único, como em Formulários:
+   *  cargo e subsistema principal em apoio, cor nas iniciais e
+   *  selo de fora do escopo na linha. activeMembers já filtra
+   *  conta oculta e inativa. */
+  const pessoasPublico = (
+    foraEscopo: Set<string>,
+  ): PublicoPessoa[] => activeMembers.map((member) => {
+    const primaryId = member.primary_subsystem_id
+      ?? member.subsystem_ids[0];
+    const primary = data.subsystems.find(
+      (item) => item.id === primaryId);
+    const apoio = [
+      member.roles[0] ? roleLabel(member.roles[0]) : '',
+      primary?.name ?? '',
+    ].filter(Boolean).join(' · ');
+    return {
+      id: member.id, nome: memberDisplay(member),
+      apoio: apoio || undefined,
+      cor: primary ? subsystemColor(primary) : undefined,
+      estado: foraEscopo.has(member.id)
+        ? { rotulo: 'fora do escopo', tom: 'vermelho' as const }
+        : null,
+    };
+  });
+
+  /** Descrição legível da origem, congelada na coleta (0095):
+   *  recortes em união entram todos, ex.: Cargo Líder de
+   *  subsistema e Gerente. */
   const audienceDescription = (form: CampaignForm): string => {
-    switch (form.audience_kind) {
+    const rotulos = form.audience.refs.map((ref) =>
+      audienceRefOptions(form.audience.kind)
+        .find((option) => option.id === ref)?.label ?? ref);
+    const lista = rotulos.length > 1
+      ? `${rotulos.slice(0, -1).join(', ')} e ${rotulos.at(-1)}`
+      : rotulos[0] ?? '';
+    switch (form.audience.kind) {
       case 'pessoas': return 'Pessoas nomeadas';
-      case 'subsistema': return `Subsistema ${data.subsystems
-        .find((s) => s.id === form.audience_ref)?.name ?? ''}`;
-      case 'nucleo': return `Núcleo ${gestaoNucleos
-        .find((n) => n.id === form.audience_ref)?.name ?? ''}`;
-      case 'cargo': return `Cargo ${roleLabel(form.audience_ref)}`;
-      case 'temporada_ingresso': return 'Temporada de ingresso';
+      case 'subsistema': return `Subsistema ${lista}`.trim();
+      case 'nucleo': return `Núcleo ${lista}`.trim();
+      case 'cargo': return `Cargo ${lista}`.trim();
+      case 'temporada_ingresso':
+        return `Temporada de ingresso ${lista}`.trim();
       case 'equipe_toda': return 'Equipe toda ativa';
-      case 'competicao': return `Participantes de ${data.competitions
-        .find((c) => c.id === form.audience_ref)?.name ?? 'competição'}`;
+      case 'competicao':
+        return `Participantes de ${lista || 'competição'}`;
       default: return 'Público definido na abertura';
     }
   };
@@ -1352,23 +1442,12 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       toast('O público escolhido não tem nenhuma pessoa ativa.', 'erro');
       return;
     }
-    if (!canManageAll && currentUser) {
-      const outside = participantIds.some((id) => {
-        const member = audienceMembers.find((m) => m.id === id);
-        return !member || !signatureSharesScope(currentUser, member, {
-          nucleos: gestaoNucleos, nucleoMembers,
-          subsystems: data.subsystems,
-        });
-      });
-      if (outside) {
-        toast('Sem signatures.manage_all, a coleta só alcança quem '
-          + 'tem o mesmo subsistema principal que você ou participa '
-          + 'do núcleo que você lidera. Vínculo secundário não basta.',
-        'erro');
-        return;
-      }
+    if (outsideScopeIds(participantIds).length > 0) {
+      toast('Há pessoa fora do seu escopo neste público. '
+        + 'Ajuste o recorte antes de abrir.', 'erro');
+      return;
     }
-    if (form.audience_kind === 'equipe_toda' && !isCommand) {
+    if (form.audience.kind === 'equipe_toda' && !isCommand) {
       toast('Coleta para a equipe toda é só do comando '
         + '(Capitania e Vice-capitania).', 'erro');
       return;
@@ -1437,6 +1516,8 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           verification_code: campaignId.slice(-8).toUpperCase(),
           source_kind: form.source,
           external_file_path: form.external_file_path || null,
+          audience_kind: form.audience.kind,
+          audience_refs: [...form.audience.refs],
           audience_description: audienceDescription(form),
           created_by: userId, created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -1470,6 +1551,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
       p_substitute_id: form.substitute_id || null,
       p_external_file_path: form.external_file_path || null,
       p_external_file_hash: null,
+      p_audience_kind: form.audience.kind,
+      p_audience_refs: form.audience.refs,
+      p_audience_description: audienceDescription(form),
     }, `Coleta aberta para ${participantIds.length} pessoa(s). `
       + `Público: ${audienceDescription(form)}.`);
     if (result.ok) setCampaignForm(null);
@@ -2128,6 +2212,9 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
                       dispensas {progress.dispensados} · prazo{' '}
                       {fmtDateTime(campaign.deadline_at)} · responsável{' '}
                       {memberName(campaign.responsible_id)}
+                      {campaign.audience_description
+                        ? ` · público ${campaign.audience_description}`
+                        : ''}
                       {campaign.retention_until
                         ? ` · guarda até ${fmtDateTime(campaign.retention_until)}`
                         : ''}
@@ -2484,27 +2571,6 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
     } : form);
   };
 
-  const audienceRefOptions = (form: CampaignForm) => {
-    switch (form.audience_kind) {
-      case 'subsistema':
-        return data.subsystems.map((s) => ({ id: s.id, label: s.name }));
-      case 'nucleo':
-        return gestaoNucleos.map((n) => ({ id: n.id, label: n.name }));
-      case 'cargo':
-        return ['capitania', 'vice-capitania', 'gerente',
-          'lider_subsistema', 'membro', 'trainee', 'orientador']
-          .map((role) => ({ id: role, label: roleLabel(role) }));
-      case 'temporada_ingresso':
-        return data.seasons.map((s) => ({
-          id: s.id, label: `${s.name} (${s.year})`,
-        }));
-      case 'competicao':
-        return data.competitions.map((c) => ({ id: c.id, label: c.name }));
-      default:
-        return [];
-    }
-  };
-
   return (
     <div>
       <PageHeader {...header} />
@@ -2774,9 +2840,10 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
           const template = state.templates
             .find((t) => t.id === campaignForm.template_id);
           const audienceIds = campaignAudienceIds(campaignForm);
-          const audienceNames = audienceIds
-            .map((id) => memberName(id))
-            .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+          const resolvidos = audienceIds
+            .map((id) => ({ id, nome: memberName(id) }))
+            .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+          const foraEscopo = outsideScopeIds(audienceIds);
           const stepOneError = campaignForm.source === 'modelo'
             && !campaignForm.template_id
             ? 'Escolha um modelo ativo para continuar.'
@@ -3050,122 +3117,55 @@ export function AssinaturasModule({ tab }: { tab: AssinaturasTab }) {
             )}
             {campaignStep === 2 && (
               <>
-                <Field label="Público da coleta">
-                  <select className={inputCls} value={campaignForm.audience_kind}
-                    onChange={(e) => setCampaignForm({
-                      ...campaignForm,
-                      audience_kind: e.target.value as AudienceKind,
-                      audience_ref: '',
-                    })}>
-                    <option value="pessoas">Pessoas nomeadas</option>
-                    <option value="subsistema">Subsistema</option>
-                    <option value="nucleo">Núcleo de Gestão</option>
-                    <option value="cargo">Cargo</option>
-                    <option value="temporada_ingresso">Temporada de ingresso</option>
-                    <option value="competicao">Participantes de competição</option>
-                    {isCommand && (
-                      <option value="equipe_toda">Equipe toda ativa (só comando)</option>
-                    )}
-                  </select>
-                </Field>
-                {campaignForm.audience_kind !== 'pessoas'
-                  && campaignForm.audience_kind !== 'equipe_toda' && (
-                  <Field label="Recorte do público">
-                    <select className={inputCls} value={campaignForm.audience_ref}
-                      onChange={(e) => setCampaignForm(
-                        { ...campaignForm, audience_ref: e.target.value })}>
-                      <option value="">Escolha</option>
-                      {audienceRefOptions(campaignForm).map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                )}
-                {campaignForm.audience_kind === 'competicao'
+                <PublicoSeletor titulo="Público da coleta"
+                  pick={campaignForm.audience}
+                  onChange={(audience) => setCampaignForm(
+                    { ...campaignForm, audience })}
+                  canManageAll={canManageAll}
+                  modoRecortes="uniao"
+                  refOptions={audienceRefOptions}
+                  pessoas={pessoasPublico(new Set(foraEscopo))}
+                  resolvidos={resolvidos}
+                  foraEscopoNomes={foraEscopo
+                    .map((id) => memberName(id))}
+                  resumo={[{
+                    chave: 'coleta',
+                    texto: `${campaignForm.title} · `
+                      + `${MODE_LABEL[campaignForm.mode]} · prazo `
+                      + `${campaignForm.deadline
+                        ? fmtDateTime(
+                          deadlineFromInput(campaignForm.deadline))
+                        : 'sem prazo'} · `
+                      + `${COMPLETION_RULE_LABEL[
+                        campaignForm.completion_rule]}`
+                      + `${campaignForm.completion_rule === 'minimo'
+                        ? ` (${campaignForm.minimum_signatures || '?'}`
+                          + ' assinaturas)'
+                        : ''}`,
+                  }, ...(resolvidos.length > 0 ? [{
+                    chave: 'entram',
+                    texto: 'Entram na coleta',
+                    nomes: resolvidos.map((pessoa) => pessoa.nome),
+                  }] : [{
+                    chave: 'vazio',
+                    texto: PUBLICO_TEXTO.ninguem,
+                  }])]}
+                  comoFuncionaExtra={
+                    [...PUBLICO_TEXTO.comoFuncionaAssinaturas]} />
+                {campaignForm.audience.kind === 'competicao'
                   && data.competition_participants.length === 0 && (
                   <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                    Nenhum participante de competição cadastrado no sistema:
-                    este recorte abre vazio até haver participantes registrados.
+                    Nenhum participante de competição cadastrado no
+                    sistema: este recorte abre vazio até haver
+                    participantes registrados.
                   </p>
                 )}
-                {campaignForm.audience_kind === 'pessoas' && (
-                  <div>
-                    <Field label="Buscar pessoa">
-                      <input className={inputCls} value={audienceQuery}
-                        placeholder="Nome da pessoa"
-                        aria-label="Buscar pessoa do público"
-                        onChange={(e) => setAudienceQuery(e.target.value)} />
-                    </Field>
-                    <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto">
-                      {activeMembers
-                        .filter((member) => matchesSearch(
-                          memberDisplay(member), audienceQuery))
-                        .map((member) => (
-                          <label key={member.id}
-                            className="flex min-h-10 items-center gap-2 rounded-lg border border-neutral-200 px-3 text-sm dark:border-carbon-700">
-                            <input type="checkbox" className="h-4 w-4"
-                              checked={campaignForm.named_ids.includes(member.id)}
-                              onChange={(e) => setCampaignForm({
-                                ...campaignForm,
-                                named_ids: e.target.checked
-                                  ? [...campaignForm.named_ids, member.id]
-                                  : campaignForm.named_ids
-                                    .filter((id) => id !== member.id),
-                              })} />
-                            <span>{memberDisplay(member)}</span>
-                          </label>
-                        ))}
-                    </div>
-                    <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                      {activeMembers.filter((member) => matchesSearch(
-                        memberDisplay(member), audienceQuery)).length}{' '}
-                      pessoa(s) ativa(s) neste recorte de busca, sem corte.
-                    </p>
-                  </div>
-                )}
-                <div className="rounded-lg border border-neutral-200 p-3 text-sm dark:border-carbon-700">
-                  <h3 className="mb-1 font-semibold">
-                    Conferência antes de abrir
-                  </h3>
-                  <p>
-                    {campaignForm.title} · {MODE_LABEL[campaignForm.mode]} ·
-                    prazo {campaignForm.deadline
-                      ? fmtDateTime(deadlineFromInput(campaignForm.deadline))
-                      : 'sem prazo'} ·{' '}
-                    {COMPLETION_RULE_LABEL[campaignForm.completion_rule]}
-                    {campaignForm.completion_rule === 'minimo'
-                      ? ` (${campaignForm.minimum_signatures || '?'} assinaturas)`
-                      : ''}
-                  </p>
-                  <p className="mt-1">
-                    Público: {audienceDescription(campaignForm)},{' '}
-                    {audienceNames.length} pessoa(s). Ao abrir, vira
-                    lista nominal congelada; quem entrar na equipe
-                    depois não entra sozinho.
-                  </p>
-                  {audienceNames.length > 0 ? (
-                    <p className="mt-2 max-h-32 overflow-y-auto leading-relaxed">
-                      {audienceNames.join(', ')}
-                    </p>
-                  ) : (
-                    <p className="mt-2 font-semibold">
-                      Ninguém neste público ainda. Ajuste o recorte
-                      acima antes de abrir.
-                    </p>
-                  )}
-                  <p className="mt-2 text-neutral-600 dark:text-neutral-400">
-                    Aviso interno para o público ao abrir. E-mail de
-                    aviso não está ligado: quem não abre o sistema
-                    não recebe aviso fora dele.
-                  </p>
-                </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btnPrimary}
-                    disabled={busy || audienceNames.length === 0}
+                    disabled={busy || resolvidos.length === 0
+                      || foraEscopo.length > 0}
                     onClick={() => void createCampaign()}>
-                    Abrir coleta para {audienceNames.length} pessoa(s)
+                    Abrir coleta para {pessoasTexto(resolvidos.length)}
                   </button>
                   <button type="button" className={btnGhost}
                     onClick={() => setCampaignStep(1)}>

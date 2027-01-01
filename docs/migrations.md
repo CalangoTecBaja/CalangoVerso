@@ -2,8 +2,8 @@
 
 Banco: Supabase Postgres (produção em São Paulo, `sa-east-1`). Migrations
 em `supabase/migrations/`, aplicadas **na ordem, uma por vez**, no SQL
-Editor do Supabase. São 93 arquivos: 0001–0094, **sem 0022** (número
-pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0093, rodadas por Marcelo (a 0080 em 2026-12-30, a 0081 a 0085 em 2026-12-31 e a 0086 a 0093 entre 2026-12-31 e 2027-01-01); a 0094 é a próxima, antes do deploy do código que depende dela.
+Editor do Supabase. São 94 arquivos: 0001–0095, **sem 0022** (número
+pulado na sequência do spec; não é arquivo faltando). Aplicadas em produção até a 0093, rodadas por Marcelo (a 0080 em 2026-12-30, a 0081 a 0085 em 2026-12-31 e a 0086 a 0093 entre 2026-12-31 e 2027-01-01); a 0094 e depois a 0095 são as próximas, nesta ordem, antes do deploy do código que depende delas.
 Isso é registro documental, não verificação ao vivo; confirme o histórico do ambiente antes de executar SQL.
 
 | # | Arquivo | Propósito |
@@ -121,6 +121,7 @@ Isso é registro documental, não verificação ao vivo; confirme o histórico d
 | 0093 | `0093_cad_contagem_cena.sql` | Modelo CAD: contagem da cena persistida no registro, com peças na cena, nomeadas, genéricas e sem nome, caixa envolvente nos números originais do arquivo e quando contou. Grava quando quem tem engineering.manage abre a prévia ou envia modelo otimizado; modelo ainda não contado segue null e o CalangoGPT declara a falta separando total da cena de peças associadas a registros, nunca zero inventado. Trava de contagem negativa no banco. Aditiva e idempotente. Pendente de Marcelo rodar depois da 0092, antes do deploy do código que depende dela |
 
 | 0094 | `0094_formularios_publico_janelas.sql` | Formulários P1 a P4, público editável e janelas por grupo: grupos de acesso com origem, janela própria dentro do prazo geral como teto, anunciar antes opcional só com título e data por RPC mínima, uma pessoa em um grupo, adicionar, mover, retirar e readicionar pessoa e grupo depois de publicado sem apagar resposta, marca ou rascunho selado, vaga liberada e promovida ao retirar, cerca de tempo no servidor para ver, rascunhar, enviar, editar, imagem, progresso e vaga, aviso de abertura uma vez e lembrete pelo fechamento da pessoa, varredura fechando na última janela ou no teto, prorrogar só faltantes, fechar e reabrir grupo, modelo guardando a divisão em dias relativos e cruzamento por grupo com célula mínima de 5 na anônima. Quem mexe no público é responsável ou forms.manage_all; criador com outro responsável, coeditor e selo sozinho não comandam. Aditiva e idempotente. Pendente de Marcelo rodar depois da 0093, antes do deploy do código que depende dela |
+| 0095 | `0095_assinaturas_publico_recortes.sql` | Assinaturas L4, união de recortes no público da coleta: a coleta grava a origem do público (tipo, recortes do mesmo tipo em união e descrição legível) junto da lista nominal congelada de sempre, pessoa em dois recortes contada uma vez. Coleta antiga lê igual, com origem nula. `signature_create_campaign` ganha os três parâmetros de origem e a chamada antiga de doze argumentos continua como caminho compatível. Cerca de escopo recusando o todo sem gravar parte, equipe toda recusada no servidor sem signatures.manage_all e conta oculta ou inativa fora do público também no servidor. Aditiva e idempotente. Pendente de Marcelo rodar depois da 0094, antes do deploy do código que depende dela |
 
 `supabase/seed.sql` é dado `[DEMO]` opcional, fora da sequência — nunca
 dado oficial, nunca em produção como se fosse real.
@@ -128,8 +129,8 @@ dado oficial, nunca em produção como se fosse real.
 ## Baseline consolidada
 
 `supabase/baseline/0000_baseline.sql` consolida as migrations em um único
-arquivo para subir um projeto novo do zero, com todas as 93 migrations
-versionadas até 0094. O cabeçalho histórico do SQL menciona 0040, mas as
+arquivo para subir um projeto novo do zero, com todas as 94 migrations
+versionadas até 0095. O cabeçalho histórico do SQL menciona 0040, mas as
 migrations posteriores foram anexadas. Não reaplicar os anexos após
 executar a baseline inteira. Acompanha:
 
@@ -146,7 +147,7 @@ Ao criar migration nova, regenere/atualize a baseline e rode as duas
 auditorias antes de declarar equivalência. Em banco existente, rode
 só as migrations novas, nesta ordem, antes do deploy do código que
 depende delas. `SCHEMA_MIGRATION` em `lib/platform-status.ts` declara
-a última migration **versionada no código (0090)**, não o estado real
+a última migration **versionada no código (0095)**, não o estado real
 de qualquer banco. A suíte `test:status` confere a versão contra os
 arquivos do repositório. A aplicação de cada migration deve ser
 conferida separadamente no ambiente de destino.

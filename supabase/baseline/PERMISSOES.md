@@ -74,7 +74,7 @@ Total: **69 permissões × 7 cargos**
 | ai.view_usage | 3/7 | capitania, vice-capitania, gerente | 2 | 14 |
 | ai.manage_settings | 1/7 | capitania | 4 | 8 |
 | signatures.create | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 2 | 5 |
-| signatures.manage_all | 2/7 | capitania, vice-capitania | 2 | 14 |
+| signatures.manage_all | 2/7 | capitania, vice-capitania | 2 | 18 |
 | signatures.export | 2/7 | capitania, vice-capitania | 1 | 14 |
 | forms.create | 4/7 | capitania, vice-capitania, gerente, lider_subsistema | 3 | 7 |
 | forms.manage_all | 2/7 | capitania, vice-capitania | 2 | 39 |

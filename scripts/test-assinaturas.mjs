@@ -495,9 +495,14 @@ check('A1 a A4 na tela: enxuta, dois passos, resumo e verificação curta', () =
     'declaração curta no ato de assinar');
   assert.ok(modulo.includes('Passo {campaignStep} de 2'),
     'nova coleta em dois passos');
-  assert.ok(modulo.includes('Conferência antes de abrir'));
-  assert.ok(modulo.includes('audienceNames.join'),
-    'conferência nominal do público');
+  assert.ok(!modulo.includes('Conferência antes de abrir'),
+    'L4: caixa de conferência antiga fora');
+  assert.ok(modulo.includes('titulo="Público da coleta"'),
+    'L4: seletor único na nova coleta');
+  assert.ok(modulo.includes('modoRecortes="uniao"'),
+    'L4: união de recortes na coleta');
+  assert.ok(modulo.includes("chave: 'coleta'"),
+    'L4: conferência da coleta em uma linha no resumo');
   assert.ok(!modulo.includes('slice(0, 60)'),
     'público nomeado sem corte escondido');
   assert.ok(modulo.includes('Prévia de quem assina'));
@@ -517,8 +522,9 @@ check('A1 a A4 na tela: enxuta, dois passos, resumo e verificação curta', () =
   assert.ok(modulo.includes('Verificar código'));
   assert.ok(modulo.includes("get('verificar')"),
     'caminho curto ?verificar= do PDF');
-  assert.ok(modulo.includes('E-mail de'),
-    'e-mail desligado declarado na conferência');
+  assert.ok(modulo.includes('PUBLICO_TEXTO.comoFuncionaAssinaturas'),
+    'e-mail desligado declarado no Como funciona do seletor');
+  assert.ok(texto('lib/publico.ts').includes('E-mail de aviso'));
   const pdf = texto('lib/assinaturas-pdf.ts');
   assert.ok(pdf.includes('?verificar='),
     'código no PDF aponta para a verificação');
@@ -593,6 +599,7 @@ check('carga usa a coluna version e aviso só prova migration ausente', () => {
       + "'signature_participants' in the schema cache",
   }), true, 'coluna nova da 0080 ausente declara migration');
   assert.ok(assinaturas.MISSING_ASSINATURAS.includes('0082'));
+  assert.ok(assinaturas.MISSING_ASSINATURAS.includes('0095'));
 });
 
 check('0082: criador baixa assinados com trilha, sem comandar', () => {

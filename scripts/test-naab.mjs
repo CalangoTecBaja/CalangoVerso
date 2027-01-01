@@ -166,7 +166,7 @@ check('migration 0055, baseline anexada, versão do esquema no código', () => {
   assert.ok(texto('supabase/baseline/0000_baseline.sql')
     .includes('-- 0055_naab.sql (anexada a baseline)'));
   assert.match(texto('lib/platform-status.ts'),
-    /export const SCHEMA_MIGRATION = '0094';/);
+    /export const SCHEMA_MIGRATION = '0095';/);
 });
 
 check('demo fictício marcado e liderança resolvida por vínculo', () => {

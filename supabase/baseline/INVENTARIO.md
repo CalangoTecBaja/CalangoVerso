@@ -1,12 +1,12 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 93 (0001_core.sql … 0094_formularios_publico_janelas.sql)
+Migrations: 94 (0001_core.sql … 0095_assinaturas_publico_recortes.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
 | tabelas | 137 | 137 | idêntico |
 | policies | 311 | 311 | idêntico |
-| funcoes | 500 | 500 | idêntico |
+| funcoes | 502 | 502 | idêntico |
 | triggers | 169 | 169 | idêntico |
 | indices | 178 | 178 | idêntico |
 | rls | 137 | 137 | idêntico |

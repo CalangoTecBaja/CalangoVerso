@@ -4,6 +4,50 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-01 (Assinaturas: seletor de público único, L4)
+
+- Nova coleta adota o mesmo seletor de Formulários, com título
+  Público da coleta e união de recortes do mesmo tipo, como Líder
+  e Gerente juntos, pessoa contada uma vez. A cópia própria do
+  seletor saiu de Assinaturas; conferência da coleta em uma linha
+  na barra de resumo, sem repetir nomes, contagem só no cabeçalho
+  do seletor e no botão, fora do escopo em linha vermelha com
+  botão travado e selo na linha da pessoa.
+- Migration 0095 aditiva e idempotente, pendente de Marcelo rodar
+  depois da 0094 e antes do deploy: a coleta grava a origem do
+  público (tipo, recortes em união e descrição) junto da lista
+  nominal congelada, coleta antiga lê igual, chamada antiga da
+  RPC continua compatível, equipe toda só do comando e conta
+  oculta ou inativa fora também no servidor. Trava de duplicação
+  estendida em `test:publico-seletor` para o quinto uso.
+
+## 2027-01-01 (Formulários: seletor de público único, L1 a L3)
+
+- L1, seletor compartilhado: montar público sai do módulo de
+  Formulários para `components/publico-seletor.tsx`, com título por
+  contexto, fiação única de nomes e fora do escopo nos quatro usos,
+  textos de regra em constantes únicas em `lib/publico.ts`, Como
+  funciona recolhido e conferência dupla de Adicionar grupo fundida
+  em uma barra de resumo. Sem mudança de comportamento nem de
+  banco.
+- L2, seletor novo: chips de tipo visíveis com seleção guardada por
+  tipo durante a visita, busca única, lista compacta em duas
+  colunas no desktop e uma no celular com iniciais na cor do
+  subsistema principal, cargo e subsistema em apoio, selos de
+  estado na linha, chips de selecionadas removíveis, selecionar
+  todos do recorte de busca, só selecionadas, limpar, contagem viva
+  só no cabeçalho e no botão de ação e barra de resumo única com
+  ver nomes recolhido e fora do escopo em linha vermelha.
+- L3, cascas finas: Abrir formulário com ritmo em uma linha, prazo
+  teto como selo com atalho para Configurações e link curto para
+  dividir em grupos; Adicionar grupo ou pessoas com destino, nome e
+  janela compactos, anunciar pequeno sem ajuda permanente e mover
+  só quando há quem mover; divisão do modelo com resumo recolhido
+  por grupo e repetir modelo herdando o seletor só quando ligado e
+  sem divisão guardada. Trava em `test:publico-seletor`. L4, que
+  leva o mesmo seletor para Assinaturas com união de recortes,
+  entrou na onda seguinte, acima.
+
 ## 2027-01-01 (Cards de subsistema sem nome do líder)
 
 - Os cards de subsistema não mostram mais o nome do líder. A

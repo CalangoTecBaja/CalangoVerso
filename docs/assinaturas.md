@@ -105,12 +105,23 @@ e subir.
 Nova coleta em dois passos: documento e público. Título, categoria,
 modo e privacidade vêm herdados do modelo e ficam nos ajustes
 recolhidos; prazo e regra de conclusão são decisão da coleta, com o
-prazo padrão do modelo já aplicado e declarado. A conferência final
-mostra os nomes do público, o prazo e a regra antes de abrir.
+prazo padrão do modelo já aplicado e declarado. O público é
+montado no seletor único compartilhado com Formulários (onda L4),
+com conferência da coleta em uma linha na barra de resumo
+(documento, modo, prazo e regra de conclusão), nomes recolhidos
+atrás de ver nomes e contagem só no cabeçalho do seletor e no
+botão de abrir.
 
 Público por pessoas nomeadas, subsistema, núcleo de Gestão, cargo,
 temporada de ingresso, participantes de competição cadastrados e
-equipe toda ativa, esta só para o comando. Responsável acompanha
+equipe toda ativa, esta só para o comando. Recortes do mesmo tipo
+somam em união, como Líder e Gerente juntos, com a pessoa contada
+uma vez; a origem (tipo, recortes e descrição) fica gravada na
+coleta pela 0095 junto da lista nominal congelada, e coleta
+antiga, sem origem gravada, lê igual. Sem
+`signatures.manage_all`, a cerca de escopo recusa o todo sem
+gravar parte e conta oculta ou inativa fica fora, na tela e no
+servidor. Responsável acompanha
 quem subiu o assinado, quem baixou e falta subir e quem falta
 baixar, com barra de progresso, busca de pessoas e faltantes
 primeiro, e baixa a versão assinada de cada pessoa na lista de
@@ -223,7 +234,11 @@ falta e nada é fingido. A 0080 foi rodada por Marcelo em 2026-12-30, antes do d
 código que depende dela. A 0081 aperta a cerca de criação: sem
 `signatures.manage_all`, coleta só de quem tem o mesmo subsistema
 principal que Gerente ou Líder, ou de participante do núcleo que
-a pessoa lidera validamente, com Gestão como principal.
+a pessoa lidera validamente, com Gestão como principal. A 0095,
+pendente de Marcelo rodar depois da 0094 e antes do deploy do
+código da L4, grava a origem do público com recortes em união e
+mantém a chamada antiga de `signature_create_campaign` como
+caminho compatível.
 
 ## Roteiro da primeira coleta sem dado sensível
 
@@ -232,7 +247,7 @@ a pessoa lidera validamente, com Gestão como principal.
    se a equipe quiser ver quem já subiu o assinado.
 2. Em Coletas, nova coleta com esse modelo, prazo curto e regra
    por prazo, público pequeno do comando e de quem conduz.
-3. Confira os nomes na conferência e abra. Cada pessoa baixa a
+3. Confira a linha da coleta e os nomes em ver nomes e abra. Cada pessoa baixa a
    cópia em Para assinar, assina no Gov com conta prata ou ouro e
    sobe a versão assinada; quem conduz acompanha quem baixou, quem
    subiu e quem falta em Pessoas.

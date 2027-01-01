@@ -113,6 +113,7 @@
     "test:pg-auditoria-0070": "node scripts/auditoria-0070-pg.mjs",
     "test:assinaturas": "node scripts/test-assinaturas.mjs",
     "test:pg-assinaturas": "node scripts/assinaturas-pg.mjs",
+    "test:pg-assinaturas-publico": "node scripts/assinaturas-publico-pg.mjs",
     "test:ficha-parcial": "node scripts/test-ficha-parcial.mjs",
     "test:pg-ficha-parcial": "node scripts/ficha-parcial-pg.mjs",
     "test:pg-nucleo-troca": "node scripts/nucleo-troca-pg.mjs",
@@ -125,6 +126,7 @@
     "test:conta-oculta": "node scripts/test-conta-oculta.mjs",
     "test:pg-conta-oculta": "node scripts/conta-oculta-pg.mjs",
     "test:formularios": "node scripts/test-formularios.mjs",
+    "test:publico-seletor": "node scripts/test-publico-seletor.mjs",
     "test:pg-formularios": "node scripts/formularios-pg.mjs",
     "test:pg-ficha-ingresso": "node scripts/ficha-ingresso-pg.mjs",
     "test:pg-cad-cena": "node scripts/cad-cena-pg.mjs"

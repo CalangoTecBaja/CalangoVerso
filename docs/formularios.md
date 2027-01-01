@@ -119,6 +119,24 @@ cruzamento por grupo de acesso com célula mínima de 5 na anônima.
 Interseção de recortes e entrada automática de quem entra na equipe
 ficam fora: a lista nominal continua congelada e declarada.
 
+Montar público usa o seletor único compartilhado
+(`components/publico-seletor.tsx`, textos de regra em
+`lib/publico.ts`) nos quatro lugares: abrir formulário, adicionar
+grupo ou pessoas, divisão de público do modelo e repetir modelo
+sem divisão guardada. Tipo como chips visíveis com seleção guardada
+por tipo durante a visita, busca única, lista compacta com iniciais
+na cor do subsistema principal, cargo e subsistema em apoio e selo
+de estado na linha (em outro grupo, retirado, fora do escopo),
+selecionadas como chips removíveis, selecionar todos do recorte de
+busca, só selecionadas e limpar. A contagem viva mora no cabeçalho
+do seletor e no botão de ação; a conferência é a barra de resumo
+única no pé, sem linha de zero, com nomes recolhidos e fora do
+escopo como linha vermelha travando o botão. Regra permanente mora
+no Como funciona recolhido. O seletor aceita modo união de recortes
+e modo recorte único, para Assinaturas adotar o mesmo desenho na
+onda L4. Sem migration nesta mudança: comportamento, cerca e lista
+nominal congelada seguem os mesmos.
+
 ## Responder
 
 Uma resposta por pessoa. Rascunho privado salvo sozinho e declarado
