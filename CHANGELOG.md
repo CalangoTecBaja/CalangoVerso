@@ -4,6 +4,11 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-01 (Cards de subsistema sem nome do líder)
+
+- Os cards de subsistema não mostram mais o nome do líder. A
+  liderança continua aparecendo dentro da janela do subsistema.
+
 ## 2027-01-01 (Formulários: público editável e janelas por grupo, P1 a P4)
 
 - P1, público visível e editável: visão Público entre Perguntas e

@@ -533,7 +533,7 @@ export function SubsistemasModule() {
                   }} />
                 </div>
                 <p className="mt-2 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {done}/{tasks.length} concluídas · Líder: {subsystemLeadersOf(s, visibleMembers(data.members, currentUser?.id)).map((m) => m.display_name || m.full_name).join(', ') || 'a definir'}
+                  {done}/{tasks.length} concluídas
                 </p>
                 {(subOverdue > 0 || subBlocked > 0) && (
                   <p className="mt-1.5 flex flex-wrap gap-1.5">
