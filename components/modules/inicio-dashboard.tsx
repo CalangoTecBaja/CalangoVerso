@@ -207,7 +207,9 @@ function useFormulariosDueCount(enabled: boolean): number | null {
       ]);
       if (!alive || forms.error || marks.error) return;
       compute({
-        templates: [], responses: [], drafts: [],
+        templates: [], responses: [], drafts: [], slot_claims: [],
+        progress_events: [], action_links: [], quiz_keys: [],
+        collaborators: [], question_bank: [], quiz_scores: [],
         forms: (forms.data ?? []).map(
           (row) => normalizeForm(row as Record<string, unknown>)),
         audience: audience.data.map(

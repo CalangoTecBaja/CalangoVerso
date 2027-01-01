@@ -36181,3 +36181,7467 @@ begin
   return new;
 end;
 $$;
+
+-- 0087_formularios_perguntar_melhor.sql (anexada a baseline)
+-- Calangoverso: 0087, formularios onda M1, perguntar melhor.
+--
+-- Revisao REVISAO-FORMULARIOS-MELHORIAS.md (2026-12-31), onda M1
+-- somente: Outro com texto livre em escolha unica e caixas,
+-- validacao simples (minimo e maximo de selecoes, limite de
+-- caracteres, numero inteiro ou decimal), hora e data com hora,
+-- grade generica de dias por turnos configuravel (decisao 1 da
+-- revisao) e matriz de escala, ordenacao de prioridades, opcoes
+-- dinamicas de subsistema, nucleo, prototipo e pessoa do cadastro
+-- vivo congeladas no texto ao responder, e modelos de partida
+-- atualizados em rascunho. Importar pergunta e colar opcoes sao
+-- editor, sem banco novo. M2 a M5 nao entram aqui: sem logica
+-- condicional, sem vaga, sem cruzamento, sem quiz.
+--
+-- Sem tabela nem coluna nova: pergunta e resposta seguem em jsonb.
+-- Campos novos da pergunta: allow_other, min_selections,
+-- max_selections, max_chars, number_kind, rows, columns e
+-- dynamic_source. Tipos novos: hora, data_hora, grade,
+-- matriz_escala e ordenacao. Outro grava como "Outro: texto" na
+-- propria resposta. Grade grava objeto linha para lista de
+-- colunas; matriz grava objeto item para nota; ordenacao grava a
+-- lista na ordem escolhida.
+--
+-- Servidor recusa invalido: form_validate_questions e
+-- form_validate_answers sao redefinidas com as regras novas, e
+-- opcao dinamica e conferida no cadastro vivo ao responder.
+-- Pessoa dinamica e so ativa e visivel: conta oculta fica fora,
+-- como no publico. Permissoes, anonima sem vinculo, selo sem
+-- leitura e CalangoGPT fora seguem como na 0085, sem mudanca.
+-- Pergunta respondida que muda de definicao (linhas, colunas,
+-- fonte dinamica, limites e afins) ganha versao nova, como ja
+-- acontecia com rotulo, tipo e opcoes.
+--
+-- Aditiva e idempotente: rodar duas vezes nao duplica nada.
+-- Aplicar depois da 0086. SCHEMA_MIGRATION e a ultima migration
+-- versionada no codigo, nao a versao medida no banco.
+
+-- ---------------------------------------------------------------------
+-- 1. Opcao dinamica conferida no cadastro vivo
+-- ---------------------------------------------------------------------
+-- O texto gravado na resposta e o rotulo do cadastro no momento
+-- de responder. Renomear depois nao muda resposta antiga, e
+-- responder com rotulo que nao existe mais e recusado.
+
+create or replace function public.form_dynamic_option_exists(
+  p_source text, p_value text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case p_source
+    when 'subsistema' then exists (
+      select 1 from public.subsystems s
+       where s.is_active and s.name = p_value)
+    when 'nucleo' then exists (
+      select 1 from public.gestao_nucleos n
+       where n.is_active and n.name = p_value)
+    when 'prototipo' then exists (
+      select 1 from public.prototypes pr
+       where pr.name = p_value)
+    when 'pessoa' then exists (
+      select 1 from public.profiles p
+       where p.status = 'ativo'
+         and not coalesce(p.is_hidden, false)
+         and coalesce(nullif(btrim(p.display_name), ''),
+                      p.full_name) = p_value)
+    else false
+  end;
+$$;
+
+comment on function public.form_dynamic_option_exists(text, text) is
+  'Formularios M1 (0087): opcao dinamica existe no cadastro vivo '
+  '(subsistema e nucleo ativos, prototipo, pessoa ativa e '
+  'visivel; conta oculta fora). A resposta guarda o texto do '
+  'rotulo congelado ao responder.';
+
+revoke execute on function public.form_dynamic_option_exists(
+  text, text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 2. Validacao de perguntas com os tipos e limites da M1
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_validate_questions(
+  p_questions jsonb
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_q jsonb;
+  v_out jsonb := '[]'::jsonb;
+  v_ids text[] := array[]::text[];
+  v_keys text[] := array[]::text[];
+  v_type text;
+  v_dynamic text;
+  v_options text[];
+  v_rows text[];
+  v_columns text[];
+  v_min_sel integer;
+  v_max_sel integer;
+  v_capacity integer;
+begin
+  if p_questions is null or jsonb_typeof(p_questions) <> 'array' then
+    raise exception 'Formularios: perguntas devem ser uma lista.';
+  end if;
+  for v_q in select value from jsonb_array_elements(p_questions)
+  loop
+    if jsonb_typeof(v_q) <> 'object'
+       or coalesce(btrim(v_q ->> 'id'), '') = ''
+       or coalesce(btrim(v_q ->> 'key'), '') = ''
+       or coalesce(btrim(v_q ->> 'label'), '') = '' then
+      raise exception 'Formularios: pergunta sem id, key ou '
+        'rotulo.';
+    end if;
+    if v_q ->> 'id' = any (v_ids) or v_q ->> 'key' = any (v_keys) then
+      raise exception 'Formularios: pergunta repetida (id ou key '
+        'duplicado).';
+    end if;
+    v_ids := v_ids || (v_q ->> 'id');
+    v_keys := v_keys || (v_q ->> 'key');
+    v_type := v_q ->> 'type';
+    if v_type not in ('texto_curto', 'texto_longo', 'escolha_unica',
+                      'lista_suspensa', 'caixas_selecao', 'sim_nao',
+                      'escala', 'numero', 'data', 'hora',
+                      'data_hora', 'grade', 'matriz_escala',
+                      'ordenacao', 'aceite', 'secao',
+                      'texto_apoio') then
+      raise exception 'Formularios: tipo de pergunta nao '
+        'suportado: %.', coalesce(v_type, '(vazio)');
+    end if;
+    v_dynamic := nullif(btrim(coalesce(
+      v_q ->> 'dynamic_source', '')), '');
+    if v_dynamic is not null
+       and (v_dynamic not in ('subsistema', 'nucleo', 'prototipo',
+                              'pessoa')
+            or v_type not in ('escolha_unica', 'lista_suspensa',
+                              'caixas_selecao', 'ordenacao')) then
+      raise exception 'Formularios: fonte dinamica invalida para '
+        'o tipo da pergunta: %.', v_q ->> 'label';
+    end if;
+    if coalesce((v_q ->> 'allow_other')::boolean, false)
+       and v_type not in ('escolha_unica', 'caixas_selecao') then
+      raise exception 'Formularios: Outro com texto livre so em '
+        'escolha unica e caixas: %.', v_q ->> 'label';
+    end if;
+    if v_type in ('escolha_unica', 'lista_suspensa',
+                  'caixas_selecao', 'ordenacao')
+       and v_dynamic is null then
+      v_options := public.form_option_values(v_q -> 'options');
+      if coalesce(array_length(v_options, 1), 0) < 2 then
+        raise exception 'Formularios: pergunta de escolha precisa '
+          'de pelo menos duas opcoes: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from unnest(v_options)) <>
+         (select count(distinct o) from unnest(v_options) as o) then
+        raise exception 'Formularios: opcao repetida na pergunta: '
+          '%.', v_q ->> 'label';
+      end if;
+      if coalesce((v_q ->> 'allow_other')::boolean, false)
+         and exists (select 1 from unnest(v_options) as o
+                      where o = 'Outro' or o like 'Outro: %') then
+        raise exception 'Formularios: pergunta com Outro livre '
+          'nao tem opcao Outro digitada: %.', v_q ->> 'label';
+      end if;
+    end if;
+    v_rows := public.form_option_values(v_q -> 'rows');
+    v_columns := public.form_option_values(v_q -> 'columns');
+    if v_type = 'grade' then
+      if coalesce(array_length(v_rows, 1), 0) < 1
+         or coalesce(array_length(v_columns, 1), 0) < 2 then
+        raise exception 'Formularios: grade precisa de pelo menos '
+          'uma linha e duas colunas: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from unnest(v_rows)) <>
+           (select count(distinct o) from unnest(v_rows) as o)
+         or (select count(*) from unnest(v_columns)) <>
+           (select count(distinct o) from unnest(v_columns) as o) then
+        raise exception 'Formularios: grade com linha ou coluna '
+          'repetida: %.', v_q ->> 'label';
+      end if;
+    end if;
+    if v_type = 'matriz_escala' then
+      if coalesce(array_length(v_rows, 1), 0) < 2 then
+        raise exception 'Formularios: matriz de escala precisa de '
+          'pelo menos dois itens: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from unnest(v_rows)) <>
+         (select count(distinct o) from unnest(v_rows) as o) then
+        raise exception 'Formularios: matriz com item repetido: '
+          '%.', v_q ->> 'label';
+      end if;
+    end if;
+    if v_type in ('escala', 'matriz_escala') then
+      if coalesce(v_q ->> 'scale_min', '1') !~ '^-?[0-9]+$'
+         or coalesce(v_q ->> 'scale_max', '5') !~ '^-?[0-9]+$'
+         or coalesce((v_q ->> 'scale_min')::integer, 1) >=
+            coalesce((v_q ->> 'scale_max')::integer, 5)
+         or coalesce((v_q ->> 'scale_max')::integer, 5)
+            - coalesce((v_q ->> 'scale_min')::integer, 1) > 20 then
+        raise exception 'Formularios: escala com faixa invalida: '
+          '%.', v_q ->> 'label';
+      end if;
+    end if;
+    if v_type = 'numero' then
+      if coalesce(v_q ->> 'number_kind', 'decimal')
+         not in ('inteiro', 'decimal') then
+        raise exception 'Formularios: numero precisa ser inteiro '
+          'ou decimal: %.', v_q ->> 'label';
+      end if;
+      if v_q ->> 'min' is not null and v_q ->> 'max' is not null
+         and (v_q ->> 'min')::numeric > (v_q ->> 'max')::numeric then
+        raise exception 'Formularios: numero com minimo maior que '
+          'o maximo: %.', v_q ->> 'label';
+      end if;
+    end if;
+    v_min_sel := null;
+    v_max_sel := null;
+    if v_q ->> 'min_selections' is not null
+       or v_q ->> 'max_selections' is not null then
+      if v_type not in ('caixas_selecao', 'grade') then
+        raise exception 'Formularios: limite de selecoes so em '
+          'caixas e grade: %.', v_q ->> 'label';
+      end if;
+      if coalesce(v_q ->> 'min_selections', '0') !~ '^[0-9]+$'
+         or coalesce(v_q ->> 'max_selections', '0') !~ '^[0-9]+$' then
+        raise exception 'Formularios: limite de selecoes precisa '
+          'ser inteiro a partir de zero: %.', v_q ->> 'label';
+      end if;
+      v_min_sel := (v_q ->> 'min_selections')::integer;
+      v_max_sel := (v_q ->> 'max_selections')::integer;
+      if v_min_sel is not null and v_max_sel is not null
+         and v_min_sel > v_max_sel then
+        raise exception 'Formularios: minimo de selecoes maior '
+          'que o maximo: %.', v_q ->> 'label';
+      end if;
+      v_capacity := case
+        when v_type = 'grade' then
+          coalesce(array_length(v_rows, 1), 0)
+          * coalesce(array_length(v_columns, 1), 0)
+        when v_dynamic is not null then null
+        else coalesce(array_length(
+               public.form_option_values(v_q -> 'options'), 1), 0)
+             + case when coalesce(
+                      (v_q ->> 'allow_other')::boolean, false)
+                    then 1 else 0 end
+      end;
+      if v_capacity is not null
+         and ((v_min_sel is not null and v_min_sel > v_capacity)
+              or (v_max_sel is not null
+                  and v_max_sel > v_capacity)) then
+        raise exception 'Formularios: limite de selecoes passa do '
+          'que da para marcar: %.', v_q ->> 'label';
+      end if;
+    end if;
+    if v_q ->> 'max_chars' is not null then
+      if v_type not in ('texto_curto', 'texto_longo') then
+        raise exception 'Formularios: limite de caracteres so em '
+          'texto: %.', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'max_chars') !~ '^[0-9]+$'
+         or (v_q ->> 'max_chars')::integer < 1
+         or (v_q ->> 'max_chars')::integer > 10000 then
+        raise exception 'Formularios: limite de caracteres entre '
+          '1 e 10000: %.', v_q ->> 'label';
+      end if;
+    end if;
+    v_out := v_out || jsonb_build_object(
+      'id', v_q ->> 'id',
+      'key', v_q ->> 'key',
+      'label', v_q ->> 'label',
+      'type', v_type,
+      'required', case when v_type in ('secao', 'texto_apoio')
+                       then false
+                       else coalesce(
+                         (v_q ->> 'required')::boolean, false) end,
+      'options', case when v_dynamic is not null then '[]'::jsonb
+                      when jsonb_typeof(v_q -> 'options') = 'array'
+                      then v_q -> 'options' else '[]'::jsonb end,
+      'help', v_q -> 'help',
+      'archived', coalesce((v_q ->> 'archived')::boolean, false),
+      'added_after_open', coalesce(
+        (v_q ->> 'added_after_open')::boolean, false),
+      'scale_min', case when v_type in ('escala', 'matriz_escala')
+                        then coalesce(
+                          (v_q ->> 'scale_min')::integer, 1)
+                        else (v_q ->> 'scale_min')::integer end,
+      'scale_max', case when v_type in ('escala', 'matriz_escala')
+                        then coalesce(
+                          (v_q ->> 'scale_max')::integer, 5)
+                        else (v_q ->> 'scale_max')::integer end,
+      'scale_min_label', v_q -> 'scale_min_label',
+      'scale_max_label', v_q -> 'scale_max_label',
+      'min', (v_q ->> 'min')::numeric,
+      'max', (v_q ->> 'max')::numeric,
+      'allow_other', coalesce(
+        (v_q ->> 'allow_other')::boolean, false),
+      'min_selections', v_min_sel,
+      'max_selections', v_max_sel,
+      'max_chars', (v_q ->> 'max_chars')::integer,
+      'number_kind', case when v_type = 'numero'
+                          then coalesce(v_q ->> 'number_kind',
+                                        'decimal')
+                          else null end,
+      'rows', case when jsonb_typeof(v_q -> 'rows') = 'array'
+                   then v_q -> 'rows' else '[]'::jsonb end,
+      'columns', case when jsonb_typeof(v_q -> 'columns') = 'array'
+                      then v_q -> 'columns' else '[]'::jsonb end,
+      'dynamic_source', v_dynamic);
+  end loop;
+  return v_out;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 3. Validacao de respostas com as regras da M1
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_validate_answers(
+  p_questions jsonb, p_answers jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_q jsonb;
+  v_a jsonb;
+  v_key text;
+  v_type text;
+  v_dynamic text;
+  v_options text[];
+  v_rows text[];
+  v_columns text[];
+  v_elem jsonb;
+  v_text text;
+  v_count integer;
+  v_others integer;
+begin
+  if p_answers is null or jsonb_typeof(p_answers) <> 'object' then
+    raise exception 'Formularios: respostas devem ser um objeto.';
+  end if;
+  -- Chave desconhecida nao entra; chave de pergunta arquivada fica
+  -- como estava, para editar resposta antiga nao apagar historico.
+  for v_key in select jsonb_object_keys(p_answers)
+  loop
+    if not exists (
+      select 1 from jsonb_array_elements(p_questions) q
+      where q ->> 'key' = v_key
+    ) then
+      raise exception 'Formularios: resposta para pergunta que nao '
+        'existe: %.', v_key;
+    end if;
+  end loop;
+  for v_q in select value from jsonb_array_elements(p_questions)
+  loop
+    v_type := v_q ->> 'type';
+    if v_type in ('secao', 'texto_apoio')
+       or coalesce((v_q ->> 'archived')::boolean, false) then
+      continue;
+    end if;
+    v_dynamic := nullif(btrim(coalesce(
+      v_q ->> 'dynamic_source', '')), '');
+    v_a := p_answers -> (v_q ->> 'key');
+    if v_a is null or v_a = 'null'::jsonb
+       or (jsonb_typeof(v_a) = 'string' and btrim(v_a #>> '{}') = '')
+       or (jsonb_typeof(v_a) = 'array'
+           and jsonb_array_length(v_a) = 0)
+       or (jsonb_typeof(v_a) = 'object' and v_a = '{}'::jsonb) then
+      if coalesce((v_q ->> 'required')::boolean, false) then
+        raise exception 'Formularios: pergunta obrigatoria sem '
+          'resposta: %.', v_q ->> 'label';
+      end if;
+      if coalesce((v_q ->> 'min_selections')::integer, 0) > 0
+         and v_type in ('caixas_selecao', 'grade') then
+        raise exception 'Formularios: marque pelo menos % em %.',
+          v_q ->> 'min_selections', v_q ->> 'label';
+      end if;
+      continue;
+    end if;
+    if v_type in ('texto_curto', 'texto_longo') then
+      if jsonb_typeof(v_a) <> 'string' then
+        raise exception 'Formularios: resposta de texto invalida: '
+          '%.', v_q ->> 'label';
+      end if;
+      if v_q ->> 'max_chars' is not null
+         and char_length(v_a #>> '{}')
+             > (v_q ->> 'max_chars')::integer then
+        raise exception 'Formularios: texto passa do limite de '
+          'caracteres: %.', v_q ->> 'label';
+      end if;
+    elsif v_type in ('escolha_unica', 'lista_suspensa') then
+      if jsonb_typeof(v_a) <> 'string' then
+        raise exception 'Formularios: opcao fora da lista: %.',
+          v_q ->> 'label';
+      end if;
+      v_text := v_a #>> '{}';
+      if v_text like 'Outro: %' then
+        if not coalesce((v_q ->> 'allow_other')::boolean, false)
+           or btrim(substr(v_text, 8)) = ''
+           or char_length(btrim(substr(v_text, 8))) > 200 then
+          raise exception 'Formularios: Outro sem texto valido: '
+            '%.', v_q ->> 'label';
+        end if;
+      elsif v_dynamic is not null then
+        if not public.form_dynamic_option_exists(
+             v_dynamic, v_text) then
+          raise exception 'Formularios: opcao fora do cadastro '
+            'atual: %.', v_q ->> 'label';
+        end if;
+      else
+        v_options := public.form_option_values(v_q -> 'options');
+        if not (v_text = any (v_options)) then
+          raise exception 'Formularios: opcao fora da lista: %.',
+            v_q ->> 'label';
+        end if;
+      end if;
+    elsif v_type = 'caixas_selecao' then
+      if jsonb_typeof(v_a) <> 'array' then
+        raise exception 'Formularios: caixas de selecao devem ser '
+          'uma lista: %.', v_q ->> 'label';
+      end if;
+      v_options := public.form_option_values(v_q -> 'options');
+      v_others := 0;
+      for v_elem in select value from jsonb_array_elements(v_a)
+      loop
+        if jsonb_typeof(v_elem) <> 'string' then
+          raise exception 'Formularios: opcao fora da lista: %.',
+            v_q ->> 'label';
+        end if;
+        v_text := v_elem #>> '{}';
+        if v_text like 'Outro: %' then
+          v_others := v_others + 1;
+          if not coalesce((v_q ->> 'allow_other')::boolean, false)
+             or btrim(substr(v_text, 8)) = ''
+             or char_length(btrim(substr(v_text, 8))) > 200 then
+            raise exception 'Formularios: Outro sem texto valido: '
+              '%.', v_q ->> 'label';
+          end if;
+        elsif v_dynamic is not null then
+          if not public.form_dynamic_option_exists(
+               v_dynamic, v_text) then
+            raise exception 'Formularios: opcao fora do cadastro '
+              'atual: %.', v_q ->> 'label';
+          end if;
+        elsif not (v_text = any (v_options)) then
+          raise exception 'Formularios: opcao fora da lista: %.',
+            v_q ->> 'label';
+        end if;
+      end loop;
+      if v_others > 1 then
+        raise exception 'Formularios: mais de um Outro na '
+          'resposta: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from jsonb_array_elements_text(v_a)) <>
+         (select count(distinct e)
+          from jsonb_array_elements_text(v_a) as e) then
+        raise exception 'Formularios: opcao repetida na resposta: '
+          '%.', v_q ->> 'label';
+      end if;
+      v_count := jsonb_array_length(v_a);
+      if (v_q ->> 'min_selections') is not null
+         and v_count < (v_q ->> 'min_selections')::integer then
+        raise exception 'Formularios: marque pelo menos % em %.',
+          v_q ->> 'min_selections', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'max_selections') is not null
+         and v_count > (v_q ->> 'max_selections')::integer then
+        raise exception 'Formularios: marque no maximo % em %.',
+          v_q ->> 'max_selections', v_q ->> 'label';
+      end if;
+    elsif v_type = 'sim_nao' then
+      if jsonb_typeof(v_a) <> 'boolean' then
+        raise exception 'Formularios: resposta sim ou nao '
+          'invalida: %.', v_q ->> 'label';
+      end if;
+    elsif v_type = 'escala' then
+      if jsonb_typeof(v_a) <> 'number'
+         or (v_a #>> '{}')::numeric <>
+            trunc((v_a #>> '{}')::numeric)
+         or (v_a #>> '{}')::numeric <
+            coalesce((v_q ->> 'scale_min')::numeric, 1)
+         or (v_a #>> '{}')::numeric >
+            coalesce((v_q ->> 'scale_max')::numeric, 5) then
+        raise exception 'Formularios: escala fora da faixa: %.',
+          v_q ->> 'label';
+      end if;
+    elsif v_type = 'numero' then
+      if jsonb_typeof(v_a) <> 'number'
+         or (coalesce(v_q ->> 'number_kind', 'decimal') = 'inteiro'
+             and (v_a #>> '{}')::numeric <>
+                 trunc((v_a #>> '{}')::numeric))
+         or ((v_q ->> 'min') is not null
+             and (v_a #>> '{}')::numeric <
+                 (v_q ->> 'min')::numeric)
+         or ((v_q ->> 'max') is not null
+             and (v_a #>> '{}')::numeric >
+                 (v_q ->> 'max')::numeric) then
+        raise exception 'Formularios: numero fora do limite: %.',
+          v_q ->> 'label';
+      end if;
+    elsif v_type = 'data' then
+      if jsonb_typeof(v_a) <> 'string'
+         or (v_a #>> '{}') !~ '^\d{4}-\d{2}-\d{2}$' then
+        raise exception 'Formularios: data invalida: %.',
+          v_q ->> 'label';
+      end if;
+      begin
+        perform (v_a #>> '{}')::date;
+      exception when others then
+        raise exception 'Formularios: data invalida: %.',
+          v_q ->> 'label';
+      end;
+    elsif v_type = 'hora' then
+      if jsonb_typeof(v_a) <> 'string'
+         or (v_a #>> '{}') !~
+            '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+        raise exception 'Formularios: hora invalida: %.',
+          v_q ->> 'label';
+      end if;
+    elsif v_type = 'data_hora' then
+      if jsonb_typeof(v_a) <> 'string'
+         or (v_a #>> '{}') !~
+            '^\d{4}-\d{2}-\d{2}T([01][0-9]|2[0-3]):[0-5][0-9]$' then
+        raise exception 'Formularios: data com hora invalida: %.',
+          v_q ->> 'label';
+      end if;
+      begin
+        perform substr(v_a #>> '{}', 1, 10)::date;
+      exception when others then
+        raise exception 'Formularios: data com hora invalida: %.',
+          v_q ->> 'label';
+      end;
+    elsif v_type = 'grade' then
+      if jsonb_typeof(v_a) <> 'object' then
+        raise exception 'Formularios: grade deve ser um objeto: '
+          '%.', v_q ->> 'label';
+      end if;
+      v_rows := public.form_option_values(v_q -> 'rows');
+      v_columns := public.form_option_values(v_q -> 'columns');
+      v_count := 0;
+      for v_key in select jsonb_object_keys(v_a)
+      loop
+        if not (v_key = any (v_rows))
+           or jsonb_typeof(v_a -> v_key) <> 'array' then
+          raise exception 'Formularios: linha fora da grade: %.',
+            v_q ->> 'label';
+        end if;
+        for v_elem in
+          select value from jsonb_array_elements(v_a -> v_key)
+        loop
+          if jsonb_typeof(v_elem) <> 'string'
+             or not ((v_elem #>> '{}') = any (v_columns)) then
+            raise exception 'Formularios: coluna fora da grade: '
+              '%.', v_q ->> 'label';
+          end if;
+        end loop;
+        if (select count(*)
+              from jsonb_array_elements_text(v_a -> v_key)) <>
+           (select count(distinct e)
+              from jsonb_array_elements_text(v_a -> v_key) as e) then
+          raise exception 'Formularios: celula repetida na grade: '
+            '%.', v_q ->> 'label';
+        end if;
+        v_count := v_count + jsonb_array_length(v_a -> v_key);
+      end loop;
+      if coalesce((v_q ->> 'required')::boolean, false)
+         and v_count = 0 then
+        raise exception 'Formularios: pergunta obrigatoria sem '
+          'resposta: %.', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'min_selections') is not null
+         and v_count < (v_q ->> 'min_selections')::integer then
+        raise exception 'Formularios: marque pelo menos % celulas '
+          'em %.', v_q ->> 'min_selections', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'max_selections') is not null
+         and v_count > (v_q ->> 'max_selections')::integer then
+        raise exception 'Formularios: marque no maximo % celulas '
+          'em %.', v_q ->> 'max_selections', v_q ->> 'label';
+      end if;
+    elsif v_type = 'matriz_escala' then
+      if jsonb_typeof(v_a) <> 'object' then
+        raise exception 'Formularios: matriz deve ser um objeto: '
+          '%.', v_q ->> 'label';
+      end if;
+      v_rows := public.form_option_values(v_q -> 'rows');
+      for v_key in select jsonb_object_keys(v_a)
+      loop
+        if not (v_key = any (v_rows))
+           or jsonb_typeof(v_a -> v_key) <> 'number'
+           or (v_a ->> v_key)::numeric <>
+              trunc((v_a ->> v_key)::numeric)
+           or (v_a ->> v_key)::numeric <
+              coalesce((v_q ->> 'scale_min')::numeric, 1)
+           or (v_a ->> v_key)::numeric >
+              coalesce((v_q ->> 'scale_max')::numeric, 5) then
+          raise exception 'Formularios: matriz fora da escala: '
+            '%.', v_q ->> 'label';
+        end if;
+      end loop;
+      if coalesce((v_q ->> 'required')::boolean, false)
+         and exists (select 1 from unnest(v_rows) as r
+                      where not (v_a ? r)) then
+        raise exception 'Formularios: avalie todos os itens em '
+          '%.', v_q ->> 'label';
+      end if;
+    elsif v_type = 'ordenacao' then
+      if jsonb_typeof(v_a) <> 'array' then
+        raise exception 'Formularios: ordenacao deve ser uma '
+          'lista: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from jsonb_array_elements_text(v_a)) <>
+         (select count(distinct e)
+          from jsonb_array_elements_text(v_a) as e) then
+        raise exception 'Formularios: opcao repetida na '
+          'ordenacao: %.', v_q ->> 'label';
+      end if;
+      if v_dynamic is not null then
+        -- Permutacao do cadastro vivo: cada item existe e a
+        -- quantidade fecha com o cadastro atual.
+        v_count := case v_dynamic
+          when 'subsistema' then (
+            select count(distinct name)::integer
+              from public.subsystems where is_active)
+          when 'nucleo' then (
+            select count(distinct name)::integer
+              from public.gestao_nucleos where is_active)
+          when 'prototipo' then (
+            select count(distinct name)::integer
+              from public.prototypes)
+          when 'pessoa' then (
+            select count(distinct coalesce(
+                     nullif(btrim(display_name), ''), full_name)
+                   )::integer
+              from public.profiles
+             where status = 'ativo'
+               and not coalesce(is_hidden, false))
+          else 0
+        end;
+        if jsonb_array_length(v_a) <> v_count then
+          raise exception 'Formularios: ordene todas as opcoes '
+            'em %, sem deixar de fora.', v_q ->> 'label';
+        end if;
+        for v_elem in select value from jsonb_array_elements(v_a)
+        loop
+          if jsonb_typeof(v_elem) <> 'string'
+             or not public.form_dynamic_option_exists(
+                  v_dynamic, v_elem #>> '{}') then
+            raise exception 'Formularios: opcao fora do cadastro '
+              'atual: %.', v_q ->> 'label';
+          end if;
+        end loop;
+      else
+        v_options := public.form_option_values(v_q -> 'options');
+        if jsonb_array_length(v_a) <>
+             coalesce(array_length(v_options, 1), 0)
+           or exists (
+             select 1 from jsonb_array_elements_text(v_a) as e
+              where not (e = any (v_options))) then
+          raise exception 'Formularios: ordene todas as opcoes '
+            'em %, sem deixar de fora.', v_q ->> 'label';
+        end if;
+      end if;
+    elsif v_type = 'aceite' then
+      if jsonb_typeof(v_a) <> 'boolean'
+         or (coalesce((v_q ->> 'required')::boolean, false)
+             and v_a <> 'true'::jsonb) then
+        raise exception 'Formularios: aceite obrigatorio nao '
+          'marcado: %.', v_q ->> 'label';
+      end if;
+    end if;
+  end loop;
+end;
+$$;
+
+revoke execute on function public.form_validate_questions(jsonb)
+  from public, anon, authenticated;
+revoke execute on function public.form_validate_answers(jsonb, jsonb)
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 4. Pergunta respondida: definicao nova ganha versao nova
+-- ---------------------------------------------------------------------
+-- Mesma regra da 0085, comparando tambem os campos da M1. Ajuda,
+-- obrigatoriedade e arquivamento nao criam versao: nao mudam o
+-- sentido da resposta antiga.
+
+create or replace function public.form_save_questions(
+  p_form_id uuid, p_questions jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_new jsonb;
+  v_old_q jsonb;
+  v_new_q jsonb;
+  v_answered text[];
+  v_out jsonb := '[]'::jsonb;
+  v_splits text := '';
+  v_version jsonb;
+  v_suffix text;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_form.status = 'arquivado' then
+    raise exception 'Formularios: formulario arquivado nao edita '
+      'perguntas.';
+  end if;
+  if v_form.status = 'rascunho' then
+    if v_actor is null
+       or not (v_form.created_by = v_actor
+               or v_form.responsible_id = v_actor
+               or public.has_permission('forms.manage_all')) then
+      raise exception 'Formularios: sem permissao para editar as '
+        'perguntas deste rascunho.';
+    end if;
+    update public.form_surveys
+       set questions = public.form_validate_questions(
+             coalesce(p_questions, '[]'::jsonb)),
+           updated_at = now()
+     where id = p_form_id;
+    perform public.form_log_event(
+      p_form_id, v_actor, 'perguntas_editadas',
+      'Rascunho: perguntas substituidas.');
+    return;
+  end if;
+  if not public.form_can_command(p_form_id) then
+    raise exception 'Formularios: pergunta de formulario aberto '
+      'so o responsavel ou o comando edita.';
+  end if;
+  v_new := public.form_validate_questions(
+    coalesce(p_questions, '[]'::jsonb));
+  select coalesce(array_agg(distinct k), array[]::text[])
+    into v_answered
+    from public.form_responses r,
+         lateral jsonb_object_keys(r.answers) as k
+   where r.form_id = p_form_id;
+  for v_old_q in
+    select value from jsonb_array_elements(v_form.questions)
+  loop
+    if (v_old_q ->> 'key') = any (v_answered)
+       and not exists (
+         select 1 from jsonb_array_elements(v_new) q
+         where q ->> 'id' = v_old_q ->> 'id'
+       ) then
+      raise exception 'Formularios: pergunta com resposta nao e '
+        'apagada; arquive a pergunta: %.', v_old_q ->> 'label';
+    end if;
+  end loop;
+  for v_new_q in select value from jsonb_array_elements(v_new)
+  loop
+    select value into v_old_q
+      from jsonb_array_elements(v_form.questions)
+     where value ->> 'id' = v_new_q ->> 'id';
+    if v_old_q is not null
+       and (v_old_q ->> 'key') = any (v_answered)
+       and (v_new_q ->> 'label' <> v_old_q ->> 'label'
+            or v_new_q ->> 'type' <> v_old_q ->> 'type'
+            or coalesce(v_new_q -> 'options', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'options', '[]'::jsonb)
+            or coalesce(v_new_q -> 'rows', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'rows', '[]'::jsonb)
+            or coalesce(v_new_q -> 'columns', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'columns', '[]'::jsonb)
+            or coalesce(v_new_q ->> 'dynamic_source', '') <>
+               coalesce(v_old_q ->> 'dynamic_source', '')
+            or coalesce((v_new_q ->> 'allow_other')::boolean,
+                        false) <>
+               coalesce((v_old_q ->> 'allow_other')::boolean,
+                        false)
+            or coalesce(v_new_q ->> 'min_selections', '') <>
+               coalesce(v_old_q ->> 'min_selections', '')
+            or coalesce(v_new_q ->> 'max_selections', '') <>
+               coalesce(v_old_q ->> 'max_selections', '')
+            or coalesce(v_new_q ->> 'max_chars', '') <>
+               coalesce(v_old_q ->> 'max_chars', '')
+            or coalesce(v_new_q ->> 'number_kind', 'decimal') <>
+               coalesce(v_old_q ->> 'number_kind', 'decimal')
+            or coalesce(v_new_q ->> 'scale_min', '') <>
+               coalesce(v_old_q ->> 'scale_min', '')
+            or coalesce(v_new_q ->> 'scale_max', '') <>
+               coalesce(v_old_q ->> 'scale_max', '')
+            or coalesce(v_new_q ->> 'min', '') <>
+               coalesce(v_old_q ->> 'min', '')
+            or coalesce(v_new_q ->> 'max', '') <>
+               coalesce(v_old_q ->> 'max', '')) then
+      v_suffix := substr(replace(gen_random_uuid()::text, '-', ''),
+                         1, 8);
+      v_out := v_out || jsonb_set(v_old_q, '{archived}',
+                                  'true'::jsonb);
+      v_version := v_new_q
+        || jsonb_build_object(
+             'id', gen_random_uuid()::text,
+             'key', (v_old_q ->> 'key') || '_' || v_suffix,
+             'archived', false);
+      v_out := v_out || v_version;
+      v_splits := v_splits || ' Pergunta respondida ganhou versao '
+        || 'nova: "' || (v_old_q ->> 'label') || '" arquivada, "'
+        || (v_new_q ->> 'label') || '" no lugar.';
+    else
+      v_out := v_out || v_new_q;
+    end if;
+    v_old_q := null;
+  end loop;
+  update public.form_surveys
+     set questions = public.form_validate_questions(v_out),
+         updated_at = now()
+   where id = p_form_id;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'perguntas_editadas',
+    'Formulario ' || v_form.status || ': '
+    || jsonb_array_length(v_out) || ' pergunta(s).' || v_splits);
+end;
+$$;
+
+revoke execute on function public.form_save_questions(uuid, jsonb)
+  from public, anon;
+grant execute on function public.form_save_questions(uuid, jsonb)
+  to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 5. Modelos de partida atualizados, em rascunho
+-- ---------------------------------------------------------------------
+-- Disponibilidade vira grade somente se o modelo de partida da
+-- 0085 estiver intocado em rascunho (mesmas tres perguntas da
+-- semente). Modelo ja editado pela equipe nao e tocado.
+-- Prioridade do semestre entra como quinto modelo de partida.
+
+update public.form_templates t
+   set description =
+         'Grade de dias e turnos livres para montar escala de '
+         || 'oficina, reuniao e treinamento. Modelo de partida: '
+         || 'revise as perguntas com o comando antes de ativar.',
+       questions = public.form_validate_questions('[
+         {"id":"q1","key":"disponibilidade","label":"Em quais dias e turnos você costuma estar livre?","type":"grade","required":true,"rows":["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"],"columns":["Manhã","Tarde","Noite"],"help":"Marque cada combinação de dia e turno em que você consegue participar."},
+         {"id":"q2","key":"horas_semana","label":"Quantas horas por semana você consegue dedicar à equipe?","type":"numero","required":true,"min":0,"max":80,"number_kind":"inteiro"},
+         {"id":"q3","key":"observacoes","label":"Observações sobre a sua agenda","type":"texto_longo","required":false,"max_chars":500}
+       ]'::jsonb),
+       updated_at = now()
+ where t.title = 'Disponibilidade de horários'
+   and t.created_by is null
+   and t.status = 'rascunho'
+   and jsonb_array_length(t.questions) = 3
+   and exists (select 1 from jsonb_array_elements(t.questions) q
+                where q ->> 'key' = 'dias')
+   and exists (select 1 from jsonb_array_elements(t.questions) q
+                where q ->> 'key' = 'turnos')
+   and not exists (select 1 from jsonb_array_elements(t.questions) q
+                    where q ->> 'type' = 'grade');
+
+insert into public.form_templates
+  (title, description, status, questions, anonymous, allow_edit,
+   release_summary, created_by)
+select 'Prioridade do semestre',
+       'Ordenação das frentes do semestre para a gestão decidir '
+       || 'com a posição média de cada uma. Modelo de partida: '
+       || 'revise as perguntas com o comando antes de ativar e '
+       || 'troque as opções pelas frentes reais.',
+       'rascunho',
+       public.form_validate_questions('[
+         {"id":"q1","key":"prioridades","label":"Ordene as frentes da mais importante para a menos importante neste semestre","type":"ordenacao","required":true,"options":["Protótipo e oficina","Treinamento da equipe","Patrocínio e recursos","Competição e logística","Gestão e processos"]},
+         {"id":"q2","key":"justificativa","label":"Por que a primeira colocada vem antes das outras?","type":"texto_longo","required":false,"max_chars":500}
+       ]'::jsonb),
+       false, true, false, null
+where not exists (
+  select 1 from public.form_templates t
+  where t.title = 'Prioridade do semestre'
+    and t.created_by is null);
+
+-- Calangoverso: 0088, formularios onda M2, caminho, vaga e ritmo.
+--
+-- Revisao REVISAO-FORMULARIOS-MELHORIAS.md (2026-12-31), onda M2
+-- somente: logica condicional de escolha unica e lista para
+-- secao, pular secao ou encerrar, com o servidor recusando
+-- resposta fora do caminho percorrido; vaga por opcao em escolha
+-- unica e caixas, com limite, lista de espera ordenada, promocao
+-- declarada com aviso interno e trava contra corrida pela ultima
+-- vaga; abertura agendada e lembrete programado 3 dias e 1 dia
+-- antes do prazo respeitando o teto de um lembrete por dia
+-- somado ao manual; repetir a partir do modelo com titulo e
+-- datas novos mantendo o vinculo; mensagem de confirmacao
+-- propria e copia da propria resposta na confirmacao (tela).
+-- M3 a M5 nao entram: sem resposta virando acao, sem cruzamento,
+-- sem quiz nem coeditor.
+--
+-- Caminho: o formulario e uma sequencia de trechos, o inicio
+-- antes da primeira secao e um trecho por secao. Ao fim de cada
+-- trecho, a primeira regra que casa com a resposta decide ir
+-- para uma secao a frente, pular a proxima secao ou encerrar.
+-- Destino sempre a frente, sem giro. Pergunta fora do caminho
+-- nao exige resposta e resposta nela e recusada no servidor.
+--
+-- Vaga: limite por opcao em branch_rules e slot_limits da
+-- pergunta (jsonb). A ocupacao mora em form_slot_claims, uma
+-- linha por pessoa, pergunta e opcao, confirmada ou em espera
+-- na ordem de chegada. O envio trava a linha do formulario
+-- (for update) antes de reconciliar vagas: dois envios pela
+-- ultima vaga serializam, um confirma e o outro espera, sem
+-- passar do limite. Desistir ou editar para fora libera a vaga
+-- e promove o primeiro da espera, com aviso interno e evento.
+-- Limite menor que o ocupado nao expulsa ninguem: ninguem novo
+-- confirma ate cair abaixo do limite. Vaga em pesquisa anonima
+-- e recusada na criacao, na edicao e na abertura: lista de
+-- espera e promocao precisam da pessoa, e isso ligaria a
+-- resposta anonima a ela. Caminho em anonima pode, sem vinculo.
+-- Outro com texto livre nao tem vaga, opcao dinamica nao tem
+-- vaga nem caminho: o cadastro vivo muda e a regra e por opcao
+-- digitada.
+--
+-- Ritmo: opens_at com publico ja definido abre sozinho na
+-- varredura form_sweep_deadlines que a tela chama ao abrir o
+-- hub, no padrao do fechamento por prazo; conta que ficou oculta
+-- ou inativa depois de agendar sai do publico na abertura.
+-- Lembrete programado usa a mesma coluna last_reminded_on do
+-- manual: um por dia por pessoa, somando os dois. Marco de 3 e
+-- de 1 dia por pessoa em form_audience, para nao repetir.
+-- Repetir do modelo copia perguntas e padroes do modelo ativo,
+-- mantem template_id, e em um ato cria rascunho, agenda com
+-- publico e data, ou abre agora com publico sem data.
+--
+-- Permissoes, selo sem leitura, conta oculta fora do publico e
+-- CalangoGPT fora seguem como na 0085, sem mudanca. Assinaturas
+-- antigas das RPCs de criar e editar continuam valendo sem
+-- tocar nos campos novos; as assinaturas novas recebem mensagem
+-- de confirmacao e lembretes programados.
+--
+-- Aditiva e idempotente: rodar duas vezes nao duplica nada.
+-- Aplicar depois da 0087. SCHEMA_MIGRATION e a ultima migration
+-- versionada no codigo, nao a versao medida no banco.
+
+-- ---------------------------------------------------------------------
+-- 1. Colunas novas: confirmacao, lembrete programado, abertura
+-- ---------------------------------------------------------------------
+
+alter table public.form_templates
+  add column if not exists confirmation_message text
+    check (confirmation_message is null
+           or char_length(confirmation_message) <= 1000);
+alter table public.form_templates
+  add column if not exists remind_3d boolean not null default false;
+alter table public.form_templates
+  add column if not exists remind_1d boolean not null default false;
+alter table public.form_surveys
+  add column if not exists confirmation_message text
+    check (confirmation_message is null
+           or char_length(confirmation_message) <= 1000);
+alter table public.form_surveys
+  add column if not exists remind_3d boolean not null default false;
+alter table public.form_surveys
+  add column if not exists remind_1d boolean not null default false;
+alter table public.form_surveys
+  add column if not exists opens_at timestamptz;
+alter table public.form_surveys
+  add column if not exists opened_at timestamptz;
+alter table public.form_audience
+  add column if not exists reminded_3d_on date;
+alter table public.form_audience
+  add column if not exists reminded_1d_on date;
+
+comment on column public.form_surveys.opens_at is
+  'Abertura agendada (0088): rascunho com opens_at e publico '
+  'definido abre sozinho na varredura, com aviso interno.';
+comment on column public.form_surveys.confirmation_message is
+  'Mensagem propria da tela de confirmacao (0088), ao lado da '
+  'copia da propria resposta.';
+comment on column public.form_audience.reminded_3d_on is
+  'Lembrete programado de 3 dias ja enviado (0088). O teto de '
+  'um por dia soma manual e programado em last_reminded_on.';
+
+-- ---------------------------------------------------------------------
+-- 2. Vaga por opcao: ocupacao e lista de espera
+-- ---------------------------------------------------------------------
+-- Uma linha por pessoa, pergunta e opcao. seq e a ordem de
+-- chegada da espera. Quem mantem a opcao ao editar mantem a
+-- linha e o lugar; quem sai apaga a linha e promove a espera.
+
+create table if not exists public.form_slot_claims (
+  id bigint generated always as identity primary key,
+  form_id uuid not null
+    references public.form_surveys (id) on delete cascade,
+  question_key text not null,
+  option_value text not null,
+  member_id uuid not null references public.profiles (id)
+    on delete cascade,
+  status text not null default 'espera'
+    check (status in ('confirmada', 'espera')),
+  created_at timestamptz not null default now(),
+  promoted_at timestamptz,
+  unique (form_id, question_key, option_value, member_id)
+);
+create index if not exists form_slot_claims_form_idx
+  on public.form_slot_claims (form_id, question_key, option_value,
+                             status, id);
+
+comment on table public.form_slot_claims is
+  'Vaga por opcao (0088): confirmada ou lista de espera ordenada '
+  'por chegada. So formulario identificado; anonima com vaga e '
+  'recusada porque a promocao ligaria a resposta a pessoa. '
+  'Escrita so por RPC, com a linha do formulario travada.';
+
+alter table public.form_slot_claims enable row level security;
+revoke all on public.form_slot_claims from anon, authenticated;
+grant select on public.form_slot_claims to authenticated;
+drop policy if exists form_slot_claims_select
+  on public.form_slot_claims;
+create policy form_slot_claims_select
+  on public.form_slot_claims
+  for select to authenticated
+  using (member_id = auth.uid()
+         or public.form_can_read_responses(form_id));
+
+
+-- ---------------------------------------------------------------------
+-- 3. Validacao de perguntas com caminho e vaga
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_validate_questions(
+  p_questions jsonb
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_q jsonb;
+  v_out jsonb := '[]'::jsonb;
+  v_ids text[] := array[]::text[];
+  v_keys text[] := array[]::text[];
+  v_type text;
+  v_dynamic text;
+  v_options text[];
+  v_rows text[];
+  v_columns text[];
+  v_min_sel integer;
+  v_max_sel integer;
+  v_capacity integer;
+  v_index integer := 0;
+  v_rule jsonb;
+  v_slot_key text;
+  v_slot_value text;
+  v_seen_options text[];
+  v_section_keys text[] := array[]::text[];
+  v_section_at integer[] := array[]::integer[];
+begin
+  if p_questions is null or jsonb_typeof(p_questions) <> 'array' then
+    raise exception 'Formularios: perguntas devem ser uma lista.';
+  end if;
+  select coalesce(array_agg(q ->> 'key' order by ord),
+                  array[]::text[]),
+         coalesce(array_agg(ord::integer order by ord),
+                  array[]::integer[])
+    into v_section_keys, v_section_at
+    from jsonb_array_elements(p_questions)
+         with ordinality as t(q, ord)
+   where q ->> 'type' = 'secao'
+     and not coalesce((q ->> 'archived')::boolean, false);
+  for v_q in select value from jsonb_array_elements(p_questions)
+  loop
+    v_index := v_index + 1;
+    if jsonb_typeof(v_q) <> 'object'
+       or coalesce(btrim(v_q ->> 'id'), '') = ''
+       or coalesce(btrim(v_q ->> 'key'), '') = ''
+       or coalesce(btrim(v_q ->> 'label'), '') = '' then
+      raise exception 'Formularios: pergunta sem id, key ou '
+        'rotulo.';
+    end if;
+    if v_q ->> 'id' = any (v_ids) or v_q ->> 'key' = any (v_keys) then
+      raise exception 'Formularios: pergunta repetida (id ou key '
+        'duplicado).';
+    end if;
+    v_ids := v_ids || (v_q ->> 'id');
+    v_keys := v_keys || (v_q ->> 'key');
+    v_type := v_q ->> 'type';
+    if v_type not in ('texto_curto', 'texto_longo', 'escolha_unica',
+                      'lista_suspensa', 'caixas_selecao', 'sim_nao',
+                      'escala', 'numero', 'data', 'hora',
+                      'data_hora', 'grade', 'matriz_escala',
+                      'ordenacao', 'aceite', 'secao',
+                      'texto_apoio') then
+      raise exception 'Formularios: tipo de pergunta nao '
+        'suportado: %.', coalesce(v_type, '(vazio)');
+    end if;
+    v_dynamic := nullif(btrim(coalesce(
+      v_q ->> 'dynamic_source', '')), '');
+    if v_dynamic is not null
+       and (v_dynamic not in ('subsistema', 'nucleo', 'prototipo',
+                              'pessoa')
+            or v_type not in ('escolha_unica', 'lista_suspensa',
+                              'caixas_selecao', 'ordenacao')) then
+      raise exception 'Formularios: fonte dinamica invalida para '
+        'o tipo da pergunta: %.', v_q ->> 'label';
+    end if;
+    if coalesce((v_q ->> 'allow_other')::boolean, false)
+       and v_type not in ('escolha_unica', 'caixas_selecao') then
+      raise exception 'Formularios: Outro com texto livre so em '
+        'escolha unica e caixas: %.', v_q ->> 'label';
+    end if;
+    if v_type in ('escolha_unica', 'lista_suspensa',
+                  'caixas_selecao', 'ordenacao')
+       and v_dynamic is null then
+      v_options := public.form_option_values(v_q -> 'options');
+      if coalesce(array_length(v_options, 1), 0) < 2 then
+        raise exception 'Formularios: pergunta de escolha precisa '
+          'de pelo menos duas opcoes: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from unnest(v_options)) <>
+         (select count(distinct o) from unnest(v_options) as o) then
+        raise exception 'Formularios: opcao repetida na pergunta: '
+          '%.', v_q ->> 'label';
+      end if;
+      if coalesce((v_q ->> 'allow_other')::boolean, false)
+         and exists (select 1 from unnest(v_options) as o
+                      where o = 'Outro' or o like 'Outro: %') then
+        raise exception 'Formularios: pergunta com Outro livre '
+          'nao tem opcao Outro digitada: %.', v_q ->> 'label';
+      end if;
+    end if;
+    v_rows := public.form_option_values(v_q -> 'rows');
+    v_columns := public.form_option_values(v_q -> 'columns');
+    if v_type = 'grade' then
+      if coalesce(array_length(v_rows, 1), 0) < 1
+         or coalesce(array_length(v_columns, 1), 0) < 2 then
+        raise exception 'Formularios: grade precisa de pelo menos '
+          'uma linha e duas colunas: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from unnest(v_rows)) <>
+           (select count(distinct o) from unnest(v_rows) as o)
+         or (select count(*) from unnest(v_columns)) <>
+           (select count(distinct o) from unnest(v_columns) as o) then
+        raise exception 'Formularios: grade com linha ou coluna '
+          'repetida: %.', v_q ->> 'label';
+      end if;
+    end if;
+    if v_type = 'matriz_escala' then
+      if coalesce(array_length(v_rows, 1), 0) < 2 then
+        raise exception 'Formularios: matriz de escala precisa de '
+          'pelo menos dois itens: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from unnest(v_rows)) <>
+         (select count(distinct o) from unnest(v_rows) as o) then
+        raise exception 'Formularios: matriz com item repetido: '
+          '%.', v_q ->> 'label';
+      end if;
+    end if;
+    if v_type in ('escala', 'matriz_escala') then
+      if coalesce(v_q ->> 'scale_min', '1') !~ '^-?[0-9]+$'
+         or coalesce(v_q ->> 'scale_max', '5') !~ '^-?[0-9]+$'
+         or coalesce((v_q ->> 'scale_min')::integer, 1) >=
+            coalesce((v_q ->> 'scale_max')::integer, 5)
+         or coalesce((v_q ->> 'scale_max')::integer, 5)
+            - coalesce((v_q ->> 'scale_min')::integer, 1) > 20 then
+        raise exception 'Formularios: escala com faixa invalida: '
+          '%.', v_q ->> 'label';
+      end if;
+    end if;
+    if v_type = 'numero' then
+      if coalesce(v_q ->> 'number_kind', 'decimal')
+         not in ('inteiro', 'decimal') then
+        raise exception 'Formularios: numero precisa ser inteiro '
+          'ou decimal: %.', v_q ->> 'label';
+      end if;
+      if v_q ->> 'min' is not null and v_q ->> 'max' is not null
+         and (v_q ->> 'min')::numeric > (v_q ->> 'max')::numeric then
+        raise exception 'Formularios: numero com minimo maior que '
+          'o maximo: %.', v_q ->> 'label';
+      end if;
+    end if;
+    v_min_sel := null;
+    v_max_sel := null;
+    if v_q ->> 'min_selections' is not null
+       or v_q ->> 'max_selections' is not null then
+      if v_type not in ('caixas_selecao', 'grade') then
+        raise exception 'Formularios: limite de selecoes so em '
+          'caixas e grade: %.', v_q ->> 'label';
+      end if;
+      if coalesce(v_q ->> 'min_selections', '0') !~ '^[0-9]+$'
+         or coalesce(v_q ->> 'max_selections', '0') !~ '^[0-9]+$' then
+        raise exception 'Formularios: limite de selecoes precisa '
+          'ser inteiro a partir de zero: %.', v_q ->> 'label';
+      end if;
+      v_min_sel := (v_q ->> 'min_selections')::integer;
+      v_max_sel := (v_q ->> 'max_selections')::integer;
+      if v_min_sel is not null and v_max_sel is not null
+         and v_min_sel > v_max_sel then
+        raise exception 'Formularios: minimo de selecoes maior '
+          'que o maximo: %.', v_q ->> 'label';
+      end if;
+      v_capacity := case
+        when v_type = 'grade' then
+          coalesce(array_length(v_rows, 1), 0)
+          * coalesce(array_length(v_columns, 1), 0)
+        when v_dynamic is not null then null
+        else coalesce(array_length(
+               public.form_option_values(v_q -> 'options'), 1), 0)
+             + case when coalesce(
+                      (v_q ->> 'allow_other')::boolean, false)
+                    then 1 else 0 end
+      end;
+      if v_capacity is not null
+         and ((v_min_sel is not null and v_min_sel > v_capacity)
+              or (v_max_sel is not null
+                  and v_max_sel > v_capacity)) then
+        raise exception 'Formularios: limite de selecoes passa do '
+          'que da para marcar: %.', v_q ->> 'label';
+      end if;
+    end if;
+    if jsonb_typeof(v_q -> 'branch_rules') = 'array'
+       and jsonb_array_length(v_q -> 'branch_rules') > 0 then
+      if v_type not in ('escolha_unica', 'lista_suspensa')
+         or v_dynamic is not null then
+        raise exception 'Formularios: caminho condicional so em '
+          'escolha unica e lista com opcoes digitadas: %.',
+          v_q ->> 'label';
+      end if;
+      v_options := public.form_option_values(v_q -> 'options');
+      v_seen_options := array[]::text[];
+      for v_rule in
+        select value from jsonb_array_elements(v_q -> 'branch_rules')
+      loop
+        if jsonb_typeof(v_rule) <> 'object'
+           or not ((v_rule ->> 'option') = any (v_options))
+           or (v_rule ->> 'option') = any (v_seen_options) then
+          raise exception 'Formularios: regra de caminho com '
+            'opcao que nao existe ou repetida: %.',
+            v_q ->> 'label';
+        end if;
+        v_seen_options := v_seen_options || (v_rule ->> 'option');
+        if v_rule ->> 'action' = 'secao' then
+          if not exists (
+            select 1
+              from unnest(v_section_keys, v_section_at)
+                   as s(k, at)
+             where s.k = v_rule ->> 'target' and s.at > v_index
+          ) then
+            raise exception 'Formularios: caminho precisa ir '
+              'para uma secao depois da pergunta: %.',
+              v_q ->> 'label';
+          end if;
+        elsif v_rule ->> 'action' = 'pular' then
+          if not exists (
+            select 1 from unnest(v_section_at) as at
+             where at > v_index
+          ) then
+            raise exception 'Formularios: pular secao pede uma '
+              'secao depois da pergunta: %.', v_q ->> 'label';
+          end if;
+        elsif v_rule ->> 'action' is distinct from 'encerrar' then
+          raise exception 'Formularios: destino de caminho '
+            'invalido: %.', v_q ->> 'label';
+        end if;
+      end loop;
+    end if;
+    if jsonb_typeof(v_q -> 'slot_limits') = 'object'
+       and v_q -> 'slot_limits' <> '{}'::jsonb then
+      if v_type not in ('escolha_unica', 'caixas_selecao')
+         or v_dynamic is not null then
+        raise exception 'Formularios: vaga por opcao so em '
+          'escolha unica e caixas com opcoes digitadas: %.',
+          v_q ->> 'label';
+      end if;
+      v_options := public.form_option_values(v_q -> 'options');
+      for v_slot_key, v_slot_value in
+        select key, value #>> '{}'
+          from jsonb_each(v_q -> 'slot_limits')
+      loop
+        if not (v_slot_key = any (v_options)) then
+          raise exception 'Formularios: vaga para opcao que nao '
+            'existe: % em %.', v_slot_key, v_q ->> 'label';
+        end if;
+        if coalesce(v_slot_value, '') !~ '^[0-9]+$'
+           or v_slot_value::integer > 10000 then
+          raise exception 'Formularios: limite de vagas inteiro '
+            'entre 0 e 10000: %.', v_q ->> 'label';
+        end if;
+      end loop;
+    end if;
+    if v_q ->> 'max_chars' is not null then
+      if v_type not in ('texto_curto', 'texto_longo') then
+        raise exception 'Formularios: limite de caracteres so em '
+          'texto: %.', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'max_chars') !~ '^[0-9]+$'
+         or (v_q ->> 'max_chars')::integer < 1
+         or (v_q ->> 'max_chars')::integer > 10000 then
+        raise exception 'Formularios: limite de caracteres entre '
+          '1 e 10000: %.', v_q ->> 'label';
+      end if;
+    end if;
+    v_out := v_out || jsonb_build_object(
+      'id', v_q ->> 'id',
+      'key', v_q ->> 'key',
+      'label', v_q ->> 'label',
+      'type', v_type,
+      'required', case when v_type in ('secao', 'texto_apoio')
+                       then false
+                       else coalesce(
+                         (v_q ->> 'required')::boolean, false) end,
+      'options', case when v_dynamic is not null then '[]'::jsonb
+                      when jsonb_typeof(v_q -> 'options') = 'array'
+                      then v_q -> 'options' else '[]'::jsonb end,
+      'help', v_q -> 'help',
+      'archived', coalesce((v_q ->> 'archived')::boolean, false),
+      'added_after_open', coalesce(
+        (v_q ->> 'added_after_open')::boolean, false),
+      'scale_min', case when v_type in ('escala', 'matriz_escala')
+                        then coalesce(
+                          (v_q ->> 'scale_min')::integer, 1)
+                        else (v_q ->> 'scale_min')::integer end,
+      'scale_max', case when v_type in ('escala', 'matriz_escala')
+                        then coalesce(
+                          (v_q ->> 'scale_max')::integer, 5)
+                        else (v_q ->> 'scale_max')::integer end,
+      'scale_min_label', v_q -> 'scale_min_label',
+      'scale_max_label', v_q -> 'scale_max_label',
+      'min', (v_q ->> 'min')::numeric,
+      'max', (v_q ->> 'max')::numeric,
+      'allow_other', coalesce(
+        (v_q ->> 'allow_other')::boolean, false),
+      'min_selections', v_min_sel,
+      'max_selections', v_max_sel,
+      'max_chars', (v_q ->> 'max_chars')::integer,
+      'number_kind', case when v_type = 'numero'
+                          then coalesce(v_q ->> 'number_kind',
+                                        'decimal')
+                          else null end,
+      'rows', case when jsonb_typeof(v_q -> 'rows') = 'array'
+                   then v_q -> 'rows' else '[]'::jsonb end,
+      'columns', case when jsonb_typeof(v_q -> 'columns') = 'array'
+                      then v_q -> 'columns' else '[]'::jsonb end,
+      'dynamic_source', v_dynamic,
+      'branch_rules', case
+        when jsonb_typeof(v_q -> 'branch_rules') = 'array'
+        then v_q -> 'branch_rules' else '[]'::jsonb end,
+      'slot_limits', case
+        when jsonb_typeof(v_q -> 'slot_limits') = 'object'
+        then v_q -> 'slot_limits' else '{}'::jsonb end);
+  end loop;
+  return v_out;
+end;
+$$;
+
+
+-- Combinacao recusada: vaga em anonima. Chamada em criar,
+-- editar, salvar perguntas, abrir, agendar e repetir.
+create or replace function public.form_check_combo(
+  p_anonymous boolean, p_questions jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(p_anonymous, false) and exists (
+    select 1 from jsonb_array_elements(
+             coalesce(p_questions, '[]'::jsonb)) q
+     where not coalesce((q ->> 'archived')::boolean, false)
+       and jsonb_typeof(q -> 'slot_limits') = 'object'
+       and q -> 'slot_limits' <> '{}'::jsonb
+  ) then
+    raise exception 'Formularios: vaga por opcao nao combina com '
+      'resposta anonima, porque a lista de espera e a promocao '
+      'precisam saber quem e a pessoa. Tire o limite de vagas '
+      'ou desligue o anonimato.';
+  end if;
+end;
+$$;
+
+revoke execute on function public.form_check_combo(boolean, jsonb)
+  from public, anon, authenticated;
+
+-- Caminho percorrido: chaves das perguntas dos trechos
+-- visitados, secao e apoio incluidos. Mesma regra da tela.
+create or replace function public.form_path_keys(
+  p_questions jsonb, p_answers jsonb
+)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_segments jsonb := '[]'::jsonb;
+  v_segment jsonb;
+  v_q jsonb;
+  v_rule jsonb;
+  v_keys text[] := array[]::text[];
+  v_index integer;
+  v_next integer;
+  v_target integer;
+  v_value text;
+  v_decided boolean;
+begin
+  -- Trechos: inicio e um por secao ativa, na ordem.
+  v_segment := '[]'::jsonb;
+  for v_q in select value from jsonb_array_elements(p_questions)
+  loop
+    if coalesce((v_q ->> 'archived')::boolean, false) then
+      continue;
+    end if;
+    if v_q ->> 'type' = 'secao' then
+      v_segments := v_segments || jsonb_build_array(v_segment);
+      v_segment := jsonb_build_array(v_q);
+    else
+      v_segment := v_segment || jsonb_build_array(v_q);
+    end if;
+  end loop;
+  v_segments := v_segments || jsonb_build_array(v_segment);
+  v_index := 0;
+  while v_index < jsonb_array_length(v_segments) loop
+    v_segment := v_segments -> v_index;
+    for v_q in select value from jsonb_array_elements(v_segment)
+    loop
+      v_keys := v_keys || (v_q ->> 'key');
+    end loop;
+    v_next := v_index + 1;
+    v_decided := false;
+    for v_q in select value from jsonb_array_elements(v_segment)
+    loop
+      exit when v_decided;
+      if v_q ->> 'type' not in ('escolha_unica', 'lista_suspensa')
+         or jsonb_typeof(v_q -> 'branch_rules') <> 'array' then
+        continue;
+      end if;
+      if jsonb_typeof(p_answers -> (v_q ->> 'key')) <> 'string' then
+        continue;
+      end if;
+      v_value := p_answers ->> (v_q ->> 'key');
+      for v_rule in
+        select value from jsonb_array_elements(v_q -> 'branch_rules')
+      loop
+        if v_rule ->> 'option' = v_value then
+          if v_rule ->> 'action' = 'encerrar' then
+            return v_keys;
+          elsif v_rule ->> 'action' = 'pular' then
+            v_next := v_index + 2;
+          elsif v_rule ->> 'action' = 'secao' then
+            select min(ord)::integer - 1 into v_target
+              from jsonb_array_elements(v_segments)
+                   with ordinality as t(seg, ord)
+             where seg -> 0 ->> 'type' = 'secao'
+               and seg -> 0 ->> 'key' = v_rule ->> 'target';
+            if v_target is not null and v_target > v_index then
+              v_next := v_target;
+            end if;
+          end if;
+          v_decided := true;
+          exit;
+        end if;
+      end loop;
+    end loop;
+    v_index := v_next;
+  end loop;
+  return v_keys;
+end;
+$$;
+
+revoke execute on function public.form_path_keys(jsonb, jsonb)
+  from public, anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 4. Validacao de respostas recusando fora do caminho
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_validate_answers(
+  p_questions jsonb, p_answers jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_q jsonb;
+  v_a jsonb;
+  v_key text;
+  v_type text;
+  v_dynamic text;
+  v_options text[];
+  v_rows text[];
+  v_columns text[];
+  v_elem jsonb;
+  v_text text;
+  v_count integer;
+  v_others integer;
+  v_visited text[];
+begin
+  if p_answers is null or jsonb_typeof(p_answers) <> 'object' then
+    raise exception 'Formularios: respostas devem ser um objeto.';
+  end if;
+  -- Chave desconhecida nao entra; chave de pergunta arquivada fica
+  -- como estava, para editar resposta antiga nao apagar historico.
+  for v_key in select jsonb_object_keys(p_answers)
+  loop
+    if not exists (
+      select 1 from jsonb_array_elements(p_questions) q
+      where q ->> 'key' = v_key
+    ) then
+      raise exception 'Formularios: resposta para pergunta que nao '
+        'existe: %.', v_key;
+    end if;
+  end loop;
+  v_visited := public.form_path_keys(p_questions, p_answers);
+  for v_q in select value from jsonb_array_elements(p_questions)
+  loop
+    v_type := v_q ->> 'type';
+    if v_type in ('secao', 'texto_apoio')
+       or coalesce((v_q ->> 'archived')::boolean, false) then
+      continue;
+    end if;
+    if not ((v_q ->> 'key') = any (v_visited)) then
+      -- Fora do caminho: nao exige e nao aceita resposta.
+      v_a := p_answers -> (v_q ->> 'key');
+      if v_a is not null and v_a <> 'null'::jsonb
+         and not (jsonb_typeof(v_a) = 'string'
+                  and btrim(v_a #>> '{}') = '')
+         and not (jsonb_typeof(v_a) = 'array'
+                  and jsonb_array_length(v_a) = 0)
+         and not (jsonb_typeof(v_a) = 'object'
+                  and v_a = '{}'::jsonb)
+         and v_a <> 'false'::jsonb then
+        raise exception 'Formularios: resposta fora do caminho '
+          'percorrido: %.', v_q ->> 'label';
+      end if;
+      continue;
+    end if;
+    v_dynamic := nullif(btrim(coalesce(
+      v_q ->> 'dynamic_source', '')), '');
+    v_a := p_answers -> (v_q ->> 'key');
+    if v_a is null or v_a = 'null'::jsonb
+       or (jsonb_typeof(v_a) = 'string' and btrim(v_a #>> '{}') = '')
+       or (jsonb_typeof(v_a) = 'array'
+           and jsonb_array_length(v_a) = 0)
+       or (jsonb_typeof(v_a) = 'object' and v_a = '{}'::jsonb) then
+      if coalesce((v_q ->> 'required')::boolean, false) then
+        raise exception 'Formularios: pergunta obrigatoria sem '
+          'resposta: %.', v_q ->> 'label';
+      end if;
+      if coalesce((v_q ->> 'min_selections')::integer, 0) > 0
+         and v_type in ('caixas_selecao', 'grade') then
+        raise exception 'Formularios: marque pelo menos % em %.',
+          v_q ->> 'min_selections', v_q ->> 'label';
+      end if;
+      continue;
+    end if;
+    if v_type in ('texto_curto', 'texto_longo') then
+      if jsonb_typeof(v_a) <> 'string' then
+        raise exception 'Formularios: resposta de texto invalida: '
+          '%.', v_q ->> 'label';
+      end if;
+      if v_q ->> 'max_chars' is not null
+         and char_length(v_a #>> '{}')
+             > (v_q ->> 'max_chars')::integer then
+        raise exception 'Formularios: texto passa do limite de '
+          'caracteres: %.', v_q ->> 'label';
+      end if;
+    elsif v_type in ('escolha_unica', 'lista_suspensa') then
+      if jsonb_typeof(v_a) <> 'string' then
+        raise exception 'Formularios: opcao fora da lista: %.',
+          v_q ->> 'label';
+      end if;
+      v_text := v_a #>> '{}';
+      if v_text like 'Outro: %' then
+        if not coalesce((v_q ->> 'allow_other')::boolean, false)
+           or btrim(substr(v_text, 8)) = ''
+           or char_length(btrim(substr(v_text, 8))) > 200 then
+          raise exception 'Formularios: Outro sem texto valido: '
+            '%.', v_q ->> 'label';
+        end if;
+      elsif v_dynamic is not null then
+        if not public.form_dynamic_option_exists(
+             v_dynamic, v_text) then
+          raise exception 'Formularios: opcao fora do cadastro '
+            'atual: %.', v_q ->> 'label';
+        end if;
+      else
+        v_options := public.form_option_values(v_q -> 'options');
+        if not (v_text = any (v_options)) then
+          raise exception 'Formularios: opcao fora da lista: %.',
+            v_q ->> 'label';
+        end if;
+      end if;
+    elsif v_type = 'caixas_selecao' then
+      if jsonb_typeof(v_a) <> 'array' then
+        raise exception 'Formularios: caixas de selecao devem ser '
+          'uma lista: %.', v_q ->> 'label';
+      end if;
+      v_options := public.form_option_values(v_q -> 'options');
+      v_others := 0;
+      for v_elem in select value from jsonb_array_elements(v_a)
+      loop
+        if jsonb_typeof(v_elem) <> 'string' then
+          raise exception 'Formularios: opcao fora da lista: %.',
+            v_q ->> 'label';
+        end if;
+        v_text := v_elem #>> '{}';
+        if v_text like 'Outro: %' then
+          v_others := v_others + 1;
+          if not coalesce((v_q ->> 'allow_other')::boolean, false)
+             or btrim(substr(v_text, 8)) = ''
+             or char_length(btrim(substr(v_text, 8))) > 200 then
+            raise exception 'Formularios: Outro sem texto valido: '
+              '%.', v_q ->> 'label';
+          end if;
+        elsif v_dynamic is not null then
+          if not public.form_dynamic_option_exists(
+               v_dynamic, v_text) then
+            raise exception 'Formularios: opcao fora do cadastro '
+              'atual: %.', v_q ->> 'label';
+          end if;
+        elsif not (v_text = any (v_options)) then
+          raise exception 'Formularios: opcao fora da lista: %.',
+            v_q ->> 'label';
+        end if;
+      end loop;
+      if v_others > 1 then
+        raise exception 'Formularios: mais de um Outro na '
+          'resposta: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from jsonb_array_elements_text(v_a)) <>
+         (select count(distinct e)
+          from jsonb_array_elements_text(v_a) as e) then
+        raise exception 'Formularios: opcao repetida na resposta: '
+          '%.', v_q ->> 'label';
+      end if;
+      v_count := jsonb_array_length(v_a);
+      if (v_q ->> 'min_selections') is not null
+         and v_count < (v_q ->> 'min_selections')::integer then
+        raise exception 'Formularios: marque pelo menos % em %.',
+          v_q ->> 'min_selections', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'max_selections') is not null
+         and v_count > (v_q ->> 'max_selections')::integer then
+        raise exception 'Formularios: marque no maximo % em %.',
+          v_q ->> 'max_selections', v_q ->> 'label';
+      end if;
+    elsif v_type = 'sim_nao' then
+      if jsonb_typeof(v_a) <> 'boolean' then
+        raise exception 'Formularios: resposta sim ou nao '
+          'invalida: %.', v_q ->> 'label';
+      end if;
+    elsif v_type = 'escala' then
+      if jsonb_typeof(v_a) <> 'number'
+         or (v_a #>> '{}')::numeric <>
+            trunc((v_a #>> '{}')::numeric)
+         or (v_a #>> '{}')::numeric <
+            coalesce((v_q ->> 'scale_min')::numeric, 1)
+         or (v_a #>> '{}')::numeric >
+            coalesce((v_q ->> 'scale_max')::numeric, 5) then
+        raise exception 'Formularios: escala fora da faixa: %.',
+          v_q ->> 'label';
+      end if;
+    elsif v_type = 'numero' then
+      if jsonb_typeof(v_a) <> 'number'
+         or (coalesce(v_q ->> 'number_kind', 'decimal') = 'inteiro'
+             and (v_a #>> '{}')::numeric <>
+                 trunc((v_a #>> '{}')::numeric))
+         or ((v_q ->> 'min') is not null
+             and (v_a #>> '{}')::numeric <
+                 (v_q ->> 'min')::numeric)
+         or ((v_q ->> 'max') is not null
+             and (v_a #>> '{}')::numeric >
+                 (v_q ->> 'max')::numeric) then
+        raise exception 'Formularios: numero fora do limite: %.',
+          v_q ->> 'label';
+      end if;
+    elsif v_type = 'data' then
+      if jsonb_typeof(v_a) <> 'string'
+         or (v_a #>> '{}') !~ '^\d{4}-\d{2}-\d{2}$' then
+        raise exception 'Formularios: data invalida: %.',
+          v_q ->> 'label';
+      end if;
+      begin
+        perform (v_a #>> '{}')::date;
+      exception when others then
+        raise exception 'Formularios: data invalida: %.',
+          v_q ->> 'label';
+      end;
+    elsif v_type = 'hora' then
+      if jsonb_typeof(v_a) <> 'string'
+         or (v_a #>> '{}') !~
+            '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+        raise exception 'Formularios: hora invalida: %.',
+          v_q ->> 'label';
+      end if;
+    elsif v_type = 'data_hora' then
+      if jsonb_typeof(v_a) <> 'string'
+         or (v_a #>> '{}') !~
+            '^\d{4}-\d{2}-\d{2}T([01][0-9]|2[0-3]):[0-5][0-9]$' then
+        raise exception 'Formularios: data com hora invalida: %.',
+          v_q ->> 'label';
+      end if;
+      begin
+        perform substr(v_a #>> '{}', 1, 10)::date;
+      exception when others then
+        raise exception 'Formularios: data com hora invalida: %.',
+          v_q ->> 'label';
+      end;
+    elsif v_type = 'grade' then
+      if jsonb_typeof(v_a) <> 'object' then
+        raise exception 'Formularios: grade deve ser um objeto: '
+          '%.', v_q ->> 'label';
+      end if;
+      v_rows := public.form_option_values(v_q -> 'rows');
+      v_columns := public.form_option_values(v_q -> 'columns');
+      v_count := 0;
+      for v_key in select jsonb_object_keys(v_a)
+      loop
+        if not (v_key = any (v_rows))
+           or jsonb_typeof(v_a -> v_key) <> 'array' then
+          raise exception 'Formularios: linha fora da grade: %.',
+            v_q ->> 'label';
+        end if;
+        for v_elem in
+          select value from jsonb_array_elements(v_a -> v_key)
+        loop
+          if jsonb_typeof(v_elem) <> 'string'
+             or not ((v_elem #>> '{}') = any (v_columns)) then
+            raise exception 'Formularios: coluna fora da grade: '
+              '%.', v_q ->> 'label';
+          end if;
+        end loop;
+        if (select count(*)
+              from jsonb_array_elements_text(v_a -> v_key)) <>
+           (select count(distinct e)
+              from jsonb_array_elements_text(v_a -> v_key) as e) then
+          raise exception 'Formularios: celula repetida na grade: '
+            '%.', v_q ->> 'label';
+        end if;
+        v_count := v_count + jsonb_array_length(v_a -> v_key);
+      end loop;
+      if coalesce((v_q ->> 'required')::boolean, false)
+         and v_count = 0 then
+        raise exception 'Formularios: pergunta obrigatoria sem '
+          'resposta: %.', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'min_selections') is not null
+         and v_count < (v_q ->> 'min_selections')::integer then
+        raise exception 'Formularios: marque pelo menos % celulas '
+          'em %.', v_q ->> 'min_selections', v_q ->> 'label';
+      end if;
+      if (v_q ->> 'max_selections') is not null
+         and v_count > (v_q ->> 'max_selections')::integer then
+        raise exception 'Formularios: marque no maximo % celulas '
+          'em %.', v_q ->> 'max_selections', v_q ->> 'label';
+      end if;
+    elsif v_type = 'matriz_escala' then
+      if jsonb_typeof(v_a) <> 'object' then
+        raise exception 'Formularios: matriz deve ser um objeto: '
+          '%.', v_q ->> 'label';
+      end if;
+      v_rows := public.form_option_values(v_q -> 'rows');
+      for v_key in select jsonb_object_keys(v_a)
+      loop
+        if not (v_key = any (v_rows))
+           or jsonb_typeof(v_a -> v_key) <> 'number'
+           or (v_a ->> v_key)::numeric <>
+              trunc((v_a ->> v_key)::numeric)
+           or (v_a ->> v_key)::numeric <
+              coalesce((v_q ->> 'scale_min')::numeric, 1)
+           or (v_a ->> v_key)::numeric >
+              coalesce((v_q ->> 'scale_max')::numeric, 5) then
+          raise exception 'Formularios: matriz fora da escala: '
+            '%.', v_q ->> 'label';
+        end if;
+      end loop;
+      if coalesce((v_q ->> 'required')::boolean, false)
+         and exists (select 1 from unnest(v_rows) as r
+                      where not (v_a ? r)) then
+        raise exception 'Formularios: avalie todos os itens em '
+          '%.', v_q ->> 'label';
+      end if;
+    elsif v_type = 'ordenacao' then
+      if jsonb_typeof(v_a) <> 'array' then
+        raise exception 'Formularios: ordenacao deve ser uma '
+          'lista: %.', v_q ->> 'label';
+      end if;
+      if (select count(*) from jsonb_array_elements_text(v_a)) <>
+         (select count(distinct e)
+          from jsonb_array_elements_text(v_a) as e) then
+        raise exception 'Formularios: opcao repetida na '
+          'ordenacao: %.', v_q ->> 'label';
+      end if;
+      if v_dynamic is not null then
+        -- Permutacao do cadastro vivo: cada item existe e a
+        -- quantidade fecha com o cadastro atual.
+        v_count := case v_dynamic
+          when 'subsistema' then (
+            select count(distinct name)::integer
+              from public.subsystems where is_active)
+          when 'nucleo' then (
+            select count(distinct name)::integer
+              from public.gestao_nucleos where is_active)
+          when 'prototipo' then (
+            select count(distinct name)::integer
+              from public.prototypes)
+          when 'pessoa' then (
+            select count(distinct coalesce(
+                     nullif(btrim(display_name), ''), full_name)
+                   )::integer
+              from public.profiles
+             where status = 'ativo'
+               and not coalesce(is_hidden, false))
+          else 0
+        end;
+        if jsonb_array_length(v_a) <> v_count then
+          raise exception 'Formularios: ordene todas as opcoes '
+            'em %, sem deixar de fora.', v_q ->> 'label';
+        end if;
+        for v_elem in select value from jsonb_array_elements(v_a)
+        loop
+          if jsonb_typeof(v_elem) <> 'string'
+             or not public.form_dynamic_option_exists(
+                  v_dynamic, v_elem #>> '{}') then
+            raise exception 'Formularios: opcao fora do cadastro '
+              'atual: %.', v_q ->> 'label';
+          end if;
+        end loop;
+      else
+        v_options := public.form_option_values(v_q -> 'options');
+        if jsonb_array_length(v_a) <>
+             coalesce(array_length(v_options, 1), 0)
+           or exists (
+             select 1 from jsonb_array_elements_text(v_a) as e
+              where not (e = any (v_options))) then
+          raise exception 'Formularios: ordene todas as opcoes '
+            'em %, sem deixar de fora.', v_q ->> 'label';
+        end if;
+      end if;
+    elsif v_type = 'aceite' then
+      if jsonb_typeof(v_a) <> 'boolean'
+         or (coalesce((v_q ->> 'required')::boolean, false)
+             and v_a <> 'true'::jsonb) then
+        raise exception 'Formularios: aceite obrigatorio nao '
+          'marcado: %.', v_q ->> 'label';
+      end if;
+    end if;
+  end loop;
+end;
+$$;
+
+revoke execute on function public.form_validate_questions(jsonb)
+  from public, anon, authenticated;
+revoke execute on function public.form_validate_answers(jsonb, jsonb)
+  from public, anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 5. Motor de vagas: reconciliar, promover, desistir, contar
+-- ---------------------------------------------------------------------
+-- Quem chama ja travou a linha do formulario: e essa trava que
+-- serializa a corrida pela ultima vaga. Promocao avisa a pessoa
+-- promovida e grava evento, declarado na tela.
+
+create or replace function public.form_slot_promote(
+  p_form_id uuid, p_questions jsonb, p_except uuid
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_q jsonb;
+  v_option text;
+  v_limit integer;
+  v_confirmed integer;
+  v_claim public.form_slot_claims%rowtype;
+  v_title text;
+begin
+  select title into v_title from public.form_surveys
+   where id = p_form_id;
+  for v_q in select value from jsonb_array_elements(p_questions)
+  loop
+    if coalesce((v_q ->> 'archived')::boolean, false)
+       or jsonb_typeof(v_q -> 'slot_limits') <> 'object' then
+      continue;
+    end if;
+    for v_option, v_limit in
+      select key, (value #>> '{}')::integer
+        from jsonb_each(v_q -> 'slot_limits')
+    loop
+      loop
+        select count(*) into v_confirmed
+          from public.form_slot_claims c
+         where c.form_id = p_form_id
+           and c.question_key = v_q ->> 'key'
+           and c.option_value = v_option
+           and c.status = 'confirmada';
+        exit when v_confirmed >= v_limit;
+        select * into v_claim from public.form_slot_claims c
+         where c.form_id = p_form_id
+           and c.question_key = v_q ->> 'key'
+           and c.option_value = v_option
+           and c.status = 'espera'
+         order by c.id
+         limit 1;
+        exit when not found;
+        update public.form_slot_claims
+           set status = 'confirmada', promoted_at = now()
+         where id = v_claim.id;
+        if p_except is null or v_claim.member_id <> p_except then
+          perform public.form_notify(
+            v_claim.member_id, 'Vaga confirmada',
+            'Uma vaga abriu em "' || coalesce(v_title, '')
+            || '" e a sua espera em "' || v_option
+            || '" virou vaga confirmada.');
+          perform public.form_log_event(
+            p_form_id, v_claim.member_id, 'vaga_promovida',
+            'Lista de espera promovida: "' || (v_q ->> 'label')
+            || '", opcao "' || v_option || '".');
+        end if;
+      end loop;
+    end loop;
+  end loop;
+end;
+$$;
+
+revoke execute on function public.form_slot_promote(uuid, jsonb, uuid)
+  from public, anon, authenticated;
+
+-- Reconcilia as vagas de uma pessoa com a resposta nova. Nulo
+-- em p_answers e desistir: libera tudo e promove a espera.
+create or replace function public.form_slot_reconcile(
+  p_form_id uuid, p_questions jsonb, p_member_id uuid,
+  p_answers jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_desired jsonb := '[]'::jsonb;
+  v_q jsonb;
+  v_option text;
+begin
+  if p_answers is not null then
+    for v_q in select value from jsonb_array_elements(p_questions)
+    loop
+      if coalesce((v_q ->> 'archived')::boolean, false)
+         or jsonb_typeof(v_q -> 'slot_limits') <> 'object'
+         or v_q -> 'slot_limits' = '{}'::jsonb then
+        continue;
+      end if;
+      if v_q ->> 'type' = 'caixas_selecao' then
+        for v_option in
+          select e from jsonb_array_elements_text(
+            case when jsonb_typeof(p_answers -> (v_q ->> 'key'))
+                      = 'array'
+                 then p_answers -> (v_q ->> 'key')
+                 else '[]'::jsonb end) as e
+        loop
+          if v_q -> 'slot_limits' ? v_option then
+            v_desired := v_desired || jsonb_build_object(
+              'question_key', v_q ->> 'key',
+              'option_value', v_option);
+          end if;
+        end loop;
+      elsif v_q ->> 'type' = 'escolha_unica' then
+        v_option := p_answers ->> (v_q ->> 'key');
+        if v_option is not null
+           and v_q -> 'slot_limits' ? v_option then
+          v_desired := v_desired || jsonb_build_object(
+            'question_key', v_q ->> 'key',
+            'option_value', v_option);
+        end if;
+      end if;
+    end loop;
+  end if;
+  delete from public.form_slot_claims c
+   where c.form_id = p_form_id and c.member_id = p_member_id
+     and not exists (
+       select 1 from jsonb_array_elements(v_desired) d
+        where d ->> 'question_key' = c.question_key
+          and d ->> 'option_value' = c.option_value);
+  insert into public.form_slot_claims
+    (form_id, question_key, option_value, member_id, status)
+  select p_form_id, d ->> 'question_key', d ->> 'option_value',
+         p_member_id, 'espera'
+    from jsonb_array_elements(v_desired) d
+  on conflict (form_id, question_key, option_value, member_id)
+    do nothing;
+  perform public.form_slot_promote(
+    p_form_id, p_questions, p_member_id);
+end;
+$$;
+
+revoke execute on function public.form_slot_reconcile(
+  uuid, jsonb, uuid, jsonb) from public, anon, authenticated;
+
+-- Contagem ao vivo para quem responde: limite, confirmadas,
+-- espera e a propria situacao, sem nome de ninguem.
+create or replace function public.form_slot_counts(p_form_id uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_result jsonb;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null or not public.form_can_read_form(p_form_id) then
+    raise exception 'Formularios: sem permissao para ver as '
+      'vagas deste formulario.';
+  end if;
+  select coalesce(jsonb_agg(item order by item ->> 'question_key',
+                            item ->> 'option_value'), '[]'::jsonb)
+    into v_result
+    from (
+      select jsonb_build_object(
+        'question_key', q ->> 'key',
+        'option_value', opt.key,
+        'limit', (opt.value #>> '{}')::integer,
+        'confirmed', (
+          select count(*) from public.form_slot_claims c
+           where c.form_id = p_form_id
+             and c.question_key = q ->> 'key'
+             and c.option_value = opt.key
+             and c.status = 'confirmada'),
+        'waiting', (
+          select count(*) from public.form_slot_claims c
+           where c.form_id = p_form_id
+             and c.question_key = q ->> 'key'
+             and c.option_value = opt.key
+             and c.status = 'espera'),
+        'own_status', (
+          select c.status from public.form_slot_claims c
+           where c.form_id = p_form_id
+             and c.question_key = q ->> 'key'
+             and c.option_value = opt.key
+             and c.member_id = v_actor),
+        'own_position', (
+          select count(*) + 1 from public.form_slot_claims c
+           where c.form_id = p_form_id
+             and c.question_key = q ->> 'key'
+             and c.option_value = opt.key
+             and c.status = 'espera'
+             and c.id < (
+               select mine.id from public.form_slot_claims mine
+                where mine.form_id = p_form_id
+                  and mine.question_key = q ->> 'key'
+                  and mine.option_value = opt.key
+                  and mine.member_id = v_actor
+                  and mine.status = 'espera'))
+      ) as item
+      from jsonb_array_elements(v_form.questions) q,
+           lateral jsonb_each(
+             case when jsonb_typeof(q -> 'slot_limits') = 'object'
+                  then q -> 'slot_limits' else '{}'::jsonb end) opt
+      where not coalesce((q ->> 'archived')::boolean, false)
+    ) items;
+  return v_result;
+end;
+$$;
+
+revoke execute on function public.form_slot_counts(uuid)
+  from public, anon;
+grant execute on function public.form_slot_counts(uuid)
+  to authenticated;
+
+-- Desistir da resposta identificada: apaga resposta, marca e
+-- rascunho, libera as vagas e promove a espera com aviso. A
+-- pessoa volta a poder responder enquanto estiver aberto.
+-- Anonima nao desiste: sem vinculo nao ha o que apagar.
+create or replace function public.form_withdraw(p_form_id uuid)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null then
+    raise exception 'Formularios: sessao sem acesso ao sistema.';
+  end if;
+  if v_form.anonymous then
+    raise exception 'Formularios: resposta anonima nao tem '
+      'vinculo com voce, entao nao ha como desistir dela.';
+  end if;
+  if v_form.status <> 'aberto'
+     or (v_form.deadline_at is not null
+         and v_form.deadline_at <= now()) then
+    raise exception 'Formularios: desistir so com o formulario '
+      'aberto e dentro do prazo.';
+  end if;
+  if not exists (
+    select 1 from public.form_responses r
+     where r.form_id = p_form_id and r.member_id = v_actor
+  ) then
+    raise exception 'Formularios: voce ainda nao respondeu '
+      'este formulario.';
+  end if;
+  delete from public.form_responses
+   where form_id = p_form_id and member_id = v_actor;
+  delete from public.form_response_marks
+   where form_id = p_form_id and member_id = v_actor;
+  delete from public.form_drafts
+   where form_id = p_form_id and member_id = v_actor;
+  perform public.form_slot_reconcile(
+    p_form_id, v_form.questions, v_actor, null);
+  perform public.form_log_event(
+    p_form_id, v_actor, 'resposta_desistida',
+    'Resposta retirada pela propria pessoa; vagas liberadas '
+    || 'e lista de espera promovida.');
+end;
+$$;
+
+revoke execute on function public.form_withdraw(uuid)
+  from public, anon;
+grant execute on function public.form_withdraw(uuid)
+  to authenticated;
+
+
+-- Envio com vaga reconciliada na mesma trava do formulario.
+
+create or replace function public.form_submit(
+  p_form_id uuid, p_answers jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_existing uuid;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  perform public.form_check_can_answer(v_actor, v_form);
+  perform public.form_check_combo(
+    v_form.anonymous, v_form.questions);
+  perform public.form_validate_answers(v_form.questions, p_answers);
+  if v_form.anonymous then
+    if exists (
+      select 1 from public.form_response_marks m
+      where m.form_id = p_form_id and m.member_id = v_actor
+    ) then
+      raise exception 'Formularios: resposta anonima ja enviada '
+        'e nao pode ser editada, porque ela nao tem vinculo com '
+        'voce.';
+    end if;
+    insert into public.form_responses (form_id, member_id, answers)
+    values (p_form_id, null, p_answers);
+    insert into public.form_response_marks (form_id, member_id)
+    values (p_form_id, v_actor);
+    perform public.form_log_event(
+      p_form_id, null, 'resposta_recebida',
+      'Resposta anonima recebida, sem vinculo com a pessoa.');
+  else
+    select id into v_existing from public.form_responses
+     where form_id = p_form_id and member_id = v_actor;
+    if v_existing is not null then
+      if not v_form.allow_edit then
+        raise exception 'Formularios: resposta ja enviada e este '
+          'formulario nao permite editar.';
+      end if;
+      update public.form_responses
+         set answers = p_answers, updated_at = now()
+       where id = v_existing;
+      update public.form_response_marks
+         set responded_at = now()
+       where form_id = p_form_id and member_id = v_actor;
+      perform public.form_log_event(
+        p_form_id, v_actor, 'resposta_editada', v_form.title);
+    else
+      insert into public.form_responses
+        (form_id, member_id, answers)
+      values (p_form_id, v_actor, p_answers);
+      insert into public.form_response_marks (form_id, member_id)
+      values (p_form_id, v_actor)
+      on conflict (form_id, member_id) do update
+        set responded_at = now();
+      perform public.form_log_event(
+        p_form_id, v_actor, 'resposta_recebida', v_form.title);
+    end if;
+  end if;
+  if not v_form.anonymous then
+    -- A linha do formulario esta travada desde o inicio: e a
+    -- trava que serializa a corrida pela ultima vaga.
+    perform public.form_slot_reconcile(
+      p_form_id, v_form.questions, v_actor, p_answers);
+  end if;
+  delete from public.form_drafts
+   where form_id = p_form_id and member_id = v_actor;
+end;
+$$;
+
+
+-- ---------------------------------------------------------------------
+-- 6. Ritmo: abertura agendada, varredura e lembrete programado
+-- ---------------------------------------------------------------------
+
+-- Agendar: publico definido agora, abertura na data. A lista
+-- fica gravada e a varredura abre; quem ficar oculto ou inativo
+-- ate la sai do publico na abertura, declarado no evento.
+create or replace function public.form_schedule_open(
+  p_form_id uuid, p_opens_at timestamptz, p_audience uuid[]
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_members uuid[];
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if not public.form_can_command(p_form_id) then
+    raise exception 'Formularios: so o responsavel ou o comando '
+      'agenda a abertura.';
+  end if;
+  if v_form.status <> 'rascunho' then
+    raise exception 'Formularios: so rascunho agenda abertura.';
+  end if;
+  if p_opens_at is null or p_opens_at <= now() then
+    raise exception 'Formularios: abertura agendada precisa '
+      'ser futura.';
+  end if;
+  if v_form.deadline_at is not null
+     and v_form.deadline_at <= p_opens_at then
+    raise exception 'Formularios: o prazo precisa ser depois '
+      'da abertura agendada.';
+  end if;
+  if not exists (
+    select 1 from jsonb_array_elements(v_form.questions) q
+    where q ->> 'type' not in ('secao', 'texto_apoio')
+      and not coalesce((q ->> 'archived')::boolean, false)
+  ) then
+    raise exception 'Formularios: formulario sem pergunta para '
+      'responder nao agenda abertura.';
+  end if;
+  perform public.form_check_combo(
+    v_form.anonymous, v_form.questions);
+  v_members := public.form_check_audience(
+    p_form_id, v_actor, p_audience);
+  delete from public.form_audience where form_id = p_form_id;
+  insert into public.form_audience (form_id, member_id)
+  select p_form_id, m from unnest(v_members) as m;
+  update public.form_surveys
+     set opens_at = p_opens_at, updated_at = now()
+   where id = p_form_id;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'abertura_agendada',
+    array_length(v_members, 1) || ' pessoa(s) no publico, '
+    || 'abertura em '
+    || to_char(p_opens_at at time zone 'America/Bahia',
+               'DD/MM/YYYY HH24:MI') || '.');
+end;
+$$;
+
+revoke execute on function public.form_schedule_open(
+  uuid, timestamptz, uuid[]) from public, anon;
+grant execute on function public.form_schedule_open(
+  uuid, timestamptz, uuid[]) to authenticated;
+
+create or replace function public.form_cancel_schedule(
+  p_form_id uuid
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if not public.form_can_command(p_form_id) then
+    raise exception 'Formularios: so o responsavel ou o comando '
+      'cancela o agendamento.';
+  end if;
+  if v_form.status <> 'rascunho' or v_form.opens_at is null then
+    raise exception 'Formularios: este formulario nao tem '
+      'abertura agendada para cancelar.';
+  end if;
+  delete from public.form_audience where form_id = p_form_id;
+  update public.form_surveys
+     set opens_at = null, updated_at = now()
+   where id = p_form_id;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'agendamento_cancelado', v_form.title);
+end;
+$$;
+
+revoke execute on function public.form_cancel_schedule(uuid)
+  from public, anon;
+grant execute on function public.form_cancel_schedule(uuid)
+  to authenticated;
+
+
+create or replace function public.form_open(
+  p_form_id uuid, p_audience uuid[]
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_members uuid[];
+  v_member uuid;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if not public.form_can_command(p_form_id) then
+    raise exception 'Formularios: so o responsavel ou o comando '
+      'abre o formulario.';
+  end if;
+  if v_form.status <> 'rascunho' then
+    raise exception 'Formularios: so rascunho abre; formulario '
+      'fechado reabre por form_reopen.';
+  end if;
+  if not exists (
+    select 1 from jsonb_array_elements(v_form.questions) q
+    where q ->> 'type' not in ('secao', 'texto_apoio')
+      and not coalesce((q ->> 'archived')::boolean, false)
+  ) then
+    raise exception 'Formularios: formulario sem pergunta para '
+      'responder nao abre.';
+  end if;
+  if v_form.deadline_at is not null
+     and v_form.deadline_at <= now() then
+    raise exception 'Formularios: prazo ja vencido; ajuste o '
+      'prazo antes de abrir.';
+  end if;
+  perform public.form_check_combo(
+    v_form.anonymous, v_form.questions);
+  if coalesce(array_length(p_audience, 1), 0) = 0 then
+    -- Abrir agora um agendado usa o publico ja definido,
+    -- conferido de novo na cerca e na conta oculta.
+    select coalesce(array_agg(member_id), array[]::uuid[])
+      into p_audience
+      from public.form_audience where form_id = p_form_id;
+  end if;
+  v_members := public.form_check_audience(p_form_id, v_actor, p_audience);
+  insert into public.form_audience (form_id, member_id)
+  select p_form_id, m from unnest(v_members) as m
+  on conflict (form_id, member_id) do nothing;
+  update public.form_surveys
+     set status = 'aberto', closed_at = null, opens_at = null,
+         opened_at = now(), updated_at = now()
+   where id = p_form_id;
+  foreach v_member in array v_members
+  loop
+    perform public.form_notify(
+      v_member, 'Novo formulário para responder',
+      '"' || v_form.title || '" está aberto para a sua resposta.');
+  end loop;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'aberto',
+    array_length(v_members, 1) || ' pessoa(s) no publico.');
+end;
+$$;
+
+
+create or replace function public.form_reopen(
+  p_form_id uuid, p_deadline_at timestamptz
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if not public.form_can_command(p_form_id) then
+    raise exception 'Formularios: so o responsavel ou o comando '
+      'reabre o formulario.';
+  end if;
+  if v_form.status <> 'fechado' then
+    raise exception 'Formularios: so formulario fechado reabre.';
+  end if;
+  if p_deadline_at is not null and p_deadline_at <= now() then
+    raise exception 'Formularios: prazo de reabertura ja vencido.';
+  end if;
+  update public.form_surveys
+     set status = 'aberto', deadline_at = p_deadline_at,
+         closed_at = null, opened_at = now(), updated_at = now()
+   where id = p_form_id;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'reaberto', v_form.title);
+end;
+$$;
+
+
+-- Varredura: abre agendado vencido, fecha prazo vencido e manda
+-- lembrete programado de 3 e de 1 dia. Chamada pela tela ao
+-- abrir o hub, como o fechamento por prazo ja era. Cada
+-- formulario e travado na sua linha: varredura dupla nao abre
+-- nem lembra duas vezes, e o teto de um lembrete por dia soma
+-- manual e programado na mesma coluna.
+create or replace function public.form_sweep_deadlines()
+returns integer
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_form public.form_surveys%rowtype;
+  v_today date := (now() at time zone 'America/Bahia')::date;
+  v_actions integer := 0;
+  v_member uuid;
+  v_removed integer;
+  v_days_left integer;
+  v_targets uuid[];
+begin
+  if public.form_actor_id() is null then
+    raise exception 'Formularios: sessao sem acesso ao sistema.';
+  end if;
+  -- Abertura agendada vencida.
+  for v_form in
+    select * from public.form_surveys
+     where status = 'rascunho' and opens_at is not null
+       and opens_at <= now()
+     order by opens_at
+     for update skip locked
+  loop
+    if v_form.deadline_at is not null
+       and v_form.deadline_at <= now() then
+      update public.form_surveys
+         set status = 'fechado', closed_at = now(),
+             opens_at = null, updated_at = now()
+       where id = v_form.id;
+      perform public.form_log_event(
+        v_form.id, null, 'fechado_prazo',
+        'Abertura agendada passou do prazo: fechado sem abrir.');
+      v_actions := v_actions + 1;
+      continue;
+    end if;
+    delete from public.form_audience a
+     where a.form_id = v_form.id
+       and (public.member_is_hidden(a.member_id)
+            or not exists (
+              select 1 from public.profiles p
+               where p.id = a.member_id and p.status = 'ativo'));
+    get diagnostics v_removed = row_count;
+    if not exists (
+      select 1 from public.form_audience
+       where form_id = v_form.id
+    ) then
+      update public.form_surveys
+         set opens_at = null, updated_at = now()
+       where id = v_form.id;
+      perform public.form_log_event(
+        v_form.id, null, 'agendamento_cancelado',
+        'Publico ficou vazio ate a abertura: agendamento '
+        || 'cancelado, formulario segue rascunho.');
+      v_actions := v_actions + 1;
+      continue;
+    end if;
+    update public.form_surveys
+       set status = 'aberto', opened_at = now(), opens_at = null,
+           closed_at = null, updated_at = now()
+     where id = v_form.id;
+    for v_member in
+      select member_id from public.form_audience
+       where form_id = v_form.id
+    loop
+      perform public.form_notify(
+        v_member, 'Novo formulário para responder',
+        '"' || v_form.title
+        || '" está aberto para a sua resposta.');
+    end loop;
+    perform public.form_log_event(
+      v_form.id, null, 'aberto_agendado',
+      'Abertura agendada cumprida.'
+      || case when v_removed > 0
+              then ' ' || v_removed || ' pessoa(s) fora do '
+                   || 'publico por conta oculta ou inativa.'
+              else '' end);
+    v_actions := v_actions + 1;
+  end loop;
+  -- Fechamento por prazo.
+  for v_form in
+    select * from public.form_surveys
+     where status = 'aberto' and deadline_at is not null
+       and deadline_at <= now()
+     order by deadline_at
+     for update skip locked
+  loop
+    update public.form_surveys
+       set status = 'fechado', closed_at = now(),
+           updated_at = now()
+     where id = v_form.id;
+    perform public.form_log_event(
+      v_form.id, null, 'fechado_prazo',
+      'Prazo encerrado: fechamento automatico.');
+    v_actions := v_actions + 1;
+  end loop;
+  -- Lembrete programado de 3 e de 1 dia antes do prazo.
+  for v_form in
+    select * from public.form_surveys
+     where status = 'aberto' and deadline_at is not null
+       and (remind_3d or remind_1d)
+     order by deadline_at
+     for update skip locked
+  loop
+    v_days_left := (v_form.deadline_at
+                    at time zone 'America/Bahia')::date - v_today;
+    if v_days_left < 0 then
+      continue;
+    end if;
+    select coalesce(array_agg(a.member_id), array[]::uuid[])
+      into v_targets
+      from public.form_audience a
+     where a.form_id = v_form.id
+       and not exists (
+         select 1 from public.form_response_marks m
+          where m.form_id = a.form_id
+            and m.member_id = a.member_id)
+       and (a.last_reminded_on is null
+            or a.last_reminded_on < v_today)
+       and ((v_form.remind_3d and v_days_left <= 3
+             and a.reminded_3d_on is null)
+            or (v_form.remind_1d and v_days_left <= 1
+                and a.reminded_1d_on is null));
+    if coalesce(array_length(v_targets, 1), 0) = 0 then
+      continue;
+    end if;
+    foreach v_member in array v_targets
+    loop
+      perform public.form_notify(
+        v_member, 'Formulário aguardando a sua resposta',
+        '"' || v_form.title || '" ainda espera a sua resposta. '
+        || case when v_days_left = 0
+                then 'O prazo é hoje.'
+                when v_days_left = 1
+                then 'O prazo é amanhã.'
+                else 'Faltam ' || v_days_left
+                     || ' dias para o prazo.' end);
+    end loop;
+    update public.form_audience a
+       set last_reminded_on = v_today,
+           reminded_3d_on = case
+             when v_form.remind_3d and v_days_left <= 3
+             then v_today else a.reminded_3d_on end,
+           reminded_1d_on = case
+             when v_form.remind_1d and v_days_left <= 1
+             then v_today else a.reminded_1d_on end
+     where a.form_id = v_form.id
+       and a.member_id = any (v_targets);
+    perform public.form_log_event(
+      v_form.id, null, 'lembrete_programado',
+      array_length(v_targets, 1) || ' faltante(s) lembrado(s), '
+      || v_days_left || ' dia(s) para o prazo.');
+    v_actions := v_actions + array_length(v_targets, 1);
+  end loop;
+  return v_actions;
+end;
+$$;
+
+revoke execute on function public.form_sweep_deadlines()
+  from public, anon;
+grant execute on function public.form_sweep_deadlines()
+  to authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 7. Perguntas: caminho novo versiona, vaga nova promove
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_save_questions(
+  p_form_id uuid, p_questions jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_new jsonb;
+  v_old_q jsonb;
+  v_new_q jsonb;
+  v_answered text[];
+  v_out jsonb := '[]'::jsonb;
+  v_splits text := '';
+  v_version jsonb;
+  v_suffix text;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_form.status = 'arquivado' then
+    raise exception 'Formularios: formulario arquivado nao edita '
+      'perguntas.';
+  end if;
+  if v_form.status = 'rascunho' then
+    if v_actor is null
+       or not (v_form.created_by = v_actor
+               or v_form.responsible_id = v_actor
+               or public.has_permission('forms.manage_all')) then
+      raise exception 'Formularios: sem permissao para editar as '
+        'perguntas deste rascunho.';
+    end if;
+    perform public.form_check_combo(
+      v_form.anonymous,
+      public.form_validate_questions(
+        coalesce(p_questions, '[]'::jsonb)));
+    update public.form_surveys
+       set questions = public.form_validate_questions(
+             coalesce(p_questions, '[]'::jsonb)),
+           updated_at = now()
+     where id = p_form_id;
+    perform public.form_log_event(
+      p_form_id, v_actor, 'perguntas_editadas',
+      'Rascunho: perguntas substituidas.');
+    return;
+  end if;
+  if not public.form_can_command(p_form_id) then
+    raise exception 'Formularios: pergunta de formulario aberto '
+      'so o responsavel ou o comando edita.';
+  end if;
+  v_new := public.form_validate_questions(
+    coalesce(p_questions, '[]'::jsonb));
+  perform public.form_check_combo(v_form.anonymous, v_new);
+  select coalesce(array_agg(distinct k), array[]::text[])
+    into v_answered
+    from public.form_responses r,
+         lateral jsonb_object_keys(r.answers) as k
+   where r.form_id = p_form_id;
+  for v_old_q in
+    select value from jsonb_array_elements(v_form.questions)
+  loop
+    if (v_old_q ->> 'key') = any (v_answered)
+       and not exists (
+         select 1 from jsonb_array_elements(v_new) q
+         where q ->> 'id' = v_old_q ->> 'id'
+       ) then
+      raise exception 'Formularios: pergunta com resposta nao e '
+        'apagada; arquive a pergunta: %.', v_old_q ->> 'label';
+    end if;
+  end loop;
+  for v_new_q in select value from jsonb_array_elements(v_new)
+  loop
+    select value into v_old_q
+      from jsonb_array_elements(v_form.questions)
+     where value ->> 'id' = v_new_q ->> 'id';
+    if v_old_q is not null
+       and (v_old_q ->> 'key') = any (v_answered)
+       and (v_new_q ->> 'label' <> v_old_q ->> 'label'
+            or v_new_q ->> 'type' <> v_old_q ->> 'type'
+            or coalesce(v_new_q -> 'options', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'options', '[]'::jsonb)
+            or coalesce(v_new_q -> 'rows', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'rows', '[]'::jsonb)
+            or coalesce(v_new_q -> 'columns', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'columns', '[]'::jsonb)
+            or coalesce(v_new_q ->> 'dynamic_source', '') <>
+               coalesce(v_old_q ->> 'dynamic_source', '')
+            or coalesce((v_new_q ->> 'allow_other')::boolean,
+                        false) <>
+               coalesce((v_old_q ->> 'allow_other')::boolean,
+                        false)
+            or coalesce(v_new_q ->> 'min_selections', '') <>
+               coalesce(v_old_q ->> 'min_selections', '')
+            or coalesce(v_new_q ->> 'max_selections', '') <>
+               coalesce(v_old_q ->> 'max_selections', '')
+            or coalesce(v_new_q ->> 'max_chars', '') <>
+               coalesce(v_old_q ->> 'max_chars', '')
+            or coalesce(v_new_q ->> 'number_kind', 'decimal') <>
+               coalesce(v_old_q ->> 'number_kind', 'decimal')
+            or coalesce(v_new_q ->> 'scale_min', '') <>
+               coalesce(v_old_q ->> 'scale_min', '')
+            or coalesce(v_new_q ->> 'scale_max', '') <>
+               coalesce(v_old_q ->> 'scale_max', '')
+            or coalesce(v_new_q ->> 'min', '') <>
+               coalesce(v_old_q ->> 'min', '')
+            or coalesce(v_new_q ->> 'max', '') <>
+               coalesce(v_old_q ->> 'max', '')
+            or coalesce(v_new_q -> 'branch_rules', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'branch_rules', '[]'::jsonb))
+       -- Limite de vagas nao versiona: e capacidade, nao
+       -- sentido da resposta. Aumentar promove a espera abaixo.
+       then
+      v_suffix := substr(replace(gen_random_uuid()::text, '-', ''),
+                         1, 8);
+      v_out := v_out || jsonb_set(v_old_q, '{archived}',
+                                  'true'::jsonb);
+      v_version := v_new_q
+        || jsonb_build_object(
+             'id', gen_random_uuid()::text,
+             'key', (v_old_q ->> 'key') || '_' || v_suffix,
+             'archived', false);
+      v_out := v_out || v_version;
+      v_splits := v_splits || ' Pergunta respondida ganhou versao '
+        || 'nova: "' || (v_old_q ->> 'label') || '" arquivada, "'
+        || (v_new_q ->> 'label') || '" no lugar.';
+    else
+      v_out := v_out || v_new_q;
+    end if;
+    v_old_q := null;
+  end loop;
+  v_out := public.form_validate_questions(v_out);
+  update public.form_surveys
+     set questions = v_out, updated_at = now()
+   where id = p_form_id;
+  -- Vaga de pergunta arquivada, versionada ou opcao que saiu do
+  -- limite nao fica pendurada; limite maior promove a espera.
+  delete from public.form_slot_claims c
+   where c.form_id = p_form_id
+     and not exists (
+       select 1 from jsonb_array_elements(v_out) q
+        where q ->> 'key' = c.question_key
+          and not coalesce((q ->> 'archived')::boolean, false)
+          and jsonb_typeof(q -> 'slot_limits') = 'object'
+          and q -> 'slot_limits' ? c.option_value);
+  perform public.form_slot_promote(p_form_id, v_out, null);
+  perform public.form_log_event(
+    p_form_id, v_actor, 'perguntas_editadas',
+    'Formulario ' || v_form.status || ': '
+    || jsonb_array_length(v_out) || ' pergunta(s).' || v_splits);
+end;
+$$;
+
+revoke execute on function public.form_save_questions(uuid, jsonb)
+  from public, anon;
+grant execute on function public.form_save_questions(uuid, jsonb)
+  to authenticated;
+
+
+create or replace function public.form_create_template(
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_id uuid;
+begin
+  if v_actor is null or not public.form_can_create() then
+    raise exception 'Formularios: sem permissao para criar modelo.';
+  end if;
+  if coalesce(btrim(p_title), '') = '' then
+    raise exception 'Formularios: modelo sem titulo.';
+  end if;
+  perform public.form_check_combo(
+    coalesce(p_anonymous, false),
+    public.form_validate_questions(
+      coalesce(p_questions, '[]'::jsonb)));
+  insert into public.form_templates
+    (title, description, questions, anonymous, allow_edit,
+     release_summary, retention_days, created_by)
+  values
+    (btrim(p_title), nullif(btrim(coalesce(p_description, '')), ''),
+     public.form_validate_questions(coalesce(p_questions,
+                                            '[]'::jsonb)),
+     coalesce(p_anonymous, false), coalesce(p_allow_edit, false),
+     coalesce(p_release_summary, false), p_retention_days, v_actor)
+  returning id into v_id;
+  perform public.form_log_event(
+    null, v_actor, 'modelo_criado', btrim(p_title));
+  return v_id;
+end;
+$$;
+
+
+create or replace function public.form_update_template(
+  p_template_id uuid,
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_template public.form_templates%rowtype;
+begin
+  select * into v_template from public.form_templates
+   where id = p_template_id for update;
+  if not found then
+    raise exception 'Formularios: modelo nao encontrado.';
+  end if;
+  if v_actor is null
+     or not (v_template.created_by = v_actor
+             or public.has_permission('forms.manage_all')) then
+    raise exception 'Formularios: sem permissao para editar este '
+      'modelo.';
+  end if;
+  if v_template.status = 'arquivado' then
+    raise exception 'Formularios: modelo arquivado nao edita; '
+      'volte para rascunho antes.';
+  end if;
+  if coalesce(btrim(p_title), '') = '' then
+    raise exception 'Formularios: modelo sem titulo.';
+  end if;
+  perform public.form_check_combo(
+    coalesce(p_anonymous, false),
+    public.form_validate_questions(
+      coalesce(p_questions, '[]'::jsonb)));
+  update public.form_templates
+     set title = btrim(p_title),
+         description = nullif(btrim(coalesce(p_description, '')),
+                              ''),
+         questions = public.form_validate_questions(
+           coalesce(p_questions, '[]'::jsonb)),
+         anonymous = coalesce(p_anonymous, false),
+         allow_edit = coalesce(p_allow_edit, false),
+         release_summary = coalesce(p_release_summary, false),
+         retention_days = p_retention_days,
+         updated_at = now()
+   where id = p_template_id;
+  perform public.form_log_event(
+    null, v_actor, 'modelo_editado', btrim(p_title));
+end;
+$$;
+
+
+create or replace function public.form_create(
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer,
+  p_responsible_id uuid,
+  p_deadline_at timestamptz,
+  p_template_id uuid
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_responsible uuid := coalesce(p_responsible_id, v_actor);
+  v_id uuid;
+begin
+  if v_actor is null or not public.form_can_create() then
+    raise exception 'Formularios: sem permissao para criar '
+      'formulario.';
+  end if;
+  if coalesce(btrim(p_title), '') = '' then
+    raise exception 'Formularios: formulario sem titulo.';
+  end if;
+  perform public.form_check_responsible(v_actor, v_responsible);
+  if p_template_id is not null and not exists (
+    select 1 from public.form_templates t
+    where t.id = p_template_id and t.status <> 'arquivado'
+  ) then
+    raise exception 'Formularios: modelo nao encontrado ou '
+      'arquivado.';
+  end if;
+  perform public.form_check_combo(
+    coalesce(p_anonymous, false),
+    public.form_validate_questions(
+      coalesce(p_questions, '[]'::jsonb)));
+  insert into public.form_surveys
+    (title, description, questions, anonymous, allow_edit,
+     release_summary, retention_days, responsible_id, created_by,
+     template_id, deadline_at)
+  values
+    (btrim(p_title), nullif(btrim(coalesce(p_description, '')), ''),
+     public.form_validate_questions(coalesce(p_questions,
+                                            '[]'::jsonb)),
+     coalesce(p_anonymous, false), coalesce(p_allow_edit, false),
+     coalesce(p_release_summary, false), p_retention_days,
+     v_responsible, v_actor, p_template_id, p_deadline_at)
+  returning id into v_id;
+  perform public.form_log_event(
+    v_id, v_actor, 'criado', btrim(p_title));
+  return v_id;
+end;
+$$;
+
+
+create or replace function public.form_update(
+  p_form_id uuid,
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer,
+  p_responsible_id uuid,
+  p_deadline_at timestamptz
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_form.status = 'rascunho' then
+    if v_actor is null
+       or not (v_form.created_by = v_actor
+               or v_form.responsible_id = v_actor
+               or public.has_permission('forms.manage_all')) then
+      raise exception 'Formularios: sem permissao para editar '
+        'este rascunho.';
+    end if;
+    if coalesce(btrim(p_title), '') = '' then
+      raise exception 'Formularios: formulario sem titulo.';
+    end if;
+    perform public.form_check_responsible(
+      v_actor, coalesce(p_responsible_id, v_form.responsible_id));
+    perform public.form_check_combo(
+      coalesce(p_anonymous, false),
+      public.form_validate_questions(
+        coalesce(p_questions, '[]'::jsonb)));
+    update public.form_surveys
+       set title = btrim(p_title),
+           description = nullif(btrim(coalesce(p_description, '')),
+                                ''),
+           questions = public.form_validate_questions(
+             coalesce(p_questions, '[]'::jsonb)),
+           anonymous = coalesce(p_anonymous, false),
+           allow_edit = coalesce(p_allow_edit, false),
+           release_summary = coalesce(p_release_summary, false),
+           retention_days = p_retention_days,
+           responsible_id = coalesce(p_responsible_id,
+                                     v_form.responsible_id),
+           deadline_at = p_deadline_at,
+           updated_at = now()
+     where id = p_form_id;
+  elsif v_form.status = 'aberto' then
+    if not public.form_can_command(p_form_id) then
+      raise exception 'Formularios: formulario aberto so o '
+        'responsavel ou o comando ajusta.';
+    end if;
+    update public.form_surveys
+       set deadline_at = p_deadline_at,
+           release_summary = coalesce(p_release_summary,
+                                      v_form.release_summary),
+           allow_edit = coalesce(p_allow_edit, v_form.allow_edit),
+           updated_at = now()
+     where id = p_form_id;
+  elsif v_form.status = 'fechado' then
+    -- Fechado so muda a liberacao do resumo, pelo criador,
+    -- responsavel ou comando: liberar depois do fechamento e o
+    -- desenho da revisao, sem reabrir para ajustar.
+    if v_actor is null
+       or not (v_form.created_by = v_actor
+               or v_form.responsible_id = v_actor
+               or public.has_permission('forms.manage_all')) then
+      raise exception 'Formularios: sem permissao para liberar o '
+        'resumo deste formulario.';
+    end if;
+    update public.form_surveys
+       set release_summary = coalesce(p_release_summary,
+                                      v_form.release_summary),
+           updated_at = now()
+     where id = p_form_id;
+  else
+    raise exception 'Formularios: formulario arquivado nao edita '
+      'configuracao.';
+  end if;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'editado', v_form.title);
+end;
+$$;
+
+
+-- Assinaturas novas: mensagem de confirmacao e lembrete
+-- programado. As antigas seguem valendo sem tocar nesses
+-- campos, para o codigo anterior nao quebrar na janela entre
+-- rodar o SQL e subir o deploy.
+create or replace function public.form_create_template(
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer,
+  p_confirmation_message text,
+  p_remind_3d boolean,
+  p_remind_1d boolean
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+begin
+  v_id := public.form_create_template(
+    p_title, p_description, p_questions, p_anonymous,
+    p_allow_edit, p_release_summary, p_retention_days);
+  update public.form_templates
+     set confirmation_message =
+           nullif(btrim(coalesce(p_confirmation_message, '')), ''),
+         remind_3d = coalesce(p_remind_3d, false),
+         remind_1d = coalesce(p_remind_1d, false),
+         updated_at = now()
+   where id = v_id;
+  return v_id;
+end;
+$$;
+
+create or replace function public.form_update_template(
+  p_template_id uuid,
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer,
+  p_confirmation_message text,
+  p_remind_3d boolean,
+  p_remind_1d boolean
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+begin
+  perform public.form_update_template(
+    p_template_id, p_title, p_description, p_questions,
+    p_anonymous, p_allow_edit, p_release_summary,
+    p_retention_days);
+  update public.form_templates
+     set confirmation_message =
+           nullif(btrim(coalesce(p_confirmation_message, '')), ''),
+         remind_3d = coalesce(p_remind_3d, false),
+         remind_1d = coalesce(p_remind_1d, false),
+         updated_at = now()
+   where id = p_template_id;
+end;
+$$;
+
+create or replace function public.form_create(
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer,
+  p_responsible_id uuid,
+  p_deadline_at timestamptz,
+  p_template_id uuid,
+  p_confirmation_message text,
+  p_remind_3d boolean,
+  p_remind_1d boolean
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+begin
+  v_id := public.form_create(
+    p_title, p_description, p_questions, p_anonymous,
+    p_allow_edit, p_release_summary, p_retention_days,
+    p_responsible_id, p_deadline_at, p_template_id);
+  update public.form_surveys
+     set confirmation_message =
+           nullif(btrim(coalesce(p_confirmation_message, '')), ''),
+         remind_3d = coalesce(p_remind_3d, false),
+         remind_1d = coalesce(p_remind_1d, false),
+         updated_at = now()
+   where id = v_id;
+  return v_id;
+end;
+$$;
+
+-- Editar com os campos novos: rascunho muda tudo, aberto muda
+-- prazo, editar resposta, resumo, confirmacao e lembretes pelo
+-- comando, fechado segue so liberacao de resumo.
+create or replace function public.form_update(
+  p_form_id uuid,
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer,
+  p_responsible_id uuid,
+  p_deadline_at timestamptz,
+  p_confirmation_message text,
+  p_remind_3d boolean,
+  p_remind_1d boolean
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_form public.form_surveys%rowtype;
+begin
+  perform public.form_update(
+    p_form_id, p_title, p_description, p_questions, p_anonymous,
+    p_allow_edit, p_release_summary, p_retention_days,
+    p_responsible_id, p_deadline_at);
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if v_form.status in ('rascunho', 'aberto', 'fechado') then
+    update public.form_surveys
+       set confirmation_message =
+             nullif(btrim(coalesce(p_confirmation_message, '')), ''),
+           remind_3d = coalesce(p_remind_3d, false),
+           remind_1d = coalesce(p_remind_1d, false),
+           updated_at = now()
+     where id = p_form_id;
+  end if;
+end;
+$$;
+
+revoke execute on function public.form_create_template(
+  text, text, jsonb, boolean, boolean, boolean, integer, text,
+  boolean, boolean) from public, anon;
+revoke execute on function public.form_update_template(
+  uuid, text, text, jsonb, boolean, boolean, boolean, integer,
+  text, boolean, boolean) from public, anon;
+revoke execute on function public.form_create(
+  text, text, jsonb, boolean, boolean, boolean, integer, uuid,
+  timestamptz, uuid, text, boolean, boolean) from public, anon;
+revoke execute on function public.form_update(
+  uuid, text, text, jsonb, boolean, boolean, boolean, integer,
+  uuid, timestamptz, text, boolean, boolean) from public, anon;
+grant execute on function public.form_create_template(
+  text, text, jsonb, boolean, boolean, boolean, integer, text,
+  boolean, boolean) to authenticated;
+grant execute on function public.form_update_template(
+  uuid, text, text, jsonb, boolean, boolean, boolean, integer,
+  text, boolean, boolean) to authenticated;
+grant execute on function public.form_create(
+  text, text, jsonb, boolean, boolean, boolean, integer, uuid,
+  timestamptz, uuid, text, boolean, boolean) to authenticated;
+grant execute on function public.form_update(
+  uuid, text, text, jsonb, boolean, boolean, boolean, integer,
+  uuid, timestamptz, text, boolean, boolean) to authenticated;
+
+
+create or replace function public.form_duplicate(p_form_id uuid)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_id uuid;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null or not public.form_can_create()
+     or not public.form_can_read_responses(p_form_id) then
+    raise exception 'Formularios: sem permissao para duplicar '
+      'este formulario.';
+  end if;
+  insert into public.form_surveys
+    (title, description, questions, anonymous, allow_edit,
+     release_summary, retention_days, responsible_id, created_by,
+     template_id, confirmation_message, remind_3d, remind_1d)
+  values
+    (v_form.title || ' (cópia)', v_form.description,
+     v_form.questions, v_form.anonymous, v_form.allow_edit,
+     v_form.release_summary, v_form.retention_days, v_actor,
+     v_actor, v_form.template_id, v_form.confirmation_message,
+     v_form.remind_3d, v_form.remind_1d)
+  returning id into v_id;
+  perform public.form_log_event(
+    v_id, v_actor, 'criado',
+    'Duplicado de "' || v_form.title || '".');
+  return v_id;
+end;
+$$;
+
+
+-- ---------------------------------------------------------------------
+-- 8. Repetir a partir do modelo, em um ato
+-- ---------------------------------------------------------------------
+-- Titulo e datas novos, perguntas e padroes do modelo ativo,
+-- vinculo template_id mantido para comparar edicoes depois.
+-- Sem publico, nasce rascunho. Com publico e data futura,
+-- agenda. Com publico sem data, abre agora e avisa o publico.
+
+create or replace function public.form_repeat_template(
+  p_template_id uuid,
+  p_title text,
+  p_opens_at timestamptz,
+  p_deadline_at timestamptz,
+  p_audience uuid[]
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_template public.form_templates%rowtype;
+  v_id uuid;
+  v_members uuid[];
+  v_member uuid;
+begin
+  if v_actor is null or not public.form_can_create() then
+    raise exception 'Formularios: sem permissao para repetir '
+      'modelo.';
+  end if;
+  select * into v_template from public.form_templates
+   where id = p_template_id;
+  if not found then
+    raise exception 'Formularios: modelo nao encontrado.';
+  end if;
+  if v_template.status <> 'ativo' then
+    raise exception 'Formularios: repetir pede modelo ativo; '
+      'revise e ative o modelo antes.';
+  end if;
+  if coalesce(btrim(p_title), '') = '' then
+    raise exception 'Formularios: repeticao sem titulo novo.';
+  end if;
+  if p_opens_at is not null and p_opens_at <= now() then
+    raise exception 'Formularios: abertura da repeticao '
+      'precisa ser futura, ou deixe sem data para abrir agora.';
+  end if;
+  if p_deadline_at is not null and p_deadline_at <= now() then
+    raise exception 'Formularios: prazo da repeticao ja '
+      'vencido.';
+  end if;
+  if p_opens_at is not null and p_deadline_at is not null
+     and p_deadline_at <= p_opens_at then
+    raise exception 'Formularios: o prazo precisa ser depois '
+      'da abertura.';
+  end if;
+  if p_opens_at is not null
+     and coalesce(array_length(p_audience, 1), 0) = 0 then
+    raise exception 'Formularios: agendar a repeticao pede o '
+      'publico no mesmo ato.';
+  end if;
+  perform public.form_check_combo(
+    v_template.anonymous, v_template.questions);
+  insert into public.form_surveys
+    (title, description, questions, anonymous, allow_edit,
+     release_summary, retention_days, responsible_id, created_by,
+     template_id, deadline_at, confirmation_message, remind_3d,
+     remind_1d)
+  values
+    (btrim(p_title), v_template.description,
+     public.form_validate_questions(v_template.questions),
+     v_template.anonymous, v_template.allow_edit,
+     v_template.release_summary, v_template.retention_days,
+     v_actor, v_actor, p_template_id, p_deadline_at,
+     v_template.confirmation_message, v_template.remind_3d,
+     v_template.remind_1d)
+  returning id into v_id;
+  if coalesce(array_length(p_audience, 1), 0) > 0 then
+    v_members := public.form_check_audience(
+      v_id, v_actor, p_audience);
+    insert into public.form_audience (form_id, member_id)
+    select v_id, m from unnest(v_members) as m;
+    if p_opens_at is not null then
+      update public.form_surveys
+         set opens_at = p_opens_at, updated_at = now()
+       where id = v_id;
+    else
+      update public.form_surveys
+         set status = 'aberto', opened_at = now(),
+             updated_at = now()
+       where id = v_id;
+      foreach v_member in array v_members
+      loop
+        perform public.form_notify(
+          v_member, 'Novo formulário para responder',
+          '"' || btrim(p_title)
+          || '" está aberto para a sua resposta.');
+      end loop;
+    end if;
+  end if;
+  perform public.form_log_event(
+    v_id, v_actor, 'criado',
+    'Repetido do modelo "' || v_template.title || '" como "'
+    || btrim(p_title) || '", vinculo com o modelo mantido.');
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.form_repeat_template(
+  uuid, text, timestamptz, timestamptz, uuid[])
+  from public, anon;
+grant execute on function public.form_repeat_template(
+  uuid, text, timestamptz, timestamptz, uuid[])
+  to authenticated;
+
+-- Calangoverso: 0089, formularios onda M4, ler com profundidade.
+--
+-- Revisao REVISAO-FORMULARIOS-MELHORIAS.md (2026-12-31), onda M4
+-- somente: cruzamento por subsistema principal, nucleo de Gestao,
+-- cargo e temporada de ingresso; evolucao dos envios no tempo e
+-- funil por secao na tela; tabela com busca, filtro e ordenacao e
+-- exportacao registrada do recorte ou do todo, declarado;
+-- relatorio imprimivel do resumo no padrao da casa e palavra
+-- frequente do texto livre declarada como contagem, na tela.
+-- M3 e M5 nao entram: sem resposta virando acao, sem quiz nem
+-- coeditor.
+--
+-- Cruzamento: o envio carimba na resposta o rotulo do recorte da
+-- pessoa naquele momento (subsistema principal, nucleo, cargo,
+-- temporada de ingresso). E rotulo de grupo, nunca a pessoa. Na
+-- anonima a resposta continua sem member_id e sem vinculo com a
+-- marca; o carimbo e o que permite cruzar sem identificar, e ele
+-- so sai do servidor agregado pela RPC form_cross_tab, com celula
+-- minima de 5 respostas por recorte na anonima: recorte abaixo do
+-- minimo nao e detalhado, so contado como omitido. Linha anonima
+-- continua ilegivel direto por RLS, como na 0085, entao o carimbo
+-- nao vaza por select. Resposta anterior a esta migration nao tem
+-- carimbo: na identificada o cruzamento usa o cadastro atual da
+-- pessoa, na anonima cai no recorte sem registro, declarado.
+-- Editar a propria resposta atualiza o carimbo para o recorte do
+-- ultimo envio.
+--
+-- Funil: abertura nao era registrada. form_progress_events guarda
+-- o evento minimo sem conteudo: pessoa, formulario e chave da
+-- secao (vazia na abertura, chave da secao na primeira resposta
+-- dada naquele trecho). Nunca guarda o que foi respondido, entao
+-- o funil nao expoe resposta de quem nao enviou. Leitura direta so
+-- da propria linha; quem le respostas recebe so contagem agregada
+-- pela RPC form_funnel, sem nome de ninguem. Envio anterior a M4
+-- nao tem evento e aparece so em enviados, declarado na tela.
+--
+-- Exportacao: form_log_export_scoped registra tipo, escopo
+-- declarado (todo ou recorte) e quantas linhas de quantas, sem
+-- conteudo no log. Na anonima o todo e o recorte pedem o minimo
+-- de 5, como o resumo. A RPC antiga form_log_export segue valendo.
+--
+-- Permissoes, selo sem leitura, conta oculta fora do publico e
+-- CalangoGPT fora seguem como na 0085, sem mudanca: cruzamento e
+-- funil pedem form_can_read_responses, o mesmo cerca do resumo.
+--
+-- Aditiva e idempotente: rodar duas vezes nao duplica nada.
+-- Aplicar depois da 0088. SCHEMA_MIGRATION e a ultima migration
+-- versionada no codigo, nao a versao medida no banco.
+
+-- ---------------------------------------------------------------------
+-- 1. Carimbo de recorte na resposta e evento minimo de funil
+-- ---------------------------------------------------------------------
+
+alter table public.form_responses
+  add column if not exists cross_subsystem text;
+alter table public.form_responses
+  add column if not exists cross_nucleo text;
+alter table public.form_responses
+  add column if not exists cross_role text;
+alter table public.form_responses
+  add column if not exists cross_season text;
+
+comment on column public.form_responses.cross_subsystem is
+  'M4 (0089): subsistema principal de quem respondeu, congelado '
+  'no envio para o cruzamento. Rotulo de grupo, nunca a pessoa. '
+  'Na anonima so sai agregado com celula minima de 5.';
+comment on column public.form_responses.cross_nucleo is
+  'M4 (0089): nucleo de Gestao de quem respondeu, congelado no '
+  'envio para o cruzamento. Sem nucleo fica nulo.';
+comment on column public.form_responses.cross_role is
+  'M4 (0089): cargo de quem respondeu, congelado no envio para '
+  'o cruzamento.';
+comment on column public.form_responses.cross_season is
+  'M4 (0089): temporada de ingresso de quem respondeu, congelada '
+  'no envio para o cruzamento.';
+
+create table if not exists public.form_progress_events (
+  form_id uuid not null
+    references public.form_surveys (id) on delete cascade,
+  member_id uuid not null references public.profiles (id)
+    on delete cascade,
+  -- Vazia e a abertura; senao e a chave da secao alcancada.
+  section_key text not null default '',
+  created_at timestamptz not null default now(),
+  primary key (form_id, member_id, section_key)
+);
+create index if not exists form_progress_events_form_idx
+  on public.form_progress_events (form_id, section_key);
+
+comment on table public.form_progress_events is
+  'Funil de formularios (0089): evento minimo sem conteudo. '
+  'Chave vazia e a abertura; chave de secao e a primeira resposta '
+  'dada naquele trecho. Nunca guarda o que foi respondido. '
+  'Leitura direta so da propria linha; quem le respostas recebe '
+  'so contagem agregada pela RPC form_funnel.';
+
+alter table public.form_progress_events enable row level security;
+revoke all on public.form_progress_events from anon, authenticated;
+grant select on public.form_progress_events to authenticated;
+drop policy if exists form_progress_events_select
+  on public.form_progress_events;
+create policy form_progress_events_select
+  on public.form_progress_events
+  for select to authenticated
+  using (member_id = auth.uid());
+
+-- ---------------------------------------------------------------------
+-- 2. Rotulos do recorte de uma pessoa, do cadastro vivo
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_cross_labels(p_user uuid)
+returns table (
+  subsystem text, nucleo text, role text, season text
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    coalesce(
+      (select s.name
+         from public.subsystem_members sm
+         join public.subsystems s on s.id = sm.subsystem_id
+        where sm.user_id = p_user and sm.is_primary
+        limit 1),
+      (select s.name
+         from public.profiles p
+         join public.subsystems s
+           on s.id = p.primary_subsystem_id
+        where p.id = p_user)),
+    (select n.name
+       from public.nucleo_members nm
+       join public.gestao_nucleos n on n.id = nm.nucleo_id
+      where nm.user_id = p_user
+      order by nm.is_primary desc, nm.is_leader desc
+      limit 1),
+    (select r.label
+       from public.user_roles ur
+       join public.roles r on r.id = ur.role_id
+      where ur.user_id = p_user
+      order by case r.slug
+        when 'capitania' then 0
+        when 'vice-capitania' then 1
+        when 'gerente' then 2
+        when 'lider_subsistema' then 3
+        when 'membro' then 4
+        when 'trainee' then 5
+        when 'orientador' then 6
+        else 7 end
+      limit 1),
+    coalesce(
+      (select s.name || ' (' || s.year || ')'
+         from public.profiles p
+         join public.seasons s on s.id = p.entry_season_id
+        where p.id = p_user),
+      (select p.entry_year::text
+         from public.profiles p
+        where p.id = p_user and p.entry_year is not null));
+$$;
+
+revoke execute on function public.form_cross_labels(uuid)
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 3. Envio com carimbo de recorte, resto igual a 0088
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_submit(
+  p_form_id uuid, p_answers jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_existing uuid;
+  v_cross record;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  perform public.form_check_can_answer(v_actor, v_form);
+  perform public.form_check_combo(
+    v_form.anonymous, v_form.questions);
+  perform public.form_validate_answers(v_form.questions, p_answers);
+  select * into v_cross from public.form_cross_labels(v_actor);
+  if v_form.anonymous then
+    if exists (
+      select 1 from public.form_response_marks m
+      where m.form_id = p_form_id and m.member_id = v_actor
+    ) then
+      raise exception 'Formularios: resposta anonima ja enviada '
+        'e nao pode ser editada, porque ela nao tem vinculo com '
+        'voce.';
+    end if;
+    insert into public.form_responses
+      (form_id, member_id, answers, cross_subsystem, cross_nucleo,
+       cross_role, cross_season)
+    values (p_form_id, null, p_answers, v_cross.subsystem,
+      v_cross.nucleo, v_cross.role, v_cross.season);
+    insert into public.form_response_marks (form_id, member_id)
+    values (p_form_id, v_actor);
+    perform public.form_log_event(
+      p_form_id, null, 'resposta_recebida',
+      'Resposta anonima recebida, sem vinculo com a pessoa.');
+  else
+    select id into v_existing from public.form_responses
+     where form_id = p_form_id and member_id = v_actor;
+    if v_existing is not null then
+      if not v_form.allow_edit then
+        raise exception 'Formularios: resposta ja enviada e este '
+          'formulario nao permite editar.';
+      end if;
+      update public.form_responses
+         set answers = p_answers, updated_at = now(),
+             cross_subsystem = v_cross.subsystem,
+             cross_nucleo = v_cross.nucleo,
+             cross_role = v_cross.role,
+             cross_season = v_cross.season
+       where id = v_existing;
+      update public.form_response_marks
+         set responded_at = now()
+       where form_id = p_form_id and member_id = v_actor;
+      perform public.form_log_event(
+        p_form_id, v_actor, 'resposta_editada', v_form.title);
+    else
+      insert into public.form_responses
+        (form_id, member_id, answers, cross_subsystem,
+         cross_nucleo, cross_role, cross_season)
+      values (p_form_id, v_actor, p_answers, v_cross.subsystem,
+        v_cross.nucleo, v_cross.role, v_cross.season);
+      insert into public.form_response_marks (form_id, member_id)
+      values (p_form_id, v_actor)
+      on conflict (form_id, member_id) do update
+        set responded_at = now();
+      perform public.form_log_event(
+        p_form_id, v_actor, 'resposta_recebida', v_form.title);
+    end if;
+  end if;
+  if not v_form.anonymous then
+    -- A linha do formulario esta travada desde o inicio: e a
+    -- trava que serializa a corrida pela ultima vaga.
+    perform public.form_slot_reconcile(
+      p_form_id, v_form.questions, v_actor, p_answers);
+  end if;
+  delete from public.form_drafts
+   where form_id = p_form_id and member_id = v_actor;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 4. Funil: registrar o evento minimo e ler so a contagem
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_record_progress(
+  p_form_id uuid, p_section_key text
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_key text := coalesce(btrim(p_section_key), '');
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null then
+    raise exception 'Formularios: sessao sem acesso ao sistema.';
+  end if;
+  if v_form.status <> 'aberto' then
+    raise exception 'Formularios: formulario nao esta aberto '
+      'para resposta.';
+  end if;
+  if not public.form_is_audience(p_form_id, v_actor) then
+    raise exception 'Formularios: voce nao esta no publico deste '
+      'formulario.';
+  end if;
+  if v_key <> '' and not exists (
+    select 1
+      from jsonb_array_elements(v_form.questions) q
+     where q ->> 'key' = v_key
+       and q ->> 'type' = 'secao'
+       and coalesce((q ->> 'archived')::boolean, false) = false
+  ) then
+    raise exception 'Formularios: secao nao encontrada neste '
+      'formulario.';
+  end if;
+  -- Chegar numa secao tambem prova a abertura. Sem conteudo:
+  -- so a chave do trecho, uma vez por pessoa.
+  insert into public.form_progress_events
+    (form_id, member_id, section_key)
+  values (p_form_id, v_actor, '')
+  on conflict do nothing;
+  if v_key <> '' then
+    insert into public.form_progress_events
+      (form_id, member_id, section_key)
+    values (p_form_id, v_actor, v_key)
+    on conflict do nothing;
+  end if;
+end;
+$$;
+
+create or replace function public.form_funnel(p_form_id uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_result jsonb;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null
+     or not public.form_can_read_responses(p_form_id) then
+    raise exception 'Formularios: sem permissao para o funil '
+      'deste formulario.';
+  end if;
+  with segments as (
+    select ''::text as key, 'Início'::text as label, 0 as ord
+    union all
+    select q ->> 'key', coalesce(q ->> 'label', q ->> 'key'),
+           (row_number() over ())::integer
+      from jsonb_array_elements(v_form.questions)
+        with ordinality as item(q, pos)
+     where q ->> 'type' = 'secao'
+  ),
+  ordered as (
+    select key, label,
+           row_number() over (order by ord, key)::integer as pos
+      from segments
+  ),
+  reached as (
+    select o.key, o.label, o.pos,
+           count(distinct e.member_id)::integer as reached
+      from ordered o
+      left join public.form_progress_events e
+        on e.form_id = p_form_id and e.section_key = o.key
+     group by o.key, o.label, o.pos
+  ),
+  stopped as (
+    select o.key,
+           count(distinct e.member_id)::integer as stopped
+      from ordered o
+      join public.form_progress_events e
+        on e.form_id = p_form_id and e.section_key = o.key
+     where not exists (
+             select 1
+               from public.form_progress_events later
+               join ordered o2
+                 on o2.key = later.section_key and o2.pos > o.pos
+              where later.form_id = p_form_id
+                and later.member_id = e.member_id)
+       and not exists (
+             select 1 from public.form_response_marks m
+              where m.form_id = p_form_id
+                and m.member_id = e.member_id)
+     group by o.key
+  )
+  select jsonb_build_object(
+    'audience', (select count(*)::integer
+                   from public.form_audience
+                  where form_id = p_form_id),
+    'opened', (select count(distinct member_id)::integer
+                 from public.form_progress_events
+                where form_id = p_form_id and section_key = ''),
+    'submitted', (select count(*)::integer
+                    from public.form_response_marks
+                   where form_id = p_form_id),
+    'sections', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'key', r.key, 'label', r.label,
+               'reached', r.reached,
+               'stopped', coalesce(s.stopped, 0))
+             order by r.pos)
+        from reached r
+        left join stopped s on s.key = r.key), '[]'::jsonb))
+    into v_result;
+  return v_result;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 5. Cruzamento agregado, com celula minima na anonima
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_cross_tab(
+  p_form_id uuid, p_dimension text, p_question_key text
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_question jsonb;
+  v_type text;
+  v_missing text;
+  v_total_responses integer;
+  v_result jsonb;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null
+     or not public.form_can_read_responses(p_form_id) then
+    raise exception 'Formularios: sem permissao para o '
+      'cruzamento deste formulario.';
+  end if;
+  if p_dimension not in
+      ('subsistema', 'nucleo', 'cargo', 'temporada') then
+    raise exception 'Formularios: recorte de cruzamento '
+      'invalido.';
+  end if;
+  select q into v_question
+    from jsonb_array_elements(v_form.questions) q
+   where q ->> 'key' = p_question_key
+   limit 1;
+  if v_question is null then
+    raise exception 'Formularios: pergunta nao encontrada neste '
+      'formulario.';
+  end if;
+  v_type := v_question ->> 'type';
+  if v_type not in ('escolha_unica', 'lista_suspensa',
+      'caixas_selecao', 'sim_nao', 'aceite', 'escala', 'numero') then
+    raise exception 'Formularios: esta pergunta nao entra no '
+      'cruzamento; grade, matriz, ordenacao e texto tem leitura '
+      'propria no resumo.';
+  end if;
+  if v_form.anonymous then
+    select count(*) into v_total_responses
+      from public.form_responses where form_id = p_form_id;
+    if v_total_responses < 5 then
+      raise exception 'Formularios: cruzamento anonimo so abre '
+        'com 5 respostas ou mais; agora sao %.', v_total_responses;
+    end if;
+  end if;
+  v_missing := case p_dimension
+    when 'subsistema' then 'Sem subsistema principal registrado'
+    when 'nucleo' then 'Sem núcleo de Gestão registrado'
+    when 'cargo' then 'Sem cargo registrado'
+    else 'Sem temporada de ingresso registrada' end;
+
+  with entries as (
+    select
+      coalesce(
+        case p_dimension
+          when 'subsistema' then r.cross_subsystem
+          when 'nucleo' then r.cross_nucleo
+          when 'cargo' then r.cross_role
+          else r.cross_season end,
+        case when r.member_id is not null then
+          case p_dimension
+            when 'subsistema' then labels.subsystem
+            when 'nucleo' then labels.nucleo
+            when 'cargo' then labels.role
+            else labels.season end
+        end,
+        v_missing) as grp,
+      r.answers -> p_question_key as value
+    from public.form_responses r
+    left join lateral public.form_cross_labels(r.member_id) labels
+      on r.member_id is not null
+    where r.form_id = p_form_id
+      and r.answers ? p_question_key
+      and (r.answers -> p_question_key) <> 'null'::jsonb
+      and (r.answers -> p_question_key) <> '""'::jsonb
+      and (r.answers -> p_question_key) <> '[]'::jsonb
+  ),
+  picked as (
+    -- Uma linha por opcao marcada; Outro agrupa sem o texto.
+    select grp, label from entries,
+      lateral (
+        select case
+          when v_type = 'caixas_selecao' then
+            case when item like 'Outro: %' then 'Outro'
+                 else item end
+          when v_type in ('escolha_unica', 'lista_suspensa') then
+            case when value #>> '{}' like 'Outro: %'
+                 then 'Outro' else value #>> '{}' end
+          when v_type = 'sim_nao' then
+            case when value = 'true'::jsonb then 'Sim'
+                 else 'Não' end
+          when v_type = 'aceite' then
+            case when value = 'true'::jsonb then 'Aceito'
+                 else 'Não aceito' end
+          when v_type = 'escala' then value #>> '{}'
+          else null end as label
+        from (
+          select jsonb_array_elements_text(
+            case when jsonb_typeof(value) = 'array' then value
+                 else '[]'::jsonb end) as item
+          union all
+          select null where jsonb_typeof(value) <> 'array'
+        ) items
+      ) opt
+    where label is not null
+  ),
+  declared as (
+    select jsonb_array_elements_text(
+      coalesce(v_question -> 'options', '[]'::jsonb)) as label
+    union
+    select 'Outro' where coalesce(
+      (v_question ->> 'allow_other')::boolean, false)
+    union
+    select unnest(case v_type
+      when 'sim_nao' then array['Sim', 'Não']
+      when 'aceite' then array['Aceito', 'Não aceito']
+      else array[]::text[] end)
+  ),
+  group_totals as (
+    select grp, count(*)::integer as total,
+      case when v_type in ('escala', 'numero') then
+        round(avg((value #>> '{}')::numeric), 2) end as average,
+      case when v_type in ('escala', 'numero') then
+        min((value #>> '{}')::numeric) end as min_value,
+      case when v_type in ('escala', 'numero') then
+        max((value #>> '{}')::numeric) end as max_value
+    from entries
+    group by grp
+  ),
+  option_counts as (
+    select grp, label, count(*)::integer as count
+      from picked
+     group by grp, label
+  ),
+  group_options as (
+    select g.grp,
+      coalesce(jsonb_agg(jsonb_build_object(
+        'label', labels.label,
+        'count', coalesce(oc.count, 0),
+        'percent', case when g.total = 0 then 0
+          else round(coalesce(oc.count, 0) * 100.0 / g.total)
+          end)
+        order by labels.ord, labels.label), '[]'::jsonb) as options
+    from group_totals g
+    left join (
+      select label, min(ord) as ord from (
+        select label, 0 as ord from declared
+        union all
+        select distinct label, 1 from option_counts
+      ) all_labels
+      group by label
+    ) labels on true
+    left join option_counts oc
+      on oc.grp = g.grp and oc.label = labels.label
+    where labels.label is not null
+    group by g.grp
+  ),
+  visible as (
+    select * from group_totals
+     where not v_form.anonymous or total >= 5
+  )
+  select jsonb_build_object(
+    'anonymous', v_form.anonymous,
+    'min_cell', 5,
+    'total', coalesce((select sum(total)::integer
+                          from group_totals), 0),
+    'suppressed_groups', (select count(*)::integer
+                            from group_totals
+                           where v_form.anonymous
+                             and total < 5),
+    'suppressed_responses', coalesce((
+      select sum(total)::integer from group_totals
+       where v_form.anonymous and total < 5), 0),
+    'groups', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'label', v.grp, 'total', v.total,
+               'options', coalesce(go.options, '[]'::jsonb),
+               'average', v.average,
+               'min', v.min_value, 'max', v.max_value)
+             order by v.total desc, v.grp)
+        from visible v
+        left join group_options go on go.grp = v.grp),
+      '[]'::jsonb))
+    into v_result;
+
+  perform public.form_log_event(
+    p_form_id, v_actor, 'cruzamento_lido',
+    p_dimension || ' x ' || p_question_key);
+  return v_result;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 6. Exportacao registrada do recorte ou do todo, declarado
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_log_export_scoped(
+  p_form_id uuid, p_kind text, p_scope text,
+  p_rows integer, p_total integer
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_count integer;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null
+     or not (public.form_can_read_responses(p_form_id)
+             or public.has_permission('forms.export')) then
+    raise exception 'Formularios: sem permissao para exportar '
+      'este formulario.';
+  end if;
+  if p_kind not in ('csv', 'planilha')
+     or p_scope not in ('todo', 'recorte')
+     or p_rows is null or p_total is null
+     or p_rows < 0 or p_total < p_rows then
+    raise exception 'Formularios: exportacao declarada invalida.';
+  end if;
+  if v_form.anonymous then
+    select count(*) into v_count from public.form_responses
+     where form_id = p_form_id;
+    if v_count < 5 then
+      raise exception 'Formularios: exportacao anonima so com 5 '
+        'respostas ou mais; agora sao %.', v_count;
+    end if;
+    if p_scope = 'recorte' and p_rows < 5 then
+      raise exception 'Formularios: recorte anonimo so exporta '
+        'com 5 linhas ou mais, para o filtro nao identificar '
+        'ninguem.';
+    end if;
+  end if;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'exportacao',
+    p_kind || ' ' || p_scope || ' ' || p_rows || ' de ' || p_total);
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 7. Grants das RPCs novas
+-- ---------------------------------------------------------------------
+
+revoke execute on function public.form_record_progress(uuid, text)
+  from public, anon;
+revoke execute on function public.form_funnel(uuid)
+  from public, anon;
+revoke execute on function public.form_cross_tab(uuid, text, text)
+  from public, anon;
+revoke execute on function public.form_log_export_scoped(
+  uuid, text, text, integer, integer) from public, anon;
+grant execute on function public.form_record_progress(uuid, text)
+  to authenticated;
+grant execute on function public.form_funnel(uuid)
+  to authenticated;
+grant execute on function public.form_cross_tab(uuid, text, text)
+  to authenticated;
+grant execute on function public.form_log_export_scoped(
+  uuid, text, text, integer, integer) to authenticated;
+-- Calangoverso: 0090, formularios onda M3, resposta virando acao.
+--
+-- Revisao REVISAO-FORMULARIOS-MELHORIAS.md (2026-12-31), onda M3
+-- somente, sobre M1 (0087), M2 (0088) e M4 (0089): disponibilidade
+-- com mapa de calor e recorte por subsistema virando evento no
+-- calendario no horario escolhido, com respondentes convidados;
+-- contagem de tamanhos com conferencia de quem falta virando
+-- lista de compra em rascunho para revisao antes de virar pedido;
+-- ponto mais fraco do feedback virando tarefa proposta com
+-- titulo editavel, responsavel e prazo; presenca com vaga da M2
+-- alimentando o evento do calendario sem segunda lista; comparar
+-- edicoes do mesmo modelo e leitura da tela, sobre o resumo que
+-- ja existe, sem objeto novo. M5 nao entra: sem quiz nem coeditor.
+--
+-- Acao sempre proposta confirmada por pessoa, nunca automatica:
+-- nada aqui roda sozinho a partir de resposta. Cada RPC e o ato
+-- de confirmacao de quem comanda o formulario, e a permissao do
+-- modulo destino e conferida no servidor no mesmo ato:
+-- calendar.manage para evento, purchases.request para a lista de
+-- compra em rascunho e tasks.manage para a tarefa. Criador que
+-- indicou outro responsavel le respostas sem comandar e nao gera
+-- acao. Selo tecnico sozinho nao le resposta e nao gera acao.
+--
+-- Pesquisa anonima so gera acao agregada: com menos de 5
+-- respostas nenhuma acao sai, convite nominal e recusado, nome
+-- de quem falta nao entra em descricao nenhuma e o recorte do
+-- mapa de calor por subsistema so detalha celula com o minimo de
+-- 5 respostas no recorte, como o cruzamento da M4. A resposta
+-- anonima continua sem vinculo com a pessoa.
+--
+-- Portas existentes reaproveitadas, sem duplicar: evento e a
+-- tabela events do Calendario, convidado e presenca sao a tabela
+-- attendance que ja existia sem tela, compra e purchase_requests
+-- de Compras com status novo rascunho (revisao de quem pediu,
+-- antes de virar pedido) e tarefa e tasks de Projetos. O vinculo
+-- form_action_links declara o que ja virou acao e sustenta a
+-- presenca: vaga confirmada ou em espera alimenta attendance do
+-- evento ligado por trigger, entao promocao, desistencia e
+-- edicao para fora refletem no evento sem segunda lista.
+--
+-- Aditiva e idempotente: rodar duas vezes nao duplica nada.
+-- Aplicar depois da 0089, antes do deploy do codigo que depende
+-- dela. SCHEMA_MIGRATION e a ultima migration versionada no
+-- codigo, nao a versao medida no banco.
+
+-- ---------------------------------------------------------------------
+-- 1. Attendance vira convite e presenca do evento
+-- ---------------------------------------------------------------------
+-- Status novos: convidado (disponibilidade), confirmado e espera
+-- (presenca com vaga). Presente, ausente e justificado seguem
+-- para a conferencia no dia. Uma linha por pessoa e evento: a
+-- duplicata antiga, se houver, fica a mais antiga.
+
+delete from public.attendance a
+using public.attendance b
+where a.event_id is not null
+  and a.event_id = b.event_id
+  and a.user_id = b.user_id
+  and (a.created_at, a.id) > (b.created_at, b.id);
+
+alter table public.attendance
+  drop constraint if exists attendance_status_check;
+alter table public.attendance
+  add constraint attendance_status_check
+  check (status in ('presente', 'ausente', 'justificado',
+                    'convidado', 'confirmado', 'espera'));
+
+create unique index if not exists attendance_event_user_unique
+  on public.attendance (event_id, user_id)
+  where event_id is not null;
+
+comment on table public.attendance is
+  'Convite e presenca de evento do calendario. Na M3 de '
+  'formularios, convidado nasce da disponibilidade confirmada e '
+  'confirmado ou espera nasce da vaga do formulario, alimentado '
+  'por trigger sem segunda lista. Leitura com calendar.view, '
+  'escrita com calendar.manage, como ja era.';
+
+-- ---------------------------------------------------------------------
+-- 2. Compra em rascunho: revisao de quem pediu, antes do pedido
+-- ---------------------------------------------------------------------
+
+alter table public.purchase_requests
+  drop constraint if exists purchase_requests_status_check;
+alter table public.purchase_requests
+  add constraint purchase_requests_status_check
+  check (status in ('rascunho', 'solicitada', 'em_cotacao',
+                    'aprovada', 'rejeitada', 'comprada',
+                    'recebida', 'cancelada'));
+
+-- Guard da compra (0030) com o rascunho: nasce rascunho ou
+-- solicitada, sem carimbo de aprovacao vindo do cliente, e
+-- rascunho so vira pedido (solicitada) ou cancela, nunca pula
+-- para aprovacao. O resto da maquina de estados segue igual.
+create or replace function public.guard_linked_purchase()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_has_live_financial boolean;
+  v_valid boolean;
+begin
+  if coalesce(current_setting('app.op_rpc', true), '') = 'on' then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+
+  if tg_op = 'DELETE' then
+    if old.material_need_id is not null then
+      raise exception 'Compra ligada a necessidade não pode ser excluída. Cancele pelo fluxo operacional (Integração operacional, Cancelar compra) para estornar o financeiro e recalcular a necessidade.';
+    end if;
+    if exists (select 1 from public.financial_transactions
+                where purchase_request_id = old.id
+                  and status <> 'cancelado') then
+      raise exception 'Compra com lançamento financeiro ligado não pode ser excluída. Cancele pelo fluxo operacional para estornar o financeiro na mesma transação.';
+    end if;
+    if exists (select 1 from public.purchase_receipts
+                where purchase_request_id = old.id) then
+      raise exception 'Compra com recebimento registrado não pode ser excluída; o recebimento já entrou no estoque.';
+    end if;
+    return old;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.material_need_id is not null then
+      raise exception 'Compra ligada a necessidade nasce pelo fluxo operacional (op_request_purchase_for_need).';
+    end if;
+    -- Compra avulsa nasce solicitada, ou rascunho em revisao de
+    -- quem pediu (M3), sem carimbo de aprovacao ou de compra
+    -- vindo do cliente.
+    if new.status is distinct from 'rascunho' then
+      new.status := 'solicitada';
+    end if;
+    new.approved_by := null;
+    new.approved_at := null;
+    new.purchased_at := null;
+    return new;
+  end if;
+
+  -- UPDATE
+  if pg_trigger_depth() > 1
+     and new.status = old.status
+     and new.estimated_value = old.estimated_value
+     and new.quantity_requested is not distinct from old.quantity_requested
+     and (new.material_need_id is null
+          or new.material_need_id = old.material_need_id)
+     and (new.task_id is null or new.task_id = old.task_id)
+     and (new.inventory_item_id is null
+          or new.inventory_item_id = old.inventory_item_id) then
+    return new;
+  end if;
+  if new.material_need_id is distinct from old.material_need_id then
+    raise exception 'Vínculo compra e necessidade só muda pelo fluxo operacional.';
+  end if;
+
+  if old.material_need_id is not null then
+    if new.status is distinct from old.status then
+      raise exception 'Compra ligada a necessidade muda de status pelo fluxo operacional (aprovação gera o financeiro; cancelamento estorna; recebimento dá entrada no estoque).';
+    end if;
+    if old.status in ('aprovada', 'comprada', 'recebida', 'cancelada')
+       and (new.estimated_value is distinct from old.estimated_value
+         or new.quantity_requested is distinct from old.quantity_requested
+         or new.task_id is distinct from old.task_id
+         or new.inventory_item_id is distinct from old.inventory_item_id
+         or new.unit is distinct from old.unit) then
+      raise exception 'Compra ligada já aprovada tem valor, quantidade, tarefa, item e unidade congelados fora do fluxo operacional. Para corrigir, cancele a compra pelo fluxo e solicite de novo.';
+    end if;
+    return new;
+  end if;
+
+  -- Compra não ligada: máquina de estados, sem salto nem reabertura.
+  if new.status is distinct from old.status then
+    v_valid := case
+      when old.status = 'rascunho'
+        then new.status in ('solicitada', 'cancelada')
+      when old.status = 'solicitada'
+        then new.status in ('em_cotacao', 'aprovada', 'rejeitada', 'cancelada')
+      when old.status = 'em_cotacao'
+        then new.status in ('aprovada', 'rejeitada', 'cancelada')
+      when old.status = 'aprovada'
+        then new.status in ('comprada', 'cancelada')
+      when old.status = 'comprada'
+        then new.status in ('recebida')
+      else false
+    end;
+    if not v_valid then
+      if old.status = 'comprada' and new.status = 'cancelada' then
+        raise exception 'Compra já comprada só cancela pelo fluxo operacional (op_cancel_purchase), que estorna o financeiro ligado na mesma transação.';
+      end if;
+      raise exception 'Transição de compra inválida: % para %. O fluxo é rascunho em revisão, depois solicitada ou em cotação, depois aprovada, rejeitada ou cancelada; aprovada vira comprada ou cancelada; comprada vira recebida no recebimento.',
+        old.status, new.status;
+    end if;
+    if new.status = 'cancelada' then
+      select exists (select 1 from public.financial_transactions
+                      where purchase_request_id = old.id
+                        and status <> 'cancelado')
+        into v_has_live_financial;
+      if v_has_live_financial then
+        raise exception 'Compra com financeiro ligado cancela pelo fluxo operacional (op_cancel_purchase), para estornar o lançamento na mesma transação.';
+      end if;
+    end if;
+    if new.status = 'aprovada' then
+      new.approved_by := auth.uid();
+      new.approved_at := now();
+    end if;
+    if new.status = 'comprada' then
+      new.purchased_at := coalesce(new.purchased_at, now());
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_linked_purchase
+  on public.purchase_requests;
+create trigger guard_linked_purchase
+  before insert or update or delete on public.purchase_requests
+  for each row execute function public.guard_linked_purchase();
+
+-- Quem pediu revisa o proprio rascunho, envia como pedido ou
+-- cancela, e exclui o rascunho. Pedido enviado volta a ser so de
+-- quem aprova, como ja era.
+drop policy if exists purchases_update on public.purchase_requests;
+create policy purchases_update on public.purchase_requests
+  for update to authenticated
+  using (public.has_permission('purchases.approve')
+         or (requested_by = auth.uid() and status = 'rascunho'))
+  with check (public.has_permission('purchases.approve')
+         or (requested_by = auth.uid()
+             and status in ('rascunho', 'solicitada', 'cancelada')));
+drop policy if exists purchases_delete on public.purchase_requests;
+create policy purchases_delete on public.purchase_requests
+  for delete to authenticated
+  using (public.has_permission('purchases.approve')
+         or (requested_by = auth.uid() and status = 'rascunho'));
+
+-- ---------------------------------------------------------------------
+-- 3. Vinculo da acao gerada
+-- ---------------------------------------------------------------------
+
+create table if not exists public.form_action_links (
+  id uuid primary key default gen_random_uuid(),
+  form_id uuid not null
+    references public.form_surveys (id) on delete cascade,
+  kind text not null
+    check (kind in ('evento_disponibilidade', 'evento_presenca',
+                    'lista_compra', 'tarefa_feedback')),
+  question_key text not null,
+  option_value text,
+  event_id uuid references public.events (id) on delete cascade,
+  purchase_request_id uuid
+    references public.purchase_requests (id) on delete cascade,
+  task_id uuid references public.tasks (id) on delete cascade,
+  created_by uuid references public.profiles (id)
+    on delete set null,
+  created_at timestamptz not null default now(),
+  check ((kind in ('evento_disponibilidade', 'evento_presenca')
+            and event_id is not null)
+         or (kind = 'lista_compra'
+             and purchase_request_id is not null)
+         or (kind = 'tarefa_feedback' and task_id is not null))
+);
+create index if not exists form_action_links_form_idx
+  on public.form_action_links (form_id, created_at desc);
+-- Presenca tem um evento por pergunta e opcao: sem segunda lista
+-- e sem segundo evento da mesma presenca.
+create unique index if not exists form_action_links_presenca_unique
+  on public.form_action_links (form_id, question_key, option_value)
+  where kind = 'evento_presenca';
+
+comment on table public.form_action_links is
+  'Acao gerada a partir de resposta de formulario (0090, M3), '
+  'sempre depois de confirmacao de pessoa: evento de '
+  'disponibilidade ou de presenca no calendario, lista de compra '
+  'em rascunho ou tarefa de feedback. Nao guarda resposta nem '
+  'nome de respondente. Escrita so pelas RPCs form_action_*.';
+
+alter table public.form_action_links enable row level security;
+revoke all on public.form_action_links from anon, authenticated;
+grant select on public.form_action_links to authenticated;
+drop policy if exists form_action_links_select
+  on public.form_action_links;
+create policy form_action_links_select
+  on public.form_action_links
+  for select to authenticated
+  using (public.form_can_read_responses(form_id));
+
+-- ---------------------------------------------------------------------
+-- 4. Apoio: cerca da acao e pergunta do formulario
+-- ---------------------------------------------------------------------
+
+-- Quem gera acao comanda o formulario e tem a permissao do
+-- modulo destino. Formulario em rascunho ou arquivado nao gera
+-- acao. Anonima com menos de 5 respostas nao gera acao nenhuma.
+create or replace function public.form_action_check(
+  p_form_id uuid, p_permission text
+)
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_responses integer;
+begin
+  if v_actor is null then
+    raise exception 'Conta sem acesso ativo para gerar ação de formulário.';
+  end if;
+  select * into v_form from public.form_surveys where id = p_form_id;
+  if not found then
+    raise exception 'Formulário não encontrado.';
+  end if;
+  if not public.form_can_command(p_form_id) then
+    raise exception 'Só quem comanda o formulário gera ação a partir das respostas. Quem só lê respostas não comanda.';
+  end if;
+  if not public.has_permission(p_permission) then
+    raise exception 'Gerar esta ação pede a permissão % do módulo destino.', p_permission;
+  end if;
+  if v_form.status not in ('aberto', 'fechado') then
+    raise exception 'Formulário em rascunho ou arquivado não gera ação.';
+  end if;
+  if v_form.anonymous then
+    select count(*) into v_responses
+      from public.form_responses where form_id = p_form_id;
+    if v_responses < 5 then
+      raise exception 'Pesquisa anônima com % resposta(s): ação agregada só com 5 respostas ou mais, como o resumo.', v_responses;
+    end if;
+  end if;
+  return v_actor;
+end;
+$$;
+
+create or replace function public.form_action_question(
+  p_form_id uuid, p_question_key text
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_question jsonb;
+begin
+  select q into v_question
+    from public.form_surveys f,
+         jsonb_array_elements(f.questions) q
+   where f.id = p_form_id
+     and q ->> 'key' = p_question_key
+     and coalesce((q ->> 'archived')::boolean, false) = false
+   limit 1;
+  if v_question is null then
+    raise exception 'Pergunta não encontrada neste formulário.';
+  end if;
+  return v_question;
+end;
+$$;
+
+revoke execute on function public.form_action_check(uuid, text)
+  from public, anon, authenticated;
+revoke execute on function public.form_action_question(uuid, text)
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 5. Mapa de calor da grade, com recorte por subsistema
+-- ---------------------------------------------------------------------
+-- Leitura de quem le respostas. Na identificada o rotulo do
+-- recorte e o carimbo do envio ou, em resposta anterior a M4, o
+-- subsistema principal atual. Na anonima so o carimbo, agregado,
+-- e recorte com menos de 5 respostas na grade nao detalha celula.
+
+create or replace function public.form_grid_heatmap(
+  p_form_id uuid, p_question_key text, p_subsystem text default null
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_question jsonb;
+  v_anonymous boolean;
+  v_rows text[];
+  v_columns text[];
+  v_total integer;
+  v_suppressed boolean;
+  v_cells jsonb;
+  v_best jsonb;
+begin
+  if public.form_actor_id() is null
+     or not public.form_can_read_responses(p_form_id) then
+    raise exception 'Sem leitura das respostas deste formulário.';
+  end if;
+  v_question := public.form_action_question(p_form_id, p_question_key);
+  if v_question ->> 'type' <> 'grade' then
+    raise exception 'Mapa de calor é da pergunta de grade de dias e turnos.';
+  end if;
+  select anonymous into v_anonymous
+    from public.form_surveys where id = p_form_id;
+  select coalesce(array_agg(value order by ordinality), '{}')
+    into v_rows
+    from jsonb_array_elements_text(
+      coalesce(v_question -> 'rows', '[]'::jsonb))
+      with ordinality;
+  select coalesce(array_agg(value order by ordinality), '{}')
+    into v_columns
+    from jsonb_array_elements_text(
+      coalesce(v_question -> 'columns', '[]'::jsonb))
+      with ordinality;
+
+  with scoped as (
+    select r.answers
+      from public.form_responses r
+     where r.form_id = p_form_id
+       and r.answers -> p_question_key is not null
+       and r.answers -> p_question_key <> '{}'::jsonb
+       and (nullif(btrim(coalesce(p_subsystem, '')), '') is null
+            or coalesce(
+                 nullif(btrim(coalesce(r.cross_subsystem, '')), ''),
+                 case when r.member_id is not null
+                      then (select l.subsystem
+                              from public.form_cross_labels(
+                                r.member_id) l)
+                 end) = p_subsystem)
+  )
+  select count(*) into v_total from scoped;
+
+  v_suppressed := v_anonymous
+    and nullif(btrim(coalesce(p_subsystem, '')), '') is not null
+    and v_total < 5;
+
+  with scoped as (
+    select r.answers
+      from public.form_responses r
+     where r.form_id = p_form_id
+       and r.answers -> p_question_key is not null
+       and r.answers -> p_question_key <> '{}'::jsonb
+       and (nullif(btrim(coalesce(p_subsystem, '')), '') is null
+            or coalesce(
+                 nullif(btrim(coalesce(r.cross_subsystem, '')), ''),
+                 case when r.member_id is not null
+                      then (select l.subsystem
+                              from public.form_cross_labels(
+                                r.member_id) l)
+                 end) = p_subsystem)
+  ),
+  cells as (
+    select row_label, column_label,
+           case when v_suppressed then 0
+                else (select count(*) from scoped s
+                       where s.answers -> p_question_key
+                               -> row_label
+                             @> jsonb_build_array(column_label))
+           end as count
+      from unnest(v_rows) as row_label
+      cross join unnest(v_columns) as column_label
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'row', row_label,
+           'column', column_label,
+           'count', count,
+           'percent', case when v_total = 0 or v_suppressed then 0
+                           else round(count * 100.0 / v_total)
+                      end)
+         order by array_position(v_rows, row_label),
+                  array_position(v_columns, column_label)),
+         '[]'::jsonb)
+    into v_cells
+    from cells;
+
+  select cell into v_best
+    from jsonb_array_elements(v_cells) cell
+   where (cell ->> 'count')::integer > 0
+   order by (cell ->> 'count')::integer desc
+   limit 1;
+
+  perform public.form_log_event(
+    p_form_id, public.form_actor_id(), 'leitura_mapa_calor',
+    'Mapa de calor da grade ' || p_question_key
+    || case when nullif(btrim(coalesce(p_subsystem, '')), '')
+                 is null
+            then ', sem recorte.'
+            else ', recorte ' || p_subsystem || '.'
+       end);
+
+  return jsonb_build_object(
+    'total', v_total,
+    'suppressed', v_suppressed,
+    'rows', to_jsonb(v_rows),
+    'columns', to_jsonb(v_columns),
+    'cells', v_cells,
+    'best', v_best);
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 6. Disponibilidade virando evento, com respondentes convidados
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_action_create_event(
+  p_form_id uuid,
+  p_question_key text,
+  p_row text,
+  p_column text,
+  p_title text,
+  p_starts_at timestamptz,
+  p_ends_at timestamptz default null,
+  p_location text default null,
+  p_subsystem_id uuid default null,
+  p_invite_respondents boolean default true,
+  p_category text default 'Reunião'
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid;
+  v_form public.form_surveys%rowtype;
+  v_question jsonb;
+  v_event_id uuid;
+  v_invited integer := 0;
+begin
+  v_actor := public.form_action_check(p_form_id, 'calendar.manage');
+  select * into v_form from public.form_surveys where id = p_form_id;
+  v_question := public.form_action_question(p_form_id, p_question_key);
+  if v_question ->> 'type' <> 'grade' then
+    raise exception 'Evento de disponibilidade nasce da grade de dias e turnos.';
+  end if;
+  if not (coalesce(v_question -> 'rows', '[]'::jsonb)
+            @> jsonb_build_array(p_row))
+     or not (coalesce(v_question -> 'columns', '[]'::jsonb)
+            @> jsonb_build_array(p_column)) then
+    raise exception 'Dia e turno escolhidos fora da grade deste formulário.';
+  end if;
+  if btrim(coalesce(p_title, '')) = '' then
+    raise exception 'Dê um título ao evento.';
+  end if;
+  if p_starts_at is null then
+    raise exception 'Escolha a data e a hora do evento.';
+  end if;
+  if p_ends_at is not null and p_ends_at <= p_starts_at then
+    raise exception 'O fim do evento precisa ser depois do início.';
+  end if;
+  if p_subsystem_id is not null and not exists (
+    select 1 from public.subsystems where id = p_subsystem_id) then
+    raise exception 'Subsistema não encontrado.';
+  end if;
+  if v_form.anonymous and coalesce(p_invite_respondents, false) then
+    raise exception 'Pesquisa anônima não gera convite nominal: o evento sai sem convidados ou não sai.';
+  end if;
+
+  insert into public.events
+    (title, description, category, starts_at, ends_at, location,
+     subsystem_id, created_by)
+  values
+    (btrim(p_title),
+     'Evento criado a partir da disponibilidade do formulário "'
+       || v_form.title || '", horário ' || p_row || ', '
+       || p_column || ', depois de confirmação de quem comanda.',
+     coalesce(nullif(btrim(coalesce(p_category, '')), ''), 'Reunião'),
+     p_starts_at, p_ends_at,
+     nullif(btrim(coalesce(p_location, '')), ''),
+     p_subsystem_id, v_actor)
+  returning id into v_event_id;
+
+  if coalesce(p_invite_respondents, false)
+     and not v_form.anonymous then
+    with invitees as (
+      select distinct r.member_id
+        from public.form_responses r
+        join public.profiles p on p.id = r.member_id
+       where r.form_id = p_form_id
+         and r.member_id is not null
+         and p.status = 'ativo'
+         and not coalesce(p.is_hidden, false)
+         and r.answers -> p_question_key -> p_row
+             @> jsonb_build_array(p_column)
+    ),
+    inserted as (
+      insert into public.attendance (event_id, user_id, status)
+      select v_event_id, member_id, 'convidado' from invitees
+      on conflict do nothing
+      returning user_id
+    )
+    insert into public.notifications (user_id, title, body, href)
+    select user_id,
+           'Convite: ' || btrim(p_title),
+           'Você marcou ' || p_row || ', ' || p_column
+             || ' na disponibilidade e foi convidado para este '
+             || 'evento do calendário.',
+           '/inicio?aba=calendario'
+      from inserted;
+    get diagnostics v_invited = row_count;
+  end if;
+
+  insert into public.form_action_links
+    (form_id, kind, question_key, option_value, event_id,
+     created_by)
+  values
+    (p_form_id, 'evento_disponibilidade', p_question_key,
+     p_row || ' · ' || p_column, v_event_id, v_actor);
+
+  perform public.form_log_event(
+    p_form_id, v_actor, 'acao_evento_criado',
+    'Evento "' || btrim(p_title) || '" criado da disponibilidade '
+    || p_row || ', ' || p_column || ', com ' || v_invited
+    || ' convidado(s), depois de confirmação.');
+
+  return jsonb_build_object(
+    'event_id', v_event_id, 'invited', v_invited);
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 7. Presenca com vaga alimentando o evento, sem segunda lista
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_action_presence_event(
+  p_form_id uuid,
+  p_question_key text,
+  p_option_value text,
+  p_title text,
+  p_starts_at timestamptz,
+  p_ends_at timestamptz default null,
+  p_location text default null,
+  p_subsystem_id uuid default null,
+  p_category text default 'Oficina'
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid;
+  v_form public.form_surveys%rowtype;
+  v_question jsonb;
+  v_event_id uuid;
+  v_confirmed integer := 0;
+  v_waiting integer := 0;
+begin
+  v_actor := public.form_action_check(p_form_id, 'calendar.manage');
+  select * into v_form from public.form_surveys where id = p_form_id;
+  if v_form.anonymous then
+    raise exception 'Presença com vaga não existe em pesquisa anônima, porque a vaga liga a resposta à pessoa.';
+  end if;
+  v_question := public.form_action_question(p_form_id, p_question_key);
+  if not (coalesce(v_question -> 'slot_limits', '{}'::jsonb)
+            ? p_option_value) then
+    raise exception 'Esta opção não tem vaga neste formulário.';
+  end if;
+  if exists (select 1 from public.form_action_links
+              where form_id = p_form_id
+                and kind = 'evento_presenca'
+                and question_key = p_question_key
+                and option_value = p_option_value) then
+    raise exception 'Esta presença já tem evento no calendário, alimentado pelas vagas. Sem segunda lista nem segundo evento.';
+  end if;
+  if btrim(coalesce(p_title, '')) = '' then
+    raise exception 'Dê um título ao evento.';
+  end if;
+  if p_starts_at is null then
+    raise exception 'Escolha a data e a hora do evento.';
+  end if;
+  if p_ends_at is not null and p_ends_at <= p_starts_at then
+    raise exception 'O fim do evento precisa ser depois do início.';
+  end if;
+  if p_subsystem_id is not null and not exists (
+    select 1 from public.subsystems where id = p_subsystem_id) then
+    raise exception 'Subsistema não encontrado.';
+  end if;
+
+  insert into public.events
+    (title, description, category, starts_at, ends_at, location,
+     subsystem_id, created_by)
+  values
+    (btrim(p_title),
+     'Evento criado a partir da presença confirmada no formulário "'
+       || v_form.title || '", opção ' || p_option_value
+       || '. Confirmados e espera vêm das vagas do formulário, '
+       || 'sem segunda lista.',
+     coalesce(nullif(btrim(coalesce(p_category, '')), ''), 'Oficina'),
+     p_starts_at, p_ends_at,
+     nullif(btrim(coalesce(p_location, '')), ''),
+     p_subsystem_id, v_actor)
+  returning id into v_event_id;
+
+  insert into public.form_action_links
+    (form_id, kind, question_key, option_value, event_id,
+     created_by)
+  values
+    (p_form_id, 'evento_presenca', p_question_key, p_option_value,
+     v_event_id, v_actor);
+
+  with claims as (
+    select c.member_id, c.status
+      from public.form_slot_claims c
+      join public.profiles p on p.id = c.member_id
+     where c.form_id = p_form_id
+       and c.question_key = p_question_key
+       and c.option_value = p_option_value
+       and p.status = 'ativo'
+       and not coalesce(p.is_hidden, false)
+  ),
+  inserted as (
+    insert into public.attendance (event_id, user_id, status)
+    select v_event_id, member_id,
+           case when status = 'confirmada'
+                then 'confirmado' else 'espera' end
+      from claims
+    on conflict do nothing
+    returning user_id, status
+  )
+  insert into public.notifications (user_id, title, body, href)
+  select user_id,
+         'Presença confirmada: ' || btrim(p_title),
+         'Sua vaga em ' || p_option_value
+           || ' virou presença no evento do calendário.',
+         '/inicio?aba=calendario'
+    from inserted
+   where status = 'confirmado';
+
+  select count(*) filter (where status = 'confirmada'),
+         count(*) filter (where status = 'espera')
+    into v_confirmed, v_waiting
+    from public.form_slot_claims
+   where form_id = p_form_id
+     and question_key = p_question_key
+     and option_value = p_option_value;
+
+  perform public.form_log_event(
+    p_form_id, v_actor, 'acao_presenca_evento',
+    'Evento "' || btrim(p_title) || '" criado da presença em '
+    || p_option_value || ', com ' || v_confirmed
+    || ' confirmado(s) e ' || v_waiting
+    || ' em espera, depois de confirmação.');
+
+  return jsonb_build_object(
+    'event_id', v_event_id,
+    'confirmed', v_confirmed,
+    'waiting', v_waiting);
+end;
+$$;
+
+-- Vaga muda, evento acompanha: promoção, desistência e edição
+-- para fora refletem em attendance do evento ligado. É a mesma
+-- lista das vagas, nunca uma segunda lista mantida na mão.
+create or replace function public.form_presence_sync()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_link record;
+begin
+  if tg_op = 'DELETE' then
+    for v_link in
+      select event_id from public.form_action_links
+       where form_id = old.form_id
+         and kind = 'evento_presenca'
+         and question_key = old.question_key
+         and option_value = old.option_value
+    loop
+      delete from public.attendance
+       where event_id = v_link.event_id
+         and user_id = old.member_id;
+    end loop;
+    return old;
+  end if;
+
+  for v_link in
+    select event_id from public.form_action_links
+     where form_id = new.form_id
+       and kind = 'evento_presenca'
+       and question_key = new.question_key
+       and option_value = new.option_value
+  loop
+    insert into public.attendance (event_id, user_id, status)
+    values (v_link.event_id, new.member_id,
+            case when new.status = 'confirmada'
+                 then 'confirmado' else 'espera' end)
+    on conflict (event_id, user_id) where event_id is not null
+    do update set status = excluded.status;
+  end loop;
+  return new;
+end;
+$$;
+
+revoke execute on function public.form_presence_sync()
+  from public, anon, authenticated;
+
+drop trigger if exists form_presence_sync
+  on public.form_slot_claims;
+create trigger form_presence_sync
+  after insert or update or delete on public.form_slot_claims
+  for each row execute function public.form_presence_sync();
+
+-- ---------------------------------------------------------------------
+-- 8. Tamanhos virando lista de compra em rascunho
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_action_purchase_draft(
+  p_form_id uuid,
+  p_question_key text,
+  p_title text,
+  p_subsystem_id uuid default null,
+  p_items jsonb default '[]'::jsonb,
+  p_estimated_value numeric default 0
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid;
+  v_form public.form_surveys%rowtype;
+  v_question jsonb;
+  v_counted text[];
+  v_item jsonb;
+  v_label text;
+  v_quantity integer;
+  v_seen text[] := '{}';
+  v_lines text[] := '{}';
+  v_total_quantity integer := 0;
+  v_missing integer;
+  v_purchase_id uuid;
+begin
+  v_actor := public.form_action_check(
+    p_form_id, 'purchases.request');
+  select * into v_form from public.form_surveys where id = p_form_id;
+  v_question := public.form_action_question(p_form_id, p_question_key);
+  if v_question ->> 'type' not in
+       ('escolha_unica', 'lista_suspensa', 'caixas_selecao') then
+    raise exception 'Lista de compra nasce de pergunta de escolha, como tamanho de camisa.';
+  end if;
+  if btrim(coalesce(p_title, '')) = '' then
+    raise exception 'Dê um título à lista de compra.';
+  end if;
+  if coalesce(p_estimated_value, 0) < 0 then
+    raise exception 'Valor estimado não pode ser negativo.';
+  end if;
+  if p_subsystem_id is not null and not exists (
+    select 1 from public.subsystems where id = p_subsystem_id) then
+    raise exception 'Subsistema não encontrado.';
+  end if;
+  if jsonb_typeof(coalesce(p_items, '[]'::jsonb)) <> 'array'
+     or jsonb_array_length(coalesce(p_items, '[]'::jsonb)) = 0
+     or jsonb_array_length(p_items) > 50 then
+    raise exception 'Revise a lista: de 1 a 50 itens com quantidade.';
+  end if;
+
+  -- Rótulos que a resposta realmente contou, Outro agrupado. Item
+  -- fora da contagem não entra: a lista nasce da resposta, com
+  -- quantidade revisada por quem confirma.
+  select coalesce(array_agg(distinct label), '{}') into v_counted
+    from (
+      select case when value like 'Outro: %' then 'Outro'
+                  else value end as label
+        from public.form_responses r,
+             jsonb_array_elements_text(
+               case when jsonb_typeof(
+                          r.answers -> p_question_key) = 'array'
+                    then r.answers -> p_question_key
+                    else jsonb_build_array(
+                           r.answers ->> p_question_key)
+               end) as value
+       where r.form_id = p_form_id
+         and nullif(btrim(value), '') is not null
+    ) counted;
+
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    v_label := btrim(coalesce(v_item ->> 'label', ''));
+    v_quantity := nullif(v_item ->> 'quantity', '')::integer;
+    if v_label = '' or v_quantity is null
+       or v_quantity < 1 or v_quantity > 10000 then
+      raise exception 'Cada item da lista pede rótulo e quantidade de 1 a 10000.';
+    end if;
+    if not (v_label = any (v_counted)) then
+      raise exception 'Item "%" fora da contagem desta pergunta.', v_label;
+    end if;
+    if v_label = any (v_seen) then
+      raise exception 'Item "%" repetido na lista.', v_label;
+    end if;
+    v_seen := array_append(v_seen, v_label);
+    v_lines := array_append(
+      v_lines, v_label || ': ' || v_quantity);
+    v_total_quantity := v_total_quantity + v_quantity;
+  end loop;
+
+  select greatest(
+           (select count(*) from public.form_audience
+             where form_id = p_form_id)
+           - (select count(*) from public.form_response_marks
+               where form_id = p_form_id), 0)
+    into v_missing;
+
+  insert into public.purchase_requests
+    (title, description, subsystem_id, estimated_value, status,
+     requested_by)
+  values
+    (btrim(p_title),
+     'Lista gerada da contagem do formulário "' || v_form.title
+       || '", pergunta "' || coalesce(v_question ->> 'label', '')
+       || '", depois de revisão e confirmação. Itens: '
+       || array_to_string(v_lines, '; ') || '. Faltam '
+       || v_missing || ' pessoa(s) responder'
+       || case when v_form.anonymous
+               then ', sem nome por ser pesquisa anônima.'
+               else '.'
+          end
+       || ' Rascunho em revisão: ainda não é pedido.',
+     p_subsystem_id, coalesce(p_estimated_value, 0), 'rascunho',
+     v_actor)
+  returning id into v_purchase_id;
+
+  insert into public.form_action_links
+    (form_id, kind, question_key, purchase_request_id, created_by)
+  values
+    (p_form_id, 'lista_compra', p_question_key, v_purchase_id,
+     v_actor);
+
+  perform public.form_log_event(
+    p_form_id, v_actor, 'acao_lista_compra',
+    'Lista de compra em rascunho "' || btrim(p_title)
+    || '" gerada da contagem, com ' || v_total_quantity
+    || ' item(ns) no total, depois de revisão e confirmação.');
+
+  return jsonb_build_object(
+    'purchase_request_id', v_purchase_id,
+    'total_quantity', v_total_quantity,
+    'missing', v_missing);
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 9. Ponto mais fraco do feedback virando tarefa proposta
+-- ---------------------------------------------------------------------
+
+create or replace function public.form_action_create_task(
+  p_form_id uuid,
+  p_question_key text,
+  p_item_label text default null,
+  p_title text default null,
+  p_assignee_id uuid default null,
+  p_due_at timestamptz default null,
+  p_subsystem_id uuid default null,
+  p_project_id uuid default null
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid;
+  v_form public.form_surveys%rowtype;
+  v_question jsonb;
+  v_average numeric;
+  v_total integer;
+  v_subsystem_id uuid := p_subsystem_id;
+  v_task_id uuid;
+begin
+  v_actor := public.form_action_check(p_form_id, 'tasks.manage');
+  select * into v_form from public.form_surveys where id = p_form_id;
+  v_question := public.form_action_question(p_form_id, p_question_key);
+  if v_question ->> 'type' not in ('escala', 'matriz_escala') then
+    raise exception 'Tarefa de feedback nasce de pergunta de escala ou matriz de escala.';
+  end if;
+  if btrim(coalesce(p_title, '')) = '' then
+    raise exception 'Dê um título à tarefa proposta.';
+  end if;
+  if p_assignee_id is null or not exists (
+    select 1 from public.profiles
+     where id = p_assignee_id and status = 'ativo'
+       and not coalesce(is_hidden, false)) then
+    raise exception 'Escolha uma pessoa ativa da equipe como responsável.';
+  end if;
+  if p_due_at is null then
+    raise exception 'Escolha o prazo da tarefa proposta.';
+  end if;
+  if p_subsystem_id is not null and not exists (
+    select 1 from public.subsystems where id = p_subsystem_id) then
+    raise exception 'Subsistema não encontrado.';
+  end if;
+  if p_project_id is not null then
+    select subsystem_id into v_subsystem_id
+      from public.projects where id = p_project_id;
+    if not found then
+      raise exception 'Projeto não encontrado.';
+    end if;
+    v_subsystem_id := coalesce(p_subsystem_id, v_subsystem_id);
+  end if;
+
+  if v_question ->> 'type' = 'escala' then
+    select avg((answers ->> p_question_key)::numeric), count(*)
+      into v_average, v_total
+      from public.form_responses
+     where form_id = p_form_id
+       and jsonb_typeof(answers -> p_question_key) = 'number';
+  else
+    if nullif(btrim(coalesce(p_item_label, '')), '') is null
+       or not (coalesce(v_question -> 'rows', '[]'::jsonb)
+                 @> jsonb_build_array(p_item_label)) then
+      raise exception 'Escolha o item da matriz que é o ponto fraco.';
+    end if;
+    select avg((answers -> p_question_key ->> p_item_label)::numeric),
+           count(*)
+      into v_average, v_total
+      from public.form_responses
+     where form_id = p_form_id
+       and jsonb_typeof(
+             answers -> p_question_key -> p_item_label) = 'number';
+  end if;
+  if coalesce(v_total, 0) = 0 then
+    raise exception 'Sem resposta nesta pergunta para propor tarefa.';
+  end if;
+
+  insert into public.tasks
+    (title, description, project_id, subsystem_id, status,
+     priority, assignee_ids, due_at, created_by)
+  values
+    (btrim(p_title),
+     'Tarefa proposta a partir do ponto mais fraco do formulário "'
+       || v_form.title || '", pergunta "'
+       || coalesce(v_question ->> 'label', '') || '"'
+       || case when nullif(btrim(coalesce(p_item_label, '')), '')
+                    is not null
+               then ', item "' || p_item_label || '"'
+               else ''
+          end
+       || ': média ' || round(v_average, 2) || ' em '
+       || v_total || ' resposta(s). Criada só depois de '
+       || 'confirmação de quem comanda o formulário.',
+     p_project_id, v_subsystem_id, 'a_fazer', 'media',
+     array[p_assignee_id], p_due_at, v_actor)
+  returning id into v_task_id;
+
+  insert into public.notifications (user_id, title, body, href)
+  values (
+    p_assignee_id,
+    'Nova tarefa: ' || btrim(p_title),
+    'Tarefa criada a partir do feedback do formulário "'
+      || v_form.title || '", com prazo definido por quem comanda.',
+    '/projetos');
+
+  insert into public.form_action_links
+    (form_id, kind, question_key, option_value, task_id,
+     created_by)
+  values
+    (p_form_id, 'tarefa_feedback', p_question_key,
+     nullif(btrim(coalesce(p_item_label, '')), ''),
+     v_task_id, v_actor);
+
+  perform public.form_log_event(
+    p_form_id, v_actor, 'acao_tarefa_feedback',
+    'Tarefa "' || btrim(p_title) || '" criada do ponto fraco de '
+    || p_question_key || ', média ' || round(v_average, 2)
+    || ' em ' || v_total
+    || ' resposta(s), depois de confirmação.');
+
+  return jsonb_build_object(
+    'task_id', v_task_id,
+    'average', round(v_average, 2),
+    'total', v_total);
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 10. Grants das RPCs novas
+-- ---------------------------------------------------------------------
+
+revoke execute on function public.form_grid_heatmap(
+  uuid, text, text) from public, anon;
+revoke execute on function public.form_action_create_event(
+  uuid, text, text, text, text, timestamptz, timestamptz, text,
+  uuid, boolean, text) from public, anon;
+revoke execute on function public.form_action_presence_event(
+  uuid, text, text, text, timestamptz, timestamptz, text, uuid,
+  text) from public, anon;
+revoke execute on function public.form_action_purchase_draft(
+  uuid, text, text, uuid, jsonb, numeric) from public, anon;
+revoke execute on function public.form_action_create_task(
+  uuid, text, text, text, uuid, timestamptz, uuid, uuid)
+  from public, anon;
+
+grant execute on function public.form_grid_heatmap(
+  uuid, text, text) to authenticated;
+grant execute on function public.form_action_create_event(
+  uuid, text, text, text, text, timestamptz, timestamptz, text,
+  uuid, boolean, text) to authenticated;
+grant execute on function public.form_action_presence_event(
+  uuid, text, text, text, timestamptz, timestamptz, text, uuid,
+  text) to authenticated;
+grant execute on function public.form_action_purchase_draft(
+  uuid, text, text, uuid, jsonb, numeric) to authenticated;
+grant execute on function public.form_action_create_task(
+  uuid, text, text, text, uuid, timestamptz, uuid, uuid)
+  to authenticated;
+
+
+-- 0091_formularios_conferencia_duas_maos.sql (anexada a baseline)
+-- Calangoverso: 0091, formularios onda M5, conferencia e
+-- trabalho a duas maos (revisao REVISAO-FORMULARIOS-MELHORIAS,
+-- decisao 5: resultado escolha do responsavel, padrao liberado
+-- depois do fechamento).
+--
+-- Modo conferencia: gabarito e ponto por pergunta de escolha
+-- unica, lista suspensa, caixas de selecao e texto curto, com
+-- explicacao por pergunta. Resultado imediato, depois do
+-- fechamento (padrao) ou liberado pelo responsavel. Resumo de
+-- quem le respostas tem media e perguntas mais erradas, sem
+-- nota oficial e sem ranking publico. Embaralhar opcoes so
+-- dentro da conferencia, na exibicao de quem responde.
+-- Banco de perguntas reutilizaveis do escopo, com gabarito,
+-- para montar conferencia de treinamento sem redigitar.
+-- Coeditor e leitor convidados dentro do escopo de quem criou,
+-- com a mesma cerca de criacao: coeditor edita e le, leitor so
+-- le, leitura e edicao registradas em evento. Selo tecnico
+-- sozinho continua sem acesso nenhum.
+--
+-- Gabarito nunca vaza para quem responde antes da liberacao:
+-- ele mora em form_quiz_keys, fora do jsonb das perguntas que
+-- quem responde le, sem leitura direta de respondente nem de
+-- leitor. A pontuacao e gravada pelo servidor no envio, em
+-- form_quiz_scores, tambem sem leitura direta de quem
+-- respondeu: o resultado sai so pela RPC form_quiz_my_result,
+-- que confere a regra de liberacao antes de entregar ponto,
+-- gabarito e explicacao. Editar ou desistir depois que o
+-- resultado liberou e recusado, para ninguem refazer a
+-- conferencia depois de ver o gabarito.
+--
+-- Combinacoes recusadas e declaradas: conferencia com resposta
+-- anonima nao combina, porque resultado por pessoa e liberacao
+-- posterior pedem vinculo com quem respondeu e a anonima nao
+-- tem vinculo; conferencia com vaga por opcao nao combina,
+-- porque conferencia confere entendimento, nao reserva lugar;
+-- embaralhar fora da conferencia nao combina; resumo liberado
+-- para quem respondeu com resultado manual nao combina, porque
+-- a distribuicao abriria antes da liberacao do responsavel.
+-- Pergunta com gabarito nao usa opcao do cadastro vivo nem
+-- Outro livre, que nao tem resposta certa estavel. Caixas
+-- pontuam pelo conjunto exato, sem ponto parcial. Texto curto
+-- compara sem caixa, sem acento e com espaco aparado, aceitando
+-- qualquer resposta aceita do gabarito.
+--
+-- Aditiva e idempotente: rodar duas vezes nao duplica nada.
+-- Aplicar depois da 0090. SCHEMA_MIGRATION e a ultima migration
+-- versionada no codigo, nao a versao medida no banco.
+
+-- ---------------------------------------------------------------------
+-- 1. Configuracao da conferencia no formulario e no modelo
+-- ---------------------------------------------------------------------
+-- So a configuracao publica mora aqui. Gabarito e explicacao
+-- ficam na tabela propria da secao 2.
+
+alter table public.form_surveys
+  add column if not exists quiz_mode boolean not null default false;
+alter table public.form_surveys
+  add column if not exists quiz_release text not null
+    default 'apos_fechamento';
+alter table public.form_surveys
+  add column if not exists quiz_shuffle_options boolean not null
+    default false;
+alter table public.form_surveys
+  add column if not exists quiz_released_at timestamptz;
+alter table public.form_templates
+  add column if not exists quiz_mode boolean not null default false;
+alter table public.form_templates
+  add column if not exists quiz_release text not null
+    default 'apos_fechamento';
+alter table public.form_templates
+  add column if not exists quiz_shuffle_options boolean not null
+    default false;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'form_surveys_quiz_release_check'
+       and conrelid = 'public.form_surveys'::regclass
+  ) then
+    alter table public.form_surveys
+      add constraint form_surveys_quiz_release_check
+      check (quiz_release in
+        ('imediato', 'apos_fechamento', 'manual'));
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'form_templates_quiz_release_check'
+       and conrelid = 'public.form_templates'::regclass
+  ) then
+    alter table public.form_templates
+      add constraint form_templates_quiz_release_check
+      check (quiz_release in
+        ('imediato', 'apos_fechamento', 'manual'));
+  end if;
+  -- Conferencia nao combina com anonima, nem embaralhar fora
+  -- dela, nem resumo liberado com resultado manual. A trava
+  -- vale para qualquer caminho de escrita, nao so para a RPC
+  -- de configurar.
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'form_surveys_quiz_combo_check'
+       and conrelid = 'public.form_surveys'::regclass
+  ) then
+    alter table public.form_surveys
+      add constraint form_surveys_quiz_combo_check
+      check (
+        (not quiz_mode or not anonymous)
+        and (not quiz_shuffle_options or quiz_mode)
+        and (not quiz_mode or quiz_release <> 'manual'
+             or not release_summary)
+      );
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'form_templates_quiz_combo_check'
+       and conrelid = 'public.form_templates'::regclass
+  ) then
+    alter table public.form_templates
+      add constraint form_templates_quiz_combo_check
+      check (
+        (not quiz_mode or not anonymous)
+        and (not quiz_shuffle_options or quiz_mode)
+        and (not quiz_mode or quiz_release <> 'manual'
+             or not release_summary)
+      );
+  end if;
+end;
+$$;
+
+comment on column public.form_surveys.quiz_mode is
+  'M5 (0091): modo conferencia. Gabarito fora das perguntas, em '
+  'form_quiz_keys, sem leitura de quem responde.';
+comment on column public.form_surveys.quiz_release is
+  'M5 (0091): quando o resultado abre para quem respondeu: '
+  'imediato, apos_fechamento (padrao) ou manual, liberado '
+  'pelo responsavel.';
+comment on column public.form_surveys.quiz_shuffle_options is
+  'M5 (0091): embaralhar opcoes na exibicao, so na conferencia.';
+comment on column public.form_surveys.quiz_released_at is
+  'M5 (0091): quando o responsavel liberou o resultado no '
+  'modo manual. Nulo e ainda nao liberado.';
+comment on column public.form_templates.quiz_mode is
+  'M5 (0091): modelo de conferencia. Repetir ou criar a partir '
+  'dele copia configuracao e gabarito no servidor.';
+
+-- ---------------------------------------------------------------------
+-- 2. Tabelas: gabarito, colaboradores, banco e pontuacao
+-- ---------------------------------------------------------------------
+
+create table if not exists public.form_quiz_keys (
+  id uuid primary key default gen_random_uuid(),
+  form_id uuid references public.form_surveys (id)
+    on delete cascade,
+  template_id uuid references public.form_templates (id)
+    on delete cascade,
+  question_key text not null check (btrim(question_key) <> ''),
+  -- Opcao certa em escolha e lista, conjunto certo em caixas,
+  -- respostas aceitas em texto curto.
+  answer jsonb not null,
+  points numeric not null default 1
+    check (points > 0 and points <= 1000),
+  explanation text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check ((form_id is null) <> (template_id is null))
+);
+create unique index if not exists form_quiz_keys_form_question
+  on public.form_quiz_keys (form_id, question_key)
+  where form_id is not null;
+create unique index if not exists form_quiz_keys_template_question
+  on public.form_quiz_keys (template_id, question_key)
+  where template_id is not null;
+
+create table if not exists public.form_collaborators (
+  form_id uuid not null
+    references public.form_surveys (id) on delete cascade,
+  member_id uuid not null references public.profiles (id)
+    on delete cascade,
+  role text not null check (role in ('coeditor', 'leitor')),
+  invited_by uuid references public.profiles (id)
+    on delete set null,
+  created_at timestamptz not null default now(),
+  primary key (form_id, member_id)
+);
+create index if not exists form_collaborators_member_idx
+  on public.form_collaborators (member_id);
+
+create table if not exists public.form_question_bank (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid references public.profiles (id) on delete set null,
+  question jsonb not null check (jsonb_typeof(question) = 'object'),
+  -- Gabarito da pergunta do banco, quando ela e de conferencia.
+  answer jsonb,
+  points numeric not null default 1
+    check (points > 0 and points <= 1000),
+  explanation text,
+  archived boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists form_question_bank_owner_idx
+  on public.form_question_bank (owner_id, archived);
+
+create table if not exists public.form_quiz_scores (
+  form_id uuid not null
+    references public.form_surveys (id) on delete cascade,
+  response_id uuid not null
+    references public.form_responses (id) on delete cascade,
+  member_id uuid not null references public.profiles (id)
+    on delete cascade,
+  score numeric not null default 0,
+  max_score numeric not null default 0,
+  -- Por pergunta: acerto e ponto ganho. Sem resposta certa aqui.
+  detail jsonb not null default '{}'::jsonb
+    check (jsonb_typeof(detail) = 'object'),
+  updated_at timestamptz not null default now(),
+  primary key (response_id)
+);
+create index if not exists form_quiz_scores_form_idx
+  on public.form_quiz_scores (form_id);
+
+comment on table public.form_quiz_keys is
+  'M5 (0091): gabarito e explicacao da conferencia, fora do '
+  'jsonb das perguntas. Quem responde e o leitor nao leem '
+  'direto; so quem edita, pela RPC que registra a leitura do '
+  'colaborador, e quem respondeu depois da liberacao, pelo '
+  'resultado.';
+comment on table public.form_collaborators is
+  'M5 (0091): coeditor e leitor convidados dentro do escopo '
+  'de quem criou, com a mesma cerca de criacao. Leitura de '
+  'resposta do colaborador sai por RPC registrada em evento, '
+  'sem select direto; edicao tambem fica em evento.';
+comment on table public.form_question_bank is
+  'M5 (0091): banco de perguntas reutilizaveis do escopo, com '
+  'gabarito quando de conferencia. Usar importa copia '
+  'editavel, sem vinculo com o banco.';
+comment on table public.form_quiz_scores is
+  'M5 (0091): pontuacao gravada pelo servidor no envio da '
+  'conferencia. Quem respondeu nao le direto: o resultado sai '
+  'pela regra de liberacao. Sem nota oficial, sem ranking.';
+
+-- ---------------------------------------------------------------------
+-- 3. Funcoes de apoio: colaborador, leitura e edicao
+-- ---------------------------------------------------------------------
+
+-- Permissao de outra pessoa, para a cerca de criacao do convite:
+-- coeditor e leitor tem a mesma cerca de quem cria.
+create or replace function public.form_user_has_permission(
+  p_user uuid, p_permission text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select p.status = 'ativo' and exists (
+      select 1
+      from public.user_roles ur
+      join public.role_permissions rp on rp.role_id = ur.role_id
+      join public.permissions perm on perm.id = rp.permission_id
+      where ur.user_id = p.id and perm.slug = p_permission
+    )
+    from public.profiles p
+    where p.id = p_user
+  ), false);
+$$;
+
+create or replace function public.form_is_collaborator(
+  p_form_id uuid, p_user uuid, p_role text default null
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.form_collaborators c
+    where c.form_id = p_form_id
+      and c.member_id = p_user
+      and (p_role is null or c.role = p_role)
+  );
+$$;
+
+-- Le respostas direto por select: criador, responsavel ou
+-- manage_all, como antes da M5. Colaborador nao entra aqui de
+-- proposito: a leitura dele sai por RPC registrada em evento.
+create or replace function public.form_can_read_responses_direct(
+  p_form_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.form_actor_id() is not null
+     and exists (
+       select 1 from public.form_surveys f
+       where f.id = p_form_id
+         and (f.created_by = auth.uid()
+              or f.responsible_id = auth.uid()
+              or public.has_permission('forms.manage_all'))
+     );
+$$;
+
+-- Le respostas de todo mundo e o resumo: quem lia antes, mais
+-- coeditor e leitor convidados. E esta cerca que as RPCs de
+-- cruzamento, funil, acao e exportacao ja usam.
+create or replace function public.form_can_read_responses(
+  p_form_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.form_can_read_responses_direct(p_form_id)
+      or (public.form_actor_id() is not null
+          and public.form_is_collaborator(p_form_id, auth.uid()));
+$$;
+
+-- Le o formulario: como antes, mais o colaborador convidado,
+-- que precisa ver o formulario para trabalhar nele. Gabarito
+-- continua fora daqui: leitor le a pergunta, nao a resposta
+-- certa.
+create or replace function public.form_can_read_form(p_form_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.form_actor_id() is not null
+     and exists (
+       select 1 from public.form_surveys f
+       where f.id = p_form_id
+         and (f.created_by = auth.uid()
+              or f.responsible_id = auth.uid()
+              or public.has_permission('forms.manage_all')
+              or public.form_is_collaborator(f.id, auth.uid())
+              or (f.status in ('aberto', 'fechado', 'arquivado')
+                  and public.form_is_audience(f.id, auth.uid())))
+     );
+$$;
+
+-- Edita perguntas e configuracao: criador, responsavel,
+-- manage_all e coeditor. Leitor nao edita nada. Comandar
+-- (abrir, fechar, lembrar, publico) continua do responsavel
+-- ou de manage_all, sem colaborador.
+create or replace function public.form_can_edit_form(p_form_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.form_can_read_responses_direct(p_form_id)
+      or (public.form_actor_id() is not null
+          and public.form_is_collaborator(
+                p_form_id, auth.uid(), 'coeditor'));
+$$;
+
+revoke execute on function public.form_user_has_permission(uuid, text)
+  from public, anon, authenticated;
+revoke execute on function public.form_is_collaborator(uuid, uuid, text)
+  from public, anon;
+revoke execute on function public.form_can_read_responses_direct(uuid)
+  from public, anon;
+revoke execute on function public.form_can_edit_form(uuid)
+  from public, anon;
+grant execute on function public.form_is_collaborator(uuid, uuid, text)
+  to authenticated;
+grant execute on function public.form_can_read_responses_direct(uuid)
+  to authenticated;
+grant execute on function public.form_can_edit_form(uuid)
+  to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 4. RLS das tabelas novas e leitura direta de resposta
+-- ---------------------------------------------------------------------
+
+alter table public.form_quiz_keys enable row level security;
+alter table public.form_collaborators enable row level security;
+alter table public.form_question_bank enable row level security;
+alter table public.form_quiz_scores enable row level security;
+
+revoke all on public.form_quiz_keys from anon, authenticated;
+revoke all on public.form_collaborators from anon, authenticated;
+revoke all on public.form_question_bank from anon, authenticated;
+revoke all on public.form_quiz_scores from anon, authenticated;
+grant select on public.form_collaborators to authenticated;
+grant select on public.form_question_bank to authenticated;
+grant select on public.form_quiz_scores to authenticated;
+-- form_quiz_keys sem grant de select: gabarito so sai por RPC
+-- de quem edita ou pelo resultado liberado.
+
+drop policy if exists form_collaborators_select
+  on public.form_collaborators;
+create policy form_collaborators_select
+  on public.form_collaborators
+  for select to authenticated
+  using (member_id = auth.uid()
+         or public.form_can_read_responses(form_id));
+
+-- Banco do escopo: dona le tudo dela; quem cria e compartilha
+-- escopo com a dona le o nao arquivado; manage_all le tudo.
+-- Selo sozinho nao le, porque nao cria.
+drop policy if exists form_question_bank_select
+  on public.form_question_bank;
+create policy form_question_bank_select
+  on public.form_question_bank
+  for select to authenticated
+  using (public.form_actor_id() is not null
+         and (owner_id = auth.uid()
+              or public.has_permission('forms.manage_all')
+              or (not archived
+                  and public.form_can_create()
+                  and owner_id is not null
+                  and public.signature_shares_scope(
+                        owner_id, auth.uid()))));
+
+-- Pontuacao direto so para quem ja lia respostas sem ser
+-- colaborador. Quem respondeu nao le a propria linha: o
+-- resultado sai pela liberacao. Colaborador recebe pela RPC
+-- registrada.
+drop policy if exists form_quiz_scores_select
+  on public.form_quiz_scores;
+create policy form_quiz_scores_select
+  on public.form_quiz_scores
+  for select to authenticated
+  using (public.form_can_read_responses_direct(form_id));
+
+-- Resposta direta continua de quem lia antes. Colaborador le
+-- pela RPC form_get_form_responses, registrada em evento: sem
+-- isso, a leitura dele nao teria registro nenhum.
+drop policy if exists form_responses_select on public.form_responses;
+create policy form_responses_select
+  on public.form_responses
+  for select to authenticated
+  using (member_id is not null
+         and (member_id = auth.uid()
+              or public.form_can_read_responses_direct(form_id)));
+
+-- ---------------------------------------------------------------------
+-- 5. Gabarito: validacao, acerto e pontuacao no servidor
+-- ---------------------------------------------------------------------
+
+-- Texto curto sem caixa, sem acento e com espaco aparado. A
+-- mesma normalizacao da tela.
+create or replace function public.form_quiz_normalize_text(
+  p_text text
+)
+returns text
+language sql
+immutable
+security definer
+set search_path = public
+as $$
+  select btrim(regexp_replace(
+    lower(translate(coalesce(p_text, ''),
+      'áàâãäéèêëíìîïóòôõöúùûüçñ'
+      || 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ',
+      'aaaaaeeeeiiiiooooouuuucn'
+      || 'AAAAAEEEEIIIIOOOOOUUUUCN')),
+    '\s+', ' ', 'g'));
+$$;
+
+-- Gabarito valido para as perguntas: tipo de conferencia,
+-- opcoes digitadas, sem Outro, resposta certa dentro das
+-- opcoes. Pergunta sem gabarito nao pontua e pode existir
+-- como apoio.
+create or replace function public.form_quiz_validate_keys(
+  p_questions jsonb, p_keys jsonb
+)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_key jsonb;
+  v_q jsonb;
+  v_seen text[] := array[]::text[];
+  v_options text[];
+  v_answer text[];
+begin
+  if jsonb_typeof(coalesce(p_keys, '[]'::jsonb)) <> 'array' then
+    raise exception 'Formularios: gabarito precisa ser lista.';
+  end if;
+  for v_key in
+    select value from jsonb_array_elements(
+      coalesce(p_keys, '[]'::jsonb))
+  loop
+    select value into v_q
+      from jsonb_array_elements(
+             coalesce(p_questions, '[]'::jsonb)) q
+     where q ->> 'key' = v_key ->> 'question_key';
+    if v_q is null
+       or coalesce((v_q ->> 'archived')::boolean, false) then
+      raise exception 'Formularios: gabarito aponta para '
+        'pergunta que nao esta ativa neste formulario.';
+    end if;
+    if (v_key ->> 'question_key') = any (v_seen) then
+      raise exception 'Formularios: a pergunta "%" tem '
+        'gabarito repetido.', v_q ->> 'label';
+    end if;
+    v_seen := v_seen || (v_key ->> 'question_key');
+    if (v_q ->> 'type') not in ('escolha_unica', 'lista_suspensa',
+                                'caixas_selecao', 'texto_curto') then
+      raise exception 'Formularios: a pergunta "%" nao aceita '
+        'gabarito: conferencia pontua escolha unica, lista '
+        'suspensa, caixas de selecao e texto curto.',
+        v_q ->> 'label';
+    end if;
+    if coalesce(v_q ->> 'dynamic_source', '') <> '' then
+      raise exception 'Formularios: a pergunta "%" usa opcoes '
+        'do cadastro vivo, que muda com o cadastro. Gabarito '
+        'pede opcoes digitadas e estaveis.', v_q ->> 'label';
+    end if;
+    if coalesce((v_q ->> 'allow_other')::boolean, false) then
+      raise exception 'Formularios: a pergunta "%" tem Outro '
+        'com texto livre, que nao tem resposta certa '
+        'conferivel. Desligue o Outro ou tire o gabarito dela.',
+        v_q ->> 'label';
+    end if;
+    if coalesce((v_key ->> 'points')::numeric, 0) <= 0
+       or coalesce((v_key ->> 'points')::numeric, 0) > 1000 then
+      raise exception 'Formularios: o ponto da pergunta "%" '
+        'precisa ser maior que zero.', v_q ->> 'label';
+    end if;
+    if length(coalesce(v_key ->> 'explanation', '')) > 2000 then
+      raise exception 'Formularios: a explicacao da pergunta '
+        '"%" passou de 2000 caracteres.', v_q ->> 'label';
+    end if;
+    v_options := public.form_option_values(v_q -> 'options');
+    if (v_q ->> 'type') = 'texto_curto' then
+      select coalesce(array_agg(btrim(item)), array[]::text[])
+        into v_answer
+        from jsonb_array_elements_text(
+               case when jsonb_typeof(v_key -> 'answer') = 'array'
+                    then v_key -> 'answer'
+                    else jsonb_build_array(v_key ->> 'answer')
+               end) item
+       where btrim(item) <> '';
+      if coalesce(array_length(v_answer, 1), 0) = 0 then
+        raise exception 'Formularios: a pergunta "%" precisa '
+          'de pelo menos uma resposta aceita no gabarito.',
+          v_q ->> 'label';
+      end if;
+    elsif (v_q ->> 'type') = 'caixas_selecao' then
+      select coalesce(array_agg(item), array[]::text[])
+        into v_answer
+        from jsonb_array_elements_text(
+               case when jsonb_typeof(v_key -> 'answer') = 'array'
+                    then v_key -> 'answer'
+                    else jsonb_build_array(v_key ->> 'answer')
+               end) item;
+      if coalesce(array_length(v_answer, 1), 0) = 0
+         or exists (
+           select 1 from unnest(v_answer) item
+            where not (item = any (v_options)))
+         or (select count(*) from unnest(v_answer))
+            <> (select count(distinct item)
+                  from unnest(v_answer) item) then
+        raise exception 'Formularios: o gabarito da pergunta '
+          '"%" precisa marcar pelo menos uma opcao existente, '
+          'sem repetir.', v_q ->> 'label';
+      end if;
+    else
+      if jsonb_typeof(v_key -> 'answer') <> 'string'
+         or not ((v_key ->> 'answer') = any (v_options)) then
+        raise exception 'Formularios: o gabarito da pergunta '
+          '"%" precisa ser uma das opcoes dela.',
+          v_q ->> 'label';
+      end if;
+    end if;
+    v_q := null;
+  end loop;
+end;
+$$;
+
+-- Acerto de uma resposta contra o gabarito. Caixas pelo
+-- conjunto exato, sem ponto parcial. Texto curto por qualquer
+-- resposta aceita normalizada.
+create or replace function public.form_quiz_answer_correct(
+  p_question jsonb, p_answer jsonb, p_value jsonb
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_correct text[];
+  v_picked text[];
+begin
+  if (p_question ->> 'type') = 'texto_curto' then
+    if jsonb_typeof(p_value) <> 'string'
+       or btrim(p_value #>> '{}') = '' then
+      return false;
+    end if;
+    return exists (
+      select 1
+        from jsonb_array_elements_text(
+               case when jsonb_typeof(p_answer) = 'array'
+                    then p_answer
+                    else jsonb_build_array(p_answer #>> '{}')
+               end) item
+       where public.form_quiz_normalize_text(item)
+             = public.form_quiz_normalize_text(p_value #>> '{}')
+    );
+  end if;
+  if (p_question ->> 'type') = 'caixas_selecao' then
+    if jsonb_typeof(p_value) <> 'array' then
+      return false;
+    end if;
+    select coalesce(array_agg(item order by item),
+                    array[]::text[])
+      into v_correct
+      from jsonb_array_elements_text(
+             case when jsonb_typeof(p_answer) = 'array'
+                  then p_answer
+                  else jsonb_build_array(p_answer #>> '{}')
+             end) item;
+    select coalesce(array_agg(distinct item order by item),
+                    array[]::text[])
+      into v_picked
+      from jsonb_array_elements_text(p_value) item;
+    return v_picked = v_correct;
+  end if;
+  return jsonb_typeof(p_value) = 'string'
+     and (p_value #>> '{}') = (p_answer #>> '{}');
+end;
+$$;
+
+-- Pontua uma resposta gravada: so pergunta com gabarito no
+-- caminho percorrido conta, no ponto e no maximo.
+create or replace function public.form_quiz_score_response(
+  p_response_id uuid
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_response public.form_responses%rowtype;
+  v_form public.form_surveys%rowtype;
+  v_path text[];
+  v_key record;
+  v_q jsonb;
+  v_correct boolean;
+  v_score numeric := 0;
+  v_max numeric := 0;
+  v_detail jsonb := '{}'::jsonb;
+begin
+  select * into v_response from public.form_responses
+   where id = p_response_id;
+  if not found or v_response.member_id is null then
+    return;
+  end if;
+  select * into v_form from public.form_surveys
+   where id = v_response.form_id;
+  if not found or not v_form.quiz_mode then
+    delete from public.form_quiz_scores
+     where response_id = p_response_id;
+    return;
+  end if;
+  v_path := public.form_path_keys(v_form.questions,
+                                  v_response.answers);
+  for v_key in
+    select * from public.form_quiz_keys
+     where form_id = v_form.id
+  loop
+    select value into v_q
+      from jsonb_array_elements(v_form.questions) q
+     where q ->> 'key' = v_key.question_key;
+    if v_q is null
+       or coalesce((v_q ->> 'archived')::boolean, false)
+       or not (v_key.question_key = any (v_path)) then
+      continue;
+    end if;
+    v_correct := public.form_quiz_answer_correct(
+      v_q, v_key.answer,
+      v_response.answers -> v_key.question_key);
+    v_max := v_max + v_key.points;
+    if v_correct then
+      v_score := v_score + v_key.points;
+    end if;
+    v_detail := v_detail || jsonb_build_object(
+      v_key.question_key,
+      jsonb_build_object(
+        'correct', v_correct,
+        'points', case when v_correct then v_key.points
+                       else 0 end));
+    v_q := null;
+  end loop;
+  insert into public.form_quiz_scores
+    (form_id, response_id, member_id, score, max_score, detail,
+     updated_at)
+  values
+    (v_form.id, v_response.id, v_response.member_id, v_score,
+     v_max, v_detail, now())
+  on conflict (response_id) do update
+    set score = excluded.score,
+        max_score = excluded.max_score,
+        detail = excluded.detail,
+        updated_at = now();
+end;
+$$;
+
+create or replace function public.form_quiz_recompute(
+  p_form_id uuid
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+begin
+  for v_id in
+    select id from public.form_responses where form_id = p_form_id
+  loop
+    perform public.form_quiz_score_response(v_id);
+  end loop;
+end;
+$$;
+
+-- Resultado liberado para quem respondeu, pela regra do
+-- formulario. E esta funcao que segura gabarito e explicacao
+-- antes da hora, nao a tela.
+create or replace function public.form_quiz_is_released(
+  p_form_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select f.quiz_mode and (
+      f.quiz_release = 'imediato'
+      or (f.quiz_release = 'manual'
+          and f.quiz_released_at is not null)
+      or (f.quiz_release = 'apos_fechamento'
+          and f.status in ('fechado', 'arquivado'))
+    )
+    from public.form_surveys f
+    where f.id = p_form_id
+  ), false);
+$$;
+
+revoke execute on function public.form_quiz_normalize_text(text)
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_validate_keys(jsonb, jsonb)
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_answer_correct(
+  jsonb, jsonb, jsonb) from public, anon, authenticated;
+revoke execute on function public.form_quiz_score_response(uuid)
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_recompute(uuid)
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_is_released(uuid)
+  from public, anon;
+grant execute on function public.form_quiz_is_released(uuid)
+  to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 6. Triggers: pontuar no envio, travar depois da liberacao,
+--    abrir so com gabarito e copiar do modelo
+-- ---------------------------------------------------------------------
+
+-- Conferencia com vaga recusada em qualquer escrita das
+-- perguntas, nao so na RPC de configurar. Abrir conferencia
+-- sem gabarito tambem nao: abriria pergunta sem conferir nada.
+create or replace function public.form_quiz_guard_survey()
+returns trigger
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+begin
+  if new.quiz_mode and exists (
+    select 1 from jsonb_array_elements(new.questions) q
+     where not coalesce((q ->> 'archived')::boolean, false)
+       and jsonb_typeof(q -> 'slot_limits') = 'object'
+       and q -> 'slot_limits' <> '{}'::jsonb
+  ) then
+    raise exception 'Formularios: conferencia nao combina com '
+      'vaga por opcao: a conferencia confere entendimento, nao '
+      'reserva lugar. Tire o limite de vagas ou desligue a '
+      'conferencia.';
+  end if;
+  if tg_op = 'UPDATE'
+     and old.status = 'rascunho' and new.status = 'aberto'
+     and new.quiz_mode
+     and not exists (
+       select 1 from public.form_quiz_keys k
+        where k.form_id = new.id
+     ) then
+    raise exception 'Formularios: conferencia abre so com '
+      'gabarito gravado em pelo menos uma pergunta. Configure '
+      'o gabarito antes de abrir.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists form_quiz_guard_survey
+  on public.form_surveys;
+create trigger form_quiz_guard_survey
+  before insert or update of questions, quiz_mode, status
+  on public.form_surveys
+  for each row execute function public.form_quiz_guard_survey();
+
+create or replace function public.form_quiz_guard_template()
+returns trigger
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+begin
+  if new.quiz_mode and exists (
+    select 1 from jsonb_array_elements(new.questions) q
+     where not coalesce((q ->> 'archived')::boolean, false)
+       and jsonb_typeof(q -> 'slot_limits') = 'object'
+       and q -> 'slot_limits' <> '{}'::jsonb
+  ) then
+    raise exception 'Formularios: conferencia nao combina com '
+      'vaga por opcao: a conferencia confere entendimento, nao '
+      'reserva lugar. Tire o limite de vagas ou desligue a '
+      'conferencia.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists form_quiz_guard_template
+  on public.form_templates;
+create trigger form_quiz_guard_template
+  before insert or update of questions, quiz_mode
+  on public.form_templates
+  for each row execute function public.form_quiz_guard_template();
+
+-- Criar a partir de modelo de conferencia copia configuracao e
+-- gabarito no servidor, na mesma transacao do insert: repetir
+-- do modelo e criar a partir dele nascem conferindo, sem o
+-- gabarito passar pela tela de quem responde. So copia chave
+-- de pergunta que existe no formulario novo; sem nenhuma chave
+-- copiada, nao liga a conferencia.
+create or replace function public.form_quiz_copy_from_template()
+returns trigger
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_template public.form_templates%rowtype;
+  v_copied integer;
+begin
+  if new.template_id is null or new.quiz_mode then
+    return new;
+  end if;
+  select * into v_template from public.form_templates
+   where id = new.template_id;
+  if not found or not v_template.quiz_mode then
+    return new;
+  end if;
+  insert into public.form_quiz_keys
+    (form_id, question_key, answer, points, explanation)
+  select new.id, k.question_key, k.answer, k.points,
+         k.explanation
+    from public.form_quiz_keys k
+   where k.template_id = v_template.id
+     and exists (
+       select 1 from jsonb_array_elements(new.questions) q
+        where q ->> 'key' = k.question_key
+          and not coalesce((q ->> 'archived')::boolean, false));
+  get diagnostics v_copied = row_count;
+  if v_copied > 0 then
+    update public.form_surveys
+       set quiz_mode = true,
+           quiz_release = v_template.quiz_release,
+           quiz_shuffle_options = v_template.quiz_shuffle_options,
+           updated_at = now()
+     where id = new.id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists form_quiz_copy_from_template
+  on public.form_surveys;
+create trigger form_quiz_copy_from_template
+  after insert on public.form_surveys
+  for each row execute function public.form_quiz_copy_from_template();
+
+-- Pontuacao gravada pelo servidor em todo envio e edicao de
+-- resposta da conferencia. Resposta anonima nao pontua: nao
+-- combina com conferencia e nao tem vinculo.
+create or replace function public.form_quiz_score_trigger()
+returns trigger
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+begin
+  perform public.form_quiz_score_response(new.id);
+  return new;
+end;
+$$;
+
+drop trigger if exists form_quiz_score_trigger
+  on public.form_responses;
+create trigger form_quiz_score_trigger
+  after insert or update of answers on public.form_responses
+  for each row execute function public.form_quiz_score_trigger();
+
+-- Depois que o resultado liberou, quem respondeu nao edita nem
+-- desiste para refazer: ja viu gabarito e explicacao. A trava
+-- e so da propria pessoa; limpeza de quem comanda nao passa
+-- por aqui como respondente.
+create or replace function public.form_quiz_lock_trigger()
+returns trigger
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_form_id uuid := coalesce(old.form_id, new.form_id);
+  v_member uuid := coalesce(old.member_id, new.member_id);
+begin
+  if v_member is not null
+     and auth.uid() = v_member
+     and public.form_quiz_is_released(v_form_id) then
+    raise exception 'Formularios: o resultado desta '
+      'conferencia ja foi liberado, entao a resposta nao edita '
+      'nem desiste: o gabarito ja foi mostrado.';
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists form_quiz_lock_update
+  on public.form_responses;
+create trigger form_quiz_lock_update
+  before update of answers on public.form_responses
+  for each row execute function public.form_quiz_lock_trigger();
+drop trigger if exists form_quiz_lock_delete
+  on public.form_responses;
+create trigger form_quiz_lock_delete
+  before delete on public.form_responses
+  for each row execute function public.form_quiz_lock_trigger();
+
+revoke execute on function public.form_quiz_guard_survey()
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_guard_template()
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_copy_from_template()
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_score_trigger()
+  from public, anon, authenticated;
+revoke execute on function public.form_quiz_lock_trigger()
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 7. RPCs da conferencia
+-- ---------------------------------------------------------------------
+
+-- Configurar a conferencia do formulario: liga, desliga, troca
+-- a regra de liberacao e grava o gabarito inteiro, validado
+-- contra as perguntas atuais. Quem edita e criador,
+-- responsavel, manage_all ou coeditor; leitor nao configura.
+-- Desligar guarda o gabarito para religar sem redigitar, mas
+-- embaralhar desliga junto e o resumo da conferencia sai da
+-- tela. Mudar gabarito com resposta gravada repontua todo
+-- mundo na mesma transacao, declarado no evento.
+create or replace function public.form_quiz_configure(
+  p_form_id uuid,
+  p_quiz_mode boolean,
+  p_quiz_release text,
+  p_quiz_shuffle_options boolean,
+  p_keys jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_release text := coalesce(p_quiz_release, 'apos_fechamento');
+  v_key jsonb;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null or not public.form_can_edit_form(p_form_id) then
+    raise exception 'Formularios: sem permissao para configurar '
+      'a conferencia deste formulario.';
+  end if;
+  if v_form.status = 'arquivado' then
+    raise exception 'Formularios: formulario arquivado nao '
+      'configura conferencia.';
+  end if;
+  if v_release not in ('imediato', 'apos_fechamento', 'manual') then
+    raise exception 'Formularios: regra de liberacao do '
+      'resultado desconhecida.';
+  end if;
+  if coalesce(p_quiz_mode, false) then
+    if v_form.anonymous then
+      raise exception 'Formularios: conferencia nao combina com '
+        'resposta anonima: o resultado de cada pessoa e a '
+        'liberacao depois do fechamento pedem vinculo com quem '
+        'respondeu. Desligue o anonimato ou a conferencia.';
+    end if;
+    if v_release = 'manual' and v_form.release_summary then
+      raise exception 'Formularios: resumo liberado para quem '
+        'respondeu nao combina com resultado liberado pelo '
+        'responsavel: a distribuicao abriria antes da '
+        'liberacao. Desligue o resumo ou troque a regra.';
+    end if;
+    if coalesce(jsonb_array_length(
+         coalesce(p_keys, '[]'::jsonb)), 0) = 0 then
+      raise exception 'Formularios: conferencia pede gabarito '
+        'em pelo menos uma pergunta.';
+    end if;
+    perform public.form_quiz_validate_keys(
+      v_form.questions, coalesce(p_keys, '[]'::jsonb));
+    delete from public.form_quiz_keys where form_id = p_form_id;
+    for v_key in
+      select value from jsonb_array_elements(p_keys)
+    loop
+      insert into public.form_quiz_keys
+        (form_id, question_key, answer, points, explanation)
+      values
+        (p_form_id, v_key ->> 'question_key', v_key -> 'answer',
+         (v_key ->> 'points')::numeric,
+         nullif(btrim(coalesce(v_key ->> 'explanation', '')), ''));
+    end loop;
+  end if;
+  update public.form_surveys
+     set quiz_mode = coalesce(p_quiz_mode, false),
+         quiz_release = v_release,
+         quiz_shuffle_options = coalesce(p_quiz_mode, false)
+           and coalesce(p_quiz_shuffle_options, false),
+         updated_at = now()
+   where id = p_form_id;
+  if coalesce(p_quiz_mode, false) then
+    perform public.form_quiz_recompute(p_form_id);
+  end if;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'conferencia_configurada',
+    case when coalesce(p_quiz_mode, false)
+      then 'Conferencia ligada, resultado ' || v_release
+           || ', gabarito em '
+           || jsonb_array_length(coalesce(p_keys, '[]'::jsonb))
+           || ' pergunta(s).'
+      else 'Conferencia desligada. Gabarito guardado para '
+           || 'religar sem redigitar.'
+    end);
+end;
+$$;
+
+create or replace function public.form_template_quiz_configure(
+  p_template_id uuid,
+  p_quiz_mode boolean,
+  p_quiz_release text,
+  p_quiz_shuffle_options boolean,
+  p_keys jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_template public.form_templates%rowtype;
+  v_release text := coalesce(p_quiz_release, 'apos_fechamento');
+  v_key jsonb;
+begin
+  select * into v_template from public.form_templates
+   where id = p_template_id for update;
+  if not found then
+    raise exception 'Formularios: modelo nao encontrado.';
+  end if;
+  if v_actor is null
+     or not (v_template.created_by = v_actor
+             or public.has_permission('forms.manage_all')) then
+    raise exception 'Formularios: sem permissao para configurar '
+      'a conferencia deste modelo.';
+  end if;
+  if v_template.status = 'arquivado' then
+    raise exception 'Formularios: modelo arquivado nao '
+      'configura conferencia; volte para rascunho antes.';
+  end if;
+  if v_release not in ('imediato', 'apos_fechamento', 'manual') then
+    raise exception 'Formularios: regra de liberacao do '
+      'resultado desconhecida.';
+  end if;
+  if coalesce(p_quiz_mode, false) then
+    if v_template.anonymous then
+      raise exception 'Formularios: conferencia nao combina com '
+        'resposta anonima: o resultado de cada pessoa e a '
+        'liberacao depois do fechamento pedem vinculo com quem '
+        'respondeu. Desligue o anonimato ou a conferencia.';
+    end if;
+    if v_release = 'manual' and v_template.release_summary then
+      raise exception 'Formularios: resumo liberado para quem '
+        'respondeu nao combina com resultado liberado pelo '
+        'responsavel. Desligue o resumo ou troque a regra.';
+    end if;
+    if coalesce(jsonb_array_length(
+         coalesce(p_keys, '[]'::jsonb)), 0) = 0 then
+      raise exception 'Formularios: conferencia pede gabarito '
+        'em pelo menos uma pergunta.';
+    end if;
+    perform public.form_quiz_validate_keys(
+      v_template.questions, coalesce(p_keys, '[]'::jsonb));
+    delete from public.form_quiz_keys
+     where template_id = p_template_id;
+    for v_key in
+      select value from jsonb_array_elements(p_keys)
+    loop
+      insert into public.form_quiz_keys
+        (template_id, question_key, answer, points, explanation)
+      values
+        (p_template_id, v_key ->> 'question_key',
+         v_key -> 'answer', (v_key ->> 'points')::numeric,
+         nullif(btrim(coalesce(v_key ->> 'explanation', '')), ''));
+    end loop;
+  end if;
+  update public.form_templates
+     set quiz_mode = coalesce(p_quiz_mode, false),
+         quiz_release = v_release,
+         quiz_shuffle_options = coalesce(p_quiz_mode, false)
+           and coalesce(p_quiz_shuffle_options, false),
+         updated_at = now()
+   where id = p_template_id;
+  perform public.form_log_event(
+    null, v_actor, 'modelo_conferencia_configurada',
+    v_template.title);
+end;
+$$;
+
+-- Gabarito para o editor: so quem edita. Leitura do coeditor
+-- fica registrada em evento, como toda leitura de colaborador.
+-- Leitor e respondente nao passam daqui.
+create or replace function public.form_quiz_get_keys(
+  p_form_id uuid default null,
+  p_template_id uuid default null
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_template public.form_templates%rowtype;
+begin
+  if (p_form_id is null) = (p_template_id is null) then
+    raise exception 'Formularios: informe o formulario ou o '
+      'modelo do gabarito, um dos dois.';
+  end if;
+  if p_form_id is not null then
+    if v_actor is null
+       or not public.form_can_edit_form(p_form_id) then
+      raise exception 'Formularios: gabarito so para quem edita '
+        'o formulario.';
+    end if;
+    if public.form_is_collaborator(p_form_id, v_actor)
+       and not public.form_can_read_responses_direct(p_form_id) then
+      perform public.form_log_event(
+        p_form_id, v_actor, 'leitura_colaborador',
+        'Coeditor leu o gabarito no editor.');
+    end if;
+    return coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'form_id', k.form_id,
+               'template_id', k.template_id,
+               'question_key', k.question_key,
+               'answer', k.answer,
+               'points', k.points,
+               'explanation', coalesce(k.explanation, ''))
+             order by k.question_key)
+        from public.form_quiz_keys k
+       where k.form_id = p_form_id
+    ), '[]'::jsonb);
+  end if;
+  select * into v_template from public.form_templates
+   where id = p_template_id;
+  if not found then
+    raise exception 'Formularios: modelo nao encontrado.';
+  end if;
+  if v_actor is null
+     or not (v_template.created_by = v_actor
+             or public.has_permission('forms.manage_all')) then
+    raise exception 'Formularios: gabarito do modelo so para '
+      'quem criou o modelo ou para o comando.';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'form_id', k.form_id,
+             'template_id', k.template_id,
+             'question_key', k.question_key,
+             'answer', k.answer,
+             'points', k.points,
+             'explanation', coalesce(k.explanation, ''))
+           order by k.question_key)
+      from public.form_quiz_keys k
+     where k.template_id = p_template_id
+  ), '[]'::jsonb);
+end;
+$$;
+
+-- Liberar o resultado no modo manual: ato de quem comanda,
+-- com aviso interno para quem ja respondeu.
+create or replace function public.form_quiz_release_result(
+  p_form_id uuid
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_member uuid;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null or not public.form_can_command(p_form_id) then
+    raise exception 'Formularios: liberar o resultado da '
+      'conferencia e de quem comanda o formulario.';
+  end if;
+  if not v_form.quiz_mode then
+    raise exception 'Formularios: este formulario nao esta em '
+      'modo conferencia.';
+  end if;
+  if v_form.quiz_release <> 'manual' then
+    raise exception 'Formularios: o resultado desta '
+      'conferencia nao e de liberacao manual.';
+  end if;
+  if v_form.quiz_released_at is not null then
+    raise exception 'Formularios: o resultado ja foi liberado '
+      'em %.', to_char(v_form.quiz_released_at,
+                       'DD/MM/YYYY HH24:MI');
+  end if;
+  update public.form_surveys
+     set quiz_released_at = now(), updated_at = now()
+   where id = p_form_id;
+  for v_member in
+    select member_id from public.form_response_marks
+     where form_id = p_form_id
+  loop
+    perform public.form_notify(
+      v_member, 'Resultado da conferência liberado',
+      '"' || v_form.title || '": o resultado da conferência '
+      || 'foi liberado pelo responsável.');
+  end loop;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'conferencia_resultado_liberado',
+    v_form.title);
+end;
+$$;
+
+-- Meu resultado: antes da liberacao devolve so a regra, sem
+-- ponto, sem gabarito e sem explicacao. Depois, ponto, acerto
+-- por pergunta, resposta certa e explicacao, so da propria
+-- pessoa. Sem media da turma aqui e sem ranking em lugar
+-- nenhum.
+create or replace function public.form_quiz_my_result(
+  p_form_id uuid
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_response public.form_responses%rowtype;
+  v_score public.form_quiz_scores%rowtype;
+  v_questions jsonb;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null then
+    raise exception 'Formularios: sessao sem acesso ao sistema.';
+  end if;
+  if not v_form.quiz_mode then
+    raise exception 'Formularios: este formulario nao esta em '
+      'modo conferencia.';
+  end if;
+  select * into v_response from public.form_responses
+   where form_id = p_form_id and member_id = v_actor;
+  if not found then
+    raise exception 'Formularios: voce ainda nao respondeu esta '
+      'conferencia.';
+  end if;
+  if not public.form_quiz_is_released(p_form_id) then
+    return jsonb_build_object(
+      'released', false,
+      'release', v_form.quiz_release,
+      'status', v_form.status);
+  end if;
+  select * into v_score from public.form_quiz_scores
+   where response_id = v_response.id;
+  if not found then
+    perform public.form_quiz_score_response(v_response.id);
+    select * into v_score from public.form_quiz_scores
+     where response_id = v_response.id;
+  end if;
+  select coalesce(jsonb_agg(item order by ord), '[]'::jsonb)
+    into v_questions
+    from (
+      select q.ord,
+             jsonb_build_object(
+               'question_key', k.question_key,
+               'label', q.value ->> 'label',
+               'correct', coalesce(
+                 (v_score.detail -> k.question_key
+                   ->> 'correct')::boolean, false),
+               'points', coalesce(
+                 (v_score.detail -> k.question_key
+                   ->> 'points')::numeric, 0),
+               'max_points', k.points,
+               'explanation', coalesce(k.explanation, ''),
+               'correct_answer', case
+                 when jsonb_typeof(k.answer) = 'array' then
+                   (select string_agg(item, ', ')
+                      from jsonb_array_elements_text(k.answer)
+                        item)
+                 else k.answer #>> '{}' end,
+               'own_answer', case
+                 when jsonb_typeof(
+                        v_response.answers -> k.question_key)
+                      = 'array' then
+                   (select string_agg(item, ', ')
+                      from jsonb_array_elements_text(
+                        v_response.answers -> k.question_key)
+                        item)
+                 else coalesce(
+                   v_response.answers ->> k.question_key, '')
+               end) as item
+        from public.form_quiz_keys k
+        join jsonb_array_elements(v_form.questions)
+             with ordinality as q(value, ord)
+          on q.value ->> 'key' = k.question_key
+       where k.form_id = p_form_id
+         and not coalesce(
+               (q.value ->> 'archived')::boolean, false)
+         and v_score.detail ? k.question_key
+    ) items;
+  return jsonb_build_object(
+    'released', true,
+    'release', v_form.quiz_release,
+    'score', coalesce(v_score.score, 0),
+    'max_score', coalesce(v_score.max_score, 0),
+    'percent', case when coalesce(v_score.max_score, 0) > 0
+      then round(v_score.score / v_score.max_score * 100, 1)
+      else null end,
+    'questions', v_questions);
+end;
+$$;
+
+-- Resumo da conferencia para quem le respostas: media e
+-- perguntas mais erradas. Nao devolve pessoa ordenada nem
+-- gabarito: leitor ve onde a turma tropecou, nao a resposta
+-- certa. Leitura do colaborador registrada.
+create or replace function public.form_quiz_summary(
+  p_form_id uuid
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_result jsonb;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null
+     or not public.form_can_read_responses(p_form_id) then
+    raise exception 'Formularios: sem permissao para o resumo '
+      'da conferencia.';
+  end if;
+  if not v_form.quiz_mode then
+    raise exception 'Formularios: este formulario nao esta em '
+      'modo conferencia.';
+  end if;
+  if public.form_is_collaborator(p_form_id, v_actor)
+     and not public.form_can_read_responses_direct(p_form_id) then
+    perform public.form_log_event(
+      p_form_id, v_actor, 'leitura_colaborador',
+      'Colaborador leu o resumo da conferencia.');
+  end if;
+  with per_question as (
+    select k.question_key,
+           q.value ->> 'label' as label,
+           k.points,
+           count(s.response_id) filter (
+             where s.detail ? k.question_key)::integer
+             as answered,
+           count(s.response_id) filter (
+             where coalesce((s.detail -> k.question_key
+                              ->> 'correct')::boolean, false))
+             ::integer as correct
+      from public.form_quiz_keys k
+      join jsonb_array_elements(v_form.questions) q
+        on q.value ->> 'key' = k.question_key
+      left join public.form_quiz_scores s
+        on s.form_id = p_form_id
+     where k.form_id = p_form_id
+       and not coalesce((q.value ->> 'archived')::boolean, false)
+     group by k.question_key, q.value ->> 'label', k.points
+  )
+  select jsonb_build_object(
+    'respondents', (select count(*)::integer
+                      from public.form_quiz_scores
+                     where form_id = p_form_id),
+    'average_score', (select round(avg(score), 1)
+                        from public.form_quiz_scores
+                       where form_id = p_form_id),
+    'average_percent', (select round(
+                          avg(score / nullif(max_score, 0)
+                              * 100), 1)
+                          from public.form_quiz_scores
+                         where form_id = p_form_id
+                           and max_score > 0),
+    'max_score', (select coalesce(sum(points), 0)
+                    from per_question),
+    'released', public.form_quiz_is_released(p_form_id),
+    'release', v_form.quiz_release,
+    'questions', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'question_key', question_key,
+               'label', label,
+               'answered', answered,
+               'correct', correct,
+               'wrong', answered - correct,
+               'percent_correct', case when answered > 0
+                 then round(correct::numeric / answered * 100, 1)
+                 else null end,
+               'points', points)
+             order by (answered - correct) desc,
+                      case when answered > 0
+                        then correct::numeric / answered
+                        else 1 end,
+                      label)
+        from per_question
+    ), '[]'::jsonb))
+  into v_result;
+  return v_result;
+end;
+$$;
+
+-- Respostas pela porta registrada: colaborador le por aqui e
+-- a leitura fica em evento, com pontuacao junto quando e
+-- conferencia. Quem ja lia direto tambem pode usar, sem
+-- evento de colaborador.
+create or replace function public.form_get_form_responses(
+  p_form_id uuid
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+begin
+  if not exists (
+    select 1 from public.form_surveys where id = p_form_id
+  ) then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null
+     or not public.form_can_read_responses(p_form_id) then
+    raise exception 'Formularios: sem permissao para ler as '
+      'respostas deste formulario.';
+  end if;
+  if public.form_is_collaborator(p_form_id, v_actor)
+     and not public.form_can_read_responses_direct(p_form_id) then
+    perform public.form_log_event(
+      p_form_id, v_actor, 'leitura_colaborador',
+      'Colaborador leu as respostas.');
+  end if;
+  return jsonb_build_object(
+    'responses', coalesce((
+      select jsonb_agg(to_jsonb(r) order by r.submitted_at)
+        from public.form_responses r
+       where r.form_id = p_form_id
+         and r.member_id is not null
+    ), '[]'::jsonb),
+    'scores', coalesce((
+      select jsonb_agg(to_jsonb(s))
+        from public.form_quiz_scores s
+       where s.form_id = p_form_id
+    ), '[]'::jsonb));
+end;
+$$;
+
+revoke execute on function public.form_quiz_configure(
+  uuid, boolean, text, boolean, jsonb) from public, anon;
+revoke execute on function public.form_template_quiz_configure(
+  uuid, boolean, text, boolean, jsonb) from public, anon;
+revoke execute on function public.form_quiz_get_keys(uuid, uuid)
+  from public, anon;
+revoke execute on function public.form_quiz_release_result(uuid)
+  from public, anon;
+revoke execute on function public.form_quiz_my_result(uuid)
+  from public, anon;
+revoke execute on function public.form_quiz_summary(uuid)
+  from public, anon;
+revoke execute on function public.form_get_form_responses(uuid)
+  from public, anon;
+grant execute on function public.form_quiz_configure(
+  uuid, boolean, text, boolean, jsonb) to authenticated;
+grant execute on function public.form_template_quiz_configure(
+  uuid, boolean, text, boolean, jsonb) to authenticated;
+grant execute on function public.form_quiz_get_keys(uuid, uuid)
+  to authenticated;
+grant execute on function public.form_quiz_release_result(uuid)
+  to authenticated;
+grant execute on function public.form_quiz_my_result(uuid)
+  to authenticated;
+grant execute on function public.form_quiz_summary(uuid)
+  to authenticated;
+grant execute on function public.form_get_form_responses(uuid)
+  to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 8. RPCs de colaborador e do banco de perguntas
+-- ---------------------------------------------------------------------
+
+-- Convidar coeditor ou leitor: ato de quem criou ou de quem
+-- comanda, convidado dentro do escopo de quem criou e com a
+-- mesma cerca de criacao (forms.create). Conta oculta e pessoa
+-- inativa fora. Quem ja e criador ou responsavel nao precisa
+-- de convite. Trocar o papel de quem ja colabora e o mesmo ato.
+create or replace function public.form_collaborator_invite(
+  p_form_id uuid, p_member_id uuid, p_role text
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_member public.profiles%rowtype;
+  v_scope_owner uuid;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null
+     or not (v_form.created_by = v_actor
+             or public.form_can_command(p_form_id)) then
+    raise exception 'Formularios: convidar colaborador e de '
+      'quem criou ou de quem comanda o formulario.';
+  end if;
+  if p_role not in ('coeditor', 'leitor') then
+    raise exception 'Formularios: colaborador e coeditor ou '
+      'leitor.';
+  end if;
+  select * into v_member from public.profiles
+   where id = p_member_id;
+  if not found or v_member.status <> 'ativo' then
+    raise exception 'Formularios: colaborador precisa ser '
+      'pessoa ativa da equipe.';
+  end if;
+  if public.member_is_hidden(p_member_id) then
+    raise exception 'Formularios: conta oculta nao entra como '
+      'colaborador.';
+  end if;
+  if p_member_id = v_form.created_by
+     or p_member_id = v_form.responsible_id then
+    raise exception 'Formularios: criador e responsavel ja '
+      'trabalham neste formulario, sem convite.';
+  end if;
+  if not public.form_user_has_permission(
+       p_member_id, 'forms.create')
+     and not public.form_user_has_permission(
+       p_member_id, 'forms.manage_all') then
+    raise exception 'Formularios: colaborador tem a mesma '
+      'cerca de quem cria: comando, gerente e lider no '
+      'escopo. Esta pessoa nao cria formulario, entao nao '
+      'entra como coeditor nem leitor.';
+  end if;
+  v_scope_owner := coalesce(v_form.created_by,
+                            v_form.responsible_id);
+  if not public.has_permission('forms.manage_all')
+     and v_scope_owner is not null
+     and not public.signature_shares_scope(
+           v_scope_owner, p_member_id) then
+    raise exception 'Formularios: colaborador fora do escopo '
+      'de quem criou o formulario. Sem forms.manage_all, o '
+      'convite so alcanca quem tem o mesmo subsistema '
+      'principal ou participa do nucleo liderado.';
+  end if;
+  insert into public.form_collaborators
+    (form_id, member_id, role, invited_by)
+  values (p_form_id, p_member_id, p_role, v_actor)
+  on conflict (form_id, member_id) do update
+    set role = excluded.role, invited_by = excluded.invited_by;
+  perform public.form_notify(
+    p_member_id, 'Você entrou em um formulário',
+    'Você foi convidado como '
+    || case when p_role = 'coeditor' then 'coeditor'
+            else 'leitor' end
+    || ' de "' || v_form.title || '".');
+  perform public.form_log_event(
+    p_form_id, v_actor, 'colaborador_convidado',
+    coalesce(v_member.full_name, 'Pessoa da equipe')
+    || ' como ' || p_role || '.');
+end;
+$$;
+
+create or replace function public.form_collaborator_remove(
+  p_form_id uuid, p_member_id uuid
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_name text;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null
+     or not (v_actor = p_member_id
+             or v_form.created_by = v_actor
+             or public.form_can_command(p_form_id)) then
+    raise exception 'Formularios: remover colaborador e de '
+      'quem criou, de quem comanda ou da propria pessoa.';
+  end if;
+  select full_name into v_name from public.profiles
+   where id = p_member_id;
+  delete from public.form_collaborators
+   where form_id = p_form_id and member_id = p_member_id;
+  if not found then
+    raise exception 'Formularios: esta pessoa nao colabora '
+      'neste formulario.';
+  end if;
+  if v_actor <> p_member_id then
+    perform public.form_notify(
+      p_member_id, 'Colaboração encerrada',
+      'Sua colaboração em "' || v_form.title
+      || '" foi encerrada.');
+  end if;
+  perform public.form_log_event(
+    p_form_id, v_actor, 'colaborador_removido',
+    coalesce(v_name, 'Pessoa da equipe') || '.');
+end;
+$$;
+
+-- Banco de perguntas: guardar e atualizar a propria pergunta,
+-- com gabarito validado quando houver. A pergunta entra como
+-- copia editavel em quem usar, sem vinculo com o banco.
+create or replace function public.form_question_bank_save(
+  p_id uuid,
+  p_question jsonb,
+  p_answer jsonb,
+  p_points numeric,
+  p_explanation text
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_question jsonb;
+  v_id uuid := p_id;
+begin
+  if v_actor is null or not public.form_can_create() then
+    raise exception 'Formularios: banco de perguntas e de '
+      'quem cria formulario.';
+  end if;
+  v_question := public.form_validate_questions(
+    jsonb_build_array(coalesce(p_question, '{}'::jsonb))) -> 0;
+  if p_answer is not null and p_answer <> 'null'::jsonb then
+    perform public.form_quiz_validate_keys(
+      jsonb_build_array(v_question),
+      jsonb_build_array(jsonb_build_object(
+        'question_key', v_question ->> 'key',
+        'answer', p_answer,
+        'points', coalesce(p_points, 1),
+        'explanation', coalesce(p_explanation, ''))));
+  end if;
+  if v_id is null then
+    insert into public.form_question_bank
+      (owner_id, question, answer, points, explanation)
+    values
+      (v_actor, v_question,
+       case when p_answer = 'null'::jsonb then null
+            else p_answer end,
+       coalesce(p_points, 1),
+       nullif(btrim(coalesce(p_explanation, '')), ''))
+    returning id into v_id;
+  else
+    update public.form_question_bank
+       set question = v_question,
+           answer = case when p_answer = 'null'::jsonb
+                         then null else p_answer end,
+           points = coalesce(p_points, 1),
+           explanation = nullif(
+             btrim(coalesce(p_explanation, '')), ''),
+           updated_at = now()
+     where id = v_id
+       and (owner_id = v_actor
+            or public.has_permission('forms.manage_all'));
+    if not found then
+      raise exception 'Formularios: pergunta do banco nao '
+        'encontrada ou de outra pessoa.';
+    end if;
+  end if;
+  perform public.form_log_event(
+    null, v_actor, 'banco_pergunta_salva',
+    v_question ->> 'label');
+  return v_id;
+end;
+$$;
+
+create or replace function public.form_question_bank_archive(
+  p_id uuid, p_archived boolean
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+begin
+  if v_actor is null then
+    raise exception 'Formularios: sessao sem acesso ao sistema.';
+  end if;
+  update public.form_question_bank
+     set archived = coalesce(p_archived, true),
+         updated_at = now()
+   where id = p_id
+     and (owner_id = v_actor
+          or public.has_permission('forms.manage_all'));
+  if not found then
+    raise exception 'Formularios: pergunta do banco nao '
+      'encontrada ou de outra pessoa.';
+  end if;
+  perform public.form_log_event(
+    null, v_actor, 'banco_pergunta_arquivada', p_id::text);
+end;
+$$;
+
+revoke execute on function public.form_collaborator_invite(
+  uuid, uuid, text) from public, anon;
+revoke execute on function public.form_collaborator_remove(uuid, uuid)
+  from public, anon;
+revoke execute on function public.form_question_bank_save(
+  uuid, jsonb, jsonb, numeric, text) from public, anon;
+revoke execute on function public.form_question_bank_archive(
+  uuid, boolean) from public, anon;
+grant execute on function public.form_collaborator_invite(
+  uuid, uuid, text) to authenticated;
+grant execute on function public.form_collaborator_remove(uuid, uuid)
+  to authenticated;
+grant execute on function public.form_question_bank_save(
+  uuid, jsonb, jsonb, numeric, text) to authenticated;
+grant execute on function public.form_question_bank_archive(
+  uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 9. Edicao a duas maos e duplicar com gabarito
+-- ---------------------------------------------------------------------
+-- form_update e form_save_questions iguais as da 0088, com o
+-- coeditor editando rascunho e formulario aberto, sem trocar
+-- responsavel e sem comandar. Edicao do colaborador fica em
+-- evento proprio. Gabarito de pergunta que saiu nao fica
+-- pendurado.
+
+create or replace function public.form_update(
+  p_form_id uuid,
+  p_title text,
+  p_description text,
+  p_questions jsonb,
+  p_anonymous boolean,
+  p_allow_edit boolean,
+  p_release_summary boolean,
+  p_retention_days integer,
+  p_responsible_id uuid,
+  p_deadline_at timestamptz
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_form.status = 'rascunho' then
+    if v_actor is null
+       or not public.form_can_edit_form(p_form_id) then
+      raise exception 'Formularios: sem permissao para editar '
+        'este rascunho.';
+    end if;
+    if coalesce(btrim(p_title), '') = '' then
+      raise exception 'Formularios: formulario sem titulo.';
+    end if;
+    if public.form_is_collaborator(p_form_id, v_actor, 'coeditor')
+       and not public.form_can_read_responses_direct(p_form_id)
+       and coalesce(p_responsible_id, v_form.responsible_id)
+           <> v_form.responsible_id then
+      raise exception 'Formularios: coeditor edita o '
+        'formulario, mas trocar o responsavel e de quem criou '
+        'ou de quem comanda.';
+    end if;
+    perform public.form_check_responsible(
+      coalesce(v_form.created_by, v_actor),
+      coalesce(p_responsible_id, v_form.responsible_id));
+    perform public.form_check_combo(
+      coalesce(p_anonymous, false),
+      public.form_validate_questions(
+        coalesce(p_questions, '[]'::jsonb)));
+    update public.form_surveys
+       set title = btrim(p_title),
+           description = nullif(btrim(coalesce(p_description, '')),
+                                ''),
+           questions = public.form_validate_questions(
+             coalesce(p_questions, '[]'::jsonb)),
+           anonymous = coalesce(p_anonymous, false),
+           allow_edit = coalesce(p_allow_edit, false),
+           release_summary = coalesce(p_release_summary, false),
+           retention_days = p_retention_days,
+           responsible_id = coalesce(p_responsible_id,
+                                     v_form.responsible_id),
+           deadline_at = p_deadline_at,
+           updated_at = now()
+     where id = p_form_id;
+  elsif v_form.status = 'aberto' then
+    if not (public.form_can_command(p_form_id)
+            or public.form_is_collaborator(
+                 p_form_id, v_actor, 'coeditor')) then
+      raise exception 'Formularios: formulario aberto so o '
+        'responsavel, o comando ou o coeditor ajusta.';
+    end if;
+    update public.form_surveys
+       set deadline_at = p_deadline_at,
+           release_summary = coalesce(p_release_summary,
+                                      v_form.release_summary),
+           allow_edit = coalesce(p_allow_edit, v_form.allow_edit),
+           updated_at = now()
+     where id = p_form_id;
+  elsif v_form.status = 'fechado' then
+    -- Fechado so muda a liberacao do resumo, pelo criador,
+    -- responsavel ou comando: liberar depois do fechamento e o
+    -- desenho da revisao, sem reabrir para ajustar.
+    if v_actor is null
+       or not (v_form.created_by = v_actor
+               or v_form.responsible_id = v_actor
+               or public.has_permission('forms.manage_all')) then
+      raise exception 'Formularios: sem permissao para liberar o '
+        'resumo deste formulario.';
+    end if;
+    update public.form_surveys
+       set release_summary = coalesce(p_release_summary,
+                                      v_form.release_summary),
+           updated_at = now()
+     where id = p_form_id;
+  else
+    raise exception 'Formularios: formulario arquivado nao edita '
+      'configuracao.';
+  end if;
+  perform public.form_log_event(
+    p_form_id, v_actor,
+    case when public.form_is_collaborator(p_form_id, v_actor)
+              and not public.form_can_read_responses_direct(
+                    p_form_id)
+         then 'edicao_colaborador' else 'editado' end,
+    v_form.title);
+end;
+$$;
+
+create or replace function public.form_save_questions(
+  p_form_id uuid, p_questions jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_new jsonb;
+  v_old_q jsonb;
+  v_new_q jsonb;
+  v_answered text[];
+  v_out jsonb := '[]'::jsonb;
+  v_splits text := '';
+  v_version jsonb;
+  v_suffix text;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id for update;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_form.status = 'arquivado' then
+    raise exception 'Formularios: formulario arquivado nao edita '
+      'perguntas.';
+  end if;
+  if v_form.status = 'rascunho' then
+    if v_actor is null
+       or not public.form_can_edit_form(p_form_id) then
+      raise exception 'Formularios: sem permissao para editar as '
+        'perguntas deste rascunho.';
+    end if;
+    perform public.form_check_combo(
+      v_form.anonymous,
+      public.form_validate_questions(
+        coalesce(p_questions, '[]'::jsonb)));
+    update public.form_surveys
+       set questions = public.form_validate_questions(
+             coalesce(p_questions, '[]'::jsonb)),
+           updated_at = now()
+     where id = p_form_id;
+    delete from public.form_quiz_keys k
+     where k.form_id = p_form_id
+       and not exists (
+         select 1 from jsonb_array_elements(
+                  public.form_validate_questions(
+                    coalesce(p_questions, '[]'::jsonb))) q
+          where q ->> 'key' = k.question_key
+            and not coalesce((q ->> 'archived')::boolean, false));
+    perform public.form_log_event(
+      p_form_id, v_actor,
+      case when public.form_is_collaborator(p_form_id, v_actor)
+                and not public.form_can_read_responses_direct(
+                      p_form_id)
+           then 'edicao_colaborador' else 'perguntas_editadas'
+      end,
+      'Rascunho: perguntas substituidas.');
+    return;
+  end if;
+  if not (public.form_can_command(p_form_id)
+          or public.form_is_collaborator(
+               p_form_id, v_actor, 'coeditor')) then
+    raise exception 'Formularios: pergunta de formulario aberto '
+      'so o responsavel, o comando ou o coeditor edita.';
+  end if;
+  v_new := public.form_validate_questions(
+    coalesce(p_questions, '[]'::jsonb));
+  perform public.form_check_combo(v_form.anonymous, v_new);
+  select coalesce(array_agg(distinct k), array[]::text[])
+    into v_answered
+    from public.form_responses r,
+         lateral jsonb_object_keys(r.answers) as k
+   where r.form_id = p_form_id;
+  for v_old_q in
+    select value from jsonb_array_elements(v_form.questions)
+  loop
+    if (v_old_q ->> 'key') = any (v_answered)
+       and not exists (
+         select 1 from jsonb_array_elements(v_new) q
+         where q ->> 'id' = v_old_q ->> 'id'
+       ) then
+      raise exception 'Formularios: pergunta com resposta nao e '
+        'apagada; arquive a pergunta: %.', v_old_q ->> 'label';
+    end if;
+  end loop;
+  for v_new_q in select value from jsonb_array_elements(v_new)
+  loop
+    select value into v_old_q
+      from jsonb_array_elements(v_form.questions)
+     where value ->> 'id' = v_new_q ->> 'id';
+    if v_old_q is not null
+       and (v_old_q ->> 'key') = any (v_answered)
+       and (v_new_q ->> 'label' <> v_old_q ->> 'label'
+            or v_new_q ->> 'type' <> v_old_q ->> 'type'
+            or coalesce(v_new_q -> 'options', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'options', '[]'::jsonb)
+            or coalesce(v_new_q -> 'rows', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'rows', '[]'::jsonb)
+            or coalesce(v_new_q -> 'columns', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'columns', '[]'::jsonb)
+            or coalesce(v_new_q ->> 'dynamic_source', '') <>
+               coalesce(v_old_q ->> 'dynamic_source', '')
+            or coalesce((v_new_q ->> 'allow_other')::boolean,
+                        false) <>
+               coalesce((v_old_q ->> 'allow_other')::boolean,
+                        false)
+            or coalesce(v_new_q ->> 'min_selections', '') <>
+               coalesce(v_old_q ->> 'min_selections', '')
+            or coalesce(v_new_q ->> 'max_selections', '') <>
+               coalesce(v_old_q ->> 'max_selections', '')
+            or coalesce(v_new_q ->> 'max_chars', '') <>
+               coalesce(v_old_q ->> 'max_chars', '')
+            or coalesce(v_new_q ->> 'number_kind', 'decimal') <>
+               coalesce(v_old_q ->> 'number_kind', 'decimal')
+            or coalesce(v_new_q ->> 'scale_min', '') <>
+               coalesce(v_old_q ->> 'scale_min', '')
+            or coalesce(v_new_q ->> 'scale_max', '') <>
+               coalesce(v_old_q ->> 'scale_max', '')
+            or coalesce(v_new_q ->> 'min', '') <>
+               coalesce(v_old_q ->> 'min', '')
+            or coalesce(v_new_q ->> 'max', '') <>
+               coalesce(v_old_q ->> 'max', '')
+            or coalesce(v_new_q -> 'branch_rules', '[]'::jsonb) <>
+               coalesce(v_old_q -> 'branch_rules', '[]'::jsonb))
+       -- Limite de vagas nao versiona: e capacidade, nao
+       -- sentido da resposta. Aumentar promove a espera abaixo.
+       then
+      v_suffix := substr(replace(gen_random_uuid()::text, '-', ''),
+                         1, 8);
+      v_out := v_out || jsonb_set(v_old_q, '{archived}',
+                                  'true'::jsonb);
+      v_version := v_new_q
+        || jsonb_build_object(
+             'id', gen_random_uuid()::text,
+             'key', (v_old_q ->> 'key') || '_' || v_suffix,
+             'archived', false);
+      v_out := v_out || v_version;
+      v_splits := v_splits || ' Pergunta respondida ganhou versao '
+        || 'nova: "' || (v_old_q ->> 'label') || '" arquivada, "'
+        || (v_new_q ->> 'label') || '" no lugar.';
+    else
+      v_out := v_out || v_new_q;
+    end if;
+    v_old_q := null;
+  end loop;
+  v_out := public.form_validate_questions(v_out);
+  update public.form_surveys
+     set questions = v_out, updated_at = now()
+   where id = p_form_id;
+  -- Vaga de pergunta arquivada, versionada ou opcao que saiu do
+  -- limite nao fica pendurada; limite maior promove a espera.
+  delete from public.form_slot_claims c
+   where c.form_id = p_form_id
+     and not exists (
+       select 1 from jsonb_array_elements(v_out) q
+        where q ->> 'key' = c.question_key
+          and not coalesce((q ->> 'archived')::boolean, false)
+          and jsonb_typeof(q -> 'slot_limits') = 'object'
+          and q -> 'slot_limits' ? c.option_value);
+  perform public.form_slot_promote(p_form_id, v_out, null);
+  -- Gabarito de pergunta arquivada, versionada ou apagada nao
+  -- fica pendurado conferindo pergunta que saiu.
+  delete from public.form_quiz_keys k
+   where k.form_id = p_form_id
+     and not exists (
+       select 1 from jsonb_array_elements(v_out) q
+        where q ->> 'key' = k.question_key
+          and not coalesce((q ->> 'archived')::boolean, false));
+  if v_form.quiz_mode then
+    perform public.form_quiz_recompute(p_form_id);
+  end if;
+  perform public.form_log_event(
+    p_form_id, v_actor,
+    case when public.form_is_collaborator(p_form_id, v_actor)
+              and not public.form_can_read_responses_direct(
+                    p_form_id)
+         then 'edicao_colaborador' else 'perguntas_editadas' end,
+    'Formulario ' || v_form.status || ': '
+    || jsonb_array_length(v_out) || ' pergunta(s).' || v_splits);
+end;
+$$;
+
+revoke execute on function public.form_update(
+  uuid, text, text, jsonb, boolean, boolean, boolean, integer,
+  uuid, timestamptz) from public, anon;
+grant execute on function public.form_update(
+  uuid, text, text, jsonb, boolean, boolean, boolean, integer,
+  uuid, timestamptz) to authenticated;
+revoke execute on function public.form_save_questions(uuid, jsonb)
+  from public, anon;
+grant execute on function public.form_save_questions(uuid, jsonb)
+  to authenticated;
+
+-- Duplicar copia configuracao e gabarito da conferencia no
+-- servidor. Leitor nao duplica: duplicar entregaria o gabarito
+-- da copia a quem so le respostas. Coeditor duplica, porque ja
+-- le o gabarito no editor.
+create or replace function public.form_duplicate(p_form_id uuid)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := public.form_actor_id();
+  v_form public.form_surveys%rowtype;
+  v_id uuid;
+begin
+  select * into v_form from public.form_surveys
+   where id = p_form_id;
+  if not found then
+    raise exception 'Formularios: formulario nao encontrado.';
+  end if;
+  if v_actor is null or not public.form_can_create()
+     or not (public.form_can_read_responses_direct(p_form_id)
+             or public.form_is_collaborator(
+                  p_form_id, v_actor, 'coeditor')) then
+    raise exception 'Formularios: sem permissao para duplicar '
+      'este formulario.';
+  end if;
+  insert into public.form_surveys
+    (title, description, questions, anonymous, allow_edit,
+     release_summary, retention_days, responsible_id, created_by,
+     template_id, confirmation_message, remind_3d, remind_1d,
+     quiz_mode, quiz_release, quiz_shuffle_options)
+  values
+    (v_form.title || ' (cópia)', v_form.description,
+     v_form.questions, v_form.anonymous, v_form.allow_edit,
+     v_form.release_summary, v_form.retention_days, v_actor,
+     v_actor, v_form.template_id, v_form.confirmation_message,
+     v_form.remind_3d, v_form.remind_1d,
+     v_form.quiz_mode, v_form.quiz_release,
+     v_form.quiz_shuffle_options)
+  returning id into v_id;
+  insert into public.form_quiz_keys
+    (form_id, question_key, answer, points, explanation)
+  select v_id, question_key, answer, points, explanation
+    from public.form_quiz_keys
+   where form_id = p_form_id;
+  perform public.form_log_event(
+    v_id, v_actor, 'criado',
+    'Duplicado de "' || v_form.title || '".');
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.form_duplicate(uuid)
+  from public, anon;
+grant execute on function public.form_duplicate(uuid)
+  to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 10. Modelo de partida de conferencia, em rascunho
+-- ---------------------------------------------------------------------
+-- Sexto modelo de partida, identificado, resultado depois do
+-- fechamento e opcoes embaralhadas. Nasce rascunho para
+-- revisar pergunta e gabarito antes de ativar, sem dado real.
+
+insert into public.form_templates
+  (title, description, status, questions, anonymous, allow_edit,
+   release_summary, retention_days, created_by, quiz_mode,
+   quiz_release, quiz_shuffle_options)
+select 'Conferência de treinamento',
+       'Modo conferência identificado, para conferir '
+       || 'entendimento depois de treinamento de oficina, '
+       || 'regulamento ou segurança. Modelo de partida: revise '
+       || 'as perguntas com o comando e confira o gabarito '
+       || 'antes de ativar. Resultado depois do fechamento, '
+       || 'sem nota oficial e sem ranking.',
+       'rascunho',
+       public.form_validate_questions('[
+         {"id":"partida-conferencia_seguranca","key":"conferencia_seguranca","label":"Antes de ligar uma máquina da oficina, o que vem primeiro?","type":"escolha_unica","required":true,"options":["Conferir proteção, área livre e EPI","Ligar para aquecer enquanto se prepara","Pedir para outra pessoa segurar a peça"]},
+         {"id":"partida-conferencia_registro","key":"conferencia_registro","label":"Onde fica registrado o que foi feito na oficina?","type":"lista_suspensa","required":true,"options":["No registro da atividade da equipe","Na memória de quem fez","Em conversa solta depois"]},
+         {"id":"partida-conferencia_duvida","key":"conferencia_duvida","label":"O que você faz ao encontrar uma situação que não sabe resolver na oficina?","type":"texto_curto","required":true,"help":"Resposta curta, com as suas palavras."}
+       ]'::jsonb),
+       false, false, false, 730, null, true,
+       'apos_fechamento', true
+where not exists (
+  select 1 from public.form_templates t
+  where t.title = 'Conferência de treinamento'
+    and t.created_by is null);
+
+insert into public.form_quiz_keys
+  (template_id, question_key, answer, points, explanation)
+select t.id, k.question_key, k.answer, 1, k.explanation
+  from public.form_templates t
+  cross join (values
+    ('conferencia_seguranca',
+     '"Conferir proteção, área livre e EPI"'::jsonb,
+     'Proteção, área livre e EPI vêm antes de ligar qualquer máquina.'),
+    ('conferencia_registro',
+     '"No registro da atividade da equipe"'::jsonb,
+     'O registro da atividade é a memória da equipe sobre o que foi feito.'),
+    ('conferencia_duvida',
+     '["parar e pedir ajuda", "pedir ajuda", "chamar o responsável", "parar e chamar ajuda"]'::jsonb,
+     'Na dúvida, pare e peça ajuda antes de continuar.')
+  ) as k(question_key, answer, explanation)
+ where t.title = 'Conferência de treinamento'
+   and t.created_by is null
+on conflict do nothing;

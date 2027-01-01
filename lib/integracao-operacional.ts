@@ -91,7 +91,7 @@ export interface OperationalEvent {
 }
 
 export type PurchaseStatus =
-  | 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada'
+  | 'rascunho' | 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada'
   | 'comprada' | 'recebida' | 'cancelada';
 
 /**
@@ -104,6 +104,9 @@ export type PurchaseStatus =
  * botão de cancelamento com confirmação nesses casos.
  */
 export const PURCHASE_STATUS_TRANSITIONS: Record<PurchaseStatus, PurchaseStatus[]> = {
+  // Rascunho (0090, M3) é revisão de quem pediu: só vira pedido
+  // (solicitada) ou cancela, nunca pula para aprovação.
+  rascunho: ['solicitada', 'cancelada'],
   solicitada: ['em_cotacao', 'aprovada', 'rejeitada', 'cancelada'],
   em_cotacao: ['aprovada', 'rejeitada', 'cancelada'],
   aprovada: ['comprada', 'cancelada'],

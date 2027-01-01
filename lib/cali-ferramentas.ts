@@ -1038,7 +1038,7 @@ function toolPatrocinios(
 }
 
 const PURCHASE_STATUS_LABELS: Record<string, string> = {
-  solicitada: 'solicitada', em_cotacao: 'em cotação',
+  rascunho: 'rascunho em revisão', solicitada: 'solicitada', em_cotacao: 'em cotação',
   aprovada: 'aprovada', rejeitada: 'rejeitada', comprada: 'comprada',
   recebida: 'recebida', cancelada: 'cancelada',
 };

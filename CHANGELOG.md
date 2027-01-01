@@ -4,6 +4,92 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2026-12-31 (Formulários, onda M3: resposta virando ação)
+
+- Aba Virar ação nas respostas, sempre proposta editável
+  confirmada por quem comanda o formulário, nunca automática, com
+  permissão do módulo destino conferida no servidor.
+- Disponibilidade com mapa de calor e recorte por subsistema
+  virando evento no calendário no horário escolhido, convidando
+  quem marcou aquele horário. Tamanhos com contagem, quantidade
+  editável e quem falta virando lista de compra em rascunho em
+  Compras, para revisão antes de virar pedido. Ponto mais fraco
+  do feedback virando tarefa proposta com título editável,
+  responsável e prazo.
+- Presença com vaga alimentando o evento do calendário direto
+  das vagas, confirmados e espera na mesma lista, sem segunda
+  lista nem segundo evento. Comparar edições do mesmo modelo com
+  média, distribuição, variação e amostra declaradas.
+- Pesquisa anônima só gera ação agregada com 5 respostas ou mais,
+  sem convite nominal nem nome de quem falta. Migration 0090
+  aditiva e idempotente, pendente de Marcelo rodar depois da 0089
+  e antes do deploy. Onda M5 não entrou.
+
+## 2026-12-31 (Formulários, onda M4: ler com profundidade)
+
+- Leitura profunda nas respostas: cruzamento por subsistema
+  principal, núcleo de Gestão, cargo e temporada de ingresso, com
+  recorte congelado no envio. Na anônima, só recorte com célula
+  mínima de 5 respostas é detalhado, agregado no servidor e sem
+  vínculo com a pessoa; recorte abaixo do mínimo fica omitido e
+  declarado, e a leitura fica registrada sem conteúdo.
+- Evolução dos envios por dia e funil por seção com quantos
+  abriram, onde pararam e quantos enviaram, só em contagem, a
+  partir de evento mínimo sem conteúdo registrado na abertura e
+  na primeira resposta em cada seção, sem expor resposta de quem
+  não enviou.
+- Tabela com busca, filtro por resposta e ordenação, exportação
+  registrada do recorte ou do todo declarado, com recorte anônimo
+  abaixo de 5 linhas recusado. Relatório imprimível do resumo no
+  padrão da casa, sem nome nem texto bruto individual, e palavra
+  frequente do texto livre declarada como contagem.
+- Permissões, anônima sem vínculo, conta oculta fora do público e
+  selo sem leitura como antes, CalangoGPT fora. Migration 0089
+  aditiva e idempotente, pendente de Marcelo rodar depois da 0088
+  e antes do deploy. Ondas M3 e M5 não entraram.
+
+## 2026-12-31 (Formulários, onda M2: caminho, vaga e ritmo)
+
+- Lógica condicional em escolha única e lista: ao fim da seção, a
+  resposta leva a uma seção à frente, pula a próxima seção ou
+  encerra. Pergunta fora do caminho não aparece nem exige resposta,
+  e o servidor recusa resposta nela.
+- Vaga por opção em escolha única e caixas, com limite, contagem ao
+  vivo sem nome, lista de espera em ordem de chegada e promoção
+  declarada com aviso interno quando alguém desiste ou edita para
+  fora. A trava da linha do formulário serializa a corrida pela
+  última vaga. Vaga em pesquisa anônima é recusada no servidor,
+  porque a promoção ligaria a resposta à pessoa.
+- Abertura agendada com público definido, abrindo sozinha na
+  varredura com aviso interno, e lembrete programado 3 e 1 dia
+  antes do prazo respeitando o teto de um por dia somado ao manual.
+- Repetir a partir do modelo ativo com título e datas novos em um
+  ato, mantendo o vínculo com o modelo, agendando ou abrindo no
+  mesmo ato. Mensagem de confirmação própria e cópia da própria
+  resposta na tela de confirmação, com a situação da vaga.
+- Permissões, anônima sem vínculo, conta oculta fora do público e
+  selo sem leitura como antes, CalangoGPT fora. Migration 0088
+  aditiva e idempotente, pendente de Marcelo rodar depois da 0087 e
+  antes do deploy. Ondas M3 a M5 não entraram.
+
+## 2026-12-31 (Formulários, onda M1: perguntar melhor)
+
+- Outro com texto livre em escolha única e caixas, agrupado no
+  resumo; validação simples de mínimo e máximo de seleções, limite
+  de caracteres e número inteiro ou decimal; hora e data com hora;
+  grade genérica de dias por turnos configurável com mapa de calor;
+  matriz de escala com média por item; ordenação de prioridades com
+  posição média. No celular, a grade vira lista por linha.
+- Opções dinâmicas de subsistema, núcleo, protótipo e pessoa do
+  cadastro vivo, congeladas no texto ao responder; conta oculta fora
+  da opção pessoa. Editor importa pergunta de modelo ou formulário
+  meu e cola opções uma por linha. Modelos de partida atualizados em
+  rascunho: disponibilidade em grade e prioridade do semestre novo.
+- Servidor recusa resposta inválida de cada tipo novo; anônima,
+  permissões e selo sem leitura como antes, CalangoGPT fora.
+  Migration 0087 aditiva e idempotente, pendente de Marcelo rodar
+  depois da 0086 e antes do deploy. Ondas M2 a M5 não entraram.
+
 ## 2026-12-31 (Ingresso ajustável na própria ficha)
 
 - Defeito relatado por Marcelo: dado da ficha que a Capitania

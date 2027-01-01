@@ -1,15 +1,15 @@
 # Inventário baseline × migrations (gerado por scripts/audit-baseline.mjs)
 
-Migrations: 85 (0001_core.sql … 0086_ingresso_propria_ficha.sql)
+Migrations: 90 (0001_core.sql … 0091_formularios_conferencia_duas_maos.sql)
 
 | Objeto | Migrations | Baseline | Resultado |
 |---|---|---|---|
-| tabelas | 129 | 129 | idêntico |
-| policies | 309 | 309 | idêntico |
-| funcoes | 368 | 368 | idêntico |
-| triggers | 159 | 159 | idêntico |
-| indices | 165 | 165 | idêntico |
-| rls | 130 | 130 | idêntico |
+| tabelas | 136 | 136 | idêntico |
+| policies | 311 | 311 | idêntico |
+| funcoes | 443 | 443 | idêntico |
+| triggers | 167 | 167 | idêntico |
+| indices | 175 | 175 | idêntico |
+| rls | 137 | 137 | idêntico |
 | tipos | 0 | 0 | idêntico |
 
 Divergências: **0**.

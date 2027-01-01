@@ -4,8 +4,39 @@
 // oculta fora do público, pergunta arquivada sem apagar resposta,
 // rótulo trocado vira versão nova, exportação registrada, editar
 // resposta desligado recusado, prazo vencido recusado e sweep
-// fecha, criador sem ser responsável lê mas não comanda. Baseline
-// completa (já com a 0085) e reaplicação da 0085 duas vezes.
+// fecha, criador sem ser responsável lê mas não comanda. Onda M1
+// (0087): Outro, validações, hora e data com hora, grade, matriz,
+// ordenação e opções dinâmicas recusando inválido no servidor,
+// conta oculta fora da opção pessoa e modelo de partida em grade.
+// Onda M2 (0088): caminho condicional recusando fora do caminho,
+// vaga com espera ordenada, promoção com aviso ao editar para
+// fora e ao desistir, serialização da última vaga na trava da
+// linha do formulário, anônima com vaga recusada, abertura
+// agendada, lembrete programado 3d/1d no teto de um por dia
+// somado ao manual e repetir do modelo mantendo o vínculo.
+// Onda M4 (0089): cruzamento por subsistema com carimbo no envio,
+// anônima só célula mínima de 5 no servidor sem vínculo, funil por
+// seção a partir de evento mínimo sem conteúdo e exportação
+// registrada do recorte ou do todo declarado, com recorte anônimo
+// abaixo do mínimo recusado. Selo sem leitura também aqui.
+// Onda M3 (0090): mapa de calor com recorte por subsistema,
+// evento de disponibilidade convidando respondentes, tamanhos
+// virando lista de compra em rascunho revisável antes do pedido,
+// ponto fraco virando tarefa com responsável e prazo, presença
+// com vaga alimentando o evento sem segunda lista e promovendo a
+// espera no evento ao desistir. Ação só com confirmação de quem
+// comanda e permissão do módulo destino; anônima só agregada,
+// sem convite nominal nem nome, recorte pequeno suprimido.
+// Onda M5 (0091): conferência com gabarito fora das perguntas,
+// sem vazamento para quem responde antes da liberação, ponto e
+// explicação por pergunta, resultado imediato, depois do
+// fechamento e liberado pelo responsável, média e mais erradas
+// sem ranking, anônima com conferência recusada, banco de
+// perguntas do escopo e coeditor e leitor convidados dentro do
+// escopo de quem criou, com leitura e edição em evento e selo
+// sem acesso.
+// Baseline completa, reaplicação da 0085, da 0087, da 0088, da
+// 0089, da 0090 e da 0091 duas vezes cada, nesta ordem.
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { readFileSync } from 'node:fs';
@@ -34,7 +65,32 @@ const mig = readFileSync(
   `${root}/supabase/migrations/0085_formularios_pesquisas.sql`, 'utf8');
 await db.exec(mig);
 await db.exec(mig);
-console.log('baseline com 0085 aplicada e 0085 reaplicada duas vezes');
+const mig87 = readFileSync(
+  `${root}/supabase/migrations/0087_formularios_perguntar_melhor.sql`,
+  'utf8');
+await db.exec(mig87);
+await db.exec(mig87);
+const mig88 = readFileSync(
+  `${root}/supabase/migrations/0088_formularios_caminho_vaga_ritmo.sql`,
+  'utf8');
+await db.exec(mig88);
+await db.exec(mig88);
+const mig89 = readFileSync(
+  `${root}/supabase/migrations/0089_formularios_ler_profundidade.sql`,
+  'utf8');
+await db.exec(mig89);
+await db.exec(mig89);
+const mig90 = readFileSync(
+  `${root}/supabase/migrations/0090_formularios_resposta_acao.sql`,
+  'utf8');
+await db.exec(mig90);
+await db.exec(mig90);
+const mig91 = readFileSync(
+  `${root}/supabase/migrations/0091_formularios_conferencia_duas_maos.sql`,
+  'utf8');
+await db.exec(mig91);
+await db.exec(mig91);
+console.log('baseline aplicada, 0085, 0087, 0088, 0089, 0090 e 0091 reaplicadas duas vezes');
 
 const CAP = '11111111-1111-1111-1111-111111111111';
 const LIDER = '22222222-2222-2222-2222-222222222222';
@@ -109,8 +165,18 @@ check('forms.create para comando, gerente e líder; manage_all e export só coma
 const seeds = await q(`
   select title, status from public.form_templates
    where created_by is null order by title`);
-check('quatro modelos de partida em rascunho, sem duplicar',
-  seeds.length === 4 && seeds.every((s) => s.status === 'rascunho'));
+check('seis modelos de partida em rascunho, sem duplicar',
+  seeds.length === 6 && seeds.every((s) => s.status === 'rascunho')
+  && seeds.some((s) => s.title === 'Prioridade do semestre')
+  && seeds.some((s) => s.title === 'Conferência de treinamento'));
+const dispSeed = await q(`
+  select questions from public.form_templates
+   where title = 'Disponibilidade de horários'
+     and created_by is null`);
+check('disponibilidade de partida em grade, em rascunho',
+  dispSeed.length === 1
+  && dispSeed[0].questions.some((item) => item.type === 'grade'
+    && item.columns.includes('Noite')));
 
 // Conta oculta pela RPC da 0084.
 const ocultou = await asUser(CAP,
@@ -448,5 +514,1467 @@ check('fechado libera resumo e quem respondeu lê sem pessoa',
   && resumoLib.rows[0].r.length === 1
   && resumoLib.rows[0].r[0].camisa === 'M'
   && !resumoFaltou.ok);
+
+// Onda M1: formulário com todos os recursos novos. Subsistema
+// Freios existe na semente; protótipo e núcleo são criados aqui.
+await db.exec(`
+insert into public.prototypes (name) values ('Protótipo Teste M1')
+on conflict do nothing;`);
+const nucleoNome = (await q(`
+  select name from public.gestao_nucleos
+   where is_active order by sort_order limit 1`))[0].name;
+const pessoaNome = (await q(`
+  select coalesce(nullif(btrim(display_name), ''), full_name) as nome
+    from public.profiles where id = '${A[0]}'`))[0].nome;
+const ocultaNome = (await q(`
+  select coalesce(nullif(btrim(display_name), ''), full_name) as nome
+    from public.profiles where id = '${OCULTA}'`))[0].nome;
+const perguntasM1 = JSON.stringify([
+  { id: 'm1', key: 'turno', label: 'Turno', type: 'escolha_unica', required: true, options: ['Manhã', 'Noite'], allow_other: true },
+  { id: 'm2', key: 'frentes', label: 'Frentes', type: 'caixas_selecao', required: true, options: ['Oficina', 'Gestão', 'Patrocínio'], allow_other: true, min_selections: 1, max_selections: 2 },
+  { id: 'm3', key: 'resumo', label: 'Resumo', type: 'texto_curto', required: false, max_chars: 10 },
+  { id: 'm4', key: 'pessoas', label: 'Pessoas', type: 'numero', required: true, number_kind: 'inteiro', min: 0 },
+  { id: 'm5', key: 'horario', label: 'Horário', type: 'hora', required: true },
+  { id: 'm6', key: 'saida', label: 'Saída', type: 'data_hora', required: true },
+  { id: 'm7', key: 'disponibilidade', label: 'Disponibilidade', type: 'grade', required: true, rows: ['Segunda', 'Terça'], columns: ['Manhã', 'Noite'], max_selections: 3 },
+  { id: 'm8', key: 'itens', label: 'Itens', type: 'matriz_escala', required: true, rows: ['Clareza', 'Ritmo'], scale_min: 1, scale_max: 5 },
+  { id: 'm9', key: 'prioridades', label: 'Prioridades', type: 'ordenacao', required: true, options: ['Oficina', 'Gestão', 'Patrocínio'] },
+  { id: 'm10', key: 'subsistema', label: 'Subsistema', type: 'escolha_unica', required: true, dynamic_source: 'subsistema', options: [] },
+  { id: 'm11', key: 'nucleo', label: 'Núcleo', type: 'lista_suspensa', required: false, dynamic_source: 'nucleo', options: [] },
+  { id: 'm12', key: 'prototipo', label: 'Protótipo', type: 'lista_suspensa', required: false, dynamic_source: 'prototipo', options: [] },
+  { id: 'm13', key: 'sugerida', label: 'Pessoa sugerida', type: 'lista_suspensa', required: false, dynamic_source: 'pessoa', options: [] },
+]);
+const criouM1 = await asUser(CAP, `
+  select public.form_create('M1 teste', null,
+    $json$${perguntasM1}$json$::jsonb, false, true, false, null,
+    null, null, null) as id`);
+check('M1: formulário com tipos novos criado', criouM1.ok);
+const m1Id = criouM1.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${m1Id}',
+    array[${A.slice(0, 3).map((u) => `'${u}'`).join(',')}]::uuid[])`);
+const respostaM1 = {
+  turno: 'Outro: Madrugada',
+  frentes: ['Oficina', 'Outro: Mídias'],
+  resumo: 'Curto',
+  pessoas: 3,
+  horario: '19:30',
+  saida: '2027-01-15T06:00',
+  disponibilidade: { Segunda: ['Noite'], Terça: ['Manhã', 'Noite'] },
+  itens: { Clareza: 5, Ritmo: 3 },
+  prioridades: ['Gestão', 'Oficina', 'Patrocínio'],
+  subsistema: 'Freios',
+  nucleo: nucleoNome,
+  prototipo: 'Protótipo Teste M1',
+  sugerida: pessoaNome,
+};
+const enviouM1 = await asUser(A[0], `
+  select public.form_submit('${m1Id}',
+    $json$${JSON.stringify(respostaM1)}$json$::jsonb)`);
+check('M1: resposta completa aceita, dinâmicas do cadastro vivo',
+  enviouM1.ok);
+const gravadaM1 = await q(`
+  select answers from public.form_responses
+   where form_id = '${m1Id}' and member_id = '${A[0]}'`);
+check('M1: texto dinâmico congelado na resposta gravada',
+  gravadaM1[0].answers.subsistema === 'Freios'
+  && gravadaM1[0].answers.sugerida === pessoaNome
+  && gravadaM1[0].answers.turno === 'Outro: Madrugada');
+const recusasM1 = [
+  ['Outro sem texto', { turno: 'Outro: ' }],
+  ['caixas acima do máximo', {
+    frentes: ['Oficina', 'Gestão', 'Patrocínio'] }],
+  ['caixas abaixo do mínimo', { frentes: [] }],
+  ['texto acima do limite', { resumo: 'texto maior que dez' }],
+  ['inteiro com casa decimal', { pessoas: 2.5 }],
+  ['hora inválida', { horario: '25:00' }],
+  ['data com hora inválida', { saida: '2027-02-30T06:00' }],
+  ['grade com linha fora', {
+    disponibilidade: { Quarta: ['Noite'] } }],
+  ['grade acima do máximo de células', {
+    disponibilidade: { Segunda: ['Manhã', 'Noite'],
+      Terça: ['Manhã', 'Noite'] } }],
+  ['matriz incompleta obrigatória', { itens: { Clareza: 5 } }],
+  ['matriz fora da escala', { itens: { Clareza: 5, Ritmo: 9 } }],
+  ['ordenação incompleta', { prioridades: ['Gestão', 'Oficina'] }],
+  ['ordenação repetida', {
+    prioridades: ['Gestão', 'Gestão', 'Oficina'] }],
+  ['dinâmica fora do cadastro', { subsistema: 'Inexistente' }],
+  ['pessoa oculta como opção dinâmica', { sugerida: ocultaNome }],
+  ['protótipo fora do cadastro', { prototipo: 'Não existe' }],
+];
+for (const [nome, patch] of recusasM1) {
+  const tentativa = await asUser(A[1], `
+    select public.form_submit('${m1Id}',
+      $json$${JSON.stringify({ ...respostaM1, ...patch })}$json$::jsonb)`);
+  check(`M1: servidor recusa ${nome}`, !tentativa.ok);
+}
+const seloM1 = await asUser(SELO, `
+  select * from public.form_responses where form_id = '${m1Id}'`);
+check('M1: selo continua sem leitura de resposta',
+  seloM1.ok && seloM1.rows.length === 0);
+// Definição inválida recusada já na criação.
+const definicaoRuim = await asUser(CAP, `
+  select public.form_create('M1 ruim', null,
+    $json$${JSON.stringify([
+      { id: 'x1', key: 'grade_ruim', label: 'Grade', type: 'grade',
+        required: true, rows: ['Segunda'], columns: ['Noite'] },
+    ])}$json$::jsonb, false, false, false, null, null, null, null)
+    as id`);
+check('M1: grade com uma coluna recusada na definição',
+  !definicaoRuim.ok);
+// Trocar colunas de grade respondida cria versão nova.
+const atuaisM1 = (await q(`
+  select questions from public.form_surveys where id = '${m1Id}'`
+))[0].questions;
+const gradeNova = atuaisM1.map((item) => item.key === 'disponibilidade'
+  ? { ...item, columns: ['Manhã', 'Tarde', 'Noite'] } : item);
+const salvouM1 = await asUser(CAP, `
+  select public.form_save_questions('${m1Id}',
+    $json$${JSON.stringify(gradeNova)}$json$::jsonb)`);
+const depoisM1 = (await q(`
+  select questions from public.form_surveys where id = '${m1Id}'`
+))[0].questions;
+const gradeAntiga = depoisM1.find((item) => item.id === 'm7');
+const gradeVersao = depoisM1.find((item) => item.id !== 'm7'
+  && item.type === 'grade' && !item.archived);
+check('M1: mudar colunas de grade respondida arquiva e versiona',
+  salvouM1.ok && gradeAntiga.archived === true
+  && Boolean(gradeVersao)
+  && gradeVersao.columns.includes('Tarde'));
+// Anônima com grade: sem vínculo também no tipo novo.
+const criouAnonM1 = await asUser(CAP, `
+  select public.form_create('M1 anonima', null,
+    $json$${JSON.stringify([
+      { id: 'a1', key: 'disp', label: 'Disponibilidade',
+        type: 'grade', required: true,
+        rows: ['Segunda'], columns: ['Manhã', 'Noite'] },
+    ])}$json$::jsonb, true, false, false, null, null, null, null)
+    as id`);
+const anonM1Id = criouAnonM1.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${anonM1Id}',
+    array[${A.map((u) => `'${u}'`).join(',')}]::uuid[])`);
+for (let i = 0; i < 5; i += 1) {
+  const r = await asUser(A[i], `
+    select public.form_submit('${anonM1Id}',
+      '{"disp":{"Segunda":["Noite"]}}'::jsonb)`);
+  if (!r.ok) throw new Error(`submit anonimo M1 ${i}: ${r.message}`);
+}
+const vinculoM1 = await q(`
+  select count(*)::int as total,
+         count(member_id)::int as com_vinculo
+    from public.form_responses where form_id = '${anonM1Id}'`);
+const resumoAnonM1 = await asUser(CAP,
+  `select public.form_get_anonymous_responses('${anonM1Id}') as r`);
+check('M1: anônima com grade sem vínculo e resumo com 5',
+  vinculoM1[0].total === 5 && vinculoM1[0].com_vinculo === 0
+  && resumoAnonM1.ok && resumoAnonM1.rows[0].r.length === 5);
+
+
+// ---- Onda M2: caminho, vaga e ritmo -------------------------------------
+const json = (value) => `$json$${JSON.stringify(value)}$json$::jsonb`;
+const audienciaSql = (ids) =>
+  `array[${ids.map((u) => `'${u}'`).join(',')}]::uuid[]`;
+
+// Caminho: ir para seção, pular seção e encerrar.
+const perguntasCaminho = [
+  { id: 'c1', key: 'funcao', label: 'Sua função', type: 'escolha_unica', required: true, options: ['Piloto', 'Box', 'Não fui'], branch_rules: [
+    { option: 'Piloto', action: 'secao', target: 'secao_piloto' },
+    { option: 'Box', action: 'pular' },
+    { option: 'Não fui', action: 'encerrar' } ] },
+  { id: 'c2', key: 'secao_piloto', label: 'Piloto', type: 'secao', required: false },
+  { id: 'c3', key: 'pilotagem', label: 'Pilotagem', type: 'escala', required: true, scale_min: 1, scale_max: 5 },
+  { id: 'c4', key: 'secao_box', label: 'Box', type: 'secao', required: false },
+  { id: 'c5', key: 'box', label: 'Box', type: 'escala', required: true, scale_min: 1, scale_max: 5 },
+  { id: 'c6', key: 'secao_geral', label: 'Geral', type: 'secao', required: false },
+  { id: 'c7', key: 'geral', label: 'Geral', type: 'texto_curto', required: false },
+];
+const criouCaminho = await asUser(CAP, `
+  select public.form_create('M2 caminho', null,
+    ${json(perguntasCaminho)}, false, true, false, null, null,
+    null, null) as id`);
+const caminhoId = criouCaminho.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${caminhoId}', ${audienciaSql(A)})`);
+const encerrouFora = await asUser(A[0], `
+  select public.form_submit('${caminhoId}',
+    '{"funcao":"Não fui","geral":"fui sim"}'::jsonb)`);
+check('M2: encerrar recusa resposta fora do caminho',
+  !encerrouFora.ok && encerrouFora.message.includes('fora do caminho'));
+const encerrou = await asUser(A[0], `
+  select public.form_submit('${caminhoId}',
+    '{"funcao":"Não fui"}'::jsonb)`);
+check('M2: encerrar aceita só o trecho percorrido', encerrou.ok);
+const pulouFora = await asUser(A[1], `
+  select public.form_submit('${caminhoId}',
+    '{"funcao":"Box","pilotagem":5,"box":4}'::jsonb)`);
+check('M2: pular seção recusa resposta da seção pulada',
+  !pulouFora.ok && pulouFora.message.includes('fora do caminho'));
+const pulou = await asUser(A[1], `
+  select public.form_submit('${caminhoId}',
+    '{"funcao":"Box","box":4,"geral":"ok"}'::jsonb)`);
+check('M2: pular seção aceita box e geral sem piloto', pulou.ok);
+const foiPiloto = await asUser(A[2], `
+  select public.form_submit('${caminhoId}',
+    '{"funcao":"Piloto","pilotagem":5,"box":3}'::jsonb)`);
+check('M2: ir para seção segue a ordem depois dela', foiPiloto.ok);
+const caminhoRuim = await asUser(CAP, `
+  select public.form_create('M2 caminho ruim', null,
+    ${json([{ id: 'x1', key: 'funcao', label: 'Função', type: 'escolha_unica', required: true, options: ['A', 'B'], branch_rules: [{ option: 'A', action: 'secao', target: 'nao_existe' }] }])},
+    false, false, false, null, null, null, null) as id`);
+check('M2: caminho para seção inexistente recusado na definição',
+  !caminhoRuim.ok);
+
+// Vaga: limite, espera ordenada, contagem, promoção ao editar
+// para fora e ao desistir, com aviso interno.
+const perguntasVaga = [
+  { id: 'v1', key: 'turno', label: 'Turno da oficina', type: 'escolha_unica', required: true, options: ['Manhã', 'Tarde'], slot_limits: { 'Manhã': 1, 'Tarde': 1 } },
+  { id: 'v2', key: 'frentes', label: 'Frentes', type: 'caixas_selecao', required: false, options: ['Freios', 'Gestão'], slot_limits: { Freios: 1 } },
+];
+const criouVaga = await asUser(CAP, `
+  select public.form_create('M2 vaga', null, ${json(perguntasVaga)},
+    false, true, false, null, null, null, null,
+    'Obrigado. A escala sai depois do fechamento.', true, true)
+    as id`);
+const vagaId = criouVaga.rows[0].id;
+const vagaForm = await q(`
+  select confirmation_message, remind_3d, remind_1d
+    from public.form_surveys where id = '${vagaId}'`);
+check('M2: mensagem de confirmação e lembretes gravados',
+  vagaForm[0].confirmation_message.includes('escala')
+  && vagaForm[0].remind_3d === true && vagaForm[0].remind_1d === true);
+await asUser(CAP, `
+  select public.form_open('${vagaId}', ${audienciaSql(A)})`);
+await asUser(A[0], `
+  select public.form_submit('${vagaId}',
+    '{"turno":"Manhã","frentes":["Freios"]}'::jsonb)`);
+await asUser(A[1], `
+  select public.form_submit('${vagaId}',
+    '{"turno":"Manhã","frentes":["Freios"]}'::jsonb)`);
+await asUser(A[2], `
+  select public.form_submit('${vagaId}',
+    '{"turno":"Tarde"}'::jsonb)`);
+const claims1 = await q(`
+  select member_id, question_key, option_value, status
+    from public.form_slot_claims where form_id = '${vagaId}'
+   order by id`);
+const claimOf = (rows, member, key) => rows.find(
+  (r) => r.member_id === member && r.question_key === key);
+check('M2: última vaga confirma um e o outro espera em ordem',
+  claimOf(claims1, A[0], 'turno').status === 'confirmada'
+  && claimOf(claims1, A[1], 'turno').status === 'espera'
+  && claimOf(claims1, A[1], 'frentes').status === 'espera'
+  && claimOf(claims1, A[2], 'turno').status === 'confirmada');
+const contagem = await asUser(A[1],
+  `select public.form_slot_counts('${vagaId}') as c`);
+const manha = contagem.rows[0].c.find(
+  (item) => item.option_value === 'Manhã');
+check('M2: contagem ao vivo sem nome, com a própria espera',
+  contagem.ok && manha.limit === 1 && manha.confirmed === 1
+  && manha.waiting === 1 && manha.own_status === 'espera'
+  && manha.own_position === 1
+  && !JSON.stringify(contagem.rows[0].c).includes(A[0]));
+const seloVaga = await asUser(SELO,
+  `select public.form_slot_counts('${vagaId}') as c`);
+const seloClaims = await asUser(SELO,
+  'select * from public.form_slot_claims');
+check('M2: selo sozinho não conta nem lê vaga',
+  !seloVaga.ok && seloClaims.ok && seloClaims.rows.length === 0);
+const alheioClaims = await asUser(A[3],
+  `select * from public.form_slot_claims
+    where form_id = '${vagaId}'`);
+check('M2: público lê só a própria vaga, não a dos outros',
+  alheioClaims.ok && alheioClaims.rows.length === 0);
+// Editar para fora libera Manhã e promove A[1] com aviso.
+const notifAntes = (await q(`
+  select count(*)::int as n from public.notifications
+   where user_id = '${A[1]}' and title = 'Vaga confirmada'`))[0].n;
+await asUser(A[0], `
+  select public.form_submit('${vagaId}',
+    '{"turno":"Tarde","frentes":[]}'::jsonb)`);
+const claims2 = await q(`
+  select member_id, question_key, option_value, status
+    from public.form_slot_claims where form_id = '${vagaId}'
+   order by id`);
+const notifDepois = (await q(`
+  select count(*)::int as n from public.notifications
+   where user_id = '${A[1]}' and title = 'Vaga confirmada'`))[0].n;
+check('M2: editar para fora promove a espera com aviso interno',
+  claimOf(claims2, A[1], 'turno').status === 'confirmada'
+  && claimOf(claims2, A[1], 'frentes').status === 'confirmada'
+  && claimOf(claims2, A[0], 'turno').status === 'espera'
+  && notifDepois === notifAntes + 2);
+// Desistir libera Tarde e promove A[0].
+const desistiu = await asUser(A[2],
+  `select public.form_withdraw('${vagaId}')`);
+const claims3 = await q(`
+  select member_id, question_key, option_value, status
+    from public.form_slot_claims where form_id = '${vagaId}'
+   order by id`);
+const marcaDesistiu = await q(`
+  select count(*)::int as n from public.form_response_marks
+   where form_id = '${vagaId}' and member_id = '${A[2]}'`);
+check('M2: desistir apaga resposta e marca e promove a espera',
+  desistiu.ok && marcaDesistiu[0].n === 0
+  && claimOf(claims3, A[0], 'turno').status === 'confirmada'
+  && !claims3.some((r) => r.member_id === A[2]));
+// Aumentar o limite promove quem espera, sem versionar pergunta.
+await asUser(A[3], `
+  select public.form_submit('${vagaId}',
+    '{"turno":"Manhã"}'::jsonb)`);
+const perguntasVaga2 = perguntasVaga.map((item) =>
+  item.key === 'turno'
+    ? { ...item, slot_limits: { 'Manhã': 2, 'Tarde': 1 } } : item);
+await asUser(CAP, `
+  select public.form_save_questions('${vagaId}',
+    ${json(perguntasVaga2)})`);
+const claims4 = await q(`
+  select member_id, question_key, status, promoted_at
+    from public.form_slot_claims where form_id = '${vagaId}'`);
+check('M2: aumentar limite promove a espera sem nova versão',
+  claimOf(claims4, A[3], 'turno').status === 'confirmada'
+  && Boolean(claimOf(claims4, A[3], 'turno').promoted_at));
+
+// Serialização da última vaga: o envio trava a linha do
+// formulário antes de reconciliar. PGlite é uma conexão só,
+// então a prova é a trava segurada dentro da transação mais o
+// desfecho de dois envios pela mesma última vaga: um confirma,
+// o outro espera, e o limite nunca passa.
+const criouCorrida = await asUser(CAP, `
+  select public.form_create('M2 corrida', null,
+    ${json([{ id: 'r1', key: 'vaga', label: 'Vaga', type: 'escolha_unica', required: true, options: ['Única', 'Outra'], slot_limits: { 'Única': 1 } }])},
+    false, false, false, null, null, null, null) as id`);
+const corridaId = criouCorrida.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${corridaId}', ${audienciaSql(A)})`);
+await db.exec(`begin;
+  select set_config('test.uid', '${A[0]}', false);
+  set local role authenticated;`);
+await db.query(`
+  select public.form_submit('${corridaId}',
+    '{"vaga":"Única"}'::jsonb)`);
+const travas = await db.query(`
+  select count(*)::int as n from pg_locks
+   where relation = 'public.form_surveys'::regclass
+     and pid = pg_backend_pid() and granted`);
+await db.exec('commit;');
+check('M2: envio segura a trava da linha do formulário',
+  travas.rows[0].n >= 1);
+await asUser(A[1], `
+  select public.form_submit('${corridaId}',
+    '{"vaga":"Única"}'::jsonb)`);
+const corrida = await q(`
+  select status, count(*)::int as n from public.form_slot_claims
+   where form_id = '${corridaId}' group by status`);
+check('M2: dois pela última vaga, um confirma e um espera',
+  corrida.find((r) => r.status === 'confirmada').n === 1
+  && corrida.find((r) => r.status === 'espera').n === 1);
+
+// Anônima com vaga recusada; anônima com caminho pode, sem vínculo.
+const anonVaga = await asUser(CAP, `
+  select public.form_create('M2 anonima vaga', null,
+    ${json(perguntasVaga)}, true, false, false, null, null,
+    null, null) as id`);
+check('M2: vaga em pesquisa anônima recusada no servidor',
+  !anonVaga.ok && anonVaga.message.includes('anonima'));
+const criouAnonCaminho = await asUser(CAP, `
+  select public.form_create('M2 anonima caminho', null,
+    ${json(perguntasCaminho)}, true, false, false, null, null,
+    null, null) as id`);
+const anonCaminhoId = criouAnonCaminho.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${anonCaminhoId}',
+    ${audienciaSql(A)})`);
+const anonFora = await asUser(A[0], `
+  select public.form_submit('${anonCaminhoId}',
+    '{"funcao":"Não fui","geral":"x"}'::jsonb)`);
+const anonDentro = await asUser(A[0], `
+  select public.form_submit('${anonCaminhoId}',
+    '{"funcao":"Não fui"}'::jsonb)`);
+const vinculoAnon = await q(`
+  select count(*)::int as total,
+         count(member_id)::int as com_vinculo
+    from public.form_responses
+   where form_id = '${anonCaminhoId}'`);
+check('M2: anônima com caminho sem vínculo e fora recusado',
+  !anonFora.ok && anonDentro.ok && vinculoAnon[0].total === 1
+  && vinculoAnon[0].com_vinculo === 0);
+const desistirAnon = await asUser(A[0],
+  `select public.form_withdraw('${anonCaminhoId}')`);
+check('M2: anônima não desiste, porque não tem vínculo',
+  !desistirAnon.ok);
+
+// Abertura agendada: varredura abre, oculta depois sai.
+const criouAgendado = await asUser(CAP, `
+  select public.form_create('M2 agendado', null,
+    ${json([{ id: 'g1', key: 'ok', label: 'Ok', type: 'sim_nao', required: true }])},
+    false, false, false, null, null,
+    (now() + interval '5 days'), null) as id`);
+const agendadoId = criouAgendado.rows[0].id;
+const agendou = await asUser(CAP, `
+  select public.form_schedule_open('${agendadoId}',
+    now() + interval '1 hour',
+    ${audienciaSql([A[0], A[1], A[2]])})`);
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const aindaRascunho = await q(`
+  select status from public.form_surveys
+   where id = '${agendadoId}'`);
+check('M2: agendado não abre antes da hora',
+  agendou.ok && aindaRascunho[0].status === 'rascunho');
+await asUser(CAP,
+  `select public.set_member_hidden('${A[2]}', true) as ok`);
+await db.exec(`
+  update public.form_surveys
+     set opens_at = now() - interval '1 minute'
+   where id = '${agendadoId}'`);
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const abriuAgendado = await q(`
+  select status, opens_at, opened_at from public.form_surveys
+   where id = '${agendadoId}'`);
+const publicoAgendado = await q(`
+  select member_id from public.form_audience
+   where form_id = '${agendadoId}' order by member_id`);
+check('M2: varredura abre agendado e tira conta oculta do público',
+  abriuAgendado[0].status === 'aberto'
+  && abriuAgendado[0].opens_at === null
+  && Boolean(abriuAgendado[0].opened_at)
+  && publicoAgendado.length === 2
+  && !publicoAgendado.some((r) => r.member_id === A[2]));
+await asUser(CAP,
+  `select public.set_member_hidden('${A[2]}', false) as ok`);
+
+// Lembrete programado 3d e 1d no teto de um por dia com o manual.
+const criouRitmo = await asUser(CAP, `
+  select public.form_create('M2 ritmo', null,
+    ${json([{ id: 't1', key: 'ok', label: 'Ok', type: 'sim_nao', required: true }])},
+    false, false, false, null, null,
+    (((now() at time zone 'America/Bahia')::date + 3)::timestamp
+      + interval '23 hours') at time zone 'America/Bahia',
+    null, null, true, true) as id`);
+const ritmoId = criouRitmo.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${ritmoId}',
+    ${audienciaSql([A[0], A[1]])})`);
+const manual = await asUser(CAP,
+  `select public.form_remind('${ritmoId}') as n`);
+const sweepMesmoDia = await asUser(CAP,
+  'select public.form_sweep_deadlines() as n');
+const marcoAposManual = await q(`
+  select reminded_3d_on from public.form_audience
+   where form_id = '${ritmoId}'`);
+check('M2: programado respeita o teto do manual no mesmo dia',
+  manual.rows[0].n === 2
+  && marcoAposManual.every((r) => r.reminded_3d_on === null));
+await db.exec(`
+  update public.form_audience
+     set last_reminded_on =
+       (now() at time zone 'America/Bahia')::date - 1
+   where form_id = '${ritmoId}'`);
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const marco3d = await q(`
+  select reminded_3d_on, reminded_1d_on, last_reminded_on
+    from public.form_audience where form_id = '${ritmoId}'`);
+check('M2: lembrete de 3 dias sai e marca o marco por pessoa',
+  marco3d.every((r) => r.reminded_3d_on !== null
+    && r.reminded_1d_on === null));
+await db.exec(`
+  update public.form_surveys
+     set deadline_at =
+       (((now() at time zone 'America/Bahia')::date + 1)::timestamp
+         + interval '23 hours') at time zone 'America/Bahia'
+   where id = '${ritmoId}';
+  update public.form_audience
+     set last_reminded_on =
+       (now() at time zone 'America/Bahia')::date - 1
+   where form_id = '${ritmoId}'`);
+await asUser(CAP, 'select public.form_sweep_deadlines()');
+const marco1d = await q(`
+  select reminded_1d_on from public.form_audience
+   where form_id = '${ritmoId}'`);
+const notifRitmo = await q(`
+  select count(*)::int as n from public.notifications
+   where user_id in ('${A[0]}', '${A[1]}')
+     and body like '%M2 ritmo%'`);
+check('M2: lembrete de 1 dia sai uma vez, sem repetir marco',
+  marco1d.every((r) => r.reminded_1d_on !== null)
+  && notifRitmo[0].n === 8);
+  // abertura, manual, 3 dias e 1 dia, duas pessoas cada
+
+// Repetir do modelo: título e datas novos, vínculo mantido.
+const criouModelo = await asUser(CAP, `
+  select public.form_create_template('M2 modelo pulso', null,
+    ${json([{ id: 'm1', key: 'pulso', label: 'Pulso', type: 'escala', required: true, scale_min: 1, scale_max: 5 }])},
+    false, true, false, 365, 'Obrigado pelo pulso.', true, false)
+    as id`);
+const modeloId = criouModelo.rows[0].id;
+const repetirRascunho = await asUser(CAP, `
+  select public.form_repeat_template('${modeloId}',
+    'Pulso repetido', null, null, null) as id`);
+check('M2: repetir pede modelo ativo', !repetirRascunho.ok);
+await asUser(CAP, `
+  select public.form_set_template_status('${modeloId}', 'ativo')`);
+const repetiuAgendado = await asUser(CAP, `
+  select public.form_repeat_template('${modeloId}',
+    'Pulso de janeiro', now() + interval '2 days',
+    now() + interval '9 days',
+    ${audienciaSql([A[0], A[1]])}) as id`);
+const repetidoId = repetiuAgendado.rows[0].id;
+const repetido = await q(`
+  select title, status, template_id, opens_at, deadline_at,
+         confirmation_message, remind_3d
+    from public.form_surveys where id = '${repetidoId}'`);
+check('M2: repetir agenda com título novo e vínculo com o modelo',
+  repetiuAgendado.ok && repetido[0].title === 'Pulso de janeiro'
+  && repetido[0].status === 'rascunho'
+  && repetido[0].template_id === modeloId
+  && Boolean(repetido[0].opens_at)
+  && repetido[0].confirmation_message === 'Obrigado pelo pulso.'
+  && repetido[0].remind_3d === true);
+const repetiuAberto = await asUser(CAP, `
+  select public.form_repeat_template('${modeloId}',
+    'Pulso aberto agora', null, now() + interval '7 days',
+    ${audienciaSql([A[0]])}) as id`);
+const abertoAgora = await q(`
+  select status, opened_at from public.form_surveys
+   where id = '${repetiuAberto.rows[0].id}'`);
+check('M2: repetir com público sem data abre no mesmo ato',
+  repetiuAberto.ok && abertoAgora[0].status === 'aberto'
+  && Boolean(abertoAgora[0].opened_at));
+const repetiuRascunho = await asUser(CAP, `
+  select public.form_repeat_template('${modeloId}',
+    'Pulso rascunho', null, null, null) as id`);
+const rascunhoRepetido = await q(`
+  select status, template_id from public.form_surveys
+   where id = '${repetiuRascunho.rows[0].id}'`);
+check('M2: repetir sem público nasce rascunho vinculado',
+  repetiuRascunho.ok && rascunhoRepetido[0].status === 'rascunho'
+  && rascunhoRepetido[0].template_id === modeloId);
+
+// M4: leitura profunda. Identificada cruza todo recorte; anônima
+// só célula mínima de 5, agregada no servidor e sem vínculo.
+const perguntasM4 = [
+  { id: 's1', key: 'secao_inicio', label: 'Início', type: 'secao', required: false },
+  { id: 'q1', key: 'turno', label: 'Turno', type: 'escolha_unica', required: true, options: ['Manhã', 'Noite'] },
+  { id: 's2', key: 'secao_nota', label: 'Nota', type: 'secao', required: false },
+  { id: 'q2', key: 'nota', label: 'Nota', type: 'escala', required: true, scale_min: 1, scale_max: 5 },
+  { id: 'q3', key: 'obs', label: 'Observações', type: 'texto_longo', required: false },
+];
+const criouM4 = await asUser(CAP, `
+  select public.form_create('M4 identificado', null,
+    ${json(perguntasM4)}, false, false, false, null, null, null,
+    null) as id`);
+const m4Id = criouM4.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${m4Id}',
+    ${audienciaSql([A[0], A[1], A[2], A[3], FORA])})`);
+// Funil: abertura e seção sem conteúdo, antes do envio.
+await asUser(A[2],
+  `select public.form_record_progress('${m4Id}', '')`);
+await asUser(A[3],
+  `select public.form_record_progress('${m4Id}', 'secao_nota')`);
+const progressoFora = await asUser(A[5],
+  `select public.form_record_progress('${m4Id}', '')`);
+check('M4: funil só registra quem está no público',
+  !progressoFora.ok);
+const progressoSecaoRuim = await asUser(A[2],
+  `select public.form_record_progress('${m4Id}', 'turno')`);
+check('M4: funil recusa chave que não é seção',
+  !progressoSecaoRuim.ok);
+await asUser(A[0],
+  `select public.form_record_progress('${m4Id}', 'secao_nota')`);
+await asUser(A[0], `
+  select public.form_submit('${m4Id}',
+    '{"turno":"Noite","nota":4}'::jsonb)`);
+await asUser(A[1], `
+  select public.form_submit('${m4Id}',
+    '{"turno":"Manhã","nota":5}'::jsonb)`);
+await asUser(FORA, `
+  select public.form_submit('${m4Id}',
+    '{"turno":"Noite","nota":2}'::jsonb)`);
+const carimbo = await q(`
+  select member_id, cross_subsystem, cross_role
+    from public.form_responses where form_id = '${m4Id}'
+   order by cross_subsystem`);
+check('M4: envio carimba recorte de grupo, sem virar a pessoa',
+  carimbo.length === 3
+  && carimbo.every((r) => r.cross_subsystem && r.cross_role));
+const cruzIdent = await asUser(CAP, `
+  select public.form_cross_tab('${m4Id}', 'subsistema', 'turno')
+    as data`);
+const cruzIdentData = cruzIdent.rows[0].data;
+check('M4: cruzamento identificado mostra recorte pequeno',
+  cruzIdent.ok && cruzIdentData.total === 3
+  && cruzIdentData.groups.length === 2
+  && cruzIdentData.groups.some((g) => g.total === 1)
+  && cruzIdentData.suppressed_groups === 0);
+const cruzCargo = await asUser(CAP, `
+  select public.form_cross_tab('${m4Id}', 'cargo', 'nota')
+    as data`);
+check('M4: cruzamento por cargo com média do recorte',
+  cruzCargo.ok && cruzCargo.rows[0].data.groups.length >= 1
+  && cruzCargo.rows[0].data.groups
+    .every((g) => typeof g.average === 'number'));
+const cruzNucleo = await asUser(CAP, `
+  select public.form_cross_tab('${m4Id}', 'nucleo', 'turno')
+    as data`);
+const cruzTemporada = await asUser(CAP, `
+  select public.form_cross_tab('${m4Id}', 'temporada', 'turno')
+    as data`);
+check('M4: cruzamento por núcleo e temporada declara sem registro',
+  cruzNucleo.ok && cruzTemporada.ok
+  && cruzNucleo.rows[0].data.groups
+    .some((g) => g.label.includes('Sem núcleo'))
+  && cruzTemporada.rows[0].data.groups
+    .some((g) => g.label.includes('Sem temporada')));
+const cruzInvalido = await asUser(CAP, `
+  select public.form_cross_tab('${m4Id}', 'planeta', 'turno')
+    as data`);
+const cruzTexto = await asUser(CAP, `
+  select public.form_cross_tab('${m4Id}', 'subsistema', 'obs')
+    as data`);
+check('M4: recorte inválido e texto fora do cruzamento recusados',
+  !cruzInvalido.ok && !cruzTexto.ok);
+const funil = await asUser(CAP,
+  `select public.form_funnel('${m4Id}') as data`);
+const funilData = funil.rows[0].data;
+const funilNota = funilData.sections
+  .find((item) => item.key === 'secao_nota');
+check('M4: funil conta abriram, pararam e enviaram sem nome',
+  funil.ok && funilData.audience === 5
+  && funilData.opened === 3 && funilData.submitted === 3
+  && funilNota.reached === 2 && funilNota.stopped === 1
+  && !JSON.stringify(funilData).includes(A[3]));
+const funilDireto = await asUser(CAP, `
+  select member_id from public.form_progress_events
+   where form_id = '${m4Id}'`);
+check('M4: evento de funil alheio não é lido direto',
+  funilDireto.ok && funilDireto.rows.length === 0);
+const seloCruz = await asUser(SELO, `
+  select public.form_cross_tab('${m4Id}', 'subsistema', 'turno')
+    as data`);
+const seloFunil = await asUser(SELO,
+  `select public.form_funnel('${m4Id}') as data`);
+const membroCruz = await asUser(A[0], `
+  select public.form_cross_tab('${m4Id}', 'subsistema', 'turno')
+    as data`);
+check('M4: selo sozinho e membro comum sem cruzamento nem funil',
+  !seloCruz.ok && !seloFunil.ok && !membroCruz.ok);
+
+// Anônima: 5 de Freios e 1 de Powertrain. Só Freios detalha.
+const criouM4Anon = await asUser(CAP, `
+  select public.form_create('M4 anonima', null,
+    ${json(perguntasM4)}, true, false, false, null, null, null,
+    null) as id`);
+const m4AnonId = criouM4Anon.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${m4AnonId}',
+    ${audienciaSql([...A.slice(0, 5), FORA])})`);
+for (const uid of A.slice(0, 5)) {
+  await asUser(uid, `
+    select public.form_submit('${m4AnonId}',
+      '{"turno":"Noite","nota":4}'::jsonb)`);
+}
+await asUser(FORA, `
+  select public.form_submit('${m4AnonId}',
+    '{"turno":"Manhã","nota":1}'::jsonb)`);
+const anonRows = await q(`
+  select member_id, cross_subsystem from public.form_responses
+   where form_id = '${m4AnonId}'`);
+check('M4: anônima segue sem vínculo, com carimbo de grupo',
+  anonRows.length === 6
+  && anonRows.every((r) => r.member_id === null
+    && r.cross_subsystem));
+const cruzAnon = await asUser(CAP, `
+  select public.form_cross_tab('${m4AnonId}', 'subsistema',
+    'turno') as data`);
+const cruzAnonData = cruzAnon.rows[0].data;
+check('M4: anônima só detalha célula mínima de 5 no servidor',
+  cruzAnon.ok && cruzAnonData.groups.length === 1
+  && cruzAnonData.groups[0].total === 5
+  && cruzAnonData.suppressed_groups === 1
+  && cruzAnonData.suppressed_responses === 1
+  && !JSON.stringify(cruzAnonData).includes('Powertrain'));
+const cruzAnonDireto = await asUser(CAP, `
+  select cross_subsystem from public.form_responses
+   where form_id = '${m4AnonId}'`);
+check('M4: carimbo anônimo não vaza por select direto',
+  cruzAnonDireto.ok && cruzAnonDireto.rows.length === 0);
+
+// Exportação registrada do recorte ou do todo, declarado.
+const exportRecortePequeno = await asUser(CAP, `
+  select public.form_log_export_scoped('${m4AnonId}', 'csv',
+    'recorte', 3, 6)`);
+check('M4: recorte anônimo abaixo de 5 não exporta',
+  !exportRecortePequeno.ok);
+const exportRecorte = await asUser(CAP, `
+  select public.form_log_export_scoped('${m4AnonId}', 'csv',
+    'recorte', 5, 6)`);
+const exportTodo = await asUser(CAP, `
+  select public.form_log_export_scoped('${m4Id}', 'planilha',
+    'todo', 3, 3)`);
+const exportInvalida = await asUser(CAP, `
+  select public.form_log_export_scoped('${m4Id}', 'csv',
+    'recorte', 9, 3)`);
+const seloExport = await asUser(SELO, `
+  select public.form_log_export_scoped('${m4Id}', 'csv',
+    'todo', 3, 3)`);
+const exportLog = await q(`
+  select detail from public.form_events
+   where event_type = 'exportacao'
+     and form_id in ('${m4Id}', '${m4AnonId}')
+   order by created_at`);
+check('M4: exportação registra escopo e linhas, sem conteúdo',
+  exportRecorte.ok && exportTodo.ok && !exportInvalida.ok
+  && !seloExport.ok
+  && exportLog.some((r) => r.detail === 'csv recorte 5 de 6')
+  && exportLog.some((r) => r.detail === 'planilha todo 3 de 3'));
+const cruzLog = await q(`
+  select detail from public.form_events
+   where event_type = 'cruzamento_lido'
+     and form_id = '${m4AnonId}'`);
+check('M4: leitura do cruzamento anônimo fica registrada',
+  cruzLog.length >= 1
+  && cruzLog.every((r) => !r.detail.includes('Noite')));
+
+
+// M3: resposta virando ação, sempre confirmada, permissão do
+// módulo destino no servidor e anônima só agregada.
+const perguntasM3 = [
+  { id: 'g1', key: 'disp', label: 'Disponibilidade', type: 'grade',
+    required: true, rows: ['Terça', 'Quarta'],
+    columns: ['Tarde', 'Noite'] },
+  { id: 't1', key: 'tamanho', label: 'Tamanho da camisa',
+    type: 'escolha_unica', required: true,
+    options: ['P', 'M', 'G'] },
+  { id: 'n1', key: 'nota', label: 'Nota geral', type: 'escala',
+    required: true, scale_min: 1, scale_max: 5 },
+  { id: 'm1', key: 'itens', label: 'Itens', type: 'matriz_escala',
+    required: true, rows: ['Box', 'Transporte'],
+    scale_min: 1, scale_max: 5 },
+  { id: 'p1', key: 'presenca', label: 'Presença no turno',
+    type: 'escolha_unica', required: false,
+    options: ['Noite', 'Manhã'], slot_limits: { Noite: 2 } },
+];
+const criouM3 = await asUser(CAP, `
+  select public.form_create('M3 acao', null,
+    ${json(perguntasM3)}, false, true, false, null, null, null,
+    null) as id`);
+const m3Id = criouM3.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${m3Id}',
+    ${audienciaSql([...A, FORA])})`);
+const respostasM3 = [
+  [A[0], { disp: { 'Terça': ['Noite'] }, tamanho: 'M', nota: 4,
+    itens: { Box: 2, Transporte: 5 }, presenca: 'Noite' }],
+  [A[1], { disp: { 'Terça': ['Noite'] }, tamanho: 'M', nota: 5,
+    itens: { Box: 3, Transporte: 4 } }],
+  [A[2], { disp: { Quarta: ['Tarde'] }, tamanho: 'G', nota: 2,
+    itens: { Box: 2, Transporte: 3 }, presenca: 'Noite' }],
+  [A[3], { disp: { 'Terça': ['Noite'] }, tamanho: 'P', nota: 3,
+    itens: { Box: 4, Transporte: 4 }, presenca: 'Noite' }],
+  [FORA, { disp: { 'Terça': ['Noite'] }, tamanho: 'M', nota: 1,
+    itens: { Box: 1, Transporte: 2 } }],
+];
+for (const [uid, answers] of respostasM3) {
+  const envio = await asUser(uid, `
+    select public.form_submit('${m3Id}',
+      ${json(answers)})`);
+  if (!envio.ok) throw new Error(`M3 envio falhou: ${envio.message}`);
+}
+const calor = await asUser(CAP, `
+  select public.form_grid_heatmap('${m3Id}', 'disp', null) as data`);
+const calorFreios = await asUser(CAP, `
+  select public.form_grid_heatmap('${m3Id}', 'disp', 'Freios')
+    as data`);
+const calorSelo = await asUser(SELO, `
+  select public.form_grid_heatmap('${m3Id}', 'disp', null) as data`);
+const calorMembro = await asUser(A[0], `
+  select public.form_grid_heatmap('${m3Id}', 'disp', null) as data`);
+check('M3: mapa de calor com recorte por subsistema no servidor',
+  calor.ok && calor.rows[0].data.total === 5
+  && calor.rows[0].data.best.row === 'Terça'
+  && calor.rows[0].data.best.column === 'Noite'
+  && calor.rows[0].data.best.count === 4
+  && calorFreios.rows[0].data.total === 4
+  && calorFreios.rows[0].data.best.count === 3
+  && calorFreios.rows[0].data.suppressed === false
+  && !calorSelo.ok && !calorMembro.ok);
+
+const eventoMembro = await asUser(A[0], `
+  select public.form_action_create_event('${m3Id}', 'disp',
+    'Terça', 'Noite', 'Oficina terça', '2027-02-02T19:00:00-03:00',
+    null, 'Oficina', null, true, 'Oficina') as data`);
+const eventoSelo = await asUser(SELO, `
+  select public.form_action_create_event('${m3Id}', 'disp',
+    'Terça', 'Noite', 'Oficina terça', '2027-02-02T19:00:00-03:00',
+    null, 'Oficina', null, true, 'Oficina') as data`);
+const eventoM3 = await asUser(CAP, `
+  select public.form_action_create_event('${m3Id}', 'disp',
+    'Terça', 'Noite', 'Oficina terça à noite',
+    '2027-02-02T19:00:00-03:00', null, 'Oficina', null, true,
+    'Oficina') as data`);
+const eventoM3Id = eventoM3.rows[0].data.event_id;
+const convidados = await q(`
+  select user_id, status from public.attendance
+   where event_id = '${eventoM3Id}' order by user_id`);
+const avisoConvite = await q(`
+  select count(*)::int as total from public.notifications
+   where href = '/inicio?aba=calendario'
+     and title like 'Convite: Oficina terça%'`);
+check('M3: evento confirmado convida quem marcou o horário',
+  !eventoMembro.ok && !eventoSelo.ok && eventoM3.ok
+  && eventoM3.rows[0].data.invited === 4
+  && convidados.length === 4
+  && convidados.every((r) => r.status === 'convidado')
+  && avisoConvite[0].total === 4);
+
+const compraFora = await asUser(CAP, `
+  select public.form_action_purchase_draft('${m3Id}', 'tamanho',
+    'Camisas', null,
+    '[{"label":"XG","quantity":1}]'::jsonb, 0) as data`);
+const compraM3 = await asUser(CAP, `
+  select public.form_action_purchase_draft('${m3Id}', 'tamanho',
+    'Camisas da temporada', null,
+    '[{"label":"M","quantity":3},{"label":"G","quantity":1}]'::jsonb,
+    0) as data`);
+const compraM3Id = compraM3.rows[0].data.purchase_request_id;
+const compraRow = await q(`
+  select status, description, requested_by
+    from public.purchase_requests where id = '${compraM3Id}'`);
+check('M3: tamanhos viram lista em rascunho com quem falta contado',
+  !compraFora.ok && compraM3.ok
+  && compraM3.rows[0].data.total_quantity === 4
+  && compraM3.rows[0].data.missing === 2
+  && compraRow[0].status === 'rascunho'
+  && compraRow[0].description.includes('M: 3')
+  && compraRow[0].description.includes('Faltam 2 pessoa(s)'));
+const compraPulo = await asUser(CAP, `
+  update public.purchase_requests set status = 'aprovada'
+   where id = '${compraM3Id}'`);
+const compraRevisao = await asUser(CAP, `
+  update public.purchase_requests
+     set title = 'Camisas revisadas' where id = '${compraM3Id}'`);
+const compraEnvio = await asUser(CAP, `
+  update public.purchase_requests set status = 'solicitada'
+   where id = '${compraM3Id}'`);
+const compraDepois = await q(`
+  select status, title from public.purchase_requests
+   where id = '${compraM3Id}'`);
+check('M3: rascunho revisa e só vira pedido, sem pular aprovação',
+  !compraPulo.ok && compraRevisao.ok && compraEnvio.ok
+  && compraDepois[0].status === 'solicitada'
+  && compraDepois[0].title === 'Camisas revisadas');
+
+const tarefaSemPrazo = await asUser(CAP, `
+  select public.form_action_create_task('${m3Id}', 'itens', 'Box',
+    'Melhorar o box', '${A[1]}', null, null, null) as data`);
+const tarefaOculta = await asUser(CAP, `
+  select public.form_action_create_task('${m3Id}', 'itens', 'Box',
+    'Melhorar o box', '${OCULTA}', '2027-02-10T23:59:00-03:00',
+    null, null) as data`);
+const tarefaM3 = await asUser(CAP, `
+  select public.form_action_create_task('${m3Id}', 'itens', 'Box',
+    'Melhorar o box', '${A[1]}', '2027-02-10T23:59:00-03:00',
+    null, null) as data`);
+const tarefaRow = await q(`
+  select title, status, assignee_ids, description
+    from public.tasks
+   where id = '${tarefaM3.rows[0].data.task_id}'`);
+check('M3: ponto fraco vira tarefa com responsável e prazo',
+  !tarefaSemPrazo.ok && !tarefaOculta.ok && tarefaM3.ok
+  && Number(tarefaM3.rows[0].data.average) === 2.4
+  && tarefaM3.rows[0].data.total === 5
+  && tarefaRow[0].status === 'a_fazer'
+  && tarefaRow[0].assignee_ids.includes(A[1])
+  && tarefaRow[0].description.includes('média 2.40'));
+
+const presencaM3 = await asUser(CAP, `
+  select public.form_action_presence_event('${m3Id}', 'presenca',
+    'Noite', 'Turno de oficina', '2027-02-03T19:00:00-03:00',
+    null, 'Oficina', null, 'Oficina') as data`);
+const presencaEventoId = presencaM3.rows[0].data.event_id;
+const presencaSegunda = await asUser(CAP, `
+  select public.form_action_presence_event('${m3Id}', 'presenca',
+    'Noite', 'Outro turno', '2027-02-04T19:00:00-03:00',
+    null, 'Oficina', null, 'Oficina') as data`);
+const presencaRows = await q(`
+  select user_id, status from public.attendance
+   where event_id = '${presencaEventoId}'`);
+check('M3: presença com vaga alimenta o evento, sem segundo evento',
+  presencaM3.ok && presencaM3.rows[0].data.confirmed === 2
+  && presencaM3.rows[0].data.waiting === 1
+  && !presencaSegunda.ok
+  && presencaRows.length === 3
+  && presencaRows.filter((r) => r.status === 'confirmado').length === 2
+  && presencaRows.some((r) => r.user_id === A[3]
+    && r.status === 'espera'));
+await asUser(A[0],
+  `select public.form_withdraw('${m3Id}')`);
+const presencaDepois = await q(`
+  select user_id, status from public.attendance
+   where event_id = '${presencaEventoId}'`);
+check('M3: desistência promove a espera no evento, sem segunda lista',
+  presencaDepois.length === 2
+  && !presencaDepois.some((r) => r.user_id === A[0])
+  && presencaDepois.some((r) => r.user_id === A[3]
+    && r.status === 'confirmado'));
+
+const linksCap = await asUser(CAP, `
+  select kind from public.form_action_links
+   where form_id = '${m3Id}' order by kind`);
+const linksMembro = await asUser(A[1], `
+  select kind from public.form_action_links
+   where form_id = '${m3Id}'`);
+const linksSelo = await asUser(SELO, `
+  select kind from public.form_action_links
+   where form_id = '${m3Id}'`);
+check('M3: vínculo de ação só para quem lê respostas',
+  linksCap.ok && linksCap.rows.length === 4
+  && linksMembro.rows.length === 0
+  && linksSelo.rows.length === 0);
+
+// Criador que indicou outro responsável lê sem comandar; quem
+// comanda sem permissão do destino também não gera ação.
+const criouSemComando = await asUser(LIDER, `
+  select public.form_create('M3 sem comando', null,
+    ${json(perguntasM3)}, false, true, false, null, '${RESP}',
+    null, null) as id`);
+const semComandoId = criouSemComando.rows[0].id;
+await asUser(RESP, `
+  select public.form_open('${semComandoId}',
+    ${audienciaSql([A[0]])})`);
+await asUser(A[0], `
+  select public.form_submit('${semComandoId}',
+    ${json(respostasM3[0][1])})`);
+const acaoCriador = await asUser(LIDER, `
+  select public.form_action_create_event('${semComandoId}',
+    'disp', 'Terça', 'Noite', 'Oficina',
+    '2027-02-02T19:00:00-03:00', null, null, null, true,
+    'Oficina') as data`);
+const acaoResponsavel = await asUser(RESP, `
+  select public.form_action_create_event('${semComandoId}',
+    'disp', 'Terça', 'Noite', 'Oficina',
+    '2027-02-02T19:00:00-03:00', null, null, null, true,
+    'Oficina') as data`);
+check('M3: comando do formulário e permissão do destino juntos',
+  !acaoCriador.ok && !acaoResponsavel.ok);
+
+// Anônima: abaixo de 5 nada, convite nominal recusado, ação
+// agregada sem nome e recorte pequeno suprimido.
+const criouM3Anon = await asUser(CAP, `
+  select public.form_create('M3 anonima', null,
+    ${json(perguntasM3.filter((item) => item.key !== 'presenca'))},
+    true, false, false, null, null, null, null) as id`);
+const m3AnonId = criouM3Anon.rows[0].id;
+await asUser(CAP, `
+  select public.form_open('${m3AnonId}',
+    ${audienciaSql([...A.slice(0, 5), FORA])})`);
+for (const uid of A.slice(0, 4)) {
+  await asUser(uid, `
+    select public.form_submit('${m3AnonId}',
+      ${json({ disp: { 'Terça': ['Noite'] }, tamanho: 'M',
+        nota: 3, itens: { Box: 2, Transporte: 4 } })})`);
+}
+const anonCedo = await asUser(CAP, `
+  select public.form_action_create_task('${m3AnonId}', 'itens',
+    'Box', 'Melhorar o box', '${A[1]}',
+    '2027-02-10T23:59:00-03:00', null, null) as data`);
+await asUser(A[4], `
+  select public.form_submit('${m3AnonId}',
+    ${json({ disp: { 'Terça': ['Noite'] }, tamanho: 'G',
+      nota: 4, itens: { Box: 3, Transporte: 4 } })})`);
+await asUser(FORA, `
+  select public.form_submit('${m3AnonId}',
+    ${json({ disp: { Quarta: ['Tarde'] }, tamanho: 'P',
+      nota: 2, itens: { Box: 1, Transporte: 2 } })})`);
+const calorAnonFreios = await asUser(CAP, `
+  select public.form_grid_heatmap('${m3AnonId}', 'disp', 'Freios')
+    as data`);
+const calorAnonPequeno = await asUser(CAP, `
+  select public.form_grid_heatmap('${m3AnonId}', 'disp',
+    'Powertrain') as data`);
+const anonConvite = await asUser(CAP, `
+  select public.form_action_create_event('${m3AnonId}', 'disp',
+    'Terça', 'Noite', 'Oficina', '2027-02-02T19:00:00-03:00',
+    null, null, null, true, 'Oficina') as data`);
+const anonEvento = await asUser(CAP, `
+  select public.form_action_create_event('${m3AnonId}', 'disp',
+    'Terça', 'Noite', 'Oficina agregada',
+    '2027-02-02T19:00:00-03:00', null, null, null, false,
+    'Oficina') as data`);
+const anonPresenca = await q(`
+  select count(*)::int as total from public.attendance
+   where event_id = '${anonEvento.rows[0].data.event_id}'`);
+const anonCompra = await asUser(CAP, `
+  select public.form_action_purchase_draft('${m3AnonId}',
+    'tamanho', 'Camisas anonimas', null,
+    '[{"label":"M","quantity":4}]'::jsonb, 0) as data`);
+const anonCompraRow = await q(`
+  select description from public.purchase_requests
+   where id = '${anonCompra.rows[0].data.purchase_request_id}'`);
+check('M3: anônima só ação agregada, sem convite nem nome',
+  !anonCedo.ok
+  && calorAnonFreios.rows[0].data.total === 5
+  && calorAnonFreios.rows[0].data.suppressed === false
+  && calorAnonPequeno.rows[0].data.suppressed === true
+  && calorAnonPequeno.rows[0].data.cells
+    .every((cell) => cell.count === 0)
+  && !anonConvite.ok && anonEvento.ok
+  && anonEvento.rows[0].data.invited === 0
+  && anonPresenca[0].total === 0
+  && anonCompra.ok
+  && anonCompraRow[0].description.includes('sem nome'));
+
+// Rascunho direto de quem pede: nasce rascunho ou solicitada,
+// nunca aprovada, e pedido enviado não volta para a mão do dono.
+const rascunhoDireto = await asUser(A[1], `
+  insert into public.purchase_requests
+    (title, status, requested_by, estimated_value)
+  values ('Rascunho direto', 'rascunho', '${A[1]}', 10)
+  returning id, status`);
+const rascunhoId = rascunhoDireto.rows[0].id;
+const aprovadaDireta = await asUser(A[1], `
+  insert into public.purchase_requests
+    (title, status, requested_by, estimated_value)
+  values ('Aprovada direta', 'aprovada', '${A[1]}', 10)
+  returning id, status`);
+await asUser(A[1], `
+  update public.purchase_requests set status = 'solicitada'
+   where id = '${rascunhoId}'`);
+await asUser(A[1], `
+  update public.purchase_requests set status = 'aprovada'
+   where id = '${rascunhoId}'`);
+const rascunhoDepois = await q(`
+  select status from public.purchase_requests
+   where id = '${rascunhoId}'`);
+check('M3: compra nasce rascunho ou solicitada, nunca aprovada',
+  rascunhoDireto.ok
+  && rascunhoDireto.rows[0].status === 'rascunho'
+  && aprovadaDireta.rows[0].status === 'solicitada'
+  && rascunhoDepois[0].status === 'solicitada');
+
+
+// ---- Onda M5: conferência e trabalho a duas mãos ---------------------------
+
+const COED = '88888888-8888-8888-8888-888888888881';
+const LEITOR = '88888888-8888-8888-8888-888888888882';
+const FORA_LIDER = '88888888-8888-8888-8888-888888888883';
+await db.exec(`
+insert into auth.users (id, email, last_sign_in_at)
+select u, u || '@teste.local', now()
+  from unnest(array['${COED}', '${LEITOR}', '${FORA_LIDER}']::uuid[]) as u;
+insert into public.profiles (id, full_name, email, status)
+select u, 'Pessoa ' || left(u::text, 4), u || '@teste.local', 'ativo'
+  from unnest(array['${COED}', '${LEITOR}', '${FORA_LIDER}']::uuid[]) as u
+on conflict (id) do update set status = 'ativo';
+insert into public.user_roles (user_id, role_id)
+  select '${COED}', id from public.roles
+   where slug = 'lider_subsistema' on conflict do nothing;
+insert into public.user_roles (user_id, role_id)
+  select '${LEITOR}', id from public.roles
+   where slug = 'gerente' on conflict do nothing;
+insert into public.user_roles (user_id, role_id)
+  select '${FORA_LIDER}', id from public.roles
+   where slug = 'lider_subsistema' on conflict do nothing;
+insert into public.subsystem_members (user_id, subsystem_id, is_primary)
+select u, s.id, true from public.subsystems s,
+  unnest(array['${COED}', '${LEITOR}']::uuid[]) as u
+ where s.slug = 'freios' on conflict do nothing;
+insert into public.subsystem_members (user_id, subsystem_id, is_primary)
+select '${FORA_LIDER}', id, true from public.subsystems
+ where slug = 'powertrain' on conflict do nothing;`);
+
+const perguntasQuiz = [
+  { id: 'q1', key: 'seguranca', label: 'Antes de ligar a máquina?', type: 'escolha_unica', required: true, options: ['Conferir EPI', 'Ligar logo'] },
+  { id: 'q2', key: 'epi', label: 'EPI básico?', type: 'caixas_selecao', required: true, options: ['Óculos', 'Calçado fechado', 'Chinelo'] },
+  { id: 'q3', key: 'registro', label: 'Onde registra?', type: 'lista_suspensa', required: true, options: ['No registro', 'Na memória'] },
+  { id: 'q4', key: 'duvida', label: 'Na dúvida, o que faz?', type: 'texto_curto', required: true },
+];
+const gabaritoQuiz = [
+  { question_key: 'seguranca', answer: 'Conferir EPI', points: 1, explanation: 'EPI primeiro.' },
+  { question_key: 'epi', answer: ['Óculos', 'Calçado fechado'], points: 2, explanation: 'Óculos e calçado fechado.' },
+  { question_key: 'registro', answer: 'No registro', points: 1, explanation: 'Registro da equipe.' },
+  { question_key: 'duvida', answer: ['parar e pedir ajuda', 'pedir ajuda'], points: 1, explanation: 'Pare e peça ajuda.' },
+];
+
+// Anônima com conferência recusada, declarada.
+const criouAnonQuiz = await asUser(LIDER, `
+  select public.form_create('Quiz anonimo', null,
+    ${json(perguntasQuiz)}, true, false, false, null,
+    '${LIDER}', null, null) as id`);
+const anonQuiz = await asUser(LIDER, `
+  select public.form_quiz_configure(
+    '${criouAnonQuiz.rows[0].id}', true, 'apos_fechamento',
+    true, ${json(gabaritoQuiz)})`);
+check('M5: conferência com anônima recusada no servidor',
+  !anonQuiz.ok && anonQuiz.message.includes('anonima'));
+
+// Conferência com vaga recusada.
+const perguntasVagaQuiz = [
+  { id: 'q1', key: 'turno', label: 'Turno?', type: 'escolha_unica', required: true, options: ['Manhã', 'Noite'], slot_limits: { 'Manhã': 2 } },
+];
+const criouVagaQuiz = await asUser(LIDER, `
+  select public.form_create('Quiz com vaga', null,
+    ${json(perguntasVagaQuiz)}, false, false, false, null,
+    '${LIDER}', null, null) as id`);
+const vagaQuiz = await asUser(LIDER, `
+  select public.form_quiz_configure(
+    '${criouVagaQuiz.rows[0].id}', true, 'imediato', false,
+    ${json([{ question_key: 'turno', answer: 'Manhã', points: 1, explanation: '' }])})`);
+check('M5: conferência com vaga recusada no servidor',
+  !vagaQuiz.ok && vagaQuiz.message.includes('vaga'));
+
+// Gabarito inválido recusado: opção fora da lista e Outro.
+const criouQuiz = await asUser(LIDER, `
+  select public.form_create('Conferencia oficina', null,
+    ${json(perguntasQuiz)}, false, true, false, null,
+    '${LIDER}', null, null) as id`);
+const quizId = criouQuiz.rows[0].id;
+const gabaritoRuim = await asUser(LIDER, `
+  select public.form_quiz_configure('${quizId}', true,
+    'apos_fechamento', true,
+    ${json([{ question_key: 'seguranca', answer: 'Tanto faz', points: 1, explanation: '' }])})`);
+check('M5: gabarito fora das opções recusado', !gabaritoRuim.ok);
+
+// Configura com padrão depois do fechamento e embaralhar ligado.
+const configurouQuiz = await asUser(LIDER, `
+  select public.form_quiz_configure('${quizId}', true,
+    'apos_fechamento', true, ${json(gabaritoQuiz)})`);
+const quizRow = await q(`
+  select quiz_mode, quiz_release, quiz_shuffle_options
+    from public.form_surveys where id = '${quizId}'`);
+check('M5: conferência configurada com gabarito fora das perguntas',
+  configurouQuiz.ok && quizRow[0].quiz_mode === true
+  && quizRow[0].quiz_release === 'apos_fechamento'
+  && quizRow[0].quiz_shuffle_options === true);
+
+// Convites: membro sem cerca, líder fora do escopo e selo fora;
+// coeditor e leitor dentro do escopo entram.
+const convidaMembro = await asUser(LIDER, `
+  select public.form_collaborator_invite(
+    '${quizId}', '${A[0]}', 'leitor')`);
+const convidaFora = await asUser(LIDER, `
+  select public.form_collaborator_invite(
+    '${quizId}', '${FORA_LIDER}', 'coeditor')`);
+const convidaSelo = await asUser(LIDER, `
+  select public.form_collaborator_invite(
+    '${quizId}', '${SELO}', 'leitor')`);
+const convidaCoed = await asUser(LIDER, `
+  select public.form_collaborator_invite(
+    '${quizId}', '${COED}', 'coeditor')`);
+const convidaLeitor = await asUser(LIDER, `
+  select public.form_collaborator_invite(
+    '${quizId}', '${LEITOR}', 'leitor')`);
+check('M5: colaborador só dentro do escopo e com cerca de criação',
+  !convidaMembro.ok && !convidaFora.ok && !convidaSelo.ok
+  && convidaCoed.ok && convidaLeitor.ok);
+
+// Abrir e responder: pontuação do servidor, texto sem acento.
+const abriuQuiz = await asUser(LIDER, `
+  select public.form_open('${quizId}',
+    array['${A[0]}', '${A[1]}', '${A[2]}', '${LEITOR}']::uuid[])`);
+const respQuiz1 = await asUser(A[0], `
+  select public.form_submit('${quizId}',
+    '{"seguranca":"Conferir EPI","epi":["Calçado fechado","Óculos"],"registro":"No registro","duvida":"PARAR E PEDIR AJUDA"}'::jsonb)`);
+const respQuiz2 = await asUser(A[1], `
+  select public.form_submit('${quizId}',
+    '{"seguranca":"Ligar logo","epi":["Óculos"],"registro":"No registro","duvida":"pedir ajuda"}'::jsonb)`);
+const respQuiz3 = await asUser(A[2], `
+  select public.form_submit('${quizId}',
+    '{"seguranca":"Conferir EPI","epi":["Óculos","Calçado fechado","Chinelo"],"registro":"Na memória","duvida":"continuar"}'::jsonb)`);
+const pontosQuiz = await q(`
+  select member_id, score, max_score from public.form_quiz_scores
+   where form_id = '${quizId}' order by member_id`);
+check('M5: pontuação gravada pelo servidor, caixas pelo conjunto exato',
+  abriuQuiz.ok && respQuiz1.ok && respQuiz2.ok && respQuiz3.ok
+  && pontosQuiz.length === 3
+  && Number(pontosQuiz.find((r) => r.member_id === A[0]).score) === 5
+  && Number(pontosQuiz.find((r) => r.member_id === A[1]).score) === 2
+  && Number(pontosQuiz.find((r) => r.member_id === A[2]).score) === 1
+  && pontosQuiz.every((r) => Number(r.max_score) === 5));
+
+// Gabarito não vaza: respondente e leitor sem leitura direta
+// nem pela RPC do editor; resultado antes da liberação sem ponto.
+const vazouDireto = await asUser(A[0],
+  'select * from public.form_quiz_keys');
+const vazouRpc = await asUser(A[0], `
+  select public.form_quiz_get_keys('${quizId}', null) as data`);
+const vazouLeitor = await asUser(LEITOR, `
+  select public.form_quiz_get_keys('${quizId}', null) as data`);
+const resultadoCedo = await asUser(A[0], `
+  select public.form_quiz_my_result('${quizId}') as data`);
+const pontoDireto = await asUser(A[0],
+  'select * from public.form_quiz_scores');
+check('M5: gabarito e ponto não vazam antes da liberação',
+  !vazouDireto.ok && !vazouRpc.ok && !vazouLeitor.ok
+  && resultadoCedo.ok
+  && resultadoCedo.rows[0].data.released === false
+  && !('score' in resultadoCedo.rows[0].data)
+  && !JSON.stringify(resultadoCedo.rows[0].data)
+    .includes('Conferir EPI')
+  && pontoDireto.ok && pontoDireto.rows.length === 0);
+
+// Leitor lê pela porta registrada, sem select direto alheio,
+// sem editar, sem duplicar e sem comandar.
+await asUser(LEITOR, `
+  select public.form_submit('${quizId}',
+    '{"seguranca":"Conferir EPI","epi":["Óculos","Calçado fechado"],"registro":"No registro","duvida":"pedir ajuda"}'::jsonb)`);
+const leitorDireto = await asUser(LEITOR, `
+  select member_id from public.form_responses
+   where form_id = '${quizId}'`);
+const leitorLe = await asUser(LEITOR, `
+  select public.form_get_form_responses('${quizId}') as data`);
+const leitorEdita = await asUser(LEITOR, `
+  select public.form_save_questions('${quizId}',
+    ${json(perguntasQuiz)})`);
+const leitorDuplica = await asUser(LEITOR, `
+  select public.form_duplicate('${quizId}') as id`);
+const leitorFecha = await asUser(LEITOR, `
+  select public.form_close('${quizId}')`);
+const eventoLeitura = await q(`
+  select count(*)::int as n from public.form_events
+   where form_id = '${quizId}'
+     and event_type = 'leitura_colaborador'
+     and actor_id = '${LEITOR}'`);
+check('M5: leitor lê registrado, sem editar, duplicar ou comandar',
+  leitorDireto.ok && leitorDireto.rows.length === 1
+  && leitorDireto.rows[0].member_id === LEITOR
+  && leitorLe.ok
+  && leitorLe.rows[0].data.responses.length === 4
+  && leitorLe.rows[0].data.scores.length === 4
+  && !leitorEdita.ok && !leitorDuplica.ok && !leitorFecha.ok
+  && eventoLeitura[0].n >= 1);
+
+// Coeditor lê gabarito e edita, registrado; não comanda nem convida.
+const coedGabarito = await asUser(COED, `
+  select public.form_quiz_get_keys('${quizId}', null) as data`);
+const perguntasComApoio = [
+  ...perguntasQuiz,
+  { id: 'q5', key: 'apoio_final', label: 'Obrigado.', type: 'texto_apoio', required: false },
+];
+const coedEdita = await asUser(COED, `
+  select public.form_save_questions('${quizId}',
+    ${json(perguntasComApoio)})`);
+const coedFecha = await asUser(COED, `
+  select public.form_close('${quizId}')`);
+const coedConvida = await asUser(COED, `
+  select public.form_collaborator_invite(
+    '${quizId}', '${LEITOR}', 'coeditor')`);
+const eventoEdicao = await q(`
+  select count(*)::int as n from public.form_events
+   where form_id = '${quizId}'
+     and event_type = 'edicao_colaborador'
+     and actor_id = '${COED}'`);
+check('M5: coeditor edita e lê gabarito registrado, sem comandar',
+  coedGabarito.ok && coedGabarito.rows[0].data.length === 4
+  && coedEdita.ok && !coedFecha.ok && !coedConvida.ok
+  && eventoEdicao[0].n >= 1);
+
+// Resumo: média e mais erradas, sem gabarito e sem ranking.
+const resumoQuiz = await asUser(LEITOR, `
+  select public.form_quiz_summary('${quizId}') as data`);
+const resumoData = resumoQuiz.rows[0].data;
+check('M5: resumo com média e mais erradas, sem gabarito',
+  resumoQuiz.ok && resumoData.respondents === 4
+  && Number(resumoData.average_score) === 3.3
+  && resumoData.questions[0].wrong >= resumoData.questions.at(-1).wrong
+  && !JSON.stringify(resumoData).includes('Conferir EPI')
+  && !JSON.stringify(resumoData).includes(A[0]));
+
+// Fechar libera o padrão: resultado com explicação; editar e
+// desistir depois de ver o gabarito recusados.
+const fechouQuiz = await asUser(LIDER, `
+  select public.form_close('${quizId}')`);
+const resultadoDepois = await asUser(A[0], `
+  select public.form_quiz_my_result('${quizId}') as data`);
+const desisteDepois = await asUser(A[0], `
+  select public.form_withdraw('${quizId}')`);
+check('M5: resultado depois do fechamento com explicação',
+  fechouQuiz.ok && resultadoDepois.ok
+  && resultadoDepois.rows[0].data.released === true
+  && Number(resultadoDepois.rows[0].data.score) === 5
+  && resultadoDepois.rows[0].data.questions
+    .every((item) => item.explanation.length > 0)
+  && !desisteDepois.ok);
+
+// Manual: só libera quem comanda; depois não edita mesmo com
+// editar ligado.
+const criouManual = await asUser(LIDER, `
+  select public.form_create('Conferencia manual', null,
+    ${json(perguntasQuiz)}, false, true, false, null,
+    '${LIDER}', null, null) as id`);
+const manualId = criouManual.rows[0].id;
+await asUser(LIDER, `
+  select public.form_quiz_configure('${manualId}', true,
+    'manual', false, ${json(gabaritoQuiz)})`);
+await asUser(LIDER, `
+  select public.form_collaborator_invite(
+    '${manualId}', '${COED}', 'coeditor')`);
+await asUser(LIDER, `
+  select public.form_open('${manualId}',
+    array['${A[0]}']::uuid[])`);
+await asUser(A[0], `
+  select public.form_submit('${manualId}',
+    '{"seguranca":"Conferir EPI","epi":["Óculos","Calçado fechado"],"registro":"No registro","duvida":"pedir ajuda"}'::jsonb)`);
+const manualCedo = await asUser(A[0], `
+  select public.form_quiz_my_result('${manualId}') as data`);
+const coedLibera = await asUser(COED, `
+  select public.form_quiz_release_result('${manualId}')`);
+const liberouManual = await asUser(LIDER, `
+  select public.form_quiz_release_result('${manualId}')`);
+const manualDepois = await asUser(A[0], `
+  select public.form_quiz_my_result('${manualId}') as data`);
+const editaDepoisManual = await asUser(A[0], `
+  select public.form_submit('${manualId}',
+    '{"seguranca":"Ligar logo","epi":["Chinelo"],"registro":"Na memória","duvida":"continuar"}'::jsonb)`);
+check('M5: manual só libera quem comanda e trava edição depois',
+  manualCedo.rows[0].data.released === false
+  && !coedLibera.ok && liberouManual.ok
+  && manualDepois.rows[0].data.released === true
+  && !editaDepoisManual.ok);
+
+// Imediato: resultado na hora e edição travada.
+const criouImediato = await asUser(LIDER, `
+  select public.form_create('Conferencia imediata', null,
+    ${json(perguntasQuiz)}, false, true, false, null,
+    '${LIDER}', null, null) as id`);
+const imediatoId = criouImediato.rows[0].id;
+await asUser(LIDER, `
+  select public.form_quiz_configure('${imediatoId}', true,
+    'imediato', true, ${json(gabaritoQuiz)})`);
+await asUser(LIDER, `
+  select public.form_open('${imediatoId}',
+    array['${A[1]}']::uuid[])`);
+await asUser(A[1], `
+  select public.form_submit('${imediatoId}',
+    '{"seguranca":"Conferir EPI","epi":["Óculos"],"registro":"No registro","duvida":"pedir ajuda"}'::jsonb)`);
+const imediatoResultado = await asUser(A[1], `
+  select public.form_quiz_my_result('${imediatoId}') as data`);
+const imediatoEdita = await asUser(A[1], `
+  select public.form_submit('${imediatoId}',
+    '{"seguranca":"Ligar logo","epi":["Chinelo"],"registro":"Na memória","duvida":"continuar"}'::jsonb)`);
+check('M5: imediato mostra resultado e trava edição',
+  imediatoResultado.rows[0].data.released === true
+  && Number(imediatoResultado.rows[0].data.score) === 3
+  && !imediatoEdita.ok);
+
+// Abrir conferência sem gabarito recusado.
+const criouSemGabarito = await asUser(LIDER, `
+  select public.form_create('Conferencia sem gabarito', null,
+    ${json(perguntasQuiz)}, false, false, false, null,
+    '${LIDER}', null, null) as id`);
+const semGabaritoId = criouSemGabarito.rows[0].id;
+await asUser(LIDER, `
+  select public.form_quiz_configure('${semGabaritoId}', true,
+    'apos_fechamento', false, ${json(gabaritoQuiz)})`);
+await q(`delete from public.form_quiz_keys
+          where form_id = '${semGabaritoId}'`);
+const abreSemGabarito = await asUser(LIDER, `
+  select public.form_open('${semGabaritoId}',
+    array['${A[0]}']::uuid[])`);
+check('M5: conferência abre só com gabarito gravado',
+  !abreSemGabarito.ok
+  && abreSemGabarito.message.includes('gabarito'));
+
+// Banco de perguntas do escopo: quem compartilha escopo lê,
+// fora do escopo e membro comum não; arquivar é da dona.
+const bancoPergunta = {
+  id: 'b1', key: 'banco_seguranca', label: 'Antes de ligar?',
+  type: 'escolha_unica', required: true,
+  options: ['Conferir EPI', 'Ligar logo'],
+};
+const salvouBanco = await asUser(COED, `
+  select public.form_question_bank_save(null,
+    ${json(bancoPergunta)}, '"Conferir EPI"'::jsonb, 1,
+    'EPI primeiro.') as id`);
+const bancoId = salvouBanco.rows[0].id;
+const bancoEscopo = await asUser(LIDER,
+  'select id, answer from public.form_question_bank');
+const bancoFora = await asUser(FORA_LIDER,
+  'select id from public.form_question_bank');
+const bancoMembro = await asUser(A[0],
+  'select id from public.form_question_bank');
+const bancoSelo = await asUser(SELO,
+  'select id from public.form_question_bank');
+const arquivaAlheio = await asUser(LIDER, `
+  select public.form_question_bank_archive('${bancoId}', true)`);
+const arquivaDona = await asUser(COED, `
+  select public.form_question_bank_archive('${bancoId}', true)`);
+const bancoDepois = await asUser(LIDER,
+  'select id from public.form_question_bank');
+check('M5: banco reutilizável só dentro do escopo de quem guardou',
+  salvouBanco.ok
+  && bancoEscopo.rows.some((r) => r.id === bancoId)
+  && bancoFora.rows.length === 0
+  && bancoMembro.rows.length === 0
+  && bancoSelo.rows.length === 0
+  && !arquivaAlheio.ok && arquivaDona.ok
+  && !bancoDepois.rows.some((r) => r.id === bancoId));
+
+// Modelo de partida de conferência: repetir copia gabarito no
+// servidor e a edição nova já pontua.
+const starterQuiz = await q(`
+  select id, quiz_mode, quiz_release from public.form_templates
+   where title = 'Conferência de treinamento'
+     and created_by is null`);
+const starterKeys = await q(`
+  select count(*)::int as n from public.form_quiz_keys
+   where template_id = '${starterQuiz[0].id}'`);
+await asUser(CAP, `
+  select public.form_set_template_status(
+    '${starterQuiz[0].id}', 'ativo')`);
+const repetiuQuiz = await asUser(LIDER, `
+  select public.form_repeat_template(
+    '${starterQuiz[0].id}', 'Conferencia repetida', null, null,
+    array['${A[0]}']::uuid[]) as id`);
+const repetidoQuizId = repetiuQuiz.rows[0].id;
+const repetidoQuizRow = await q(`
+  select quiz_mode, quiz_shuffle_options, status
+    from public.form_surveys where id = '${repetidoQuizId}'`);
+const repetidoQuizKeys = await q(`
+  select count(*)::int as n from public.form_quiz_keys
+   where form_id = '${repetidoQuizId}'`);
+await asUser(A[0], `
+  select public.form_submit('${repetidoQuizId}',
+    '{"conferencia_seguranca":"Conferir proteção, área livre e EPI","conferencia_registro":"No registro da atividade da equipe","conferencia_duvida":"pedir ajuda"}'::jsonb)`);
+const repetidoQuizPonto = await q(`
+  select score from public.form_quiz_scores
+   where form_id = '${repetidoQuizId}' and member_id = '${A[0]}'`);
+check('M5: repetir modelo de conferência copia gabarito e pontua',
+  starterQuiz[0].quiz_mode === true
+  && starterQuiz[0].quiz_release === 'apos_fechamento'
+  && starterKeys[0].n === 3
+  && repetiuQuiz.ok && repetidoQuizRow[0].quiz_mode === true
+  && repetidoQuizRow[0].status === 'aberto'
+  && repetidoQuizKeys[0].n === 3
+  && Number(repetidoQuizPonto[0].score) === 3);
+
+// Duplicar copia gabarito; selo continua sem acesso nenhum.
+const duplicouQuiz = await asUser(LIDER, `
+  select public.form_duplicate('${quizId}') as id`);
+const copiaKeys = await q(`
+  select count(*)::int as n from public.form_quiz_keys
+   where form_id = '${duplicouQuiz.rows[0].id}'`);
+const seloResumo = await asUser(SELO, `
+  select public.form_quiz_summary('${quizId}') as data`);
+const seloRespostas = await asUser(SELO, `
+  select public.form_get_form_responses('${quizId}') as data`);
+const seloBanco = await asUser(SELO, `
+  select public.form_question_bank_save(null,
+    ${json(bancoPergunta)}, null, 1, '') as id`);
+check('M5: duplicar copia gabarito e selo segue sem acesso',
+  duplicouQuiz.ok && copiaKeys[0].n === 4
+  && !seloResumo.ok && !seloRespostas.ok && !seloBanco.ok);
+
+// Remover colaborador encerra o acesso na hora.
+const removeuLeitor = await asUser(LIDER, `
+  select public.form_collaborator_remove(
+    '${quizId}', '${LEITOR}')`);
+const leitorDepois = await asUser(LEITOR, `
+  select public.form_get_form_responses('${quizId}') as data`);
+check('M5: remover colaborador encerra leitura registrada',
+  removeuLeitor.ok && !leitorDepois.ok);
+
 
 console.log(`formularios-pg: ${passed} verificações verdes`);

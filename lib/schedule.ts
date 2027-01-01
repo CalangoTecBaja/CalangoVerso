@@ -258,7 +258,8 @@ export function purchaseGroups(
   for (const purchase of purchases) {
     const group = byKey.get(purchase.subsystem_id ?? '') ?? byKey.get('') as PurchaseGroup;
     group.items.push(purchase);
-    if (purchase.status !== 'rejeitada' && purchase.status !== 'cancelada') group.total += Number(purchase.estimated_value ?? 0);
+    // Rascunho em revisão ainda não é pedido: fora do total.
+    if (purchase.status !== 'rejeitada' && purchase.status !== 'cancelada' && purchase.status !== 'rascunho') group.total += Number(purchase.estimated_value ?? 0);
   }
   const groups = [...byKey.values()].filter((g) => g.items.length > 0);
   return { groups, grandTotal: groups.reduce((sum, g) => sum + g.total, 0) };

@@ -717,7 +717,7 @@ export function OficinaFerramentasModule() {
 }
 
 const PURCHASE_STATUS_LABELS: Record<PurchaseRequest['status'], string> = {
-  solicitada: 'Solicitada', em_cotacao: 'Em cotação', aprovada: 'Aprovada',
+  rascunho: 'Rascunho em revisão', solicitada: 'Solicitada', em_cotacao: 'Em cotação', aprovada: 'Aprovada',
   rejeitada: 'Rejeitada', comprada: 'Comprada', recebida: 'Recebida',
   cancelada: 'Cancelada',
 };
@@ -732,7 +732,7 @@ export function ComprasModule() {
   } = useHub();
   const names = useNames();
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'' | 'aguardando' | 'aprovada' | 'compradas' | 'rejeitada' | 'cancelada'>('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'rascunho' | 'aguardando' | 'aprovada' | 'compradas' | 'rejeitada' | 'cancelada'>('');
   const [editing, setEditing] = useState<PurchaseRequest | 'new' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<PurchaseRequest | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<PurchaseRequest | null>(null);
@@ -754,6 +754,7 @@ export function ComprasModule() {
     );
   }
   const visible = data.purchase_requests.filter((r) => {
+    if (statusFilter === 'rascunho' && r.status !== 'rascunho') return false;
     if (statusFilter === 'aguardando' && r.status !== 'solicitada' && r.status !== 'em_cotacao') return false;
     if (statusFilter === 'aprovada' && r.status !== 'aprovada') return false;
     if (statusFilter === 'compradas' && r.status !== 'comprada' && r.status !== 'recebida') return false;
@@ -868,7 +869,7 @@ export function ComprasModule() {
       <IndicatorStrip label="Compras em números" items={[
         {
           label: 'Total estimado', value: fmtMoney(grandTotal),
-          hint: 'Exceto rejeitadas e canceladas',
+          hint: 'Exceto rascunhos, rejeitadas e canceladas',
         },
         {
           label: 'Aguardando aprovação', value: openCount,
@@ -899,6 +900,7 @@ export function ComprasModule() {
           onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
           className="min-h-10 max-w-full rounded-lg border border-neutral-300 bg-white px-2 py-2 text-sm dark:border-carbon-700 dark:bg-carbon-850">
           <option value="">Todas as situações</option>
+          <option value="rascunho">Rascunhos em revisão</option>
           <option value="aguardando">Aguardando aprovação</option>
           <option value="aprovada">Aprovadas</option>
           <option value="compradas">Compradas/recebidas</option>
@@ -972,7 +974,7 @@ export function ComprasModule() {
                       })()}
                     </div>
                     <span className="font-display text-xl font-bold">{fmtMoney(Number(row.estimated_value ?? 0))}</span>
-                    {canApprove && !row.material_need_id ? (
+                    {canApprove && !row.material_need_id && row.status !== 'rascunho' ? (
                       <select
                         aria-label={`Status de ${row.title}`}
                         className="min-h-10 max-w-full rounded-md border border-neutral-300 bg-white px-1.5 py-1 text-xs dark:border-carbon-700 dark:bg-carbon-850"
@@ -997,6 +999,12 @@ export function ComprasModule() {
                         className="text-xs font-bold text-yellow-800 hover:underline dark:text-calango">
                         Decidir na Integração operacional
                       </a>
+                    )}
+                    {row.status === 'rascunho' && row.requested_by === currentUser?.id && (
+                      <button type="button" className="inline-flex min-h-10 items-center rounded-lg bg-calango px-2.5 py-1.5 text-xs font-bold text-neutral-900"
+                        onClick={() => void setStatus(row, 'solicitada')}>
+                        Enviar como pedido
+                      </button>
                     )}
                     {canApprove && !row.material_need_id && (row.status === 'solicitada' || row.status === 'em_cotacao') && (
                       <>

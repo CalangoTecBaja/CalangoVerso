@@ -68,7 +68,7 @@ interface ModalState {
 }
 
 const PURCHASE_STATUS_LABELS: Record<PurchaseRequest['status'], string> = {
-  solicitada: 'Solicitada', em_cotacao: 'Em cotação', aprovada: 'Aprovada',
+  rascunho: 'Rascunho em revisão', solicitada: 'Solicitada', em_cotacao: 'Em cotação', aprovada: 'Aprovada',
   rejeitada: 'Rejeitada', comprada: 'Comprada', recebida: 'Recebida',
   cancelada: 'Cancelada',
 };

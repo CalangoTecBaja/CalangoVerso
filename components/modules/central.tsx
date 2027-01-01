@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Cake, Flag, Pin, Plus } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { birthdayOccurrencesInYear } from '@/lib/birthdays';
 import { fmtDate, fmtDateTime, fmtMonthYear } from '@/lib/format';
 import {
@@ -15,6 +15,7 @@ import { normalizeText, parseMyTaskFilter, type MyTaskFilter } from '@/lib/proje
 import { canHierarquia as can } from '@/lib/hierarquia';
 import { useHub } from '@/lib/store';
 import { visibleMembers } from '@/lib/conta-oculta';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { TASK_STATUS_LABELS } from '@/lib/types';
 import { btnGhost, btnPrimary, ConfirmDeleteModal, Field, inputCls, PageHeader, Modal } from '../ui';
 import {
@@ -250,7 +251,50 @@ const CALENDAR_KIND_LABELS: Record<CalendarItemKind, string> = {
 };
 
 export function CalendarioModule() {
-  const { data, currentUser, addRecord, removeRecord, toast } = useHub();
+  const {
+    mode, data, currentUser, addRecord, removeRecord, toast,
+  } = useHub();
+  // M3: convidados e presença do evento vêm de attendance, a
+  // mesma lista alimentada pelas vagas do formulário. Leitura
+  // direta com RLS de calendar.view, fora das coleções globais.
+  const [attendance, setAttendance] = useState<
+    { event_id: string; user_id: string; status: string }[]>([]);
+  useEffect(() => {
+    if (mode === 'demo' || !currentUser?.id) {
+      setAttendance([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const { data: rows, error } = await supabase
+        .from('attendance')
+        .select('event_id, user_id, status')
+        .not('event_id', 'is', null)
+        .limit(5000);
+      if (!cancelled && !error && Array.isArray(rows)) {
+        setAttendance(rows as typeof attendance);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [mode, currentUser?.id, data.events.length]);
+  const attendanceLabel = (eventId: string): string => {
+    const rows = attendance.filter((row) => row.event_id === eventId);
+    if (!rows.length) return '';
+    const namesOf = (status: string) => rows
+      .filter((row) => row.status === status)
+      .map((row) => names.member(row.user_id));
+    const parts = [
+      ['Confirmados', namesOf('confirmado')],
+      ['Convidados', namesOf('convidado')],
+      ['Espera', namesOf('espera')],
+      ['Presentes', namesOf('presente')],
+    ].filter(([, list]) => (list as string[]).length)
+      .map(([label, list]) =>
+        `${label}: ${(list as string[]).join(', ')}`);
+    return parts.join(' · ');
+  };
   const names = useNames();
   const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
@@ -553,6 +597,11 @@ export function CalendarioModule() {
                     {item.subsystem_id ? ` · ${names.subsystem(item.subsystem_id)}` : ''}
                   </p>
                   {item.description && <p className="mt-1 break-words text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">{item.description}</p>}
+                  {item.kind === 'evento' && attendanceLabel(item.id) && (
+                    <p className="mt-1 break-words text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                      {attendanceLabel(item.id)}
+                    </p>
+                  )}
                   {item.kind === 'evento' && canManage && (
                     <button
                       type="button"

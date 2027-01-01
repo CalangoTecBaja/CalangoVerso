@@ -674,7 +674,9 @@ export interface PurchaseRequest {
   /** Projeto ligado (migration 0009): alimenta a página do projeto. */
   project_id?: string | null;
   estimated_value: number; supplier_name?: string;
-  status: 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada' | 'comprada' | 'recebida' | 'cancelada';
+  /** Rascunho (0090, M3): lista de compra gerada de formulário,
+   *  em revisão por quem pediu, ainda não é pedido. */
+  status: 'rascunho' | 'solicitada' | 'em_cotacao' | 'aprovada' | 'rejeitada' | 'comprada' | 'recebida' | 'cancelada';
   requested_by?: string; created_at: string;
   // Integração operacional (migration 0020): ligação atividade/necessidade/
   // item e quantidade pedida (base do recebimento parcial derivado).
