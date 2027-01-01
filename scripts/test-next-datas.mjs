@@ -1,8 +1,8 @@
 // OR1: destino interno seguro pós-login (lib/safe-next.ts) e datas
 // civis em America/Bahia (lib/format.ts). Sem navegador e sem Supabase.
 // Uso: npm run test:next-datas
-// Esta suíte é nova: precisa entrar no ci.yml pela interface web do
-// GitHub (a integração de publicação não empurra .github/workflows).
+// A CI descobre esta suíte do package.json por partição, sem passo
+// escrito à mão no ci.yml.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

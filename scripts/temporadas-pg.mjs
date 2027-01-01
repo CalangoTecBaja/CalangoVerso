@@ -11,6 +11,23 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+
+// Anos do cenário derivados do ano da execução (America/Bahia), nunca
+// fixos: a baseline semeia 'Temporada <ano atual>' e, com anos fixos,
+// a virada de ano fazia a semeada colidir com a sucessora do cenário.
+// TEMPORADAS_PG_ANO simula o ano da execução para provar a suíte dos
+// dois lados da virada sem esperar o calendário.
+const anoSimulado = process.env.TEMPORADAS_PG_ANO;
+const ANO = anoSimulado === undefined
+  ? Number(new Intl.DateTimeFormat('en-US',
+      { timeZone: 'America/Bahia', year: 'numeric' }).format(new Date()))
+  : Number(anoSimulado);
+assert.ok(Number.isInteger(ANO) && ANO >= 2000 && ANO <= 2100,
+  `TEMPORADAS_PG_ANO inválido: ${anoSimulado}`);
+const ANTERIOR = ANO - 1;
+const ARQUIVADA = ANO - 4;
+const FUTURA = ANO + 3;
+console.log(`cenário de temporadas com ano da execução ${ANO}`);
 const db = await PGlite.create({ extensions: { pgcrypto } });
 await db.exec(`
 create role anon; create role authenticated; create role service_role;
@@ -62,12 +79,14 @@ const KEEP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const DUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
 await db.exec(`
 update public.seasons set is_current = false;
--- A baseline semeia 'Temporada <ano atual>'; sem renomear, em 2027 ela
--- colide com a sucessora 'Temporada 2027' criada abaixo (virada de ano).
-update public.seasons set name = 'Temporada semeada';
+-- Isola a temporada semeada pela baseline ('Temporada <ano atual>')
+-- do cenário: nome e ano fora da faixa exercitada, período pendente.
+-- Sem o isolamento, ela colidiria com a sucessora na virada de ano.
+update public.seasons
+   set name = 'Temporada semeada', year = ${ANO - 10};
 insert into public.seasons (id, name, year, is_current) values
-  ('${KEEP}', 'Temporada 2026', 2026, true),
-  ('${DUP}', ' temporada  2026 ', 2026, false);
+  ('${KEEP}', 'Temporada ${ANTERIOR}', ${ANTERIOR}, true),
+  ('${DUP}', ' temporada  ${ANTERIOR} ', ${ANTERIOR}, false);
 insert into public.prototypes (name, season_id, status)
   values ('Carro da duplicada', '${DUP}', 'Em construção');
 select set_config('test.uid', '${U.capitania}', false);
@@ -103,7 +122,7 @@ console.log('período pendente sem invenção conferido');
 
 // Escrita direta revogada para authenticated.
 await assert.rejects(asUser(U.capitania, `
-  insert into public.seasons (name, year) values ('Direta', 2030)`),
+  insert into public.seasons (name, year) values ('Direta', ${FUTURA})`),
 /permission denied/);
 await assert.rejects(asUser(U.capitania, `
   update public.seasons set name = 'Direta' where id = '${KEEP}'`),
@@ -115,8 +134,8 @@ console.log('escrita direta revogada conferida');
 
 // Membro comum não gerencia; comando e selo gerenciam.
 await assert.rejects(asUser(U.membro, `
-  select public.save_season(null, 'Temporada 2028', 2028,
-    date '2028-01-01', date '2028-12-31', false)`),
+  select public.save_season(null, 'Temporada ${ANO + 1}', ${ANO + 1},
+    date '${ANO + 1}-01-01', date '${ANO + 1}-12-31', false)`),
 /Sem permissão para gerenciar temporadas/);
 await assert.rejects(asUser(U.membro, `
   select public.merge_seasons('${KEEP}', '${DUP}')`),
@@ -124,36 +143,36 @@ await assert.rejects(asUser(U.membro, `
 
 // Capitania preenche o período da que fica, cruzando o ano.
 await asUser(U.capitania, `
-  select public.save_season('${KEEP}', 'Temporada 2026', 2026,
-    date '2026-08-01', date '2027-07-31', false)`);
+  select public.save_season('${KEEP}', 'Temporada ${ANTERIOR}', ${ANTERIOR},
+    date '${ANTERIOR}-08-01', date '${ANO}-07-31', false)`);
 // Selo cria a sucessora planejada.
 const created = await asUser(U.selo, `
-  select (public.save_season(null, 'Temporada 2027', 2027,
-    date '2027-08-01', date '2028-07-31', false)).id as id`);
+  select (public.save_season(null, 'Temporada ${ANO}', ${ANO},
+    date '${ANO}-08-01', date '${ANO + 1}-07-31', false)).id as id`);
 assert.ok(created.rows[0].id);
 console.log('comando e selo criam e editam, período cruzando o ano');
 
 // Nome normalizado duplicado e período sobreposto recusados.
 await assert.rejects(asUser(U.capitania, `
-  select public.save_season(null, ' temporada   2027 ', 2029,
+  select public.save_season(null, ' temporada   ${ANO} ', ${ANO + 2},
     null, null, false)`),
 /Já existe/);
 await assert.rejects(asUser(U.capitania, `
-  select public.save_season(null, 'Sobreposta', 2027,
-    date '2027-07-31', date '2027-12-31', false)`),
+  select public.save_season(null, 'Sobreposta', ${ANO},
+    date '${ANO}-07-31', date '${ANO}-12-31', false)`),
 /sobrepõe/);
 // Período incompleto, invertido e ano fora do período recusados.
 await assert.rejects(asUser(U.capitania, `
-  select public.save_season(null, 'Incompleta', 2030,
-    date '2030-01-01', null, false)`),
+  select public.save_season(null, 'Incompleta', ${FUTURA},
+    date '${FUTURA}-01-01', null, false)`),
 /início e fim|completo/);
 await assert.rejects(asUser(U.capitania, `
-  select public.save_season(null, 'Invertida', 2030,
-    date '2030-12-31', date '2030-01-01', false)`),
+  select public.save_season(null, 'Invertida', ${FUTURA},
+    date '${FUTURA}-12-31', date '${FUTURA}-01-01', false)`),
 /depois do fim|ordem/);
 await assert.rejects(asUser(U.capitania, `
-  select public.save_season(null, 'Ano fora', 2035,
-    date '2030-01-01', date '2030-12-31', false)`),
+  select public.save_season(null, 'Ano fora', ${ANO + 8},
+    date '${FUTURA}-01-01', date '${FUTURA}-12-31', false)`),
 /ano de referência|dentro do período/);
 console.log('unicidade, sobreposição e coerência conferidas');
 
@@ -190,18 +209,18 @@ console.log('fusão move vínculos, arquiva e audita sem apagar');
 
 // Arquivada libera nome e período; desarquivar em conflito recusa.
 await asUser(U.capitania, `
-  select public.save_season(null, 'Temporada arquivada', 2023,
-    date '2023-01-01', date '2023-12-31', true)`);
+  select public.save_season(null, 'Temporada arquivada', ${ARQUIVADA},
+    date '${ARQUIVADA}-01-01', date '${ARQUIVADA}-12-31', true)`);
 await asUser(U.capitania, `
-  select public.save_season(null, 'Temporada arquivada', 2023,
-    date '2023-01-01', date '2023-12-31', false)`);
+  select public.save_season(null, 'Temporada arquivada', ${ARQUIVADA},
+    date '${ARQUIVADA}-01-01', date '${ARQUIVADA}-12-31', false)`);
 const archivedRow = await db.query(`
   select id from public.seasons
    where name = 'Temporada arquivada' and archived_at is not null`);
 await assert.rejects(asUser(U.capitania, `
   select public.save_season('${archivedRow.rows[0].id}',
-    'Temporada arquivada', 2023,
-    date '2023-01-01', date '2023-12-31', false)`),
+    'Temporada arquivada', ${ARQUIVADA},
+    date '${ARQUIVADA}-01-01', date '${ARQUIVADA}-12-31', false)`),
 /Já existe|sobrepõe/);
 console.log('arquivamento libera e desarquivar em conflito recusa');
 

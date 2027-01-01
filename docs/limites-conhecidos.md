@@ -12,10 +12,12 @@ Honesto e curto: o que limita hoje, sem prometer o que não existe.
   embutido de 2 e-mails/hora (confirmação desligada, fila de aprovação é
   o controle); limites de backup/restauração do plano vigente.
 - **CI**: a integração de publicação não empurra
-  `.github/workflows/` — `ci.yml` é atualizado manualmente pela web.
-  O workflow versionado inclui todas as suítes, guarda de cobertura e
-  job de Postgres descartável; confirme a execução e o resultado no
-  GitHub Actions para cada commit, sem presumir sucesso.
+  `.github/workflows/`, então o `ci.yml` com descoberta automática de
+  suítes pede uma última colagem manual pela web. Depois dela, suíte
+  nova entra só no `package.json`. O workflow versionado descobre
+  todas as suítes por partição, com guarda de cobertura e job de
+  Postgres descartável; confirme a execução e o resultado no GitHub
+  Actions para cada commit, sem presumir sucesso.
 - **PWA/cache**: service worker não cacheia dado autenticado, mas cache
   antigo já serviu bundle velho; em caso de tela contradizendo o banco,
   limpe os dados do site e use `calango-verso.vercel.app`.

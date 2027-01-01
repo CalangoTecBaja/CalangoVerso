@@ -4,6 +4,24 @@ Histórico real de entregas (dezembro de 2026), agrupado por entrega.
 Migrations citadas em cada item; detalhe em
 [docs/migrations.md](docs/migrations.md).
 
+## 2027-01-01 (CI: descoberta automática de suítes e virada de ano)
+
+- `test:pg-temporadas` não depende mais do calendário: os anos do
+  cenário derivam do ano da execução em America/Bahia, a temporada
+  semeada pela baseline fica isolada fora da faixa exercitada e
+  `TEMPORADAS_PG_ANO` simula o ano para provar a suíte dos dois
+  lados da virada. A colisão que derrubava a suíte na virada de
+  2026 para 2027 não volta.
+- O `ci.yml` não lista mais suíte por suíte: `scripts/suites-ci.mjs`
+  parte os scripts `test:*`/`audit:*` do `package.json` em guarda,
+  principal e Postgres, e `scripts/rodar-suites-ci.mjs` executa cada
+  partição. Suíte nova entra só no `package.json`. A guarda
+  `test:ci-cobertura` prova a partição completa, a descoberta de
+  suíte nova simulada e o workflow sem lista manual. Falta uma
+  última colagem manual do `ci.yml` pela web do GitHub, porque a
+  integração de publicação não empurra `.github/workflows/`; depois
+  dela, nenhuma onda pede colagem.
+
 ## 2027-01-01 (Assinaturas: seletor de público único, L4)
 
 - Nova coleta adota o mesmo seletor de Formulários, com título
@@ -13,8 +31,8 @@ Migrations citadas em cada item; detalhe em
   na barra de resumo, sem repetir nomes, contagem só no cabeçalho
   do seletor e no botão, fora do escopo em linha vermelha com
   botão travado e selo na linha da pessoa.
-- Migration 0095 aditiva e idempotente, pendente de Marcelo rodar
-  depois da 0094 e antes do deploy: a coleta grava a origem do
+- Migration 0095 aditiva e idempotente, rodada por Marcelo em
+  2027-01-01 depois da 0094 e antes do deploy: a coleta grava a origem do
   público (tipo, recortes em união e descrição) junto da lista
   nominal congelada, coleta antiga lê igual, chamada antiga da
   RPC continua compatível, equipe toda só do comando e conta

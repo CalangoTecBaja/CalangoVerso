@@ -65,13 +65,15 @@ Secret, sem prefixo `NEXT_PUBLIC_`.
    deploy** (ver [migrations.md](migrations.md)).
 2. Push na `main` dispara o deploy na Vercel e o CI no GitHub Actions
    (guarda de cobertura, typecheck, lint, todas as suítes
-   `test:*`/`audit:*` em passos nomeados, job de Postgres descartável
-   com as provas `test:pg-*` via PGlite pinado fora das dependências,
-   build — sem segredos, com variáveis dummy declaradas). Suíte nova
-   fora do `ci.yml` falha no guarda `test:ci-cobertura`.
+   `test:*`/`audit:*` descobertas do `package.json` por partição,
+   job de Postgres descartável com as provas `test:pg-*` via PGlite
+   pinado fora das dependências, build, sem segredos, com variáveis
+   dummy declaradas). Suíte nova entra só no `package.json` e já
+   roda na CI; o guarda `test:ci-cobertura` prova a descoberta.
 3. **Limite conhecido**: a integração usada para publicar código não
-   empurra arquivos em `.github/workflows/` — alterações no `ci.yml`
-   precisam ser feitas manualmente pela interface web do GitHub.
+   empurra arquivos em `.github/workflows/`. O `ci.yml` com descoberta
+   automática precisa de uma última colagem manual pela interface web
+   do GitHub; depois dela, suíte nova não pede colagem nenhuma.
 4. Smoke pós-deploy ([homologacao.md](homologacao.md)).
 
 ## E-mail (confirmação e recuperação de senha)

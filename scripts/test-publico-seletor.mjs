@@ -211,16 +211,17 @@ check('quinto uso: Assinaturas no seletor único, em união', () => {
     'resolução de um recorte só fora, união no lugar');
 });
 
-check('suíte registrada em package.json e na CI local', () => {
+check('suíte registrada em package.json e descoberta pela CI', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.scripts['test:publico-seletor'],
     'node scripts/test-publico-seletor.mjs');
-  assert.ok(read('.github/workflows/ci.yml')
-    .includes('npm run test:publico-seletor'));
   assert.equal(pkg.scripts['test:pg-assinaturas-publico'],
     'node scripts/assinaturas-publico-pg.mjs');
-  assert.ok(read('.github/workflows/ci.yml')
-    .includes('npm run test:pg-assinaturas-publico'));
+  // A CI descobre as suítes do package.json por partição: registrar
+  // no package.json basta, sem passo escrito à mão no ci.yml.
+  const ci = read('.github/workflows/ci.yml');
+  assert.ok(ci.includes('node scripts/rodar-suites-ci.mjs principal'));
+  assert.ok(ci.includes('node scripts/rodar-suites-ci.mjs postgres'));
 });
 
 console.log(`\n${passed} verificações do seletor de público ok`);
